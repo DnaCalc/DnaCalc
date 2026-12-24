@@ -55,7 +55,9 @@
 //!   evaluated in this pass, their new value (the members of a cycle in cell order: Excel
 //!   evaluates A1 before B1, A5 before A6 and B5 before C5, and the sheets by name, letter case
 //!   ignored, whatever the order the formulas were entered in, the saved calc chain, the tab order
-//!   or the sheet IDs; dc-86f, Excel 16.0.20527 2026-10-30, tests/fixtures/dc_86f). The current
+//!   or the sheet IDs; dc-86f, Excel 16.0.20527 2026-10-30, tests/fixtures/dc_86f). The formulas
+//!   whose calculation reads a cycle, directly or through others, are in the same sweep, each at
+//!   its own cell's place ([`Sweep`], dc-h25d7.3). The current
 //!   stopping policy compares evaluated scalar values, including downstream readers, after a
 //!   complete sweep and stops when the largest change is strictly below MaxChange, or
 //!   MaxIterations sweeps have run. P14's partial 2026-11-03 recordings confirm strict equality,
@@ -544,10 +546,11 @@ pub struct RecalcWork {
     /// Manual iterative Range targets whose calculation is not established.
     /// They retain their old results and unmet requirements, outside Progress.
     range_refused: BTreeSet<NodeId>,
-    /// With iteration on, the value each formula on a cycle holds as the recalculation stands:
-    /// its value at the end of the last pass, or its new value once evaluated in this pass;
-    /// `None` when its result is no value.
-    iterates: BTreeMap<NodeId, Option<CalcValue>>,
+    /// With iteration on, the formulas of the sweep and their values.
+    iterates: Sweep,
+    /// The formulas the ordering found below a cycle: they take the places of the sweep, and one of
+    /// them may read another that comes later.
+    below: BTreeSet<NodeId>,
     /// With iteration on, the evaluated formulas' values when the current pass began.
     /// Downstream formulas participate in stopping without becoming cyclic read seeds.
     pass_start: BTreeMap<NodeId, Option<CalcValue>>,
@@ -652,6 +655,89 @@ pub(crate) struct EvalLocal {
     reference_wait: Cell<ReferenceWait>,
 }
 
+/// The one sweep in which Excel evaluates, with iteration on, every formula whose calculation
+/// reaches a cycle, in cell order: the formulas on the cycles, and those that read one of the
+/// sweep when they are evaluated, through INDIRECT or a branch of an IF they take included (Excel
+/// 16.0.20625.20108, engine case iteration-dynamic-readers; dc-h25d7.3).
+///
+/// A formula reads one after it in cell order, and itself, as the sweep began, and one before it as
+/// this sweep leaves it, for which it waits. So the values are those of the sweep in cell order
+/// whatever order the engine evaluates in, which it needs: whether a formula is in the sweep is
+/// known only once it is evaluated, and a formula before it may read it.
+#[derive(Debug, Default)]
+pub(crate) struct Sweep {
+    /// The value each formula of the sweep has now: of this sweep once evaluated in it.
+    now: BTreeMap<NodeId, Option<CalcValue>>,
+    /// The value each had when this sweep began.
+    start: BTreeMap<NodeId, Option<CalcValue>>,
+    /// The place of each sheet in the order of the sheets.
+    ranks: BTreeMap<calc_value::SheetId, usize>,
+}
+
+impl Sweep {
+    pub(crate) fn contains(&self, node: NodeId) -> bool {
+        self.now.contains_key(&node)
+    }
+
+    pub(crate) fn members(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.now.keys().copied()
+    }
+
+    /// Whether `reader` reads `node`, of the sweep, as the sweep began.
+    pub(crate) fn reads_start(&self, state: &EngineState, node: NodeId, reader: NodeId) -> bool {
+        self.place(state, node) >= self.place(state, reader)
+    }
+
+    pub(crate) fn start(&self, node: NodeId) -> Option<&CalcValue> {
+        self.start.get(&node).and_then(Option::as_ref)
+    }
+
+    pub(crate) fn now(&self, node: NodeId) -> Option<&CalcValue> {
+        self.now.get(&node).and_then(Option::as_ref)
+    }
+
+    fn place(&self, state: &EngineState, node: NodeId) -> (usize, u32, u32) {
+        let at = live_anchor(state, node);
+        place_of(&self.ranks, at)
+    }
+
+    fn add(&mut self, node: NodeId, value: Option<CalcValue>) {
+        if !self.contains(node) {
+            self.now.insert(node, value.clone());
+            self.start.insert(node, value);
+        }
+    }
+
+    fn begin(&mut self) {
+        self.start.clone_from(&self.now);
+    }
+}
+
+/// The place of each sheet when sheets are ordered by name, case ignored.
+fn sheet_ranks(inputs: &ModelRoot) -> BTreeMap<calc_value::SheetId, usize> {
+    let mut sheets: Vec<(String, usize, calc_value::SheetId)> = inputs
+        .sheets()
+        .iter()
+        .enumerate()
+        .map(|(position, sheet)| {
+            let name = sheet.name().text().to_string_lossy();
+            (calc_value::fold_workbook_name(&name), position, sheet.id())
+        })
+        .collect();
+    sheets.sort();
+    sheets
+        .iter()
+        .enumerate()
+        .map(|(rank, (_, _, id))| (*id, rank))
+        .collect()
+}
+
+/// The place of a cell in cell order: by sheet, row and column.
+fn place_of(ranks: &BTreeMap<calc_value::SheetId, usize>, at: CellKey) -> (usize, u32, u32) {
+    let sheet = ranks.get(&at.sheet()).copied().unwrap_or(usize::MAX);
+    (sheet, at.row(), at.column())
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct IterativeReads {
     entries: BTreeSet<crate::contract::IterationRead>,
@@ -722,7 +808,8 @@ pub(crate) struct EvalShared<'a> {
     pub(crate) workbook_facts: Option<&'a Arc<dyn calc_fml::WorkbookFacts>>,
     pub(crate) progress: &'a Progress,
     pub(crate) spills: &'a SpillIndex,
-    pub(crate) iterates: Option<&'a BTreeMap<NodeId, Option<CalcValue>>>,
+    pub(crate) iterates: Option<&'a Sweep>,
+    below: &'a BTreeSet<NodeId>,
     pub(crate) kept: Option<&'a BTreeSet<NodeId>>,
     waits_on: &'a BTreeMap<NodeId, Wait>,
     /// Released from waiting and not evaluated yet, so a formula that reads one of them waits for it.
@@ -831,6 +918,7 @@ macro_rules! shared_of {
             progress: &$work.progress,
             spills: &$work.spills,
             iterates: $work.iterating().then_some(&$work.iterates),
+            below: &$work.below,
             kept: (!$work.iteration.enabled()).then_some(&$work.kept),
             waits_on: &$work.waits_on,
             ready: &$work.ready,
@@ -1294,9 +1382,21 @@ impl RecalcWork {
             if self.cyclic.insert(node) && self.iteration.enabled() && !self.iterative_range() {
                 self.iteration_complete = false;
                 let start = starting_value(state, node);
-                self.iterates.insert(node, Some(start.clone()));
+                self.iterates.add(node, Some(start.clone()));
                 self.pass_start.insert(node, Some(start));
             }
+        }
+    }
+
+    /// Takes `node`, which read a formula of the sweep, into the sweep: with the value of the last
+    /// sweep, or before the first the one its cell holds.
+    fn join_sweep(&mut self, state: &EngineState, node: NodeId) {
+        if !self.iterates.contains(node) {
+            let held = match self.progress.staged(node) {
+                Some(result) => result.calculated().map(|(value, _)| value.clone()),
+                None => Some(starting_value(state, node)),
+            };
+            self.iterates.add(node, held);
         }
     }
 }
@@ -1708,14 +1808,19 @@ fn begin_with_scope(
         &|node| published_areas(state, inputs, node),
         (!volatile_cone.is_empty()).then_some(&cone_reach as &dyn Fn(NodeId, NodeId) -> bool),
         Some(state.closure_edge_limit),
+        // A Manual range calculation refuses the cycles and evaluates their readers once.
+        iteration.enabled()
+            && (!matches!(&scope, CalcScope::Range(_)) || selection == EvalSelection::FormulaEntry),
     );
     state.readers_cache = cache;
     let Scheduled {
         mut order,
         mut cyclic,
+        mut swept,
     } = scheduled?;
     order.retain(|node| scope.contains(live_anchor(state, *node)));
     cyclic.retain(|node| scope.contains(live_anchor(state, *node)));
+    swept.retain(|node| scope.contains(live_anchor(state, *node)));
     let mut range_refused = BTreeSet::new();
     if iteration.enabled()
         && !cyclic.is_empty()
@@ -1929,7 +2034,15 @@ fn begin_with_scope(
         iteration,
         cyclic: BTreeSet::new(),
         range_refused,
-        iterates: BTreeMap::new(),
+        iterates: Sweep {
+            ranks: if iteration.enabled() {
+                sheet_ranks(inputs)
+            } else {
+                BTreeMap::new()
+            },
+            ..Sweep::default()
+        },
+        below: BTreeSet::new(),
         pass_start: BTreeMap::new(),
         passes: 0,
         iteration_complete: false,
@@ -1938,6 +2051,7 @@ fn begin_with_scope(
     })
     .map(|mut work| {
         work.add_cyclic(state, cyclic);
+        work.below = swept;
         if work.iterating()
             && selection.forces_all()
             && work
@@ -2378,8 +2492,11 @@ fn process(
         return;
     }
     let attempt = evaluate_node(state, inputs, work, node, &mut *observer);
-    work.iteration_reads
-        .append(std::mem::take(&mut work.local.iteration_reads));
+    let reads = std::mem::take(&mut work.local.iteration_reads);
+    if !reads.entries.is_empty() {
+        work.join_sweep(state, node);
+    }
+    work.iteration_reads.append(reads);
     if work.local.entered_evaluator
         && let Some(trace) = &mut work.execution
     {
@@ -4936,16 +5053,19 @@ fn bounded_closure(
     })
 }
 
-/// The order a recalculation evaluates its nodes in, and the nodes on a cycle.
+/// The order a recalculation evaluates its nodes in, the nodes on a cycle, and with iteration on the
+/// nodes below one, which the sweep evaluates in cell order with them ([`sweep_in_cell_order`]).
 struct Scheduled {
     order: Vec<NodeId>,
     cyclic: BTreeSet<NodeId>,
+    swept: BTreeSet<NodeId>,
 }
 
 /// The dirty closure of `roots`, in the order of the ready queue; when the dynamic prerequisites
 /// close a cycle, in the order of the placed references alone ([`placed_closure`]); and when the
 /// placed references close one too, the strongly connected components in the order of the ready
-/// queue, each one's members in cell order, with the members of each cycle.
+/// queue, each one's members in cell order, with the members of each cycle, or, when the
+/// recalculation `sweeps` the cycles, in the order of [`sweep_in_cell_order`].
 fn schedule(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -4954,10 +5074,12 @@ fn schedule(
     areas: &dyn Fn(NodeId) -> Vec<GridArea>,
     reach: ReachFilter<'_>,
     limit: Option<usize>,
+    sweeps: bool,
 ) -> Result<Scheduled, ClosureTooLarge> {
     let acyclic = |order| Scheduled {
         order,
         cyclic: BTreeSet::new(),
+        swept: BTreeSet::new(),
     };
     let every = roots.len() == state.node_count();
     let (closure, ordered) = match cache {
@@ -5009,7 +5131,7 @@ fn schedule(
                     state,
                     inputs,
                     &placed,
-                    inputs.definitions().iteration().enabled(),
+                    sweeps,
                 ),
             }
         }
@@ -5231,7 +5353,7 @@ impl Vertices {
 /// first anchor comes first ordered next, its members in cell order; and the members of the
 /// components that are cycles (more than one node, or a node that reads itself). A group that no
 /// cycle runs through is a component without members: it is done the moment its last producer is
-/// ordered, as in [`order`].
+/// ordered, as in [`order`]. When `iterating`, the order is [`sweep_in_cell_order`]'s.
 fn order_with_cycles(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -5262,6 +5384,10 @@ fn order_with_cycles(
         if members.len() > 1 || reads_itself {
             cyclic.extend(members.iter().map(|member| closure.members[*member]));
         }
+    }
+    if iterating {
+        let (order, swept) = sweep_in_cell_order(state, inputs, closure, &graph, &cyclic);
+        return Scheduled { order, cyclic, swept };
     }
     let mut waiting = vec![0u32; count];
     for vertex in 0..graph.len() {
@@ -5325,145 +5451,102 @@ fn order_with_cycles(
         done.push(comp);
     }
     debug_assert_eq!(order.len(), closure.members.len(), "the components form no cycle");
-    if iterating {
-        interleave_readers(state, inputs, closure, &graph, &mut order, &cyclic);
-    }
-    Scheduled { order, cyclic }
+    Scheduled { order, cyclic, swept: BTreeSet::new() }
 }
 
-/// Which cycle the formulas read are on, as far as they have been looked at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ReadsCycle {
-    /// None looked at yet.
-    Nothing,
-    /// All on this one cycle.
-    One(usize),
-    /// On several cycles, or one on none.
-    Other,
-}
-
-impl ReadsCycle {
-    fn and(self, other: Self) -> Self {
-        match (self, other) {
-            (ReadsCycle::Nothing, other) => other,
-            (held, ReadsCycle::Nothing) => held,
-            (held, other) if held == other => held,
-            _ => ReadsCycle::Other,
-        }
-    }
-}
-
-/// With iteration on, Excel sweeps the cells in cell order and evaluates a formula that only reads a
-/// cycle at its own place in that sweep, with the values the cycle holds then: a reader before the cycle
-/// shows the cycle as the last sweep left it, one between its members mixes new and old, and none is
-/// evaluated again after the last sweep (Excel 16.0.20625.20108, engine case iteration-reader; dc-01coz).
-/// The readers whose every precedent in the order is a member of one cycle are placed among its
-/// members in cell order. `graph` is the graph of `closure`.
-fn interleave_readers(
+/// The order with iteration on, and the formulas below a cycle and on none.
+///
+/// Excel sweeps every formula on a cycle or below one in cell order, all cycles in one sweep,
+/// whatever reads what: a formula ahead of what it reads takes the value the last sweep left there,
+/// one behind it the new value, and none is evaluated again after the last sweep (Excel
+/// 16.0.20625.20108, engine cases iteration-reader, iteration-two-circles,
+/// iteration-two-circles-sheets, iteration-accumulate and iteration-accumulate-read; dc-01coz,
+/// dc-h25d7.3, dc-9a6gq). A formula placed below a cycle may turn out not to read it: [`Sweep`]
+/// decides what each one reads, and this order spares most of the waits.
+///
+/// The other formulas keep the order of the ready queue: each comes after what it reads and before
+/// what the sweep reads of it, the first ready cell next. So one that turns out to read a cycle
+/// (INDIRECT) comes as near its own place in the sweep as its order allows. `graph` is the graph of
+/// `closure`.
+fn sweep_in_cell_order(
     state: &EngineState,
     inputs: &ModelRoot,
     closure: &Closure,
     graph: &Vertices,
-    order: &mut Vec<NodeId>,
     cyclic: &BTreeSet<NodeId>,
-) {
+) -> (Vec<NodeId>, BTreeSet<NodeId>) {
     let members = graph.members;
-    let on_cycle: Vec<bool> = closure.members.iter().map(|node| cyclic.contains(node)).collect();
-    // The cycles: the members of `cyclic` joined where one reads another, each named by one of its
-    // vertices. A group joins the members of a cycle that read it with those it covers.
-    let mut names: Vec<usize> = (0..graph.len()).collect();
-    fn name(names: &mut [usize], mut vertex: usize) -> usize {
-        while names[vertex] != vertex {
-            names[vertex] = names[names[vertex]];
-            vertex = names[vertex];
+    let mut below = vec![false; graph.len()];
+    let mut stack = Vec::new();
+    for (vertex, node) in closure.members.iter().enumerate() {
+        if cyclic.contains(node) {
+            below[vertex] = true;
+            stack.push(vertex);
         }
-        vertex
     }
-    let read_by_cycle: Vec<bool> = (members..graph.len())
-        .map(|group| graph.reached(group).iter().any(|to| on_cycle[*to as usize]))
-        .collect();
-    let mut covers_cycle = vec![false; graph.len() - members];
-    for vertex in (0..members).filter(|vertex| on_cycle[*vertex]) {
+    while let Some(vertex) = stack.pop() {
         for to in graph.reached(vertex).iter().map(|to| *to as usize) {
-            let joined = match to.checked_sub(members) {
-                None => on_cycle[to],
-                Some(group) => {
-                    covers_cycle[group] = true;
-                    read_by_cycle[group]
-                }
-            };
-            if joined {
-                let (one, other) = (name(&mut names, vertex), name(&mut names, to));
-                names[one] = other;
+            if !std::mem::replace(&mut below[to], true) {
+                stack.push(to);
             }
         }
     }
-    for group in (0..covers_cycle.len()).filter(|group| covers_cycle[*group]) {
-        for to in graph.reached(members + group).iter().map(|to| *to as usize) {
-            if on_cycle[to] {
-                let (one, other) = (name(&mut names, members + group), name(&mut names, to));
-                names[one] = other;
-            }
-        }
+    let vertex_of = |node: &NodeId| closure.members.binary_search(node).expect("a member");
+    let mut cells = closure.members.clone();
+    sort_members(state, inputs, &mut cells);
+    let cells: Vec<usize> = cells.iter().map(vertex_of).collect();
+    let mut place = vec![0; members];
+    for (at, vertex) in cells.iter().enumerate() {
+        place[*vertex] = at;
     }
-    let mut cycles: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
-    let mut cycle_of: BTreeMap<NodeId, usize> = BTreeMap::new();
-    for vertex in (0..members).filter(|vertex| on_cycle[*vertex]) {
-        let cycle = name(&mut names, vertex);
-        cycles.entry(cycle).or_default().push(closure.members[vertex]);
-        cycle_of.insert(closure.members[vertex], cycle);
-    }
-    // What each vertex reads: a group what it covers, and a member what it reads directly and
-    // through its groups, which the members' edges have all reached by then.
-    let mut reads = vec![ReadsCycle::Nothing; graph.len()];
-    for vertex in 0..graph.len() {
-        let read = if vertex >= members {
-            reads[vertex]
-        } else if on_cycle[vertex] {
-            ReadsCycle::One(name(&mut names, vertex))
-        } else {
-            ReadsCycle::Other
-        };
+    let sweep: Vec<usize> = cells.iter().copied().filter(|vertex| below[*vertex]).collect();
+    // What a formula of the sweep gives holds nothing back; each waits for the one before it.
+    let swept = |vertex: usize| vertex < members && below[vertex];
+    let mut waiting = vec![0u32; graph.len()];
+    for vertex in (0..graph.len()).filter(|vertex| !swept(*vertex)) {
         for to in graph.reached(vertex) {
-            reads[*to as usize] = reads[*to as usize].and(read);
+            waiting[*to as usize] += 1;
         }
     }
-    let mut readers_in: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
-    for vertex in (0..members).filter(|vertex| !on_cycle[*vertex]) {
-        // Excel's reading covers cycles of two or more cells; a cell that refers only to itself keeps
-        // its readers after it (no Excel reading of that case yet).
-        if let ReadsCycle::One(cycle) = reads[vertex]
-            && cycles[&cycle].len() > 1
-        {
-            readers_in.entry(cycle).or_default().push(closure.members[vertex]);
-        }
+    let mut after = vec![None; members];
+    for pair in sweep.windows(2) {
+        after[pair[0]] = Some(pair[1]);
+        waiting[pair[1]] += 1;
     }
-    if readers_in.is_empty() {
-        return;
-    }
-    let moved: BTreeSet<NodeId> = readers_in.values().flatten().copied().collect();
-    let mut merged: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
-    for (cycle, mut all) in cycles {
-        all.extend(readers_in.get(&cycle).into_iter().flatten().copied());
-        sort_members(state, inputs, &mut all);
-        merged.insert(cycle, all);
-    }
-    let mut placed_cycles = BTreeSet::new();
-    let mut next = Vec::with_capacity(order.len());
-    for node in order.iter() {
-        if moved.contains(node) {
-            continue;
-        }
-        match cycle_of.get(node) {
-            Some(cycle) => {
-                if placed_cycles.insert(*cycle) {
-                    next.extend(merged[cycle].iter().copied());
+    let mut done: Vec<usize> = (members..graph.len()).filter(|group| waiting[*group] == 0).collect();
+    let mut ready: BinaryHeap<Reverse<usize>> = (0..members)
+        .filter(|vertex| waiting[*vertex] == 0)
+        .map(|vertex| Reverse(place[vertex]))
+        .collect();
+    let mut order = Vec::with_capacity(members);
+    loop {
+        while let Some(vertex) = done.pop() {
+            let reached = if swept(vertex) { &[][..] } else { graph.reached(vertex) };
+            let next = after.get(vertex).copied().flatten();
+            for to in reached.iter().map(|to| *to as usize).chain(next) {
+                waiting[to] -= 1;
+                if waiting[to] == 0 {
+                    if to < members {
+                        ready.push(Reverse(place[to]));
+                    } else {
+                        done.push(to);
+                    }
                 }
             }
-            None => next.push(*node),
         }
+        let Some(Reverse(at)) = ready.pop() else {
+            break;
+        };
+        order.push(closure.members[cells[at]]);
+        done.push(cells[at]);
     }
-    *order = next;
+    debug_assert_eq!(order.len(), members, "the formulas above the cycles form none");
+    let swept = sweep
+        .iter()
+        .map(|vertex| closure.members[*vertex])
+        .filter(|node| !cyclic.contains(node))
+        .collect();
+    (order, swept)
 }
 
 /// Sorts the members of a cycle into the order Excel evaluates them in (dc-86f, Excel 16.0.20527,
@@ -5473,29 +5556,8 @@ fn interleave_readers(
 /// order of the file's saved calc chain play no part. Names that fold equal keep their workbook
 /// order.
 fn sort_members(state: &EngineState, inputs: &ModelRoot, members: &mut [NodeId]) {
-    let mut sheets: Vec<(String, usize, calc_value::SheetId)> = inputs
-        .sheets()
-        .iter()
-        .enumerate()
-        .map(|(position, sheet)| {
-            let name = sheet.name().text().to_string_lossy();
-            (calc_value::fold_workbook_name(&name), position, sheet.id())
-        })
-        .collect();
-    sheets.sort();
-    let rank: BTreeMap<calc_value::SheetId, usize> = sheets
-        .iter()
-        .enumerate()
-        .map(|(rank, (_, _, id))| (*id, rank))
-        .collect();
-    members.sort_by_key(|member| {
-        let at = live_anchor(state, *member);
-        (
-            rank.get(&at.sheet()).copied().unwrap_or(usize::MAX),
-            at.row(),
-            at.column(),
-        )
-    });
+    let ranks = sheet_ranks(inputs);
+    members.sort_by_key(|member| place_of(&ranks, live_anchor(state, *member)));
 }
 
 /// The strongly connected component of each vertex of `graph`, numbered from 0, by Tarjan's
@@ -6530,6 +6592,7 @@ fn next_pass(state: &EngineState, work: &mut RecalcWork) -> bool {
         return false;
     }
     work.open_pass(PassReason::IterationSweep(work.passes));
+    work.iterates.begin();
     work.iteration_reads = IterativeReads::default();
     work.pass_start = work
         .progress
@@ -6696,12 +6759,14 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
     let ordered = if work.waves > MAX_WAVES {
         Err(())
     } else {
-        schedule(state, inputs, roots.clone(), None, &areas, None, None).map_err(|_| ())
+        let sweeps = work.iteration.enabled() && !work.iterative_range();
+        schedule(state, inputs, roots.clone(), None, &areas, None, None, sweeps).map_err(|_| ())
     };
     match ordered {
         Ok(Scheduled {
             mut order,
             mut cyclic,
+            mut swept,
         }) => {
             work.invalidated_outside.extend(
                 order
@@ -6721,6 +6786,9 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
                 return;
             }
             work.add_cyclic(state, cyclic);
+            swept.retain(|node| work.admission.scope.contains(live_anchor(state, *node)));
+            work.below = swept;
+            work.iterates.begin();
             for node in &order {
                 let evaluated = work.progress.is_evaluated(*node);
                 work.progress.schedule(*node);
@@ -6906,7 +6974,8 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
             }
         });
     }
-    if work.iteration.enabled() && work.cyclic.contains(&node) {
+    // A wait for a formula of the sweep is for one before `node`, and closes no cycle.
+    if work.iteration.enabled() && work.cyclic.contains(&node) && !work.iterates.contains(on) {
         // An existing cyclic seed can let a static reader finish before the
         // reverse dynamic edge exposes their larger SCC (P14 B7). Find that SCC
         // using the same graph and Tarjan as ordinary ordering, with this pending
@@ -7250,9 +7319,9 @@ fn stage(
         work.pass_start
             .entry(node)
             .or_insert_with(|| Some(starting_value(state, node)));
-        if work.cyclic.contains(&node) {
+        if work.iterates.contains(node) {
             let value = done.result.calculated().map(|(value, _)| value.clone());
-            work.iterates.insert(node, value);
+            work.iterates.now.insert(node, value);
         }
     }
     work.progress.stage(node, done.result);
@@ -8404,7 +8473,7 @@ fn evaluate_unstamped(
                 && functions
                     .is_some_and(|functions| instance.plan().has_provisional_calls(functions)))
             .then_some(node),
-            shared.iterates,
+            shared.iterates.map(|sweep| (sweep, node)),
             excluded,
         );
         local.invocation = Some(
@@ -8522,10 +8591,8 @@ fn evaluate_unstamped(
         let (outcome, cached_stopped) = {
             let mut observation_cells = observation_pin.as_ref().map(|pin| {
                 let mut view = pin.view(state, shared.workbook_facts);
-                view.caller = (!shared
-                    .iterates
-                    .is_some_and(|values| values.contains_key(&node)))
-                .then_some(node);
+                view.caller = (!shared.iterates.is_some_and(|sweep| sweep.contains(node)))
+                    .then_some(node);
                 WorkbookReader::new(view, &observation_uncomputed)
             });
             let mut cached_observed = observation_cells.as_mut().map(|cells| Observed {
@@ -8720,6 +8787,7 @@ fn evaluate_unstamped(
             && !shared.waits_on.contains_key(&on)
             && !shared.ready.contains(&on)
             && !shared.cyclic.contains(&on)
+            && !shared.below.contains(&on)
         {
             return Err(RecalcFailure::UnscheduledRead { formula, cell });
         }
@@ -9476,6 +9544,7 @@ mod expanded_order {
         let acyclic = |order| Scheduled {
             order,
             cyclic: BTreeSet::new(),
+            swept: BTreeSet::new(),
         };
         if let Ok(order) = order_map(state, &closure.to_map()) {
             return acyclic(order);
@@ -9595,107 +9664,56 @@ mod expanded_order {
         }
         debug_assert_eq!(order.len(), nodes.len(), "the components form no cycle");
         if iterating {
-            expanded_interleave(state, inputs, readers_of, &mut order, &cyclic);
+            let (order, swept) = expanded_sweep(state, inputs, readers_of, &cyclic);
+            return Scheduled { order, cyclic, swept };
         }
-        Scheduled { order, cyclic }
+        Scheduled { order, cyclic, swept: BTreeSet::new() }
     }
 
-    /// With iteration on, Excel sweeps the cells in cell order and evaluates a formula that only reads a
-    /// cycle at its own place in that sweep, with the values the cycle holds then: a reader before the cycle
-    /// shows the cycle as the last sweep left it, one between its members mixes new and old, and none is
-    /// evaluated again after the last sweep (Excel 16.0.20625.20108, engine case iteration-reader; dc-01coz).
-    /// The readers whose every precedent in the order is a member of one cycle are placed among its
-    /// members in cell order.
-    fn expanded_interleave(
+    /// [`super::sweep_in_cell_order`], one formula at a time: the first cell whose precedents outside
+    /// the sweep are done, those of the sweep only in their turn.
+    fn expanded_sweep(
         state: &EngineState,
         inputs: &ModelRoot,
         readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
-        order: &mut Vec<NodeId>,
         cyclic: &BTreeSet<NodeId>,
-    ) {
-        let mut precedents: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-        for (node, readers) in readers_of {
+    ) -> (Vec<NodeId>, BTreeSet<NodeId>) {
+        let mut below = cyclic.clone();
+        loop {
+            let more: Vec<NodeId> = readers_of
+                .iter()
+                .filter(|(node, _)| below.contains(node))
+                .flat_map(|(_, readers)| readers.iter().copied())
+                .filter(|reader| !below.contains(reader))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            below.extend(more);
+        }
+        let mut waits: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
+        for (node, readers) in readers_of.iter().filter(|(node, _)| !below.contains(node)) {
             for reader in readers {
-                precedents.entry(*reader).or_default().push(*node);
+                waits.entry(*reader).or_default().insert(*node);
             }
         }
-        // The cycles: the members of `cyclic` in `order` that read one another, found as runs of
-        // members that reach each other; here each group of members joined through readers_of.
-        let mut group_of: BTreeMap<NodeId, usize> = BTreeMap::new();
-        let mut groups: Vec<Vec<NodeId>> = Vec::new();
-        for member in order.iter().filter(|node| cyclic.contains(node)) {
-            if group_of.contains_key(member) {
-                continue;
-            }
-            let index = groups.len();
-            let mut stack = vec![*member];
-            let mut held = Vec::new();
-            group_of.insert(*member, index);
-            while let Some(node) = stack.pop() {
-                held.push(node);
-                let linked = readers_of
-                    .get(&node)
-                    .into_iter()
-                    .flatten()
-                    .chain(precedents.get(&node).into_iter().flatten());
-                for other in linked {
-                    if cyclic.contains(other) && !group_of.contains_key(other) {
-                        group_of.insert(*other, index);
-                        stack.push(*other);
-                    }
-                }
-            }
-            groups.push(held);
+        let mut cells: Vec<NodeId> = readers_of.keys().copied().collect();
+        sort_members(state, inputs, &mut cells);
+        let mut order: Vec<NodeId> = Vec::new();
+        let mut done = BTreeSet::new();
+        while !cells.is_empty() {
+            let turn = cells.iter().position(|node| below.contains(node));
+            let next = (0..cells.len())
+                .find(|at| {
+                    (!below.contains(&cells[*at]) || Some(*at) == turn)
+                        && waits.get(&cells[*at]).is_none_or(|waits| waits.is_subset(&done))
+                })
+                .expect("the formulas above the cycles form none");
+            let node = cells.remove(next);
+            done.insert(node);
+            order.push(node);
         }
-        let mut readers_in: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
-        for node in order.iter() {
-            if cyclic.contains(node) {
-                continue;
-            }
-            let Some(before) = precedents.get(node) else {
-                continue;
-            };
-            let mut owner = None;
-            let mut only_cycle = true;
-            for precedent in before {
-                match group_of.get(precedent) {
-                    Some(group) if owner.is_none_or(|held| held == *group) => owner = Some(*group),
-                    _ => only_cycle = false,
-                }
-            }
-            // Excel's reading covers cycles of two or more cells; a cell that refers only to itself keeps
-            // its readers after it (no Excel reading of that case yet).
-            if only_cycle && let Some(group) = owner && groups[group].len() > 1 {
-                readers_in.entry(group).or_default().push(*node);
-            }
-        }
-        if readers_in.is_empty() {
-            return;
-        }
-        let moved: BTreeSet<NodeId> = readers_in.values().flatten().copied().collect();
-        let mut merged: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
-        for (group, members) in groups.iter().enumerate() {
-            let mut all = members.clone();
-            all.extend(readers_in.get(&group).into_iter().flatten().copied());
-            sort_members(state, inputs, &mut all);
-            merged.insert(group, all);
-        }
-        let mut placed_groups = BTreeSet::new();
-        let mut next = Vec::with_capacity(order.len());
-        for node in order.iter() {
-            if moved.contains(node) {
-                continue;
-            }
-            match group_of.get(node) {
-                Some(group) => {
-                    if placed_groups.insert(*group) {
-                        next.extend(merged[group].iter().copied());
-                    }
-                }
-                None => next.push(*node),
-            }
-        }
-        *order = next;
+        (order, below.difference(cyclic).copied().collect())
     }
 
     /// The strongly connected component of each vertex of `edges` (vertex `i` reaches each of
@@ -10018,7 +10036,6 @@ mod closure_tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_grouped_ordering_with_cycles_is_the_expanded_one() {
         let (mut placed_only, mut circular, mut interleaved, mut acyclic) = (0, 0, 0, 0);
-        let mut failed = 0;
         for seed in 0..16 {
             let iterating = seed % 2 == 0;
             let mut book = crate::random_workbook::RandomWorkbook::new(seed, seed % 5 != 0, iterating);
@@ -10026,8 +10043,7 @@ mod closure_tests {
                 if round > 0 {
                     book.edit();
                 }
-                // The orders are compared whether or not the calculation completes.
-                failed += usize::from(!book.calculate(WorkBudget::UNLIMITED, &mut |_, _, _| {}));
+                book.calculate(WorkBudget::UNLIMITED, &mut |_, _, _| {});
                 // The engine files a 3-D reference as an area for each sheet: a span edge is
                 // filed by hand, and dynamic ones that no evaluation left there.
                 let nodes: Vec<NodeId> = book.state.by_anchor.values().copied().collect();
@@ -10097,9 +10113,10 @@ mod closure_tests {
                     let closure =
                         bounded_closure(state, root, &roots, None, &areas, None, None).unwrap();
                     let expected = expanded_order::schedule(state, root, &closure, &areas);
-                    let found = schedule(state, root, roots, None, &areas, None, None).unwrap();
+                    let found = schedule(state, root, roots, None, &areas, None, None, iterating).unwrap();
                     assert_eq!(found.order, expected.order, "seed {seed} round {round}");
                     assert_eq!(found.cyclic, expected.cyclic, "seed {seed} round {round}");
+                    assert_eq!(found.swept, expected.swept, "seed {seed} round {round}");
                     let key = |node| live_anchor(state, node);
                     if order(&closure, key, key).is_ok() {
                         acyclic += 1;
@@ -10125,7 +10142,7 @@ mod closure_tests {
             }
         }
         // Every way the ordering can end was met.
-        println!("acyclic {acyclic}, placed alone {placed_only}, circular {circular}, interleaved {interleaved}, not calculated {failed}");
+        println!("acyclic {acyclic}, placed alone {placed_only}, circular {circular}, interleaved {interleaved}");
         assert!(acyclic > 1 && placed_only > 5 && circular > 150 && interleaved > 40);
     }
 
@@ -10163,6 +10180,7 @@ mod closure_tests {
             &areas,
             None,
             None,
+            false,
         )
         .unwrap();
         state.readers_cache = cache;
