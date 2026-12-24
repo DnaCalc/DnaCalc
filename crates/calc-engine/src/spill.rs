@@ -263,6 +263,10 @@ impl SpillIndex {
         self.by_anchor.is_empty()
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.by_anchor.len()
+    }
+
     pub(crate) fn get(&self, anchor: CellKey) -> Option<&Spill> {
         self.by_anchor.get(&anchor)
     }

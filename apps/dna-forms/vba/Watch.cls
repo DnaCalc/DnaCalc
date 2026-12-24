@@ -10,6 +10,7 @@ Private WithEvents D As MSForms.ComboBox
 Private WithEvents S As MSForms.SpinButton
 Private WithEvents P As MSForms.TabStrip
 Private WithEvents K As CalcFormsExtra.ColorPalette
+Private WithEvents F As CalcFormsExtra.RibbonButton
 
 Public Sub OnText(ByVal X As MSForms.TextBox)
     Set T = X
@@ -40,6 +41,9 @@ Public Sub OnStrip(ByVal X As MSForms.TabStrip)
 End Sub
 Public Sub OnPalette(ByVal X As CalcFormsExtra.ColorPalette)
     Set K = X
+End Sub
+Public Sub OnFace(ByVal X As CalcFormsExtra.RibbonButton)
+    Set F = X
 End Sub
 
 Private Sub T_Change()
@@ -88,4 +92,10 @@ Private Sub K_Change()
 End Sub
 Private Sub K_MoreClick()
     Note K.Name, "press", ""
+End Sub
+Private Sub F_Click()
+    Note F.Name, "press", ""
+End Sub
+Private Sub F_ArrowClick()
+    Note F.Name, "unfold", ""
 End Sub

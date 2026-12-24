@@ -871,6 +871,9 @@ impl ModelObject {
             && values.is_empty()
         {
             check_lease(self.lease)?;
+            if let Some(control) = crate::calcforms::sheet_control(self.model.identity_space(), &self.object.key, name) {
+                return Ok(control);
+            }
             if let Some(result) = self.model.get_dynamic_property(&self.object, name) {
                 return result.and_then(|value| auto_to_variant(value, &self.model))
                     .map_err(|error| map_auto_error(&*self.model, error));
