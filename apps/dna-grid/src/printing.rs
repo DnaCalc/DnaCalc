@@ -13,7 +13,7 @@ use calc_skin::{
 };
 use dna_formula_ui::style::styled;
 use dna_kit::dialogs::page_setup::{
-    PAPERS, PRINT_ERRORS, PageBreakEdit, PrintAreaEdit, first_page_number, fit_pages, join_title_bands, manual_break_lines,
+    PAPERS, PRINT_ERRORS, PageBreakEdit, PrintArea, first_page_number, fit_pages, join_title_bands, manual_break_lines, print_area_batch,
     print_error_id, print_error_mode, print_margins, print_percentage, selected_print_area, selected_title_band, title_bands,
 };
 use dna_kit::services::{self, ServiceKind};
@@ -35,10 +35,10 @@ enum Scope {
 }
 
 impl Scope {
-    fn area_edits(self) -> &'static [(&'static str, PrintAreaEdit)] {
+    fn area_edits(self) -> &'static [(&'static str, PrintArea)] {
         match self {
-            Self::Selection => &[("print-set-area", PrintAreaEdit::Set), ("print-add-area", PrintAreaEdit::Add)],
-            Self::Sheet | Self::IgnoreArea => &[("print-clear-area", PrintAreaEdit::Clear)],
+            Self::Selection => &[("print-set-area", PrintArea::Set), ("print-add-area", PrintArea::Add)],
+            Self::Sheet | Self::IgnoreArea => &[("print-clear-area", PrintArea::Clear)],
         }
     }
 }
@@ -686,12 +686,12 @@ pub fn set_print_area(session: Session, text: &str) -> Result<(), String> {
 }
 
 /// Save the exact selection shown in preview, then show the resulting worksheet pages.
-pub fn edit_print_area(session: Session, edit: PrintAreaEdit) -> Result<(), String> {
+pub fn edit_print_area(session: Session, edit: PrintArea) -> Result<(), String> {
     edit_preview(session, |target, scope, _| {
         if !scope.area_edits().iter().any(|&(_, allowed)| allowed == edit) {
             return Err("Choose Print Selection to set or add an area, or Print Active Sheet to clear it.".into());
         }
-        Ok(Some((edit.batch(target), Scope::Sheet)))
+        Ok(Some((print_area_batch(edit, target), Scope::Sheet)))
     })
 }
 
