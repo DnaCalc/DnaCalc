@@ -121,7 +121,7 @@ impl App {
             .ok_or_else(busy)?;
         // Its name and folder changed: the object model and the COM registration follow.
         if saved == Ok(true) {
-            self.classic_seen.replace(None);
+            self.com.workbook_renamed();
             self.sync_classic_automation();
             self.publish_workbook();
         }
@@ -231,11 +231,16 @@ mod tests {
     /// when that file has the format Save writes, and Save As offers the name in the file's folder.
     #[test]
     fn save_writes_the_file_it_came_from_only_in_its_own_format() {
-        let opened = shown("Sales.xlsx", Some("C:\\Work\\Sales.xlsx"), SpreadsheetFormat::Xlsx);
-        assert_eq!(opened.saved_in_place().as_deref(), Some(Path::new("C:\\Work\\Sales.xlsx")));
-        let binary = shown("Sales.xlsb", Some("C:\\Work\\Sales.xlsb"), SpreadsheetFormat::Xlsx);
+        let (ours, theirs) = if cfg!(windows) {
+            ("C:\\Work\\Sales.xlsx", "C:\\Work\\Sales.xlsb")
+        } else {
+            ("/home/sam/Sales.xlsx", "/home/sam/Sales.xlsb")
+        };
+        let opened = shown("Sales.xlsx", Some(ours), SpreadsheetFormat::Xlsx);
+        assert_eq!(opened.saved_in_place().as_deref(), Some(Path::new(ours)));
+        let binary = shown("Sales.xlsb", Some(theirs), SpreadsheetFormat::Xlsx);
         assert!(binary.saved_in_place().is_none(), "an .xlsb is saved as a new .xlsx, never over itself");
-        assert_eq!(binary.offered_name(), "C:\\Work\\Sales.xlsx");
+        assert_eq!(binary.offered_name(), ours);
         let new = shown("Book1", None, SpreadsheetFormat::Xlsm);
         assert!(new.saved_in_place().is_none());
         assert_eq!(new.offered_name(), "Book1.xlsm");

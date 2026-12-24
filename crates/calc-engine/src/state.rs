@@ -369,8 +369,8 @@ pub struct EngineState {
     /// use the graph's invalidation and publication candidates instead of a workbook scan.
     pub(crate) certificate_watch: BTreeSet<NodeId>,
     /// The file cache a formula had when its recalculation was refused: kept for Save only, as the cell's cache with
-    /// its file provenance. It is never read as calculated (dc-e6b0j).
-    pub(crate) refused_file_caches: BTreeMap<NodeId, FileCached>,
+    /// its file provenance, and the values its array filled. It is never read as calculated (dc-e6b0j).
+    pub(crate) refused_file_caches: BTreeMap<NodeId, (FileCached, Option<Spill>)>,
     /// Topic to the nodes whose published result stamp read it (dc-snz.23.2). Entries are added
     /// when a result is published and verified against the current stamp when used, so a node
     /// that no longer reads the topic is dropped lazily and never dirtied.
@@ -597,6 +597,7 @@ impl EngineState {
         })
     }
     pub(crate) fn publish_result(&mut self, node: NodeId, at: CellKey, result: FormulaResult) {
+        let array = self.cached_arrays.remove(at);
         let group = self.result_group(node, at);
         let watch = result.stamp().is_some_and(|stamp| {
             !stamp.reads.absences.is_empty()
@@ -624,7 +625,7 @@ impl EngineState {
                 // replaced formula's (rw12 finding 5, dc-iq8o8).
                 match self.results.of(node) {
                     Some(FormulaResult::FileCached(cache)) if !self.entered.contains(&node) => {
-                        self.refused_file_caches.insert(node, cache.clone());
+                        self.refused_file_caches.insert(node, (cache.clone(), array));
                     }
                     // Refused again with no edit in between: the cache the first refusal kept stays (rw13 finding 1).
                     Some(FormulaResult::NotModeled { .. }) if !self.entered.contains(&node) => {}
@@ -1431,9 +1432,24 @@ impl EngineState {
             return None;
         }
         match self.results.of(node)? {
-            FormulaResult::NotModeled { .. } => self.refused_file_caches.get(&node),
+            FormulaResult::NotModeled { .. } => self.refused_file_caches.get(&node).map(|(cache, _)| cache),
             _ => None,
         }
+    }
+
+    /// The values the file held for an array formula that isn't calculated, for Save: as [`Self::cached_array`] while
+    /// the file's values still show, or as [`Self::refused_file_cache`] once the calculation was refused.
+    pub fn uncalculated_file_array(&self, anchor: CellKey) -> Option<Spill> {
+        let node = self.node_at(anchor)?;
+        if self.entered.contains(&node) {
+            return None;
+        }
+        let array = match self.results.of(node)? {
+            FormulaResult::FileCached(_) => self.cached_arrays.get(anchor),
+            FormulaResult::NotModeled { .. } => self.refused_file_caches.get(&node)?.1.as_ref(),
+            FormulaResult::Calculated { .. } => None,
+        }?;
+        array.moved_to(anchor)
     }
 
     /// A local obligation, including Manual range demand retained for the next command.

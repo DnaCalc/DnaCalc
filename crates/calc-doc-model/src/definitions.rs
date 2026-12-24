@@ -9,7 +9,7 @@
 
 use crate::cache::CachedValue;
 use calc_value::{CellKey, GridArea, SheetId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How a file stored an array formula.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -119,6 +119,10 @@ pub struct ExternalSheet {
     pub refresh_error: bool,
     /// The cached values, by row and column.
     pub cells: BTreeMap<(u32, u32), CachedValue>,
+    /// The cells the link caches as blank (a `cell` without a value). Under `refresh_error` they are
+    /// blank and not #REF!: a public workbook that Excel saved holds
+    /// `=SUM(F57+F74+[1]Second!F57)` as 0 where the link has `<cell r="F57"/>`.
+    pub blanks: BTreeSet<(u32, u32)>,
 }
 
 /// A workbook's connections and data model, as `xl/connections.xml` and `xl/model/item.data` hold

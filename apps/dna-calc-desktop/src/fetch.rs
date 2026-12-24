@@ -1,12 +1,12 @@
 //! The desktop's fetch route for WEBSERVICE and IMAGE. `calc_func::fetch_following` holds every
-//! rule (redirects, statuses, bodies); `calc_platform_desktop::winhttp` makes the one GET and
+//! rule (redirects, statuses, bodies); `calc_platform_desktop::http` makes the one GET and
 //! `Background` runs it on a thread of its own and tells the UI thread, which hands the reply to
 //! the server. There is no cross-origin restriction.
 use calc_func::{FetchKind, FetchReply, FetchRequest, FetchRoute, RawResponse, fetch_following};
-use calc_platform_desktop::{Background, winhttp};
+use calc_platform_desktop::{Background, http};
 use std::{cell::Cell, fmt};
 
-/// A route whose replies are announced to the thread that made it, by `WM_BACKGROUND`.
+/// A route whose replies are announced to the thread that made it, by `ThreadMessage::Background`.
 pub struct ThreadedFetch {
     next: Cell<u64>,
     jobs: Background<(u64, FetchKind, FetchReply)>,
@@ -39,7 +39,7 @@ impl FetchRoute for ThreadedFetch {
         self.next.set(id);
         self.jobs.spawn(move || {
             let reply = fetch_following(request.kind, &request.url, &mut |url| {
-                winhttp::get(url).map(|r| RawResponse {
+                http::get(url).map(|r| RawResponse {
                     status: r.status,
                     location: r.location,
                     body: r.body,
@@ -101,10 +101,10 @@ mod tests {
         }
     }
 
-    /// Native-only: a real GET over WinHTTP to a local server, through the shared redirect rules
+    /// Native-only: a real GET over the system's HTTP to a local server, through the shared redirect rules
     /// and the workbook's async path, with no cross-origin policy in between (dc-fetch-f0tp).
     #[test]
-    fn webservice_fetches_over_winhttp_and_follows_redirects() {
+    fn webservice_fetches_natively_and_follows_redirects() {
         let port = serve();
         let mut session = calc_host::HostSession::open(
             std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),

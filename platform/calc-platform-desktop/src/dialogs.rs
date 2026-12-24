@@ -3,6 +3,7 @@
 //! They block the calling thread until the person answers, so an application opens one from a
 //! command it handles, never from a pump. A cancelled dialog is `Ok(None)`. Only the filter text,
 //! which is plain data, is checked by this package's tests: opening a dialog needs a person.
+pub use crate::dialog_choices::{Buttons, FileFilter, Pressed};
 use std::path::PathBuf;
 use windows_sys::Win32::{
     Foundation::HWND,
@@ -11,13 +12,6 @@ use windows_sys::Win32::{
         OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     },
 };
-
-/// One entry of a dialog's file type list: a name and the patterns it shows (`*.xll;*.xlam`).
-#[derive(Clone, Copy, Debug)]
-pub struct FileFilter<'a> {
-    pub name: &'a str,
-    pub patterns: &'a str,
-}
 
 /// The double-null-terminated list the dialog reads: `name\0patterns\0` for each filter.
 pub fn filter_text(filters: &[FileFilter<'_>]) -> Vec<u16> {
@@ -112,26 +106,6 @@ fn run(
     Ok(Some(PathBuf::from(String::from_utf16_lossy(
         &buffer[..length],
     ))))
-}
-
-/// What a [`message`] box offers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Buttons {
-    Ok,
-    YesNo,
-    YesNoCancel,
-    /// Yes, No and Cancel, labelled Save, Don't Save and Cancel, as Excel asks before closing a
-    /// changed workbook. Save answers [`Pressed::Yes`] and Don't Save [`Pressed::No`].
-    SaveDontSaveCancel,
-}
-
-/// What the person pressed in a [`message`] box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pressed {
-    Ok,
-    Yes,
-    No,
-    Cancel,
 }
 
 /// A message box over `owner` (none when null), which blocks until the person answers. Closing the
