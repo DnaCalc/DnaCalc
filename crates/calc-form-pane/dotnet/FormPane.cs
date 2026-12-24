@@ -253,7 +253,7 @@ namespace DnaCalc.Forms
 
         sealed class DnaCalcHost : Host
         {
-            internal const string Command = "FORM.PANE.EVENT";
+            internal const string Command = "_FORM.PANE.EVENT";
             readonly FormPane _pane;
 
             internal DnaCalcHost(FormPane pane) => _pane = pane;

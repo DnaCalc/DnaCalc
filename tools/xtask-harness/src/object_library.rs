@@ -9,6 +9,7 @@
 //! A type that the descriptor does not hold is `object`: its members do not compile, rather than fail in a macro.
 
 use calc_object_model::descriptor::{Descriptor, InvokeKind, Member, Param, ParamFlag, TypeInfo, TypeKind, TypeRef};
+use calc_object_model::addin_events::EVENTS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::process::ExitCode;
@@ -187,7 +188,11 @@ impl Library {
         let members = self.descriptor.members(self.descriptor.id_in("Excel", &ty.name).expect("it was listed"));
         let find = |name: &str, kind| members.iter().find(|member| member.name == name && member.invoke == kind).copied();
         let enumerable = members.iter().any(|member| member.dispid == -4);
-        let interface = if enumerable { ", global::System.Collections.IEnumerable" } else { "" };
+        let mut interface = if enumerable { ", global::System.Collections.IEnumerable" } else { "" }.to_owned();
+        let events = EVENTS.iter().find(|(owner, ..)| *owner == ty.name);
+        if let Some((_, events, _)) = events {
+            write!(interface, ", {events}_Event").unwrap();
+        }
         // A class cannot declare a member of its own name, as in Range.Range, but it can inherit one.
         writeln!(out, "\n    public abstract class {name}Members : ExcelObject{interface}\n    {{").unwrap();
         writeln!(out, "        internal {name}Members(double number) : base(number) {{ }}").unwrap();
@@ -232,9 +237,27 @@ impl Library {
                 }
             }
         }
+        for event in events.iter().flat_map(|(_, _, events)| *events) {
+            let interface = events.expect("it has events").1;
+            // As in Excel's own library, one with the name of a method is reached by the interface alone.
+            let place = if done.contains(*event) { format!("{interface}_Event.") } else { String::new() };
+            let public = if place.is_empty() { "public " } else { "" };
+            writeln!(
+                out,
+                "        {public}event {interface}_{event}EventHandler {place}{event} {{ add => Listen(\"{event}\", value); remove => Ignore(\"{event}\", value); }}"
+            )
+            .unwrap();
+        }
         writeln!(out, "    }}\n\n    public sealed class {name} : {name}Members\n    {{").unwrap();
         writeln!(out, "        internal {name}(double number) : base(number) {{ }}").unwrap();
         if name == "Application" {
+            out.push_str(
+                "\n        /// <summary>The command of this add-in that calls <see cref=\"RaiseEvents\"/>. The workbook program runs\n\
+                 \x20       /// it after an event that the add-in listens to. Excel-DNA sets it.</summary>\n\
+                 \x20       public static string EventCommand { get => s_eventCommand; set => s_eventCommand = value; }\n\
+                 \n        /// <summary>Run the handlers of the events that have happened.</summary>\n\
+                 \x20       public static void RaiseEvents() => TakeEvents();\n",
+            );
             out.push_str(
                 "\n        /// <summary>The workbook program that this add-in runs in. `excel` calls the C API: with Excel-DNA,\n\
                  \x20       /// it is `XlCall.Excel`.</summary>\n\
@@ -244,6 +267,19 @@ impl Library {
         }
         out.push_str("    }\n");
         out
+    }
+
+    /// The delegates and the interface of an object's events, with the names that .NET gives Excel's own.
+    fn events(&self, interface: &str, events: &[&str]) -> String {
+        let members = self.descriptor.members(self.descriptor.id_in("Excel", interface).expect("it is described"));
+        let (mut delegates, mut listed) = (String::new(), String::new());
+        for event in events {
+            let member = members.iter().find(|member| member.name == *event).expect("it is described");
+            let (parameters, _) = self.parameters(member);
+            writeln!(delegates, "    public delegate void {interface}_{event}EventHandler({parameters});").unwrap();
+            writeln!(listed, "        event {interface}_{event}EventHandler {event};").unwrap();
+        }
+        format!("\n{delegates}\n    public interface {interface}_Event\n    {{\n{listed}    }}\n")
     }
 
     fn property(&self, out: &mut String, name: &str, get: Option<&Member>, put: Option<&Member>) {
@@ -305,6 +341,9 @@ fn classes() -> String {
         writeln!(out, "                case \"{name}\": return new {name}(number);").unwrap();
     }
     out.push_str("                default: return new ExcelObject(number);\n            }\n        }\n    }\n");
+    for (_, interface, events) in EVENTS {
+        out.push_str(&library.events(interface, events));
+    }
     for (name, ty) in &library.classes {
         out.push_str(&library.class(name, ty));
     }
@@ -321,7 +360,7 @@ mod tests {
     fn the_classes_have_the_names_and_shapes_that_c_sharp_authors_use() {
         let classes = classes();
         for expected in [
-            "public abstract class ApplicationMembers : ExcelObject\n",
+            "public abstract class ApplicationMembers : ExcelObject, AppEvents_Event\n",
             "public sealed class Worksheet : WorksheetMembers",
             "public abstract class SheetsMembers : ExcelObject, global::System.Collections.IEnumerable",
             // app.Range["A1"] and range.Offset[1, 0], and Address with and without brackets.
@@ -333,6 +372,11 @@ mod tests {
             "public dynamic Value2 { get => (Get(\"Value2\")); set => Put(\"Value2\", value); }",
             "DefaultParameterValue((global::Microsoft.Office.Interop.Excel.XlSortOrder)(1))] global::Microsoft.Office.Interop.Excel.XlSortOrder @Order1",
             "public static Application Connect(",
+            "public abstract class WorksheetMembers : ExcelObject, DocEvents_Event\n",
+            "public delegate void AppEvents_SheetChangeEventHandler(object @Sh, global::Microsoft.Office.Interop.Excel.Range @Target);",
+            "public event AppEvents_SheetCalculateEventHandler SheetCalculate {",
+            // Worksheet has a method of this name.
+            "        event DocEvents_CalculateEventHandler DocEvents_Event.Calculate {",
             "case \"Range\": return new Range(number);",
         ] {
             assert!(classes.contains(expected), "{expected}");

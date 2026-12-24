@@ -34,6 +34,56 @@ namespace Microsoft.Office.Interop.Excel
             if (_number != 0) s_unused.Enqueue(_number);
         }
 
+        // The command that takes events, and the handlers by the number of the object and the event.
+        private protected static string s_eventCommand;
+        static readonly Dictionary<(double, string), (ExcelObject Source, Delegate Handlers)> s_handlers =
+            new Dictionary<(double, string), (ExcelObject, Delegate)>();
+
+        internal void Listen(string name, Delegate handler)
+        {
+            if (string.IsNullOrEmpty(s_eventCommand))
+                throw new InvalidOperationException("Set Application.EventCommand to a command that calls Application.RaiseEvents before listening to events.");
+            bool first = !s_handlers.TryGetValue((_number, name), out var held);
+            if (first) Send(_number, name, "listen", new object[] { s_eventCommand });
+            // This also keeps the object and its number.
+            s_handlers[(_number, name)] = (this, Delegate.Combine(held.Handlers, handler));
+        }
+
+        internal void Ignore(string name, Delegate handler)
+        {
+            if (!s_handlers.TryGetValue((_number, name), out var held)) return;
+            Delegate left = Delegate.Remove(held.Handlers, handler);
+            if (left != null)
+            {
+                s_handlers[(_number, name)] = (held.Source, left);
+                return;
+            }
+            Send(_number, name, "listen", new object[] { "" });
+            s_handlers.Remove((_number, name));
+        }
+
+        internal static void TakeEvents()
+        {
+            while (true)
+            {
+                object[,] told = (object[,])s_excel(XlDnaObject, new object[] { 0.0, "", "event", "" });
+                if ((string)told[0, 0] != "s") return;
+                object[] arguments = new object[told.GetLength(0) - 2];
+                for (int i = 0; i < arguments.Length; i++)
+                {
+                    string type = (string)told[2 + i, 0];
+                    arguments[i] = type[0] == 'o' ? Classes.Make(type.Substring(2), (double)told[2 + i, 1]) : Value(type[0], told[2 + i, 1]);
+                }
+                if (!s_handlers.TryGetValue(((double)told[0, 1], (string)told[1, 0]), out var held)) continue;
+                foreach (Delegate handler in held.Handlers.GetInvocationList())
+                {
+                    // Excel goes on after an exception in a handler too.
+                    try { handler.DynamicInvoke(arguments); }
+                    catch (System.Reflection.TargetInvocationException why) { Console.Error.WriteLine(why.InnerException); }
+                }
+            }
+        }
+
         internal static void Attach(Func<int, object[], object> excel) =>
             s_excel = excel ?? throw new ArgumentNullException(nameof(excel));
 

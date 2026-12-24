@@ -214,6 +214,7 @@
     {"id":"classic.print-scale","args":{"type":["string","number"]},"label":"Print Scale","enabled_when":"block:grid && mode:ready && writable","state_binding":"page-scale","idMso":["PageScaleToFitScale"]},
     {"id":"classic.print-selection","args":null,"label":"Print Selection…","enabled_when":"block:print-preview && mode:ready"},
     {"id":"classic.print-titles","args":null,"label":"Print Titles","enabled_when":"block:grid && mode:ready && writable","idMso":["PrintTitles"]},
+    {"id":"classic.processor","args":null,"label":"Processor","enabled_when":"block:grid && mode:ready && writable"},
     {"id":"classic.protect-sheet","args":null,"label":"Protect Sheet","enabled_when":"block:grid && mode:ready && writable","state_binding":"sheet-protected","idMso":["SheetProtect"]},
     {"id":"classic.protect-workbook","args":null,"label":"Protect Workbook","enabled_when":"block:grid && mode:ready && writable","state_binding":"structure-protected","idMso":["ReviewRestrictEditing"]},
     {"id":"classic.remove-duplicates","args":null,"label":"Remove Duplicates","enabled_when":"block:grid && mode:ready && writable","idMso":["RemoveDuplicates"]},
@@ -780,7 +781,7 @@
     {"id":"inspector.dependency-toggle","args":{},"label":"Toggle dependency branch","enabled_when":"!editing && !mode:key-tips"},
     {"id":"inspector.dependents","args":null,"label":"Dependents"},
     {"id":"inspector.details","args":null,"label":"Cell details"},
-    {"id":"inspector.dock","args":null,"label":"Inspector panel"},
+    {"id":"inspector.dock","args":null,"label":"Inspector","chords":[{"chord":"Ctrl+Alt+2","layer":"shell"},{"chord":"Alt+Shift+2","layer":"shell"}]},
     {"id":"inspector.dock-side","args":null,"label":"Move Inspector panel"},
     {"id":"inspector.enlarge","args":null,"label":"Enlarge Inspector"},
     {"id":"inspector.filter","args":{},"label":"Show rows from Trace"},
@@ -952,7 +953,7 @@
     {"id":"view.close-companion","args":null,"label":"Close the view beside this one"},
     {"id":"view.companion","args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"label":"Open a view beside this one"},
     {"id":"view.forms","args":null,"label":"Show App builder"},
-    {"id":"view.inspector","args":null,"label":"Show Inspector","chords":[{"chord":"Ctrl+Alt+2","layer":"shell"},{"chord":"Alt+Shift+2","layer":"shell"}]},
+    {"id":"view.inspector","args":null,"label":"Show Inspector"},
     {"id":"view.macro-back","args":null,"label":"Previous view or cell","enabled_when":"!editing","chords":[{"chord":"Alt+ArrowLeft","when":"!editing","layer":"component"}]},
     {"id":"view.map","args":null,"label":"Show Model map","chords":[{"chord":"Ctrl+Alt+4","layer":"shell"},{"chord":"Alt+Shift+4","layer":"shell"}]},
     {"id":"view.notebook","args":null,"label":"Show Notebook","chords":[{"chord":"Ctrl+Alt+3","layer":"shell"},{"chord":"Alt+Shift+3","layer":"shell"}]},
@@ -970,6 +971,6 @@
     "watch-window"
   ],
   "extensions": {"dnakode.live-tree":"1.0.0"},
-  "tools": ["table.row-panel","explorer.dock"],
+  "tools": ["table.row-panel","explorer.dock","inspector.dock"],
   "icons": ["new","open","save","print","print-preview","spelling","cut","copy","paste","format-painter","toolbar-menu","undo","redo","hyperlink","auto-sum","sort-ascending","sort-descending","chart","chart-hierarchy","chart-statistic","chart-waterfall","map","symbol","text-to-columns","subtotal","remove-duplicates","zoom","zoom-100","zoom-selection","chart-column","chart-column-stacked","chart-column-percent","chart-bar","chart-bar-stacked","chart-bar-percent","chart-line","chart-line-stacked","chart-line-percent","chart-area","chart-area-stacked","chart-area-percent","chart-pie","chart-doughnut","chart-scatter","chart-combo","chart-bubble","chart-treemap","chart-sunburst","chart-histogram","chart-pareto","chart-box-whisker","chart-funnel","chart-stock","chart-radar","chart-radar-markers","chart-radar-filled","sparkline-line","sparkline-column","sparkline-win-loss","help","find","bold","italic","underline","font-size-up","font-size-down","align-top","align-middle","align-bottom","orientation","wrap-text","fill-down","clear","double-underline","align-left","align-center","align-right","merge-center","currency","percent","comma","increase-decimal","decrease-decimal","increase-indent","decrease-indent","fill-color","shape-fill","shape-outline","font-color","draw-border","draw-border-grid","erase-border","insert-function","functions-recent","functions-financial","functions-logical","functions-text","functions-date","functions-lookup","functions-math","functions-more","calculation-options","border-none","border-bottom","border-double-bottom","border-thick-bottom","border-top","border-left","border-right","border-top-bottom","border-top-double-bottom","border-top-thick-bottom","border-all","border-outside","border-thick-outside","conditional-formatting","format-as-table","cell-styles","insert-cells","delete-cells","format-cells","sort-filter","sort","filter","filter-clear","filter-reapply","filter-advanced","add-ins","table","table-resize","table-to-range","pivot-table","pivot-table-suggested","pivot-chart","chart-suggested","form","shapes","icon-picture","model-3d","smart-art","screenshot","pictures","slicer","timeline","comment","comment-new","comment-delete","comment-previous","comment-next","comments","note","check-box","check-box-ticked","text-box","header-footer","word-art","signature","embedded-object","equation","themes","theme-colors","theme-fonts","theme-effects","page-margins","page-orientation","page-size","print-area","page-breaks","sheet-background","print-titles","bring-forward","send-backward","selection-pane","align-objects","group-objects","rotate-object","name-manager","define-name","name-in-formula","names-from-selection","trace-precedents","trace-dependents","remove-arrows","show-formulas","error-checking","evaluate-formula","watch-window","calculate-now","calculate-sheet","get-data","connections","text-file","recent","refresh","properties","data-types","flash-fill","data-validation","consolidate","what-if","forecast","outline-group","outline-ungroup","detail-show","detail-hide","thesaurus","workbook-statistics","performance","accessibility","translate","changes","protect-sheet","protect-workbook","edit-ranges","unshare","ink","view-normal","view-page-breaks","view-page-layout","custom-views","navigation","focus-cell","window-new","windows-arrange","freeze-panes","window-split","window-hide","window-unhide","side-by-side","scroll-together","window-reset","windows-switch","macros","macro-record","eye","chart-element","chart-layout","chart-colors","chart-styles","switch-row-column","select-data","move-chart"]
 }
