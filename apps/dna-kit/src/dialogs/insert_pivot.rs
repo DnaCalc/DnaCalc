@@ -1,6 +1,7 @@
 //! Insert > PivotTable > From Table/Range: asks for the records and for the place of the new PivotTable. The names of
 //! the window and its fields are those of Microsoft's page "Create a PivotTable to analyze worksheet data". Its box for
-//! the Data Model is not offered. PivotTable Analyze > Move PivotTable asks for the place alone.
+//! the Data Model is not offered. PivotTable Analyze > Move PivotTable asks for the place alone,
+//! and Change Data Source for the records alone.
 
 use super::sheet_tabs::parse_sheet;
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
@@ -8,7 +9,7 @@ use crate::pivots::ActivePivot;
 use crate::{Live, Session, Watch};
 use calc_skin::address::quoted_sheet;
 use calc_skin::grid::{Area, Sheet};
-use calc_skin::{ModelChange, WorkbookSummary, query};
+use calc_skin::{ModelChange, PivotEdit, WorkbookSummary, query};
 use leptos::prelude::*;
 
 const RANGE: FieldId = "insert-pivot.range";
@@ -143,6 +144,56 @@ pub static MOVE: Family = Family {
     commit: |state, target| {
         let to = reference(state, LOCATION, target.sheet).filter(|area| area.0 == area.1).ok_or("Reference isn't valid.")?.0;
         Ok(Commit::Edit(target.batch("Move PivotTable", ModelChange::MovePivot { at: target.active, to })))
+    },
+    act: Family::no_act,
+    done: Family::no_done,
+    modal: true,
+};
+
+/// Change Data Source, for the PivotTable at the active cell. A data model or another connection is not offered.
+pub static SOURCE: Family = Family {
+    id: "pivot-source",
+    command: "classic.pivot-source",
+    label: "Change Data Source",
+    chords: &[],
+    when: "mode:ready && writable",
+    target: |session| {
+        session.local::<ActivePivot>().0.with_untracked(Option::is_some).then_some(()).ok_or("Select a cell of a PivotTable.")?;
+        Target::selection(session)
+    },
+    spec: |_| Spec {
+        id: "pivot-source",
+        title: "Change PivotTable Data Source",
+        accept: "OK",
+        tabs: vec![Tab {
+            id: "pivot-source",
+            label: "Change PivotTable Data Source",
+            fields: vec![
+                Field::new(RANGE, "Select a table or range. &Table/Range:", Kind::Edit { max_length: 255 }),
+                Field::new(SHEETS, "", Kind::Edit { max_length: 0 }),
+            ],
+        }],
+    },
+    begin: Family::no_read,
+    poll: |session, _, state| {
+        let Some((book, pivot)) = session.summary().zip(session.local::<ActivePivot>().0.get()) else { return Live::Loading };
+        state.set_text(RANGE, pivot.source.clone().unwrap_or_default());
+        state.set_text(SHEETS, listed(sheets(&book)));
+        state.settle();
+        Live::Ready(())
+    },
+    end: Family::no_end,
+    enabled: |_, _| true,
+    shown: |_, field| field != SHEETS,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    commit: |state, target| {
+        // The source may be a table or a name, which stays as it is.
+        if !state.changed(RANGE) {
+            return Ok(Commit::Nothing);
+        }
+        let source = reference(state, RANGE, target.sheet).ok_or("Data source reference is not valid.")?;
+        Ok(Commit::Edit(target.batch("Change Data Source", ModelChange::ChangePivot { at: target.active, change: PivotEdit::Source(source) })))
     },
     act: Family::no_act,
     done: Family::no_done,
