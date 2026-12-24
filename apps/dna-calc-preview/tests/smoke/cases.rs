@@ -20271,6 +20271,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("a cell under the text keeps its own text", "[...document.querySelectorAll('.dna-incoming-text')].every(shown => shown.textContent === '')"),
         ],
     },
+    // dc-jpzps: the page runs VBA as compiled code. Module1.Handled loops until Esc raises error 18, which its handler
+    // writes to B2; Module1.Endless has no handler.
+    Case {
+        name: "Classic stops a macro that never ends with Esc, by way of its error handler where it has one",
+        actions: &[
+            Action::WriteDownload("MacroEndless.xlsm", include_bytes!("../fixtures/macro-endless.xlsm")),
+            Action::UploadDownloadTo("MacroEndless.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroEndless.xlsm")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Handled"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Handled()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("#dna-prompt-text", "Module1.Handled is running. Press Esc to stop it.")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-prompt]")),
+            Action::Wait(Check::Text("[data-cell=B2]", "18")),
+            Action::Wait(Check::Text("[data-cell=B3]", "TRUE")),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Endless"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Endless()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("#dna-prompt-text", "Module1.Endless is running. Press Esc to stop it.")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Module1.Endless was stopped.")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-prompt]")),
+        ],
+        checks: &[Check::Text("[data-cell=B2]", "18"), Check::Text("[data-cell=B4]", "running")],
+    },
     // dc-3uddm, dc-6jmhe: Module1.Ask counts in B2, asks with MsgBox into B3 and InputBox into B4, counts in B5.
     Case {
         name: "Classic answers a macro's MsgBox and InputBox and the macro runs on from there",
