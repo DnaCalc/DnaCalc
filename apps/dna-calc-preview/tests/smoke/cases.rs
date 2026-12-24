@@ -26207,6 +26207,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
             // PivotTable Options: no grand totals for rows, and a name.
+            Action::Wait(Check::Js("the widths are noted", "!!(window.pivotWidths = ['B5', 'C5', 'D5'].map(cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect().width).join())")),
             Action::ContextClick("[data-cell=C4]", false),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.pivot-options']"),
             Action::Wait(Check::Rendered("[data-dialog='pivot-options'][data-dialog-ready='true']", true)),
@@ -26228,7 +26229,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("dialog")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::WaitWorkbook(Check::Text("[data-cell=E6]", "62")),
-            Action::Wait(Check::Js("the widths are back", "['B', 'C', 'D'].every(column => document.querySelector(`[data-cell=${column}5]`).getBoundingClientRect().width === 64)")),
+            Action::Wait(Check::Js("the widths are back", "window.pivotWidths === ['B5', 'C5', 'D5'].map(cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect().width).join()")),
             // Without the last record.
             Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableData.PivotTableEditDataSource"]),
             Action::Wait(Check::Rendered("[data-dialog='pivot-source'][data-dialog-ready='true']", true)),
