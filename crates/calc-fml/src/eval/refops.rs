@@ -133,6 +133,24 @@ pub(super) fn implicit(value: &CalcValue, at: CellKey) -> CalcValue {
     }
 }
 
+/// The cells of `value`, the data rows of a table's columns, in the row of a formula at `at`.
+pub(super) fn this_row(value: &CalcValue, at: CellKey) -> CalcValue {
+    let CoreRef::Reference(reference) = value.core_ref() else {
+        return value.clone();
+    };
+    let [rows] = reference.areas() else {
+        return CalcValue::error(WorksheetErrorCode::Value);
+    };
+    let (top, left, bottom, right) = bounds(*rows);
+    if !(top..=bottom).contains(&at.row()) {
+        return CalcValue::error(WorksheetErrorCode::Value);
+    }
+    match ReferenceLike::from_areas(vec![area(*rows, at.row(), left, at.row(), right)]) {
+        Ok(reference) => CalcValue::reference(reference),
+        Err(_) => CalcValue::error(WorksheetErrorCode::Value),
+    }
+}
+
 /// The cell implicit intersection picks of `reference` for a formula at `at`, if any.
 pub(super) fn intersect_cell(reference: &ReferenceLike, at: CellKey) -> Option<CellKey> {
     let [area] = reference.areas() else {
@@ -249,6 +267,25 @@ mod tests {
             joined.as_reference().map(ReferenceLike::area_count),
             Some(2)
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_cells_of_this_row() {
+        let (one, _) = sheets();
+        let c2_e10 = reference(one, (2, 3), (10, 5));
+        for column in [1, 4, 9] {
+            assert_eq!(
+                this_row(&c2_e10, at(one, 5, column)),
+                reference(one, (5, 3), (5, 5))
+            );
+        }
+        for row in [1, 11] {
+            assert_eq!(
+                this_row(&c2_e10, at(one, row, 4)),
+                CalcValue::error(WorksheetErrorCode::Value)
+            );
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

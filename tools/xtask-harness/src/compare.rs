@@ -884,7 +884,11 @@ fn run_workbook_with_code(
             calc_mode: Some(CalcMode::Automatic),
             calculate_before_save: None,
             precision_as_displayed: None,
-            locale: capture_locale(capture),
+            // A saved-value run may name the region it supposes the file was calculated in.
+            locale: saved_origin
+                .and_then(|origin| origin["culture"].as_str())
+                .and_then(calc_host::FormatProfile::for_culture)
+                .or_else(|| capture_locale(capture)),
             time_leading_zero: false,
         },
     );
@@ -962,10 +966,14 @@ fn run_workbook_with_code(
     let model = Some(Arc::clone(host.loaded().model()));
     // The clock NOW, TODAY and a date read without a year use: the one Excel's calculation read
     // (the capture's setting calculation_clock); a capture without one leaves those refused.
-    host.set_clock(capture_clock(capture));
+    host.set_clock(capture_clock(capture).or_else(|| {
+        saved_origin
+            .filter(|origin| !origin.is_null())
+            .and_then(|origin| crate::compare_saved::clock(fixture).or_else(|| origin["clock"].as_f64()))
+    }));
     // dc-uar: the file Excel opened and Excel's own facts, which CELL and INFO read; a capture
     // without them leaves those refused.
-    host.set_file(capture_file(capture));
+    host.set_file(capture_file(capture).or_else(|| crate::compare_saved::file(saved_origin?)));
     host.set_application(capture_application(capture));
     let applied = host.recalc_context();
     let context = run_context(&applied);
@@ -2228,6 +2236,63 @@ mod tests {
         )
         .unwrap();
         assert_eq!(report.counts.matched, 1);
+    }
+
+    #[test]
+    fn saved_reference_reads_the_clock_from_the_saved_now_and_keeps_its_readers() {
+        // Authored control of the reader, not new Excel evidence.
+        let base = include_bytes!(
+            "../../../crates/calc-engine/tests/fixtures/excel-calc-probes/P08/observer-cold-off-01.xlsm"
+        );
+        let run = |now: &str| {
+            let sheet = format!(
+                r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">
+            <c r="A1"><f ca="1">NOW()</f><v>{now}</v></c><c r="B1"><f ca="1">TODAY()+1</f><v>46001</v></c>
+            <c r="C1"><f>YEAR(B1)</f><v>2025</v></c><c r="D1"><f ca="1">OFFSET(C1,0,0)</f><v>2025</v></c>
+            <c r="E1"><f ca="1">RAND()</f><v>0.5</v></c><c r="F1"><f ca="1">TODAY()</f><v>46000</v></c></row></sheetData></worksheet>"#
+            );
+            let bytes = crate::oracle_cases::replace_package_parts(
+                base,
+                &BTreeMap::from([("xl/worksheets/sheet1.xml".into(), sheet.into_bytes())]),
+            )
+            .unwrap();
+            let capture =
+                crate::compare_inventory::source_record(&bytes, "authored-clock-control.xlsm")
+                    .unwrap();
+            let origin = json!({"application":"Microsoft Excel","app_version":"16.0300","culture":"de-DE",
+                "file_version":{"appName":"xl","lastEdited":"7","lowestEdited":"7","rupBuild":"30527","codeName":"{82680DD9-3F13-7979-5B5F-3D2375947C00}"},"evidence":{"control":"authored test, not Excel provenance"}});
+            let run = run_workbook_with_saved(
+                &bytes,
+                None,
+                None,
+                &capture,
+                NumericMode::Fast,
+                false,
+                Some(&origin),
+            )
+            .unwrap();
+            let (reference, info) = run.saved_reference.as_ref().unwrap();
+            assert_eq!(info["culture"], "de-DE");
+            let report = judge(
+                reference,
+                &run.results,
+                &run.record,
+                &VerdictPolicy::default(),
+            )
+            .unwrap();
+            let seen = reference
+                .observations
+                .iter()
+                .filter(|o| o.cell.sheet() == capture.formulas[0].cell.sheet())
+                .map(|o| o.cell.a1())
+                .collect::<Vec<_>>();
+            (seen, report.counts.mismatched, info["clock"].clone())
+        };
+        let (seen, mismatched, clock) = run("46000.25");
+        assert_eq!(seen, ["A1", "B1", "C1", "D1", "F1"]);
+        assert_eq!((mismatched, clock), (0, json!(46000.25)));
+        // NOW and TODAY saved in different calculations tell no clock.
+        assert_eq!(run("45999.25").2, serde_json::Value::Null);
     }
 
     #[test]

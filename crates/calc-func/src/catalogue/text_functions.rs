@@ -77,7 +77,7 @@ fn cased(site: &Site<'_>, a: &[CalcValue], kernel: fn(&ExcelText) -> ExcelText) 
 /// refused under the ja-JP, ko-KR and zh-CN profiles (bead dc-zsn.3).
 fn single_byte(site: &Site<'_>) -> Step<()> {
     match site.environment().and_then(|e| e.profile.as_ref()) {
-        Some(p) if matches!(p.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn) => {
+        Some(p) if matches!(p.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn | LocaleId::ZhTw) => {
             Err(site.not_modelled(None))
         }
         _ => Ok(()),

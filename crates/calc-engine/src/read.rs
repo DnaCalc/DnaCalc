@@ -2350,7 +2350,7 @@ impl<'a> WorkbookReader<'a> {
         let (first, last) = (area.first(), area.last());
         let width = u64::from(area.column_count());
         let ref_error = [CalcValue::error(WorksheetErrorCode::Ref)];
-        let gap = |count: u64, sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>| {
+        let gap = |from: u64, count: u64, sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>| {
             if count == 0 {
                 return ControlFlow::Continue(());
             }
@@ -2360,8 +2360,13 @@ impl<'a> WorkbookReader<'a> {
             if !held.refresh_error {
                 return sink(CellRun::Blank(count));
             }
-            for _ in 0..count {
-                sink(CellRun::Values(&ref_error))?;
+            for index in from..from + count {
+                let at = (first.row() + (index / width) as u32, first.column() + (index % width) as u32);
+                if held.blanks.contains(&at) {
+                    sink(CellRun::Blank(1))?;
+                } else {
+                    sink(CellRun::Values(&ref_error))?;
+                }
             }
             ControlFlow::Continue(())
         };
@@ -2380,11 +2385,11 @@ impl<'a> WorkbookReader<'a> {
                 continue;
             }
             let index = u64::from(row - first.row()) * width + u64::from(column - first.column());
-            gap(index - next, sink)?;
+            gap(next, index - next, sink)?;
             sink(CellRun::Values(&[cached.to_value()]))?;
             next = index + 1;
         }
-        gap(end - next, sink)
+        gap(next, end - next, sink)
     }
 }
 
