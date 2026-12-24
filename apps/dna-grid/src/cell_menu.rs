@@ -168,7 +168,7 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
                     insert_delete::DELETE => !allowed.delete_rows && !allowed.delete_columns,
                     format_cells::OPEN => !allowed.format_cells,
                     hyperlink::OPEN => menu.locked || !allowed.insert_hyperlinks,
-                    super::pivot_menu::REFRESH | super::pivot_menu::REMOVE | SUMMARIZE | SHOW => true,
+                    super::pivot_menu::REFRESH | super::pivot_menu::REMOVE | super::pivot_menu::REMOVE_VALUES | super::pivot_menu::DELETE | SUMMARIZE | SHOW => true,
                     paste_special::OPEN | "grid.clear-contents" | super::column_entries::OPEN | define_name::OPEN => menu.locked,
                     _ => false,
                 };

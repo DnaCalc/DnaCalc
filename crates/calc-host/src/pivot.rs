@@ -1553,6 +1553,23 @@ pub(crate) struct PivotCut {
     pub(crate) to: GridArea,
 }
 
+/// The edits that take the pivot at `at` off its worksheet with its report filters, their contents and their formats.
+/// Cells beside the filters stay, and so does the cache, as when all its cells are cleared.
+pub fn prepare_pivot_delete(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    let table = crate::pivot_design::table_with(host, at).ok_or("Choose a cell inside the PivotTable")?;
+    let filters = if table.collapsed { 0 } else { table.page_fields.len() };
+    let areas = [vec![table.area], page_cells(table, table.area.first(), filters)?].concat();
+    let range = calc_value::ReferenceLike::from_areas(areas.clone()).map_err(|_| fail("Invalid pivot area"))?;
+    let mut edits: Vec<_> = areas.into_iter().map(|area| CellEdit::Clear { area }).collect();
+    edits.extend(crate::prepare_clear(host, &range, crate::ClearWhat::Formats).map_err(|error| error.to_string())?);
+    let mut after = (**host.model().definitions().pivots()).clone();
+    for sheet in after.sheets.values_mut() {
+        sheet.tables.retain(|held| held.part != table.part);
+    }
+    edits.push(CellEdit::Pivots(Arc::new(after)));
+    Ok(edits)
+}
+
 /// Draws the pivot `part` on `sheet` with its first cell at `destination`, on any worksheet, and empties its old cells.
 /// `pending` are edits of cells that go before it.
 /// The edits that draw the pivot `part` at `destination`, which can stand on `added`, a worksheet that the batch adds.

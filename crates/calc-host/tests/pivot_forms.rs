@@ -785,6 +785,33 @@ fn dc_2y7n7__a_pivot_table_moves_to_a_new_worksheet_with_its_filters_and_its_rea
 
 #[test]
 /// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__a_deleted_pivot_table_leaves_the_cells_beside_its_filters() {
+    let mut book = started(&PivotFields { rows: vec![0], values: vec![(3, "sum".into())], pages: vec![2], ..Default::default() });
+    let tables = |book: &HostSession| book.host().model().definitions().pivots().tables().count();
+    let (cells, table) = (shown(&book), book.host().model().definitions().pivots().tables().next().unwrap().clone());
+    let first = table.area.first();
+    let at = |row: u32, column: u32| CellKey::new(first.sheet(), row, column).unwrap();
+    let (filter, beside) = (at(first.row() - 2, 1), at(first.row() - 2, 5));
+    assert_ne!(cell(&book, filter), "");
+    assert!(book.dispatch(SkinIntent::EnterCell { at: beside, text: "mine".into() }).accepted());
+    let edits = calc_host::prepare_pivot_delete(book.host(), first).unwrap();
+    commit(&mut book, edits);
+    assert_eq!((tables(&book), cell(&book, filter), cell(&book, first), cell(&book, beside)), (0, String::new(), String::new(), "mine".into()));
+    assert_eq!(book.host().number_format(table.area.last()), book.host().number_format(at(40, 20)));
+    assert_eq!(calc_host::prepare_pivot_delete(book.host(), first).unwrap_err(), "Choose a cell inside the PivotTable");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!((tables(&book), shown(&book), cell(&book, beside).as_str()), (1, cells, "mine"));
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    assert_eq!(cell(&book, beside), "mine");
+    let place = book.host().sheets().iter().position(|sheet| sheet.id() == first.sheet()).unwrap();
+    let book = open(&saved(&mut book));
+    let sheet = book.host().sheets()[place].id();
+    let again = |at: CellKey| cell(&book, CellKey::new(sheet, at.row(), at.column()).unwrap());
+    assert_eq!((tables(&book), again(first), again(beside)), (0, String::new(), "mine".into()));
+}
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
 fn dc_2y7n7__a_pivot_table_reads_a_table_or_a_defined_name_by_its_name() {
     use calc_host::PivotRecords;
     let mut book = started(&PivotFields { rows: vec![0], values: vec![(3, "sum".into())], ..Default::default() });

@@ -26190,6 +26190,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("dialog")),
             Action::WaitWorkbook(Check::Text("[data-cell=D7]", "40")),
             Action::Wait(Check::Text("[data-cell=A3]", "Sum of Amount")),
+            // Off the worksheet, and back.
+            Action::ContextClick("[data-cell=A3]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-delete']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=D7]", "")),
+            Action::Wait(Check::Text("[data-cell=A3]", "")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=D7]", "40")),
         ],
         checks: &[Check::Text("[data-cell=C6]", ""), Check::Value("name-box", "A3"), Check::Absent("[data-dnacalc=refusal]")],
     },

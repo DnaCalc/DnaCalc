@@ -554,6 +554,8 @@
   "grid.page-left": "Moves the view and the active cell one screen to the left.",
   "grid.page-right": "Moves the view and the active cell one screen to the right.",
   "grid.page-up": "Moves the view and the active cell one screen up.",
+  "grid.pivot-delete": "Takes the PivotTable at the active cell off the worksheet, with its report filters.",
+  "grid.pivot-remove-values": "Takes every value field off the PivotTable at the active cell.",
   "grid.pivot-clear": "Takes every field off the PivotTable at the active cell.",
   "grid.pivot-sort-ascending": "Sorts from the active cell of a PivotTable, from the smallest up: from a value, the items of its row by the values of its column; from a label, the items of its field.",
   "grid.pivot-sort-descending": "Sorts from the active cell of a PivotTable, from the largest down: from a value, the items of its row by the values of its column; from a label, the items of its field.",

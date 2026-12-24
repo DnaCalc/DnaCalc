@@ -1988,6 +1988,8 @@ pub enum ModelChange {
     MovePivot { at: Key, to: Key },
     /// Move PivotTable to a new worksheet before its own. New in 1.69.
     MovePivotToNewSheet { at: Key },
+    /// Delete PivotTable: the PivotTable at `at` and its report filters go off the worksheet. New in 1.70.
+    DeletePivot { at: Key },
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },

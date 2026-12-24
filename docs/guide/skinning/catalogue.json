@@ -593,6 +593,7 @@
     {"args":null,"does":"Puts a blank line after each group of the PivotTable at the active cell.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-blank-rows","idMso":["PivotTableBlankRowsInsert"],"label":"Insert Blank Line after Each Item","state_binding":"pivot"},
     {"args":null,"does":"Takes every field off the PivotTable at the active cell.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-clear","idMso":["PivotClearAll"],"label":"Clear All","state_binding":"pivot"},
     {"args":null,"does":"Switches the style's look of column headers on or off for the PivotTable at the active cell.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-column-headers","idMso":["TableStyleColumnHeaders"],"label":"Column Headers","state_binding":"pivot-column-headers"},
+    {"args":null,"does":"Takes the PivotTable at the active cell off the worksheet, with its report filters.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-delete","label":"Delete PivotTable","state_binding":"pivot"},
     {"args":null,"does":"Shows or hides the PivotTable Fields pane beside the worksheet.","enabled_when":"block:grid && !editing","id":"grid.pivot-field-list","idMso":["PivotFieldListShowHide"],"label":"Field List","state_binding":"pivot-field-list"},
     {"args":null,"does":"Opens Value Field Settings for the value field of a PivotTable that the active cell shows, or Field Settings for its row or column field.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-field-settings","idMso":["PivotTableFieldSettings"],"label":"Field Settings","state_binding":"pivot"},
     {"args":null,"does":"Puts all row fields of the PivotTable at the active cell in one column.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-form-compact","idMso":["PivotTableLayoutShowInCompactForm"],"label":"Show in Compact Form","state_binding":"pivot"},
@@ -607,6 +608,7 @@
     {"args":null,"does":"Shows each outer label of the PivotTable at the active cell once.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-no-repeat-labels","idMso":["PivotTableDoNotRepeatItemLabels"],"label":"Do Not Repeat Item Labels","state_binding":"pivot"},
     {"args":null,"does":"Opens Value Field Settings on its number format, for the value field that the active cell of a PivotTable shows.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-number-format","label":"Number Format","state_binding":"pivot"},
     {"args":null,"does":"Takes the field that the active cell of a PivotTable shows off it: a value field from a value, a row or column field from its label.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-remove-field","label":"Remove Field","state_binding":"pivot"},
+    {"args":null,"does":"Takes every value field off the PivotTable at the active cell.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-remove-values","label":"Remove Values","state_binding":"pivot"},
     {"args":null,"does":"Repeats the outer labels of the PivotTable at the active cell in every row.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-repeat-labels","idMso":["PivotTableRepeatItemLabels"],"label":"Repeat All Item Labels","state_binding":"pivot"},
     {"args":null,"does":"Switches the style's look of row headers on or off for the PivotTable at the active cell.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-row-headers","idMso":["TableStyleRowHeaders"],"label":"Row Headers","state_binding":"pivot-row-headers"},
     {"args":null,"does":"Selects all cells of the PivotTable at the active cell, without its report filters.","enabled_when":"block:grid && mode:ready","id":"grid.pivot-select-table","idMso":["PivotTableSelectEntireTable"],"label":"Entire PivotTable","state_binding":"pivot"},
@@ -979,7 +981,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.69",
+  "contract": "1.70",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},
