@@ -62,6 +62,20 @@ pub(crate) fn number_shortcuts(
     calc_skin_host::NumberShortcuts { date, time, currency }
 }
 
+/// The formats of Ctrl+Shift+3 and its neighbours as this computer's own settings give them. Only Windows lets a person
+/// set them one by one; elsewhere they are the workbook's region's.
+pub(crate) fn computer_shortcuts() -> calc_skin_host::NumberShortcuts {
+    #[cfg(windows)]
+    return number_shortcuts(
+        calc_xll_host::windows_short_date().ok().as_deref(),
+        calc_xll_host::windows_time_leading_zero().unwrap_or_default(),
+        calc_xll_host::windows_24_hour_clock().ok(),
+        calc_xll_host::windows_currency().ok(),
+    );
+    #[cfg(not(windows))]
+    calc_skin_host::NumberShortcuts::default()
+}
+
 /// The bridge prefixes every message of a worker other than the page's first with `@N` and U+0002
 /// (channel N); the first worker's messages carry no prefix.
 pub const CHANNEL_MARK: char = '\u{2}';

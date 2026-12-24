@@ -3363,11 +3363,25 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!(held.options.len(), options.len() + 1);
     assert!(held.options.contains(&PivotOption::BandedRows) && options.iter().all(|option| held.options.contains(option)));
 
+    // Field Settings: a name of its own, and what is refused leaves the field as it was.
+    use calc_skin::{PivotFieldSettings, PivotFieldSubtotals};
+    let field = |settings| ModelChange::ChangePivot { at: top, change: PivotEdit::Field { field: 1, settings } };
+    let own = held.fields[1].settings.clone();
+    assert_eq!((own.caption.as_str(), &own.subtotals, own.form), ("Product", &PivotFieldSubtotals::Automatic, PivotForm::Tabular));
+    let goods = PivotFieldSettings { caption: "Goods".into(), subtotals: PivotFieldSubtotals::None, blank_rows: true, ..own.clone() };
+    change(11, field(goods.clone())).unwrap();
+    let named = facts(20, 2).unwrap().fields[1].clone();
+    assert_eq!((named.name.as_str(), named.source_name(), &named.settings), ("Goods", "Product", &goods));
+    assert!(change(12, field(PivotFieldSettings { caption: "amount".into(), ..own.clone() })).is_err());
+    assert_eq!(facts(20, 2).unwrap().fields[1], named);
+    change(13, field(own)).unwrap();
+    assert_eq!(facts(20, 2).unwrap().fields, held.fields);
+
     // From a value: what it shows, a sort from it, and Value Field Settings.
     use calc_skin::{PivotBase, PivotCalculation, PivotCellSort, PivotShown};
     let cell = |row, column| ask(&connection, query::PivotCellAt { at: at(row, column) });
     let value = |row| at(row, held.area.1.3);
-    let first = (20..30).find(|&row| cell(row, held.area.1.3).is_some_and(|cell| cell.value.is_some())).unwrap();
+    let first = (20..30).find(|&row| cell(row, held.area.1.3).is_some_and(|cell| cell.value.is_some() && !cell.heading)).unwrap();
     change(31, ModelChange::SortPivotFrom { at: value(first), descending: true }).unwrap();
     let sorted = cell(first, held.area.1.3).unwrap();
     assert_eq!(sorted.sort, Some(PivotCellSort { field: 1, content: calc_skin::FilterContent::Number, sorted: Some(true) }));
@@ -3381,6 +3395,10 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!((settings().shown, settings().number_format.as_str()), (shown, "0.0"));
     let step = facts(20, 2).unwrap().arrangement.values[sorted.value.unwrap() as usize].clone();
     assert_eq!((step.summary, step.caption.as_str()), (PivotSummary::Max, "Step"));
+    // The value's name in the header says the same of its field, and is no total.
+    let heading = (held.area.0.2..first).find_map(|row| cell(row, held.area.1.3).filter(|cell| cell.heading)).unwrap();
+    assert_eq!((heading.value, heading.shown, heading.sort), (sorted.value, Some(PivotCalculation::Difference), None));
+    assert_eq!(cell(first, held.area.1.3).map(|cell| (cell.heading, cell.shown)), Some((false, Some(PivotCalculation::Difference))));
     // Change Data Source: without the last record.
     change(33, ModelChange::ChangePivot { at: top, change: PivotEdit::Source(Area(at(1, 1), at(3, 3))) }).unwrap();
     assert_eq!(facts(20, 2).unwrap().source.as_deref(), Some("Sheet1!A1:C3"));

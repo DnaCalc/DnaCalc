@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Linux packages of the `dnacalc` runner (dc-icq4.2): a release tarball and a .deb made
-# from the same files. Nothing is published or signed here (the owner's step).
+# from the same files. The program with a window has its own (package-desktop.sh). Nothing is published or signed here (the owner's step).
 #
 #   deploy/linux/package.sh [OUT_DIR]        default OUT_DIR: target/linux-packages
 #
@@ -12,14 +12,15 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 cd "$root"
+. "$here/common.sh"
 out=${1:-target/linux-packages}
 target=x86_64-unknown-linux-musl
 version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="dnacalc") | .version')
 commit=$(git rev-parse --short=12 HEAD)
 
 mkdir -p "$out"
-cargo xtask app bundle classic-preview --out "$out/page" --pack "$out/calc-page.block"
-DNACALC_CALC_PAGE="$(cd "$out" && pwd)/calc-page.block" \
+block=$(page_block "$out")
+DNACALC_CALC_PAGE=$block \
   cargo build --locked --release -p dnacalc --target "$target" --target-dir target/pkg
 bin=target/pkg/$target/release/dnacalc
 
@@ -30,24 +31,11 @@ install -m 0755 "$bin" "$dir/dnacalc"
 install -m 0644 LICENSE "$dir/LICENSE"
 sed "s/@VERSION@/$version/g" "$here/README.txt" > "$dir/README.txt"
 chmod 0644 "$dir/README.txt"
-# Notices: the ported-code notices the repository keeps, then the crate licences of what this
-# executable links (names, versions, SPDX expressions from cargo metadata).
-{
-  cat deploy/notices/ported.txt
-  printf '\n==============================================================================\n'
-  printf 'Crates linked into dnacalc (name, version, licence expression, from cargo metadata)\n'
-  printf '==============================================================================\n\n'
-  cargo metadata --locked --format-version 1 --filter-platform "$target" |
-    jq -r '[.packages[] | select(.source != null) | "\(.name) \(.version)\t\(.license // "see the crate")"] | unique[]'
-  printf '\nThe full licence texts of these crates are not yet included (dc-ysl.2).\n'
-} > "$dir/THIRD-PARTY-NOTICES.txt"
+notices dnacalc "$target" > "$dir/THIRD-PARTY-NOTICES.txt"
 printf 'dnacalc %s\ncommit %s\ntarget %s\n' "$version" "$commit" "$target" > "$dir/BUILD"
 
 tarball=dnacalc-$version-linux-x64.tar.gz
-# Reproducible: sorted names, fixed owner and time (the commit time).
-mtime=$(git show -s --format=%cI HEAD)
-tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$mtime" -C "$stage" \
-  -cf - "dnacalc-$version" | gzip -9n > "$out/$tarball"
+tarball "$stage" "dnacalc-$version" "$out/$tarball"
 
 # The .deb from the same files: /usr/bin/dnacalc, /usr/share/doc/dnacalc/{copyright,README,notices}.
 deb=$stage/deb

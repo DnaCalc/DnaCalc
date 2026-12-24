@@ -2,7 +2,7 @@
 //! on either axis, each row field in compact, outline or tabular form, subtotals on top, below or off, blank rows and
 //! grand totals. `axis.rs` holds the shapes that were measured one by one with their special values (dc-8wp); this
 //! lays out what it leaves (dc-2y7n7).
-use super::axis::{axis_item, field_items, plain_text, positions, put_label};
+use super::axis::{CUSTOM_SUBTOTALS, CustomSubtotal, axis_item, field_items, plain_text, positions, put_label};
 use super::*;
 use std::collections::BTreeSet;
 
@@ -16,6 +16,8 @@ struct Level {
     /// The items whose inner fields are not shown.
     collapsed: Vec<bool>,
     subtotal: bool,
+    /// The chosen subtotals, which take the place of the automatic one.
+    chosen: Vec<CustomSubtotal>,
     /// The subtotal stands on the item's own line, which only outline and compact forms have.
     top: bool,
     outline: bool,
@@ -45,6 +47,8 @@ struct Line {
     caption: Option<(u32, String)>,
     /// The source items whose total it shows, and the value field where the axis decides it.
     shows: Option<(Vec<usize>, Option<usize>)>,
+    /// The function of a chosen subtotal, in place of the value field's own.
+    function: Option<&'static str>,
 }
 
 /// The totals by the source items of the rows and of the columns, from the outermost, and by value field.
@@ -108,13 +112,17 @@ impl<'a> ShowAs<'a> {
 
     /// What the cell of the total at `down` and `across` shows; `None` leaves it empty. Measured on 34 PivotTables
     /// of Excel 16.0.20625 (tests/fixtures/pivot/forms, dc-2y7n7).
-    fn value(&self, totals: &Totals, kind: &str, down: &[usize], across: &[usize]) -> Result<Option<CalcValue>, &'static str> {
-        let number = |down: &[usize], across: &[usize]| {
+    fn value(&self, totals: &Totals, kind: &str, function: Option<&str>, down: &[usize], across: &[usize]) -> Result<Option<CalcValue>, &'static str> {
+        if function.is_some() && self.kind != "percentOfTotal" {
+            return Err("Chosen subtotals are only offered for values shown as such or as % of Grand Total");
+        }
+        let result = |kind: &str, down: &[usize], across: &[usize]| {
             match totals.get(&(down.to_vec(), across.to_vec(), self.measure))?.result(kind).core_ref() {
                 calc_value::CoreRef::Number(number) => Some(number),
                 _ => None,
             }
         };
+        let number = |down: &[usize], across: &[usize]| result(kind, down, across);
         let finite = |number: f64| Ok(Some(if number.is_finite() { CalcValue::number(number) } else { CalcValue::error(WorksheetErrorCode::Num) }));
         let divided = |part: f64, whole: f64| {
             if whole == 0.0 { Ok(Some(CalcValue::error(WorksheetErrorCode::Div0))) } else { finite(part / whole) }
@@ -131,7 +139,8 @@ impl<'a> ShowAs<'a> {
             Some(whole) => part.map_or_else(|| finite(0.0), |part| finite(part / whole)),
         };
         let above = |path: &[usize]| path[..path.len().saturating_sub(1)].to_vec();
-        let own = number(down, across);
+        // The part is what the chosen subtotal gives, the whole what the value field gives.
+        let own = result(function.unwrap_or(kind), down, across);
         match self.kind {
             "percentOfTotal" => return share(own, number(&[], &[])),
             "percentOfRow" => return share(own, number(down, &[])),
@@ -209,6 +218,8 @@ struct Walker<'a> {
     /// The source items that occur together, of every length.
     present: &'a BTreeSet<Vec<usize>>,
     captions: &'a [String],
+    /// The names of the value fields' columns in the source.
+    sources: Vec<&'a str>,
     /// The levels are those of the columns.
     columns: bool,
     /// The totals, for items in the order of a value.
@@ -274,7 +285,7 @@ impl Walker<'_> {
             if whole && !innermost && values_inside {
                 return Err(refusal("pivot", "Collapsed items over Values are not modelled"));
             }
-            let on_top = here.outline && here.top && here.subtotal && here.field.is_some() && !values_inside;
+            let on_top = here.outline && here.top && here.subtotal && here.field.is_some() && !values_inside && here.chosen.len() < 2;
             self.printed = self.printed.min(level);
             if whole || here.outline {
                 let mut item = axis_item("data", self.printed as u32, Vec::new());
@@ -289,16 +300,31 @@ impl Walker<'_> {
                         labels.push((at, group));
                     }
                 }
+                // One chosen subtotal stands there as the automatic one does.
+                let function = here.chosen.first().filter(|_| !whole).map(|(.., function)| *function);
                 let shows = (whole || on_top).then(|| (source.clone(), measure));
-                self.lines.push(Line { item, labels, caption: None, shows });
+                self.lines.push(Line { item, labels, caption: None, shows, function });
                 self.printed = level + 1;
             }
             if !whole {
                 self.walk(path, source, measure)?;
                 if here.subtotal && here.field.is_some() && divided && !on_top {
                     let label = label_text(&here.groups[group])?;
-                    let measures = if values_inside { (0..self.captions.len()).map(Some).collect() } else { vec![measure] };
-                    for measure in measures {
+                    let measures: Vec<_> = if values_inside { (0..self.captions.len()).map(Some).collect() } else { vec![measure] };
+                    // Two or more stand below the items, whatever the place of the automatic one (M1 of dc-8wp).
+                    for (&(_, kind, name, function), &measure) in here.chosen.iter().flat_map(|chosen| measures.iter().map(move |measure| (chosen, measure))) {
+                        let mut item = axis_item(kind, level as u32, vec![place]);
+                        item.data_index = measure.unwrap_or(0) as u32;
+                        let of = measure.filter(|_| values_inside).map(|measure| format!(" of {}", self.sources[measure])).unwrap_or_default();
+                        self.lines.push(Line {
+                            item,
+                            labels: Vec::new(),
+                            caption: Some((here.place, format!("{label} {name}{of}"))),
+                            shows: Some((source.clone(), measure)),
+                            function: Some(function),
+                        });
+                    }
+                    for measure in measures.into_iter().filter(|_| here.chosen.is_empty()) {
                         let mut item = axis_item("default", level as u32, vec![place]);
                         item.data_index = measure.unwrap_or(0) as u32;
                         let of = if values_inside { measure.map_or("Total", |measure| &self.captions[measure]) } else { "Total" };
@@ -307,12 +333,13 @@ impl Walker<'_> {
                             labels: Vec::new(),
                             caption: Some((here.place, format!("{label} {of}"))),
                             shows: Some((source.clone(), measure)),
+                            function: None,
                         });
                     }
                     self.printed = level;
                 }
                 if here.blank_after {
-                    self.lines.push(Line { item: axis_item("blank", 0, vec![place]), labels: Vec::new(), caption: None, shows: None });
+                    self.lines.push(Line { item: axis_item("blank", 0, vec![place]), labels: Vec::new(), caption: None, shows: None, function: None });
                     self.printed = level;
                 }
             }
@@ -339,6 +366,14 @@ fn sorted_lines(table: &PivotTable, levels: &[Level], others: &[Level]) -> Resul
     }).collect()
 }
 
+/// The file's index of a field that a line of the innermost field's chosen subtotals stands over as a whole.
+const EVERY: u32 = 1_048_832;
+
+/// The key in [`Totals`] of the innermost field's item `group` over all items of the `outer` fields around it.
+fn overall(outer: usize, group: usize) -> Vec<usize> {
+    [vec![usize::MAX; outer], vec![group]].concat()
+}
+
 /// The lines of one axis, with its grand totals.
 fn lines(
     levels: &[Level],
@@ -347,19 +382,46 @@ fn lines(
     totals: &Totals,
     table: &PivotTable,
     captions: &[String],
+    cache: &PivotCache,
     grand: bool,
 ) -> Result<Vec<Line>, PivotIssue> {
     let mut walker = Walker {
         levels, present, captions, columns, totals, printed: 0, lines: Vec::new(),
         kinds: table.data_fields.iter().map(|data| data.subtotal.as_str()).collect(),
+        sources: table.data_fields.iter().map(|data| cache.fields[data.field as usize].name.as_str()).collect(),
     };
     if levels.is_empty() {
         walker.lines.push(Line {
-            item: axis_item("data", 0, Vec::new()), labels: Vec::new(), caption: None, shows: Some((Vec::new(), None)),
+            item: axis_item("data", 0, Vec::new()), labels: Vec::new(), caption: None, shows: Some((Vec::new(), None)), function: None,
         });
         return Ok(walker.lines);
     }
     walker.walk(&mut Vec::new(), &mut Vec::new(), None)?;
+    // Chosen subtotals of the innermost field stand together at the end, for each of its items over all others.
+    if let [_, .., last] = levels && !last.chosen.is_empty() {
+        let outer = levels.len() - 1;
+        let mut first = true;
+        for group in 0..last.groups.len() {
+            let source = overall(outer, group);
+            if !totals.keys().any(|(path, ..)| *path == source) {
+                continue;
+            }
+            let place = last.positions[group].ok_or_else(|| refusal(&table.part, "A hidden item has records"))?;
+            let label = label_text(&last.groups[group])?;
+            for &(_, kind, name, function) in &last.chosen {
+                let item = if first {
+                    axis_item(kind, 0, [vec![EVERY; outer], vec![place]].concat())
+                } else {
+                    axis_item(kind, outer as u32, vec![place])
+                };
+                first = false;
+                walker.lines.push(Line {
+                    item, labels: Vec::new(), caption: Some((last.place, format!("{label} {name}"))),
+                    shows: Some((source.clone(), None)), function: Some(function),
+                });
+            }
+        }
+    }
     if grand && levels.iter().any(|level| level.field.is_some()) {
         let measures = if levels.iter().any(|level| level.field.is_none()) { (0..captions.len()).map(Some).collect() } else { vec![None] };
         for measure in measures {
@@ -369,7 +431,7 @@ fn lines(
                 Some(measure) => format!("Total {}", captions[measure]),
                 None => table.attributes.get("grandTotalCaption").map_or("Grand Total", String::as_str).to_owned(),
             };
-            walker.lines.push(Line { item, labels: Vec::new(), caption: Some((0, label)), shows: Some((Vec::new(), measure)) });
+            walker.lines.push(Line { item, labels: Vec::new(), caption: Some((0, label)), shows: Some((Vec::new(), measure)), function: None });
         }
     }
     Ok(walker.lines)
@@ -450,6 +512,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
                 positions: Vec::new(),
                 collapsed: Vec::new(),
                 subtotal: said("defaultSubtotal", true),
+                chosen: Vec::new(),
                 top: rows && said("subtotalTop", true),
                 // Values stands on the line of its first inner item, whatever the form of the fields.
                 outline: rows && field >= 0 && said("outline", true),
@@ -459,23 +522,36 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
                 place,
                 sort: None,
             };
-            if !rows || field < 0 || !said("compact", true) {
+            // A tabular field has a column of its own, whatever its flag for the compact form says (Excel's P15).
+            if !rows || field < 0 || !said("compact", true) || !said("outline", true) {
                 place += 1;
             }
             match level.field {
                 Some(field) => {
                     let saved = table.fields.get(field).ok_or_else(|| bad("Invalid axis field"))?;
-                    if !cache.fields[field].unused_items.is_empty()
-                        || saved.attributes.iter().any(|(name, value)| {
-                            name.ends_with("Subtotal") && name != "defaultSubtotal" && truthy(Some(value), false)
-                        })
-                    {
+                    if !cache.fields[field].unused_items.is_empty() {
                         return Err(bad("This axis field is not modelled in this layout"));
+                    }
+                    level.chosen = CUSTOM_SUBTOTALS.into_iter()
+                        .filter(|(flag, ..)| truthy(saved.attributes.get(*flag), false)).collect();
+                    if !level.chosen.is_empty() {
+                        // What Excel was asked (tests/fixtures/pivot/forms/subtotals.xlsx, dc-2y7n7): outer fields of
+                        // both axes, and the innermost of two row fields. One field alone shows none of them.
+                        if !axis[at + 1..].iter().any(|&inner| inner >= 0) && (!rows || axis.len() > 2 || axis.contains(&-2)) {
+                            return Err(bad("Chosen subtotals of the innermost field are only offered with two row fields"));
+                        }
+                        level.subtotal = true;
                     }
                     level.groups = field_groups(&listed, cache, snapshot, field, measure)?;
                     level.positions = positions(&level.groups, saved.sort_measure.is_some());
                     level.collapsed = level.groups.iter().map(|group| inner && saved.items.iter()
                         .any(|item| item.collapsed && item.kind == "data" && item.index == Some(group.shared))).collect();
+                    // A collapsed item shows one total. Excel was asked with the value's own function among the chosen.
+                    if !level.chosen.is_empty() && level.collapsed.contains(&true)
+                        && table.data_fields.iter().any(|data| level.chosen.iter().all(|(.., function)| *function != data.subtotal))
+                    {
+                        return Err(bad("A collapsed item needs the function of the values among the field's chosen subtotals"));
+                    }
                     let one_column = !saved.sort_at.is_empty();
                     if (at > 0 || one_column) && let Some(measure) = saved.sort_measure {
                         if (!rows && !one_column) || (one_column && level.show_all) {
@@ -553,8 +629,15 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         for depth in 1..=column.len() {
             column_paths.insert(column[..depth].to_vec());
         }
+        let apart = rows.last().filter(|level| rows.len() > 1 && !level.chosen.is_empty())
+            .and_then(|_| Some(overall(rows.len() - 1, *row.last()?)));
         for (measure, data) in table.data_fields.iter().enumerate() {
             let value = resolve(cache, record, data.field as usize)?;
+            if let Some(apart) = &apart {
+                for across in 0..=column.len() {
+                    totals.entry((apart.clone(), column[..across].to_vec(), measure)).or_default().push(value)?;
+                }
+            }
             for down in 0..=row.len() {
                 for across in 0..=column.len() {
                     totals.entry((row[..down].to_vec(), column[..across].to_vec(), measure)).or_default().push(value)?;
@@ -583,8 +666,8 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     if shows.iter().enumerate().any(|(measure, show)| show.is_some() && erroneous(measure)) {
         return Err(bad("Errors in values that are shown as a calculation are not modelled"));
     }
-    let row_lines = lines(&rows, &row_paths, false, &totals, table, &captions, on("rowGrandTotals", true))?;
-    let column_lines = lines(&columns, &column_paths, true, &totals, table, &captions, on("colGrandTotals", true))?;
+    let row_lines = lines(&rows, &row_paths, false, &totals, table, &captions, cache, on("rowGrandTotals", true))?;
+    let column_lines = lines(&columns, &column_paths, true, &totals, table, &captions, cache, on("colGrandTotals", true))?;
 
     let source_columns = columns.iter().any(|level| level.field.is_some());
     let header = if source_columns { columns.len() as u32 + 1 } else { 1 };
@@ -599,7 +682,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     let mut formats = BTreeMap::<(u32, u32), u32>::new();
     let captioned = |name: &str, default: &str| table.attributes.get(name).cloned().unwrap_or_else(|| default.to_owned());
     let level_name = |level: &Level| match level.field {
-        Some(field) => cache.fields[field].name.clone(),
+        Some(field) => super::render::field_name(table, cache, field).to_owned(),
         None => captioned("dataCaption", "Values"),
     };
     if on("showHeaders", true) {
@@ -652,17 +735,28 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
             cells.insert((row, *place), plain_text(caption));
         }
         let Some((down, by_row)) = &line.shows else { continue };
+        let function = line.function;
         for (at, line) in column_lines.iter().enumerate() {
             let Some((across, by_column)) = &line.shows else { continue };
+            let function = match (function, line.function) {
+                (Some(_), Some(_)) => return Err(bad("Chosen subtotals across chosen subtotals are not modelled")),
+                (row, column) => row.or(column),
+            };
             let measure = by_row.or(*by_column).unwrap_or(0);
             let Some(data) = table.data_fields.get(measure) else { continue };
             let at = (row, width + at as u32);
             if let Some(show) = &shows[measure] {
-                if let Some(value) = show.value(&totals, &data.subtotal, down, across).map_err(bad)? {
+                if let Some(value) = show.value(&totals, &data.subtotal, function, down, across).map_err(bad)? {
                     cells.insert(at, value);
                 }
             } else if let Some(total) = totals.get(&(down.clone(), across.clone(), measure)) {
-                cells.insert(at, total.result(&data.subtotal));
+                let kind = function.unwrap_or(&data.subtotal);
+                if function.is_some() && (total.source_error().is_some() || !total.supports(kind)
+                    || !total.supports_grouped_product(kind) || total.variance_overflows(kind))
+                {
+                    return Err(bad("This input for a chosen subtotal is not modelled"));
+                }
+                cells.insert(at, total.result(kind));
             } else if missing_as_zero {
                 cells.insert(at, CalcValue::number(0.0));
             }
@@ -691,7 +785,10 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     }
     for level in rows.iter().chain(&columns) {
         if let Some(field) = level.field {
-            next.fields[field].items = field_items(table, cache, field, &level.groups, &level.positions, false, false, level.subtotal);
+            next.fields[field].items = field_items(table, cache, field, &level.groups, &level.positions, false, false, level.subtotal && level.chosen.is_empty());
+            next.fields[field].items.extend(level.chosen.iter().map(|&(_, kind, ..)| PivotFieldItem {
+                index: None, kind: kind.into(), hidden: false, missing: false, calculated: false, collapsed: false, caption: None,
+            }));
         }
     }
     for (field, changed) in next.fields.iter_mut().enumerate() {

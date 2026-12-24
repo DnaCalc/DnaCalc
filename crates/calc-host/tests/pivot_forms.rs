@@ -161,8 +161,8 @@ fn dc_2y7n7__a_report_filter_without_room_leaves_one_cell_until_there_is_room() 
     assert_eq!(shown(&book), format!("A3:B7: {laid}"));
 }
 
-const FORMS: [&[u8]; 3] = [include_bytes!("fixtures/pivot/forms/forms.xlsx"), include_bytes!("fixtures/pivot/forms/forms2.xlsx"),
-    include_bytes!("fixtures/pivot/forms/forms3.xlsx")];
+const FORMS: [&[u8]; 4] = [include_bytes!("fixtures/pivot/forms/forms.xlsx"), include_bytes!("fixtures/pivot/forms/forms2.xlsx"),
+    include_bytes!("fixtures/pivot/forms/forms3.xlsx"), include_bytes!("fixtures/pivot/forms/subtotals.xlsx")];
 
 /// Every nonempty cell around the PivotTable with its number format, the table's place, and its rows and columns.
 fn drawn(book: &HostSession, name: &str) -> (Vec<String>, calc_doc_model::pivot::PivotTable) {
@@ -690,4 +690,62 @@ fn dc_2y7n7__a_pivot_table_is_made_after_rows_and_columns_were_inserted() {
         assert!(receipt.accepted(), "{receipt:?}");
         assert!(second(book).0.contains("=1230"), "{}", second(book).0);
     }
+}
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__field_settings_give_a_row_field_chosen_subtotals_a_name_and_a_layout() {
+    use calc_host::{PivotFieldLook, PivotFieldSubtotals, PivotForm};
+    let mut book = started(&PivotFields { rows: vec![0, 1], values: vec![(3, "sum".into())], ..Default::default() });
+    let table = |book: &HostSession| book.host().model().definitions().pivots().tables().next().unwrap().clone();
+    let look = |book: &HostSession, field| calc_host::pivot_field_look(&table(book), field).unwrap();
+    let ask = |book: &HostSession, field, look: &PivotFieldLook| calc_host::prepare_pivot_field(book.host(), table(book).area.first(), field, look);
+    let set = |book: &mut HostSession, field, look: &PivotFieldLook| {
+        let edits = ask(book, field, look).unwrap();
+        commit(book, edits);
+        assert_eq!(calc_host::pivot_field_look(&table(book), field as usize).as_ref(), Some(look));
+        reopens(book);
+    };
+    let automatic = look(&book, 0);
+    let before = shown(&book);
+    // Chosen subtotals stand below the items, one line for each function, whatever the place of the automatic one.
+    let chosen = |functions: &[&'static str]| PivotFieldLook { subtotals: PivotFieldSubtotals::Chosen(functions.to_vec()), ..automatic.clone() };
+    set(&mut book, 0, &chosen(&["sum", "max"]));
+    assert_eq!(shown(&book), "A3:B19: Row Labels|Sum of Amount / North| / Ink|20 / Pen|70 / North Sum|90 / North Max|60 / \
+        South| / Ink|40 / Pen|110 / South Sum|150 / South Max|80 / West| / Ink|70 / Pen|50 / West Sum|120 / West Max|70 / Grand Total|360");
+    // The field's own name stands in the header.
+    let design = |book: &mut HostSession, form| {
+        let edits = calc_host::prepare_pivot_design(book.host(), table(book).area.first(), &calc_host::PivotDesign::Form(form)).unwrap();
+        commit(book, edits);
+    };
+    design(&mut book, PivotForm::Tabular);
+    set(&mut book, 0, &PivotFieldLook { caption: Some("Area".into()), form: PivotForm::Tabular, repeats_labels: true, ..chosen(&["count"]) });
+    assert_eq!(shown(&book), "A3:C13: Area|Product|Sum of Amount / North|Ink|20 / North|Pen|70 / North Count||3 / South|Ink|40 / \
+        South|Pen|110 / South Count||3 / West|Ink|70 / West|Pen|50 / West Count||2 / Grand Total||360");
+    design(&mut book, PivotForm::Compact);
+    // Alone in tabular form, it shares the header with the others (Excel's P15).
+    set(&mut book, 0, &PivotFieldLook { caption: Some("Area".into()), form: PivotForm::Tabular, ..automatic.clone() });
+    assert!(shown(&book).starts_with("A3:C13: Row Labels|Product|Sum of Amount / North|Ink|20 / |Pen|70 / North Total||90 / "), "{}", shown(&book));
+    // With the values' names inside the rows, each function has a line for each value field.
+    set(&mut book, 0, &chosen(&["sum", "average"]));
+    lay(&mut book, &[0, 1, -2], &[], &[(Some(0), 3), (None, 4)], &[]);
+    let laid = shown(&book);
+    let north = "North Sum of Amount|90 / North Sum of Qty|9 / North Average of Amount|30 / North Average of Qty|3 / South|";
+    assert!(laid.contains(north), "{laid}");
+    reopens(&mut book);
+    // Across a column field each function counts the column's own records.
+    lay(&mut book, &[0, 1], &[2], &[(Some(0), 3)], &[]);
+    let laid = shown(&book);
+    assert!(laid.contains("North Sum|10|80|90 / North Average|10|40|30 / South|"), "{laid}");
+    // What Excel wasn't asked about yet is refused, and leaves the table as it is.
+    assert!(ask(&book, 2, &chosen(&["max"])).is_err());
+    let taken = PivotFieldLook { caption: Some("product".into()), ..automatic.clone() };
+    assert_eq!(ask(&book, 0, &taken).unwrap_err(), "PivotTable field name already exists.");
+    assert_eq!(shown(&book), laid);
+    lay(&mut book, &[0, 1], &[], &[(Some(0), 3)], &[]);
+    let off = PivotFieldLook { subtotals: PivotFieldSubtotals::Off, blank_rows: true, ..automatic.clone() };
+    set(&mut book, 0, &off);
+    assert!(shown(&book).contains("Row Labels|Sum of Amount / North| / Ink|20 / Pen|70 / | / South|"), "{}", shown(&book));
+    set(&mut book, 0, &automatic);
+    assert_eq!(shown(&book), before);
 }

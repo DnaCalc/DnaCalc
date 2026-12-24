@@ -182,9 +182,13 @@ type OperationCompletion = Box<dyn FnOnce(Result<Stamp, Refusal>)>;
 type PaneContentCompletion = Box<dyn FnOnce(Result<(calc_skin::PaneContent, Vec<u8>), Refusal>)>;
 type SaveCopyCompletion = Box<dyn FnOnce(Result<(String, Vec<u8>), Refusal>)>;
 
+/// What happens with a file that needs a password to open.
+type LockedFile = Box<dyn FnOnce(String, Vec<u8>)>;
+
 enum Pending {
     Quiet,
-    Open,
+    /// `locked` gets the file back when it needs a password to open.
+    Open { locked: LockedFile },
     SaveCopy(SaveCopyCompletion),
     PaneContent(PaneContentCompletion),
     Watch(WatchKey),
@@ -1777,11 +1781,22 @@ impl Client {
     }
 
     pub fn open(&mut self, name: String, bytes: Vec<u8>) -> Changes {
+        self.open_with(name, bytes, None, |_, _| {})
+    }
+
+    /// Opens a workbook, with the password it was saved with if the person gave one. `locked` gets the file back
+    /// when it needs a password and none came.
+    pub fn open_with(
+        &mut self, name: String, bytes: Vec<u8>, password: Option<String>, locked: impl FnOnce(String, Vec<u8>) + 'static,
+    ) -> Changes {
         if self.edit.is_some() || !matches!(self.seam(), Seam::Idle) {
             return self.say("Finish or cancel the cell edit before opening a workbook.");
         }
         self.opening = Some((name.clone(), bytes.clone()));
-        self.send(WorkbookRequest::Open { name }, Some(bytes), Pending::Open);
+        if let Some(password) = password {
+            self.send(WorkbookRequest::HoldSecret, Some(password.into_bytes()), Pending::Quiet);
+        }
+        self.send(WorkbookRequest::Open { name }, Some(bytes), Pending::Open { locked: Box::new(locked) });
         Changes::default()
     }
 
@@ -2119,15 +2134,20 @@ impl Client {
                     Err(reason) => self.refuse(reason),
                 }
             }
-            (Pending::Open, Ok(WorkbookReply::Stamp(stamp))) => {
+            (Pending::Open { .. }, Ok(WorkbookReply::Stamp(stamp))) => {
                 if let Some((name, bytes)) = self.opening.take() {
                     self.accepted.push(Accepted::Opened { name, bytes, at: stamp });
                 }
                 self.say("")
             }
-            (Pending::Open, Err(reason)) => {
-                self.opening = None;
-                self.refuse(reason)
+            (Pending::Open { locked }, Err(reason)) => {
+                match self.opening.take() {
+                    Some((name, bytes)) if reason == Refusal::PasswordNeeded => {
+                        self.completions.push(Box::new(move || locked(name, bytes)));
+                        Changes::default()
+                    }
+                    _ => self.refuse(reason),
+                }
             }
             (Pending::Select { .. } | Pending::Navigate, Ok(_)) => Changes::default(),
             (Pending::Navigate, Err(reason)) => {

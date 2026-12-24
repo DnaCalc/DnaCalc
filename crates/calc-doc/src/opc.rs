@@ -164,6 +164,8 @@ impl Relationships {
 pub struct Package {
     /// The validated original package when this is a converted XLSB view.
     original_binary: Option<Arc<Package>>,
+    /// The password and key of a package that came out of an encrypted workbook.
+    encryption: Option<crate::encryption::Encryption>,
     source: Arc<dyn PackageRead>,
     archive: Archive,
     parts: Vec<Part>,
@@ -217,6 +219,32 @@ fn resolve_target(source: Option<&str>, target: &str) -> Option<String> {
     (!segments.is_empty()).then(|| segments.join("/"))
 }
 
+/// The bytes of a new archive with the entries of `archive`, those `replaced` gives a content for
+/// holding it; `None` when it would be too large. Folders have no entry, the content types are
+/// named as the specification spells them, and every other entry as `spelled` does if it names it.
+fn rebuilt(
+    source: &dyn PackageRead,
+    archive: &Archive,
+    spelled: &[&str],
+    mut replaced: impl FnMut(&Entry) -> Option<Vec<u8>>,
+) -> Result<Option<Vec<u8>>, OpenError> {
+    let entries = archive.entries.iter().filter(|entry| !entry.is_directory());
+    crate::save::new_archive_from(entries.map(|entry| {
+        let content = match replaced(entry) {
+            Some(content) => content,
+            None => zip::read_content(source, entry).map_err(|error| OpenError::Part {
+                part: entry.name.clone(),
+                error,
+            })?,
+        };
+        let name = std::iter::once(&CONTENT_TYPES_ENTRY)
+            .chain(spelled)
+            .find(|name| entry.name.eq_ignore_ascii_case(name))
+            .map_or(entry.name.as_str(), |name| *name);
+        Ok((name.to_owned(), content))
+    }))
+}
+
 impl std::fmt::Debug for Package {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Package")
@@ -232,6 +260,15 @@ impl Package {
         self
     }
 
+    pub(crate) fn with_encryption(mut self, encryption: Option<crate::encryption::Encryption>) -> Self {
+        self.encryption = encryption;
+        self
+    }
+
+    pub(crate) fn encryption(&self) -> Option<&crate::encryption::Encryption> {
+        self.encryption.as_ref()
+    }
+
     pub(crate) fn original_binary(&self) -> Option<&Arc<Package>> {
         self.original_binary.as_ref()
     }
@@ -245,8 +282,39 @@ impl Package {
         policy: &OpenPolicy,
     ) -> Result<Package, OpenError> {
         let archive = zip::read_archive(source.as_ref(), &policy.package)?;
+        let misnamed = archive.entries.iter().any(|entry| {
+            entry.name.eq_ignore_ascii_case(CONTENT_TYPES_ENTRY) && entry.name != CONTENT_TYPES_ENTRY
+        });
+        if archive.irregular || misnamed {
+            // A save copies entries as they are stored, so the archive is first written the usual
+            // way: what is saved is then an archive every program reads.
+            let reopened = |archive: Option<Vec<u8>>| {
+                let bytes = crate::MemorySource::new(archive.ok_or(OpenError::Zip64Archive)?);
+                let bytes = match source.name() {
+                    Some(name) => bytes.named(name),
+                    None => bytes,
+                };
+                Package::open(Arc::new(bytes), policy)
+            };
+            let package = reopened(rebuilt(source.as_ref(), &archive, &[], |_| None)?)?;
+            // Such writers also spell a part in another case than the content types do.
+            let spelled: Vec<&str> = package
+                .content_types
+                .overrides
+                .iter()
+                .map(|(name, _)| name.trim_start_matches('/'))
+                .collect();
+            if package.parts.iter().all(|part| {
+                spelled.contains(&part.name.as_str())
+                    || !spelled.iter().any(|name| part.name.eq_ignore_ascii_case(name))
+            }) {
+                return Ok(package);
+            }
+            return reopened(rebuilt(package.source(), &package.archive, &spelled, |_| None)?);
+        }
         let mut package = Package {
             original_binary: None,
+            encryption: None,
             source,
             archive,
             parts: Vec::new(),
@@ -333,6 +401,15 @@ impl Package {
             name: name.to_owned(),
         })?;
         zip::read_content(self.source(), &self.archive.entries[part.entry])
+    }
+
+    /// The bytes of a new archive with this package's entries, the part `name` holding `content`;
+    /// `None` when it would be too large.
+    pub(crate) fn with_part(&self, name: &str, content: Vec<u8>) -> Result<Option<Vec<u8>>, OpenError> {
+        let mut content = Some(content);
+        rebuilt(self.source(), &self.archive, &[], |entry| {
+            entry.name.eq_ignore_ascii_case(name).then(|| content.take()).flatten()
+        })
     }
 
     /// The part's content, ready to be read lazily as XML under the package's XML limits.

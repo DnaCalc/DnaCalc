@@ -26122,6 +26122,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("dialog")),
             Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
+            // Show Values As from the name of the values: a share at once, and a calculation with a base in the window.
+            Action::ContextClick("[data-cell=B2]", false),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']", true)),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-show-details']")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-show-values']"),
+            Action::Wait(Check::Attr("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-show-none']", "aria-checked", "true")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-show-percent-of-column']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C4]", "37.50%")),
+            Action::ContextClick("[data-cell=C4]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-show-values']"),
+            Action::Wait(Check::Attr("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-show-percent-of-column']", "aria-checked", "true")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-show-difference']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-value'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='pivot-value.shown']", "difference")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=C5]", "8")),
+            Action::Wait(Check::Text("[data-cell=C4]", "")),
+            Action::ContextClick("[data-cell=C5]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-show-values']"),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-show-none']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
             // Summarize Values By marks the way it sums up now, and the label row follows. Remove names the field.
             Action::ContextClick("[data-cell=E6]", false),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-summarize']"),
@@ -26560,6 +26582,69 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the choice is put back", "(localStorage.removeItem('dnacalc.processor'), true)"),
         ],
     },
+    // dc-2y7n7: Region over Quarter in the rows, with the totals as Excel lays them (fixture pivot/forms/subtotals.xlsx).
+    Case {
+        name: "Field Settings gives a PivotTable's row field chosen subtotals and a name, and its menu turns them off and on",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            Action::Click("[data-cell=B4]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=pivot-fields]", true)),
+            Action::Click("[data-pivot-field=Quarter]"),
+            Action::WaitWorkbook(Check::Absent("[data-pivot-entry=Quarter]")),
+            Action::Click("[data-pivot-field=Quarter]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B9]", "Grand Total")),
+            Action::Click("[data-dnacalc=pivot-fields-close]"),
+            Action::Wait(Check::Text("[data-cell=C3]", "20")),
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']", "Field Settings\u{2026}")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-field'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='pivot-field.name']", "Region")),
+            Action::Click("[data-field='pivot-field.subtotals'] [value='custom']"),
+            Action::Wait(Check::Js("the functions can be chosen", "!document.querySelector(\"[data-field='pivot-field.sum']\").disabled")),
+            Action::Click("[data-field='pivot-field.sum']"),
+            Action::Click("[data-field='pivot-field.max']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=B7]", "East Max")),
+            Action::Wait(Check::Text("[data-cell=C6]", "20")),
+            Action::Wait(Check::Text("[data-cell=C7]", "12")),
+            Action::Wait(Check::Text("[data-cell=C3]", "")),
+            // The menu's entry has a tick, takes the subtotals away and gives the automatic ones back.
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-subtotal-field']", "Subtotal \u{201c}Region\u{201d}")),
+            Action::Wait(Check::Attr("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-subtotal-field']", "aria-checked", "true")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-subtotal-field']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B9]", "Grand Total")),
+            Action::Wait(Check::Text("[data-cell=C3]", "")),
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-subtotal-field']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C3]", "20")),
+            // In tabular form the inner field gets a column of its own.
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-field'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='pivot-field.name']", "Area"),
+            Action::Click("[role=tab][value='layout']"),
+            Action::Wait(Check::Rendered("[data-field='pivot-field.blank']", true)),
+            Action::Click("[data-field='pivot-field.form'] [value='tabular']"),
+            Action::Click("[data-field='pivot-field.blank']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=B5]", "East Total")),
+            Action::Wait(Check::Text("[data-cell=B7]", "West")),
+            Action::ContextClick("[data-cell=B7]", false),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-remove-field']", "Remove \u{201c}Area\u{201d}")),
+            Action::KeyChord("", "\u{e00c}"),
+        ],
+        checks: &[Check::Text("[data-cell=D5]", "20"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -26572,7 +26657,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 693;
+const DIALOG_CASES: usize = 694;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31197,4 +31282,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("customized-map", 690),
     dialog_single_case("customized-notebook", 691),
     dialog_single_case("processor-option", 692),
+    dialog_single_case("classic-pivot-field", 693),
 ];

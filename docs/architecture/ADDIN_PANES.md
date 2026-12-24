@@ -85,6 +85,8 @@ What to know:
 - The controls are the common ones: label, text field, button, check box, drop-down, list with columns, and those that
   `apps/dna-forms/src/wire.rs` names. There is no picture or chart: a web page pane has those.
 - The keys stay in the pane while it has the focus. Escape gives them back to the sheet.
+  In Excel it goes by F6, Excel's own key from part to part of its window. `SetFocus` with Excel's window isn't enough in
+  any pane, one of WinForms included: the sheet has the focus then, but typing opened no cell in our tests of Excel 16.
 - A change that an add-in makes in Excel empties Excel's undo list, from a pane as from any command.
 - In Excel, a form that is higher than the pane isn't scrolled. In DNA Calc it is.
 - `CalcFormsPane.dll` is 24 MB. In the page the library is there already, and a pane shows in about 0.1 seconds.

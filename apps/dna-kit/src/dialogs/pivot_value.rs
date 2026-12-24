@@ -14,6 +14,8 @@ use calc_skin::{
 };
 use leptos::prelude::*;
 
+/// The tab Show Values As.
+pub const SHOW_TAB: &str = "show";
 /// The tab with the number format.
 pub const NUMBER_TAB: &str = "number";
 pub const VALUE: &str = "classic.pivot-value-settings";
@@ -30,7 +32,7 @@ const HELD: FieldId = "pivot-value.held";
 const BASES: FieldId = "pivot-value.bases";
 
 /// Each calculation with its id here and its name.
-const CALCULATIONS: [(PivotCalculation, &str, &str); 15] = [
+pub const CALCULATIONS: [(PivotCalculation, &str, &str); 15] = [
     (PivotCalculation::None, "none", "No Calculation"),
     (PivotCalculation::PercentOfTotal, "percent-of-total", "% of Grand Total"),
     (PivotCalculation::PercentOfColumn, "percent-of-column", "% of Column Total"),
@@ -57,6 +59,10 @@ struct Reading(RwSignal<Option<Watch<query::PivotValueAt>>>, RwSignal<Option<Wat
 #[derive(Clone, Copy, Default)]
 pub struct OpenValue(pub RwSignal<Option<usize>>);
 
+/// The calculation that the window starts with in place of the field's own, for the menu's entries that need a base.
+#[derive(Clone, Copy, Default)]
+pub struct OpenShown(pub RwSignal<Option<PivotCalculation>>);
+
 pub static FAMILY: Family = Family {
     id: "pivot-value",
     command: VALUE,
@@ -82,7 +88,7 @@ pub static FAMILY: Family = Family {
                 Field::new(HELD, "", Kind::Edit { max_length: 0 }),
             ],
         }, Tab {
-            id: "show",
+            id: SHOW_TAB,
             label: "Show Values As",
             fields: vec![
                 Field::new(SHOWN, "Show v&alues as", Kind::DropDown(
@@ -131,9 +137,13 @@ pub static FAMILY: Family = Family {
         state.set_text(HELD, serde_json::to_string(&(facts, at)).unwrap_or_default());
         show(state, &shown);
         state.settle();
+        if let Some(asked) = session.local::<OpenShown>().0.get_untracked() {
+            state.set_choice(SHOWN, CALCULATIONS.iter().find(|(own, ..)| *own == asked).map(|(_, id, _)| *id).unwrap_or_default());
+        }
         Live::Ready(())
     },
     end: |session| {
+        session.local::<OpenShown>().0.set(None);
         let reading = session.local::<Reading>();
         if let Some(watch) = reading.0.try_update(Option::take).flatten() {
             session.unwatch(watch);
@@ -174,8 +184,8 @@ pub static FAMILY: Family = Family {
         let ((facts, at), summary) = held(state).zip(summary(state)).ok_or("Choose how to summarize the values.")?;
         let name = state.text(NAME).trim();
         // Excel refuses the name of a field of the source, whatever its case.
-        let taken = facts.fields.iter().map(|field| &field.name)
-            .chain(facts.arrangement.values.iter().enumerate().filter(|(other, _)| *other != at).map(|(_, value)| &value.caption))
+        let taken = facts.fields.iter().flat_map(|field| [field.name.as_str(), field.source_name()])
+            .chain(facts.arrangement.values.iter().enumerate().filter(|(other, _)| *other != at).map(|(_, value)| value.caption.as_str()))
             .any(|other| other.to_lowercase() == name.to_lowercase());
         if name.is_empty() || taken {
             return Err(if taken { "PivotTable field name already exists." } else { "Type a name for the field." }.into());
@@ -202,7 +212,7 @@ pub static FAMILY: Family = Family {
 /// The field of the source whose values it sums up.
 static ABOUT: Own = Own::drawn(|session| {
     let name = chosen(session).and_then(|(facts, at)| {
-        facts.fields.get(facts.arrangement.values[at].field as usize).map(|field| field.name.clone())
+        facts.fields.get(facts.arrangement.values[at].field as usize).map(|field| field.source_name().to_owned())
     });
     about("Source Name:", &name.unwrap_or_default(), "pivot-value-source")
 });
@@ -283,7 +293,7 @@ mod tests {
     fn dc_sei2d__a_value_fields_own_name_follows_its_summary() {
         let facts = PivotFacts {
             name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 9, 2)), source: None, style: None, options: Vec::new(), fixed: None,
-            fields: ["Region", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false }).to_vec(),
+            fields: ["Region", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false, source: None, settings: Default::default() }).to_vec(),
             arrangement: PivotArrangement {
                 rows: vec![PivotPlace::Field(0)],
                 values: vec![PivotValue { held: Some(0), field: 1, summary: PivotSummary::Sum, caption: "Sum of Amount".into() }],

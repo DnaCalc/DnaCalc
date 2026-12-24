@@ -32,7 +32,9 @@ mod workbook;
 
 use crate::OpenError;
 use crate::xlsb::Xml;
-pub(crate) use crypto::password_verifier;
+pub(crate) use cfb::Compound as CompoundFile;
+pub(crate) use cfb_write::{Node, write as write_compound};
+pub(crate) use crypto::{password_verifier, sha1};
 use std::collections::BTreeMap;
 use workbook::SheetKind;
 

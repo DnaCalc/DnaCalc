@@ -763,7 +763,9 @@ fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
     Ok(positions)
 }
 
-/// The value of the readings that share a slot. A sum past the range is 0 ([`stored`]).
+/// The value of the readings that share a slot. A sum past the range is 0 ([`stored`]). Excel adds
+/// the sorted readings from the last to the first: 2^53, 1 and 1 give 2^53 + 2, and 1, 1 and 2^53
+/// give 2^53. [`super::c_sort`] has the order it sorts readings of the same time in.
 fn aggregate(group: &mut [f64], aggregation: f64) -> f64 {
     let total = |group: &[f64]| stored(group.iter().rev().sum::<f64>());
     match aggregation as u8 {
@@ -791,13 +793,20 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
     if y.len() < 2 {
         return fail(WorksheetErrorCode::Div0);
     }
-    // A time past the double range (Excel's NaN bits) is in no order. At the end of the timeline it
-    // is only too far away; elsewhere it leaves the others without a step.
-    if let Some(first) = t.iter().position(|time| time.is_nan()) {
-        return fail(if first + 1 == t.len() { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
+    // A time past the double range (Excel's NaN bits) is in no order and counts as the time after it.
+    // The last one is only too far away, and two leave the others without a step.
+    let mut t = t;
+    if let Some(at) = t.iter().position(|time| time.is_nan()) {
+        if t[at + 1..].iter().any(|time| time.is_nan()) {
+            return fail(WorksheetErrorCode::Num);
+        }
+        let Some(&next) = t.get(at + 1) else {
+            return fail(WorksheetErrorCode::Div0);
+        };
+        t[at] = next;
     }
     let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
-    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    super::c_sort::sort(&mut pairs, |a, b| a.0 > b.0);
     let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
     times.dedup_by(|a, b| *a == *b);
     if times.len() < 2 {
@@ -887,21 +896,6 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
     // The first slot, measured back from the last time over gaps that count as one step.
     let first = if far > 0 { last - (count - 1) as f64 * step } else { times[0] };
     Ok(Series { calendar, values: completed, first, last, step })
-}
-
-/// TwoSum retains the addition's rounding residue. Final extrapolation is
-/// admitted only when its product and sum are exact; private rounded expression
-/// order outside this region has not been identified.
-fn sum_and_error(a: f64, b: f64) -> Option<(f64, f64)> {
-    let sum = a + b;
-    let part = sum - a;
-    let residue = (a - (sum - part)) + (b - part);
-    sum.is_finite().then_some((sum, residue))
-}
-
-fn exact_sum(a: f64, b: f64) -> Option<f64> {
-    let (sum, residue) = sum_and_error(a, b)?;
-    (residue == 0.0).then_some(sum)
 }
 
 // R39's fixed parameter family, completed with `(0.998, 0.249)` and ordered by
@@ -2207,29 +2201,22 @@ pub(super) fn evaluate(
             Some(h) => h,
             None => (target - series.last) / series.step,
         };
-        if (-0.999..-0.001).contains(&along) {
+        // A calendar horizon does not snap: times a year apart give zero a quarter of a day from
+        // either end (sweep-FORECAST.ETS.CONFINT-20261224T1641-1).
+        let inside = if series.calendar.is_some() {
+            -1.0 < along && along < 0.0
+        } else {
+            (-0.999..-0.001).contains(&along)
+        };
+        if inside {
             return site.number(0.0);
         }
         return fail(WorksheetErrorCode::Num);
     }
     let horizon = if offset == 1 {
-        let rounded_distance = target - series.last;
-        if output == Output::Confidence && rounded_distance.is_finite()
-            && rounded_distance < (i32::MAX as f64) * series.step
-        {
-            // Excel forms the normal probability from a stored x87 complement.
-            // When it rounds to one half, the confidence interval is zero.
-            let tail = crate::ported::excel_numeric::excel_x87_sub(1.0, confidence);
-            let probability = crate::ported::excel_numeric::excel_x87_sub(1.0, tail / 2.0);
-            if probability == 0.5 {
-                return site.number(0.0);
-            }
-        }
-        // An inexact subtraction or division takes Excel's binary64 horizon
-        // (the rounded quotient), which then snaps within 0.001 of a
-        // timestamp: bank2 rows with targets one ULP from a timestamp.
-        let exact_distance = exact_sum(target, -series.last);
-        let distance = exact_distance.unwrap_or(target - series.last);
+        // The rounded quotient, which snaps within 0.001 of a timestamp below: bank2 rows with targets
+        // one ULP from a timestamp.
+        let distance = target - series.last;
         let calendar = series.calendar.and_then(|k| calendar_horizon(series.last, target, k));
         let h = calendar.unwrap_or(distance / series.step);
         // The first dated period may start after serial zero even with
@@ -2255,25 +2242,11 @@ pub(super) fn evaluate(
         0.0
     };
     if output == Output::Statistic && statistic == 8.0 {
-        return site.number(series.step);
-    }
-    if output == Output::Confidence && confidence == 0.0 {
-        return site.number(0.0);
+        return finite(site, series.step);
     }
     if matches!(output, Output::Forecast | Output::Confidence) && horizon.fract() != 0.0 {
         let lower_horizon = horizon.floor();
         let fraction = horizon - lower_horizon;
-        // The interval is NUM at the last timestamp itself, and its forecast
-        // variance grows linearly from zero across the first step.
-        if output == Output::Confidence && lower_horizon == 0.0 {
-            if fraction <= 0.001 {
-                return fail(WorksheetErrorCode::Num);
-            }
-            if 1.0 - fraction <= 0.001 {
-                return evaluate_fitted(site, &series, output, statistic, confidence, season, 1.0);
-            }
-            return evaluate_fitted(site, &series, output, statistic, confidence, season, horizon);
-        }
         // Excel snaps targets within 0.001 of a timeline point; otherwise
         // FORECAST.ETS interpolates the two fitted forecasts with stored x87
         // operations and CONFINT interpolates the forecast error variance. The distance to the next
@@ -2283,6 +2256,10 @@ pub(super) fn evaluate(
         // the next year's mark answers h = 1 - 0.25/365, not 1).
         let snap = series.calendar.is_none();
         if snap && fraction <= 0.001 {
+            // The interval has no value at the last time itself.
+            if output == Output::Confidence && lower_horizon == 0.0 {
+                return fail(WorksheetErrorCode::Num);
+            }
             return evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon);
         }
         if snap && (lower_horizon + 1.0) - horizon <= 0.001 {

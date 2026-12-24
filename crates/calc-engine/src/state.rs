@@ -547,6 +547,20 @@ impl DeletedResults {
     }
 }
 
+/// See [`EngineState::validation`].
+pub struct Validation<'a> {
+    state: &'a EngineState,
+    inputs: &'a ModelRoot,
+    progress: crate::read::Progress,
+}
+
+impl<'a> Validation<'a> {
+    /// The claim of the result at `at`, if it is still up to date ([`EngineState::validated_result`]).
+    pub fn result(&self, at: CellKey) -> Option<&'a crate::contract::FreshnessClaim> {
+        self.state.validated_with(self.inputs, &self.progress, at)
+    }
+}
+
 impl EngineState {
     /// Retain bounded result differences with new live publications.
     pub fn observe_result_differences(&mut self) {
@@ -1454,6 +1468,21 @@ impl EngineState {
         inputs: &ModelRoot,
         at: CellKey,
     ) -> Option<&crate::contract::FreshnessClaim> {
+        self.validated_with(inputs, &crate::read::Progress::new(0), at)
+    }
+
+    /// Checks many results against this state, which cannot change meanwhile: what several of them read is
+    /// looked through once (dc-flmmy).
+    pub fn validation<'a>(&'a self, inputs: &'a ModelRoot) -> Validation<'a> {
+        Validation { state: self, inputs, progress: crate::read::Progress::new(0) }
+    }
+
+    fn validated_with(
+        &self,
+        inputs: &ModelRoot,
+        progress: &crate::read::Progress,
+        at: CellKey,
+    ) -> Option<&crate::contract::FreshnessClaim> {
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
         let stamp = self.result(at)?.stamp()?;
@@ -1469,7 +1498,7 @@ impl EngineState {
             && crate::contract::certificate_valid(
                 self,
                 inputs,
-                &crate::read::Progress::new(0),
+                progress,
                 stamp,
                 self.contract.facts,
             ))

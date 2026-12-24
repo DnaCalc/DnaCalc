@@ -1780,7 +1780,16 @@ impl Session {
 
     pub fn open(self, name: String, bytes: Vec<u8>) {
         self.inner().type_ahead.reset();
-        self.update(|client| client.open(name, bytes));
+        self.open_with_password(name, bytes, None);
+    }
+
+    /// Opens a workbook with the password it was saved with. One that needs a password and has none asks for it.
+    pub(crate) fn open_with_password(self, name: String, bytes: Vec<u8>, password: Option<String>) {
+        self.update(|client| {
+            client.open_with(name, bytes, password, move |name, bytes| {
+                crate::dialogs::protection::ask_open_password(self, name, bytes);
+            })
+        });
     }
 
     /// Requests an empty workbook's name and package. Nothing opens until [`Session::open`] is given them.
