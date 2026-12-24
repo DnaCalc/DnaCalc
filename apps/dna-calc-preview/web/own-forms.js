@@ -38,7 +38,7 @@
   }
 
   // `quiet`: only a field takes the focus on a click, and the keys at the other controls are the owner's.
-  function open(client, canvas, layer, receive, quiet) {
+  function open(client, canvas, layer, receive, quiet, beside) {
     // After `close` nobody listens, but a timer or the end of a click can still come.
     function send(message) { if (receive) { receive(message); } }
     var shown = new Map(), order = "", focused = "", placing = false, composing = false, latest = [];
@@ -155,6 +155,7 @@
           var row = control.rows[at];
           mark(option, "value", row[0]);
           words(option, row[1]);
+          option.told = attributes(option, (control.rowMarks || [])[at] || [], option.told);
           var chosen = (control.value || []).indexOf(at) >= 0;
           if (option.selected !== chosen) { option.selected = chosen; }
         });
@@ -392,7 +393,7 @@
         send("set\t" + entry.control.name + "\t" + entry.node.value);
       }
     });
-    if (quiet) {
+    if (quiet || beside) {
       layer.addEventListener("focusout", function (event) {
         if (!placing && !layer.contains(event.relatedTarget)) { send("leave"); }
       });

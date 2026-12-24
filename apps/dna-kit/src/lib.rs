@@ -34,6 +34,7 @@ pub mod page;
 pub mod paste_special;
 pub mod range_pick;
 mod menu_form;
+pub mod pane_form;
 mod ribbon_form;
 pub mod recovery;
 pub mod search;

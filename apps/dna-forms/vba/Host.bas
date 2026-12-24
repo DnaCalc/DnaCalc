@@ -142,6 +142,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Case "ListBox"
             Set List = Made
             If InStr(Extra, "many") > 0 Then List.MultiSelect = fmMultiSelectMulti
+            If InStr(Extra, "extended") > 0 Then List.MultiSelect = fmMultiSelectExtended
             If InStr(Extra, "marks") > 0 Then List.ListStyle = 1
             If InStr(Extra, "columns=") > 0 Then
                 Dim Widths As String

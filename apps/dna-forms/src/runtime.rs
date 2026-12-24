@@ -3,7 +3,7 @@
 //! [`Board`] is one form in it. It holds the [`Form`] as CalcForms has it, so that the next one
 //! costs only its differences.
 
-use crate::form::{Arrow, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, MenuRow, Pick, Value};
+use crate::form::{Arrow, Choose, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, MenuRow, Pick, Value};
 use calc_form_drawing::PageLetters;
 use calcforms_calcvba_adapter::{extra, office};
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
@@ -306,10 +306,12 @@ impl Board {
                 Kind::Choice { group } => ("OptionButton", group.clone()),
                 Kind::Button { default } => ("CommandButton", if *default { "default".into() } else { String::new() }),
                 Kind::Toggle => ("ToggleButton", String::new()),
-                Kind::List { columns, many, marks } => {
+                Kind::List { columns, choose, marks } => {
                     let mut extra = String::new();
-                    if *many {
-                        extra.push_str("many ");
+                    match choose {
+                        Choose::One => {}
+                        Choose::Many => extra.push_str("many "),
+                        Choose::Extended => extra.push_str("extended "),
                     }
                     if *marks {
                         extra.push_str("marks ");
@@ -456,7 +458,7 @@ impl Board {
             (Kind::Label { .. } | Kind::Group | Kind::Button { .. } | Kind::Spin | Kind::Hole | Kind::RibbonGroup, _) | (_, Value::None) => return Ok(()),
             (_, Value::Text(value)) => value.replace('\n', "\r\n"),
             (_, Value::Flag(value)) => value.map_or("", |value| if value { "1" } else { "0" }).to_owned(),
-            (Kind::Drop | Kind::Tabs | Kind::List { many: false, .. }, Value::Rows(rows)) => {
+            (Kind::Drop | Kind::Tabs | Kind::List { choose: Choose::One, .. }, Value::Rows(rows)) => {
                 rows.first().map_or("-1".into(), usize::to_string)
             }
             (_, Value::Color(pick)) => match pick {
@@ -910,7 +912,7 @@ impl Board {
                     entry["lines"] = (*lines).into();
                     entry["secret"] = (*secret).into();
                 }
-                Kind::List { many, .. } => entry["many"] = (*many).into(),
+                Kind::List { choose, .. } => entry["many"] = (*choose != Choose::One).into(),
                 Kind::RibbonButton { large, arrow } => {
                     entry["caption"] = control.caption.replace('\n', " ").into();
                     // A split button is two buttons: the element of the arrow is told apart.
@@ -945,6 +947,7 @@ impl Board {
                     serde_json::json!([name, texts.join(" ")])
                 };
                 entry["rows"] = control.items.iter().enumerate().map(row).collect::<Vec<_>>().into();
+                entry["rowMarks"] = serde_json::json!(control.row_marks);
             }
             if control.kind == Kind::Menu {
                 let marked = self.menu_state(&control.id)?.0;
@@ -1129,7 +1132,7 @@ mod tests {
                 Control {
                     items: rows(&["r1|x", "r2|y", "r3|z"]),
                     value: Value::Rows(vec![1]),
-                    ..control("list", Kind::List { columns: vec![40.0, 40.0], many: false, marks: false }, 9.0, 130.0, 100.0, 50.0)
+                    ..control("list", Kind::List { columns: vec![40.0, 40.0], choose: Choose::One, marks: false }, 9.0, 130.0, 100.0, 50.0)
                 },
                 Control { tab_stop: false, ..control("passed", Kind::Check, 200.0, 130.0, 60.0, 15.0) },
                 control("hole", Kind::Hole, 120.0, 130.0, 50.0, 50.0),

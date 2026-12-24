@@ -45,6 +45,8 @@ pub struct Control {
     pub items: Vec<Vec<String>>,
     /// A name for each row, which its page element has as its value. Without names it is the row's first text.
     pub names: Vec<String>,
+    /// Attributes of the page element of each row, as `marks`. It can be shorter than the rows.
+    pub row_marks: Vec<Vec<(String, String)>>,
     pub value: Value,
     /// Attributes of the page element that stands for the control, for screen readers and tests:
     /// `("data-field", "replace")`.
@@ -72,6 +74,7 @@ impl Control {
             picture: None,
             items: Vec::new(),
             names: Vec::new(),
+            row_marks: Vec::new(),
             value: Value::None,
             marks: Vec::new(),
             arrow_marks: Vec::new(),
@@ -93,9 +96,8 @@ pub enum Kind {
     /// `default` has the heavy outline. What Enter and Escape do is the owner's to say.
     Button { default: bool },
     Toggle,
-    /// `columns`: their widths in points, empty for one column. `many`: any number of rows can be
-    /// chosen. `marks`: a check box before each row.
-    List { columns: Vec<f64>, many: bool, marks: bool },
+    /// `columns`: their widths in points, empty for one column. `marks`: a check box before each row.
+    List { columns: Vec<f64>, choose: Choose, marks: bool },
     /// A closed list that opens: one of its rows is the value.
     Drop,
     /// A text field with a list of texts to choose from.
@@ -119,6 +121,17 @@ pub enum Kind {
     /// do not fit scroll. Its value is the row that is marked at first. The owner opens the submenus, each a
     /// form of its own.
     Menu,
+}
+
+/// How many rows of a [`Kind::List`] can be chosen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Choose {
+    #[default]
+    One,
+    /// Any number: a click takes a row or leaves it.
+    Many,
+    /// Any number: a click takes one row alone, with Ctrl one more, with Shift all up to it.
+    Extended,
 }
 
 /// One row of a [`Kind::Menu`].

@@ -1,11 +1,12 @@
 //! The Comments pane of the Review tab: the comments of the active worksheet, and the way to those of the other ones.
 //! Microsoft describes it in "Insert comments and notes in Excel" (support.microsoft.com), under "Comments Task Pane".
 
-use calc_skin::{CellReview, SheetComment, address, grid::{Key, Sheet}, query};
+use calc_skin::{SheetComment, address, grid::{Key, Sheet}, query};
 use dna_kit::{
     Invocation, Live, Session, ViewCommand,
     commands::{CommandId, StateBinding},
     note_display::NoteDisplay,
+    pane_form::{self, Control, Event, Kind, PRESS, Pane, Place, Room, mark},
     view::{DockSide, DockSpec},
 };
 use leptos::prelude::*;
@@ -61,69 +62,91 @@ fn pane(session: Session) -> AnyView {
     let sheet = Memo::new(move |_| session.active().map(|at| Sheet(at.0, at.1)));
     let comments = session.following::<query::CommentsOf>();
     let everywhere = session.following::<query::AllReviewedCells>();
-    let onward = move || {
+    let onward = Memo::new(move |_| {
         let Live::Ready(answer) = everywhere.at(Some(query::AllReviewedCells {})) else { return None };
         let tabs: Vec<Sheet> = session.summary()?.sheets.into_iter().map(|tab| tab.sheet).collect();
         let commented = answer.body.cells.iter().filter(|cell| cell.threaded).map(|cell| cell.at).collect::<Vec<_>>();
         next_sheet(&tabs, &commented, sheet.get()?)
+    });
+    let listed = Memo::new(move |_| {
+        let Some(sheet) = sheet.get() else { return Err(String::new()) };
+        match comments.at(Some(query::CommentsOf { sheet })) {
+            Live::Ready(answer) if answer.body.comments.is_empty() => Err("There are no comments on this sheet.".to_owned()),
+            Live::Ready(answer) => Ok(answer.body.comments),
+            Live::Refused(reason) => Err(dna_kit::refusal_text(reason)),
+            _ => Err("Loading comments…".to_owned()),
+        }
+    });
+    let body = move |room: Room| {
+        let mut controls = Vec::new();
+        let mut top = room.top;
+        listed.with(|listed| match listed {
+            Err(text) => controls.push(pane_form::words("words", text.clone(), room, top)),
+            Ok(comments) => {
+                let active = session.active();
+                for (at, comment) in comments.iter().enumerate() {
+                    conversation(&mut controls, room, at, comment, active == Some(comment.at));
+                }
+            }
+        });
+        if let Some(last) = controls.last() {
+            top = last.place.y + last.place.h + 10.;
+        }
+        if let Some((_, first)) = onward.get() {
+            controls.push(Control {
+                caption: if first { "Return to first comment" } else { "See more comments" }.to_owned(),
+                marks: vec![mark("data-dnacalc", "comments-onward")],
+                ..Control::new(ONWARD, Kind::Button { default: false }, Place { x: room.left, y: top, w: 116., h: 18. })
+            });
+        }
+        controls
     };
-    view! {
-        <aside class="dna-selection-pane" aria-label="Comments" data-dnacalc="comments-pane">
-            <header>
-                <h2>"Comments"</h2>
-                <button type="button" aria-label="Close Comments" data-dnacalc="comments-pane-close"
-                    on:click=move |_| toggle(session)>"×"</button>
-            </header>
-            {move || {
-                let sheet = sheet.get()?;
-                Some(match comments.at(Some(query::CommentsOf { sheet })) {
-                    Live::Ready(answer) if answer.body.comments.is_empty() =>
-                        view! { <p>"There are no comments on this sheet."</p> }.into_any(),
-                    Live::Ready(answer) => view! {
-                        <ul>{answer.body.comments.into_iter().map(|comment| conversation(session, comment)).collect_view()}</ul>
-                    }.into_any(),
-                    Live::Refused(reason) =>
-                        view! { <p role="alert">{dna_kit::refusal_text(reason)}</p> }.into_any(),
-                    _ => view! { <p>"Loading comments…"</p> }.into_any(),
-                })
-            }}
-            {move || onward().map(|(at, first)| view! {
-                <button type="button" class="dna-comments-onward" data-dnacalc="comments-onward"
-                    on:click=move |_| session.navigate_cell(at)>
-                    {if first { "Return to first comment" } else { "See more comments" }}
-                </button>
-            })}
-        </aside>
-    }
-    .into_any()
+    let on_event = move |event: Event| {
+        let Event::Pressed { id } = event else { return };
+        if id == ONWARD {
+            onward.get_untracked().map(|(at, _)| session.navigate_cell(at));
+            return;
+        }
+        let Some((what, at)) = id.split_once(' ') else { return };
+        let at = at.parse::<usize>().ok().and_then(|at| listed.with_untracked(|listed| listed.as_ref().ok()?.get(at).map(|comment| comment.at)));
+        let Some(at) = at else { return };
+        session.navigate_cell(at);
+        if what == REPLY {
+            let _ = session.run(&Invocation { command: CommandId::new("classic.cell-comment"), args: serde_json::Value::Null });
+        }
+    };
+    let close = Callback::new(move |()| toggle(session));
+    pane_form::pane(session, Pane { component: "comments-pane", title: "Comments", close }, body, on_event, |_, _| false)
 }
 
-fn conversation(session: Session, comment: SheetComment) -> AnyView {
-    let SheetComment { at, review: CellReview { messages, .. } } = comment;
-    let cell = address::address(at.2, at.3);
-    let body = if messages.is_empty() {
-        view! { <span>"This conversation is too long to show here."</span> }.into_any()
-    } else {
-        messages.into_iter().map(|message| view! {
-            <span class="dna-comment-message"><b>{message.author}</b>{message.text}</span>
-        }).collect_view().into_any()
+const ONWARD: &str = "onward";
+const REPLY: &str = "reply";
+
+/// A comment with its replies, below what stands there: the cell, each message under its author, and Reply. A click
+/// on any of it goes to the cell.
+fn conversation(controls: &mut Vec<Control>, room: Room, at: usize, comment: &SheetComment, active: bool) {
+    let cell = address::address(comment.at.2, comment.at.3);
+    let mut top = controls.last().map_or(room.top, |last| last.place.y + last.place.h + 8.);
+    let marks = |part: &str| vec![mark("data-comment", &cell), mark("data-part", part), mark(PRESS, format!("go {at}"))];
+    let mut add = |id: String, text: &str, bold: bool, part: &str| {
+        let words = pane_form::words(&id, text, room, top);
+        top += words.place.h + 1.;
+        controls.push(Control { bold, marks: marks(part), ..words });
     };
-    let reply = move |_| {
-        session.navigate_cell(at);
-        let _ = session.run(&Invocation { command: CommandId::new("classic.cell-comment"), args: serde_json::Value::Null });
-    };
-    view! {
-        <li data-comment=cell.clone()>
-            <button type="button" aria-pressed=move || (session.active() == Some(at)).to_string()
-                on:click=move |_| session.navigate_cell(at)>
-                <span class="dna-comment-cell">{cell.clone()}</span>
-                {body}
-            </button>
-            <button type="button" class="dna-comment-reply" aria-label=format!("Reply to the comment in {cell}")
-                on:click=reply>"Reply"</button>
-        </li>
+    add(format!("cell {at}"), &cell, active, "cell");
+    let messages = &comment.review.messages;
+    if messages.is_empty() {
+        add(format!("long {at}"), "This conversation is too long to show here.", false, "message");
     }
-    .into_any()
+    for (number, message) in messages.iter().enumerate() {
+        add(format!("author {at} {number}"), &message.author, true, "author");
+        add(format!("text {at} {number}"), &message.text, false, "message");
+    }
+    controls.push(Control {
+        caption: "Reply".to_owned(),
+        marks: vec![mark("data-comment-reply", &cell), mark("aria-label", format!("Reply to the comment in {cell}"))],
+        ..Control::new(format!("{REPLY} {at}"), Kind::Button { default: false }, Place { x: room.left, y: top + 2., w: 40., h: 17. })
+    });
 }
 
 /// The first comment of the next worksheet that has any, in tab order. After the last one it is the workbook's first

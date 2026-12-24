@@ -437,6 +437,16 @@
     --dna-amber-ink: #ffd04d;
 }
 
+/* A side panel that is a form: the form is as wide as the panel, and scrolls in it when it is higher. */
+.dna-form-pane {
+    box-sizing: border-box;
+    width: min(17rem, 32vw);
+    height: 100%;
+    overflow: hidden auto;
+    border-inline-start: 1px solid var(--dna-line);
+    background: var(--dna-paper);
+}
+.dna-form-pane[data-dnacalc="watch-window"] { width: min(26rem, 45vw); }
 .dna-selection-pane {
     width: min(17rem, 32vw);
     max-height: 100%;
@@ -460,11 +470,6 @@
     text-align: start;
     background: transparent;
 }
-.dna-selection-pane .dna-comment-cell { font-size: 0.8em; opacity: 0.75; }
-.dna-selection-pane .dna-comment-message { display: block; font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
-.dna-selection-pane .dna-comment-message b { display: block; }
-.dna-selection-pane li > .dna-comment-reply { width: auto; color: var(--dna-accent-ink); }
-.dna-selection-pane .dna-comments-onward { margin: 0.4rem; }
 .dna-selection-pane li > button[aria-pressed="true"] {
     font-weight: 700;
     background: var(--dna-accent-soft);
@@ -497,22 +502,6 @@
 /* The areas on the left have theirs over the pane too. */
 :is([data-pivot-area=filters], [data-pivot-area=rows]) .dna-worksheet-menu.dna-pivot-menu { inset-inline: 0 auto; }
 .dna-pivot-pane footer { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; padding: 0.4rem 0.55rem; }
-.dna-watch-pane { width: min(26rem, 45vw); }
-.dna-watch-pane .dna-watch-tools { display: flex; gap: 0.4rem; padding: 0.4rem 0.55rem; }
-.dna-watch-pane p { padding: 0 0.55rem; }
-.dna-watch-pane table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
-.dna-watch-pane :is(th, td) {
-    max-width: 10rem;
-    padding: 0.2rem 0.4rem;
-    overflow: hidden;
-    border-block-end: 1px solid var(--dna-line);
-    text-align: start;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.dna-watch-pane tbody tr { cursor: default; }
-.dna-watch-pane tr[aria-selected="true"] { background: var(--dna-accent-soft); }
-
 .dna-focus-bands { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .dna-focus-band { position: absolute; box-sizing: border-box; background: rgb(33 115 70 / 14%); }
 .dna-invalid-circles { position: absolute; inset: 0; pointer-events: none; z-index: 2; }

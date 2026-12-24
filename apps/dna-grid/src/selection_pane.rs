@@ -4,6 +4,7 @@ use calc_skin::{SourceRef, ViewId, grid::Sheet, query};
 use dna_kit::{
     Invocation, Live, Session, ViewCommand,
     commands::CommandId,
+    pane_form::{self, Choose, Control, Event, Kind, Pane, Place, Room, Value, mark},
     view::{DockSide, DockSpec, PanelSpec},
 };
 use leptos::prelude::*;
@@ -86,57 +87,86 @@ fn mount(session: Session, side: DockSide) -> AnyView {
     view! { <Show when=move || visible(session)>{move || panel(session)}</Show> }.into_any()
 }
 
+/// The objects of the active sheet, as far as they are known.
+#[derive(Clone, PartialEq)]
+enum Listed {
+    Words(String),
+    Objects(Vec<(SourceRef, String, String)>),
+}
+
 fn panel(session: Session) -> AnyView {
     let objects = session.following_with_budget::<query::Objects>(dna_kit::DRAWING_BUDGET);
-    view! {
-        <aside class="dna-selection-pane" aria-label="Selection Pane" data-dnacalc="selection-pane">
-            <header>
-                <h2>"Selection Pane"</h2>
-                <button type="button" aria-label="Close Selection Pane" data-dnacalc="selection-pane-close"
-                    on:click=move |_| {
-                        let _ = session.run(&Invocation { command: CommandId::new(VISIBILITY), args: false.into() });
-                    }>"×"</button>
-            </header>
-            {move || {
-                let Some(at) = session.active() else { return ().into_any(); };
-                let sheet = Sheet(at.0, at.1);
-                match objects.at(Some(query::Objects { sheet })) {
-                    Live::Ready(answer) => {
-                        let targets = super::objects::pane_targets(answer.body, sheet).targets;
-                        if targets.is_empty() {
-                            return view! { <p>"No worksheet objects"</p> }.into_any();
-                        }
-                        view! {
-                            <ul>{targets.into_iter().filter_map(|(target, label)| {
-                                let SourceRef::Object { name, .. } = &target else { return None; };
-                                let name = name.clone();
-                                let selected = name.clone();
-                                Some(view! {
-                                    <li><button type="button" data-object-name=name
-                                        aria-pressed=move || session.selection().is_some_and(|selection| {
-                                            selection.target.object_names().is_some_and(|(owner, names)| {
-                                                owner == sheet && names.contains(&selected)
-                                            })
-                                        }).to_string()
-                                        on:click=move |event: leptos::ev::MouseEvent| {
-                                            if session.run(&Invocation {
-                                                command: CommandId::new("grid.select-object"),
-                                                args: serde_json::json!((&target, event.ctrl_key())),
-                                            }).is_ok() && let Some(grid) = session.mounted::<super::autofit::GridElement>()
-                                                .0.get_untracked()
-                                            {
-                                                let _ = grid.focus();
-                                            }
-                                        }>{label}</button></li>
-                                })
-                            }).collect_view()}</ul>
-                        }.into_any()
-                    },
-                    Live::Refused(reason) =>
-                        view! { <p role="alert">{dna_kit::refusal_text(reason)}</p> }.into_any(),
-                    _ => view! { <p>"Loading worksheet objects…"</p> }.into_any(),
-                }
-            }}
-        </aside>
-    }.into_any()
+    let listed = Memo::new(move |_| {
+        let Some(at) = session.active() else { return Listed::Words(String::new()) };
+        let sheet = Sheet(at.0, at.1);
+        match objects.at(Some(query::Objects { sheet })) {
+            Live::Ready(answer) => {
+                let targets = super::objects::pane_targets(answer.body, sheet).targets;
+                let named = targets.into_iter().filter_map(|(target, label)| match &target {
+                    SourceRef::Object { name, .. } => Some((target.clone(), name.clone(), label)),
+                    _ => None,
+                });
+                let named: Vec<_> = named.collect();
+                if named.is_empty() { Listed::Words("No worksheet objects".to_owned()) } else { Listed::Objects(named) }
+            }
+            Live::Refused(reason) => Listed::Words(dna_kit::refusal_text(reason)),
+            _ => Listed::Words("Loading worksheet objects…".to_owned()),
+        }
+    });
+    let chosen = Memo::new(move |_| {
+        let Some(at) = session.active() else { return Vec::new() };
+        let selection = session.selection();
+        let names = selection.as_ref().and_then(|selection| selection.target.object_names())
+            .filter(|(owner, _)| *owner == Sheet(at.0, at.1)).map(|(_, names)| names.to_vec()).unwrap_or_default();
+        listed.with(|listed| match listed {
+            Listed::Objects(objects) => objects.iter().enumerate()
+                .filter(|(_, (_, name, _))| names.contains(name)).map(|(at, _)| at).collect(),
+            Listed::Words(_) => Vec::new(),
+        })
+    });
+    let body = move |room: Room| listed.with(|listed| match listed {
+        Listed::Words(text) => vec![pane_form::words("words", text.clone(), room, room.top)],
+        Listed::Objects(objects) => {
+            let chosen = chosen.get();
+            vec![Control {
+                items: objects.iter().map(|(_, _, label)| vec![label.clone()]).collect(),
+                names: objects.iter().map(|(_, name, _)| name.clone()).collect(),
+                row_marks: objects.iter().enumerate().map(|(at, (_, name, _))| {
+                    vec![mark("data-object-name", name), mark("aria-pressed", chosen.contains(&at).to_string())]
+                }).collect(),
+                value: Value::Rows(chosen),
+                ..Control::new("objects", Kind::List { columns: Vec::new(), choose: Choose::Extended, marks: false },
+                    Place { x: room.left, y: room.top, w: room.width, h: room.height })
+            }]
+        }
+    });
+    let on_event = move |event: Event| {
+        let Event::Changed { value: Value::Rows(rows), .. } = event else { return };
+        let before = chosen.get_untracked();
+        // One row is that object alone. With Ctrl or Shift the rows that changed join or leave.
+        let alone = <[usize; 1]>::try_from(rows.clone()).ok();
+        let changes: Vec<(usize, bool)> = match alone {
+            Some([row]) => vec![(row, false)],
+            None => rows.iter().filter(|row| !before.contains(row)).chain(before.iter().filter(|row| !rows.contains(row)))
+                .map(|row| (*row, true)).collect(),
+        };
+        let mut ran = false;
+        for (row, more) in changes {
+            let Some(target) = listed.with_untracked(|listed| match listed {
+                Listed::Objects(objects) => objects.get(row).map(|object| object.0.clone()),
+                Listed::Words(_) => None,
+            }) else { continue };
+            ran |= session.run(&Invocation {
+                command: CommandId::new("grid.select-object"),
+                args: serde_json::json!((&target, more)),
+            }).is_ok();
+        }
+        if ran && let Some(grid) = session.mounted::<super::autofit::GridElement>().0.get_untracked() {
+            let _ = grid.focus();
+        }
+    };
+    let close = Callback::new(move |()| {
+        let _ = session.run(&Invocation { command: CommandId::new(VISIBILITY), args: false.into() });
+    });
+    pane_form::pane(session, Pane { component: "selection-pane", title: "Selection Pane", close }, body, on_event, |_, _| false)
 }
