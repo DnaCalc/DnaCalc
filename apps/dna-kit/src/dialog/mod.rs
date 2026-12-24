@@ -1,6 +1,6 @@
 //! Classic's dialog boxes: one model, one frame, and one family per Excel dialog.
 
-mod canvas;
+pub(crate) mod canvas;
 mod controls;
 mod file_prompt;
 mod frame;

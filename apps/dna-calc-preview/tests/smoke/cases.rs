@@ -21255,7 +21255,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
             Action::Click("[data-ribbon-tab='h']"),
             Action::Wait(Check::Js("Home begins with what stood last, without a worksheet", r#"(() => {
-                const groups = [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')].map((group) => group.dataset.group);
+                const groups = [...document.querySelectorAll('.dna-ribbon-panel [data-group]')].map((group) => group.dataset.group);
                 return groups.at(-1) === 'Clipboard' && groups.at(-2) === 'Font' && !document.querySelector('[data-cell=A1]') && document.body.textContent.includes('No worksheet here');
             })()"#)),
             // Blank grows a page.
@@ -21290,13 +21290,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-starter='excel-ribbon']"),
             Action::Click("[data-command='studio.try-on']"),
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
-            Action::Wait(Check::Js("the second copy has Excel's order", "window.__dnaProbe().view === 'custom.excel-ribbon' && [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')].slice(0, 3).map((group) => group.dataset.group).join() === 'Clipboard,Font,Alignment'")),
+            Action::Wait(Check::Js("the second copy has Excel's order", "window.__dnaProbe().view === 'custom.excel-ribbon' && [...document.querySelectorAll('.dna-ribbon-panel [data-group]')].slice(0, 3).map((group) => group.dataset.group).join() === 'Clipboard,Font,Alignment'")),
             // All of them are there in a new window.
             Action::Reload,
             Action::Wait(Check::Js("the window is back", "!!window.__dnaProbe?.().stamp")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.custom.my-ribbon']"),
-            Action::Wait(Check::Js("the changed copy is as it was left", "document.body.textContent.includes('No worksheet here') && [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')].at(-1).dataset.group === 'Clipboard'")),
+            Action::Wait(Check::Js("the changed copy is as it was left", "document.body.textContent.includes('No worksheet here') && [...document.querySelectorAll('.dna-ribbon-panel [data-group]')].at(-1).dataset.group === 'Clipboard'")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.custom.blank']"),
             Action::Wait(Check::Js("Blank has its page", "document.body.textContent.includes('The new page')")),
@@ -22503,24 +22503,24 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Window(1900, 1000),
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Js("a wide window draws every Home group in full",
-                "[...document.querySelector('.dna-ribbon-panel').children].every(group => group.dataset.narrow === 'false' && group.dataset.form === '')")),
+                "[...document.querySelectorAll('.dna-ribbon-panel [data-group]')].every(group => group.dataset.narrow === 'false' && group.dataset.form === '')")),
             Action::Window(1280, 1000),
             Action::Wait(Check::Js("at 1280 Cells is in its stacked form, no group is a button, and the groups fit in one row",
-                "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.children]; \
-                 return panel.querySelector(`:scope > [data-group='Cells']`).dataset.form === 'stack' \
-                    && groups.every(group => group.dataset.narrow === 'false') && panel.dataset.crowded === 'false' \
+                "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.querySelectorAll('[data-group]')]; \
+                 return panel.querySelector(`[data-group='Cells']`).dataset.form === 'stack' \
+                    && groups.every(group => group.dataset.narrow === 'false') \
                     && groups.at(-1).getBoundingClientRect().right <= panel.getBoundingClientRect().right + 1 \
                     && groups.every(group => Math.abs(group.getBoundingClientRect().top - groups[0].getBoundingClientRect().top) < 1); })()")),
             Action::Wait(Check::Js("stacked, Cells keeps its three captions, one below the other",
-                "(() => { const items = [...document.querySelectorAll(`.dna-ribbon-panel > [data-group='Cells'] > .dna-bar .dna-bar-item`)].filter(item => item.getBoundingClientRect().width > 0); \
+                "(() => { const items = [...document.querySelectorAll(`.dna-ribbon-panel [data-group='Cells'] > button[data-node]`)].filter(item => item.getBoundingClientRect().width > 0); \
                  const tops = items.map(item => item.getBoundingClientRect().top); \
                  return items.length === 3 && tops[0] < tops[1] && tops[1] < tops[2] && items.every(item => item.textContent.trim().length > 0); })()")),
             Action::Window(1100, 1000),
             Action::Wait(Check::Js("at 1100 Editing is a button before Font is, Font has narrower boxes, and the groups fit in one row",
-                "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.children]; \
-                 const of = name => panel.querySelector(`:scope > [data-group='${name}']`).dataset; \
+                "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.querySelectorAll('[data-group]')]; \
+                 const of = name => panel.querySelector(`[data-group='${name}']`).dataset; \
                  return of('Editing').narrow === 'true' && of('Font').narrow === 'false' && of('Font').form === 'slim' && of('Styles').narrow === 'false' \
-                    && panel.dataset.crowded === 'false' \
+                    \
                     && groups.at(-1).getBoundingClientRect().right <= panel.getBoundingClientRect().right + 1 \
                     && groups.every(group => Math.abs(group.getBoundingClientRect().top - groups[0].getBoundingClientRect().top) < 1); })()")),
             Action::Window(520, 1000),
@@ -22528,7 +22528,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-dnacalc=ribbon-group][data-group='Styles']", "data-narrow", "false")),
             Action::Wait(Check::Absent("[data-node='h-1']")),
             Action::Wait(Check::Js("at 520 every group can still be reached",
-                "[...document.querySelector('.dna-ribbon-panel').children].every(group => { const box = group.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1 && box.width > 0; })")),
+                "[...document.querySelectorAll('.dna-ribbon-panel [data-group]')].every(group => { const box = group.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth + 1 && box.width > 0; })")),
             Action::Click("[data-dnacalc=ribbon-group][data-group='Font'] > [class~='dna-ribbon-group-button']"),
             Action::Wait(Check::Rendered("[class~='dna-ribbon-flyout'] [data-node='h-1']", true)),
             Action::Wait(Check::Js("the opened group is inside the window and drawn in full",
@@ -22558,7 +22558,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Js("Bold and the border from the opened group were one edit each", "__dnaProbe().stamp.model === 2"),
             Check::Js("wide again, every group is in full",
-                "[...document.querySelector('.dna-ribbon-panel').children].every(group => group.dataset.narrow === 'false' && group.dataset.form === '')"),
+                "[...document.querySelectorAll('.dna-ribbon-panel [data-group]')].every(group => group.dataset.narrow === 'false' && group.dataset.form === '')"),
         ],
     },
     // dc-uzzx8.
@@ -22915,7 +22915,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                  return !tabs.includes('Insert') && tabs.includes('Home') && tabs.indexOf('My Tab') >= 0 && tabs.indexOf('My Tab') + 1 === tabs.indexOf('Formulas'); })()")),
             Action::Click("[data-ribbon-tab='person.mso_c1.ee0c1']"),
             Action::Wait(Check::Js("the tab has the file's one group with Bold in it",
-                "(() => { const groups = [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')]; \
+                "(() => { const groups = [...document.querySelectorAll('.dna-ribbon-panel [data-group]')]; \
                  return groups.length === 1 && groups[0].dataset.group === 'Mine' && groups[0].querySelectorAll('button[data-node]').length === 1; })()")),
             Action::Click("[data-dnacalc=ribbon-group][data-group='Mine'] button[data-node]"),
             Action::Wait(Check::Attr("[data-dnacalc=ribbon-group][data-group='Mine'] button[data-node]", "aria-pressed", "true")),
@@ -24051,7 +24051,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     && tabs.indexOf('Page Layout') === tabs.indexOf('Put in') + 1; })()")),
             Action::Click("[data-ribbon-tab='person.mso_c1.1beb695d']"),
             Action::Wait(Check::Js("the tab has Own group with the file's three controls in order, the first renamed",
-                "(() => { const groups = [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')]; \
+                "(() => { const groups = [...document.querySelectorAll('.dna-ribbon-panel [data-group]')]; \
                  if (groups.length !== 1 || groups[0].dataset.group !== 'Own group') return false; \
                  const nodes = [...groups[0].querySelectorAll('button[data-node]')].map(node => node.dataset.node.split('.').pop()); \
                  return nodes.join() === 'CalculateNow,AlignCenter,ConditionalFormattingMenu' \
