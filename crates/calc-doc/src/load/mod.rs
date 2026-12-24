@@ -41,6 +41,7 @@ pub(crate) mod filter;
 pub(crate) mod page_setup;
 mod tab_color;
 pub mod pivot;
+pub(crate) mod iso_date;
 mod properties;
 pub use properties::{CustomProperty, DocumentProperties, PropertiesError, PropertyKind};
 pub(crate) mod review;

@@ -114,6 +114,7 @@ mod save;
 mod session;
 mod session_look;
 mod source;
+mod strict;
 pub mod table_style;
 pub mod cell_styles;
 mod vba;
@@ -273,6 +274,18 @@ pub fn open_with_password(
             });
         }
         Err(other) => return Err(other),
+    };
+    // A strict workbook is read, and saved, as the transitional package it stands for.
+    let package = match strict::convert(&package)? {
+        Some(converted) => {
+            let converted = MemorySource::new(converted);
+            let converted = match source.name() {
+                Some(name) => converted.named(name),
+                None => converted,
+            };
+            opc::Package::open(Arc::new(converted), policy)?
+        }
+        None => package,
     };
     // An Excel binary workbook is read as the SpreadsheetML package it stands for.
     if let Some(workbook) = xlsb::binary_workbook(&package) {
