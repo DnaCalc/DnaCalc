@@ -32,6 +32,7 @@ pub use conditional::{
 };
 pub use validation::copied_validation_source;
 mod diff;
+mod document_properties;
 pub(crate) mod file_form;
 mod filter;
 mod geometry;
@@ -382,6 +383,8 @@ pub struct SavePolicy {
     pub max_package_bytes: u64,
     /// A format without macros leaves the VBA project out. Otherwise saving a workbook that has one is refused.
     pub drop_macros: bool,
+    /// The document properties to write; `None` leaves the file's own.
+    pub properties: Option<Arc<crate::DocumentProperties>>,
 }
 
 impl Default for SavePolicy {
@@ -392,6 +395,7 @@ impl Default for SavePolicy {
             relocation: None,
             max_package_bytes: u64::from(u32::MAX),
             drop_macros: false,
+            properties: None,
         }
     }
 }
@@ -1500,6 +1504,13 @@ pub fn prepare_save(
         }
         None => author::Changes::default(),
     };
+    if let Some(properties) = &policy.properties {
+        let held = crate::load::document_properties(converted).map_err(|error| SaveRefusal::InvalidPart {
+            part: "docProps".into(),
+            detail: error.to_string(),
+        })?;
+        document_properties::write(converted, &held, properties, &mut changes)?;
+    }
     if policy.format != SaveFormat::Xlsb
         && let Some(relocation) = &policy.relocation
     {

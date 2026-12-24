@@ -70,6 +70,7 @@ pub use addins::{
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use pace::Pace;
+pub use query::autofit_contents;
 pub use macros::{MacroCarrier, RunningProject};
 pub use office_connection::OfficeConnection;
 pub use office_panes::OfficePane;

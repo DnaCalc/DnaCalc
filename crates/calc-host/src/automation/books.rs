@@ -1435,6 +1435,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::SheetGroup { workbook: id, .. }
         | ObjectKey::PivotCache { workbook: id, .. }
         | ObjectKey::SheetNames { workbook: id, .. }
+        | ObjectKey::BookPart { workbook: id, .. }
         | ObjectKey::Style { workbook: id, .. }
         | ObjectKey::Name { workbook: id, .. }
         | ObjectKey::Worksheet { workbook: id, .. }
@@ -1443,6 +1444,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::RangeFormat(reference)
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
+        | ObjectKey::Characters { reference, .. }
         | ObjectKey::Areas(reference) => BookOf::Range(reference),
         _ => BookOf::Application,
     }

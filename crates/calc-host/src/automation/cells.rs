@@ -229,7 +229,7 @@ impl WorkbookAutomation {
             return Ok(None);
         };
         let snapshots = clip.snapshots();
-        let [snapshot] = &*snapshots else {
+        let [_] = &*snapshots else {
             return Err(AutoError::not_modelled(format!("{} of cells copied from several areas", call.label()), OWNER));
         };
         // The rows of whole columns that hold nothing are not among the copied cells.

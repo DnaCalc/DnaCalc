@@ -103,35 +103,40 @@ pub(super) fn of_excel_2007(package: &Package) -> bool {
 }
 
 impl LoadedWorkbook {
-    /// The document properties the opened file states. Each part is found by its relationship from
-    /// the package, whose type differs between the transitional and the strict form of the format.
+    /// The document properties the opened file states.
     pub fn document_properties(&self) -> Result<DocumentProperties, PropertiesError> {
-        let mut found = DocumentProperties::default();
-        let Some(relationships) = self.package.relationships_of(None) else { return Ok(found) };
-        let mut read = [false; 3];
-        for relationship in relationships.items() {
-            let kind = match relationship.kind.rsplit('/').next() {
-                Some("core-properties" | "coreProperties") => 0,
-                Some("extended-properties" | "extendedProperties") => 1,
-                Some("custom-properties" | "customProperties") => 2,
-                _ => continue,
-            };
-            // A file has one part of each kind; the first one counts.
-            if std::mem::replace(&mut read[kind], true) {
-                continue;
-            }
-            let Some(part) = relationship.resolved.as_deref().filter(|name| self.package.part(name).is_some()) else {
-                continue;
-            };
-            for child in children(&self.package, part)? {
-                match kind {
-                    0 | 1 => found.state(child),
-                    _ => found.add(child),
-                }
+        document_properties(&self.package)
+    }
+}
+
+/// Each part is found by its relationship from the package, whose type differs between the transitional and the
+/// strict form of the format.
+pub(crate) fn document_properties(package: &Package) -> Result<DocumentProperties, PropertiesError> {
+    let mut found = DocumentProperties::default();
+    let Some(relationships) = package.relationships_of(None) else { return Ok(found) };
+    let mut read = [false; 3];
+    for relationship in relationships.items() {
+        let kind = match relationship.kind.rsplit('/').next() {
+            Some("core-properties" | "coreProperties") => 0,
+            Some("extended-properties" | "extendedProperties") => 1,
+            Some("custom-properties" | "customProperties") => 2,
+            _ => continue,
+        };
+        // A file has one part of each kind; the first one counts.
+        if std::mem::replace(&mut read[kind], true) {
+            continue;
+        }
+        let Some(part) = relationship.resolved.as_deref().filter(|name| package.part(name).is_some()) else {
+            continue;
+        };
+        for child in children(package, part)? {
+            match kind {
+                0 | 1 => found.state(child),
+                _ => found.add(child),
             }
         }
-        Ok(found)
     }
+    Ok(found)
 }
 
 impl LoadedWorkbook {

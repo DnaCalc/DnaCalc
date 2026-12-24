@@ -67,7 +67,7 @@ fn date_of(text: &str) -> Option<f64> {
 
 impl WorkbookAutomation {
     pub(super) fn register_small_objects(handlers: &mut Handlers<Self>) {
-        use InvokeKind::{Get, Method, Put};
+        use InvokeKind::{Get, Method};
         for member in ["AutoCorrect", "Speech", "RecentFiles"] {
             handlers.on("Application", member, Get, |m, t, c| {
                 no_args(c)?;
@@ -372,13 +372,95 @@ impl WorkbookAutomation {
                 m.with_properties(t, c, |properties| document_property(properties, custom, at as usize, &c.member.name))
             });
         }
+        handlers.on("DocumentProperty", "Value", InvokeKind::Put, |m, t, c| {
+            let ObjectKey::BookPart { part: BookPart::Property(custom, at), .. } = t.key else { return Err(geometry::type_mismatch()) };
+            let [value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
+            m.change_properties(t, c, |properties| {
+                if custom {
+                    let held = properties.custom.get_mut(at as usize).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+                    // The property keeps its type, and the value is converted to it.
+                    held.value = property_text(held.kind, value)?;
+                    return Ok(AutoValue::Empty);
+                }
+                let name = BUILT_IN.get(at as usize).copied().unwrap_or_default();
+                let place = match name {
+                    "Title" => &mut properties.title,
+                    "Subject" => &mut properties.subject,
+                    "Author" => &mut properties.author,
+                    "Keywords" => &mut properties.keywords,
+                    "Comments" => &mut properties.description,
+                    "Last Author" => &mut properties.last_modified_by,
+                    "Category" => &mut properties.category,
+                    "Manager" => &mut properties.manager,
+                    "Company" => &mut properties.company,
+                    _ => return Err(AutoError::not_modelled(format!("Setting the document property {name}"), RANGES)),
+                };
+                *place = Some(text_of(value)?).filter(|text| !text.is_empty());
+                Ok(AutoValue::Empty)
+            })
+        });
+        handlers.on("DocumentProperties", "Add", InvokeKind::Method, |m, t, c| {
+            let ObjectKey::BookPart { workbook, part: BookPart::Properties(true) } = t.key else {
+                return Err(AutoError::excel(5, "Invalid procedure call or argument"));
+            };
+            let name = text_of(c.arg(0))?;
+            if !matches!(c.arg(1), AutoValue::Missing) && geometry::boolean(c.arg(1))? {
+                return Err(AutoError::not_modelled("A document property linked to a cell", RANGES));
+            }
+            let kind = match geometry::integer(c.arg(2))? {
+                1 | 5 => calc_doc::PropertyKind::Number,
+                2 => calc_doc::PropertyKind::YesNo,
+                3 => calc_doc::PropertyKind::Date,
+                4 => calc_doc::PropertyKind::Text,
+                _ => return Err(AutoError::excel(5, "Invalid procedure call or argument")),
+            };
+            m.change_properties(t, c, |properties| {
+                if properties.custom.iter().any(|held| held.name.eq_ignore_ascii_case(&name)) {
+                    return Err(AutoError::excel(-2_147_467_259, "Automation error\nUnspecified error"));
+                }
+                let value = property_text(kind, c.arg(3))?;
+                properties.custom.push(calc_doc::CustomProperty { name: name.clone(), kind, value });
+                let part = BookPart::Property(true, properties.custom.len() as u32 - 1);
+                Ok(AutoValue::Object(object("DocumentProperty", ObjectKey::BookPart { workbook, part })))
+            })
+        });
+        handlers.on("DocumentProperty", "Delete", InvokeKind::Method, |m, t, c| {
+            no_args(c)?;
+            let ObjectKey::BookPart { part: BookPart::Property(custom, at), .. } = t.key else { return Err(geometry::type_mismatch()) };
+            m.change_properties(t, c, |properties| {
+                if !custom || at as usize >= properties.custom.len() {
+                    return Err(AutoError::excel(-2_147_467_259, "Automation error\nUnspecified error"));
+                }
+                properties.custom.remove(at as usize);
+                Ok(AutoValue::Empty)
+            })
+        });
     }
 
     fn with_properties(&self, target: &ObjectRef, call: &Call<'_>, read: impl Fn(&calc_doc::DocumentProperties) -> Reply) -> Reply {
         self.with_target(target, |access, _| {
-            let properties = Self::session_of(access, call)?.host().loaded().document_properties()
+            let properties = Self::session_of(access, call)?.host().document_properties()
                 .map_err(|why| AutoError::not_modelled(format!("The document properties of this file: {why}"), RANGES))?;
             read(&properties)
+        })
+    }
+
+    fn change_properties(
+        &self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut calc_doc::DocumentProperties) -> Reply,
+    ) -> Reply {
+        let changed = std::cell::RefCell::new(None);
+        self.with_properties(target, call, |properties| {
+            let mut properties = properties.clone();
+            let reply = change(&mut properties)?;
+            *changed.borrow_mut() = Some(properties);
+            Ok(reply)
+        }).and_then(|reply| {
+            let properties = changed.borrow_mut().take().expect("the change was made");
+            self.with_write(|session| {
+                session.set_document_properties(properties.clone());
+                Ok(AutoValue::Empty)
+            })?;
+            Ok(reply)
         })
     }
 
@@ -533,6 +615,33 @@ impl WorkbookAutomation {
         let range = object("Range", ObjectKey::Range(reference.clone()));
         self.invoke_named(&range, "Value", InvokeKind::Put, &[AutoValue::Missing, AutoValue::text(&String::from_utf16_lossy(&whole))])
     }
+}
+
+/// A value as the file writes a property of this type.
+fn property_text(kind: calc_doc::PropertyKind, value: &AutoValue) -> Result<String, AutoError> {
+    use calc_doc::PropertyKind;
+    Ok(match kind {
+        PropertyKind::Text => text_of(value)?,
+        PropertyKind::YesNo => geometry::boolean(value)?.to_string(),
+        PropertyKind::Number => super::report_draw::number(value)?.to_string(),
+        PropertyKind::Date => date_text(super::report_draw::number(value)?),
+    })
+}
+
+/// The time of an OLE date as XML Schema writes it.
+fn date_text(date: f64) -> String {
+    let seconds = (date * 86_400.).round() as i64;
+    let (days, seconds) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    // The civil calendar from days, counted from 1 March of the year 0.
+    let days = days - 25_569 + 719_468;
+    let era = days.div_euclid(146_097);
+    let of_era = days.rem_euclid(146_097);
+    let year = (of_era - of_era / 1_460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year + year / 4 - year / 100);
+    let shifted = (5 * of_year + 2) / 153;
+    let (day, month) = (of_year - (153 * shifted + 2) / 5 + 1, if shifted < 10 { shifted + 3 } else { shifted - 9 });
+    let year = year + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", seconds / 3_600, seconds / 60 % 60, seconds % 60)
 }
 
 fn document_property(properties: &calc_doc::DocumentProperties, custom: bool, at: usize, member: &str) -> Reply {

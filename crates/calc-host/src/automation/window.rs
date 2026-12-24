@@ -10,7 +10,6 @@
 use crate::runtime::window_table::WindowId;
 use super::ViewCommand;
 use super::*;
-use crate::{SessionCommand, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler};
 
 const REMAINDER: &str = "dc-p3rg9";

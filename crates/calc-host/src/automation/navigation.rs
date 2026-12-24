@@ -453,21 +453,19 @@ impl WorkbookAutomation {
     fn range_entire_row(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
-            self.acquire(
-                access,
-                &geometry::entire_row(range, call.arg(0), call.arg(1))?,
-                RangeAxis::Cells,
-            )
+            let whole = geometry::entire_row(range, call.arg(0), call.arg(1))?;
+            // Of a whole sheet the member's name alone says which is meant (`Cells.EntireColumn.AutoFit`).
+            let axis = if whole_sheet(&whole) { RangeAxis::Rows } else { RangeAxis::Cells };
+            self.acquire(access, &whole, axis)
         })
     }
     fn range_entire_column(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
-            self.acquire(
-                access,
-                &geometry::entire_column(range, call.arg(0), call.arg(1))?,
-                RangeAxis::Cells,
-            )
+            let whole = geometry::entire_column(range, call.arg(0), call.arg(1))?;
+            // Of a whole sheet the member's name alone says which is meant (`Cells.EntireColumn.AutoFit`).
+            let axis = if whole_sheet(&whole) { RangeAxis::Columns } else { RangeAxis::Cells };
+            self.acquire(access, &whole, axis)
         })
     }
 
@@ -822,4 +820,10 @@ impl WorkbookAutomation {
             }
         })
     }
+}
+
+fn whole_sheet(range: &ReferenceLike) -> bool {
+    range.areas().first().is_some_and(|area| {
+        area.row_count() == calc_value::MAX_ROWS && area.column_count() == calc_value::MAX_COLUMNS
+    })
 }

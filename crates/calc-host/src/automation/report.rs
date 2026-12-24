@@ -972,13 +972,14 @@ impl WorkbookAutomation {
     fn table_style(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let part = Self::table_part(target)?;
+        let ObjectKey::Report { workbook, .. } = target.key else { return Err(geometry::type_mismatch()) };
         self.read_host(target, |s, sheet, _| {
             let table = Self::table_of(s, sheet, &part)?;
-            Ok(table
-                .style
-                .name
-                .as_deref()
-                .map_or(AutoValue::Empty, AutoValue::text))
+            // "Read/write Variant": the TableStyle object, whose default member is its name.
+            Ok(table.style.name.as_deref().map_or(AutoValue::Empty, |name| {
+                let part = calc_object_model::BookPart::TableStyle(name.to_owned());
+                AutoValue::Object(object("TableStyle", ObjectKey::BookPart { workbook, part }))
+            }))
         })
     }
     pub(super) fn table_options(

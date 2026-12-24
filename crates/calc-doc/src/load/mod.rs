@@ -43,6 +43,7 @@ mod tab_color;
 pub mod pivot;
 pub(crate) mod iso_date;
 mod properties;
+pub(crate) use properties::document_properties;
 pub use properties::{CustomProperty, DocumentProperties, PropertiesError, PropertyKind};
 pub(crate) mod review;
 pub use review::{ReviewLink, ReviewNote, SheetReview};

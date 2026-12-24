@@ -17,7 +17,7 @@ use super::*;
 use crate::{
     ConditionalChange, EdgeChange, EdgesPatch, SessionCommand, WorkbookCommand,
 };
-use calc_doc_model::{DifferentialFormat, Fill, NumberFormat, StyleColor};
+use calc_doc_model::{DifferentialFormat, Fill, StyleColor};
 use calc_object_model::ReportItem;
 
 /// Owner of the rule types, members and operations this port refuses.
