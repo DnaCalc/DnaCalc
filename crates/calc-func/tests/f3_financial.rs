@@ -676,6 +676,12 @@ fn accrint_first_interest_before_the_one_period_epoch_dc_j9k_665() {
     exact(modern(47725.0, 0.0), f64::from_bits(0x408a_ecb8_0cc8_7a9d));
     // act/act on a pre-1900 coupon date is #NUM! (act/360 and the 30/360 bases answer).
     error(acc(2.0, 2.0, 1.0), Num);
+    // So it is where that coupon date is 1899-12-31, the day of serial 0 (Excel 16.0.20625, fz8,
+    // dc-mdn6p.26): 1900-03-31 (91) on a quarterly grid, whether or not a walk back from the last coupon
+    // before settlement reaches it.
+    for (issue, settlement) in [(91.0, 200.0), (91.0, 450.0), (150.0, 300.0), (424.0, 715620.0)] {
+        error(dated("ACCRINT", [issue, 91.0, settlement, 0.08, 1000.0, 4.0, 1.0].map(n).to_vec()), Num);
+    }
     // The sweep representative.
     let rep = [
         0x40e7_e300_0000_0000_u64,

@@ -144,6 +144,49 @@ EXPORT int __stdcall FillSquares(void) {
     }
 }
 
+static int presses;
+
+/* Shows a form in the task pane "Orders" (xlDnaPane): what was pressed how often, a field and a button. */
+EXPORT int __stdcall ShowOrders(void) {
+    static wchar_t form[600] = L"{\"title\":\"Orders\",\"width\":200,\"height\":120,\"controls\":["
+        L"{\"id\":\"said\",\"kind\":\"label\",\"place\":[8,8,180,12],\"caption\":\"Saved 0\"},"
+        L"{\"id\":\"customer\",\"kind\":\"text\",\"place\":[8,26,180,17],\"value\":\"Contoso\"},"
+        L"{\"id\":\"save\",\"kind\":\"button\",\"place\":[8,50,60,20],\"caption\":\"Save\"}]}";
+    XCHAR buffers[3][32], json[600];
+    XLOPER12 parts[4], answer;
+    size_t at;
+    for (at = 0; form[at]; at++)
+        if (!memcmp(form + at, L"Saved ", 6 * sizeof(wchar_t))) form[at + 6] = (wchar_t)(L'0' + presses);
+    parts[0] = text(L"Orders", buffers[0]);
+    parts[1] = text(L"Orders", buffers[1]);
+    parts[2] = text(form, json);
+    parts[3] = text(L"OrdersEvent", buffers[2]);
+    return Excel12(xlDnaPane, &answer, 4, &parts[0], &parts[1], &parts[2], &parts[3]) == xlretSuccess;
+}
+
+/* DNA Calc runs this after each thing the person does in the pane. A click on Save writes how many there were into
+ * G5 and shows it in the form. */
+EXPORT int __stdcall OrdersEvent(void) {
+    XCHAR buffer[32];
+    XLOPER12 name = text(L"Orders", buffer), event, sheet, target, value;
+    XLMREF12 area = {1, {{4, 4, 6, 6}}};
+    int more = 1;
+    while (more && Excel12(xlDnaPane, &event, 1, &name) == xlretSuccess) {
+        XCHAR at;
+        more = event.val.str[0] > 0;
+        /* {"event":"pressed","id":"save"} */
+        for (at = 1; at + 7 <= event.val.str[0]; at++)
+            if (!memcmp(event.val.str + at, L"pressed", 7 * sizeof(wchar_t))) presses++;
+        Excel12(xlFree, 0, 1, &event);
+    }
+    if (Excel12(xlSheetId, &sheet, 0) != xlretSuccess) return 0;
+    target.xltype = xltypeRef;
+    target.val.mref.lpmref = &area;
+    target.val.mref.idSheet = sheet.val.mref.idSheet;
+    value = number(presses);
+    return Excel12(xlSet, 0, 2, &target, &value) == xlretSuccess && ShowOrders();
+}
+
 EXPORT void __stdcall xlAutoFree12(LPXLOPER12 oper) {
     if ((oper->xltype & 0x0fff) == xltypeStr) free(oper->val.str);
     free(oper);
@@ -176,7 +219,9 @@ EXPORT int __stdcall xlAutoOpen(void) {
          register_function(&file, L"CallerSheet", L"Q", L"PAGE.CALLERSHEET", L"") &&
          register_function(&file, L"Diagonal", L"BB", L"PAGE.DIAGONAL", L"side") &&
          register_function(&file, L"Twice", L">BX", L"PAGE.TWICE", L"value") &&
-         register_kind(&file, L"FillSquares", L"J", L"FillSquares", L"", 2);
+         register_kind(&file, L"FillSquares", L"J", L"FillSquares", L"", 2) &&
+         register_kind(&file, L"ShowOrders", L"J", L"ShowOrders", L"", 2) &&
+         register_kind(&file, L"OrdersEvent", L"J", L"OrdersEvent", L"", 2);
     Excel12(xlFree, 0, 1, &file);
     return ok;
 }

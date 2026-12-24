@@ -8,7 +8,7 @@ use calc_form_drawing::PageLetters;
 use calcforms_calcvba_adapter::{extra, office};
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
 use calcforms_pal::picture::Picture;
-use calcforms_pal::scene::{FontFace, TextKey, TextShaper};
+use calcforms_pal::scene::{FontFace, Scene, TextKey};
 use calcvba_hal::adapters::builder::HostBuilder;
 use calcvba_hal::callbacks::HostCallbacks;
 use calcvba_hal::model::{HalProfileId, HostPolicy, WasmRuntimeClass};
@@ -16,6 +16,7 @@ use calcvba_host::portability::Mode;
 use calcvba_host::{Backend, BoundProcedure, Module, OwnedSession};
 use calcvba_runtime::Variant;
 use calcvba_symbol::manifest as m;
+#[cfg(feature = "page")]
 use leptos::prelude::{ArcRwSignal, Get, Set};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,10 +53,23 @@ struct Runtime {
 
 thread_local! {
     static RUNTIME: RefCell<Option<Rc<Runtime>>> = const { RefCell::new(None) };
+    static SHAPER: RefCell<SharedShaper> = RefCell::new(Arc::new(PageLetters));
+    #[cfg(feature = "page")]
     static READY: ArcRwSignal<bool> = ArcRwSignal::new(false);
 }
 
+/// Measure text with `shaper` in place of the page's letters. For a program that draws forms in windows of its own,
+/// before its first form on this thread.
+pub fn use_shaper(shaper: SharedShaper) {
+    SHAPER.with(|used| *used.borrow_mut() = shaper);
+}
+
+fn shaper() -> SharedShaper {
+    SHAPER.with(|used| used.borrow().clone())
+}
+
 /// Whether the library is compiled, so that a form opens at once. Tracked like a signal.
+#[cfg(feature = "page")]
 pub fn ready() -> bool {
     READY.with(Clone::clone).get()
 }
@@ -66,6 +80,7 @@ pub fn warm() -> Result<()> {
 }
 
 /// Compile the library soon after the page has shown itself, so that the first form opens at once.
+#[cfg(feature = "page")]
 pub fn warm_soon() {
     leptos::prelude::set_timeout(
         || {
@@ -87,10 +102,11 @@ fn runtime() -> Result<Rc<Runtime>> {
     if let Some(runtime) = RUNTIME.with(|runtime| runtime.borrow().clone()) {
         return Ok(runtime);
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", feature = "page"))]
     crate::view::tell_letters()?;
-    let made = Rc::new(Runtime::new(Arc::new(PageLetters))?);
+    let made = Rc::new(Runtime::new(shaper())?);
     RUNTIME.with(|runtime| *runtime.borrow_mut() = Some(made.clone()));
+    #[cfg(feature = "page")]
     READY.with(Clone::clone).set(true);
     Ok(made)
 }
@@ -105,7 +121,8 @@ pub fn text_size(text: &str, bold: bool, wrap: Option<f64>) -> (f64, f64) {
         device_scale_micros: None,
         device_em_pixels: None,
     };
-    let measure = |text: &str| PageLetters.shape(&key, text).metrics;
+    let letters = shaper();
+    let measure = |text: &str| letters.shape(&key, text).metrics;
     let line = measure("Hg");
     let height = f64::from(line.ascent + line.descent + line.line_gap);
     let (mut widest, mut lines) = (0.0f64, 0);
@@ -226,7 +243,7 @@ impl Runtime {
 }
 
 /// One form in the runtime.
-pub(crate) struct Board {
+pub struct Board {
     runtime: Rc<Runtime>,
     id: i32,
     look: Look,
@@ -799,6 +816,16 @@ impl Board {
         self.take()
     }
 
+    /// The control that shows at a place of the form, in points.
+    pub fn control_at(&self, x: f64, y: f64) -> Option<String> {
+        let mut shown = self.form.controls.iter().rev().filter(|control| control.shown);
+        let at = shown.find(|control| {
+            let [left, top, width, height] = placed(&self.form, control);
+            (left..left + width).contains(&x) && (top..top + height).contains(&y)
+        });
+        at.map(|control| control.id.clone())
+    }
+
     /// The wheel over a control.
     pub fn scroll(&mut self, id: &str, rows: i32) -> Result<()> {
         self.choose()?;
@@ -1028,8 +1055,8 @@ impl Board {
         Ok(places)
     }
 
-    /// The drawing for the page, when it is not the one that was taken last.
-    pub fn drawing(&mut self) -> Result<Option<serde_json::Value>> {
+    /// The drawing as a scene, when it is not the one that was taken last. For a program that draws it itself.
+    pub fn scene(&mut self) -> Result<Option<Scene>> {
         self.choose()?;
         let mut number = self.runtime.ask("Drawn")?;
         if self.taken.as_ref() == Some(&number) {
@@ -1043,7 +1070,12 @@ impl Board {
             scene = self.runtime.surface.snapshot()?.scene;
         }
         self.taken = Some(number);
-        let Some(scene) = scene else { return Ok(None) };
+        Ok(scene)
+    }
+
+    /// The drawing for the page, when it is not the one that was taken last.
+    pub fn drawing(&mut self) -> Result<Option<serde_json::Value>> {
+        let Some(scene) = self.scene()? else { return Ok(None) };
         // The page keeps the pictures, so each travels once.
         let mut pictures = serde_json::Map::new();
         for picture in calc_form_drawing::pictures(&scene) {
