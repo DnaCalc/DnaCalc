@@ -272,7 +272,7 @@ impl WorkbookAutomation {
     }
 
     /// The axis a macro holds, as the chart stores it now.
-    fn axis_read<T>(
+    pub(super) fn axis_read<T>(
         &self,
         target: &ObjectRef,
         what: &str,

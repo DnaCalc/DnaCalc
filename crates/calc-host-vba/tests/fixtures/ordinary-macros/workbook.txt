@@ -1,0 +1,306 @@
+# name_refersto | =Data!$A$1:$A$3
+ActiveWorkbook.Names.Add Name:="Items", RefersTo:="=Data!$A$1:$A$3"
+r = ActiveWorkbook.Names("Items").RefersTo
+# name_range | $A$1:$A$3
+Range("A1:A3").Name = "Items": r = Range("Items").Address
+# name_refersto_put | =Data!$B$2
+ActiveWorkbook.Names.Add "Pt", "=Data!$A$1": ActiveWorkbook.Names("Pt").RefersTo = "=Data!$B$2"
+r = ThisWorkbook.Names("Pt").RefersTo
+# name_referstorange | 4
+ThisWorkbook.Names.Add Name:="Pt", RefersTo:=Range("C4"): r = ThisWorkbook.Names("Pt").RefersToRange.Row
+# name_delete | 0
+Range("A1").Name = "Pt": ThisWorkbook.Names("Pt").Delete: r = ThisWorkbook.Names.Count
+# evaluate_brackets | 6/3
+Call Seed: Range("G1").Value = 1: r = [2*3] & "/" & [B2]
+# evaluate_app | 19
+Call Seed: r = Application.Evaluate("SUM(B2:B6)")
+# evaluate_ws | 19
+Call Seed: r = ActiveSheet.Evaluate("SUM(B2:B6)")
+# evaluate_err | True
+r = IsError(Application.Evaluate("NoSuchName"))
+# hyperlinks_add | 1/http://example.com/x/Go
+ActiveSheet.Hyperlinks.Add Anchor:=Range("A1"), Address:="http://example.com/x", TextToDisplay:="Go"
+r = ActiveSheet.Hyperlinks.Count & "/" & ActiveSheet.Hyperlinks(1).Address & "/" & Range("A1").Value
+# hyperlinks_sub | Results!A1/Results
+ActiveSheet.Hyperlinks.Add Anchor:=Cells(1, 1), Address:="", SubAddress:="Results!A1", TextToDisplay:="Results"
+r = Range("A1").Hyperlinks(1).SubAddress & "/" & Range("A1").Value
+# hyperlinks_delete | 0
+ActiveSheet.Hyperlinks.Add Range("A1"), "http://example.com": Range("A1").Hyperlinks.Delete: r = ActiveSheet.Hyperlinks.Count
+# comment_add | Note one/1
+Range("A1").AddComment "Note one": r = Range("A1").Comment.Text & "/" & ActiveSheet.Comments.Count
+# comment_nothing | True
+r = Range("A1").Comment Is Nothing
+# comment_text_put | Changed/False
+Range("A1").AddComment: Range("A1").Comment.Visible = False: Range("A1").Comment.Text Text:="Changed"
+r = Range("A1").Comment.Text & "/" & Range("A1").Comment.Visible
+# comment_delete | True
+Range("A1").AddComment "x": Range("A1").Comment.Delete: r = Range("A1").Comment Is Nothing
+# characters_text | world
+Range("A1").Value = "Hello world": r = Range("A1").Characters(7, 5).Text
+# characters_count | 11
+Range("A1").Value = "Hello world": r = Range("A1").Characters.Count
+# group_rows | 2/1
+Rows("2:4").Group: r = Rows(3).OutlineLevel & "/" & Rows(5).OutlineLevel
+# ungroup_rows | 1
+Rows("2:4").Group: Rows("2:4").Ungroup: r = Rows(3).OutlineLevel
+# outline_show | True
+Rows("2:4").Group: ActiveSheet.Outline.ShowLevels RowLevels:=1: r = Rows(3).Hidden
+# outline_put | 3
+Rows(3).OutlineLevel = 3: r = Rows(3).OutlineLevel
+# outline_summary | 0
+ActiveSheet.Outline.SummaryRow = xlSummaryAbove: r = ActiveSheet.Outline.SummaryRow
+# dirty | ok
+Call Seed: Range("D2").Dirty: r = "ok"
+# removedup | 3
+Call Seed: Range("A1:E6").RemoveDuplicates Columns:=5, Header:=xlYes: r = Range("A" & Rows.Count).End(xlUp).Row
+# showalldata | False
+Call Seed: Range("A1:E6").AutoFilter 5, "North": If ActiveSheet.FilterMode Then ActiveSheet.ShowAllData
+r = ActiveSheet.FilterMode
+# subtotal_wf | 10
+Call Seed: Range("A1:E6").AutoFilter 5, "North": r = WorksheetFunction.Subtotal(109, Range("B2:B6"))
+# blanks_delete | 5
+Call Seed: Range("A3").ClearContents: Range("A2:A6").SpecialCells(xlCellTypeBlanks).EntireRow.Delete: r = Cells(Rows.Count, 1).End(xlUp).Row
+# align_recorded | -4108/-4107/True/False
+With Range("A1:B2")
+.HorizontalAlignment = xlCenter
+.VerticalAlignment = xlBottom
+.WrapText = True
+.Orientation = 0
+.AddIndent = False
+.IndentLevel = 0
+.ShrinkToFit = False
+.ReadingOrder = xlContext
+.MergeCells = False
+End With
+r = Range("A1").HorizontalAlignment & "/" & Range("A1").VerticalAlignment & "/" & Range("A1").WrapText & "/" & Range("A1").MergeCells
+# merge | $A$1:$C$1/True
+Range("A1:C1").Merge: r = Range("B1").MergeArea.Address & "/" & Range("B1").MergeCells
+# tabcolor | 255
+ActiveSheet.Tab.Color = 255: r = ActiveSheet.Tab.Color
+# tabcolorindex | 3
+ActiveSheet.Tab.ColorIndex = 3: r = ActiveSheet.Tab.ColorIndex
+# pagesetup_margin | 50.4
+ActiveSheet.PageSetup.LeftMargin = Application.InchesToPoints(0.7): r = ActiveSheet.PageSetup.LeftMargin
+# pagesetup_header | Report
+ActiveSheet.PageSetup.CenterHeader = "Report": r = ActiveSheet.PageSetup.CenterHeader
+# pagebreaks_display | False
+ActiveSheet.DisplayPageBreaks = False: r = ActiveSheet.DisplayPageBreaks
+# hpagebreaks_add | 1
+ActiveSheet.HPageBreaks.Add Before:=Range("A10"): r = ActiveSheet.HPageBreaks.Count
+# resetpagebreaks | 0
+ActiveSheet.HPageBreaks.Add Before:=Range("A10"): ActiveSheet.ResetAllPageBreaks: r = ActiveSheet.HPageBreaks.Count
+# window_freeze | True/1/0
+ActiveWindow.FreezePanes = False
+With ActiveWindow
+.SplitColumn = 0
+.SplitRow = 1
+.FreezePanes = True
+End With
+r = ActiveWindow.FreezePanes & "/" & ActiveWindow.SplitRow & "/" & ActiveWindow.SplitColumn
+# window_freeze_sel | 1/2
+Range("C2").Select: ActiveWindow.FreezePanes = True: r = ActiveWindow.SplitRow & "/" & ActiveWindow.SplitColumn
+# window_grid | False
+ActiveWindow.DisplayGridlines = False: r = ActiveWindow.DisplayGridlines
+# window_view | 2
+ActiveWindow.View = xlPageBreakPreview: r = ActiveWindow.View
+# window_scroll | 5/3
+ActiveWindow.ScrollRow = 5: ActiveWindow.ScrollColumn = 3: r = ActiveWindow.ScrollRow & "/" & ActiveWindow.ScrollColumn
+# window_rangesel | $B$2
+Range("B2").Select: r = ActiveWindow.RangeSelection.Address
+# window_tabratio | ok
+ActiveWindow.TabRatio = 0.5: r = "ok"
+# largescroll | ok
+ActiveWindow.LargeScroll Down:=1: r = "ok"
+# goto_range | $C$5/Results
+Application.Goto Reference:=Worksheets("Results").Range("C5"), Scroll:=True: r = ActiveCell.Address & "/" & ActiveSheet.Name
+# app_switches | True
+With Application
+.ScreenUpdating = False
+.EnableEvents = False
+.DisplayAlerts = False
+.Calculation = xlCalculationManual
+.DisplayStatusBar = True
+.StatusBar = "Busy"
+.EnableAnimations = False
+.Interactive = True
+.StatusBar = False
+.Calculation = xlCalculationAutomatic
+.DisplayAlerts = True
+.EnableEvents = True
+.ScreenUpdating = True
+End With
+r = Application.ScreenUpdating
+# app_displaypagebreaks | ok
+Application.DisplayFormulaBar = True: Application.DisplayFullScreen = False: r = "ok"
+# app_username | True
+r = Len(Application.UserName) > 0
+# app_version | 16.0
+r = Application.Version
+# app_name | Microsoft Excel
+r = Application.Name
+# app_ready | True
+r = Application.Ready
+# app_intl | True
+r = Application.International(xlListSeparator) = "," And Application.International(xlDecimalSeparator) = "."
+# app_decsep | ./,/True
+r = Application.DecimalSeparator & "/" & Application.ThousandsSeparator & "/" & Application.UseSystemSeparators
+# app_sheetsinnew | ok
+Application.SheetsInNewWorkbook = 1: r = "ok"
+# app_width | True
+r = Application.Width > 0 And Application.Left > -1000 And Application.UsableWidth > 0
+# app_worksheetfn | 5/19/3
+Seed
+r = Application.WorksheetFunction.CountA(Range("A2:A6")) & "/" & Application.Sum(Range("B2:B6")) & "/" & Application.Match("Large nut", Range("A2:A6"), 0)
+# app_vlookup_err | True
+Call Seed: r = IsError(Application.VLookup("zz", Range("A2:B6"), 2, False))
+# app_vlookup | 8
+Call Seed: r = Application.VLookup("Large nut", Range("A2:B6"), 2, False)
+# app_transpose | 5
+Call Seed: Dim v: v = Application.Transpose(Range("A2:A6").Value): r = UBound(v)
+# app_index | Large nut
+Call Seed: r = Application.Index(Range("A2:B6"), 3, 1)
+# app_convertformula | =R1C1
+r = Application.ConvertFormula("=$A$1", xlA1, xlR1C1)
+# app_trim | a b
+r = Application.WorksheetFunction.Trim("  a   b ")
+# app_match_err | 1004
+On Error Resume Next
+Dim x: x = WorksheetFunction.Match("q", Range("A1:A3"), 0): r = Err.Number
+# app_calcstate | 0
+Application.Calculate: r = Application.CalculationState
+# app_calculatefull | ok
+Application.CalculateFull: Application.CalculateFullRebuild: r = "ok"
+# app_onkey | ok
+Application.OnKey "^+m", "Seed": Application.OnKey "^+m": r = "ok"
+# app_wbopen_count | 1
+r = Workbooks.Count
+# app_doevents | ok
+DoEvents: r = "ok"
+# app_displaycomment | -1
+Application.DisplayCommentIndicator = xlCommentIndicatorOnly: r = Application.DisplayCommentIndicator
+# app_autocorrect | ok
+Application.AutoCorrect.AutoFillFormulasInLists = False: r = "ok"
+# app_filedialog | 4
+Dim fd: Set fd = Application.FileDialog(msoFileDialogFolderPicker): fd.Title = "Pick": fd.AllowMultiSelect = False: r = fd.DialogType
+# app_filedialog_open | True
+With Application.FileDialog(msoFileDialogFilePicker)
+.Filters.Clear
+.Filters.Add "Excel", "*.xlsx"
+.InitialFileName = "C:\"
+r = .Filters.Count = 1
+End With
+# app_recentfiles | ok
+r = "ok": Dim n: n = Application.RecentFiles.Count
+# wb_props | True/False
+r = ActiveWorkbook.HasVBProject & "/" & ActiveWorkbook.ReadOnly
+# wb_saved | True
+ActiveWorkbook.Saved = True: r = ActiveWorkbook.Saved
+# wb_saved_dirty | False
+ActiveWorkbook.Saved = True: Range("A1").Value = 1: r = ActiveWorkbook.Saved
+# wb_builtin | Fred
+ActiveWorkbook.BuiltinDocumentProperties("Author").Value = "Fred": r = ActiveWorkbook.BuiltinDocumentProperties("Author").Value
+# wb_customprops | 1/42
+ActiveWorkbook.CustomDocumentProperties.Add Name:="Ver", LinkToContent:=False, Type:=msoPropertyTypeNumber, Value:=42
+r = ActiveWorkbook.CustomDocumentProperties.Count & "/" & ActiveWorkbook.CustomDocumentProperties("Ver").Value
+# wb_customprops_missing | 5
+On Error Resume Next
+Dim v: v = ActiveWorkbook.CustomDocumentProperties("Nope").Value: r = Err.Number
+# wb_colors | 255
+r = ActiveWorkbook.Colors(3)
+# wb_protect | True/False
+ActiveWorkbook.Protect Password:="x", Structure:=True, Windows:=False: r = ActiveWorkbook.ProtectStructure & "/": ActiveWorkbook.Unprotect "x": r = r & ActiveWorkbook.ProtectStructure
+# wb_fileformat | 52
+r = ActiveWorkbook.FileFormat
+# wb_codename | ThisWorkbook/Sheet1
+r = ThisWorkbook.CodeName & "/" & Worksheets("Data").CodeName
+# wb_refreshall | ok
+ActiveWorkbook.RefreshAll: r = "ok"
+# wb_connections | 0
+r = ActiveWorkbook.Connections.Count
+# wb_tablestyles | TableStyleMedium2
+r = ActiveWorkbook.TableStyles("TableStyleMedium2").Name
+# wb_newbook | 2/True
+Dim w As Workbook: Set w = Workbooks.Add: r = Workbooks.Count & "/" & (w.Worksheets.Count >= 1): w.Close SaveChanges:=False
+# wb_newbook_write | 7
+Dim w As Workbook: Set w = Workbooks.Add(xlWBATWorksheet): w.Sheets(1).Range("A1").Value = 7: r = w.Sheets(1).Range("A1").Value: w.Close False
+# wb_copyto_new | Small bolt
+Call Seed: Dim w As Workbook: Worksheets("Data").Copy: Set w = ActiveWorkbook: r = w.Sheets(1).Range("A2").Value: w.Close False
+# wb_custviews | 0
+r = ActiveWorkbook.CustomViews.Count
+# sheet_add | 4/New
+Dim s As Worksheet: Set s = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count)): s.Name = "New": r = Sheets.Count & "/" & Sheets(4).Name
+# sheet_add2 | 4
+Sheets.Add2 After:=Sheets(1): r = Sheets.Count
+# sheet_addcount | 5
+Sheets.Add Before:=Sheets(1), Count:=2: r = Sheets.Count
+# sheet_delete | 2
+Application.DisplayAlerts = False: Worksheets("Spare").Delete: Application.DisplayAlerts = True: r = Worksheets.Count
+# sheet_copy_end | Data (2)
+Sheets("Data").Copy After:=Sheets(Sheets.Count): r = ActiveSheet.Name
+# sheet_move | Data
+Sheets("Data").Move After:=Sheets(Sheets.Count): r = Sheets(3).Name
+# sheet_veryhidden | 2
+Sheets("Spare").Visible = xlSheetVeryHidden: r = Sheets("Spare").Visible
+# sheet_array | 2
+Sheets(Array("Data", "Spare")).Select: r = ActiveWindow.SelectedSheets.Count
+# sheet_exists | False
+On Error Resume Next
+Dim s: Set s = Nothing: Set s = Worksheets("Nope"): r = Not s Is Nothing
+# sheet_protect_opts | True/True/False
+ActiveSheet.Protect Password:="p", DrawingObjects:=True, Contents:=True, Scenarios:=True, AllowFormattingCells:=True, UserInterfaceOnly:=True
+r = ActiveSheet.ProtectContents & "/" & ActiveSheet.Protection.AllowFormattingCells & "/" & ActiveSheet.Protection.AllowSorting
+# sheet_enablesel | 1
+ActiveSheet.EnableSelection = xlUnlockedCells: r = ActiveSheet.EnableSelection
+# sheet_enableoutlining | True
+ActiveSheet.EnableOutlining = True: r = ActiveSheet.EnableOutlining
+# sheet_next | Results
+r = Worksheets("Data").Next.Name
+# sheet_prev | Data
+r = Worksheets("Results").Previous.Name
+# sheet_type | -4167
+r = ActiveSheet.Type
+# sheet_scrollarea | $A$1:$D$10
+ActiveSheet.ScrollArea = "A1:D10": r = ActiveSheet.ScrollArea
+# sheet_stdwidth | True
+r = ActiveSheet.StandardWidth > 5
+# sheet_ptables | 0
+r = ActiveSheet.PivotTables.Count
+# sheet_qtables | 0
+r = ActiveSheet.QueryTables.Count
+# sheet_oleobjects | 0
+r = ActiveSheet.OLEObjects.Count
+# sheet_calculate | ok
+ActiveSheet.Calculate: ActiveSheet.EnableCalculation = True: r = "ok"
+# sheet_paste | 3
+Range("A1").Value = 3: Range("A1").Copy: Range("C1").Select: ActiveSheet.Paste: r = Range("C1").Value
+# sheet_paste_dest | 3
+Range("A1").Value = 3: Range("A1").Copy: ActiveSheet.Paste Destination:=Range("C1"): r = Range("C1").Value
+# commandbars_menu | True
+Dim b: Set b = Application.CommandBars("Cell").Controls.Add(Type:=msoControlButton, Temporary:=True): b.Caption = "Mine": b.OnAction = "Seed": b.FaceId = 59: b.BeginGroup = True: r = Application.CommandBars("Cell").Controls("Mine").OnAction <> "": b.Delete
+# commandbars_add | 1
+Dim cb: Set cb = Application.CommandBars.Add("MyBar", msoBarPopup, False, True): cb.Controls.Add(msoControlButton).Caption = "x": r = cb.Controls.Count: cb.Delete
+# dict_late | 2/b
+Dim d: Set d = CreateObject("Scripting.Dictionary"): d("a") = 1: d("b") = 2: r = d.Count & "/" & d.Keys()(1)
+# regexp | 2
+Dim x: Set x = CreateObject("VBScript.RegExp"): x.Global = True: x.Pattern = "\d+": r = x.Execute("a1b22").Count
+# selection_loop | 6
+Range("A1:C2").Select: Dim c, n: For Each c In Selection.Cells: n = n + 1: Next: r = n
+# typename_sel | Range/Worksheet/Workbook
+r = TypeName(Selection) & "/" & TypeName(ActiveSheet) & "/" & TypeName(ActiveWorkbook)
+# with_offset | 3
+With Range("A1")
+.Value = 1: .Offset(1).Value = 2: .Offset(, 1).Value = 3
+End With
+r = Range("B1").Value
+# datevalue | 2020-02-03/46
+Range("A1").Value = DateSerial(2020, 2, 3): r = Format(Range("A1").Value, "yyyy-mm-dd") & "/46"
+# caller_missing | Error
+r = TypeName(Application.Caller)
+# goalseek | True
+Range("A1").Value = 1: Range("B1").Formula = "=A1*2": r = Range("B1").GoalSeek(10, Range("A1"))
+# speech | ok
+r = "ok": Application.Speech.Speak "", True
+# entirerow_unhide | False/1048576
+Call Seed: Rows("3:4").Hidden = True: Cells.EntireRow.Hidden = False: r = Rows(3).Hidden & "/" & Cells.EntireRow.Count
+# sheets_delete_two | 1/Data
+Application.DisplayAlerts = False: Sheets(Array("Results", "Spare")).Delete: r = Sheets.Count & "/" & Sheets(1).Name

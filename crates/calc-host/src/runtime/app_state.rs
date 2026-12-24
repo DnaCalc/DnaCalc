@@ -57,6 +57,20 @@ pub(crate) struct AppState {
     pub status_bar: RefCell<Option<String>>,
     /// The main application's custom caption, or the default title.
     pub caption: RefCell<Option<calc_value::ExcelText>>,
+    /// `Application.UserName`: the author of new notes.
+    pub user_name: RefCell<String>,
+    /// Application properties that only a window would show, as a program set them: they read back and do nothing else.
+    pub kept: RefCell<BTreeMap<crate::automation::kept::KeptKey, calc_object_model::AutoValue>>,
+    /// The `Sort` objects a program has filled in.
+    pub sorts: RefCell<BTreeMap<crate::automation::sort_object::SortHome, crate::automation::sort_object::SortState>>,
+    /// Rows and columns a program asked to split off by window and sheet, until it freezes them.
+    pub asked_splits: RefCell<BTreeMap<(u64, u32, calc_value::SheetId), (u32, u32)>>,
+    /// `Application.FileDialog`, by its type.
+    pub file_dialogs: RefCell<BTreeMap<i32, crate::automation::small_objects::PickerState>>,
+    /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
+    pub selected_drawing: RefCell<Option<(u64, calc_value::SheetId, calc_object_model::ObjectRef)>>,
+    /// `Range.ID`, which Excel does not save.
+    pub range_ids: RefCell<BTreeMap<(u64, calc_value::CellKey), String>>,
     /// `Application.ReferenceStyle`: the coordinate notation used by the workbook display.
     pub reference_style: Cell<ReferenceStyle>,
     pub mouse_pointer: Cell<MousePointer>,
@@ -93,6 +107,13 @@ impl Default for AppState {
             cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),
             caption: RefCell::default(),
+            user_name: RefCell::new("User".into()),
+            kept: RefCell::default(),
+            sorts: RefCell::default(),
+            asked_splits: RefCell::default(),
+            file_dialogs: RefCell::default(),
+            range_ids: RefCell::default(),
+            selected_drawing: RefCell::default(),
             reference_style: Cell::new(ReferenceStyle::A1),
             mouse_pointer: Cell::new(MousePointer::Default),
             focus_cell: Cell::new(false),

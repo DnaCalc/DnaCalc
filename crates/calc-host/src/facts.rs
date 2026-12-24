@@ -301,6 +301,11 @@ pub(crate) fn default_column_pixels(base: f64, mdw: f64) -> f64 {
     ((base * mdw + 5.0) / 8.0).ceil() * 8.0
 }
 
+/// The characters of the default column of `base` digits.
+fn shown_characters_of_default(base: f64, mdw: f64) -> f64 {
+    (((default_column_pixels(base, mdw) - 5.0) / mdw * 100.0 + 0.5).trunc() / 100.0).max(0.0)
+}
+
 /// The width in characters Excel shows for a file's column width `width` (characters of the
 /// maximum digit width `mdw` with the cell padding), in hundredths of a character.
 /// Below one digit and its padding, Excel scales both together (mac1 Windows case 41).
@@ -688,11 +693,7 @@ impl WorkbookFacts for HostFacts {
         let authored = self.model.definitions().axis_layouts().default_column_width(sheet);
         let default_characters = || match authored.map(|width| width.get()).or(geometry.default_column_width) {
             Some(width) => shown_characters(width, mdw),
-            None => {
-                let base = geometry.base_column_width.unwrap_or(8.0);
-                let pixels = default_column_pixels(base, mdw);
-                (((pixels - 5.0) / mdw * 100.0 + 0.5).trunc() / 100.0).max(0.0)
-            }
+            None => shown_characters_of_default(geometry.base_column_width.unwrap_or(8.0), mdw),
         };
         Some(if format.hidden() {
             ColumnWidth {
@@ -756,6 +757,17 @@ impl WorkbookFacts for HostFacts {
 }
 
 impl HostState {
+    /// The width in characters of a column without a width of its own (`Worksheet.StandardWidth`).
+    pub(crate) fn standard_column_characters(&self, sheet: SheetId) -> Option<f64> {
+        let mdw = maximum_digit_width(self.styles())?;
+        let geometry = self.loaded.sheet(sheet).map(|sheet| sheet.geometry().clone()).unwrap_or_default();
+        let authored = self.model.definitions().axis_layouts().default_column_width(sheet).map(|width| width.get());
+        Some(match authored.or(geometry.default_column_width) {
+            Some(width) => shown_characters(width, mdw),
+            None => shown_characters_of_default(geometry.base_column_width.unwrap_or(8.0), mdw),
+        })
+    }
+
     /// The snapshot of the workbook facts at the current revision (see the module documentation).
     pub fn workbook_facts(&self) -> Arc<dyn WorkbookFacts> {
         if let Some(facts) = &self.current_facts

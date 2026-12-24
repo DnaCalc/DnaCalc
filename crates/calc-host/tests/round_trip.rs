@@ -54,6 +54,7 @@ fn dc_971p__format_cells_is_atomic_undoable_and_round_trips_styles() {
             indent_step: None,
             justify_last_line: None,
             font_name: Some("Arial".into()),
+            font_scheme: None,
             font_size: Some("18".into()),
             bold: Some(true),
             italic: Some(true),
@@ -175,18 +176,26 @@ fn dc_971p__copied_formats_restore_definitions_after_history_branches() {
         "#ff0000",
     );
     assert_eq!(foreign.host().styles(), book.host().styles());
+    // Style numbers mean nothing in another workbook: its own table gets the copied definitions.
+    let foreign_target = at(foreign_sheet, "B1");
+    let plan = prepare_paste(
+        foreign.host(),
+        PasteSource::Snapshot {
+            snapshot: &snapshot,
+            cut: false,
+        },
+        GridArea::cell(foreign_target),
+        PasteMode::Formats,
+    )
+    .unwrap();
     assert!(
-        prepare_paste(
-            foreign.host(),
-            PasteSource::Snapshot {
-                snapshot: &snapshot,
-                cut: false
-            },
-            GridArea::cell(at(foreign_sheet, "B1")),
-            PasteMode::Formats
-        )
-        .is_err(),
-        "equal parsed styles cannot establish another workbook's raw-source lineage"
+        foreign
+            .dispatch(SkinIntent::Command(WorkbookCommand::Paste(plan)))
+            .accepted()
+    );
+    assert_eq!(
+        foreign.host().number_format(foreign_target),
+        Some("0.00 \"#ff0000\"")
     );
     format(&mut book, GridArea::cell(at(sheet, "C1")), "#00ff00");
     let prepare = |book: &HostSession, mode| {

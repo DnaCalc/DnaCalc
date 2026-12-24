@@ -55,6 +55,33 @@ pub enum ReviewAction {
         text: String,
     },
 }
+/// The edit that gives `at` a note of `text`, which may be empty.
+pub(crate) fn new_note(host: &HostState, at: CellKey, author: &str, text: &str) -> Result<Vec<CellEdit>, String> {
+    editable(host, at.sheet())?;
+    check_text(text)?;
+    let mut notes = host.model().definitions().review_notes(at.sheet()).to_vec();
+    if notes.len() >= 5000 {
+        return Err("This worksheet already has 5,000 review records (dc-971p)".into());
+    }
+    let source = ReviewSource::NewNote { part: part_for(host, at.sheet(), &notes, false)?, id: fresh_guid(host, &[]) };
+    notes.push(ReviewNote {
+        at,
+        author: author.to_owned(),
+        text: text.to_owned(),
+        spans: Vec::new(),
+        source_xml: None,
+        source: Some(source),
+        editable: true,
+        annotated: false,
+        compatibility: false,
+        shown: false,
+        frame: Some(new_frame(host, at)),
+    });
+    refresh_compatibility(&mut notes, at);
+    validate(host, at.sheet(), &notes)?;
+    Ok(vec![CellEdit::ReviewNotes { sheet: at.sheet(), notes }])
+}
+
 pub(crate) fn prepare(
     host: &HostState,
     at: CellKey,

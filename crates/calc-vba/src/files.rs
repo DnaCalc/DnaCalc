@@ -3,8 +3,8 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use calcvba_hal::{HalProfileId, adapters::builder::HostBuilder};
-use calcvba_hal::HostServices;
-use calcvba_runtime::Variant;
+use calcvba_hal::{HostServices, traits::FileSystemHal};
+use calcvba_runtime::{VarType, Variant, safe_array::SafeArray};
 use std::{cell::Cell, path::Path, sync::Arc};
 
 pub use crate::virtual_fs::{
@@ -81,6 +81,89 @@ impl calcvba_hal::traits::TimeLocaleHal for LocalClock {
     }
 }
 
+/// Whole files, read and written through the facet that VBA's own file statements use, so its mounts and its
+/// policy hold here too.
+pub(crate) struct WholeFiles<'a>(pub &'a dyn FileSystemHal);
+
+impl WholeFiles<'_> {
+    /// `path` in full: a relative one starts at the current directory of its drive.
+    pub(crate) fn full_path(&self, path: &str) -> String {
+        let (drive, rest) = match path.split_once(':') {
+            Some((drive, rest)) if drive.len() == 1 => (drive, rest),
+            _ => ("", path),
+        };
+        let rooted = rest.starts_with(['\\', '/']);
+        if rooted && (!drive.is_empty() || rest[1..].starts_with(['\\', '/'])) {
+            return path.replace('/', "\\");
+        }
+        let current = self.0.cur_dir_variant(Variant::from_string(drive)).ok()
+            .and_then(|directory| directory.as_bstr().map(|text| text.as_str().to_owned()));
+        let Some(current) = current else { return path.to_owned() };
+        let rest = rest.replace('/', "\\");
+        if rooted {
+            return format!("{}{rest}", current.get(..2).unwrap_or_default());
+        }
+        format!("{}\\{}", current.trim_end_matches('\\'), rest.trim_start_matches(".\\"))
+    }
+
+    pub(crate) fn exists(&self, path: &str) -> bool {
+        self.0.file_len_variant(Variant::from_string(path)).is_ok()
+    }
+
+    pub(crate) fn read(&self, path: &str) -> Result<Vec<u8>, String> {
+        let handle = self.open(path, OPEN_BINARY | OPEN_READ)?;
+        let bytes = self.read_open(&handle);
+        self.0.close_variant(handle).map_err(|error| error.to_string())?;
+        bytes
+    }
+
+    fn read_open(&self, handle: &Variant) -> Result<Vec<u8>, String> {
+        let length = self.0.lof_variant(handle.clone()).map_err(|error| error.to_string())?;
+        let length = length.as_i32().or_else(|| length.as_i64().and_then(|length| i32::try_from(length).ok()))
+            .ok_or("the length of the file is unknown")? as usize;
+        let mut bytes = Vec::with_capacity(length);
+        let mut next = |kind: VarType| {
+            self.0.get_record_variant(handle.clone(), Variant::empty(), Variant::from_i32(kind as i32), Variant::from_i32(0))
+                .map_err(|error| error.to_string())
+        };
+        while length - bytes.len() >= 8 {
+            let word = next(VarType::LongLong)?.as_i64().ok_or("the file could not be read")?;
+            bytes.extend(word.to_le_bytes());
+        }
+        while bytes.len() < length {
+            bytes.push(next(VarType::Byte)?.as_u8().ok_or("the file could not be read")?);
+        }
+        Ok(bytes)
+    }
+
+    /// Writes the file anew.
+    pub(crate) fn write(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        let emptied = self.open(path, OPEN_OUTPUT)?;
+        self.0.close_variant(emptied).map_err(|error| error.to_string())?;
+        let handle = self.open(path, OPEN_BINARY)?;
+        let items = bytes.iter().copied().map(Variant::from_u8).collect();
+        let written = SafeArray::from_typed_variants(VarType::Byte as u16, items)
+            .map_err(|_| "not enough memory".to_owned())
+            .and_then(|array| {
+                self.0.put_record_variant(handle.clone(), Variant::empty(), Variant::from_safearray(array), Variant::from_i32(0))
+                    .map_err(|error| error.to_string())
+            });
+        let closed = self.0.close_variant(handle).map_err(|error| error.to_string());
+        written.and(closed).map(|_| ())
+    }
+
+    fn open(&self, path: &str, mode: i32) -> Result<Variant, String> {
+        let number = self.0.free_file_variant(Variant::from_i32(0)).map_err(|error| error.to_string())?;
+        let number = number.as_i32().or_else(|| number.as_i16().map(i32::from)).ok_or("no file number is free")?;
+        self.0.open_variant(Variant::from_string(path), Variant::from_i32(number << 16 | mode)).map_err(|error| error.to_string())
+    }
+}
+
+/// The modes of the file facet's `Open`.
+const OPEN_OUTPUT: i32 = 1;
+const OPEN_BINARY: i32 = 3;
+const OPEN_READ: i32 = 1 << 4;
+
 /// One mounted file namespace and its per-drive current directories. A clone is the same session.
 #[derive(Clone)]
 pub struct FileSession {
@@ -142,6 +225,16 @@ impl FileSession {
 
     pub fn default_directory(&self) -> Option<String> {
         self.default_directory.clone()
+    }
+
+    /// The bytes of the file `path`, which may start at the current directory.
+    pub fn read(&self, path: &str) -> Result<Vec<u8>, String> {
+        WholeFiles(self.host.fs()).read(path)
+    }
+
+    /// Writes the file `path` anew.
+    pub fn write(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        WholeFiles(self.host.fs()).write(path, bytes)
     }
 
     pub(crate) fn host(&self) -> Arc<dyn HostServices> {

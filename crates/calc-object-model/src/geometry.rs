@@ -396,6 +396,19 @@ fn column_indices(value: &AutoValue) -> Result<(i64, i64), AutoError> {
     Ok((index, index))
 }
 
+/// `Rows(2)`, `Rows("2")` and `Rows("2:5")`.
+fn row_indices(value: &AutoValue) -> Result<(i64, i64), AutoError> {
+    if let AutoValue::Text(text) = value {
+        let text = text.to_string_lossy();
+        let number = |part: &str| part.trim().trim_start_matches('$').parse::<i64>().map_err(|_| type_mismatch());
+        let (first, last) = text.split_once(':').unwrap_or((&text, &text));
+        let (first, last) = (number(first)?, number(last)?);
+        return Ok((first.min(last), first.max(last)));
+    }
+    let index = integer(value)?;
+    Ok((index, index))
+}
+
 /// Range.Item indexes relative to the first area's top-left; Cells resets Rows/Columns views.
 pub fn item(
     reference: &ReferenceLike,
@@ -422,7 +435,10 @@ pub fn item(
                     1,
                 )
             }
-            RangeAxis::Rows => (integer(row)? - 1, 0, 1, i64::from(a.column_count())),
+            RangeAxis::Rows => {
+                let (first, last) = row_indices(row)?;
+                (first - 1, 0, last - first + 1, i64::from(a.column_count()))
+            }
             RangeAxis::Columns => {
                 let (first, last) = column_indices(row)?;
                 (0, first - 1, i64::from(a.row_count()), last - first + 1)

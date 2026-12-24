@@ -207,6 +207,13 @@ impl WorkbookAutomation {
     }
 
     fn refresh_all(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let nothing = |meta: &BookView| {
+            let definitions = meta.model.definitions();
+            definitions.data_model().is_none() && definitions.pivots().tables().next().is_none()
+        };
+        if let AutoValue::Bool(true) = self.with_target(target, |_, meta| Ok(AutoValue::Bool(nothing(meta))))? {
+            return no_args(call).map(|()| AutoValue::Empty);
+        }
         self.mutate_with_owner(target, call, "dc-op3is", |session, _| {
             no_args(call)?;
             Ok(SessionCommand::Command(WorkbookCommand::RefreshAll {
@@ -986,7 +993,7 @@ impl WorkbookAutomation {
             })
         })
     }
-    fn calculate_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn calculate_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.mutate(target, call, |_, range| {
             no_args(call)?;
             Ok(SessionCommand::CalculateRange {

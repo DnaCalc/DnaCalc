@@ -39,7 +39,6 @@ impl WorkbookAutomation {
         handlers.on("Range", "Offset", InvokeKind::Get, Self::range_offset);
         handlers.on("Range", "Resize", InvokeKind::Get, Self::range_resize);
         handlers.on("Range", "Areas", InvokeKind::Get, Self::range_areas);
-        handlers.on("Range", "SpecialCells", InvokeKind::Method, Self::range_special_cells);
         handlers.on(
             "Range",
             "EntireRow",
@@ -90,6 +89,28 @@ impl WorkbookAutomation {
         handlers.on("Name", "RefersToLocal", InvokeKind::Get, Self::name_formula);
         handlers.on("Name", "RefersToR1C1", InvokeKind::Get, Self::name_formula);
         handlers.on("Name", "RefersToR1C1Local", InvokeKind::Get, Self::name_formula);
+        for member in ["RefersTo", "RefersToLocal", "Value", "RefersToR1C1", "RefersToR1C1Local"] {
+            handlers.on("Name", member, InvokeKind::Put, Self::put_name_formula);
+        }
+        for member in ["Value", "_Default"] {
+            handlers.on("Name", member, InvokeKind::Get, |m, t, c| m.invoke_named(t, "RefersTo", InvokeKind::Get, &c.args));
+        }
+        for member in ["Name", "NameLocal"] {
+            handlers.on("Name", member, InvokeKind::Put, Self::put_name_text);
+        }
+        handlers.on("Name", "NameLocal", InvokeKind::Get, Self::name_text);
+        handlers.on("Name", "Index", InvokeKind::Get, |m, t, c| {
+            no_args(c)?;
+            let AutoValue::Object(book) = m.invoke_named(t, "Parent", InvokeKind::Get, &[])? else { return Err(geometry::type_mismatch()) };
+            let AutoValue::Object(names) = m.invoke_named(&book, "Names", InvokeKind::Get, &[])? else { return Err(geometry::type_mismatch()) };
+            let count = geometry::integer(&m.invoke_named(&names, "Count", InvokeKind::Get, &[])?)? as i32;
+            for index in 1..=count {
+                if matches!(m.invoke_named(&names, "Item", InvokeKind::Method, &[AutoValue::I4(index)])?, AutoValue::Object(held) if held.key == t.key) {
+                    return Ok(AutoValue::I4(index));
+                }
+            }
+            Err(AutoError::excel(1004, ""))
+        });
         handlers.on("Name", "RefersToRange", InvokeKind::Get, Self::name_range);
         handlers.on(
             "Name",
@@ -432,64 +453,19 @@ impl WorkbookAutomation {
     fn range_entire_row(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
-            self.acquire(
-                access,
-                &geometry::entire_row(range, call.arg(0), call.arg(1))?,
-                RangeAxis::Cells,
-            )
+            let whole = geometry::entire_row(range, call.arg(0), call.arg(1))?;
+            // Of a whole sheet the member's name alone says which is meant (`Cells.EntireColumn.AutoFit`).
+            let axis = if whole_sheet(&whole) { RangeAxis::Rows } else { RangeAxis::Cells };
+            self.acquire(access, &whole, axis)
         })
     }
     fn range_entire_column(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_range(target, |access, _, range, _| {
             no_args(call)?;
-            self.acquire(
-                access,
-                &geometry::entire_column(range, call.arg(0), call.arg(1))?,
-                RangeAxis::Cells,
-            )
-        })
-    }
-
-    /// Returns the same validation areas as Go To Special or the same last cell as Ctrl+End.
-    fn range_special_cells(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if call.args.len() > 2 || call.arg(0).is_missing() {
-            return Err(geometry::bad_count());
-        }
-        let unsupported = |what| AutoError::not_modelled(what, "dc-oxh8w");
-        let kind = geometry::integer(call.arg(0))?;
-        // On a protected sheet SpecialCells is 1004 though it only reads; UserInterfaceOnly lets a macro use it (Excel
-        // 16.0.20625, mvf1 protection matrix: constants, last cell and visible cells; dc-irelq).
-        let guard = |access: &Access<'_>, range: &ReferenceLike| match access {
-            Access::Session(session, _) => range.areas().iter().try_for_each(|area| {
-                self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, super::protection::protected_command)
-            }),
-            _ => Ok(()),
-        };
-        if kind == XL_CELL_TYPE_ALL_VALIDATION {
-            return self.with_range(target, |access, meta, range, _| {
-                guard(&access, &range)?;
-                let areas = crate::validation_areas(&meta.model, range.areas());
-                let result = ReferenceLike::from_areas(areas)
-                    .map_err(|_| AutoError::excel(1004, "No cells were found."))?;
-                self.acquire(access, &result, RangeAxis::Cells)
-            });
-        }
-        if kind != XL_CELL_TYPE_LAST_CELL || !call.arg(1).is_missing() {
-            return Err(unsupported("Range.SpecialCells Type or Value"));
-        }
-        self.with_range(target, |access, _, range, _| {
-            guard(&access, &range)?;
-            let [area] = range.areas() else {
-                return Err(unsupported("Range.SpecialCells(xlCellTypeLastCell) on multiple areas"));
-            };
-            if area.cell_count() != 1 && *area != GridArea::full_sheet(area.sheet()) {
-                return Err(unsupported("Range.SpecialCells(xlCellTypeLastCell) on a partial range"));
-            }
-            let Access::Session(session, _) = access else {
-                return Err(unsupported("Range.SpecialCells(xlCellTypeLastCell) inside a worksheet invocation"));
-            };
-            let last = session.host().last_cell(area.sheet()).ok_or_else(geometry::type_mismatch)?;
-            self.acquire(access, &ReferenceLike::area(last), RangeAxis::Cells)
+            let whole = geometry::entire_column(range, call.arg(0), call.arg(1))?;
+            // Of a whole sheet the member's name alone says which is meant (`Cells.EntireColumn.AutoFit`).
+            let axis = if whole_sheet(&whole) { RangeAxis::Columns } else { RangeAxis::Cells };
+            self.acquire(access, &whole, axis)
         })
     }
 
@@ -691,6 +667,38 @@ impl WorkbookAutomation {
         })
     }
 
+    fn put_name_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [value] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let formula = self.formula_argument(value).ok_or_else(geometry::type_mismatch)??;
+        if call.member.name.contains("R1C1") && !matches!(value, AutoValue::Object(_)) {
+            return Err(AutoError::not_modelled(format!("{} given as R1C1 text", call.label()), "dc-jiaqa"));
+        }
+        self.change_name(target, call, |definition| definition.formula.clone_from(&formula))
+    }
+
+    fn put_name_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [value] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let text = value.as_text().ok_or_else(geometry::type_mismatch)?;
+        self.change_name(target, call, |definition| definition.name.clone_from(&text))
+    }
+
+    fn change_name(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut calc_doc_model::DefinedName)) -> Reply {
+        self.mutate_with_owner(target, call, "dc-jiaqa", |session, _| {
+            let ObjectKey::Name { id, .. } = target.key else { return Err(geometry::type_mismatch()) };
+            let names = session.host().model().definitions().name_table();
+            let node = names.get(id).ok_or_else(|| AutoError::excel(1004, ""))?;
+            let mut definition = node.definition().clone();
+            change(&mut definition);
+            Ok(crate::SessionCommand::Command(crate::WorkbookCommand::Name(crate::NameEdit {
+                id: Some(id),
+                version: Some(node.binding_version()),
+                scope: definition.scope,
+                name: definition.name,
+                formula: Some(definition.formula),
+            })))
+        })
+    }
+
     fn name_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_name(target, call, |_, _, definition| {
             Ok(AutoValue::Bool(!definition.hidden))
@@ -812,4 +820,10 @@ impl WorkbookAutomation {
             }
         })
     }
+}
+
+fn whole_sheet(range: &ReferenceLike) -> bool {
+    range.areas().first().is_some_and(|area| {
+        area.row_count() == calc_value::MAX_ROWS && area.column_count() == calc_value::MAX_COLUMNS
+    })
 }

@@ -1,0 +1,122 @@
+# validation_list | 3/Yes,No,Maybe/True
+With Range("B2").Validation
+.Delete
+.Add Type:=xlValidateList, AlertStyle:=xlValidAlertStop, Operator:=xlBetween, Formula1:="Yes,No,Maybe"
+.IgnoreBlank = True
+.InCellDropdown = True
+.InputTitle = ""
+.ErrorTitle = "Wrong"
+.InputMessage = ""
+.ErrorMessage = "Pick one"
+.ShowInput = True
+.ShowError = True
+End With
+r = Range("B2").Validation.Type & "/" & Range("B2").Validation.Formula1 & "/" & Range("B2").Validation.InCellDropdown
+# validation_whole | 1/1/1/10/Wrong
+With Range("B2:B5").Validation
+.Delete
+.Add Type:=xlValidateWholeNumber, AlertStyle:=xlValidAlertStop, Operator:=xlBetween, Formula1:="1", Formula2:="10"
+.ErrorTitle = "Wrong"
+End With
+With Range("B3").Validation
+r = .Type & "/" & .Operator & "/" & .Formula1 & "/" & .Formula2 & "/" & .ErrorTitle
+End With
+# validation_none | 1004
+On Error Resume Next
+Dim t: t = Range("A1").Validation.Type
+r = Err.Number
+# interior_pattern | 1/65535/-4142
+Range("A1").Interior.Pattern = xlSolid: Range("A1").Interior.Color = 65535
+r = Range("A1").Interior.Pattern & "/" & Range("A1").Interior.Color & "/" & Range("B1").Interior.Pattern
+# interior_recorded | 65535
+With Range("A1").Interior
+.Pattern = xlSolid
+.PatternColorIndex = xlAutomatic
+.Color = 65535
+.TintAndShade = 0
+.PatternTintAndShade = 0
+End With
+r = Range("A1").Interior.Color
+# interior_none | -4142/16777215
+Range("A1").Interior.ColorIndex = 6: Range("A1").Interior.ColorIndex = xlNone
+r = Range("A1").Interior.ColorIndex & "/" & Range("A1").Interior.Color
+# interior_colorindex | 255
+Range("A1").Interior.ColorIndex = 3: r = Range("A1").Interior.Color
+# font_recorded | Arial/14/2/True
+With Range("A1").Font
+.Name = "Arial"
+.Size = 14
+.Strikethrough = False
+.Superscript = False
+.Subscript = False
+.OutlineFont = False
+.Shadow = False
+.Underline = xlUnderlineStyleSingle
+.ThemeColor = xlThemeColorLight1
+.TintAndShade = 0
+.ThemeFont = xlThemeFontNone
+.Bold = True
+End With
+r = Range("A1").Font.Name & "/" & Range("A1").Font.Size & "/" & Range("A1").Font.Underline & "/" & Range("A1").Font.Bold
+# font_mixed | Null
+Range("A1").Font.Bold = True: r = IIf(IsNull(Range("A1:A2").Font.Bold), "Null", "x")
+# font_fontstyle | Bold Italic/True
+Range("A1").Font.FontStyle = "Bold Italic": r = Range("A1").Font.FontStyle & "/" & Range("A1").Font.Italic
+# borders_all | 1/2
+Range("A1:C3").Borders.LineStyle = xlContinuous: r = Range("B2").Borders(xlEdgeLeft).LineStyle & "/" & Range("B2").Borders.Weight
+# borders_recorded | 4/-4142
+With Range("A1:C3").Borders(xlEdgeBottom)
+.LineStyle = xlContinuous
+.ColorIndex = 0
+.TintAndShade = 0
+.Weight = xlThick
+End With
+Range("A1:C3").Borders(xlDiagonalDown).LineStyle = xlNone
+Range("A1:C3").Borders(xlInsideVertical).LineStyle = xlNone
+r = Range("B3").Borders(xlEdgeBottom).Weight & "/" & Range("B2").Borders(xlEdgeBottom).LineStyle
+# borderaround | 1/-4142
+Range("A1:C3").BorderAround xlContinuous, xlMedium: r = Range("A1").Borders(xlEdgeTop).LineStyle & "/" & Range("B2").Borders(xlEdgeTop).LineStyle
+# borders_color | 255
+Range("A1").Borders.Color = vbRed: Range("A1").Borders.LineStyle = xlContinuous: r = Range("A1").Borders(xlEdgeTop).Color
+# cf_add | 1/1/1
+With Range("A1:A5").FormatConditions.Add(Type:=xlCellValue, Operator:=xlGreater, Formula1:="=5")
+.Font.Color = vbRed
+.Interior.Color = vbYellow
+.StopIfTrue = False
+End With
+r = Range("A1").FormatConditions.Count & "/" & Range("A1").FormatConditions(1).Type & "/" & IIf(Range("A1").FormatConditions(1).Formula1 = "=5", 1, 0)
+# cf_recorded | 65535
+Range("A1:A5").Select
+Selection.FormatConditions.Add Type:=xlExpression, Formula1:="=$A1>3"
+Selection.FormatConditions(Selection.FormatConditions.Count).SetFirstPriority
+With Selection.FormatConditions(1).Interior
+.PatternColorIndex = xlAutomatic
+.Color = 65535
+.TintAndShade = 0
+End With
+Selection.FormatConditions(1).StopIfTrue = False
+r = Range("A1").FormatConditions(1).Interior.Color
+# cf_scale | 3
+Range("A1:A5").FormatConditions.AddColorScale ColorScaleType:=3
+Range("A1:A5").FormatConditions(1).ColorScaleCriteria(1).Type = xlConditionValueLowestValue
+With Range("A1:A5").FormatConditions(1).ColorScaleCriteria(1).FormatColor
+.Color = 7039480
+.TintAndShade = 0
+End With
+r = Range("A1:A5").FormatConditions(1).Type
+# cf_databar | 4
+Range("A1:A5").FormatConditions.AddDatabar: r = Range("A1").FormatConditions(1).Type
+# cf_iconset | 6
+Range("A1:A5").FormatConditions.AddIconSetCondition: Range("A1:A5").FormatConditions(1).IconSet = ActiveWorkbook.IconSets(xl3Arrows): r = Range("A1").FormatConditions(1).Type
+# cf_unique | 8
+Range("A1:A5").FormatConditions.AddUniqueValues: Range("A1:A5").FormatConditions(1).DupeUnique = xlDuplicate: r = Range("A1").FormatConditions(1).Type
+# cf_top10 | 5
+Range("A1:A5").FormatConditions.AddTop10: r = Range("A1").FormatConditions(1).Type
+# cf_delete | 0
+Range("A1").FormatConditions.Add xlExpression, , "=TRUE": Cells.FormatConditions.Delete: r = Range("A1").FormatConditions.Count
+# style_add | True
+ActiveWorkbook.Styles.Add "Mine": ActiveWorkbook.Styles("Mine").Font.Bold = True: Range("A1").Style = "Mine": r = Range("A1").Font.Bold
+# numberformat_date | m/d/yyyy
+Range("A1").Value = DateSerial(2020, 2, 3): r = Range("A1").NumberFormat
+# numberformatlocal | 0.00
+Range("A1").NumberFormatLocal = "0.00": r = Range("A1").NumberFormatLocal

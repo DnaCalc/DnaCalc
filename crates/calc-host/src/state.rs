@@ -287,6 +287,8 @@ pub struct HostState {
     pub(crate) editor: crate::Editor,
     /// `Workbook.DisplayDrawingObjects` as set since the file was opened, saved as `showObjects`.
     pub(crate) display_objects: Option<calc_doc::DisplayObjects>,
+    /// The document properties set since opening.
+    pub(crate) document_properties: Option<std::sync::Arc<calc_doc::DocumentProperties>>,
     /// The workbook's VBA project as edited since the file was opened (a module an edit in the
     /// debugger changed, dc-lgrtp), as the `vbaProject.bin` blob CalcVBA wrote: the project
     /// [`HostState::vba_project`] reads and the save writes. It is kept apart from the authored
@@ -817,6 +819,7 @@ impl HostState {
             book_protection: None,
             editor: crate::Editor::Person,
             display_objects: None,
+            document_properties: None,
             vba_project: None,
             active_x: Default::default(),
         };
@@ -848,6 +851,7 @@ impl HostState {
         host.unlocked_ranges = self.unlocked_ranges.clone();
         host.book_protection = self.book_protection.clone();
         host.display_objects = self.display_objects;
+        host.document_properties = self.document_properties.clone();
         host.vba_project = self.vba_project.clone();
         host.active_x = self.active_x.clone();
         host
@@ -1918,6 +1922,11 @@ impl HostState {
     /// What the workbook shows of its drawing objects: the setting made since opening, else the file's.
     pub fn display_objects(&self) -> calc_doc::DisplayObjects {
         self.display_objects.unwrap_or_else(|| self.loaded.display_objects())
+    }
+
+    /// The document properties: those set since opening, else the file's.
+    pub fn document_properties(&self) -> Result<calc_doc::DocumentProperties, calc_doc::PropertiesError> {
+        self.document_properties.as_deref().map_or_else(|| self.loaded.document_properties(), |set| Ok(set.clone()))
     }
 
     pub(crate) fn set_display_objects(&mut self, display: calc_doc::DisplayObjects) {

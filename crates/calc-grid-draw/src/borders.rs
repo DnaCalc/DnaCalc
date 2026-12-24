@@ -7,7 +7,7 @@ use crate::list::{Color, Item, Rect};
 use calc_skin::{BorderLine as L, CellBorder};
 
 /// The line and colour of one stored border.
-fn line(border: CellBorder) -> (L, Option<Color>) {
+pub(crate) fn line(border: CellBorder) -> (L, Option<Color>) {
     match border {
         CellBorder::Automatic => (L::Thin, None),
         CellBorder::Rgb(rgb) => (L::Thin, Some(rgb)),
@@ -21,7 +21,7 @@ fn line(border: CellBorder) -> (L, Option<Color>) {
 const WIDTH: f64 = 8.;
 
 /// In widths; a hair line is one dot.
-fn width(line: L) -> f64 {
+pub(crate) fn width(line: L) -> f64 {
     match line {
         L::None | L::Hair => 0.,
         L::Dotted | L::DashDotDot | L::DashDot | L::Dashed | L::Thin => 1.,

@@ -6,11 +6,13 @@ use crate::{
 };
 
 mod borders;
+mod condition_rules;
 mod conditions;
 mod font;
 mod interior;
 mod merge;
 pub(super) use conditions::is_condition_part;
+pub(super) use interior::{color_bgr, color_index};
 mod styles;
 
 const OWNER: &str = "dc-oxh8w.2";
@@ -53,6 +55,7 @@ impl WorkbookAutomation {
         Self::register_range_borders(handlers);
         Self::register_range_styles(handlers);
         Self::register_conditions(handlers);
+        Self::register_condition_rules(handlers);
         handlers.on(
             "Range",
             "NumberFormat",
@@ -92,6 +95,12 @@ impl WorkbookAutomation {
         handlers.on("Range", "Locked", InvokeKind::Get, Self::locked);
         handlers.on("Range", "PrefixCharacter", InvokeKind::Get, Self::prefix_character);
         handlers.on("Range", "Locked", InvokeKind::Put, Self::put_locked);
+        handlers.on("Range", "FormulaHidden", InvokeKind::Get, Self::locked);
+        handlers.on("Range", "FormulaHidden", InvokeKind::Put, Self::put_locked);
+        for kind in [InvokeKind::Get, InvokeKind::Put] {
+            handlers.on("Range", "NumberFormatLocal", kind, Self::number_format_local);
+            handlers.on("Range", "ReadingOrder", kind, Self::reading_order);
+        }
         handlers.on("Range", "Hidden", InvokeKind::Get, Self::range_hidden);
         handlers.on("Range", "Hidden", InvokeKind::Put, Self::put_range_hidden);
         handlers.on("Range", "AutoFit", InvokeKind::Method, Self::range_autofit);
@@ -208,8 +217,34 @@ impl WorkbookAutomation {
     /// `Range.Locked`: True, False, or Null when the cells differ.
     fn locked(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.read_format(target, call, AutoValue::Bool, |host, style| {
-            Ok(super::protection::style_locked(host, style))
+            Ok(match call.member.name.as_str() {
+                "Locked" => super::protection::style_locked(host, style),
+                _ => super::protection::style_formula_hidden(host, style),
+            })
         })
+    }
+
+    /// `NumberFormatLocal` where the region writes codes as US English does.
+    fn number_format_local(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let same = self.with_range(target, |_, meta, _, _| {
+            Ok(AutoValue::Bool(super::formula::local_formula_syntax_is_invariant(meta.formats.profile)))
+        })?;
+        if !matches!(same, AutoValue::Bool(true)) {
+            return Err(AutoError::not_modelled(format!("{} for this language or separators", call.label()), OWNER));
+        }
+        self.invoke_named(target, "NumberFormat", call.member.invoke, &call.args)
+    }
+
+    /// `ReadingOrder`: xlContext, the only one a cell has here, reads from its text.
+    fn reading_order(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        const CONTEXT: i32 = -5002;
+        if call.member.invoke == InvokeKind::Get {
+            return self.with_range(target, |_, _, _, _| Ok(AutoValue::I4(CONTEXT)));
+        }
+        if integral_format_arg(call)? != CONTEXT {
+            return Err(AutoError::not_modelled("Range.ReadingOrder other than xlContext", OWNER));
+        }
+        self.with_range(target, |_, _, _, _| Ok(AutoValue::Empty))
     }
 
     /// `Range.PrefixCharacter`: the apostrophe a text was entered with, or an empty text
@@ -223,16 +258,19 @@ impl WorkbookAutomation {
     /// (mvf1 protection matrix, dc-irelq).
     fn put_locked(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 1)?;
-        let locked = bool_format_arg(call, "Range.Locked")?;
+        let on = bool_format_arg(call, &call.label())?;
         let guard = |session: &HostSession, area: GridArea| {
             self.guard_edit_as(session, area.sheet(), crate::ProtectedEdit::Sheet, || {
-                AutoError::excel(1004, "Unable to set the Locked property of the Range class")
+                AutoError::excel(1004, format!("Unable to set the {} property of the Range class", call.member.name))
             })
         };
         self.mutate_areas_guarded(target, call, OWNER, guard, |_, range| {
             Ok(SessionCommand::Command(WorkbookCommand::FormatCells {
                 areas: range.areas().to_vec(),
-                patch: FormatPatch { locked: Some(locked), ..Default::default() },
+                patch: match call.member.name.as_str() {
+                    "Locked" => FormatPatch { locked: Some(on), ..Default::default() },
+                    _ => FormatPatch { hidden: Some(on), ..Default::default() },
+                },
             }))
         })
     }

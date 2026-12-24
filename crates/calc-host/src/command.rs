@@ -1376,12 +1376,8 @@ fn stage_slice<T>(
             // refused is what the save cannot rewrite: extension-backed rules, unread charts, charts
             // authored since the load, and (for a removal) objects that live on the removed sheet.
             let is_remove = matches!(edit, calc_doc_model::SheetEdit::Remove { .. });
-            if is_remove && host.model.definitions().macro_enabled() {
-                return Err(CommandError::NotModelled {
-                    what: "Deleting a sheet from a macro-enabled workbook",
-                    owner: "dc-2g5fn",
-                });
-            }
+            // In a macro-enabled workbook the sheet's code module stays in the VBA project. Excel opens and saves such a
+            // workbook as usual, with the module without a sheet (docs/plan/windows-evidence/ww22, dc-2g5fn).
             if let Some(cause) = keeps_the_sheet_name(host, *sheet, is_remove) {
                 return Err(CommandError::Document(EditError::SheetOperation(format!(
                     "{} (dc-971p); nothing changed",

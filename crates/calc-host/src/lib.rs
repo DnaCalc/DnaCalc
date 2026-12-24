@@ -146,6 +146,9 @@ pub use filter::{
 };
 mod clear;
 mod duplicates;
+mod special_cells;
+pub mod text_file;
+pub use special_cells::{SpecialKind, SpecialLimits, SpecialRefusal, ValueKinds, current_array, rectangles, special_cells};
 mod consolidate;
 pub use consolidate::Consolidation;
 mod split_text;

@@ -28,10 +28,11 @@ pub use conditional_bars::BarFill;
 pub use controls_edit::ActiveXPlace;
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
-    VisualRule, VisualThreshold, new_conditional_rule, new_visual_rule,
+    VisualRule, VisualThreshold, icon_count, new_conditional_rule, new_visual_rule,
 };
 pub use validation::copied_validation_source;
 mod diff;
+mod document_properties;
 pub(crate) mod file_form;
 mod filter;
 mod geometry;
@@ -380,6 +381,10 @@ pub struct SavePolicy {
     /// archive without ZIP64 records addresses, is refused whatever this says, since this writer
     /// writes no ZIP64 records.
     pub max_package_bytes: u64,
+    /// A format without macros leaves the VBA project out. Otherwise saving a workbook that has one is refused.
+    pub drop_macros: bool,
+    /// The document properties to write; `None` leaves the file's own.
+    pub properties: Option<Arc<crate::DocumentProperties>>,
 }
 
 impl Default for SavePolicy {
@@ -389,8 +394,37 @@ impl Default for SavePolicy {
             format: SaveFormat::Xml,
             relocation: None,
             max_package_bytes: u64::from(u32::MAX),
+            drop_macros: false,
+            properties: None,
         }
     }
+}
+
+/// Takes the VBA project out of the package, with the parts that belong to it.
+fn leave_macros_out(package: &Package, workbook: &str, out: &mut author::Changes) -> Result<(), SaveRefusal> {
+    let mut gone = BTreeSet::new();
+    let mut parts = Vec::new();
+    for link in package.relationships_of(Some(workbook)).into_iter().flat_map(|links| links.items()) {
+        if link.kind == crate::vba::VBA_PROJECT {
+            gone.insert(link.id.clone());
+            parts.extend(link.resolved.clone());
+        }
+    }
+    parts::remove_relationship_ids(package, out, workbook, &gone)?;
+    for part in parts {
+        for link in package.relationships_of(Some(&part)).into_iter().flat_map(|links| links.items()) {
+            if let Some(name) = &link.resolved {
+                controls_edit::remove_part(package, out, name)?;
+            }
+        }
+        controls_edit::remove_part(package, out, &part)?;
+        let (folder, file) = part.rsplit_once('/').unwrap_or(("", &part));
+        let links = if folder.is_empty() { format!("_rels/{file}.rels") } else { format!("{folder}/_rels/{file}.rels") };
+        if package.part(&links).is_some() {
+            controls_edit::remove_part(package, out, &links)?;
+        }
+    }
+    Ok(())
 }
 
 /// Revision-bound workbook and worksheet view settings for save.
@@ -1470,6 +1504,13 @@ pub fn prepare_save(
         }
         None => author::Changes::default(),
     };
+    if let Some(properties) = &policy.properties {
+        let held = crate::load::document_properties(converted).map_err(|error| SaveRefusal::InvalidPart {
+            part: "docProps".into(),
+            detail: error.to_string(),
+        })?;
+        document_properties::write(converted, &held, properties, &mut changes)?;
+    }
     if policy.format != SaveFormat::Xlsb
         && let Some(relocation) = &policy.relocation
     {
@@ -1477,9 +1518,12 @@ pub fn prepare_save(
     }
     if let SaveFormat::Spreadsheet(format) = policy.format {
         let relationship = workbook_part_named(converted)?;
+        if !format.macro_enabled() && policy.drop_macros {
+            leave_macros_out(converted, relationship, &mut changes)?;
+        }
         if !format.macro_enabled()
-            && (crate::vba::has_project(converted, relationship)
-                || converted.parts().iter().any(|p| {
+            && (!policy.drop_macros && crate::vba::has_project(converted, relationship)
+                || converted.parts().iter().filter(|p| !changes.removed.iter().any(|gone| gone == p.name())).any(|p| {
                     p.content_type().is_some_and(|t| {
                         t.to_ascii_lowercase().contains("macrosheet")
                             || t.to_ascii_lowercase().contains("vbaproject")
