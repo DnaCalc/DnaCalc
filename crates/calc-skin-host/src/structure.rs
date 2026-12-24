@@ -62,15 +62,31 @@ pub(crate) fn structure(
 
     let mut ports = Vec::new();
     let mut port_count = 0;
+    let mut values = Vec::new();
+    let mut value_count = 0;
     let names = model.definitions().name_table();
     for definition in host.defined_names() {
         meter.work(0, 0, 0)?;
         if definition.hidden {
             continue;
         }
-        let Some((target, _)) = names.lookup(definition.scope, &definition.name)
+        let Some((target, spill)) = names.lookup(definition.scope, &definition.name)
             .and_then(|node| host.stable_name_source(node.id()))
-        else { continue };
+        else {
+            // A name with no cells is in every scope when it is the workbook's, and in its own sheet's.
+            let here = match definition.scope {
+                calc_doc_model::NameScope::Workbook => true,
+                calc_doc_model::NameScope::Sheet(sheet) => areas.iter().any(|area| area.sheet() == sheet),
+            };
+            if here && calc_host::lambda_parameters(&format!("={}", definition.formula.trim_start_matches('='))).is_none() {
+                value_count += 1;
+                if values.len() < 200 {
+                    meter.work(0, 1, 0)?;
+                    values.push(calc_skin::ValueName { name: definition.name.clone(), scope: crate::inventory::name_scope(definition.scope) });
+                }
+            }
+            continue;
+        };
         if areas.iter().any(|area| area.intersection(target).is_some()) {
             port_count += 1;
             if ports.len() < 200 {
@@ -79,12 +95,13 @@ pub(crate) fn structure(
                     name: definition.name.clone(),
                     scope: crate::inventory::name_scope(definition.scope),
                     area: Area::of(target),
+                    spill,
                 });
             }
         }
     }
     meter.work(0, standalone.len() as u64, 0)?;
-    Ok(Structure { tables, runs, formulas, standalone: standalone.into_iter().collect(), ports, port_count })
+    Ok(Structure { tables, runs, formulas, standalone: standalone.into_iter().collect(), ports, port_count, values, value_count })
 }
 
 pub(crate) fn inputs(

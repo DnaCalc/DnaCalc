@@ -1149,6 +1149,8 @@ fn structure_reports_exact_run_members_around_an_override() {
                 standalone: Vec::new(),
                 ports: Vec::new(),
                 port_count: 0,
+                values: Vec::new(),
+                value_count: 0,
                 runs: vec![FormulaRun {
                     extent: Area(b1, b5),
                     r1c1: "=RC[-1]*2".into(),
@@ -11386,8 +11388,127 @@ fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
     assert!(ask("Twice").is_err());
     assert!(ask("Nothing").is_err());
 
+    // The structure lists the names to choose from: those for cells with their area, a spill marked as one,
+    // and those with no cell by name alone, without a function among them.
+    let spill = Key(sheet.0, sheet.1, 7, 3);
+    let mut more = batch(2, vec![enter(spill, "=SEQUENCE(3)"), define("List", "=Sheet1!$C$7#")]);
+    more.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(more).unwrap();
+    while host.advance() {}
+    let whole = SourceRef::Cells { sheet, areas: vec![Area(rate, Key(sheet.0, sheet.1, 20, 5))] };
+    let Evidence::Derived { body: structure, .. } = query::StructureOf::decode(connection.ask(query::StructureOf { scope: whole }.request(), BUDGET).unwrap()).unwrap().body else {
+        panic!("the structure is derived");
+    };
+    let ports: Vec<_> = structure.ports.iter().map(|port| (port.name.as_str(), port.area, port.spill)).collect();
+    assert_eq!(ports, [("Cells", Area(rate, Key(sheet.0, sheet.1, 2, 1)), false), ("List", Area(spill, spill), true)]);
+    let named: Vec<_> = structure.values.iter().map(|name| name.name.as_str()).collect();
+    assert_eq!((named, structure.value_count), (vec!["Years", "Hour", "Owed", "Label", "Grid"], 5));
+    let list = value("List");
+    assert_eq!((list.rows, list.columns, list.source), (3, 1, Some(SourceRef::Spill { anchor: spill })));
+
     // A change to the cell the names read is in the next answer.
-    connection.commit(batch(2, vec![enter(rate, "100")])).unwrap();
+    connection.commit(batch(3, vec![enter(rate, "100")])).unwrap();
     while host.advance() {}
     assert_eq!(value("Hour").values, [number(100. * 1.18)]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1eqyi_a_page_binds_to_a_name_without_a_cell_and_changes_its_constant() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+    });
+    let bound = |id: u128, name: &str| Bound { anchor: AnchorId(NonZeroU128::new(id).unwrap()), address: name.into() };
+    let bind = |id: u128, name: &str| Change::Presentation(PresentationChange::Bind {
+        anchor: bound(id, name).anchor,
+        source: SourceRef::Name { scope: NameScope::Workbook, name: name.into() },
+    });
+    let revision = || connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model;
+    let cell = Key(sheet.0, sheet.1, 1, 1);
+    let mut first = batch(1, vec![
+        enter(cell, "40"),
+        define("Rate", "=0.15"),
+        define("Owner", "=\"Finance \"\"A\"\"\""),
+        define("Hours", "=Sheet1!$A$1"),
+    ]);
+    first.base = Some(revision());
+    connection.commit(first).unwrap();
+    // In a change of its own: a formula entered in the same change as the name it reads gives #VALUE!, in a
+    // cell and in another name, and stays so (dc-62ywo).
+    let mut second = batch(2, vec![define("Tax", "=Rate*100"), enter(Key(sheet.0, sheet.1, 2, 1), "=Rate*A1")]);
+    second.base = Some(revision());
+    connection.commit(second).unwrap();
+    connection.commit(batch(3, vec![bind(1, "Rate"), bind(2, "Owner"), bind(3, "Tax"), bind(4, "Hours")])).unwrap();
+    while host.advance() {}
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+    let read = |id: u128, name: &str| {
+        let reads = vec![BindingRead { bound: bound(id, name), kind: BindingKind::Value }];
+        query::ConsistentBindings::decode(connection.ask(query::ConsistentBindings { reads }.request(), BUDGET).unwrap())
+            .unwrap().body.items.remove(0).value
+    };
+    let named = |id: u128, name: &str| match read(id, name) {
+        Ok(BindingValue::Name(value)) => value.values,
+        other => panic!("expected the value of a name, got {other:?}"),
+    };
+    let input = |id: u128, name: &str| {
+        query::BoundInput::decode(connection.ask(query::BoundInput { bound: bound(id, name) }.request(), BUDGET).unwrap())
+            .unwrap().body
+    };
+    let facts = |text: &str, writable: bool| query::BoundInputFacts { input: text.into(), writable };
+
+    // A value binding gives what the name calculates to; no cell stands behind it.
+    assert_eq!(named(1, "Rate"), [number(0.15)]);
+    assert_eq!(named(3, "Tax"), [number(15.)]);
+    // A constant is an input a page may change. A formula is shown and never written.
+    assert_eq!(input(1, "Rate"), facts("0.15", true));
+    assert_eq!(input(2, "Owner"), facts("Finance \"A\"", true));
+    assert_eq!(input(3, "Tax"), facts("=Rate*100", false));
+    // A name for one cell is that cell, for reading and for writing.
+    assert!(matches!(read(4, "Hours"), Ok(BindingValue::Cell(cell)) if cell.shown.value == number(40.)));
+    assert_eq!(input(4, "Hours"), facts("40", true));
+
+    let enter_bound = |id: u128, name: &str, text: &str| Change::Model(ModelChange::EnterBound {
+        bound: bound(id, name), text: text.into(),
+    });
+    // The entry becomes the name's definition, and the cells that read the name follow.
+    let entries = || vec![enter_bound(1, "Rate", "0.2"), enter_bound(2, "Owner", "Sales \"B\"")];
+    // Without the revision it was read at, a name is not changed.
+    assert!(matches!(connection.commit(batch(4, entries())), Err(Refusal::Invalid { .. })));
+    let mut change = batch(5, entries());
+    change.base = Some(revision());
+    connection.commit(change).unwrap();
+    while host.advance() {}
+    assert_eq!(named(1, "Rate"), [number(0.2)]);
+    assert_eq!(named(3, "Tax"), [number(20.)]);
+    assert_eq!(input(2, "Owner"), facts("Sales \"B\"", true));
+    assert_eq!(named(2, "Owner"), [RawValue::Text("Sales \"B\"".encode_utf16().collect())]);
+    let reads = query::Rows {
+        source: SourceRef::Cells { sheet, areas: vec![Area(Key(sheet.0, sheet.1, 2, 1), Key(sheet.0, sheet.1, 2, 1))] },
+        filter: Vec::new(), sort: Vec::new(), window: RowWindow { offset: 0, limit: 1 },
+    };
+    let product = query::Rows::decode(connection.ask(reads.request(), BUDGET).unwrap()).unwrap().body;
+    assert_eq!(product.rows[0].cells[0].shown.value, number(0.2 * 40.));
+    let definition = |name: &str| {
+        query::DefinedName::decode(connection.ask(query::DefinedName { scope: NameScope::Workbook, name: name.into() }.request(), BUDGET).unwrap())
+            .unwrap().body.definition.formula
+    };
+    assert_eq!(definition("Rate").trim_start_matches('='), "0.2");
+
+    // A formula typed into a page input is refused, and a name defined by a formula is not overwritten.
+    let refused = |id: u128, name: &str, text: &str| {
+        let mut change = batch(6 + id as u64, vec![enter_bound(id, name, text)]);
+        change.base = Some(revision());
+        connection.commit(change).unwrap_err()
+    };
+    assert!(matches!(refused(1, "Rate", "=A1"), Refusal::Invalid { .. }));
+    assert!(matches!(refused(3, "Tax", "7"), Refusal::Protected(SourceRef::Name { .. })));
+    assert_eq!(definition("Tax").trim_start_matches('='), "Rate*100");
+    // Through the name for a cell, the cell is written.
+    connection.commit(batch(10, vec![enter_bound(4, "Hours", "10")])).unwrap();
+    while host.advance() {}
+    assert_eq!(input(4, "Hours"), facts("10", true));
+    assert_eq!(named(3, "Tax"), [number(20.)]);
 }
