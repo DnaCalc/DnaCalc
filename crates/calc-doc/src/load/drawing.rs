@@ -283,6 +283,7 @@ fn sheet_object_nodes(package: &Package, sheet_part: &str) -> (Option<Node>, Opt
 pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<super::SheetActiveXControl> {
     const CONTROL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/control";
     const ACTIVE_X: &str = "http://schemas.microsoft.com/office/2006/activeX";
+    const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     let Some(relationships) = package.relationships_of(Some(sheet_part)) else { return Vec::new() };
     let parts: std::collections::BTreeMap<_, _> = relationships
         .items()
@@ -306,7 +307,7 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
         }
         let name = control.attribute("name")?;
         let part = parts.get(control.attribute("r:id")?)?;
-        let class_id = (|| {
+        let (class_id, state) = (|| {
             let xml = package.read_xml(part).ok()?;
             let mut reader = xml.reader();
             while let Some(event) = reader.next_event().ok()? {
@@ -314,13 +315,33 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
                     if !root.name.is(ACTIVE_X, "ocx") {
                         return None;
                     }
-                    return root.attributes.iter().find(|attr| attr.name.is(ACTIVE_X, "classid"))
-                        .map(|attr| attr.value.clone());
+                    let class = root.attributes.iter().find(|attr| attr.name.is(ACTIVE_X, "classid"));
+                    let state = root.attributes.iter().find(|attr| attr.name.is(RELATIONSHIPS, "id"));
+                    return Some((class.map(|attr| attr.value.clone()), state.map(|attr| attr.value.clone())));
                 }
             }
             None
-        })();
-        Some(super::SheetActiveXControl { name: name.to_owned(), class_id })
+        })()
+        .unwrap_or_default();
+        let data = state.and_then(|id| {
+            let own = package.relationships_of(Some(part))?;
+            let binary = own.items().iter().find(|item| item.id == id)?.resolved.as_deref()?;
+            package.read_part(binary).ok()
+        });
+        let properties = control.child("controlPr");
+        let text = |name: &str| properties.and_then(|own| own.attribute(name)).unwrap_or_default().to_owned();
+        let anchor = properties.and_then(|own| own.child("anchor")).map(|anchor| ChartAnchor::TwoCell {
+            from: anchor.child("from").map(point).unwrap_or_default(),
+            to: anchor.child("to").map(point).unwrap_or_default(),
+        });
+        Some(super::SheetActiveXControl {
+            name: name.to_owned(),
+            class_id,
+            data,
+            linked_cell: text("linkedCell"),
+            list_fill_range: text("listFillRange"),
+            anchor,
+        })
     }).collect()
 }
 

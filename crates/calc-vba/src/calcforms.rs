@@ -13,11 +13,13 @@ use crate::dialog::{self, DialogQuestion, DialogReply, Served};
 use crate::events::{ModuleKind, ProjectModule};
 use crate::forms::{ControlDesign, ControlKind, DECLARED_LINE, FormDesign, FormView, FormWindow, PictureFit};
 use calcforms_calcvba_adapter::office::{self, PersistedControl, PersistedPage, SavedForm, WorkbookForm};
+use calcforms_calcvba_adapter::sheet;
 use calcforms_calcvba_adapter::surface::{SURFACE_PROG_ID, SurfaceFactory};
 use calcvba_com::platform::portable::{PortableDispatch, PortableObjectFactory};
 use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, HostObjectServices};
 use calcvba_host_api::{HostObject, InterfaceId, TypedContext, TypedFault};
-use calcvba_runtime::Variant;
+use calcvba_runtime::{ObjectRefExt, Variant};
+use calc_object_model::ObjectKey;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeSet,
@@ -26,6 +28,7 @@ use std::{
 };
 
 pub use calcforms_calcvba_adapter::session::FormInput;
+pub use sheet::{SheetControls, read_control as read_sheet_control};
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
 pub use calc_form_drawing::{LetterWidths, PageLetters};
 use calc_form_drawing as drawing;
@@ -49,6 +52,8 @@ thread_local! {
     static FOR_ALL: Cell<bool> = const { Cell::new(false) };
     static ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
     static NEXT_WINDOW: Cell<i32> = const { Cell::new(1) };
+    /// The sheets whose controls run on CalcForms.
+    static SHEETS: RefCell<Vec<ControlSheet>> = const { RefCell::new(Vec::new()) };
     static PROJECTS: RefCell<Vec<Weak<calcvba_host::OwnedSession>>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -79,6 +84,14 @@ fn surface() -> Arc<SurfaceFactory> {
 /// What the form answered to an input that asks it (`focus`, `accessibility`).
 pub fn take_answer() -> Option<String> {
     ANSWER.with(|answer| answer.borrow_mut().take())
+}
+
+/// A sheet object and the module of the project that holds its controls.
+struct ControlSheet {
+    space: usize,
+    sheet: ObjectKey,
+    session: Weak<calcvba_host::OwnedSession>,
+    module: String,
 }
 
 struct Window {
@@ -157,6 +170,40 @@ fn push_own_line(source: &mut String, line: &str) {
             source.push('\n');
         }
     }
+}
+
+/// A worksheet's module with the controls on the sheet as its members.
+pub fn compose_sheet(source: &str, controls: &SheetControls) -> Result<String, String> {
+    let (declarations, procedures) = controls.members()?;
+    // `Option` statements and `Attribute` lines come before any declaration.
+    let at: usize = source
+        .split_inclusive('\n')
+        .take_while(|line| {
+            let line = line.trim_start().to_ascii_lowercase();
+            line.is_empty() || ["'", "option ", "attribute "].iter().any(|start| line.starts_with(start))
+        })
+        .map(str::len)
+        .sum();
+    let mut out = String::with_capacity(source.len() + 2 * (declarations.len() + procedures.len()));
+    out.push_str(&source[..at]);
+    if at > 0 && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    declarations.lines().for_each(|line| push_own_line(&mut out, line));
+    out.push_str(&source[at..]);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    procedures.lines().for_each(|line| push_own_line(&mut out, line));
+    Ok(out)
+}
+
+/// The module that a project with controls on its sheets has beside them.
+pub fn sheet_controls_module(sheets: &[SheetControls]) -> ProjectModule {
+    let unit = sheet::sheet_controls_module(sheets);
+    let mut source = String::new();
+    unit.source.lines().for_each(|line| push_own_line(&mut source, line));
+    ProjectModule { name: unit.module_name, source, kind: ModuleKind::Standard }
 }
 
 /// The modules a project with CalcForms forms has beside them. `forms` are the names of its forms.
@@ -536,6 +583,50 @@ pub(crate) fn attach(session: Weak<calcvba_host::OwnedSession>) {
     });
 }
 
+/// The controls on `sheet`, an object of the model with the identity `space`, are members of
+/// `module` ([`compose_sheet`]).
+pub(crate) fn attach_sheet(session: Weak<calcvba_host::OwnedSession>, module: &str, space: usize, sheet: ObjectKey) {
+    SHEETS.with(|sheets| {
+        let mut sheets = sheets.borrow_mut();
+        sheets.retain(|own| own.session.strong_count() > 0);
+        sheets.push(ControlSheet { space, sheet, session, module: module.to_owned() });
+    });
+}
+
+/// Make the controls of the project's sheets that are not there yet. A project without any has no
+/// such procedure.
+pub(crate) fn build_sheet_controls(session: Weak<calcvba_host::OwnedSession>) {
+    let Some(session) = session.upgrade() else { return };
+    // A control that can't be made is Nothing in the code that uses it.
+    let _ = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::BUILD_SHEET_CONTROLS, &[]);
+}
+
+/// The control `name` of a sheet, for code that has the sheet as an Object.
+pub(crate) fn sheet_control(space: usize, sheet: &ObjectKey, name: &str) -> Option<Variant> {
+    let (session, module) = SHEETS.with(|sheets| {
+        let sheets = sheets.borrow();
+        let own = sheets.iter().rev().find(|own| own.space == space && own.sheet == *sheet)?;
+        Some((own.session.upgrade()?, own.module.clone()))
+    })?;
+    let args = [Variant::from_string(module.as_str()), Variant::from_string(name)];
+    let control = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::FIND_SHEET_CONTROL, &args)?.ok()?;
+    control.as_object_ref().is_some_and(|object| !object.is_nothing_placeholder()).then_some(control)
+}
+
+/// Call a procedure of a project whose own macro may be running. `None` without such a procedure.
+fn call_procedure(
+    session: &calcvba_host::OwnedSession,
+    module: &str,
+    procedure: &str,
+    args: &[Variant],
+) -> Option<Result<Variant, calcvba_host::Error>> {
+    let found = session.procedures().find(|found| found.module == module && found.name == procedure)?.clone();
+    Some(session.bind_procedure(&found).and_then(|bound| match session.call_bound(&bound, args, TURN_BLOCKS) {
+        Err(calcvba_host::Error::Reentry) => session.call_bound_reentrant(&bound, args),
+        other => other,
+    }))
+}
+
 /// The end of a macro, or its `DoEvents`: the modeless forms it showed activate, take their
 /// waiting input when `take_input` says so, and draw themselves. Where the person's input and
 /// answers come between two calls, the forms' code must be able to pause, so the host serves the
@@ -565,20 +656,9 @@ fn call_projects(procedure: &str, args: &[Variant]) -> Result<(), TypedFault> {
     }
     let projects: Vec<_> = PROJECTS.with(|projects| projects.borrow().iter().filter_map(Weak::upgrade).collect());
     for session in projects {
-        let Some(found) = session
-            .procedures()
-            .find(|found| found.module == LIFETIME_MODULE && found.name == procedure)
-            .cloned()
-        else {
+        let Some(result) = call_procedure(&session, LIFETIME_MODULE, procedure, args) else {
             continue;
         };
-        let result = session.bind_procedure(&found).and_then(|bound| {
-            match session.call_bound(&bound, args, TURN_BLOCKS) {
-                // `DoEvents`: the project's own macro is running.
-                Err(calcvba_host::Error::Reentry) => session.call_bound_reentrant(&bound, args),
-                other => other,
-            }
-        });
         result.map_err(|error| TypedFault {
             number: 438,
             description: error.to_string(),

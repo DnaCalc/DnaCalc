@@ -55,6 +55,8 @@ pub struct WorkbookEvents {
     page: calc_vba::events::EventPage,
     /// The next event delivered is the last one that waited.
     resumes: Cell<bool>,
+    /// Some sheet holds controls on CalcForms, which its module makes.
+    sheet_controls: bool,
     /// The event just delivered waits.
     paused: Cell<bool>,
     /// A macro the application started waits at this prompt.
@@ -611,7 +613,7 @@ fn prepare_file_project_selected(
     let mut references =
         calc_vba::events::ProjectReferences::of(&project).map_err(FileProjectError::Preparation)?;
     let mut form_designs = BTreeMap::new();
-    let mut worksheet_controls = BTreeMap::new();
+    let mut sheet_designs = Vec::new();
     let mut documents = BTreeMap::new();
     for (name, sheet) in host
         .loaded()
@@ -681,12 +683,8 @@ fn prepare_file_project_selected(
                 }
             } else if let ModuleTarget::Worksheet(sheet) = target {
                 let controls = host.loaded().worksheet_active_x_controls(sheet);
-                let names = references.add_worksheet_controls(
-                    &module.name,
-                    controls.into_iter().map(|control| (control.name, control.class_id)),
-                );
-                if !names.is_empty() {
-                    worksheet_controls.insert(sheet, names);
+                if !controls.is_empty() {
+                    sheet_designs.push(SheetDesign { module: module.name.clone(), sheet, controls });
                 }
                 module.source.clone()
             } else {
@@ -721,7 +719,7 @@ fn prepare_file_project_selected(
         name,
         &modules,
         &form_designs,
-        worksheet_controls,
+        &sheet_designs,
         &references,
         max_steps,
         compile,
@@ -909,7 +907,7 @@ pub fn prepare(
         name,
         modules,
         &BTreeMap::new(),
-        BTreeMap::new(),
+        &[],
         &calc_vba::events::ProjectReferences::none(),
         max_steps,
         Compile::Run(backend),
@@ -920,6 +918,33 @@ pub fn prepare(
 
 /// Saved forms by module name: the design and the designer members it does not type.
 type FormDesigns = BTreeMap<String, (calc_vba::forms::FormDesign, Vec<String>)>;
+
+/// The ActiveX controls that the file has on a worksheet, and the name of its module.
+struct SheetDesign {
+    module: String,
+    sheet: SheetId,
+    controls: Vec<calc_doc::SheetActiveXControl>,
+}
+
+/// The controls of `design` that CalcForms has, in points from the sheet's corner, and the others.
+fn calcforms_controls(host: &HostState, design: &SheetDesign) -> (calcforms::SheetControls, Vec<calc_doc::SheetActiveXControl>) {
+    let mut others = Vec::new();
+    let mut controls = Vec::new();
+    for saved in &design.controls {
+        let class = saved.class_id.as_deref().unwrap_or_default();
+        let Some(Ok(mut control)) = calcforms::read_sheet_control(&saved.name, class, saved.data.as_deref()) else {
+            others.push(saved.clone());
+            continue;
+        };
+        if let Some(anchor) = &saved.anchor {
+            (control.left, control.top, control.width, control.height) = host.anchor_rectangle(design.sheet, anchor);
+        }
+        control.control_source.clone_from(&saved.linked_cell);
+        control.row_source.clone_from(&saved.list_fill_range);
+        controls.push(control);
+    }
+    (calcforms::SheetControls { module: design.module.clone(), controls }, others)
+}
 
 /// The designer members `design` leaves out (a control outside the cached MSForms classes).
 fn untyped_controls(design: &calc_vba::forms::FormDesign, names: &[String]) -> Vec<String> {
@@ -951,7 +976,7 @@ pub fn prepare_with_forms(
         name,
         modules,
         &designs,
-        BTreeMap::new(),
+        &[],
         &calc_vba::events::ProjectReferences::of_source_libraries(&[("MSForms".into(), None)]),
         max_steps,
         Compile::Run(backend),
@@ -975,7 +1000,7 @@ pub fn prepare_for_debugging(
         name,
         modules,
         &BTreeMap::new(),
-        BTreeMap::new(),
+        &[],
         &calc_vba::events::ProjectReferences::none(),
         max_steps,
         Compile::Debug,
@@ -991,7 +1016,7 @@ fn prepare_project(
     name: &str,
     modules: &[ModuleSource],
     form_designs: &FormDesigns,
-    worksheet_controls: BTreeMap<SheetId, Vec<String>>,
+    sheet_designs: &[SheetDesign],
     references: &calc_vba::events::ProjectReferences,
     max_steps: u64,
     compile: Compile,
@@ -1001,9 +1026,9 @@ fn prepare_project(
     let file_project = grant.is_some();
     // Every form of the project, or none: the two MSForms libraries do not mix.
     let is_form = |module: &&ModuleSource| matches!(module.target, ModuleTarget::Form);
+    let on_calcforms: Vec<_> = sheet_designs.iter().map(|design| calcforms_controls(host, design)).collect();
     let calcforms = placement.context.calcforms()
-        && !references.has_worksheet_controls()
-        && modules.iter().any(|module| is_form(&module))
+        && (modules.iter().any(|module| is_form(&module)) || on_calcforms.iter().any(|(own, _)| !own.controls.is_empty()))
         && modules
             .iter()
             .filter(is_form)
@@ -1013,6 +1038,22 @@ fn prepare_project(
                 let pages = design.controls.iter().flat_map(|control| &control.pages);
                 !matches!(design.saved, Some(Err(_))) && others.iter().all(|other| other.is_empty() || pages.clone().any(|page| page.name.eq_ignore_ascii_case(other)))
             }));
+    // The controls that stay with the MSForms type library, whose members are not modelled.
+    let mut references = references.clone();
+    let mut worksheet_controls = BTreeMap::new();
+    let mut sheet_controls = Vec::new();
+    for (design, (own, others)) in sheet_designs.iter().zip(on_calcforms) {
+        let old = if calcforms { others } else { design.controls.clone() };
+        let names = references
+            .add_worksheet_controls(&design.module, old.into_iter().map(|control| (control.name, control.class_id)));
+        if !names.is_empty() {
+            worksheet_controls.insert(design.sheet, names);
+        }
+        if calcforms && !own.controls.is_empty() {
+            sheet_controls.push((design.sheet, own));
+        }
+    }
+    let references = &references;
     let mut sheets = BTreeSet::new();
     let mut documents = Vec::new();
     let mut workbook = false;
@@ -1056,7 +1097,10 @@ fn prepare_project(
                     return calc_vba::calcforms::compose(&module, design);
                 }
                 Some((design, others)) => forms::declare_form(&module.source, design, others),
-                None => module.source.clone(),
+                None => match sheet_controls.iter().find(|(sheet, _)| module.target == ModuleTarget::Worksheet(*sheet)) {
+                    Some((_, controls)) => calcforms::compose_sheet(&module.source, controls)?,
+                    None => module.source.clone(),
+                },
             };
             Ok(ProjectModule {
                 name: module.name.clone(),
@@ -1072,6 +1116,11 @@ fn prepare_project(
                 .map(Ok),
         )
         .collect::<Result<Vec<_>, String>>()?;
+    let (control_sheets, sheet_controls): (Vec<_>, Vec<_>) = sheet_controls.into_iter().unzip();
+    let mut modules = modules;
+    if !sheet_controls.is_empty() {
+        modules.push(calcforms::sheet_controls_module(&sheet_controls));
+    }
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a Guarded placement stays
     // Guarded.
@@ -1157,6 +1206,7 @@ fn prepare_project(
         opened_by_program: std::cell::Cell::new(false),
         page: Default::default(),
         resumes: Cell::new(false),
+        sheet_controls: !control_sheets.is_empty(),
         paused: Cell::new(false),
         waiting_macro: Default::default(),
     };
@@ -1169,6 +1219,10 @@ fn prepare_project(
             automation.worksheet_object(sheet)
         }
         .map_err(|e| e.description())?;
+        if control_sheets.contains(&sheet) {
+            use calc_object_model::ObjectModel;
+            owner.project.attach_sheet_controls(&module, automation.identity_space(), obj.key.clone());
+        }
         let source = EventSource::for_object(automation.clone(), obj)?;
         owner.project.attach_document(&module, &source)?;
         if kind == ModuleKind::Worksheet {
@@ -1203,28 +1257,35 @@ impl WorkbookEvents {
         }
         told
     }
+    /// Run VBA code on `session`. The controls on the sheets are there before the first of it, and again after
+    /// an `End` statement took them away.
+    fn lend<T>(&self, session: &mut calc_host::HostSession, call: impl FnOnce() -> T) -> T {
+        self.automation.with_event_session(session, self.file_project, || {
+            if self.sheet_controls && !self.resumes.get() {
+                self.project.build_sheet_controls();
+            }
+            call()
+        })
+    }
     fn events_on(&self, session: &calc_host::HostSession) -> bool {
         session.workbook_events_enabled() || calc_vba::events::resuming()
     }
     fn open_events(&self, session: &mut calc_host::HostSession) -> Result<(), String> {
         if let Some(source) = &self.book {
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    source.open_model(self.max_steps)
-                })?;
+            self.lend(session, || {
+                source.open_model(self.max_steps)
+            })?;
             self.sync_current_directory(session);
             // An ordinary workbook becomes active on open. An installed file add-in stays hidden.
             if session.host().loaded().spreadsheet_format() != calc_host::SpreadsheetFormat::Xlam {
-                self.automation
-                    .with_event_session(session, self.file_project, || {
-                        source.plain_model("Activate", self.max_steps)
-                    })?;
+                self.lend(session, || {
+                    source.plain_model("Activate", self.max_steps)
+                })?;
                 self.automation.context_changed(session);
                 let window = self.automation.active_window_object().map_err(|e| e.description())?;
-                self.automation
-                    .with_event_session(session, self.file_project, || {
-                        source.sheet_event_object("WindowActivate", window, self.max_steps)
-                    })?;
+                self.lend(session, || {
+                    source.sheet_event_object("WindowActivate", window, self.max_steps)
+                })?;
             }
         }
         Ok(())
@@ -1240,10 +1301,9 @@ impl WorkbookEvents {
         match *event {
             E::AfterSave { success } => {
                 if let Some(book) = &self.book {
-                    self.automation
-                        .with_event_session(session, self.file_project, || {
-                            book.after_save_model(success, steps)
-                        })?;
+                    self.lend(session, || {
+                        book.after_save_model(success, steps)
+                    })?;
                 }
             }
             E::BeforeClose => {
@@ -1257,7 +1317,7 @@ impl WorkbookEvents {
             }
             E::BeforePrint => {
                 if let Some(book) = &self.book {
-                    cancel = self.automation.with_event_session(session, self.file_project, || {
+                    cancel = self.lend(session, || {
                         book.before_print_model(steps)
                     })?;
                 }
@@ -1268,7 +1328,7 @@ impl WorkbookEvents {
                 if let Some(source) = self.sheets.get(&at.sheet()) {
                     let target = self.automation.acquire_event_range(session, &reference)
                         .map_err(|error| error.description())?;
-                    cancel = self.automation.with_event_session(session, self.file_project, || {
+                    cancel = self.lend(session, || {
                         source.before_double_click_object(None, target, false, steps)
                     })?;
                 }
@@ -1277,7 +1337,7 @@ impl WorkbookEvents {
                         .map_err(|error| error.description())?;
                     let sheet = self.automation.worksheet_object(at.sheet())
                         .map_err(|error| error.description())?;
-                    cancel = self.automation.with_event_session(session, self.file_project, || {
+                    cancel = self.lend(session, || {
                         book.before_double_click_object(Some(sheet), target, cancel, steps)
                     })?;
                 }
@@ -1287,10 +1347,9 @@ impl WorkbookEvents {
                     self.automation.context_changed(session);
                     let sheet_obj =
                         self.automation.sheet_object(sheet).map_err(|e| e.description())?;
-                    self.automation
-                        .with_event_session(session, self.file_project, || {
-                            book.sheet_event_object("NewSheet", sheet_obj, steps)
-                        })?;
+                    self.lend(session, || {
+                        book.sheet_event_object("NewSheet", sheet_obj, steps)
+                    })?;
                 }
             }
             E::SheetActivate { sheet } | E::SheetDeactivate { sheet } => {
@@ -1300,10 +1359,9 @@ impl WorkbookEvents {
                     ("Deactivate", "SheetDeactivate")
                 };
                 if let Some(source) = self.sheets.get(&sheet) {
-                    self.automation
-                        .with_event_session(session, self.file_project, || {
-                            source.plain_model(own, steps)
-                        })?;
+                    self.lend(session, || {
+                        source.plain_model(own, steps)
+                    })?;
                 }
                 if self.events_on(session)
                     && let Some(book) = &self.book
@@ -1311,17 +1369,16 @@ impl WorkbookEvents {
                     self.automation.context_changed(session);
                     let sheet_obj =
                         self.automation.sheet_object(sheet).map_err(|e| e.description())?;
-                    self.automation
-                        .with_event_session(session, self.file_project, || {
-                            book.sheet_event_object(workbook, sheet_obj, steps)
-                        })?;
+                    self.lend(session, || {
+                        book.sheet_event_object(workbook, sheet_obj, steps)
+                    })?;
                 }
             }
             E::WindowActivation { window, active } => {
                 if let Some(book) = &self.book {
                     let name = if active { "WindowActivate" } else { "WindowDeactivate" };
                     let window = self.automation.workbook_window_object(window).map_err(|error| error.description())?;
-                    self.automation.with_event_session(session, self.file_project, || {
+                    self.lend(session, || {
                         book.sheet_event_object(name, window, steps)
                     })?;
                 }
@@ -1372,10 +1429,9 @@ impl WorkbookEventHandler for WorkbookEvents {
                     .automation
                     .acquire_event_range(session, &reference)
                     .map_err(|e| e.description())?;
-                self.automation
-                    .with_event_session(session, self.file_project, || {
-                        source.change_object(target_obj, self.max_steps)
-                    })?;
+                self.lend(session, || {
+                    source.change_object(target_obj, self.max_steps)
+                })?;
             }
             // Excel raises the workbook's Sheet event after the sheet's own.
             if self.events_on(session)
@@ -1388,10 +1444,9 @@ impl WorkbookEventHandler for WorkbookEvents {
                     .acquire_event_range(session, &reference)
                     .map_err(|e| e.description())?;
                 let sheet_obj = self.automation.worksheet_object(sheet).map_err(|e| e.description())?;
-                self.automation
-                    .with_event_session(session, self.file_project, || {
-                        book.sheet_change_object(sheet_obj, target_obj, self.max_steps)
-                    })?;
+                self.lend(session, || {
+                    book.sheet_change_object(sheet_obj, target_obj, self.max_steps)
+                })?;
             }
             Ok(())
         })
@@ -1404,19 +1459,17 @@ impl WorkbookEventHandler for WorkbookEvents {
         self.require_automatic_events()?;
         self.delivering(|| {
             if let Some(source) = self.sheets.get(&sheet) {
-                self.automation
-                    .with_event_session(session, self.file_project, || {
-                        source.calculate_model(self.max_steps)
-                    })?;
+                self.lend(session, || {
+                    source.calculate_model(self.max_steps)
+                })?;
             }
             if self.events_on(session)
                 && let Some(book) = &self.book
             {
                 let sheet_obj = self.automation.worksheet_object(sheet).map_err(|e| e.description())?;
-                self.automation
-                    .with_event_session(session, self.file_project, || {
-                        book.sheet_calculate_object(sheet_obj, self.max_steps)
-                    })?;
+                self.lend(session, || {
+                    book.sheet_calculate_object(sheet_obj, self.max_steps)
+                })?;
             }
             Ok(())
         })
@@ -1436,10 +1489,9 @@ impl WorkbookEventHandler for WorkbookEvents {
                     .automation
                     .acquire_event_range(session, &reference)
                     .map_err(|e| e.description())?;
-                self.automation
-                    .with_event_session(session, self.file_project, || {
-                        source.range_event_object("SelectionChange", target_obj, self.max_steps)
-                    })?;
+                self.lend(session, || {
+                    source.range_event_object("SelectionChange", target_obj, self.max_steps)
+                })?;
             }
             if self.events_on(session)
                 && let Some(book) = &self.book
@@ -1451,10 +1503,9 @@ impl WorkbookEventHandler for WorkbookEvents {
                     .acquire_event_range(session, &reference)
                     .map_err(|e| e.description())?;
                 let sheet_obj = self.automation.worksheet_object(sheet).map_err(|e| e.description())?;
-                self.automation
-                    .with_event_session(session, self.file_project, || {
-                        book.sheet_selection_change_object(sheet_obj, target_obj, self.max_steps)
-                    })?;
+                self.lend(session, || {
+                    book.sheet_selection_change_object(sheet_obj, target_obj, self.max_steps)
+                })?;
             }
             if self.events_on(session) {
                 let event = ApplicationEvent::SheetSelectionChange { sheet, target };
@@ -1487,10 +1538,9 @@ impl WorkbookEventHandler for WorkbookEvents {
     ) -> Result<BeforeSaveOutcome, String> {
         self.require_automatic_events()?;
         let cancel = if let Some(source) = &self.book {
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    source.before_save_model(operation == SaveOperation::SaveAsDialog, self.max_steps)
-                })?
+            self.lend(session, || {
+                source.before_save_model(operation == SaveOperation::SaveAsDialog, self.max_steps)
+            })?
         } else {
             false
         };
