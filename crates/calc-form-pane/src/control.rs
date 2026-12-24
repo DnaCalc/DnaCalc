@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 use windows::Win32::Foundation::{
-    DISP_E_MEMBERNOTFOUND, DISP_E_UNKNOWNNAME, E_FAIL, E_NOTIMPL, E_POINTER, HWND, OLE_E_NOTRUNNING, RECT, RECTL, S_FALSE, S_OK, SIZE,
+    DISP_E_MEMBERNOTFOUND, DISP_E_UNKNOWNNAME, E_FAIL, E_NOTIMPL, E_POINTER, HWND, OLE_E_NOTRUNNING, RECT, RECTL, S_FALSE, SIZE,
 };
 use windows::Win32::Graphics::Gdi::{HDC, LOGPALETTE};
 use windows::Win32::System::Com::*;
@@ -55,14 +55,6 @@ impl Site {
         if let Some(site) = self.as_::<IOleControlSite>() {
             let _ = unsafe { site.OnFocus(has) };
         }
-    }
-
-    /// Offers the program a key that the form has no use for. Gives whether it took the key.
-    pub fn offers(&self, message: &MSG, shift: i16) -> bool {
-        let Some(site) = self.as_::<IOleControlSite>() else { return false };
-        // The wrapper of this method can't tell S_FALSE, "not taken", from S_OK.
-        let told = unsafe { (Interface::vtable(&site).TranslateAccelerator)(site.as_raw(), message, KEYMODIFIERS(shift as u32)) };
-        told == S_OK
     }
 
     /// The form is no longer the active one: the program stops asking it about keys. Losing the focus alone
@@ -301,10 +293,9 @@ impl IOleInPlaceObject_Impl for Control_Impl {
 impl IOleInPlaceActiveObject_Impl for Control_Impl {
     /// The program asks before it takes a key as one of its own shortcuts.
     fn TranslateAccelerator(&self, message: *const MSG) -> Result<()> {
-        let Some(message) = (unsafe { message.as_ref() }) else { return none(S_FALSE) };
-        if !self.pane.wants(message) {
-            return if self.pane.offers_escape(message) { Ok(()) } else { none(S_FALSE) };
-        }
+        let Some(message) = (unsafe { message.as_ref() }).filter(|message| self.pane.wants(message)) else {
+            return none(S_FALSE);
+        };
         unsafe {
             let _ = TranslateMessage(message);
             DispatchMessageW(message);

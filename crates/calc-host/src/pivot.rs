@@ -940,22 +940,29 @@ fn label_indents(table: &PivotTable) -> impl Iterator<Item = (CellKey, u32)> + '
     let on = |attributes: &BTreeMap<String, String>, name: &str| {
         attributes.get(name).is_none_or(|value| !matches!(value.as_str(), "0" | "false"))
     };
-    let mut fields = table.row_fields.iter().filter_map(|&field| table.fields.get(usize::try_from(field).ok()?)).peekable();
-    let compact = size("firstDataCol") > 0 && fields.peek().is_some() && fields.all(|field| on(&field.attributes, "compact") && on(&field.attributes, "outline"));
-    // The first level that stands in the second column.
-    let values = table.row_fields.iter().position(|&field| field == -2);
-    let second = values.filter(|_| size("firstDataCol") > 1).map_or(u32::MAX, |at| at as u32 + 1);
+    let fields = || table.row_fields.iter().filter_map(|&field| table.fields.get(usize::try_from(field).ok()?));
+    // Every field keeps the flag, and not all are tabular (Excel's P15 and P16 in forms/subtotals.xlsx).
+    let compact = size("firstDataCol") > 0 && fields().all(|field| on(&field.attributes, "compact"))
+        && fields().any(|field| on(&field.attributes, "outline"));
+    // The column of each level and its indent there. A tabular field and, over a second column, Values end their column.
+    let several = size("firstDataCol") > 1;
+    let mut places = Vec::new();
+    let (mut column, mut indent) = (0, 0);
+    for &field in &table.row_fields {
+        places.push((column, indent));
+        let tabular = usize::try_from(field).ok().and_then(|field| table.fields.get(field)).is_some_and(|field| !on(&field.attributes, "outline"));
+        (column, indent) = if tabular || (field == -2 && several) { (column + 1, 0) } else { (column, indent + 1) };
+    }
     let first = table.area.first();
     let top = first.row() + size("firstDataRow");
     table.row_items.iter().zip(top..).filter(move |_| compact).flat_map(move |(item, row)| {
         let last = match item.kind.as_str() {
             "grand" | "blank" => 0,
-            _ => (item.repeat + item.indexes.len() as u32).saturating_sub(1),
+            _ => (item.repeat as usize + item.indexes.len()).saturating_sub(1),
         };
-        let inner = (last >= second).then(|| (1, last - second));
-        // Values and what is outside it stand on the line of the first item inside.
-        let outer = (last < second || item.repeat < second).then(|| (0, last.min(second.saturating_sub(1))));
-        [outer, inner].into_iter().flatten().filter_map(move |(column, indent)| {
+        // Values and what is outside it stand on the line of the first item inside. The innermost label of a column shows.
+        let shown = places.iter().take(last + 1).skip(last.min(item.repeat as usize)).copied().collect::<BTreeMap<u32, u32>>();
+        shown.into_iter().filter_map(move |(column, indent)| {
             let at = CellKey::new(first.sheet(), row, first.column() + column).ok()?;
             table.area.contains(at).then_some((at, indent))
         })

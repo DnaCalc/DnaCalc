@@ -522,7 +522,8 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
                 place,
                 sort: None,
             };
-            if !rows || field < 0 || !said("compact", true) {
+            // A tabular field has a column of its own, whatever its flag for the compact form says (Excel's P15).
+            if !rows || field < 0 || !said("compact", true) || !said("outline", true) {
                 place += 1;
             }
             match level.field {

@@ -34,7 +34,7 @@
 //! SUMSQ(1E-200) and SUMPRODUCT(1E-200,1E-200) are 0 in Excel 16.0.20430).
 
 use super::FunctionId;
-use crate::call::{CellReader, EvalServices, FunctionFault, Unreadable};
+use crate::call::{CellReader, EvalServices, FunctionFault, RunningSum, Unreadable};
 use crate::coerce::{self, Numeric, Stop};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{
@@ -96,6 +96,22 @@ fn sum(
     let lotus = lotus_direct(arguments, services);
     let arguments = lotus.as_deref().unwrap_or(arguments);
     let site = Site::new(SUM, services);
+    let shared = match arguments {
+        [only] => match only.core_ref() {
+            CoreRef::Reference(reference) => match reference.areas() {
+                &[area] => Some(area),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(area) = shared
+        && let Some(sum) = services.cells().and_then(|cells| cells.shared_sum(area))
+    {
+        let sum = crate::adjust_final_sum(sum.last_left, sum.total);
+        return Site::finish(super::kit::out_with_subnormal(&site, Ok(sum)));
+    }
     let mut total = 0.0;
     let mut last_left = 0.0;
     let read_through = read_through_held_arrays(arguments);
@@ -118,6 +134,11 @@ fn sum(
             },
         )
     });
+    if let (Some(area), true) = (shared, read.is_ok())
+        && let Some(cells) = services.cells()
+    {
+        cells.keep_sum(area, RunningSum { total, last_left });
+    }
     Site::finish(read.and_then(|()| {
         super::kit::out_with_subnormal(&site, Ok(crate::adjust_final_sum(last_left, total)))
     }))

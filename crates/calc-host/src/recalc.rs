@@ -112,13 +112,12 @@ pub fn step_measured(
 
 #[cfg(feature = "growth-counts")]
 impl HostState {
-    /// Ask for the engine's freshness certificate, using the anchor for spill members.
-    pub fn result_is_certified(&self, at: calc_value::CellKey) -> bool {
-        let anchor = self
-            .engine
-            .spill_covering(at)
-            .map_or(at, |spill| spill.anchor());
-        self.engine.validated_result(&self.model, anchor).is_some()
+    /// How many of the results at `cells` hold the engine's freshness certificate, using the anchor for
+    /// spill members.
+    pub fn certified_results(&self, cells: &[calc_value::CellKey]) -> usize {
+        let validation = self.engine.validation(&self.model);
+        let anchor = |at| self.engine.spill_covering(at).map_or(at, |spill| spill.anchor());
+        cells.iter().filter(|&&at| validation.result(anchor(at)).is_some()).count()
     }
 }
 
