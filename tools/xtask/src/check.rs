@@ -111,6 +111,26 @@ fn build_command(options: &Options, touched: &BTreeSet<String>) -> Command {
     check
 }
 
+/// The packages with a window of their own on Linux, behind the feature `window`: it links the system's WebKitGTK,
+/// which not every machine has, so the workspace's build leaves it out.
+const WINDOW_PACKAGES: [&str; 2] = ["calc-platform-desktop", "dna-calc-desktop"];
+
+fn window_command() -> Command {
+    let mut check = cargo_command("check");
+    check.arg("--all-targets");
+    for package in WINDOW_PACKAGES {
+        check.args(["-p", package, "--features", &format!("{package}/window")]);
+    }
+    check
+}
+
+fn has_window_libraries() -> bool {
+    Command::new("pkg-config")
+        .args(["--exists", "webkit2gtk-4.1"])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 pub fn tail(text: &str, lines: usize) -> String {
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
@@ -536,6 +556,15 @@ fn execute_checks(ws: &Workspace, options: &Options) -> Result<Report, String> {
             }
         }
     }
+    if cfg!(target_os = "linux") && WINDOW_PACKAGES.iter().any(|package| packages.contains(*package)) {
+        if has_window_libraries() {
+            step(ws, &mut window_command(), &log, "the Linux window", &mut errors)?;
+        } else {
+            println!(
+                "CHECK note: DNA Calc's Linux window was not compiled; it needs the package libwebkit2gtk-4.1-dev"
+            );
+        }
+    }
     if !options.all && !options.dependents {
         if cfg!(windows) && !touched.is_empty() {
             let out = Command::new("rustup")
@@ -641,6 +670,18 @@ mod tests {
             portability: Some("portable".to_owned()),
             targets: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_linux_window_is_compiled_with_its_feature() {
+        assert_eq!(
+            cargo::argv(&window_command())[1..],
+            [
+                "check", "--locked", "--all-targets",
+                "-p", "calc-platform-desktop", "--features", "calc-platform-desktop/window",
+                "-p", "dna-calc-desktop", "--features", "dna-calc-desktop/window",
+            ]
+        );
     }
 
     #[test]
