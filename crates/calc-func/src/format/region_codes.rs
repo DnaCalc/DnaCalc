@@ -1,8 +1,8 @@
 //! A format code as a region writes it. TEXT reads its code in the letters of the Windows region: `T.M.JJJJ` in
 //! Germany and Switzerland, `jj/mm/aaaa` in France, `gg.aa.yyyy` in Turkey, where the letters of the invariant code
 //! that the region does not use are literals (`d mmmm yyyy` is "d 00 yyyy" in Germany, whose `m` is the minute alone).
-//! Excel 16.0.20625 under nine regions, docs/research/locale-regions-2026-12-23. The other regions are read
-//! as the invariant code is until their letters are asked.
+//! Excel 16.0.20625 under nine regions, docs/research/locale-regions-2026-12-23. Eleven more languages have the letters
+//! that Microsoft documents ([`letters`]). The other regions are read as the invariant code is.
 //!
 //! [`invariant`] writes the invariant code for it; where a region has separate letters for the month and the minute,
 //! those are [`MONTH`] and [`MINUTE`], which no neighbour changes.
@@ -21,53 +21,71 @@ pub(super) const MINUTE: char = '\u{E001}';
 pub(super) const SLASH: char = '\u{E002}';
 
 struct Letters {
-    general: &'static str,
-    field: fn(char) -> Option<char>,
+    /// The words that write the General format. The first is the region's own; where Excel has not been asked
+    /// whether it reads the invariant word too, that one is kept.
+    general: &'static [&'static str],
+    /// Each letter and the invariant letter it writes. A small letter alone stands for both cases.
+    fields: &'static [(char, char)],
 }
 
-fn german(c: char) -> Option<char> {
-    Some(match c {
-        'T' | 't' => 'd',
-        'M' => MONTH,
-        'm' => MINUTE,
-        'J' | 'j' => 'y',
-        'H' | 'h' => 'h',
-        'S' | 's' => 's',
-        _ => return None,
-    })
+impl Letters {
+    fn field(&self, c: char) -> Option<char> {
+        let find = |c| self.fields.iter().find(|&&(letter, _)| letter == c).map(|&(_, field)| field);
+        find(c).or_else(|| find(c.to_lowercase().next()?))
+    }
 }
 
-fn french(c: char) -> Option<char> {
-    Some(match c {
-        'J' | 'j' => 'd',
-        'M' | 'm' => 'm',
-        'A' | 'a' => 'y',
-        'H' | 'h' => 'h',
-        'S' | 's' => 's',
-        _ => return None,
-    })
-}
-
-fn turkish(c: char) -> Option<char> {
-    Some(match c {
-        'G' | 'g' => 'd',
-        'A' | 'a' => MONTH,
-        'Y' | 'y' => 'y',
-        'S' | 's' => 'h',
-        'D' | 'd' => MINUTE,
-        'N' | 'n' => 's',
-        _ => return None,
-    })
-}
-
+/// The letters of a region, where they are known. Germany, Switzerland, France, Turkey and Japan are Excel's own answers
+/// (docs/research/locale-regions-2026-12-23). The others are the codes of Microsoft's page of the TEXT function in
+/// the region's language (support.microsoft.com, read 2026-12-24): `DD/MM/AA` in Portuguese and Spanish, `GG/MM/AA`
+/// in Italian, `RR-MM-DD` and `GG:MM` in Polish, `DD-MM-JJ` and `UU:MM` in Dutch, `ÅÅÅÅ-MM-DD` in Swedish, `DD-MM-ÅÅ` and
+/// `TT:MM` in Danish and Norwegian, `P.K.VVVV` in Finnish, `DD. MM. RRRR` in Czech, `ÉÉÉÉ.HH.NN.` and `ÓÓ:PP` in
+/// Hungarian, `ДД.ММ.ГГ` and `ЧЧ:ММ` in Russian. Values that Excel saved in public workbooks agree: `mmm/aa` is
+/// "set/25" in Brazil, `dd/mm/aaaa` "06/11/2026" in Portugal and "19/09/2026" in Mexico, `gg/mm/aaaa` "00/01/1900"
+/// in Italy, `d.mm.rrrr` "23.06.2025" in Poland and `ÅÅÅÅ` "2016" in Sweden. The Swedish and Finnish pages write the hour
+/// as `T` in one place and `H` in another; both are read.
+///
+/// The German page writes the minute as `MM` beside the hour or the second (`H:MM AM/PM`), and a workbook saved under
+/// de-CH shows "09:05" for `HH:MM`: a German `M` is the month or the minute as the invariant letter is. `m` is the
+/// minute alone.
 fn letters(id: LocaleId) -> Option<Letters> {
-    Some(match id {
-        LocaleId::DeDe | LocaleId::DeCh => Letters { general: "Standard", field: german },
-        LocaleId::FrFr => Letters { general: "Standard", field: french },
-        LocaleId::TrTr => Letters { general: "Genel", field: turkish },
-        LocaleId::JaJp => Letters { general: "G/標準", field: |c| "dmyhs".contains(c.to_ascii_lowercase()).then_some(c) },
+    let (general, fields): (&[&str], &[(char, char)]) = match id {
+        LocaleId::DeDe | LocaleId::DeCh => {
+            (&["Standard"], &[('t', 'd'), ('M', 'm'), ('m', MINUTE), ('j', 'y'), ('h', 'h'), ('s', 's')])
+        }
+        LocaleId::FrFr => (&["Standard"], &[('j', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')]),
+        LocaleId::TrTr => {
+            (&["Genel"], &[('g', 'd'), ('a', MONTH), ('y', 'y'), ('s', 'h'), ('d', MINUTE), ('n', 's')])
+        }
+        LocaleId::JaJp => (&["G/標準"], &[('d', 'd'), ('m', 'm'), ('y', 'y'), ('h', 'h'), ('s', 's')]),
+        LocaleId::PtBr | LocaleId::PtPt => {
+            (&["Geral", "General"], &[('d', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')])
+        }
+        LocaleId::EsEs | LocaleId::EsMx | LocaleId::EsCo | LocaleId::EsCl | LocaleId::EsAr => {
+            (&["Estándar", "General"], &[('d', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')])
+        }
+        LocaleId::ItIt => (&["Standard", "General"], &[('g', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')]),
+        LocaleId::PlPl => (&["Standardowy", "General"], &[('d', 'd'), ('m', 'm'), ('r', 'y'), ('g', 'h'), ('s', 's')]),
+        LocaleId::NlNl => (&["Standaard", "General"], &[('d', 'd'), ('m', 'm'), ('j', 'y'), ('u', 'h'), ('s', 's')]),
+        LocaleId::SvSe => {
+            (&["Standard", "General"], &[('d', 'd'), ('m', 'm'), ('å', 'y'), ('t', 'h'), ('h', 'h'), ('s', 's')])
+        }
+        LocaleId::DaDk | LocaleId::NbNo | LocaleId::NnNo => {
+            (&["Standard", "General"], &[('d', 'd'), ('m', 'm'), ('å', 'y'), ('t', 'h'), ('s', 's')])
+        }
+        LocaleId::FiFi => (
+            &["Yleinen", "General"],
+            &[('p', 'd'), ('k', MONTH), ('v', 'y'), ('t', 'h'), ('h', 'h'), ('m', MINUTE), ('s', 's')],
+        ),
+        LocaleId::CsCz => (&["Všeobecný", "General"], &[('d', 'd'), ('m', 'm'), ('r', 'y'), ('h', 'h'), ('s', 's')]),
+        LocaleId::HuHu => (
+            &["Normál", "General"],
+            &[('n', 'd'), ('h', MONTH), ('é', 'y'), ('ó', 'h'), ('p', MINUTE), ('m', 's')],
+        ),
+        LocaleId::RuRu => (&["Основной", "General"], &[('д', 'd'), ('м', 'm'), ('г', 'y'), ('ч', 'h'), ('с', 's')]),
         _ => return None,
-    })
+    };
+    Some(Letters { general, fields })
 }
 
 /// `code` in the letters of the profile's region as the invariant code. `n` or `N` that is neither quoted nor
@@ -78,8 +96,8 @@ pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Co
     if region.is_none() && !code.contains(['n', 'N']) {
         return Ok(Cow::Borrowed(code));
     }
-    let general = region.as_ref().map_or("General", |region| region.general);
-    let field = region.as_ref().map(|region| region.field);
+    let general = region.as_ref().map_or(&["General"][..], |region| region.general);
+    let field = region.as_ref().map(|region| |c| region.field(c));
     let chars: Vec<char> = code.chars().collect();
     let begins = |at: usize, word: &str| {
         let mut rest = chars[at..].iter();
@@ -115,12 +133,14 @@ pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Co
             }
             _ if begins(at, "AM/PM") => 5,
             _ if begins(at, "A/P") => 3,
-            _ if begins(at, general) => {
-                out.push_str("General");
-                at += general.chars().count();
-                continue;
+            _ => {
+                if let Some(general) = general.iter().find(|&general| begins(at, general)) {
+                    out.push_str("General");
+                    at += general.chars().count();
+                    continue;
+                }
+                0
             }
-            _ => 0,
         };
         if taken > 0 {
             let end = (at + taken).min(chars.len());

@@ -260,6 +260,28 @@ fn structured_references_select_the_measured_parts_of_a_table() {
             ("=Sales[[#This Row],[Qty]]", "Tab!E8", e(W::Value)),
             ("=Sales[[#This Row],[Unit '[Price']]]", "Tab!G3", n(7.0)),
             ("=Sales[@[Unit '[Price']]]", "Tab!G3", n(7.0)),
+            // Several columns of this row stay a reference to its cells, as the values that Excel saved
+            // in public workbooks show for SUM, AVERAGE, MAX, RANK and COUNTIF.
+            ("=SUM(Sales[[#This Row],[Name]:[Unit '[Price']]])", "Tab!E3", n(10.0)),
+            ("=SUM(Sales[@[Qty]:[Unit '[Price']]])", "Tab!J3", n(10.0)),
+            ("=COUNTA(Sales[@])", "Tab!E3", n(3.0)),
+            ("=COUNTIF(Sales[[#This Row],[Qty]:[Unit '[Price']]],3)", "Tab!E3", n(1.0)),
+            ("=COLUMNS(Sales[[#This Row],[Name]:[Qty]])", "Tab!E3", n(2.0)),
+            ("=SUM(Sales[[#This Row],[Qty]:[Unit '[Price']]])", "Tab!E8", e(W::Value)),
+            // A criterion lifts below SUMPRODUCT in an ordinary formula, computed rows too, as a
+            // public workbook shows (`SUMPRODUCT((COUNTIF(r,ROW(INDIRECT(s)))>0)*1)`, 13).
+            ("=SUMPRODUCT(COUNTIF(Tab!B2:B4,ROW(1:10)))", "F1", n(3.0)),
+            ("=SUMPRODUCT(COUNTIF(Tab!B2:B4,LEN({\"ab\";\"abc\"})))", "F1", n(2.0)),
+            ("=SUMPRODUCT(SUMIF(Tab!B2:B4,Tab!B3:B4*1))", "F1", n(7.0)),
+            ("=SUMPRODUCT(SUMIFS(Tab!B2:B4,Tab!B2:B4,ROW(A3:A4)))", "F1", n(7.0)),
+            // INDIRECT's text names a table's part or the table itself, as a formula does; the part
+            // a public workbook holds is a column's (`SMALL(INDIRECT(B7&"[ID]"),1)`).
+            ("=SUM(INDIRECT(\"Sales\"&\"[Qty]\"))", "F1", n(9.0)),
+            ("=SUM(INDIRECT(\"sales[Unit '[Price']] \"))", "F1", n(23.0)),
+            ("=ROWS(INDIRECT(\"Sales\"))", "F1", n(3.0)),
+            ("=ROWS(INDIRECT(\"Sales[[#All],[Name]:[Qty]]\"))", "F1", n(5.0)),
+            ("=INDIRECT(\"Sales[Nope]\")", "F1", e(W::Ref)),
+            ("=INDIRECT(\"Nope[Qty]\")", "F1", e(W::Ref)),
             // dc-10y: Excel 16.0.20430 (2026-10-25) drops a sheet qualifier before a structured
             // reference, whatever sheet it names (bind.rs, `qualified_structured`).
             ("=SUM(Tab!Sales[Qty])", "B76", n(9.0)),

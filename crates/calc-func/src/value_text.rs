@@ -253,16 +253,52 @@ pub(crate) fn read_argument(units: &[u16], context: &ReadContext<'_>) -> Result<
     read_text(units, context, units.first() == Some(&u16::from(b' '))).map(|(reading, _)| reading)
 }
 
+/// `2018年12月31日` as `2018/12/31`: the long date of the regions of Japan and China. A public workbook saved in Japan holds
+/// 43465 for `DATEVALUE("2018年12月31日")` (2026-12-24). A date in this writing without its year or its day, or counted in
+/// the years of an emperor (`令和6年1月1日`), is not modelled. `None` for any other text.
+fn east_asian_date(units: &[u16]) -> Option<Result<Vec<u16>, Unread>> {
+    let text = String::from_utf16(units).ok()?;
+    let mut rest = text.trim_matches(' ');
+    let mut era = false;
+    for name in ["明治", "大正", "昭和", "平成", "令和"] {
+        if let Some(year) = rest.strip_prefix(name) {
+            (rest, era) = (year, true);
+        }
+    }
+    let mut parts = ["", "", ""];
+    for (part, mark) in parts.iter_mut().zip(['年', '月', '日']) {
+        let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits > 0 && let Some(after) = rest[digits..].strip_prefix(mark) {
+            (*part, rest) = (&rest[..digits], after);
+        }
+    }
+    let [year, month, day] = parts;
+    if !rest.is_empty() || month.is_empty() || (year.is_empty() && day.is_empty()) {
+        return None;
+    }
+    if era || year.is_empty() || day.is_empty() {
+        return Some(Err(Unread::NotModelled));
+    }
+    Some(Ok(format!("{year}/{month}/{day}").encode_utf16().collect()))
+}
+
 fn read_text(
     units: &[u16],
     context: &ReadContext<'_>,
     blank: bool,
 ) -> Result<(Reading, EntryFormat), Unread> {
     let units = until_nul(units);
-    let mut text = String::with_capacity(units.len());
     let culture = context.profile;
+    if culture.is_some_and(|profile| matches!(profile.id, LocaleId::JaJp | LocaleId::ZhCn | LocaleId::ZhTw))
+        && let Some(date) = east_asian_date(units)
+    {
+        let (reading, _) = read_text(&date?, context, blank)?;
+        return Ok((reading, EntryFormat::Unmeasured));
+    }
+    let mut text = String::with_capacity(units.len());
     let measured_digits = culture.is_some_and(|profile| matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost));
     let mut beyond = false;
+    let mut unread = false;
     let mut has_measured_space = false;
     let mut has_ethiopic = false;
     for decoded in char::decode_utf16(units.iter().copied()) {
@@ -287,10 +323,9 @@ fn read_text(
             // Excel 16.0.20625 (lane fxo4, Touchstone 2026-12-12): these spaces are in no number,
             // date or time form ("12" & c & "34" and c & "12" are #VALUE!).
             Ok('\u{0085}' | '\u{1680}' | '\u{2028}' | '\u{205f}') if measured_digits => beyond = true,
-            // A digit of another script or a space other than ASCII's: what Excel reads is not modelled.
-            Ok(c) if c.is_numeric() || c.is_whitespace() => {
-                return Err(Unread::NotModelled);
-            }
+            // A digit of another script or a space other than ASCII's: what Excel reads is not modelled, but beside a
+            // character that no number holds ("１.農業者") the text is no number.
+            Ok(c) if c.is_numeric() || c.is_whitespace() => unread = true,
             // Any other character beyond ASCII is in no number, date or time form, and nor is a
             // lone surrogate (Excel 16.0.20625, cfr2 02-reading-text-as-numbers: VALUE, DATEVALUE
             // and TIMEVALUE of either half of U+1F600 alone are #VALUE!).
@@ -299,6 +334,9 @@ fn read_text(
     }
     if beyond {
         return Err(Unread::Rejected);
+    }
+    if unread {
+        return Err(Unread::NotModelled);
     }
     let trailing_blank = text.ends_with(' ');
     let text = text.trim_matches(' ');
@@ -1364,6 +1402,27 @@ mod tests {
         // Excel: "2016\u{2013}17 Winter"+0 is #VALUE! (dc_e00t's capture).
         assert_eq!(read_text("2016\u{2013}17 Winter"), Err(Unread::Rejected));
         assert_eq!(read_text("1\u{00A0}234"), Err(Unread::Rejected));
+    }
+
+    /// Texts that public workbooks saved in Japan and Colombia read or count.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn text_is_read_as_the_region_writes_it() {
+        for (id, text, expected) in [
+            (LocaleId::JaJp, "2018年12月31日", Ok(43465.0)),
+            (LocaleId::JaJp, "2018年13月31日", V),
+            (LocaleId::JaJp, "令和6年1月1日", Err(Unread::NotModelled)),
+            (LocaleId::JaJp, "12月31日", Err(Unread::NotModelled)),
+            (LocaleId::EnUs, "2018年12月31日", V),
+            (LocaleId::JaJp, "１.農業者個人", V),
+            (LocaleId::JaJp, "１", Err(Unread::NotModelled)),
+            (LocaleId::EsCo, " $          3.102.443,00", Ok(3_102_443.0)),
+        ] {
+            let profile = format_profile(id);
+            let context = ReadContext::new(&profile, DateSystem::System1900, Some(46318.6));
+            let read = read(&text.encode_utf16().collect::<Vec<_>>(), &context).map(Reading::value);
+            assert_eq!(read, expected, "{id:?} {text}");
+        }
     }
 
     /// Scope control: an unmeasured space does not become a calculated value from the rejection readings.

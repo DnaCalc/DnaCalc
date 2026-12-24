@@ -17,7 +17,7 @@ use crate::opc::{Package, TargetMode};
 use crate::xml::XmlEvent;
 use calc_doc_model::value::ExcelText;
 use calc_doc_model::{CachedValue, CellText, ExternalBook, ExternalName, ExternalSheet, FiniteNumber};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The relationship type of a workbook part's link to an externalLink part.
 pub(crate) const EXTERNAL_LINK: &str =
@@ -187,6 +187,7 @@ fn read_dde_items(events: &mut Events<'_>) -> Option<ExternalBook> {
             cached: true,
             refresh_error: false,
             cells,
+            blanks: BTreeSet::new(),
         }],
         defined_names: names,
     })
@@ -197,7 +198,7 @@ fn read_external_book(events: &mut Events<'_>) -> Option<(ExternalBook, Option<S
     let mut names = Vec::new();
     let mut defined = Vec::new();
     let mut absolute_id = None;
-    let mut data: BTreeMap<usize, (bool, BTreeMap<(u32, u32), CachedValue>)> = BTreeMap::new();
+    let mut data: BTreeMap<usize, (bool, SheetCache)> = BTreeMap::new();
     loop {
         match events.next().ok()? {
             Some(XmlEvent::Start(element))
@@ -298,13 +299,14 @@ fn read_external_book(events: &mut Events<'_>) -> Option<(ExternalBook, Option<S
         .map(|(index, name)| {
             let held = data.remove(&index);
             let cached = held.is_some();
-            let (refresh_error, cells) = held.unwrap_or_default();
+            let (refresh_error, (cells, blanks)) = held.unwrap_or_default();
             ExternalSheet {
                 name,
                 id: None,
                 cached,
                 refresh_error,
                 cells,
+                blanks,
             }
         })
         .collect();
@@ -320,9 +322,12 @@ fn read_external_book(events: &mut Events<'_>) -> Option<(ExternalBook, Option<S
     ))
 }
 
+/// The cached values of a `sheetData`, and the cells it holds without a value.
+type SheetCache = (BTreeMap<(u32, u32), CachedValue>, BTreeSet<(u32, u32)>);
+
 /// The cells of the `sheetData` whose start tag was just read, by row and column.
-fn read_sheet_data(events: &mut Events<'_>) -> Option<BTreeMap<(u32, u32), CachedValue>> {
-    let mut cells = BTreeMap::new();
+fn read_sheet_data(events: &mut Events<'_>) -> Option<SheetCache> {
+    let (mut cells, mut blanks) = (BTreeMap::new(), BTreeSet::new());
     loop {
         match events.next().ok()? {
             Some(XmlEvent::Start(row)) if row.name.is(MAIN_NAMESPACE, "row") => loop {
@@ -342,10 +347,16 @@ fn read_sheet_data(events: &mut Events<'_>) -> Option<BTreeMap<(u32, u32), Cache
                                 None => return None,
                             }
                         }
-                        if let (Some(at), Some(text)) = (at, text)
-                            && let Some(value) = cached(kind.as_deref(), &text)
-                        {
-                            cells.insert(at, value);
+                        match (at, text) {
+                            (Some(at), Some(text)) => {
+                                if let Some(value) = cached(kind.as_deref(), &text) {
+                                    cells.insert(at, value);
+                                }
+                            }
+                            (Some(at), None) => {
+                                blanks.insert(at);
+                            }
+                            (None, _) => {}
                         }
                     }
                     Some(XmlEvent::Start(_)) => events.skip().ok()?,
@@ -360,7 +371,7 @@ fn read_sheet_data(events: &mut Events<'_>) -> Option<BTreeMap<(u32, u32), Cache
             None => return None,
         }
     }
-    Some(cells)
+    Some((cells, blanks))
 }
 
 /// A cached cell's value, its `<v>` text read as type `kind` (`n` when absent); `None` for a type

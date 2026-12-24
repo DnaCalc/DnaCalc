@@ -278,6 +278,7 @@ impl CompiledPlan {
                     | Instruction::Intersect
                     | Instruction::Union(_)
                     | Instruction::Implicit
+                    | Instruction::ThisRow
                     | Instruction::ImplicitReference
                     | Instruction::ImplicitName
                     | Instruction::ImplicitResult
@@ -928,6 +929,9 @@ enum Instruction {
     Union(usize),
     /// Pops a value and pushes the one value implicit intersection takes of it (`@`).
     Implicit,
+    /// Pops the data rows of several table columns and pushes the cells of them in the formula's own
+    /// row (`Sales[[#This Row],[Jan]:[Mar]]`, `Sales[@]`), #VALUE! when it has none there.
+    ThisRow,
     /// Pops a value and pushes, for a reference of one area, the cell implicit intersection takes
     /// of it (#VALUE! when there is none), and any other value as it is: the `@` a legacy formula
     /// writes before a reference given to TYPE or TRANSPOSE (`legacy::intersects_reference`).

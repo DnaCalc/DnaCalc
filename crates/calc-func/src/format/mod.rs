@@ -2284,7 +2284,10 @@ pub enum CellFormatError {
 
 /// The numeric cell value with Excel's PrecisionAsDisplayed setting enabled.
 /// The number format uses invariant OOXML punctuation. The rounding families are
-/// measured in the ww36 `pad-matrix.tsv` readback. Unsupported formats return `None`.
+/// measured in the ww36 `pad-matrix.tsv` readback. Literals, fills and the characters shown as they are do not change
+/// the rounding: 34 public and Enron workbooks saved with the setting hold 1,700 numbers under codes such as
+/// `_(* #,##0.00_);_(* \(#,##0.00\)`, `0.0\ %` and `0\ " of"`, each one rounded at the last place the section
+/// shows (2026-12-24). Unsupported formats return `None`.
 pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
     if !value.is_finite() {
         return None;
@@ -2299,7 +2302,8 @@ pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
     let section = compiled.for_number(value).ok()?.section?;
     let code = compiled.sections[section].body.trim();
     let decimal = crate::number_text::decimal(value);
-    if code.eq_ignore_ascii_case("General") {
+    let fields = without_literals(code);
+    if fields.eq_ignore_ascii_case("General") {
         return decimal.text().parse().ok();
     }
 
@@ -2325,19 +2329,19 @@ pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
             .then(|| (numerator / denominator as f64).copysign(value));
     }
 
-    let (mantissa, exponent) = code
+    let (mantissa, exponent) = fields
         .split_once("E+")
-        .or_else(|| code.split_once("E-"))
-        .map_or((code, None), |(mantissa, exponent)| (mantissa, Some(exponent)));
+        .or_else(|| fields.split_once("E-"))
+        .map_or((fields.as_str(), None), |(mantissa, exponent)| (mantissa, Some(exponent)));
     if exponent.is_none()
         && matches!(datetime::classify_datetime_format(code, '.'),
             datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime)
     {
         return decimal.text().parse().ok();
     }
-    let mantissa = mantissa.strip_prefix('-').unwrap_or(mantissa);
+    let mantissa: String = mantissa.chars().filter(|c| !matches!(c, ' ' | '$' | '-' | '+' | '(' | ')')).collect();
     let percent = mantissa.ends_with('%');
-    let mantissa = mantissa.strip_suffix('%').unwrap_or(mantissa);
+    let mantissa = mantissa.strip_suffix('%').unwrap_or(&mantissa);
     let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let digit = |c| matches!(c, '0' | '#' | '?');
     if integer.is_empty() || integer.starts_with(',') || integer.ends_with(',')
@@ -2357,6 +2361,24 @@ pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
     let rounded = decimal.round_at(position, Direction::Nearest).unwrap_or(decimal);
     let number = rounded.text().parse::<f64>().ok()?;
     number.is_finite().then_some(if number == 0.0 { 0.0 } else { number })
+}
+
+/// `code` without its quoted and escaped characters, its fills and its paddings.
+fn without_literals(code: &str) -> String {
+    let mut out = String::with_capacity(code.len());
+    let mut chars = code.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                chars.by_ref().find(|&c| c == '"');
+            }
+            '\\' | '_' | '*' => {
+                chars.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// Renders a cell's value under the number format `code` (dc-09v). Numbers and text use the
@@ -3783,6 +3805,24 @@ mod tests {
             compared += 1;
         }
         assert_eq!(compared, 112);
+    }
+
+    /// Codes with literals, as public workbooks saved with the setting have them.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn displayed_precision_passes_over_the_literals_of_a_code() {
+        let accounting = "_(* #,##0.00_);_(* \\(#,##0.00\\);_(* \"-\"??_);_(@_)";
+        for (value, code, expected) in [
+            (1234.5678, accounting, 1234.57),
+            (-1234.5678, accounting, -1234.57),
+            (24200.004, "_(* #,##0\\ \"kom.\"_);_(* \\(#,##0\\ \"kom\"\\);_(* \"-\"??_);_(@_)", 24200.0),
+            (0.25789, "0.0\\ %", 0.258),
+            (11.6, "0\\ \" of\"", 12.0),
+            (-8.125, "\"€\"\\ #,##0.00;[Red]\\-\"€\"\\ #,##0.00", -8.13),
+            (1.0 / 3.0, "General_)", 0.333333333333333),
+        ] {
+            assert_eq!(super::round_displayed_precision(value, code), Some(expected), "{code}");
+        }
     }
 }
 

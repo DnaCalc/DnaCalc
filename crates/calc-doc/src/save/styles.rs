@@ -130,7 +130,7 @@ impl Node {
             }
         } else if let Some(value) = value {
             // New fields precede their existing schema successors; raw siblings keep
-            // their source order and bytes. XF and border children are sequences.
+            // their source order and bytes. The children of all of these are sequences.
             let order: &[&str] = match self.local.as_str() {
                 "xf" => &["alignment", "protection", "extLst"],
                 "border" => &[
@@ -145,24 +145,26 @@ impl Node {
                     "horizontal",
                     "extLst",
                 ],
+                "font" => &[
+                    "b", "i", "strike", "condense", "extend", "outline", "shadow", "u", "vertAlign", "sz", "color",
+                    "name", "family", "charset", "scheme",
+                ],
+                "patternFill" => &["fgColor", "bgColor"],
+                "dxf" => &["font", "numFmt", "fill", "alignment", "border", "protection", "extLst"],
+                "styleSheet" => &[
+                    "numFmts", "fonts", "fills", "borders", "cellStyleXfs", "cellXfs", "cellStyles", "dxfs",
+                    "tableStyles", "colors", "extLst",
+                ],
                 _ => &[],
             };
             if let Some(rank) = order.iter().position(|name| *name == local) {
-                let at = self
-                    .children
-                    .iter()
-                    .find(|(_, _, node)| {
-                        node.as_ref().is_some_and(|n| {
-                            n.main
-                                && order
-                                    .iter()
-                                    .position(|name| *name == n.local)
-                                    .is_some_and(|r| r > rank)
-                        })
+                let next = self.children.iter().position(|(_, _, node)| {
+                    node.as_ref().is_some_and(|n| {
+                        n.main && order.iter().position(|name| *name == n.local).is_some_and(|r| r > rank)
                     })
-                    .map_or(self.close_start, |c| c.0);
-                self.children.push((at, at, Some(value)));
-                self.children.sort_by_key(|c| (c.0, c.1));
+                });
+                let at = next.map_or(self.close_start, |next| self.children[next].0);
+                self.children.insert(next.unwrap_or(self.children.len()), (at, at, Some(value)));
             } else {
                 self.added.push(value);
             }
@@ -941,6 +943,40 @@ mod tests {
         assert!(written.contains(r#"<s:font><s:sz val="11"/><s:vertAlign val="superscript" v:keep="va"/></s:font>"#), "{written}");
         assert!(written.contains(r#"<s:vertAlign val="subscript" v:keep="va"/>"#), "{written}");
         assert_eq!(written.matches("vertAlign").count(), 2, "{written}");
+    }
+    /// Excel writes a font's and a pattern's children in one order, whatever was changed first.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_derived_font_and_fill_are_written_in_excels_order() {
+        let node = |raw: &str| {
+            let xml = XmlPart::new("part.xml".into(), raw.as_bytes().to_vec(), Default::default());
+            let mut reader = Reader::new(&xml);
+            let local = if raw.starts_with("<font") { "font" } else { "fill" };
+            let (element, span) = reader.root(local).unwrap();
+            Node::read(&xml, &mut reader, element, span).unwrap()
+        };
+        let source = format!(r#"<font xmlns="{MAIN_NAMESPACE}"><sz val="11"/><name val="Arial"/><family val="2"/></font>"#);
+        let before = Font { size: Some("11".into()), name: Some("Arial".into()), family: Some("2".into()), ..Default::default() };
+        let after = Font {
+            underline: Some("double".into()),
+            bold: true,
+            italic: true,
+            strike: true,
+            color: Some(StyleColor { rgb: Some("FFFF0000".into()), ..Default::default() }),
+            scheme: Some("minor".into()),
+            ..before.clone()
+        };
+        let written = String::from_utf8(font(node(&source), &before, &after).render()).unwrap();
+        assert!(
+            written.ends_with(r#"><b/><i/><strike/><u val="double"/><sz val="11"/><color rgb="FFFF0000"/><name val="Arial"/><family val="2"/><scheme val="minor"/></font>"#),
+            "{written}"
+        );
+        let source = format!(r#"<fill xmlns="{MAIN_NAMESPACE}"><patternFill patternType="darkGray"><bgColor rgb="FF00FF00"/></patternFill></fill>"#);
+        let green = Some(StyleColor { rgb: Some("FF00FF00".into()), ..Default::default() });
+        let before = Fill { pattern_type: Some("darkGray".into()), bg_color: green.clone(), ..Default::default() };
+        let after = Fill { fg_color: green, ..before.clone() };
+        let written = String::from_utf8(fill(node(&source), &before, &after).render()).unwrap();
+        assert!(written.contains(r#"<fgColor rgb="FF00FF00"/><bgColor rgb="FF00FF00"/>"#), "{written}");
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
