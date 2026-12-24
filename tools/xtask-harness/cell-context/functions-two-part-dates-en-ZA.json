@@ -1,0 +1,23 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"two-part-dates-en-ZA":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=VALUE(\"08-00\")","function":"VALUE","id":"two-part-dates-en-ZA 0000","layout":"two-part-dates-en-ZA","layout_sha":"345ef5f7174bcaacc94f8aed6772b86cd63b6802f1e01dd8603a42f48e501d34"},
+{"at":"D!AC1","formula":"=VALUE(\"8-00\")","function":"VALUE","id":"two-part-dates-en-ZA 0001","layout":"two-part-dates-en-ZA","layout_sha":"4d785ec402dc8d4f212f84e1a90085d07706075da80def2bee51c72a98298b65"},
+{"at":"D!AC1","formula":"=VALUE(\"08-24\")","function":"VALUE","id":"two-part-dates-en-ZA 0002","layout":"two-part-dates-en-ZA","layout_sha":"986ae0274601e08fdf82ad014a2852e3cb3568e0bba16303fce4973423bf64d7"},
+{"at":"D!AC1","formula":"=VALUE(\"13-00\")","function":"VALUE","id":"two-part-dates-en-ZA 0003","layout":"two-part-dates-en-ZA","layout_sha":"684010fbdae293f3f729edf2309d312c01cc1a2ff1c87ec78f053ae8541ef1b7"},
+{"at":"D!AC1","formula":"=VALUE(\"00-08\")","function":"VALUE","id":"two-part-dates-en-ZA 0004","layout":"two-part-dates-en-ZA","layout_sha":"e5bec2bcb8d5ff35c4f509bddd9260eaa7e8ebdf9c5548c21660ea3dd3df3909"},
+{"at":"D!AC1","formula":"=VALUE(\"31-12\")","function":"VALUE","id":"two-part-dates-en-ZA 0005","layout":"two-part-dates-en-ZA","layout_sha":"76ee2d00b153ebb9c54d0733ad2c0cd6e357cf02941ddccbc2bd27276b3786ff"},
+{"at":"D!AC1","formula":"=VALUE(\"12-31\")","function":"VALUE","id":"two-part-dates-en-ZA 0006","layout":"two-part-dates-en-ZA","layout_sha":"f7354641e28135ffb20aac1a2ca5d942dab8856d15c44bf0eee31b4e0f23187f"},
+{"at":"D!AC1","formula":"=VALUE(\"08-32\")","function":"VALUE","id":"two-part-dates-en-ZA 0007","layout":"two-part-dates-en-ZA","layout_sha":"ed49aa83dd8426205bdcc2794b2323e8f65cf197481d24c7295c8acad78033ff"},
+{"at":"D!AC1","formula":"=VALUE(\"1-2\")","function":"VALUE","id":"two-part-dates-en-ZA 0008","layout":"two-part-dates-en-ZA","layout_sha":"f1553b683d5970bfdf83ee874d086e60e1b3a46076eece646788b11ec9673e40"},
+{"at":"D!AC1","formula":"=VALUE(\"08/00\")","function":"VALUE","id":"two-part-dates-en-ZA 0009","layout":"two-part-dates-en-ZA","layout_sha":"e7e4a48cdd6f6a83cd47601817694216a37f0f4948952fca9c6052443e92a919"},
+{"at":"D!AC1","formula":"=VALUE(\"8/00\")","function":"VALUE","id":"two-part-dates-en-ZA 0010","layout":"two-part-dates-en-ZA","layout_sha":"59a30f881e0933fd94a66d5c3ed58dbba869b32082097530b9bee2c342a6b217"},
+{"at":"D!AC1","formula":"=VALUE(\"13/24\")","function":"VALUE","id":"two-part-dates-en-ZA 0011","layout":"two-part-dates-en-ZA","layout_sha":"4865258e5e97c4c796541becdbf4465baca44b801cc7ffdffcc4aeb58b635ef4"},
+{"at":"D!AC1","formula":"=VALUE(\"08.00\")","function":"VALUE","id":"two-part-dates-en-ZA 0012","layout":"two-part-dates-en-ZA","layout_sha":"6d1e9a8aae2ba323729e9dc67462bc01f0b96c6c0342be656d22e9fd9d6dc5a3"},
+{"at":"D!AC1","formula":"=VALUE(\"08-2000\")","function":"VALUE","id":"two-part-dates-en-ZA 0013","layout":"two-part-dates-en-ZA","layout_sha":"afa9fcf77b4a79683b3b703fbdef6d449367468d7915324efb682ba6193f2ac9"},
+{"at":"D!AC1","formula":"=VALUE(\"2000-08\")","function":"VALUE","id":"two-part-dates-en-ZA 0014","layout":"two-part-dates-en-ZA","layout_sha":"e4c4a3cda897de5d41ae5ecacde1a173fc84cad423b618bf2e397844727dc3e3"},
+{"at":"D!AC1","formula":"=VALUE(\"08-99\")","function":"VALUE","id":"two-part-dates-en-ZA 0015","layout":"two-part-dates-en-ZA","layout_sha":"8781ac9ccc3af2e944d2816bfa18c2a844369063447b5b734f03545657927668"},
+{"at":"D!AC1","formula":"=VALUE(\"05-29\")","function":"VALUE","id":"two-part-dates-en-ZA 0016","layout":"two-part-dates-en-ZA","layout_sha":"86d4ceddb7fdec4c15c3c12b64dbe2442e5b27f92388bbc1e7b05695f2e13732"},
+{"at":"D!AC1","formula":"=VALUE(\"05-30\")","function":"VALUE","id":"two-part-dates-en-ZA 0017","layout":"two-part-dates-en-ZA","layout_sha":"a55c68032562bb76c8e8ebe7a5044d9bb5d5572d071552f5662e86e103b5c211"},
+{"at":"D!AC1","formula":"=VALUE(\"32-08\")","function":"VALUE","id":"two-part-dates-en-ZA 0018","layout":"two-part-dates-en-ZA","layout_sha":"e829e33a919d6d70391151cdd3692caf738d990bcdf3796e56ed6aead8e55f0e"},
+{"at":"D!AC1","formula":"=VALUE(\"08-08-00\")","function":"VALUE","id":"two-part-dates-en-ZA 0019","layout":"two-part-dates-en-ZA","layout_sha":"92b47c49ac89513641bd79ee86197eef1693c80ac0dc4d75e49d7b07e13636b4"},
+{"at":"D!AC1","formula":"=VALUE(\"00-08-08\")","function":"VALUE","id":"two-part-dates-en-ZA 0020","layout":"two-part-dates-en-ZA","layout_sha":"ff4e185023e47e91e52544d74ecd55647ef9002d5740d838505b0a229bcb1a9b"}
+]}
