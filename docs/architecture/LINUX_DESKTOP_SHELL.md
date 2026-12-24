@@ -1,6 +1,31 @@
 # DNA Calc desktop on Linux: shell options (dc-icq4.3)
 
-Design note, 2026-11-13. Option B is implemented by dc-icq4.4. Options A and C remain proposals.
+Design note, 2026-11-13. Option B is implemented by dc-icq4.4, option A since 2026-12-24 (dc-icq4.3). Option C remains a proposal.
+
+## Option A as built (2026-12-24)
+
+`dna-calc-desktop` is one program for Windows and Linux. On Linux it needs `--features window`, so that a build of the
+whole workspace does not ask for GTK:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev
+cargo xtask app bundle classic-preview --out target/page       # with DNACALC_WEB_PROFILE=dev for a quick one
+cargo run -p dna-calc-desktop --features window -- --app --assets target/page
+```
+
+- `platform/calc-platform-desktop/src/window/`: `messages.rs` (queue, timers, background work) and `webview.rs` (wry) are
+  shared by Linux and the Mac; `gtk/` and `mac/` have the window, the dialogs and HTTP. `shim.js` gives the page WebView2's message
+  object, so `desktop-bridge.js` is the same on all three.
+- The page's address is `dnacalc://dnacalc.app/`, answered from memory. WebKitGTK treats it as secure.
+- `apps/dna-calc-desktop/src/app/com.rs` holds what needs COM (Windows); `no_com.rs` stands in for it elsewhere. COM add-ins
+  are refused with a message.
+- Settings are in `$XDG_CONFIG_HOME/dnacalc`, the page's own storage in `$XDG_DATA_HOME/dnacalc/webview`.
+- Seen working under X11 (Xvfb, openbox, WebKitGTK 4.1 of Ubuntu 24.04): typing and calculating, opening and saving with the system's
+  dialogs, the question on closing, a chart, copy and paste with another program, print preview and the system's print
+  window, a macro that opens a form. Not tried: Wayland, a real graphics card, input methods, screens of other scales.
+- To drive it without a screen: `Xvfb :9 &`, a window manager (`openbox`), `xdotool` for keys, `import -window root` for pictures.
+
+The rest of this note is the reasoning of November.
 
 ## What the Windows shell is today
 

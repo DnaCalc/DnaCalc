@@ -24,14 +24,15 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
   finished idea and never steers the search. A rule lands only after fresh Excel answers that did not
   help choose it; if those do not improve, or the number of conditions keeps growing, the shape is
   wrong: stop and say so. Without Excel, add no new numeric rule.
+- On a Mac, or for any work on the Mac version: `docs/plan/MAC_PLAN.md`, which starts from nothing.
 
 ## Workspace
 
 | Directory | Packages |
 |---|---|
 | `crates/` | `calc-value`, `calc-catalogue` and `calc-func` (CalcFunc); `calc-fml` (CalcFml); `calc-doc-model`, `calc-xml` and `calc-doc` (CalcDoc; `calc-xml` is the XML reader and RibbonX grammar the add-in host reads too); `calc-engine` (CalcEngine); `calc-host` (CalcHost); `calc-addin-host` (the loaded add-in set both desktop applications share); `calc-surrogate-wire` (the add-in surrogate's message envelope); `calc-vba-debug` (DNA Calc's host of the CalcVBA debug agent, native-only) |
-| `apps/` | `dna-onecalc`; `dna-calc-preview` (DNA Calc's page: Classic and the other views on `dna-shell`, `dna-grid`, `dna-kit` and `dna-view-*`); `dna-onecalc-desktop` and `dna-calc-desktop` (the two Windows executables); `dna-formula-ui` (the formula UI both show) and `dna-strand` (design tokens) |
-| `platform/` | `calc-platform-desktop` (window chain, WebView2 host, WinHTTP, file dialogs; no product dependency), `calc-oracle-excel` (native-only adapters) |
+| `apps/` | `dna-onecalc`; `dna-calc-preview` (DNA Calc's page: Classic and the other views on `dna-shell`, `dna-grid`, `dna-kit` and `dna-view-*`); `dna-calc-desktop` (DNA Calc with its own window: Windows, and Linux with `--features window`) and `dna-onecalc-desktop` (Windows); `dna-formula-ui` (the formula UI both show) and `dna-strand` (design tokens) |
+| `platform/` | `calc-platform-desktop` (window, web view, dialogs, HTTP: WebView2 on Windows, WebKitGTK and WKWebView in `src/window/`; no product dependency), `calc-oracle-excel` (native-only adapters) |
 | `tools/` | `calc-verdict` (capture records and the verdict path), `xtask` (repository tooling) |
 
 - **Licence:** MIT; a new package uses `license.workspace = true`.
