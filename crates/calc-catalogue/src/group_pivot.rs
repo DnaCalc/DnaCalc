@@ -1,4 +1,5 @@
 //! Declaration data moved from the existing CalcFunc catalogue.
+use super::ContextFacility as Uses;
 use super::{ArgumentDemand, FunctionId, Notation, Parameter, WorksheetDeclaration};
 use calc_value::CallableArityShape;
 /// Stable family code used by the entries in this fragment.
@@ -10,7 +11,7 @@ pub const PERCENTOF: FunctionId = FunctionId::new(CODE, 1);
 /// Worksheet declarations in this family's member order.
 pub const ENTRIES: &[WorksheetDeclaration] = &[WorksheetDeclaration {
     localized_names: None,
-    context_facilities: None,
+    context_facilities: Some(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators]),
     id: PERCENTOF,
     spelling: "PERCENTOF",
     notation: Notation::Call,

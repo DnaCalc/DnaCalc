@@ -7,6 +7,10 @@ mod acceptance_cases;
 #[path = "argument_reading.rs"]
 mod argument_reading;
 
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "declared_services.rs"]
+mod declared_services;
+
 #[path = "f1_engineering.rs"]
 mod f1_engineering;
 

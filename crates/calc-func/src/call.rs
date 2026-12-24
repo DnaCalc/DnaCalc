@@ -11,11 +11,13 @@
 use crate::Availability;
 use crate::catalogue::{CatalogueEntry, FunctionCallTarget, FunctionId, Kernel, ParameterClass};
 use crate::kernel::{Exit, Site, Step};
+use crate::declared::{Running, uses};
 use crate::locale::CalcEnvironment;
 use crate::ported::excel_numeric::AnsweringAs;
 use crate::value::{
     CalcValue, CellKey, CoreRef, GridArea, NumericMode, SheetId, WorksheetErrorCode,
 };
+use calc_catalogue::ContextFacility;
 use std::fmt;
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -584,8 +586,9 @@ impl<'s> EvalServices<'s> {
         self
     }
 
-    pub(crate) fn number_separators(&self) -> Option<(&'s str, &'s str)> {
-        self.number_separators
+    /// The environment and the separators as a call's [`Site`] keeps them, which notes their use.
+    pub(crate) fn locale_for_site(&self) -> (Option<CalcEnvironment>, Option<(&'s str, &'s str)>) {
+        (self.environment.copied(), self.number_separators)
     }
 
     /// These services with `callables` as the caller of LAMBDA values ([`CallableInvoker`]).
@@ -595,6 +598,7 @@ impl<'s> EvalServices<'s> {
     }
 
     pub(crate) fn callables(&mut self) -> Option<&mut (dyn CallableInvoker + 's)> {
+        uses(ContextFacility::Callables);
         self.callables.as_deref_mut()
     }
 
@@ -640,16 +644,19 @@ impl<'s> EvalServices<'s> {
 
     /// Whether the formula's sheet has the Lotus evaluation option.
     pub(crate) fn lotus_evaluation(&self) -> bool {
+        uses(ContextFacility::LotusEvaluation);
         self.lotus_evaluation
     }
 
     /// The explicit environment for this invocation.
     pub(crate) fn environment(&self) -> Option<CalcEnvironment> {
+        uses(ContextFacility::Environment);
         self.environment.copied()
     }
 
     /// The explicit host questions for this invocation.
     pub(crate) fn host(&mut self) -> Option<&mut (dyn HostFacts + 's)> {
+        uses(ContextFacility::Host);
         self.host.as_deref_mut()
     }
 
@@ -659,18 +666,30 @@ impl<'s> EvalServices<'s> {
     }
 
     pub(crate) fn cells(&mut self) -> Option<&mut (dyn CellReader + 's)> {
+        uses(ContextFacility::Cells);
         self.cells.as_deref_mut()
     }
 
     pub(crate) fn random(&mut self) -> Option<&mut (dyn RandomSource + 's)> {
+        uses(ContextFacility::Random);
         self.random.as_deref_mut()
     }
 
+    /// Ends the week start an earlier call of the pass left, without reading it.
+    pub(crate) fn end_week_start(&mut self) {
+        uses(ContextFacility::WeekReset);
+        if let Some(week) = self.week.as_deref_mut() {
+            week.set_week_start(Some(None));
+        }
+    }
+
     pub(crate) fn week_state(&mut self) -> Option<&mut (dyn WeekState + 's)> {
+        uses(ContextFacility::WeekState);
         self.week.as_deref_mut()
     }
 
     pub(crate) fn reference_text(&mut self) -> Option<&mut (dyn ReferenceText + 's)> {
+        uses(ContextFacility::ReferenceText);
         self.reference_text.as_deref_mut()
     }
 }
@@ -891,6 +910,7 @@ pub fn invoke(
     scratch: &mut FunctionCallScratch,
 ) -> Result<CalcValue, FunctionFault> {
     let _answering = AnsweringAs::mode(services.numeric_mode());
+    let _running = Running::entry(target.entry.id);
     if let Some(expected) = scratch.task_target.filter(|id| *id != target.entry.id) {
         return Err(FunctionFault::ContinuationTarget {
             expected,
@@ -990,6 +1010,7 @@ pub fn invoke_slice(
         return invoke(target, arguments, services, scratch).map(Some);
     };
     let _answering = AnsweringAs::mode(services.numeric_mode());
+    let _running = Running::entry(target.entry.id);
     if let Some(expected) = scratch.task_target.filter(|id| *id != target.entry.id) {
         return Err(FunctionFault::ContinuationTarget {
             expected,

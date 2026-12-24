@@ -1,4 +1,5 @@
 //! Declaration data for the existing selection worksheet functions.
+use super::ContextFacility as Uses;
 use super::{
     ArgumentDemand, Availability, EntryKind, FunctionId, Notation, Parameter, ResultForm,
     WorksheetDeclaration,
@@ -23,7 +24,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     // `=COUNTBLANK(IFS(TRUE,A1))` enters and `=IFS(TRUE,LAMBDA(x,x))(3)` is 3.
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: None,
+        context_facilities: Some(&[]),
         id: IFS,
         spelling: "IFS",
         notation: Notation::Call,
@@ -55,7 +56,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     // `=SWITCH(1,1,LAMBDA(x,x))(3)` is 3.
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: None,
+        context_facilities: Some(&[Uses::NumericMode]),
         id: SWITCH,
         spelling: "SWITCH",
         notation: Notation::Call,
