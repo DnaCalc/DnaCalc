@@ -189,6 +189,27 @@ pub(crate) fn run_on(
     })
 }
 
+/// Run the macros that the add-ins' threads queued, each add-in's in its own name: it may show its panes, and listen to
+/// events. Whether they changed what the add-ins have registered, as xlOil does when a Python file is saved: then
+/// [`Addins::registered_again`].
+#[cfg(not(windows))]
+pub(crate) fn run_queued(native: &AddinHost, macros: &AddinMacros, host: &SkinHost) -> bool {
+    let registered = || native.registrations().into_iter().map(|one| (one.id, one.name)).collect::<Vec<_>>();
+    let before = registered();
+    native.run_queued_macros(|path, run| {
+        let ran = macros.run(host, Some(&path.to_string_lossy()), "an add-in's macro", |workbook| {
+            let before = native.native().set_macro_workbook(Some(workbook));
+            let ran = run();
+            native.native().set_macro_workbook(before);
+            ran
+        });
+        if let Err(why) = ran {
+            eprintln!("dna-calc-desktop: a macro of {} failed: {why}", path.display());
+        }
+    });
+    registered() != before
+}
+
 /// What the XLL at `path` gives a workbook, and off Windows its commands too, which the Add-ins window runs there.
 fn xll_features(set: &AddinHost, path: &Path) -> AddinFeatures {
     let own = |all: Vec<(PathBuf, Vec<String>)>| {
@@ -345,6 +366,20 @@ impl Addins {
 
     fn publish(&self, program: &dyn AddinProgram) -> Result<(), String> {
         program.publish(self.functions(program)?)
+    }
+
+    /// Give the workbooks and the list what the XLLs have registered since they were loaded.
+    #[cfg(not(windows))]
+    pub(crate) fn registered_again(&self, program: &dyn AddinProgram) -> Result<(), String> {
+        for addin in self.desk.list().addins {
+            if addin.kind == AddinKind::Xll && addin.state == AddinState::Loaded {
+                let native = program.native().try_borrow().map_err(|_| BUSY)?;
+                let features = xll_features(&native, Path::new(&addin.place));
+                drop(native);
+                self.desk.set(AddinSummary { features, ..addin });
+            }
+        }
+        self.publish(program)
     }
 }
 

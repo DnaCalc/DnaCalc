@@ -247,13 +247,20 @@ impl AddinHost {
         self.xll_names(2)
     }
 
+    /// Runs the macros that the add-ins' threads queued, those of each XLL together: `run` gets its path and what runs
+    /// them, so that they can work on a workbook in the add-in's name.
+    #[cfg(not(windows))]
+    pub fn run_queued_macros(&self, mut run: impl FnMut(&Path, &dyn Fn() -> Result<(), String>)) {
+        for path in &self.xlls {
+            let own = |info: &calc_xll_host::RegistrationInfo| belongs(info, path);
+            if self.native().has_queued_macros_of(own) {
+                run(path, &|| self.native().run_queued_macros_of(own).map(drop));
+            }
+        }
+    }
+
     fn xll_names(&self, macro_type: i32) -> Vec<(PathBuf, Vec<String>)> {
         let registrations = self.registrations();
-        // A registration belongs to the add-in that made it (`origin`), whenever it was made.
-        let same_file = |a: &Path, b: &Path| {
-            a == b
-                || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
-        };
         self.xlls
             .iter()
             .map(|path| {
@@ -263,7 +270,7 @@ impl AddinHost {
                         r.macro_type == macro_type
                             && r.use_count > 0
                             && !r.name.is_empty()
-                            && (same_file(&r.origin, path) || same_file(&r.module, path))
+                            && belongs(r, path)
                     })
                     .collect();
                 own.sort_by_key(|r| r.id);
@@ -751,4 +758,13 @@ mod tests {
         assert!(host.callables().unwrap().contains("Add2"));
         assert!(host.poll_rtd(false).unwrap().is_empty());
     }
+}
+
+/// A registration belongs to the add-in that made it (`origin`), whenever it was made.
+fn belongs(registration: &calc_xll_host::RegistrationInfo, path: &Path) -> bool {
+    let same_file = |file: &Path| {
+        file == path
+            || matches!((std::fs::canonicalize(file), std::fs::canonicalize(path)), (Ok(a), Ok(b)) if a == b)
+    };
+    same_file(&registration.origin) || same_file(&registration.module)
 }

@@ -117,7 +117,9 @@ fn an_xloil_python_udf_registers_calculates_and_recalculates_on_linux() {
     }
     let mut names: Vec<_> = host.registrations().into_iter().map(|r| r.name).collect();
     names.sort();
-    assert_eq!(names, ["PyAdd", "PyGreet"], "{:?}", host.diagnostics());
+    // The last four are xlOil's own (xloil/excelfuncs.py).
+    let expected = ["PyAdd", "PyGreet", "xloAttr", "xloAttrObj", "xloImport", "xloPyDebug"];
+    assert_eq!(names, expected, "{:?}", host.diagnostics());
 
     let mut session = book();
     session.set_user_functions(host.functions().unwrap());

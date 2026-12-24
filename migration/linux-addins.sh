@@ -87,9 +87,13 @@ test_exceldna() {
 
 test_xloil() {
   run -p calc-xll-host --test xloil_linux
-  cargo test -p dnacalc --test cli -- --ignored xloil
+  cargo test -p dnacalc --test cli -- --ignored python_file
+  cargo test -p dna-calc-desktop -- --ignored python
   run -p calc-addin-host --test xloil_plugins_linux --test xloil_python_linux --test xloil_python_ini_linux --test xloil_ini_search_linux
 }
+
+# One workbook with functions of both.
+test_both() { cargo test -p dnacalc --test cli -- --ignored excel_dna_and_xloil; }
 
 what=${2:-all}
 case "${1:-}-$what" in build-all | build-exceldna | build-xloil | test-all | test-exceldna | test-xloil) ;; *) sed -n '2,12p' "$0"; exit 2 ;; esac
@@ -97,4 +101,4 @@ if [ "$1" = test ]; then . "$WORK/env.sh"; cd "$REPO"; fi
 for part in exceldna xloil; do
   if [ "$what" = all ] || [ "$what" = $part ]; then "$1_$part"; fi
 done
-if [ "$1" = build ]; then write_env; fi
+if [ "$1" = build ]; then write_env; elif [ "$what" = all ]; then test_both; fi

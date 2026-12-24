@@ -4,6 +4,7 @@
 // declarations are the first ones the compiler sees (libstdc++'s char_traits<wchar_t> lowers to
 // these through __builtin_wcslen / __builtin_wmemcpy and friends).
 #pragma once
+#include <stdarg.h>
 #include <stddef.h>
 #include <sys/cdefs.h>
 #ifdef __cplusplus
@@ -16,6 +17,7 @@ wchar_t* wmemset(wchar_t*, wchar_t, size_t) __THROW __asm__("xl16_wmemset");
 int wmemcmp(const wchar_t*, const wchar_t*, size_t) __THROW __asm__("xl16_wmemcmp");
 int wcscmp(const wchar_t*, const wchar_t*) __THROW __asm__("xl16_wcscmp");
 int wcsncmp(const wchar_t*, const wchar_t*, size_t) __THROW __asm__("xl16_wcsncmp");
+int vswprintf(wchar_t*, size_t, const wchar_t*, va_list) __THROW __asm__("xl16_vswprintf");
 #ifdef __cplusplus
 }
 #endif
