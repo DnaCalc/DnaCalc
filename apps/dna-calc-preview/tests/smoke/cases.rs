@@ -23497,6 +23497,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A4]", "aria-selected", "true")),
             Action::Keys("grid", "d\u{e007}"),
             Action::WaitWorkbook(Check::Text("[data-cell=A4]", "d")),
+            // From the last column of another row it goes to the next row, and adds none.
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "8\u{e004}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Wait(Check::Text("[data-cell=B2]", "8")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A5]", "c")],
     },
