@@ -349,7 +349,7 @@ pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, Re
 
 mod table_formats;
 mod tables;
-pub use tables::{TableChange, prepare_edge_entry};
+pub use tables::{TableChange, follow_edges};
 /// DrawingML colour modifiers.
 pub mod shape_colour;
 mod shapes;

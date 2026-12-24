@@ -74,8 +74,8 @@
      "date": "2026-12-24",
      "excel": "16.0.20625.20232",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
-     "note": "right answers in two runs of about 80 calculations each. An earlier run, on slightly different cells, gave right answers and then ended Excel once; it has not been confirmed",
-     "outcome": "answered"
+     "note": "in repeated runs, each time after right answers; in other runs it went on answering",
+     "outcome": "excel-ended"
     },
     {
      "date": "2026-12-24",
@@ -85,7 +85,7 @@
      "outcome": "excel-ended"
     }
    ],
-   "status": "preliminary",
+   "status": "repeated",
    "title": "several keys that mix values, blanks and errors"
   },
   {
