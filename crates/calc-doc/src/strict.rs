@@ -8,7 +8,7 @@
 //! namespace, so a save writes one consistent transitional package.
 
 use crate::OpenError;
-use crate::load::{MAIN_NAMESPACE, iso_date};
+use crate::load::iso_date;
 use crate::opc::Package;
 use crate::save::text::RawTag;
 use crate::xml::{XmlElement, XmlError, XmlEvent, XmlPart};
@@ -214,6 +214,7 @@ fn rewritten(xml: &XmlPart, date1904: bool) -> Result<Vec<u8>, XmlError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::load::MAIN_NAMESPACE;
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
