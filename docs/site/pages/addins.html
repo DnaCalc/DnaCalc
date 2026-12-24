@@ -2,7 +2,8 @@
   <p class="site-kicker"><a href="/developers/">Developers</a> / Add-ins</p>
   <h1>Test an add-in</h1>
   <p class="site-lede">The Windows Formula Explorer preview exercises native XLL and VBA add-in functions against recorded Excel answers.</p>
-  <p>In the Windows preview, open the Add-ins panel and load an add-in from a source you trust. Enter a formula for one exported function and compare its value and type with Excel. Calls to unmodelled services can return a typed refusal.</p>
+  <p>This page is for developers who test an add-in on Windows. To see which add-ins load where, and how to load one in a workbook, read <a href="/help/add-ins/">Add-ins in DNA Calc</a>.</p>
+  <p>In the Windows preview, open the Add-ins panel and load an add-in from a source you trust. Enter a formula for one exported function and compare its value and type with Excel. When a function asks for something that DNA Calc does not have yet, the call is refused and the message says what is missing.</p>
   <h2>Windows x64 preview example</h2>
   <p>The XLL and XLAM routes are experimental. Use the <a href="https://github.com/DnaCalc/DnaCalc/blob/539c4234acb51e77f4ce3eb9b0a376b5508a694a/docs/site/video/02-formula-explorer-addin-bench.md">add-in bench walkthrough</a> at <code>539c4234</code>. Build its <code>X2Hello</code> fixture on Windows, load <code>X2Hello-AddIn64.xll</code> in Formula Explorer and enter <code>=SayHello("Excel-DNA")</code>. Compare the text result <code>Hello, Excel-DNA</code> with the same function and argument in Excel.</p>
   <h2>XLL callbacks in the preview</h2>

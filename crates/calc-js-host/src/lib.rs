@@ -23,7 +23,7 @@ mod browser_guest;
 mod boa_backend;
 
 pub use callable::JsAddin;
-pub use streams::{JsStreams, StreamNews};
+pub use streams::{JsStreams, StreamNews, StreamsBeside};
 pub use engine::{ExecLimits, JsArgument, JsEngine, JsHostError, JsInvocation, JsSettled, JsStart};
 pub use metadata::{
     DataType, Dimensionality, FunctionOptions, FunctionResult, FunctionSpec, FunctionsMetadata,

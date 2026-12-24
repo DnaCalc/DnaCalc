@@ -119,10 +119,7 @@ pub(crate) fn event_for_object<'a>(
     host_document_type: &str,
     event_name: &str,
 ) -> Option<(&'a Member, Vec<EventShape>)> {
-    let bare = host_document_type
-        .rsplit('.')
-        .next()
-        .unwrap_or(host_document_type);
+    let bare = bare_type(host_document_type);
     let events = if bare.eq_ignore_ascii_case("Worksheet") {
         "DocEvents"
     } else if bare.eq_ignore_ascii_case("Workbook") {
@@ -132,13 +129,39 @@ pub(crate) fn event_for_object<'a>(
     } else {
         return None;
     };
-    let id = descriptor.id(events)?;
-    let member = descriptor
-        .members(id)
-        .into_iter()
-        .find(|member| member.name.eq_ignore_ascii_case(event_name))?;
+    let member = event_member(descriptor, events, event_name)?;
     let shape = event_shape(member)?;
     Some((member, shape))
+}
+
+fn bare_type(host_document_type: &str) -> &str {
+    host_document_type.rsplit('.').next().unwrap_or(host_document_type)
+}
+
+fn event_member<'a>(descriptor: &'a Descriptor, events: &str, event_name: &str) -> Option<&'a Member> {
+    descriptor
+        .members(descriptor.id(events)?)
+        .into_iter()
+        .find(|member| member.name.eq_ignore_ascii_case(event_name))
+}
+
+/// The events of a chart sheet, which no committed description lists.
+const CHART_EVENTS: [&str; 13] = [
+    "Activate", "BeforeDoubleClick", "BeforeRightClick", "Calculate", "Deactivate", "DragOver", "DragPlot",
+    "MouseDown", "MouseMove", "MouseUp", "Resize", "Select", "SeriesChange",
+];
+
+/// Whether `event_name` is an Excel event of `host_document_type` that this host can't raise. Any other name after the
+/// prefix, such as the `Handler` of `Worksheet_Handler`, is a procedure like the rest of the module's.
+pub(crate) fn is_undelivered_document_event(host_document_type: &str, event_name: &str) -> bool {
+    let bare = bare_type(host_document_type);
+    let of_a_chart = bare.eq_ignore_ascii_case("Chart")
+        && CHART_EVENTS.iter().any(|event| event.eq_ignore_ascii_case(event_name));
+    let of_a_book = ["DocEvents", "WorkbookEvents"]
+        .into_iter()
+        .zip(["Worksheet", "Workbook"])
+        .any(|(events, ty)| bare.eq_ignore_ascii_case(ty) && event_member(Descriptor::get(), events, event_name).is_some());
+    (of_a_chart || of_a_book) && !is_delivered_document_event(host_document_type, event_name)
 }
 
 /// Whether `event_name` is an Excel event of `host_document_type` the project may handle. The

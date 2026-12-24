@@ -4,13 +4,13 @@ Fault: A calculation fails when a formula reads one that was released from waiti
 diff --git a/crates/calc-engine/src/recalc.rs b/crates/calc-engine/src/recalc.rs
 --- a/crates/calc-engine/src/recalc.rs
 +++ b/crates/calc-engine/src/recalc.rs
-@@ -8404,10 +8404,12 @@ fn evaluate_unstamped(
-         if named
+@@ -8945,10 +8945,12 @@ fn evaluate_unstamped(
              && formula_cell
              && !shared.overlapping
              && !shared.waits_on.contains_key(&on)
 -            && !shared.ready.contains(&on)
              && !shared.cyclic.contains(&on)
+             && !shared.below.contains(&on)
          {
 +            if shared.ready.contains(&on) {
 +                PLANTED_FAULT_REACHED!();

@@ -100,6 +100,36 @@ const PAGES: &str = "docs/site/pages";
 const LAYOUT: &str = "docs/site/layout.json";
 const WITNESS: &str = "crates/calc-func/witness-status.tsv";
 const FUZZ_STATUS: &str = crate::fuzz::smart::table::PATH;
+/// The guides for people who use DNA Calc: the file in docs/user, its route and its line in the site's index.
+/// The files link to each other by name, and the site turns those links into routes.
+const HELP: &[(&str, &str, &str)] = &[
+    (
+        "README.md",
+        "/help/",
+        "What DNA Calc has that Excel does not, or does otherwise, one short paragraph each.",
+    ),
+    (
+        "macros.md",
+        "/help/macros/",
+        "Macro security: what the levels Off, Guarded and Unguarded allow, and how to choose one.",
+    ),
+    (
+        "add-ins.md",
+        "/help/add-ins/",
+        "Which kinds of Excel add-in load on Windows, on Linux and in the browser, and what can be built again.",
+    ),
+    (
+        "your-own-agent.md",
+        "/help/your-own-agent/",
+        "Let your own AI agent into an open workbook, where it proposes changes that you accept or dismiss.",
+    ),
+    (
+        "classic-grid.md",
+        "/help/classic-grid/",
+        "Look up grid controls, keyboard shortcuts, Paste Special and Flash Fill.",
+    ),
+];
+
 /// The test portfolio's committed data (docs/design/function-test-portfolio.md, section 6).
 const CANARIES: &str = "crates/calc-func/tests/canaries";
 const CLASS_STATUS: &str = "crates/calc-func/class-status.tsv";
@@ -121,6 +151,7 @@ const NAV: &[(&str, &str)] = &[
     ("/developers/", "Developers"),
     ("/handbook/", "Handbook"),
     ("/blog/", "Blog"),
+    ("/help/", "Help"),
     ("/download/", "Download"),
 ];
 
@@ -136,10 +167,10 @@ const PAGES_BY_ROUTE: &[Page] = &[
     (
         "views/",
         "views",
-        "One workbook, five views",
+        "One workbook, several views",
         Some((
             Section::Products,
-            "What each view is for: Classic, Inspector, Notebook, Model map and App in the browser app, and the Formula Explorer beside them.",
+            "What each view is for: the grid, the Board, the Notebook and the Model map, and the Apps, panels and Formula Explorer beside them.",
         )),
     ),
     (
@@ -148,7 +179,7 @@ const PAGES_BY_ROUTE: &[Page] = &[
         "Automation",
         Some((
             Section::Products,
-            "Run workbook VBA at the Off, Guarded or Unguarded level and load native XLL add-ins on Windows x64.",
+            "Run a workbook's macros, decide how much they may do, and see which Excel add-ins load where.",
         )),
     ),
     (
@@ -202,7 +233,7 @@ const PAGES_BY_ROUTE: &[Page] = &[
         "In the browser",
         Some((
             Section::Products,
-            "Open and calculate workbooks in the browser. Native XLL and COM add-ins use the Windows desktop hosts.",
+            "Open, calculate and edit Excel workbooks in the browser, without sending them anywhere.",
         )),
     ),
     (
@@ -466,6 +497,7 @@ pub(super) fn build(
             ("packages", &packages),
             ("daily_data", &daily_data),
             ("app_address", &app_address),
+            ("macro_levels", &macro_levels()),
             ("release_version", settings.planned_release.as_str()),
         ] {
             contents = contents.replace(&format!("{{{{{key}}}}}"), value);
@@ -917,20 +949,21 @@ fn build_guides(
     articles.push_str("</ul>");
     write_doc("/articles/", "Technical articles", &articles, None)?;
 
-    let (title, guide) = markdown_doc(root, "docs/user/classic-grid.md")?;
-    let edition = "/help/classic-grid/index.md";
-    write_doc(
-        "/help/classic-grid/",
-        &title,
-        &markdown(&guide),
-        Some((edition, &guide)),
-    )?;
-    index.add(
-        Section::Products,
-        &title,
-        edition,
-        "Look up grid controls, keyboard shortcuts, Paste Special and Flash Fill.",
-    );
+    for &(filename, route, description) in HELP {
+        let path = format!("docs/user/{filename}");
+        let (title, guide) = markdown_doc(root, &path)?;
+        let guide = resolve_markdown(&guide, |link| {
+            let (name, place) = link.split_once('#').unwrap_or((link, ""));
+            let route = HELP.iter().find(|(known, ..)| *known == name)?.1;
+            Some(if place.is_empty() { route.to_owned() } else { format!("{route}#{place}") })
+        })
+        .map_err(|e| format!("{path}: {e}"))?;
+        let html = markdown(&guide);
+        let body = if route == "/help/" { html } else { format!(r#"<p><a href="/help/">Help</a></p>{html}"#) };
+        let edition = format!("{route}index.md");
+        write_doc(route, &title, &body, Some((&edition, &guide)))?;
+        index.add(Section::Products, &title, &edition, description);
+    }
 
     if include_drafts {
         for &(filename, route) in VIDEO {
@@ -1483,6 +1516,23 @@ fn vba_table(root: &Path) -> Result<String, String> {
     Ok(html)
 }
 
+/// The levels of macro security in the program's own words (`MacroSecurity::meaning`).
+fn macro_levels() -> String {
+    let mut html = String::from(
+        r#"<div class="site-table"><table><thead><tr><th scope="col">Level</th><th scope="col">What it means</th></tr></thead><tbody>"#,
+    );
+    for level in calc_skin::MacroSecurity::ALL {
+        let _ = write!(
+            html,
+            r#"<tr><th scope="row">{}</th><td>{}</td></tr>"#,
+            escape(level.label()),
+            escape(level.meaning())
+        );
+    }
+    html.push_str("</tbody></table></div>");
+    html
+}
+
 fn runner_commands(root: &Path) -> Result<String, String> {
     let runner = source(root, "deploy/linux/README.txt")?;
     let lines = runner
@@ -1508,7 +1558,8 @@ mod tests {
             let built = PAGES_BY_ROUTE
                 .iter()
                 .any(|(built, ..)| format!("/{built}") == route)
-                || ["/app/", "/help/classic-grid/"].contains(&route);
+                || route == "/app/"
+                || HELP.iter().any(|(_, built, _)| *built == route);
             assert!(built, "{route} is linked from an application and not built");
         }
     }
@@ -1610,6 +1661,14 @@ mod tests {
                 assert!(gamma.contains(r#"href="/articles/last-bit-normsinv/""#));
                 assert!(gamma.contains(r#"<td class="markdown-align-right">"#));
                 assert!(!gamma.contains(r#" style="text-align:"#));
+                let help = source(&dir, "help/index.html")?;
+                assert!(help.contains(r#"href="/help/macros/""#) && !help.contains(r#"href="macros.md""#));
+                assert!(source(&dir, "help/macros/index.html")?.contains(r#"href="/help/add-ins/""#));
+                assert!(source(&dir, "help/add-ins/index.md")?.contains("](/help/macros/)"));
+                let automation = source(&dir, "automation/index.html")?;
+                for level in calc_skin::MacroSecurity::ALL {
+                    assert!(automation.contains(level.meaning()), "{}", level.label());
+                }
                 let guide = source(&dir, "help/classic-grid/index.html")?;
                 assert!(guide.contains("<table>"));
                 let index = source(&dir, "llms.txt")?;

@@ -66,6 +66,10 @@ impl OfficeReference {
             _ => self.guid().as_deref() == Some(MSFORMS_LIBRARY),
         }
     }
+    /// Whether this is another VBA project, such as the Solver add-in's.
+    pub(crate) fn is_project(&self) -> bool {
+        matches!(self, Self::Project { .. })
+    }
     /// The library's GUID, upper case without braces, for a registered type library.
     pub fn guid(&self) -> Option<String> {
         let Self::TypeLibrary { libid, .. } = self else {
@@ -540,17 +544,14 @@ impl OfficeProject {
     }
 
     /// The type-library references the compiler resolves itself: every reference but VBA's own
-    /// library and Excel's (which the glue binds to DNA's objects). A reference to another VBA
-    /// project is refused: one project is compiled at a time.
+    /// library and Excel's (which the glue binds to DNA's objects). Another VBA project, such as
+    /// the Solver add-in's, is left out: one project is compiled at a time (dc-0f1k.4), so a
+    /// procedure that uses its names fails when it is called and the others run.
     pub(crate) fn compiler_references(&self) -> Result<Vec<sym::ProjectReference>, String> {
         let mut references = Vec::new();
         for (reference, held) in self.references.iter().zip(&self.project.references) {
             match reference {
-                OfficeReference::Project { name, path } => {
-                    return Err(format!(
-                        "the reference to the VBA project {name} ({path}) is not modelled: one project is compiled at a time (dc-0f1k.4)"
-                    ));
-                }
+                OfficeReference::Project { .. } => {}
                 _ if reference.is_msforms() => {}
                 OfficeReference::TypeLibrary { .. }
                     if matches!(
@@ -896,6 +897,25 @@ mod tests {
         );
         assert!(!OfficeReference::Control { name: "RefEdit".into() }.is_msforms());
         assert!(!OfficeReference::Project { name: "MSForms".into(), path: "x.xlam".into() }.is_msforms());
+    }
+
+    /// Many workbooks refer to the Solver add-in's project. The rest of their macros run without it.
+    #[test]
+    fn a_reference_to_another_vba_project_does_not_stop_the_project() {
+        let blob = include_bytes!("../tests/fixtures/local-vbaProject.bin");
+        let mut project = office::Project::read_bin(blob).unwrap();
+        project.references.push(office::Reference {
+            name: "Solver".into(),
+            kind: office::ReferenceKind::Project {
+                absolute: r"*\CC:\Office\Library\SOLVER\SOLVER.XLAM".into(),
+                relative: "SOLVER.XLAM".into(),
+                major: 1,
+                minor: 0,
+            },
+        });
+        let project = OfficeProject::of(project).unwrap();
+        assert!(project.references().iter().any(OfficeReference::is_project));
+        assert!(!format!("{:?}", project.compiler_references().unwrap()).contains("Solver"));
     }
 
     /// A project that refers to one library and to one nobody has.

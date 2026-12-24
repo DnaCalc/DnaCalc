@@ -414,7 +414,7 @@ fn finish_open(
                 }
             } else {
                 macros["ran"] = json!(false);
-                macros["reason"] = json!("the macro level is off: the file's VBA project does not run");
+                macros["reason"] = json!("macro security is Off: the file's VBA project does not run");
             }
         }
         let mut functions = if let Some(project) = &project {
