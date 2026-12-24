@@ -92,9 +92,11 @@ fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
             _ => studio::EDIT_VIEW,
         });
         let copy = CommandNode::button("views.copy", &format!("Make a new view that starts as {name}…"), studio::COPY_VIEW);
-        let ways = match document.is_some() || grid {
-            true => vec![itself, copy],
-            false => vec![later(itself), later(copy)],
+        let ways = match (document.is_some() || grid, dna_kit::arrange::came_with(session, &view)) {
+            // A view document that came with DNA Calc has no changed version of the person's yet.
+            (true, true) => vec![later(itself), copy],
+            (true, false) => vec![itself, copy],
+            (false, _) => vec![later(itself), later(copy)],
         };
         let mut change = vec![CommandNode::menu("views.customize", &format!("Customize {name}"), ways)];
         if document.is_some_and(|document| document.source.chrome.ribbon.as_ref().and_then(dna_kit::ribbon::renewal).is_some()) {

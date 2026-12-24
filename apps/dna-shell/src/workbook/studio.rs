@@ -241,7 +241,7 @@ impl Studio {
             ViewCommand::global(EDIT_VIEW, "Edit this view", &[], move |invocation| {
                 let view = invocation.args.as_str().map_or_else(|| untrack(|| session.view()), |id| ViewId(id.into()));
                 let document = untrack(|| session.view_document(&view))
-                    .ok_or_else(|| format!("{} is part of DNA Calc and has no document to edit", untrack(|| session.view_title(&view))))?;
+                    .ok_or_else(|| format!("{} is part of DNA Calc and has no document to edit", untrack(|| session.view_name(&view))))?;
                 self.open(write_view(&document.source));
                 Ok(())
             })

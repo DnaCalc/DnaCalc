@@ -302,6 +302,13 @@ impl WindowArrangement {
     }
 }
 
+/// What DNA Calc brings where the installation states nothing of its own: the Retro view, which is in the list
+/// from the start. It names no arrangement, so the window is arranged as without it.
+pub fn product() -> Deployment {
+    let retro = crate::starters::Starter::Retro.view(ViewId(crate::skin::RETRO_VIEW.into()));
+    Deployment { schema: DeploymentSchema::V1, revision: "dna-calc".into(), arrangement: None, locked: false, bundled_views: vec![retro] }
+}
+
 /// The view documents a window knows: the installation's, then the person's. A person's view cannot take the
 /// place of the installation's, and a locked installation knows only its own.
 fn documents<'a>(deployment: Option<&'a Deployment>, workspace: Option<&'a Workspace>, notes: &mut Vec<String>) -> Vec<&'a ViewManifest> {

@@ -624,7 +624,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         session.register(
             CommandSpec {
                 id: command.clone(),
-                label: format!("Show {}", view.spec().title).into(),
+                label: format!("Show {}", dna_kit::session::shown_name(&name, &view.spec().title)).into(),
                 enabled: When::ALWAYS,
                 state: None,
                 about: Default::default(),
@@ -912,7 +912,7 @@ fn own_tools(session: Session) -> Option<impl IntoView> {
     let tools = session.layout().contributions;
     (!tools.is_empty()).then(|| view! {
         <div class="dna-book-view-tools" role="group" data-dnacalc="view-tools"
-            aria-label=session.view_title(&session.view())>
+            aria-label=session.view_name(&session.view())>
             {tools.iter().map(|tool| view! {
                 <Show when=move || session.offers_command(tool.command)>
                     {command_button(session, tool.command, tool.label)}

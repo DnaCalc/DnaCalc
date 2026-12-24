@@ -17,7 +17,13 @@ are built (`apps/dna-skin-runtime/src/factory.rs`), nothing is drawn yet.
   name for it, 24 Dec 2026; "Revert to factory settings" before). The version that came with DNA Calc is
   always underneath; undoing drops the person's version and nothing else.
 - **Names on trial since 24 Dec 2026**: Classic is shown as "Grid" and Retro as "Grid - Retro", directly after
-  it. The ids stay `classic` and `custom.retro`. The names are in one place, `Session::view_name` in dna-kit.
+  it. The ids stay `classic` and `custom.retro`. The names are in one place, `shown_name` in dna-kit's
+  session, which every screen that names a view reads.
+- **Retro comes with DNA Calc since 24 Dec 2026.** A window whose installation states nothing of its own takes
+  `workspace::product()`, which brings the Retro document as a view of the installation. It cannot be changed
+  in place yet, only copied ("Make a new view that starts as Grid - Retro"). An own view a person made
+  earlier under the id `custom.retro` is not offered while the shipped one has that id; the window says so.
+  This is a first step and not the factory layer of section 3: that replaces it.
 - **Not decided**: whether each App is a view, and whether Forms maker is a view or a tool. The menu keeps
   both easy to move.
 - **Duplicate** makes a view of one's own from any view. Only own views can be deleted. A shipped view can be

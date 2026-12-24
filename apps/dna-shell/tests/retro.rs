@@ -25,15 +25,13 @@ fn blank() -> HostSession {
     HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), options).unwrap()
 }
 
-/// A window whose person asked for a new view, tried it on and kept it.
+/// A window on the Retro view, which comes with DNA Calc.
 fn retro() -> Page {
     let page = Page::with_registry(blank(), |registry| {
         dna_view_classic::install(registry);
         dna_view_custom::install(registry);
     });
-    for command in ["studio.new-view", "studio.try-on", "arrange.keep-suggestion-for-me"] {
-        page.session.command(command).unwrap_or_else(|refused| panic!("{command}: {refused:?}"));
-    }
+    page.session.show(ViewId(RETRO.into()));
     page.settle();
     assert_eq!(page.session.view(), ViewId(RETRO.into()));
     page

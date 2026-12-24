@@ -38,7 +38,7 @@ const TOOLS: &[Contribution] = &[
     Contribution { command: "map.drill", label: "Zoom in" },
     Contribution { command: "map.inventory", label: "Sheets" },
     Contribution { command: "map.connections", label: "Connections" },
-    Contribution { command: "map.companion", label: "Classic companion" },
+    Contribution { command: "map.companion", label: "Grid companion" },
 ];
 
 impl View for ModelMap {
