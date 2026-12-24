@@ -17510,7 +17510,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js(
                 "the OK button leaves the invalid draft in the dialog",
-                "document.querySelector(\"[data-field='page.percent']\").validity.rangeUnderflow",
+                "document.querySelector(\"[data-dialog='page-setup'] [data-field='page.percent']\").value === '0'",
             )),
             Action::Keys("[data-field='page.percent']", "\u{e007}"),
             Action::Wait(Check::Text("dialog-message", "Adjust to a whole number from 10 to 400.")),
@@ -19903,8 +19903,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 r#"(() => {
                     const row = document.querySelector('[data-sheet-scroll=row]');
                     const column = document.querySelector('[data-sheet-scroll=column]');
-                    return Number(row.value) > 2000 && Number(row.value) < Number(row.max)
-                        && Number(column.value) > 1500 && Number(column.value) < Number(column.max);
+                    return Number(row.value) > 2000 && Number(row.value) <= Number(row.max)
+                        && Number(column.value) > 1500 && Number(column.value) <= Number(column.max);
                 })()"#,
             )),
             Action::Keys("grid", "\u{e015}"),

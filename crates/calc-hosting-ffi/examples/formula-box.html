@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- A formula box in a web page: its value, its steps and help while it is typed. Serve crates/calc-hosting-ffi and open
+     examples/formula-box.html; the .wasm files stand in js/. -->
+<meta charset="utf-8">
+<title>Formula box</title>
+<style>
+    body { font: 16px system-ui; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+    input { font: 1.1rem ui-monospace, monospace; width: 100%; box-sizing: border-box; padding: .5rem; }
+    #value { font-size: 1.6rem; margin: 1rem 0 .5rem; }
+    #help { color: #555; min-height: 1.5em; margin-top: .4rem; }
+    td { padding: .15rem 1.5rem .15rem 0; }
+    td + td { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+<label for="formula">Formula</label>
+<input id="formula" value="=PMT(B1/12, 240, -250000)" spellcheck="false" autocomplete="off">
+<div id="help"></div>
+<p><label>B1 <input id="b1" value="0.0925" style="width: 8rem"></label></p>
+<div id="value"></div>
+<table id="steps"></table>
+<script type="module">
+    import { Formulas } from "../js/formulas.js";
+    const excel = new Formulas(), formula = excel.formula("=0");
+    const at = (id) => document.getElementById(id);
+    function show() {
+        formula.text = at("formula").value;
+        formula.set("B1", Number(at("b1").value));
+        const [problem] = formula.problems, steps = problem ? [] : formula.steps;
+        at("value").textContent = problem ? problem.message : formula.shown("#,##0.00");
+        at("steps").replaceChildren(...steps.map((step) => {
+            const row = document.createElement("tr");
+            row.insertCell().textContent = step.text;
+            row.insertCell().textContent = step.value === undefined ? "not needed" : String(step.value);
+            row.cells[0].style.paddingLeft = `${step.depth}rem`;
+            return row;
+        }));
+        const caret = at("formula").selectionStart, call = excel.callAt(at("formula").value, caret);
+        const names = excel.complete(at("formula").value, caret).slice(0, 6).map((one) => one.label);
+        at("help").textContent = names.length ? names.join("   ") : (call?.signature ?? "");
+    }
+    for (const id of ["formula", "b1"]) at(id).addEventListener("input", show);
+    show();
+</script>

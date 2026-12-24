@@ -464,8 +464,12 @@ pub(super) fn reaching(source: &WorkbookCell, landing: &Landing, merges: &[Area]
     if merges.iter().any(|&Area(a, b)| (a.2..=b.2).contains(&at.2) && a.3 < at.3 && b.3 >= from.3) {
         return None;
     }
-    let distance: f64 = (from.3..at.3).map(width).sum();
     let own = width(from.3);
+    // Excel shows nothing of a hidden column, also not the text that would run out of it.
+    if own <= 0. {
+        return None;
+    }
+    let distance: f64 = (from.3..at.3).map(width).sum();
     let need = widest(&source.text, em);
     let end = match horizontal(source.alignment.horizontal, Some(&source.shown.value)) {
         H::Center => (own + need) / 2.,
@@ -723,6 +727,8 @@ pub(crate) mod tests {
         assert_eq!((on.reach, on.distance, on.room.right_lines.as_slice()), (100., 150., [150.].as_slice()));
         assert_eq!(reaching(&text(2, "short"), &start, &[], 14., &width), None);
         assert_eq!(reaching(&source, &start, &[Area(key(3), key(4))], 14., &width), None);
+        let hidden = |column: u32| if column == source.at.3 { 0. } else { width(column) };
+        assert_eq!(reaching(&source, &start, &[], 14., &hidden), None);
         // Only the nearest content counts, and a number, wrapped or right-aligned text stays where it is.
         let mut wrapped = text(4, &long);
         wrapped.wrap_text = true;
