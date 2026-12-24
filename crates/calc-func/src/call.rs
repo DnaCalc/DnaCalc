@@ -74,6 +74,16 @@ pub trait CellReader {
         None
     }
 
+    /// What SUM had come to after `area`, read from its first cell to its last with nothing before it, when an
+    /// earlier SUM of the same cells left it with the reader ([`CellReader::keep_sum`]). `None`: the
+    /// caller reads the area. An answer stands for that read in all it records.
+    fn shared_sum(&mut self, _area: GridArea) -> Option<RunningSum> {
+        None
+    }
+
+    /// Offers the reader what the read of `area` just made came to, for the next SUM of it.
+    fn keep_sum(&mut self, _area: GridArea, _sum: RunningSum) {}
+
     /// Whether `sheet` holds a cell (a constant or a formula, whatever its value) in rows
     /// `first_row` to `last_row`, in any column; `None` when the reader cannot say. It reads no
     /// value and names no dependency: COUNTBLANK asks it about the 16-row blocks of its range
@@ -88,6 +98,14 @@ pub trait CellReader {
     /// the reader cannot say; those functions then refuse a reference argument as not modelled
     /// rather than count cells Excel would leave out.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions>;
+}
+
+/// Where SUM's addition stands: the total, and the total before the last number, which the
+/// adjustment of the last addition needs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RunningSum {
+    pub total: f64,
+    pub last_left: f64,
 }
 
 /// The cells of an area that SUBTOTAL and AGGREGATE leave out, as a [`CellReader`] reports them.

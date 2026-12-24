@@ -7,6 +7,14 @@ use calc_func::SubtotalExclusions;
 use calc_func::value::{CalcValue, CellKey, GridArea};
 use std::ops::ControlFlow;
 
+/// What SUM came to over a whole area, and the runs of blank cells it met there: the position of the first
+/// from 0, row by row, and how many.
+#[derive(Clone, Debug, Default)]
+pub struct AreaSum {
+    pub sum: calc_func::RunningSum,
+    pub blanks: Vec<(u64, u64)>,
+}
+
 /// Supplies the cells of grid areas.
 pub trait ReferenceReader {
     /// Allows an evaluator to reuse a successful read within one synchronous function call.
@@ -85,6 +93,15 @@ pub trait ReferenceReader {
     ) -> Option<LineSearch> {
         None
     }
+
+    /// What SUM came to over the whole of `area`, from an earlier one ([`calc_func::CellReader::shared_sum`]).
+    /// `None`, the default: SUM reads the area. A reader that answers records what that read would have.
+    fn shared_sum(&mut self, _request: ReadRequest, _area: GridArea) -> Option<AreaSum> {
+        None
+    }
+
+    /// Offers what the read of the whole of `area` just made came to.
+    fn keep_sum(&mut self, _area: GridArea, _sum: AreaSum) {}
 
     /// The one cell `at`: what [`ReferenceReader::read_area`] of that cell's area reports, as
     /// one value (dc-dxm: a single-cell reference, the most common read, then passes through no
