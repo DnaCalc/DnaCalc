@@ -1,0 +1,10 @@
+payment at 712: 2289.67
+payment at 640: 2666.07
+  B4 = 2666.07
+  B2 = 240.00
+  B4*B2 = 639857.78
+  B1 = 250000.00
+  B4*B2-B1 = 389857.78
+a spill: [[240.0], [640.0], [250000.0]]
+an Excel error is a value: #DIV/0!
+sheets: 2 active: Notes

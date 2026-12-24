@@ -10,4 +10,4 @@ export class Engine extends classes.Engine {
         super(library, settings);
     }
 }
-export { CellError, Cells, DnaCalcError, toDate, toSerial } from "./library.js";
+export { CellError, Cells, DnaCalcError, Unsupported, toDate, toSerial } from "./library.js";

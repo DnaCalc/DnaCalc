@@ -1,5 +1,5 @@
 """The C library underneath: its functions, and values to and from Python. Nothing but the standard library."""
-import ctypes as c, datetime, os
+import ctypes as c, datetime, os, sys
 
 P, S, I, U, D, L = c.c_void_p, c.c_char_p, c.c_int32, c.c_uint32, c.c_double, c.c_uint64
 
@@ -35,7 +35,7 @@ FUNCTION = getattr(c, "WINFUNCTYPE", c.CFUNCTYPE)(None, P, P, c.POINTER(Value), 
 
 #: What each library adds to the one before it.
 FUNCTIONS = {
-    "engine_new": [P, P], "engine_free": [P], "last_error": [P], "length": [P], "free": [P],
+    "engine_new": [P, P], "engine_free": [P], "processor": [P], "last_error": [P], "length": [P], "free": [P],
     "call": [P, S, P, U, P], "functions": [P, P], "parameters": [P, S, P],
 }
 FORMULAS = {
@@ -55,9 +55,13 @@ NOTHING = {"engine_free", "free", "formula_free", "answer", "workbook_close", "r
 
 
 def load():
-    """The largest of the three libraries that is installed; DNACALC_LIBRARY names another."""
+    """The largest of the three libraries that lies in this package or that the system finds; DNACALC_LIBRARY names another."""
     named = os.environ.get("DNACALC_LIBRARY")
-    for path in [named] if named else ["libdnacalc.so", "libdnacalc_formulas.so", "libdnacalc_functions.so"]:
+    shape = {"win32": "{}.dll", "darwin": "lib{}.dylib"}.get(sys.platform, "lib{}.so")
+    files = [shape.format(one) for one in ("dnacalc", "dnacalc_formulas", "dnacalc_functions")]
+    here = os.path.dirname(os.path.abspath(__file__))
+    beside = [path for path in (os.path.join(here, file) for file in files) if os.path.exists(path)]
+    for path in [named] if named else beside or files:
         try:
             return getattr(c, "WinDLL", c.CDLL)(path)
         except OSError as why:
@@ -115,6 +119,15 @@ class _Missing:
 
 #: An argument left out, and a part of a formula that was not needed.
 Missing = _Missing()
+
+
+class _Unsupported:
+    def __repr__(self):
+        return "UNSUPPORTED"
+
+
+#: What a cell gives when its formula uses something DNA Calc cannot do yet. `Workbook.why` has the reason.
+Unsupported = _Unsupported()
 
 
 def cells(values, keep):
@@ -182,7 +195,7 @@ def pack(values, keep):
 def unpack(v, wrap=None):
     kind = v.kind
     if kind in (NUMBER, DATE): return v.number
-    if kind == EMPTY: return None
+    if kind == EMPTY: return Unsupported if v.state == 4 else None
     if kind == TEXT: return c.string_at(v.text, 2 * v.length).decode("utf-16-le", "surrogatepass")
     if kind == BOOL: return bool(v.integer)
     if kind == ERROR: return CellError(v.integer)
@@ -211,12 +224,14 @@ class Engine:
 
     `processor` chooses whose last bits the answers have, for Intel's and AMD's processors differ there in Excel's
     logarithms, powers, exponentials and trigonometry: "this" machine's own, as Excel has, or a model of "intel" or "amd"
-    that is the same on every machine. The default is "this" where the library can use it, and otherwise "amd"."""
+    that is the same on every machine. The default is "this" where the library can use it, and otherwise "amd".
+    `now`, a datetime or an Excel serial number, holds NOW and TODAY at that time, and `seed` makes RAND repeat."""
     def __init__(self, locale="en-US", now=0.0, seed=0, date_1904=False, processor="default"):
         self.handle, self._keep = None, {}
         if processor not in PROCESSORS:
             raise ExcelError(f"no such processor: {processor!r}")
         made = P()
+        now = serial(now) if isinstance(now, datetime.date) else now
         settings = Settings(c.sizeof(Settings), date_1904, utf16(locale), now, seed, PROCESSORS.index(processor), 0)
         status = lib.dna_engine_new(c.byref(settings), c.byref(made))
         if status == 2:

@@ -42,6 +42,8 @@ public sealed unsafe class DnaCalcWorkbook
 
     /// <summary>Types a text into a cell, as a person does: "24 Dec" becomes a date.</summary>
     public void Enter(string address, string text) => _engine.Check(Native.dna_enter(Handle, address, text));
+    /// <summary>Why DNA Calc has no value for a cell that gives <see cref="DnaCalcUnsupported"/>.</summary>
+    public object? Why(string address) { _engine.Check(Native.dna_why(Handle, address, out Table* t)); return DnaCalcFunctions.Single(t); }
     public void Calculate(bool everything = false) => _engine.Check(Native.dna_calculate(Handle, everything ? 1 : 0));
     public string Formula(string cell) { _engine.Check(Native.dna_workbook_formula(Handle, cell, out Table* t)); return (string)DnaCalcFunctions.Single(t)!; }
     /// <summary>How the formula in a cell came to its value, part by part.</summary>

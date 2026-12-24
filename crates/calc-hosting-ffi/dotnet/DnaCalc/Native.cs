@@ -1,6 +1,7 @@
 // The C library underneath: its functions, and values to and from .NET.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -36,8 +37,11 @@ static unsafe partial class Native
         if (name != Lib) return 0;
         string? named = Environment.GetEnvironmentVariable("DNACALC_LIBRARY");
         if (named != null) return NativeLibrary.Load(named);
+        // A program finds the package's library by its .deps.json. A PowerShell module has none, so its folders are looked in here.
+        string beside = Path.Combine(Path.GetDirectoryName(assembly.Location) ?? "", "runtimes", RuntimeInformation.RuntimeIdentifier, "native");
         foreach (string one in new[] { "dnacalc", "dnacalc_formulas", "dnacalc_functions" })
-            if (NativeLibrary.TryLoad(one, assembly, path, out nint library)) return library;
+            if (NativeLibrary.TryLoad(one, assembly, path, out nint library)
+                || NativeLibrary.TryLoad(Path.Combine(beside, OperatingSystem.IsWindows() ? one + ".dll" : $"lib{one}.so"), out library)) return library;
         return 0;
     });
 
@@ -77,6 +81,7 @@ static unsafe partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_enter(nint book, string address, string text);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_set(nint book, string address, Value* cells, uint count);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_get(nint book, string address, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_why(nint book, string address, out Table* answer);
     [LibraryImport(Lib)] public static partial int dna_calculate(nint book, int everything);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_workbook_formula(nint book, string cell, out Table* answer);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_workbook_steps(nint book, string cell, out Table* answer);
@@ -101,6 +106,9 @@ public enum DnaCalcError : short
 
 /// <summary>An argument left out, or a part of a formula that was not needed.</summary>
 public sealed class DnaCalcMissing { public static readonly DnaCalcMissing Value = new(); DnaCalcMissing() { } public override string ToString() => "missing"; }
+
+/// <summary>What a cell gives when its formula uses something DNA Calc cannot do yet. <see cref="DnaCalcWorkbook.Why"/> has the reason.</summary>
+public sealed class DnaCalcUnsupported { public static readonly DnaCalcUnsupported Value = new(); DnaCalcUnsupported() { } public override string ToString() => "unsupported"; }
 
 /// <summary>An empty cell. A null is written as one too.</summary>
 public sealed class DnaCalcEmpty { public static readonly DnaCalcEmpty Value = new(); DnaCalcEmpty() { } public override string ToString() => ""; }
@@ -202,6 +210,7 @@ static unsafe class Unpack
         Kind.Error => (DnaCalcError)(v.Integer - 2000),
         Kind.Array or Kind.Range => Cells(v.Array),
         Kind.Missing => DnaCalcMissing.Value,
+        Kind.Empty when v.State == 4 => DnaCalcUnsupported.Value,
         Kind.Integer => (int)v.Integer,
         Kind.Date => DateTime.FromOADate(v.Number),
         Kind.Currency => v.Integer / 10000m,
