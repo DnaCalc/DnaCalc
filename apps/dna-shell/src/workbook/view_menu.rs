@@ -78,6 +78,7 @@ fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
     // that view's own bars.
     let panels = docks.iter()
         .filter(|dock| dock.panel.is_some() && dock.movable && session.offers_command(&dock.command))
+        .filter(|dock| !now.resolved.tools.contains(&dock.command))
         .map(|dock| CommandNode::toggle(&format!("{PANEL}{}", dock.id), &dock.label, &dock.command));
     let mut open: Vec<_> = tools.into_iter().chain(panels).collect();
     if !session.skin_pages().is_empty() {

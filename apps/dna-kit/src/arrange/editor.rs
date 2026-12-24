@@ -126,7 +126,8 @@ pub fn shown(session: Session) -> Option<Shown> {
     // The rest of what is installed stands below, to be added.
     let known = stages.iter().chain(given.iter().chain(&draft.views).map(|view| &view.id));
     // One of DNA Calc's own views is among the stages and has a document as it came: one row all the same.
-    for id in known {
+    // A view that is a panel only is not offered as a view; it is listed when the arrangement names it.
+    for id in known.filter(|id| !calc_skin::Arrangement::PANEL_ONLY.contains(&id.0.as_str())) {
         if !rows.iter().any(|row| row.id == *id) {
             rows.push(row(id));
         }

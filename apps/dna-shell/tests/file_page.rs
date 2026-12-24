@@ -178,7 +178,7 @@ fn dc_wunvo__print_shows_the_pages_or_says_that_the_view_cannot() {
 #[test]
 fn dc_c6urd__every_view_saves_and_opens_the_file_page() {
     let (page, done) = start(true);
-    for view in ["view.classic", "view.notebook", "view.inspector", "view.map"] {
+    for view in ["view.classic", "view.notebook", "view.map"] {
         page.session.command(view).unwrap();
         page.settle();
         assert!(page.press("Ctrl+S", Focus::Stage), "Ctrl+S in {view}");

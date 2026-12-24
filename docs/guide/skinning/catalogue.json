@@ -773,7 +773,7 @@
     {"args":{},"does":"In the dependency tree, opens or closes the branch at the focus, or the one named in the argument.","enabled_when":"!editing && !mode:key-tips","id":"inspector.dependency-toggle","label":"Toggle dependency branch"},
     {"args":null,"does":"Shows the Inspector's Dependents tab: what reads the inspected cell. Opens the panel when it is not on show.","id":"inspector.dependents","label":"Dependents"},
     {"args":null,"does":"Opens the cell details in the Inspector, or closes them.","id":"inspector.details","label":"Cell details"},
-    {"args":null,"does":"Opens the Inspector as a panel beside the view, or closes that panel.","id":"inspector.dock","label":"Inspector panel"},
+    {"args":null,"chords":[{"chord":"Ctrl+Alt+2","layer":"shell"},{"chord":"Alt+Shift+2","layer":"shell"}],"does":"Opens the Inspector as a panel beside the view, or closes that panel.","id":"inspector.dock","label":"Inspector"},
     {"args":null,"does":"Moves the Inspector panel to the other side; opens it on the right when it is closed.","id":"inspector.dock-side","label":"Move Inspector panel"},
     {"args":null,"does":"Switches to the Inspector view, which fills the stage.","id":"inspector.enlarge","label":"Enlarge Inspector"},
     {"args":{},"does":"Lists the rows behind one line of the contributions trace. The arguments name the inspected cell and the line; refused when the inspected cell changed.","id":"inspector.filter","label":"Show rows from Trace"},
@@ -945,7 +945,7 @@
     {"args":null,"does":"Closes the view beside the one on the stage.","id":"view.close-companion","label":"Close the view beside this one"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Opens the view with the given id beside the one on the stage.","id":"view.companion","label":"Open a view beside this one"},
     {"args":null,"does":"Puts the Forms maker on the stage.","id":"view.forms","label":"Show App builder"},
-    {"args":null,"chords":[{"chord":"Ctrl+Alt+2","layer":"shell"},{"chord":"Alt+Shift+2","layer":"shell"}],"does":"Puts the Inspector on the stage.","id":"view.inspector","label":"Show Inspector"},
+    {"args":null,"does":"Puts the Inspector on the stage.","id":"view.inspector","label":"Show Inspector"},
     {"args":null,"chords":[{"chord":"Alt+ArrowLeft","layer":"component","when":"!editing"}],"does":"Goes back to the view, panel or cell that was there before a macro changed it.","enabled_when":"!editing","id":"view.macro-back","label":"Previous view or cell"},
     {"args":null,"chords":[{"chord":"Ctrl+Alt+4","layer":"shell"},{"chord":"Alt+Shift+4","layer":"shell"}],"does":"Puts the Model map on the stage.","id":"view.map","label":"Show Model map"},
     {"args":null,"chords":[{"chord":"Ctrl+Alt+3","layer":"shell"},{"chord":"Alt+Shift+3","layer":"shell"}],"does":"Puts the Notebook on the stage.","id":"view.notebook","label":"Show Notebook"},
@@ -1375,6 +1375,7 @@
   ],
   "tools": [
     "table.row-panel",
-    "explorer.dock"
+    "explorer.dock",
+    "inspector.dock"
   ]
 }
