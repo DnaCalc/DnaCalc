@@ -2934,6 +2934,8 @@ pub enum Operation {
     /// A person's approval is limited to this open workbook.
     EnableFileMacros { workbook: WorkbookId },
     RunMacro { approval: u64 },
+    /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
+    ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
     RestoreCheckpoint { workbook: WorkbookId, entry: EntryId },
     /// Stage model changes from an agent without changing the workbook.
     Propose(Proposal),

@@ -19,7 +19,7 @@ use calcvba_com::platform::portable::{PortableDispatch, PortableObjectFactory};
 use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, HostObjectServices};
 use calcvba_host_api::{HostObject, InterfaceId, TypedContext, TypedFault};
 use calcvba_runtime::{ObjectRefExt, Variant};
-use calc_object_model::ObjectKey;
+use calc_object_model::{InvokeKind, Member, ObjectKey, ReportItem};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeSet,
@@ -33,6 +33,8 @@ pub use calcforms_calcvba_adapter::surface::SharedShaper;
 pub use calc_form_drawing::{LetterWidths, PageLetters};
 use calc_form_drawing as drawing;
 pub use message_link::{LETTERS_MARK, MessageLink};
+
+pub(crate) use sheet::{SHEET_CONTROLS_MODULE, TURN_SHEET_CONTROLS};
 
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
@@ -195,14 +197,54 @@ pub fn compose_sheet(source: &str, controls: &SheetControls) -> Result<String, S
         out.push('\n');
     }
     procedures.lines().for_each(|line| push_own_line(&mut out, line));
+    focus_events(source, controls).lines().for_each(|line| push_own_line(&mut out, line));
     Ok(out)
 }
+
+/// A control on a sheet has GotFocus and LostFocus where the same control on a form has Enter and Exit: the module's
+/// handlers are called from those.
+fn focus_events(source: &str, controls: &SheetControls) -> String {
+    let source = source.to_ascii_lowercase();
+    let has = |procedure: String| {
+        let procedure = procedure.to_ascii_lowercase();
+        source.lines().any(|line| {
+            let mut words = line.split(|c: char| c.is_whitespace() || c == '(').filter(|word| !word.is_empty());
+            let first = words.find(|word| !matches!(*word, "private" | "public" | "friend" | "static"));
+            first == Some("sub") && words.next() == Some(procedure.as_str())
+        })
+    };
+    let mut own = String::new();
+    for PersistedControl { name, .. } in &controls.controls {
+        for (event, parameters, handler) in [("Enter", "", "GotFocus"), ("Exit", "ByVal Cancel As MSForms.ReturnBoolean", "LostFocus")] {
+            if has(format!("{name}_{handler}")) && !has(format!("{name}_{event}")) {
+                own.push_str(&format!("Private Sub {name}_{event}({parameters})\n    {name}_{handler}\nEnd Sub\n"));
+            }
+        }
+    }
+    own
+}
+
+const OLE_MEMBER: &str = "CalcFormsHostOleMember";
+/// Reads or sets a property of a sheet's control. `Member` "" gives the class.
+const OLE_MEMBER_SOURCE: &str = "\
+Public Function CalcFormsHostOleMember(ByVal Sheet As String, ByVal Name As String, ByVal Member As String, ByVal Puts As Boolean, ByVal Value As Variant) As Variant
+    Dim Control As Object
+    Set Control = CalcFormsHostSheetControl(Sheet, Name)
+    If Member = \"\" Then
+        CalcFormsHostOleMember = TypeName(Control)
+    ElseIf Puts Then
+        VBA.CallByName Control, Member, VBA.vbLet, Value
+    Else
+        CalcFormsHostOleMember = VBA.CallByName(Control, Member, VBA.vbGet)
+    End If
+End Function
+";
 
 /// The module that a project with controls on its sheets has beside them.
 pub fn sheet_controls_module(sheets: &[SheetControls]) -> ProjectModule {
     let unit = sheet::sheet_controls_module(sheets);
     let mut source = String::new();
-    unit.source.lines().for_each(|line| push_own_line(&mut source, line));
+    unit.source.lines().chain(OLE_MEMBER_SOURCE.lines()).for_each(|line| push_own_line(&mut source, line));
     ProjectModule { name: unit.module_name, source, kind: ModuleKind::Standard }
 }
 
@@ -601,16 +643,146 @@ pub(crate) fn build_sheet_controls(session: Weak<calcvba_host::OwnedSession>) {
     let _ = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::BUILD_SHEET_CONTROLS, &[]);
 }
 
-/// The control `name` of a sheet, for code that has the sheet as an Object.
-pub(crate) fn sheet_control(space: usize, sheet: &ObjectKey, name: &str) -> Option<Variant> {
-    let (session, module) = SHEETS.with(|sheets| {
+/// The project whose controls are on `sheet`, and the sheet's module.
+fn control_sheet(space: usize, sheet: &ObjectKey) -> Option<(Rc<calcvba_host::OwnedSession>, String)> {
+    SHEETS.with(|sheets| {
         let sheets = sheets.borrow();
         let own = sheets.iter().rev().find(|own| own.space == space && own.sheet == *sheet)?;
         Some((own.session.upgrade()?, own.module.clone()))
-    })?;
+    })
+}
+
+/// The member of an `OLEObject` that its running control answers for, or the error's number and text. `None` for any
+/// other object and for the members that the workbook's model knows.
+pub(crate) fn ole_member(space: usize, object: &ObjectKey, member: &Member, values: &[Variant]) -> Option<Result<Variant, (i32, String)>> {
+    let ObjectKey::Report { workbook, sheet, item: ReportItem::OleObject(name) } = object else { return None };
+    let own = match member.name.as_str() {
+        "Object" | "progID" | "OLEType" | "Left" | "Top" | "Width" | "Height" | "Visible" | "Enabled" => member.name.as_str(),
+        "LinkedCell" => "ControlSource",
+        "ListFillRange" => "RowSource",
+        _ => return None,
+    };
+    let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
+    let control = sheet_control(space, &sheet, name)?;
+    match own {
+        "Object" => return Some(Ok(control)),
+        // xlOLEControl
+        "OLEType" => return Some(Ok(Variant::from_i32(2))),
+        _ => {}
+    }
+    let (session, module) = control_sheet(space, &sheet)?;
+    let call = |member: &str, puts: bool, value: Variant| {
+        let args = [
+            Variant::from_string(module.as_str()),
+            Variant::from_string(name.as_str()),
+            Variant::from_string(member),
+            Variant::from_bool(puts),
+            value,
+        ];
+        call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, OLE_MEMBER, &args)
+    };
+    let puts = matches!(member.invoke, InvokeKind::Put | InvokeKind::Putref);
+    let answer = match (own, puts) {
+        ("progID", _) => {
+            let class = call("", false, Variant::empty())?.ok()?.as_bstr()?.to_string();
+            Ok(Variant::from_string(format!("Forms.{class}.1").as_str()))
+        }
+        (_, true) => call(own, true, values.last()?.clone())?.map(|_| Variant::empty()),
+        (_, false) => call(own, false, Variant::empty())?,
+    };
+    Some(answer.map_err(|_| (1004, format!("Unable to {} the {} property of the OLEObject class", if puts { "set" } else { "get" }, member.name))))
+}
+
+/// The control `name` of a sheet, for code that has the sheet as an Object.
+pub(crate) fn sheet_control(space: usize, sheet: &ObjectKey, name: &str) -> Option<Variant> {
+    let (session, module) = control_sheet(space, sheet)?;
     let args = [Variant::from_string(module.as_str()), Variant::from_string(name)];
     let control = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::FIND_SHEET_CONTROL, &args)?.ok()?;
     control.as_object_ref().is_some_and(|object| !object.is_nothing_placeholder()).then_some(control)
+}
+
+/// A control on a sheet as it is now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlDrawing {
+    pub name: String,
+    /// Its place, in points from the sheet's corner.
+    pub place: [f32; 4],
+    pub visible: bool,
+    /// An SVG picture of that size.
+    pub picture: String,
+}
+
+/// The controls of a sheet as they are now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SheetDrawing {
+    /// Tells this drawing from the ones before.
+    scene: u64,
+    pub controls: Vec<ControlDrawing>,
+    /// The list that the control with the focus holds open: its place, in points from the sheet's corner,
+    /// and its picture.
+    pub list: Option<([f32; 4], String)>,
+    /// The control that takes the keys, or nothing.
+    pub focus: String,
+    /// The mouse pointer over them, as MousePointer numbers them.
+    pub pointer: i32,
+    /// After how many ms the arrow that the mouse holds goes a step further.
+    pub repeat: Option<u32>,
+}
+
+/// Draw the controls on the sheet of `module`, after `known`, their last drawing. Also gives the text that a
+/// Ctrl+C in one of them took. `None` when they can't be made, or a macro of the project runs.
+pub(crate) fn draw_sheet(
+    session: Weak<calcvba_host::OwnedSession>,
+    module: &str,
+    known: Option<&SheetDrawing>,
+) -> Option<(SheetDrawing, Option<String>)> {
+    let session = session.upgrade()?;
+    let call = |procedure: &str, args: &[Variant]| {
+        let answer = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, procedure, args)?.ok()?;
+        answer.as_bstr().map(|text| text.to_string())
+    };
+    let module = Variant::from_string(module);
+    let turn = |input: &str| sheet::SheetTurn::read(&call(sheet::TURN_SHEET_CONTROLS, &[module.clone(), Variant::from_string(input)])?);
+    let mut now = turn("")?;
+    let scene = if known.is_some_and(|known| known.scene == now.scene) {
+        None
+    } else {
+        let mut scene = surface().snapshot().ok()?.scene;
+        if scene.as_ref().is_none_or(|scene| scene.frame_hash != now.scene) {
+            // Another form drew since.
+            now = turn("repaint")?;
+            scene = surface().snapshot().ok()?.scene;
+        }
+        scene
+    };
+    DRAWN.set(false);
+    let mut drawing =
+        SheetDrawing { scene: now.scene, focus: now.focus, pointer: now.pointer, repeat: now.repeat, ..SheetDrawing::default() };
+    match (scene, known) {
+        (Some(scene), _) => {
+            let places = sheet::SheetPlace::read(&call(sheet::PLACE_SHEET_CONTROLS, &[module.clone()])?)?;
+            let picture = |node, [x, y, w, h]: [f32; 4]| drawing::svg(&scene, node, x, y, w, h);
+            drawing.controls = places
+                .into_iter()
+                .filter_map(|own| {
+                    let place = [own.left, own.top, own.width, own.height];
+                    // A hidden control has no node.
+                    let picture = if own.visible { picture(own.node, place)? } else { String::new() };
+                    Some(ControlDrawing { name: own.name, place, visible: own.visible, picture })
+                })
+                .collect();
+            drawing.list = now.list.and_then(|node| {
+                let place = drawing::place_of(&scene, node)?;
+                Some((place, picture(node, place)?))
+            });
+        }
+        (None, Some(known)) => {
+            drawing.controls.clone_from(&known.controls);
+            drawing.list.clone_from(&known.list);
+        }
+        (None, None) => return None,
+    }
+    Some((drawing, now.copied))
 }
 
 /// Call a procedure of a project whose own macro may be running. `None` without such a procedure.

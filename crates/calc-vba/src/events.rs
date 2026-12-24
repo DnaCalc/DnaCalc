@@ -130,6 +130,15 @@ impl LoadedProject {
     pub fn build_sheet_controls(&self) {
         crate::calcforms::build_sheet_controls(self.session.form_session());
     }
+    /// The controls on the sheet of `module` as they are now, after `known`, their last drawing, and the text
+    /// that a Ctrl+C in one of them took. Their cells are read, so the workbook's session must be lent.
+    pub fn draw_sheet_controls(
+        &self,
+        module: &str,
+        known: Option<&crate::calcforms::SheetDrawing>,
+    ) -> Option<(crate::calcforms::SheetDrawing, Option<String>)> {
+        crate::calcforms::draw_sheet(self.session.form_session(), module, known)
+    }
     pub fn reset(&self) -> Result<(), String> {
         calcvba_host_api::Session::reset(&*self.session).map_err(|e| e.to_string())
     }
