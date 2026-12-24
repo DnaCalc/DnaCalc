@@ -9,6 +9,11 @@ description = "DNA Calc's own forms on CalcForms: a form as data in, its drawing
 [package.metadata.dnacalc]
 portability = "portable"
 
+[features]
+# The view in a page. A program that shows forms in windows of its own does without it.
+default = ["page"]
+page = ["dep:dna-skin-runtime", "dep:js-sys", "dep:leptos", "dep:wasm-bindgen", "dep:web-sys"]
+
 [dependencies]
 calc-form-drawing = { path = "../../crates/calc-form-drawing" }
 calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "eef4ad99af9e5d026082e2471a07aa851781369d", default-features = false }
@@ -18,9 +23,9 @@ calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "22ecc1e18
 calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "22ecc1e1895aae5612fb147adf8392888562f4ce", default-features = false }
 calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "22ecc1e1895aae5612fb147adf8392888562f4ce" }
 calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "22ecc1e1895aae5612fb147adf8392888562f4ce" }
-dna-skin-runtime = { path = "../dna-skin-runtime" }
-js-sys = "=0.3.94"
-leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
+dna-skin-runtime = { path = "../dna-skin-runtime", optional = true }
+js-sys = { version = "=0.3.94", optional = true }
+leptos = { version = "=0.8.19", default-features = false, features = ["csr"], optional = true }
 serde_json = "=1.0.154"
-wasm-bindgen = "=0.2.117"
-web-sys = { version = "=0.3.94", features = ["Clipboard", "Navigator", "Window"] }
+wasm-bindgen = { version = "=0.2.117", optional = true }
+web-sys = { version = "=0.3.94", features = ["Clipboard", "Navigator", "Window"], optional = true }

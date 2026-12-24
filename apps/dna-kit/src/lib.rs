@@ -23,6 +23,7 @@ pub mod fill_lists;
 pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod focus_cell;
+pub mod form_panes;
 pub mod formula_bar;
 pub mod live_tree;
 mod functions;

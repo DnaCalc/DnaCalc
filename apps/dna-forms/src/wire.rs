@@ -1,0 +1,219 @@
+//! A form and what the person did as JSON, for a program that shows forms without being built with this crate: an
+//! add-in that puts one in a task pane.
+//!
+//! ```json
+//! { "title": "Order", "width": 180, "height": 200, "controls": [
+//!     { "id": "customer", "kind": "text", "place": [6, 24, 168, 18], "value": "Contoso" },
+//!     { "id": "save", "kind": "button", "place": [6, 48, 60, 20], "caption": "Save", "default": true } ] }
+//! ```
+//!
+//! Its answers are `{ "event": "changed", "id": "customer", "value": "Fabrikam" }` and
+//! `{ "event": "pressed", "id": "save" }`.
+
+use crate::form::{Choose, Control, Event, Form, Kind, Place, Value};
+use serde_json::{Value as Json, json};
+
+type Result<T> = std::result::Result<T, String>;
+
+fn number(json: &Json, name: &str) -> Result<f64> {
+    json[name].as_f64().filter(|number| number.is_finite()).ok_or_else(|| format!("{name} is not a number"))
+}
+
+fn words(json: &Json, name: &str) -> Result<String> {
+    match &json[name] {
+        Json::Null => Ok(String::new()),
+        Json::String(text) => Ok(text.clone()),
+        _ => Err(format!("{name} is not a text")),
+    }
+}
+
+fn flag(json: &Json, name: &str, otherwise: bool) -> Result<bool> {
+    match &json[name] {
+        Json::Null => Ok(otherwise),
+        Json::Bool(flag) => Ok(*flag),
+        _ => Err(format!("{name} is neither true nor false")),
+    }
+}
+
+fn name(json: &Json) -> Result<String> {
+    let id = words(json, "id")?;
+    if id.is_empty() || id.contains(['\t', '\r', '\n']) {
+        return Err("a control has no id, or one with a tab or a line end".into());
+    }
+    Ok(id)
+}
+
+/// Read a form. What it says that no form has is an error, so that a wrong name does not go unseen.
+pub fn form(text: &str) -> Result<Form> {
+    let json: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    known(&json, &["title", "width", "height", "controls"])?;
+    let mut controls: Vec<Control> = Vec::new();
+    for entry in json["controls"].as_array().ok_or("controls is not a list")? {
+        let id = name(entry)?;
+        let made = control(entry, id.clone()).map_err(|why| format!("{id}: {why}"))?;
+        if controls.iter().any(|other| other.id == id) {
+            return Err(format!("two controls are called {id}"));
+        }
+        if let Some(parent) = &made.parent
+            && !controls.iter().any(|other| other.id == *parent && other.kind == Kind::Group)
+        {
+            return Err(format!("{id}: no group {parent} stands before it"));
+        }
+        controls.push(made);
+    }
+    Ok(Form { title: words(&json, "title")?, width: number(&json, "width")?, height: number(&json, "height")?, controls })
+}
+
+fn known(json: &Json, names: &[&str]) -> Result<()> {
+    let members = json.as_object().ok_or("not an object")?;
+    match members.keys().find(|name| !names.contains(&name.as_str())) {
+        Some(name) => Err(format!("there is no {name}")),
+        None => Ok(()),
+    }
+}
+
+fn control(json: &Json, id: String) -> Result<Control> {
+    const COMMON: [&str; 11] =
+        ["id", "kind", "place", "parent", "caption", "key", "tip", "enabled", "shown", "bold", "value"];
+    let word = words(json, "kind")?;
+    let own: &[&str] = match word.as_str() {
+        "label" => &["wrap"],
+        "text" => &["lines", "secret", "locked", "most"],
+        "choice" => &["group"],
+        "button" => &["default"],
+        "list" => &["columns", "choose", "marks", "items"],
+        "drop" | "combo" | "tabs" => &["items"],
+        "group" | "check" | "toggle" | "spin" => &[],
+        _ => return Err(format!("there is no kind {word:?}")),
+    };
+    known(json, &[&COMMON, own].concat())?;
+    let kind = match word.as_str() {
+        "label" => Kind::Label { wrap: flag(json, "wrap", false)? },
+        "text" => Kind::Text {
+            lines: flag(json, "lines", false)?,
+            secret: flag(json, "secret", false)?,
+            locked: flag(json, "locked", false)?,
+            most: json["most"].as_u64().unwrap_or(0) as u32,
+        },
+        "choice" => Kind::Choice { group: words(json, "group")? },
+        "button" => Kind::Button { default: flag(json, "default", false)? },
+        "list" => Kind::List {
+            columns: json["columns"].as_array().into_iter().flatten().filter_map(Json::as_f64).collect(),
+            choose: match words(json, "choose")?.as_str() {
+                "" | "one" => Choose::One,
+                "many" => Choose::Many,
+                "extended" => Choose::Extended,
+                other => return Err(format!("choose is one, many or extended, not {other}")),
+            },
+            marks: flag(json, "marks", false)?,
+        },
+        "drop" => Kind::Drop,
+        "combo" => Kind::Combo,
+        "tabs" => Kind::Tabs,
+        "check" => Kind::Check,
+        "toggle" => Kind::Toggle,
+        "spin" => Kind::Spin,
+        _ => Kind::Group,
+    };
+    let place: Vec<f64> = json["place"].as_array().into_iter().flatten().filter_map(Json::as_f64).collect();
+    let [x, y, w, h] = place[..] else { return Err("place is not [left, top, width, height]".into()) };
+    let items = json["items"].as_array().into_iter().flatten().map(|row| match row {
+        Json::Array(cells) => cells.iter().map(shown).collect(),
+        cell => vec![shown(cell)],
+    });
+    let value = match (&kind, &json["value"]) {
+        (Kind::Text { .. } | Kind::Combo, Json::Null) => Value::Text(String::new()),
+        (Kind::Text { .. } | Kind::Combo, value) => Value::Text(shown(value)),
+        (Kind::Check | Kind::Toggle | Kind::Choice { .. }, value) => Value::Flag(Some(value.as_bool().unwrap_or(false))),
+        (Kind::List { .. } | Kind::Drop | Kind::Tabs, Json::Array(rows)) => {
+            Value::Rows(rows.iter().filter_map(Json::as_u64).map(|row| row as usize).collect())
+        }
+        (Kind::List { .. } | Kind::Drop | Kind::Tabs, value) => {
+            Value::Rows(value.as_u64().map(|row| row as usize).into_iter().collect())
+        }
+        _ => Value::None,
+    };
+    Ok(Control {
+        parent: Some(words(json, "parent")?).filter(|parent| !parent.is_empty()),
+        caption: words(json, "caption")?,
+        key: words(json, "key")?.chars().next(),
+        tip: words(json, "tip")?,
+        enabled: flag(json, "enabled", true)?,
+        shown: flag(json, "shown", true)?,
+        bold: flag(json, "bold", false)?,
+        items: items.collect(),
+        value,
+        ..Control::new(id, kind, Place { x, y, w, h })
+    })
+}
+
+fn shown(value: &Json) -> String {
+    match value {
+        Json::Null => String::new(),
+        Json::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// What the person did, as JSON. `None` for what only the kinds report that [`form`] doesn't read.
+pub fn event(event: &Event) -> Option<Json> {
+    Some(match event {
+        Event::Changed { id, value } => {
+            let value = match value {
+                Value::Text(text) => json!(text),
+                Value::Flag(flag) => json!(flag),
+                Value::Rows(rows) => json!(rows),
+                Value::Number(number) => json!(number),
+                Value::None | Value::Color(_) | Value::Face(_) => return None,
+            };
+            json!({ "event": "changed", "id": id, "value": value })
+        }
+        Event::Pressed { id } => json!({ "event": "pressed", "id": id }),
+        Event::Stepped { id, up } => json!({ "event": "stepped", "id": id, "up": up }),
+        Event::Opened { id, row } => json!({ "event": "opened", "id": id, "row": row }),
+        _ => return None,
+    })
+}
+
+/// The form has another room now, in points. Its owner can answer with a form that fills it.
+pub fn resized(width: f64, height: f64) -> Json {
+    json!({ "event": "resized", "width": width, "height": height })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_form_is_read_with_its_values_and_defaults() {
+        let form = form(
+            r#"{ "title": "Order", "width": 180, "height": 90, "controls": [
+                { "id": "g", "kind": "group", "place": [0, 0, 180, 60], "caption": "Who" },
+                { "id": "c", "kind": "text", "parent": "g", "place": [6, 14, 100, 18], "value": "Contoso" },
+                { "id": "u", "kind": "drop", "place": [6, 34, 60, 18], "items": ["box", ["each", 1]], "value": 1 } ] }"#,
+        )
+        .unwrap();
+        assert_eq!((form.title.as_str(), form.width, form.controls.len()), ("Order", 180.0, 3));
+        assert_eq!(form.controls[1].value, Value::Text("Contoso".into()));
+        assert_eq!(form.controls[1].parent.as_deref(), Some("g"));
+        assert_eq!(form.controls[2].items, [vec!["box".to_owned()], vec!["each".to_owned(), "1".to_owned()]]);
+        assert_eq!(form.controls[2].value, Value::Rows(vec![1]));
+        assert!(form.controls[2].enabled);
+    }
+
+    #[test]
+    fn a_wrong_form_says_what_is_wrong() {
+        let one = |control: &str| form(&format!(r#"{{ "width": 1, "height": 1, "controls": [{control}] }}"#)).unwrap_err();
+        assert_eq!(one(r#"{ "id": "a", "kind": "knob", "place": [0,0,1,1] }"#), "a: there is no kind \"knob\"");
+        assert_eq!(one(r#"{ "id": "a", "kind": "text", "place": [0,0,1,1], "text": "x" }"#), "a: there is no text");
+        assert_eq!(one(r#"{ "id": "a", "kind": "text" }"#), "a: place is not [left, top, width, height]");
+        assert_eq!(one(r#"{ "id": "a", "kind": "check", "parent": "g", "place": [0,0,1,1] }"#), "a: no group g stands before it");
+    }
+
+    #[test]
+    fn events_are_told_as_json() {
+        let changed = Event::Changed { id: "c".into(), value: Value::Rows(vec![2]) };
+        assert_eq!(event(&changed).unwrap().to_string(), r#"{"event":"changed","id":"c","value":[2]}"#);
+        assert_eq!(event(&Event::SubmenuLeft { id: "m".into() }), None);
+    }
+}

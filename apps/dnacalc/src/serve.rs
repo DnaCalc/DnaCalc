@@ -662,13 +662,13 @@ impl calc_skin_host::AddinProvider for ServedAddins<'_> {
         self.page.unload(addin)
     }
 
-    fn run(&mut self, _: &calc_skin::AddinSummary, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {
+    fn run(&mut self, addin: &calc_skin::AddinSummary, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {
         let hosts = self.conns.values().flat_map(|conn| conn.channels.values()).filter_map(|entry| match entry {
             Entry::Skin(skin, _) => Some(skin.host()),
             Entry::Office(_) => None,
         });
         let host = hosts.into_iter().find(|host| host.workbook() == workbook).ok_or("The workbook it was asked for is closed.")?;
-        self.macros.run(host, command, |workbook| self.addins.run_command_on(command, workbook))
+        self.macros.run(host, Some(&addin.id), command, |workbook| self.addins.run_command_on(command, workbook))
     }
 }
 
@@ -1053,7 +1053,7 @@ impl Owner {
             self.bound = self.active;
         }
         let Entry::Skin(skin, _) = entry else { return };
-        let ran = self.macros.run(skin.host(), "an add-in's macro", |workbook| self.addins.run_queued_macros(workbook));
+        let ran = self.macros.run(skin.host(), None, "an add-in's macro", |workbook| self.addins.run_queued_macros(workbook));
         if let Err(reason) = ran {
             let _ = conn.out.send(Out::Fail(format!("an add-in macro failed: {reason}")));
         }
@@ -1657,7 +1657,7 @@ mod tests {
         owner.text(1, calc_skin_host::SKIN_HANDSHAKE).unwrap();
         owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
         let addin = owner.desk.list().addins.remove(0);
-        assert_eq!(addin.features.commands, ["FillSquares"]);
+        assert_eq!(addin.features.commands, ["FillSquares", "OrdersEvent", "ShowOrders"]);
         let workbook = {
             let Some(Entry::Skin(skin, _)) = owner.conns[&1].channels.get(&1) else { panic!("a skin channel") };
             skin.host().workbook()
