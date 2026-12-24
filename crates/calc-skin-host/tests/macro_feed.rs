@@ -817,11 +817,11 @@ fn dc_20efh__a_new_connection_and_a_reconnect_are_seeded_with_status_and_mark() 
     com(&runtime, &session, "CutCopyMode", Some(AutoValue::Bool(false)));
     page.welcome().unwrap();
     assert_eq!(told(&page)[0], (Some(None), Some(None)));
-    // A reconnect while painting is held still gets the status.
+    // A reconnect while painting is held gets the status, and a first picture of what stands now.
     com(&runtime, &session, "ScreenUpdating", Some(AutoValue::Bool(false)));
     com(&runtime, &session, "StatusBar", Some(AutoValue::text("Still working")));
     page.welcome().unwrap();
-    assert_eq!(told(&page), vec![(Some(Some("Still working".into())), None)]);
+    assert_eq!(told(&page), vec![(Some(Some("Still working".into())), Some(None))]);
 }
 
 /// dc-rp33q: a page takes over what a macro's `Range.Copy` marked and pastes it as it was copied. COM and the other

@@ -1179,6 +1179,97 @@ impl WorkbookAutomation {
         })?
     }
 
+    // --- ActiveX controls and embedded objects ---------------------------------------------------
+
+    /// The worksheet's ActiveX controls and embedded objects, from the bottom of the drawing. The project of an open
+    /// workbook answers for its running controls before these members do (calc-vba `calcforms::ole_member`).
+    fn ole_objects_of(session: &HostSession, sheet: SheetId) -> Vec<&Shape> {
+        let host = session.host();
+        let shapes = host.shapes(sheet);
+        host.drawing_order(sheet)
+            .into_iter()
+            .filter_map(|item| match item {
+                crate::DrawingItem::Shape(id) => shapes.iter().find(|shape| shape.id == id),
+                _ => None,
+            })
+            .filter(|shape| matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object")))
+            .collect()
+    }
+    fn ole_name(target: &ObjectRef) -> Result<&str, AutoError> {
+        match &target.key {
+            ObjectKey::Report { item: ReportItem::OleObject(name), .. } => Ok(name),
+            _ => Err(geometry::type_mismatch()),
+        }
+    }
+    fn ole_object<T>(&self, target: &ObjectRef, read: impl Fn(usize, &Shape) -> T) -> Result<T, AutoError> {
+        let name = Self::ole_name(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let objects = Self::ole_objects_of(session, sheet);
+            let at = objects.iter().position(|shape| shape.name.eq_ignore_ascii_case(name));
+            at.map(|at| read(at, objects[at])).ok_or_else(|| AutoError::excel(424, "Object required"))
+        })
+    }
+    /// The same object as a member of `Shapes`.
+    fn ole_shape(&self, target: &ObjectRef) -> Result<ObjectRef, AutoError> {
+        let id = self.ole_object(target, |_, shape| shape.id)?;
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let AutoValue::Object(shape) = report(workbook, sheet, "Shape", ReportItem::Shape(id)) else {
+            return Err(geometry::type_mismatch());
+        };
+        Ok(shape)
+    }
+    pub(super) fn ole_objects_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.read_host(target, |session, sheet, _| Ok(AutoValue::I4(Self::ole_objects_of(session, sheet).len() as i32)))
+    }
+    /// `OLEObjects(Index)` by place or name; 1004 for one that is not there.
+    pub(super) fn ole_objects_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let (workbook, _, _) = Self::report_key(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let objects = Self::ole_objects_of(session, sheet);
+            let found = match call.arg(0) {
+                AutoValue::Text(name) => {
+                    let name = name.to_string_lossy();
+                    objects.iter().find(|shape| shape.name.eq_ignore_ascii_case(&name))
+                }
+                other => usize::try_from(geometry::integer(other)? - 1).ok().and_then(|at| objects.get(at)),
+            };
+            let found = found
+                .ok_or_else(|| AutoError::excel(1004, "Unable to get the OLEObjects property of the Worksheet class"))?;
+            Ok(report(workbook, sheet, "OLEObject", ReportItem::OleObject(found.name.clone())))
+        })
+    }
+    pub(super) fn ole_object_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.ole_object(target, |_, shape| AutoValue::text(&shape.name))
+    }
+    pub(super) fn ole_object_index(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.ole_object(target, |at, _| AutoValue::I4(at as i32 + 1))
+    }
+    pub(super) fn ole_object_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.ole_object(target, |_, shape| AutoValue::Bool(!shape.hidden))
+    }
+    pub(super) fn ole_object_top_left_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.shape_top_left_cell(&self.ole_shape(target)?, call)
+    }
+    pub(super) fn ole_object_left(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.shape_left(&self.ole_shape(target)?, call)
+    }
+    pub(super) fn ole_object_top(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.shape_top(&self.ole_shape(target)?, call)
+    }
+    pub(super) fn ole_object_width(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.shape_width(&self.ole_shape(target)?, call)
+    }
+    pub(super) fn ole_object_height(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.shape_height(&self.ole_shape(target)?, call)
+    }
+
     // --- shapes ---------------------------------------------------------------------------------
 
     fn shape_id_of(target: &ObjectRef) -> Result<u32, AutoError> {

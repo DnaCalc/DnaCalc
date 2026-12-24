@@ -5783,6 +5783,29 @@ Public Function Linked() As String
     Sheet1.Range("D3").Value2 = "plum"
     Linked = Linked & Sheet1.Pick.List(2)
 End Function
+Public Function AsObjects() As String
+    Dim Item As OLEObject, Own As OLEObjects, Box As MSForms.CheckBox
+    Set Own = Sheet1.OLEObjects
+    AsObjects = Own.Count & "|"
+    For Each Item In Own
+        AsObjects = AsObjects & Item.Index & Item.Name & " "
+    Next
+    Set Item = Sheet1.OLEObjects("flag")
+    Set Box = Item.Object
+    Box.Caption = "Found"
+    AsObjects = AsObjects & "|" & Sheet1.Flag.Caption & "|" & Item.progID & "|" & Item.LinkedCell & "|" & Item.OLEType
+    Item.Visible = False
+    Item.Enabled = False
+    AsObjects = AsObjects & "|" & Sheet1.Flag.Visible & "|" & Sheet1.Flag.Enabled & "|" & (Item.Width = Sheet1.Flag.Width)
+    Item.Visible = True
+    Item.Enabled = True
+    AsObjects = AsObjects & "|" & Item.TopLeftCell.Address & "|" & Own.Item("Pick").ListFillRange
+    Sheet1.OLEObjects("Flag").Object.Value = True
+    AsObjects = AsObjects & "|" & Sheet1.Flag.Value & "|" & Own.Item(1).Name
+    On Error Resume Next
+    Set Item = Own.Item("None")
+    AsObjects = AsObjects & "|" & Err.Number
+End Function
 Public Sub Stops()
     End
 End Sub
@@ -5821,7 +5844,7 @@ End Sub
             .unwrap()
             .unwrap();
         let mut told = Vec::new();
-        for entry in ["Saved", "LateBound", "Pressed", "Linked", "Stops", "Saved"] {
+        for entry in ["Saved", "LateBound", "Pressed", "Linked", "AsObjects", "Stops", "Saved"] {
             told.push(match project.run_procedure(&mut session, &format!("Api.{entry}"), &[]).outcome {
                 Outcome::Success(ProcedureResult::Text(text)) => format!("{entry}: {text}"),
                 other => format!("{entry}: {other:?}"),
@@ -5834,6 +5857,7 @@ End Sub
                 "LateBound: Late|Late|True|True",
                 "Pressed: Go|True|1|2",
                 "Linked: False|True|3|fig|plum",
+                "AsObjects: 4|1RunButton 2Flag 3Pick 4Odd |Found|Forms.CheckBox.1|C1|2|False|False|True|$A$1|Controls!D1:D3|True|RunButton|1004",
                 "Stops: Failed(\"backend: the run ended with End or the debugger's Reset\")",
                 "Saved: CheckBox|Ready|True|True|3|pear|fig",
             ],
@@ -5846,6 +5870,124 @@ End Sub
         let wrong_sheet = project.run_procedure(&mut session, "Api.WrongSheet", &[]).outcome;
         assert!(matches!(&wrong_sheet, Outcome::Failed(reason) if reason.contains("RunButton"))
             || matches!(wrong_sheet, Outcome::RuntimeError { number: 438, .. }), "{wrong_sheet:?}");
+    }
+}
+
+/// A person's clicks and keys on the controls of a sheet, and how the controls look then (dc-etcxb).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_person_uses_the_controls_on_a_sheet() {
+    use calc_host_vba::calcforms::SheetDrawing;
+    const SHEET_CODE: &str = r#"
+Option Explicit
+Private Sub RunButton_Click()
+    RunButton.Caption = "Pressed"
+    Me.Range("A1").Value2 = Me.Range("A1").Value2 + 1
+End Sub
+Private Sub Words_Change()
+    Me.Range("A2").Value2 = Words.Text
+End Sub
+Private Sub Words_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
+    If KeyCode = 9 Then Me.Range("A3").Value2 = "tab"
+End Sub
+Private Sub Words_GotFocus()
+    Me.Range("A4").Value2 = Me.Range("A4").Value2 & "got "
+End Sub
+Private Sub Words_LostFocus()
+    Me.Range("A4").Value2 = Me.Range("A4").Value2 & "lost "
+End Sub
+"#;
+    let bytes = workbook_with_controls(SHEET_CODE, "Option Explicit\nPublic Sub Hides()\n Sheet1.Words.Visible = False\nEnd Sub\n", concat!(
+        r#"<row r="1"><c r="D1" t="inlineStr"><is><t>apple</t></is></c><c r="E1" t="inlineStr"><is><t>pear</t></is></c></row>"#,
+        r#"<row r="2"><c r="D2" t="inlineStr"><is><t>pear</t></is></c></row><row r="3"><c r="D3" t="inlineStr"><is><t>fig</t></is></c></row>"#,
+    ), &[
+        ("RunButton", "D7053240-CE69-11CD-A777-00DD01143C57", &[], ""),
+        ("Words", "8BD21D10-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], r#"linkedCell="E1" listFillRange="Controls!D1:D3""#),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    for backend in backends() {
+        let mut session = opened(&bytes, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime)
+            .with_context(calc_vba::LoadContext::default().with_calcforms());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, Some(backend))
+            .unwrap()
+            .unwrap();
+        let sheet = project.control_sheets().next().unwrap();
+        let mut known: Option<SheetDrawing> = None;
+        let mut draw = |session: &mut _| {
+            let drawing = project.draw_sheet_controls(session, sheet, known.as_ref()).expect("the controls draw").0;
+            known = Some(drawing.clone());
+            drawing
+        };
+        let shown = |drawing: &SheetDrawing, control: &str| {
+            drawing.controls.iter().find(|own| own.name == control).map(|own| own.picture.clone()).unwrap()
+        };
+        let cell = |session: &calc_host::HostSession, row: u32, column: u32| {
+            let at = calc_value::CellKey::new(sheet, row, column).unwrap();
+            match session.host().model().cell(at) {
+                Some(calc_host::CellInput::Text(actual)) => actual.text().to_string_lossy(),
+                other => format!("{other:?}"),
+            }
+        };
+        let first = draw(&mut session);
+        assert_eq!(first.controls.len(), 3);
+        assert_eq!((first.focus.as_str(), &first.list), ("", &None), "a sheet's controls wait for the person");
+        assert!(shown(&first, "Pick").contains(">pear</text>"), "{}", shown(&first, "Pick"));
+        assert_eq!(draw(&mut session), first, "nothing changed");
+        let place = |control: &str| first.controls.iter().find(|own| own.name == control).unwrap().place;
+        let mut send = |session: &mut _, input: String| project.sheet_controls_input(session, sheet, &input).unwrap();
+        let press = |[x, y, w, h]: [f32; 4]| {
+            ["mousedown", "mouseup"].map(|kind| format!("mouse\t{kind}\t{}\t{}\t1\t0", (x + w / 2.0).floor(), (y + h / 2.0).floor()))
+        };
+
+        for input in press(place("RunButton")) {
+            send(&mut session, input);
+        }
+        let pressed = draw(&mut session);
+        assert!(shown(&pressed, "RunButton").contains(">Pressed</text>"));
+        assert_eq!(shown(&pressed, "Pick"), shown(&first, "Pick"));
+        assert!(cell(&session, 1, 1).contains('1'), "{}", cell(&session, 1, 1));
+
+        for input in press(place("Words")) {
+            send(&mut session, input);
+        }
+        for input in ["char\ta", "char\tb", "key\tkeydown\t9\t0"] {
+            send(&mut session, input.into());
+        }
+        let typed = draw(&mut session);
+        assert_eq!(typed.focus, "Words", "Tab stays in the control");
+        assert!(shown(&typed, "Words").contains(">ab</text>"));
+        assert!(cell(&session, 2, 1).contains("ab"));
+        assert!(cell(&session, 3, 1).contains("tab"));
+
+        // Back to the button and to the text box once more, which loses the focus at the ComboBox.
+        assert!(cell(&session, 4, 1).contains("got "), "{}", cell(&session, 4, 1));
+        for input in press(place("RunButton")).into_iter().chain(press(place("Words"))) {
+            send(&mut session, input);
+        }
+        assert!(cell(&session, 4, 1).contains("got lost got "), "{}", cell(&session, 4, 1));
+
+        // The arrow of the ComboBox, then the third row of its list.
+        let [x, y, w, h] = place("Pick");
+        send(&mut session, format!("mouse\tmousedown\t{}\t{}\t1\t0", (x + w - 5.0).floor(), (y + h / 2.0).floor()));
+        send(&mut session, format!("mouse\tmouseup\t{}\t{}\t1\t0", (x + w - 5.0).floor(), (y + h / 2.0).floor()));
+        let open = draw(&mut session);
+        let ([left, top, _, high], list) = open.list.clone().expect("the list is open");
+        assert!(top >= y + h - 1.0 && list.contains(">fig</text>"), "{top} {list}");
+        for input in press([left, top + high * 2.0 / 3.0, 20.0, high / 3.0]) {
+            send(&mut session, input);
+        }
+        send(&mut session, "leave".into());
+        let left = draw(&mut session);
+        assert_eq!((left.list.is_none(), left.focus.as_str()), (true, ""));
+        assert!(cell(&session, 1, 5).contains("fig"), "{}", cell(&session, 1, 5));
+        assert!(cell(&session, 4, 1).contains("got lost got lost "), "{}", cell(&session, 4, 1));
+
+        project.run_procedure(&mut session, "Api.Hides", &[]);
+        assert!(!draw(&mut session).controls.iter().find(|own| own.name == "Words").unwrap().visible);
     }
 }
 

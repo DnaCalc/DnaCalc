@@ -50,6 +50,7 @@ mod structure;
 mod style_gallery;
 mod surfaces;
 mod references;
+mod sheet_controls;
 mod sparklines;
 mod statistics;
 mod survey;
@@ -165,6 +166,7 @@ struct State {
     /// The add-ins of the program, when it offers them.
     addins: Option<Rc<AddinDesk>>,
     macros: macros::MacroSession,
+    controls: sheet_controls::SheetControls,
     selection_seq: u64,
     selection: HostSelection,
     grouped: Vec<Sheet>,
@@ -755,6 +757,7 @@ impl SkinHost {
                 rtd_connector: None,
                 addins: None,
                 macros: Default::default(),
+                controls: Default::default(),
                 selection_seq: 1,
                 selection_cause: SelectionCause::Open,
                 selection_sender: None,
@@ -819,6 +822,7 @@ impl SkinHost {
                 last_status: state.status.is_none().then_some(state.status_seq),
                 last_copy_mark: state.copy_mark.is_none().then_some(state.copy_mark_seq),
                 last_rtd: 0,
+                last_controls: 0,
                 last_baseline: 0,
                 last_save: 0,
                 last_look: state.look_revision,
@@ -1034,6 +1038,25 @@ struct Watch {
     footprint: Option<GridArea>,
 }
 
+impl Watch {
+    /// The answer now. A cold start or a busy computer can make a short answer late, and nothing in the workbook need
+    /// change after that, so a refusal for time alone would stand for good: it is asked again with twice the
+    /// time, up to 64 times what the page allowed.
+    fn answer_now(&self, state: &State) -> AnswerResult {
+        let mut budget = self.budget;
+        loop {
+            let answer = query::answer(state, &self.query, budget);
+            let late = matches!(&answer, Err(Refusal::OverBudget { counts, .. })
+                if counts.millis > budget.millis && counts.cells <= budget.cells && counts.nodes <= budget.nodes
+                    && counts.edges <= budget.edges && counts.bytes <= budget.bytes);
+            if !late || budget.millis == 0 || budget.millis >= self.budget.millis.saturating_mul(64) {
+                return answer;
+            }
+            budget.millis = budget.millis.saturating_mul(2);
+        }
+    }
+}
+
 struct Local {
     journal: CommandJournal<Result<Stamp, Refusal>>,
     watches: BTreeMap<WatchId, Watch>,
@@ -1045,6 +1068,7 @@ struct Local {
     last_status: Option<u64>,
     last_copy_mark: Option<u64>,
     last_rtd: u64,
+    last_controls: u64,
     last_baseline: u64,
     last_save: u64,
     last_look: u64,
@@ -1284,6 +1308,9 @@ impl WorkbookPort for Connection {
     }
 
     fn ask(&self, query: WorkbookQuery, budget: Budget) -> AnswerResult {
+        if matches!(query, WorkbookQuery::Objects { .. } | WorkbookQuery::PrintPreview { .. }) {
+            self.host.borrow_mut().draw_sheet_controls();
+        }
         query::answer(&self.host.borrow(), &query, budget)
     }
 
@@ -1686,6 +1713,17 @@ impl WorkbookPort for Connection {
                 let receipt = self.run_macro(&mut state, approval, None)?.expect("a run nobody can answer later ends");
                 return receipt.error.map_or(Ok(receipt.stamp), Err);
             }
+            Operation::ControlInput { workbook, sheet, control, input } => {
+                self.check_write(&state)?;
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                if workbook != before.workbook {
+                    return Err(invalid("This control belongs to another workbook."));
+                }
+                state.sheet_control_input(sheet, &control, input)?;
+                return Ok(state.stamp());
+            }
             Operation::RestoreCheckpoint { workbook, entry } => {
                 self.check_write(&state)?;
                 if !matches!(self.origin, Origin::User { .. }) {
@@ -2029,30 +2067,26 @@ impl WorkbookPort for Connection {
     }
 
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {
-        self.host.borrow_mut().follow_runtime();
+        {
+            let mut state = self.host.borrow_mut();
+            state.follow_runtime();
+            state.draw_sheet_controls();
+        }
         let state = self.host.borrow();
         let mut local = self.local.borrow_mut();
         let stamp = state.stamp();
-        if !state.session().screen_updating() && !local.macro_ended {
-            // Status is not painting: `ScreenUpdating = False` holds everything else back (HOST_LAYERS 5.6).
-            if local.last_status == Some(state.status_seq) {
-                return Ok(None);
-            }
-            local.last_status = Some(state.status_seq);
-            return Ok(Some(Frame {
-                stamp: local.last_stamp.unwrap_or(stamp),
-                events: vec![Event::StatusBar { text: state.status.clone() }],
-                updates: Vec::new(),
-            }));
-        }
+        // `ScreenUpdating = False` holds the picture back, not the status (HOST_LAYERS 5.6). A page that has no
+        // picture yet gets its first one all the same, and so does each part it newly watches.
+        let held = !state.session().screen_updating() && !local.macro_ended && local.last_stamp.is_some();
         local.macro_ended = false;
         let mut updates = Vec::new();
-        let mut events: Vec<_> = local.macro_views.drain(..).map(Event::MacroView).collect();
+        let mut events: Vec<_> = if held { Vec::new() } else { local.macro_views.drain(..).map(Event::MacroView).collect() };
         let prior = local.last_stamp;
         let selection_changed = local.last_selection != state.selection_seq;
         let chart_changed = local.last_chart_sheet != state.chart_sheet;
         let rtd = state.session().host().rtd_revision();
         let rtd_changed = local.last_rtd != rtd;
+        let controls_changed = local.last_controls != state.controls.revision;
         let baseline_changed = local.last_baseline != state.baseline_revision;
         let saved = local.last_save != state.save_revision;
         let macro_changed = local.last_macro != state.macros.epoch;
@@ -2060,6 +2094,9 @@ impl WorkbookPort for Connection {
         let addins_changed = local.last_addins != addins;
         let proposals_changed = local.last_proposal != state.proposal_revision;
         for (&watch, slot) in &mut local.watches {
+            if held && slot.answer.is_some() {
+                continue;
+            }
             let completed_snapshot = matches!(slot.query, WorkbookQuery::ConsistentBindings { .. })
                 && !state.session().has_unfinished_calculation()
                 && slot.answer.as_ref().is_some_and(|result| matches!(
@@ -2073,6 +2110,7 @@ impl WorkbookPort for Connection {
                 && !((chart_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Summary))
                 && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
+                && !(controls_changed && matches!(slot.query, WorkbookQuery::Objects { .. }))
                 && !(addins_changed && matches!(slot.query, WorkbookQuery::Addins))
                 && !(baseline_changed && matches!(
                     slot.query,
@@ -2091,7 +2129,7 @@ impl WorkbookPort for Connection {
             {
                 continue;
             }
-            let answer = query::answer(&state, &slot.query, slot.budget);
+            let answer = slot.answer_now(&state);
             let same = prior.is_some_and(|previous| previous.workbook == stamp.workbook)
                 // A page sends the view revision of this answer back with its next edit.
                 && !(matches!(slot.query, WorkbookQuery::ViewPart)
@@ -2122,6 +2160,10 @@ impl WorkbookPort for Connection {
         if local.last_status != Some(state.status_seq) {
             local.last_status = Some(state.status_seq);
             events.push(Event::StatusBar { text: state.status.clone() });
+        }
+        if held {
+            let stamp = prior.unwrap_or(stamp);
+            return Ok((!updates.is_empty() || !events.is_empty()).then_some(Frame { stamp, events, updates }));
         }
         if local.last_copy_mark != Some(state.copy_mark_seq) {
             local.last_copy_mark = Some(state.copy_mark_seq);
@@ -2164,6 +2206,7 @@ impl WorkbookPort for Connection {
         local.last_selection = state.selection_seq;
         local.last_chart_sheet = state.chart_sheet;
         local.last_rtd = rtd;
+        local.last_controls = state.controls.revision;
         local.last_baseline = state.baseline_revision;
         local.last_save = state.save_revision;
         local.last_proposal = state.proposal_revision;
@@ -2458,7 +2501,7 @@ impl Connection {
             return false;
         }
         let Ok(session) = state.session.try_borrow() else { return false };
-        if !session.screen_updating() && !local.macro_ended {
+        if !session.screen_updating() && !local.macro_ended && local.last_stamp.is_some() {
             return state.feed.has_pending() || local.last_status != Some(state.status_seq);
         }
         if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() {
@@ -2469,6 +2512,8 @@ impl Connection {
             || local.last_selection != state.selection_seq
             || local.last_status != Some(state.status_seq)
             || local.last_copy_mark != Some(state.copy_mark_seq)
+            || state.controls.due
+            || local.last_controls != state.controls.revision
             || local.last_rtd != session.host().rtd_revision()
             || local.last_baseline != state.baseline_revision
             || local.last_save != state.save_revision

@@ -773,6 +773,9 @@ pub struct WorksheetGeometry {
     /// The areas of the sheet's PivotTables, without their report filters. New in 1.40.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_tables: Vec<Area>,
+    /// The name of each PivotTable, and whether it is still empty, in the order of `pivot_tables`. New in 1.62.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pivot_names: Vec<PivotName>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
@@ -2498,6 +2501,15 @@ pub enum TableOption {
     FilterButton,
 }
 
+/// What the worksheet shows of a PivotTable before it has fields.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotName {
+    pub name: String,
+    /// No field stands in its rows, columns or values. Its cells hold nothing, and the worksheet draws a frame with
+    /// the name over its area.
+    pub empty: bool,
+}
+
 /// What the Table Design tab shows of a table.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableFacts {
@@ -2934,6 +2946,8 @@ pub enum Operation {
     /// A person's approval is limited to this open workbook.
     EnableFileMacros { workbook: WorkbookId },
     RunMacro { approval: u64 },
+    /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
+    ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
     RestoreCheckpoint { workbook: WorkbookId, entry: EntryId },
     /// Stage model changes from an agent without changing the workbook.
     Propose(Proposal),
