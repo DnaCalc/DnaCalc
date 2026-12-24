@@ -17,8 +17,8 @@ doctest = false
 
 [target.'cfg(windows)'.dependencies]
 ab_glyph = "0.2"
-calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "412804f97a3d55f84b80703ef7ecf29082768662" }
-calcforms-pal-win = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "412804f97a3d55f84b80703ef7ecf29082768662" }
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "d834a42cbdc06516dabfeda99cd3db091ca5208f" }
+calcforms-pal-win = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "d834a42cbdc06516dabfeda99cd3db091ca5208f" }
 clipboard-win = "5"
 dna-forms = { path = "../../apps/dna-forms", default-features = false }
 serde_json = "=1.0.154"
