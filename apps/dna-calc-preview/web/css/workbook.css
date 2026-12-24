@@ -132,8 +132,10 @@
     inset-block-start: 0;
     inset-inline-start: 0;
     display: block;
-    inline-size: 0;
-    block-size: 0;
+    /* Chrome puts no caret into an element without a size, and text without a key goes to the caret. */
+    inline-size: 1px;
+    block-size: 1px;
+    margin-block-end: -1px;
     overflow: hidden;
     white-space: pre;
     caret-color: transparent;

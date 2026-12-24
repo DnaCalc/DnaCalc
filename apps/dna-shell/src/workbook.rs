@@ -876,6 +876,22 @@ fn extend_overtype_selection(event: &leptos::web_sys::InputEvent) {
     }
 }
 
+/// The stage passes the focus that it gets on to its worksheet, when it has one: only there does the browser
+/// deliver text that comes without a key press (dictation, the emoji panel, an input method).
+fn to_worksheet(stage: NodeRef<leptos::html::Main>) {
+    let Some(grids) = stage.get_untracked()
+        .and_then(|stage| stage.query_selector_all("[data-dnacalc=grid][contenteditable=true]").ok())
+        .filter(|grids| grids.length() == 1)
+    else {
+        return;
+    };
+    if let Some(grid) = grids.item(0).and_then(|grid| grid.dyn_into::<leptos::web_sys::HtmlElement>().ok()) {
+        let options = leptos::web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        let _ = grid.focus_with_options(&options);
+    }
+}
+
 fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
     event
         .target()?
@@ -1354,7 +1370,7 @@ pub fn workbook(
                     }}
                 </ul>
             </form>
-            <main class="dna-book-stage" tabindex="-1" node_ref=stage_node>
+            <main class="dna-book-stage" tabindex="-1" node_ref=stage_node on:focus=move |_| to_worksheet(stage_node)>
                 <div class="dna-book-work">
                     {stage}
                     {chrome.studio.editor(session)}

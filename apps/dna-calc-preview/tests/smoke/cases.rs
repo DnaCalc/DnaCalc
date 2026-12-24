@@ -7,6 +7,8 @@ const RECOVERY_WORKBOOK_READY: Action = Action::WaitWorkbook(Check::Js(
     "window.__dnaProbe?.().stamp?.model === 0",
 ));
 
+/// Where the browser puts text that comes without a key press.
+const CARET_IN_SHEET: &str = "document.activeElement.matches('[data-dnacalc=grid]') && getSelection().rangeCount === 1 && getSelection().anchorNode.parentNode.closest('[data-dnacalc=grid]') !== null";
 const CLASSIC_VIEWPORT_POINT: &str = r#"
     (() => {
         window.pagePoint = () => {
@@ -19798,12 +19800,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("name-box", "A1")),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Value("name-box", "B2")),
+            // The browser itself delivers such text at its caret only.
+            Action::Wait(Check::Js("the caret is in the worksheet after a click", CARET_IN_SHEET)),
             Action::InsertText("grid", "é"),
             Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "é")),
             Action::Wait(Check::Text("mode", "Enter")),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "t\u{e007}"),
             Action::Wait(Check::Text("[data-cell=B2]", "ét")),
             Action::Wait(Check::Value("name-box", "B3")),
+            Action::Wait(Check::Js("the caret is in the worksheet after an entry", CARET_IN_SHEET)),
             Action::ComposeText("grid", "漢字"),
             Action::Wait(Check::Value("[data-cell=B3] [data-dna-editor] textarea", "漢字")),
             Action::Keys("[data-cell=B3] [data-dna-editor] textarea", "\u{e007}"),
