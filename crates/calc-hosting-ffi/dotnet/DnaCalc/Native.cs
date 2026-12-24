@@ -22,7 +22,7 @@ unsafe struct Value
 unsafe struct Table { public uint Rows, Columns; public Value* Cells; }
 
 [StructLayout(LayoutKind.Sequential)]
-unsafe struct Settings { public uint Size, Date1904; public char* Locale; public double Now; public ulong Seed; }
+unsafe struct Settings { public uint Size, Date1904; public char* Locale; public double Now; public ulong Seed; public uint Processor, Reserved; }
 
 enum Kind : ushort { Empty, Number, Text, Bool, Error, Array, Missing, Integer, Date, Currency, Object, Range }
 
@@ -42,6 +42,7 @@ static unsafe partial class Native
     });
 
     // dnacalc_functions.h
+    [LibraryImport(Lib)] public static partial uint dna_processor(nint engine);
     [LibraryImport(Lib)] public static partial int dna_engine_new(Settings* settings, out nint engine);
     [LibraryImport(Lib)] public static partial void dna_engine_free(nint engine);
     [LibraryImport(Lib)] public static partial char* dna_last_error(nint engine);

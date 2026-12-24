@@ -168,7 +168,7 @@ fn dc_1vsn6_6__a_window_checks_its_views_when_it_starts() {
     // own content are not.
     let page = Page::open();
     let probe = dna_shell::workbook::probe(page.session);
-    assert_eq!(probe["composition"], serde_json::json!({ "views": ["classic", "map", "board"], "faults": [] }));
+    assert_eq!(probe["composition"], serde_json::json!({ "views": ["classic", "notebook", "map", "board"], "faults": [] }));
 
     // A composition that contributes a command nobody registered is found at start, by view and place.
     const WRONG: Composition = Composition {

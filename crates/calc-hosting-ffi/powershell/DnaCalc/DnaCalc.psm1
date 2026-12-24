@@ -1,5 +1,8 @@
 # The engine of this PowerShell session. $dna has every worksheet function as a method: $dna.PMT(0.01, 360, 100000).
-$dna = [DnaCalc.DnaCalcEngine]::new()
+# Import-Module DnaCalc -ArgumentList Intel gives the answers the last bits of Intel's processors on every machine, and Amd
+# those of AMD's. Without it they are this machine's own, as in Excel. $dna.Processor says which it is.
+param([ValidateSet('Default', 'This', 'Intel', 'Amd')][string]$Processor = 'Default')
+$dna = [DnaCalc.DnaCalcEngine]::new('en-US', $null, 0, 'Off', $Processor)
 $names = $null
 $ExecutionContext.SessionState.Module.OnRemove = { $dna.Dispose() }
 

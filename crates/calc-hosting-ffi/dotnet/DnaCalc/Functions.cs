@@ -7,20 +7,39 @@ namespace DnaCalc;
 public sealed record DnaCalcFunctionInfo(string Name, string Signature, string Description, int Fewest, int Most, bool Volatile, bool Available);
 public sealed record DnaCalcParameterInfo(string Name, bool Optional, bool Repeats, bool OnlyCells);
 
+/// <summary>Whose processor's last bits the answers have. Intel's and AMD's differ in Excel's logarithms, powers, exponentials
+/// and trigonometry, mostly in the last bit. An engine keeps its choice for life; a workbook's file does not remember it.</summary>
+public enum DnaCalcProcessor
+{
+    /// <summary>This machine's own where the library can use it, as Excel does; otherwise the model of AMD's.</summary>
+    Default,
+    /// <summary>This machine's own processor.</summary>
+    This,
+    /// <summary>A model of Intel's, the same on every machine: very close, not exact.</summary>
+    Intel,
+    /// <summary>A model of AMD's, the same on every machine.</summary>
+    Amd,
+}
+
 /// <summary>Excel's worksheet functions. Each is a method, `excel.PMT(...)`; <see cref="Call"/> takes a name.
 /// An engine belongs to the thread that made it.</summary>
 public unsafe partial class DnaCalcFunctions : IDisposable
 {
     internal nint Handle;
 
-    public DnaCalcFunctions(string locale = "en-US", DateTime? now = null, ulong seed = 0, bool date1904 = false)
+    public DnaCalcFunctions(string locale = "en-US", DateTime? now = null, ulong seed = 0, bool date1904 = false, DnaCalcProcessor processor = DnaCalcProcessor.Default)
     {
         fixed (char* name = locale)
         {
-            Settings settings = new() { Size = (uint)sizeof(Settings), Date1904 = date1904 ? 1u : 0, Locale = name, Now = now?.ToOADate() ?? 0, Seed = seed };
-            if (Native.dna_engine_new(&settings, out Handle) != 0) throw new DnaCalcException($"The settings are not valid: {locale}");
+            Settings settings = new() { Size = (uint)sizeof(Settings), Date1904 = date1904 ? 1u : 0, Locale = name, Now = now?.ToOADate() ?? 0, Seed = seed, Processor = (uint)processor };
+            int status = Native.dna_engine_new(&settings, out Handle);
+            if (status == 2) throw new DnaCalcException($"This library cannot calculate as the processor: {processor}");
+            if (status != 0) throw new DnaCalcException($"The settings are not valid: {locale}");
         }
     }
+
+    /// <summary>Whose last bits the answers have: never <see cref="DnaCalcProcessor.Default"/>.</summary>
+    public DnaCalcProcessor Processor => (DnaCalcProcessor)Native.dna_processor(Handle);
 
     /// <summary>Calls a worksheet function. An answer is a double, string, bool or <see cref="DnaCalcError"/>, or an object[,] of them.
     /// Arrays go in cells where a parameter takes only cells.</summary>

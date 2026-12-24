@@ -22,6 +22,14 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   success). Its C type is `dna_char`, which a compiler does not take for `char`. UTF-8 goes only through
   `dna_from_utf8` and `dna_to_utf8`, which convert the whole text or refuse. `calc-ffi-functions/tests/text.rs`
   holds these rules.
+- **The processor** (dc-vnkxi): four x87 instructions of Intel and AMD differ, mostly in the last bit, so
+  `dna_settings.processor` chooses whose bits an engine gives: this machine's own, or the software model of Intel's
+  or of AMD's. A model gives the same bits on every platform; the default does not, because it is the machine's
+  own where there is one, as in Excel, and the AMD model elsewhere. "This machine's" where the library
+  cannot use it is refused, never replaced. The choice covers the functions, formulas and workbooks of the
+  engine for its life; no file remembers it. `dna_processor` tells which is in use. Every wrapper has it as one
+  optional setting; the COM server has none and stays on the default. The shape is ours and the owner may change it.
+  Models: docs/design/x87-in-calc-func.md.
 - **C# names** begin with `DnaCalc` for now (`DnaCalcEngine`, `DnaCalcWorkbook`), because `Engine`, `Formula`
   and `Workbook` clash with other libraries; the owner is still choosing between that and `Dna`.
 - **C# values** follow Excel-DNA (`DnaCalcError`, `DnaCalcEmpty`, `object[,]` from 0), and

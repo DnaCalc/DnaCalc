@@ -169,7 +169,13 @@ Where this stands on 24 December 2026:
   ways for such a view.
 - A workbook's suggestion and a view file in Manage views cannot replace one of DNA Calc's own views: a file
   with a bare built-in ID is refused there, and a copy gets an ID that starts with `custom.`.
-- Not done: Notebook and Inspector (their work areas are not blocks yet), Classic (its ribbon is changed in
+- The Notebook is done the same way: block `notebook` and six tools. Its keys were tied to the view's ID and
+  now go with the block (`Session::enable_notebook_keys(block)`), so the person's version and a copy under
+  another name take keys as the Notebook does. A document knows one key profile, so the Notebook's document
+  names the Excel profile, and only the code's view names `jupyter` (`view::COMMAND_PROFILE`). A second
+  Notebook block in one window would share the one chain: the block is one per document, and the state is
+  the window's.
+- Not done: Inspector (its work area is not a block yet), Classic (its ribbon is changed in
   Customize Ribbon; point 5 of section 3), skins (point 4), and removing `Composition` (it is now the way a
   built-in view says what it is, so step 5 below needs another look).
 
