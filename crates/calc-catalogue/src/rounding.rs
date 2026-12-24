@@ -78,19 +78,19 @@ const fn call(
 pub const ENTRIES: &[WorksheetDeclaration] = &[
     // ABS keeps a computed subnormal (its own sign removed).
     call(ABS, "ABS", 1, NUMBER)
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(super::EntryTraits::NONE.retain_subnormal_output()),
     call(SIGN, "SIGN", 1, NUMBER)
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     call(INT, "INT", 1, NUMBER)
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     // A computed subnormal argument reaches these entries as it is (Excel 16.0.20625.20142, na5
     // rounding1-3): TRUNC, ROUNDUP and ROUNDDOWN return it, ROUND below 2^-1026 too.
     call(TRUNC, "TRUNC", 1, DIGITS)
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(
             super::EntryTraits::NONE
@@ -107,7 +107,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         ),
     // W111 directed-rounding padding and multi-cell reference controls.
     call(ROUNDUP, "ROUNDUP", 2, DIGITS)
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(
             super::EntryTraits::NONE
@@ -115,7 +115,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
                 .retain_subnormal_output(),
         ),
     call(ROUNDDOWN, "ROUNDDOWN", 2, DIGITS)
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(
             super::EntryTraits::NONE
@@ -132,17 +132,17 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
                 .strict_number_arguments(),
         ),
     call(CEILING, "CEILING", 2, SIGNIFICANCE)
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(
         None,
         None,
         Some(&[]),
     )),
     call(FLOOR, "FLOOR", 2, SIGNIFICANCE)
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     call(MOD, "MOD", 2, DIVISOR)
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     call(QUOTIENT, "QUOTIENT", 2, FRACTION)
         .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])

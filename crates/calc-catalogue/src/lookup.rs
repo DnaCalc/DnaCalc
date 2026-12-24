@@ -76,7 +76,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("area_num"),
         ],
     )
-        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
     .with_three_d(super::ThreeD::new(None, Some(&[0]), Some(&[1, usize::MAX])))
     .with_result(ResultForm::Reference)
     // dc-b1l (Touchstone 2026-11-16, reference-arrays): an array of references is indexed as an
@@ -95,7 +95,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value_or_reference("match_type").lifts_arrays(),
         ],
     )
-        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::Host])
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::Host, Uses::LotusEvaluation])
     .with_three_d(super::ThreeD::new(None, Some(&[1, 2]), Some(&[0])))
     .with_traits(super::EntryTraits::NONE.value_error_references()),
     eager(
@@ -151,7 +151,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("range_lookup"),
         ],
     )
-        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
     .with_three_d(super::ThreeD::new(None, Some(&[1]), Some(&[0, 2, 3])))
     .with_traits(super::EntryTraits::NONE.value_error_references()),
     eager(
@@ -167,7 +167,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("range_lookup"),
         ],
     )
-        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators])
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
     .with_three_d(super::ThreeD::new(None, Some(&[1]), Some(&[0, 2, 3])))
     .with_traits(super::EntryTraits::NONE.value_error_references()),
     eager(
@@ -184,14 +184,14 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
                 .kept_references(),
         ],
     )
-        .with_context(&[Uses::Cells])
+        .with_context(&[Uses::Cells, Uses::LotusEvaluation])
     .with_three_d(super::ThreeD::new(None, Some(&[1, 2]), Some(&[0])))
     .with_traits(super::EntryTraits::NONE.value_error_references()),
     // A call gives one of its values, which may be a reference or a LAMBDA (dc-mx3x):
     // `=COUNTBLANK(CHOOSE(1,A1))` enters, and `=CHOOSE(1,LAMBDA(x,x))(3)` is 3.
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: Some(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators]),
+        context_facilities: Some(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation]),
         id: CHOOSE,
         spelling: "CHOOSE",
         notation: Notation::Call,

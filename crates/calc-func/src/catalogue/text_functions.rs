@@ -123,11 +123,12 @@ fn piece(text: ExcelText) -> Step<CalcValue> {
     Ok(CalcValue::text(text))
 }
 
-/// LEN and LEFT take only text on a sheet with the Lotus evaluation option, as `&` does: a number is #VALUE!
-/// (Excel 16.0.20625, ww35 `tev1b-matrix-live.tsv`: `LEN(A5)` and `LEFT(A5)&"x"` over 7). The other text functions were
-/// not asked.
+/// The text functions take only text on a sheet with the Lotus evaluation option, as `&` does: a number
+/// or logical is #VALUE! (Excel 16.0.20625, ww35 `tev1b-matrix-live.tsv` and 16.0.20625.20232, 2026-12-24: LEN, LEFT, RIGHT,
+/// MID, UPPER, LOWER, PROPER, TRIM, CLEAN, FIND's and SEARCH's second argument, SUBSTITUTE, REPLACE, REPT, EXACT,
+/// CONCATENATE and CODE over 46000, and `LEN(TRUE)`; TEXT, TEXTJOIN and CONCAT write a number as ever).
 fn lotus_text(a: &[CalcValue], services: &EvalServices<'_>) -> Step<()> {
-    if services.lotus_evaluation() && matches!(a[0].core_ref(), CoreRef::Number(_)) {
+    if services.lotus_evaluation() && a.iter().any(|value| matches!(value.core_ref(), CoreRef::Number(_) | CoreRef::Logical(_))) {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }
     Ok(())
@@ -501,6 +502,7 @@ ported_shared_family! {
         out_text(k::char_from_number(n))
     }
     2 code_fn |s, a, sv| {
+        lotus_text(&a[..1], sv)?;
         let text = text_within(s, a, 0, 255)?;
         out(s, k::code_of_text(&text))
     }
@@ -513,7 +515,7 @@ ported_shared_family! {
         out(s, k::unicode(&text))
     }
     5 len_fn |s, a, sv| {
-        lotus_text(a, sv)?;
+        lotus_text(&a[..1], sv)?;
         let text = text_arg(s, a, 0)?;
         let count = if count_surrogate_pairs(s)? {
             k::len_character_count(&text)
@@ -522,9 +524,9 @@ ported_shared_family! {
         };
         s.number(count as f64)
     }
-    6 left_fn |s, a, sv| { lotus_text(a, sv)?; left(s, a) }
-    7 right_fn |s, a, sv| { right(s, a) }
-    8 mid_fn |s, a, sv| { mid(s, a, false) }
+    6 left_fn |s, a, sv| { lotus_text(&a[..1], sv)?; left(s, a) }
+    7 right_fn |s, a, sv| { lotus_text(&a[..1], sv)?; right(s, a) }
+    8 mid_fn |s, a, sv| { lotus_text(&a[..1], sv)?; mid(s, a, false) }
     9 lenb_fn |s, a, sv| {
         single_byte(s)?;
         let text = text_arg(s, a, 0)?;
@@ -533,18 +535,21 @@ ported_shared_family! {
     10 leftb_fn |s, a, sv| { single_byte(s)?; left(s, a) }
     11 rightb_fn |s, a, sv| { single_byte(s)?; right(s, a) }
     12 midb_fn |s, a, sv| { single_byte(s)?; mid(s, a, true) }
-    13 upper_fn |s, a, sv| { cased(s, a, k::upper) }
-    14 lower_fn |s, a, sv| { cased(s, a, k::lower) }
-    15 proper_fn |s, a, sv| { cased(s, a, k::proper) }
+    13 upper_fn |s, a, sv| { lotus_text(&a[..1], sv)?; cased(s, a, k::upper) }
+    14 lower_fn |s, a, sv| { lotus_text(&a[..1], sv)?; cased(s, a, k::lower) }
+    15 proper_fn |s, a, sv| { lotus_text(&a[..1], sv)?; cased(s, a, k::proper) }
     16 trim_fn |s, a, sv| {
+        lotus_text(&a[..1], sv)?;
         let text = cell_sized_text(s, a, 0)?;
         Ok(CalcValue::text(k::trim_ascii_spaces(&text)))
     }
     17 clean_fn |s, a, sv| {
+        lotus_text(&a[..1], sv)?;
         let text = cell_sized_text(s, a, 0)?;
         Ok(CalcValue::text(k::clean(&text)))
     }
     18 rept_fn |s, a, sv| {
+        lotus_text(&a[..1], sv)?;
         let text = text_arg(s, a, 0)?;
         // A number past Excel's largest is the most negative whole number, so #VALUE! (Excel
         // 16.0.20625, cfr2 N08: `=REPT("a",-E1)`).
@@ -552,15 +557,17 @@ ported_shared_family! {
         out_text(k::rept(&text, n))
     }
     19 exact_fn |s, a, sv| {
+        lotus_text(&a[..2], sv)?;
         let left = text_arg(s, a, 0)?;
         let right = text_arg(s, a, 1)?;
         Ok(CalcValue::logical(left.utf16_code_units() == right.utf16_code_units()))
     }
-    20 find_fn |s, a, sv| { find(s, a, false) }
+    20 find_fn |s, a, sv| { lotus_text(&a[..2], sv)?; find(s, a, false) }
     21 findb_fn |s, a, sv| { single_byte(s)?; find(s, a, true) }
-    22 search_fn |s, a, sv| { search(s, a, false) }
+    22 search_fn |s, a, sv| { lotus_text(&a[..2], sv)?; search(s, a, false) }
     23 searchb_fn |s, a, sv| { single_byte(s)?; search(s, a, true) }
     24 replace_fn |s, a, sv| {
+        lotus_text(&a[..1], sv)?;
         replace(s, a, false)
     }
     25 replaceb_fn |s, a, sv| {
@@ -568,6 +575,7 @@ ported_shared_family! {
         replace(s, a, true)
     }
     26 substitute_fn |s, a, sv| {
+        lotus_text(&a[..1], sv)?;
         let text = text_arg(s, a, 0)?;
         let old = text_arg(s, a, 1)?;
         let new = text_arg(s, a, 2)?;
@@ -594,7 +602,7 @@ ported_shared_family! {
     // text/r10 chars1.txt: T(INDEX(GROUPBY(..,LAMBDA(x,x),0,0),1,2)) is #VALUE! for a group of one
     // or two texts; whole r10 tn1: TYPE of it 64, ROWS 2, ISTEXT and ISERR of it #VALUE!).
     27 t_fn |s, a, sv| { super::information::each(s, &a[0], sv, t_of) }
-    28 concatenate_fn |s, a, sv| { concatenate(s, a) }
+    28 concatenate_fn |s, a, sv| { lotus_text(a, sv)?; concatenate(s, a) }
     29 concat_fn |s, a, sv| { concat(s, a, sv) }
     30 textjoin_fn |s, a, sv| {
         textjoin(s, a, sv)
