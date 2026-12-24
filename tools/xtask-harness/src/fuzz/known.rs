@@ -134,6 +134,32 @@ fn sortby_hang_risk(function: &str, args: &[Value]) -> bool {
     function == "SORTBY" && keys.len() > 1 && keys[0].len() > 12 && (errors > 1 || keys.iter().any(close))
 }
 
+/// FORECAST.ETS of a target before 0 over a timeline of months (dc-mdn6p.12, 2026-12-24, Excel 16.0.20625): no answer
+/// within 230 s for the targets -1 and -24 and none within 60 s for -0.5, over 20 dates 30 or 31 days apart. Targets
+/// from 0 on are answered at once, and so is -24 over timelines of equal steps: 1 to 20, -5 to 14, days and weeks.
+/// Longer calendar steps, as quarters and years, have not been asked.
+fn forecast_hang_risk(function: &str, args: &[Value]) -> bool {
+    fn numbers(value: &Value, out: &mut Vec<f64>) {
+        match value {
+            Value::Array(items) => items.iter().for_each(|item| numbers(item, out)),
+            Value::Object(map) => map.values().for_each(|item| numbers(item, out)),
+            _ => out.extend(number_of(value)),
+        }
+    }
+    let of = |i: usize| {
+        let mut out = Vec::new();
+        args.get(i).into_iter().for_each(|arg| numbers(arg, &mut out));
+        out.sort_by(f64::total_cmp);
+        out.dedup();
+        out
+    };
+    if function != "FORECAST.ETS" || of(0).first().is_none_or(|target| *target >= 0.0) {
+        return false;
+    }
+    let steps: Vec<f64> = of(2).windows(2).map(|pair| pair[1] - pair[0]).collect();
+    steps.iter().all(|step| (28.0..=31.0).contains(step)) && steps.windows(2).any(|pair| pair[0] != pair[1])
+}
+
 /// How a call stands to the week start that Excel's last WEEKNUM leaves behind (`WeekState` in CalcFunc): a return
 /// type below 1 or from 22 on takes it, every other leaves one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,7 +193,8 @@ pub fn week_start(function: &str, args: &[Value]) -> WeekStart {
 
 /// Whether Excel is known to hang on this call (dc-4pn60): such rows are held, not sent.
 pub fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
-    if poisson_hang_risk(function, args) || gamma_hang_risk(function, args) || unique_hang_risk(function, args) || sortby_hang_risk(function, args) {
+    let patterns = [poisson_hang_risk, gamma_hang_risk, unique_hang_risk, sortby_hang_risk, forecast_hang_risk];
+    if patterns.iter().any(|risk| risk(function, args)) {
         return true;
     }
     fn big(value: &Value) -> bool {
@@ -286,5 +313,20 @@ mod tests {
         assert!(!excel_hang_risk("UNIQUE", &[table(24, error.clone()), json!(true)]));
         assert!(!excel_hang_risk("UNIQUE", &[json!([[error]])]));
         assert!(!excel_hang_risk("SORT", &[table(24, json!({"error": "NA"}))]));
+    }
+
+    #[test]
+    fn a_forecast_before_0_over_months_is_held() {
+        let number = |x: f64| json!(format!("0x{:016x}", x.to_bits()));
+        let column = |dates: &[f64]| json!({"range": dates.iter().map(|x| json!([number(*x)])).collect::<Vec<_>>()});
+        let months = column(&[40062.0, 40092.0, 40122.0, 40153.0, 40183.0, 40214.0, 40244.0]);
+        let held = |target: Value, dates: &Value| excel_hang_risk("FORECAST.ETS", &[target, dates.clone(), dates.clone()]);
+        assert!(held(number(-24.0), &months) && held(number(-0.5), &months) && held(json!("-1"), &months));
+        assert!(!held(number(0.0), &months) && !held(number(40700.0), &months));
+        for step in [1.0, 7.0] {
+            let even: Vec<f64> = (0..20).map(|i| 40062.0 + step * f64::from(i)).collect();
+            assert!(!held(number(-24.0), &column(&even)));
+        }
+        assert!(!excel_hang_risk("FORECAST.ETS.STAT", &[number(-24.0), months.clone(), months]));
     }
 }
