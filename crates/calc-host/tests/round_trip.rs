@@ -35533,6 +35533,70 @@ fn dc_h25d7_7__volatile_functions_behind_names_follow_excel() {
     }
 }
 
+/// A name use in a branch that a cell switches: the cell is volatile, and marked in the file, only while its last
+/// evaluation used the name, also after the file is opened again (Excel 16.0.20625.20232, 2026-12-24,
+/// docs/architecture/VOLATILITY.md section 5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h25d7_7__a_condition_switches_a_volatile_name_as_in_excel() {
+    use calc_host::value::NameScope;
+    use calc_host::{NameEdit, WorkbookCommand};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    assert!(
+        book.dispatch(SkinIntent::Command(WorkbookCommand::Name(NameEdit {
+            id: None,
+            version: None,
+            scope: NameScope::Workbook,
+            name: "NmLet".into(),
+            formula: Some("=LET(f,RAND,f())".into()),
+        })))
+        .accepted()
+    );
+    // The formula, and whether Excel marks it while Z1 is TRUE; while Z1 is FALSE it marks all four.
+    let cases = [
+        ("C1", "=IF(Z1,1,NmLet)", false),
+        ("C3", "=IF(Z1,1,RAND())", true),
+        ("C5", "=IF(Z1,1,LET(f,RAND,f()))", true),
+        ("C7", "=CHOOSE(IF(Z1,1,2),1,NmLet)", false),
+    ];
+    enter(&mut book, at(s, "Z1"), "TRUE");
+    for (cell, text, _) in cases {
+        enter(&mut book, at(s, cell), text);
+    }
+    // Sets Z1, checks the values over a calculation and the marks, and returns the saved file.
+    let step = |book: &mut HostSession, condition: bool| {
+        let s = book.host().sheets()[0].id();
+        enter(book, at(s, "Z1"), if condition { "TRUE" } else { "FALSE" });
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+        let read = |book: &HostSession| {
+            cases.map(|(cell, ..)| session_calculated(book, at(s, cell)).unwrap().as_number().unwrap())
+        };
+        let before = read(book);
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        let after = read(book);
+        for (i, (cell, text, always)) in cases.into_iter().enumerate() {
+            assert_eq!(before[i] != after[i], !condition, "{text} with Z1 {condition}");
+            let from = xml.find(&format!("<c r=\"{cell}\"")).unwrap();
+            let written = &xml[from..from + xml[from..].find("</c>").unwrap()];
+            assert_eq!(
+                written.contains(" ca=\"1\""),
+                always || !condition,
+                "{text} with Z1 {condition}: {written}"
+            );
+        }
+        saved
+    };
+    for condition in [true, false, true, false] {
+        step(&mut book, condition);
+    }
+    let saved = step(&mut book, true);
+    let mut again = session(&saved);
+    step(&mut again, false);
+}
+
 /// As Excel does (docs/architecture/VOLATILITY.md, X6 and X7), a saved file marks the volatile formulas and all that
 /// read them, new or not. A sheet with such formulas sorts after it is opened, and the marks follow the cells.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

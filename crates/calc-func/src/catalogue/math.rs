@@ -6,6 +6,7 @@
 //!
 //! POWER is the `^` operator's rule ([`super::arithmetic::raise`]).
 
+use super::arithmetic::lotus_zeroed;
 use super::kit::{
     Grid, Read, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
     out_flushing_subnormal, out_with_subnormal, read, read_given, reject_logical, arrays_first,
@@ -190,6 +191,8 @@ ported_shared_family! {
         })
     }
     18 sin |s, a, sv| {
+        let zeroed = lotus_zeroed(a, sv);
+        let a = zeroed.as_deref().unwrap_or(a);
         raw_with_subnormal_identity(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::sin::sin_kernel)
     }
     // A subnormal result (from a subnormal argument) is +0 (na5 sweep1).
@@ -221,10 +224,15 @@ ported_shared_family! {
     }
     24 pi |s, a, sv| { s.number(std::f64::consts::PI) }
     25 exp |s, a, sv| {
+        let zeroed = lotus_zeroed(a, sv);
+        let a = zeroed.as_deref().unwrap_or(a);
         let x = num(s, a, 0)?;
         out_with_subnormal(s, ExcelRealPolicy::FINITE.publish(x, k::exp_fn::exp_kernel(x)))
     }
-    26 ln |s, a, sv| { unary(s, a, k::ln_fn::ln_kernel) }
+    26 ln |s, a, sv| {
+        let zeroed = lotus_zeroed(a, sv);
+        unary(s, zeroed.as_deref().unwrap_or(a), k::ln_fn::ln_kernel)
+    }
     27 log |s, a, sv| {
         // Omitting the base selects the decimal logarithm; a base left empty is 0.
         if a.len() == 1 {
@@ -235,12 +243,19 @@ ported_shared_family! {
         }
     }
     28 log10 |s, a, sv| { unary(s, a, k::log10_fn::log10_kernel) }
-    29 sqrt |s, a, sv| { out(s, k::sqrt_fn::sqrt_kernel(num_with_subnormal(s, a, 0)?)) }
+    29 sqrt |s, a, sv| {
+        // On a sheet with the Lotus evaluation option a text is 0 here, as in SIN, EXP, LN and POWER (Excel
+        // 16.0.20625.20232, 2026-12-24: `SQRT("")` 0, `EXP("5")` 1, `LN("5")` #NUM!). The others here were not asked.
+        let zeroed = lotus_zeroed(a, sv);
+        out(s, k::sqrt_fn::sqrt_kernel(num_with_subnormal(s, zeroed.as_deref().unwrap_or(a), 0)?))
+    }
     30 sqrtpi |s, a, sv| {
         reject_logical(&a[0])?;
         out(s, k::sqrtpi::sqrtpi_kernel(num_with_subnormal(s, a, 0)?))
     }
     31 power |s, a, sv| {
+        let zeroed = lotus_zeroed(a, sv);
+        let a = zeroed.as_deref().unwrap_or(a);
         let x = super::arithmetic::power_operand(s, a, 0)?;
         let y = super::arithmetic::power_operand(s, a, 1)?;
         // A negative power meets a criterion's raised floating-point status as the operator's does;

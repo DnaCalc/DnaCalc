@@ -63,7 +63,7 @@ fn security_arguments(
     sv: &EvalServices<'_>,
 ) -> Step<(f64, f64, f64, f64, Option<f64>)> {
     let basis = if given(a, 4) { Some(validated_bond_basis(site, a, 4)?) } else { None };
-    let (settlement, maturity) = (bond_date(site, a, 0, sv)?, bond_date(site, a, 1, sv)?);
+    let (settlement, maturity) = (later_date(site, a, 0, sv)?, later_date(site, a, 1, sv)?);
     let [third, fourth] = amounts(site, a, 2)?.judged()?;
     Ok((settlement, maturity, third, fourth, basis))
 }
@@ -79,6 +79,21 @@ fn bond_date(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &EvalServices<'
     checked_date_serial(date_1900(site, a, index, sv)?)
 }
 
+/// One day in a workbook with 1904 dates, 0 in another: most bond functions count from and to the day after
+/// each date there, as YEARFRAC does, and give a 1900 workbook's bits for dates a day later (Excel
+/// 16.0.20625.20232, 2026-12-24, two surveys). ACCRINT, COUPNUM and the TBILL functions count the dates as they are:
+/// from 28 August 2002 to 27 February 2005 COUPNUM is 5 while COUPNCD and COUPPCD take the dates a day later, and
+/// TBILLEQ from 28 February 2003 to 29 February 2004, more than a year, is #NUM! in both.
+pub(super) fn day_later(sv: &EvalServices<'_>) -> f64 {
+    let later = sv.environment().is_some_and(|environment| environment.date_system == DateSystem::System1904);
+    f64::from(u8::from(later))
+}
+
+/// A bond's date counted a day later in a workbook with 1904 dates ([`day_later`]).
+fn later_date(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &EvalServices<'_>) -> Step<f64> {
+    Ok(bond_date(site, a, index, sv)? + day_later(sv))
+}
+
 fn bond_frequency(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     let frequency = required_num(site, a, index)?;
     if let Err(error) = bond::freq(frequency) {
@@ -90,8 +105,8 @@ fn bond_frequency(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
 /// DURATION and MDURATION check each date's range and the frequency as they read them.
 /// A date that truncates to zero fails after reading the remaining arguments.
 fn duration_args(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> Step<[f64; 6]> {
-    let settlement = bond_date(site, a, 0, sv)?;
-    let maturity = bond_date(site, a, 1, sv)?;
+    let settlement = later_date(site, a, 0, sv)?;
+    let maturity = later_date(site, a, 1, sv)?;
     let rates = amounts(site, a, 2)?;
     let frequency = bond_frequency(site, a, 4)?;
     let basis = if given(a, 5) { num_without_logical(site, a, 5)? } else { 0.0 };
@@ -177,6 +192,16 @@ fn date_out(
     }
 }
 
+/// The coupon date the kernel found for dates a day later ([`day_later`]), itself a day less: in a workbook with 1904
+/// dates COUPNCD from 28 August 2002 to 27 February 2005 is 30 August 2002.
+fn later_date_out(
+    site: &Site<'_>,
+    sv: &EvalServices<'_>,
+    result: Result<f64, WorksheetErrorCode>,
+) -> Step<CalcValue> {
+    date_out(site, sv, result.map(|serial| serial - day_later(sv)))
+}
+
 /// A COUP function: its settlement and maturity dates, frequency and basis. The dates are checked
 /// before the frequency and basis are read: a settlement that is no date or on or after maturity
 /// is #NUM! whatever they hold (Excel 16.0.20430, 2026-10-25, dc-6au: `=COUPDAYBS(1,1,#REF!)`,
@@ -217,8 +242,8 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     1 price_fn |s, a, sv| {
         let basis = validated_bond_basis(s, a, 6)?;
-        let settlement = bond_date(s, a, 0, sv)?;
-        let maturity = bond_date(s, a, 1, sv)?;
+        let settlement = later_date(s, a, 0, sv)?;
+        let maturity = later_date(s, a, 1, sv)?;
         let amounts = amounts(s, a, 2)?;
         let frequency = bond_frequency(s, a, 5)?;
         let [rate, yield_rate, redemption] = amounts.judged()?;
@@ -232,8 +257,8 @@ ported_shared_family! {
     }
     2 yield_fn |s, a, sv| {
         let basis = validated_bond_basis(s, a, 6)?;
-        let settlement = bond_date(s, a, 0, sv)?;
-        let maturity = bond_date(s, a, 1, sv)?;
+        let settlement = later_date(s, a, 0, sv)?;
+        let maturity = later_date(s, a, 1, sv)?;
         let amounts = amounts(s, a, 2)?;
         let frequency = required_num(s, a, 5)?;
         let [rate, price, redemption] = amounts.judged()?;
@@ -250,7 +275,7 @@ ported_shared_family! {
     5 pricemat_fn |s, a, sv| {
         // The optional basis is validated before the required arguments, as YIELD does.
         let basis = validated_bond_basis(s, a, 5)?;
-        let (settlement, maturity, issue) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
+        let (settlement, maturity, issue) = (later_date(s, a, 0, sv)?, later_date(s, a, 1, sv)?, later_date(s, a, 2, sv)?);
         let (rate, yield_rate) = (required_handed_on(s, a, 3)?, required_handed_on(s, a, 4)?);
         // The final subtraction can publish a subnormal price (dc-2bxg7).
         let price = bond::pricemat_kernel(settlement, maturity, issue, rate, yield_rate, Some(basis));
@@ -258,14 +283,14 @@ ported_shared_family! {
     }
     6 yieldmat_fn |s, a, sv| {
         let basis = validated_bond_basis(s, a, 5)?;
-        let (settlement, maturity, issue) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
+        let (settlement, maturity, issue) = (later_date(s, a, 0, sv)?, later_date(s, a, 1, sv)?, later_date(s, a, 2, sv)?);
         let (rate, price) = (required_handed_on(s, a, 3)?, required_handed_on(s, a, 4)?);
         bond_out(s, bond::yieldmat_kernel(settlement, maturity, issue, rate, price, Some(basis)))
     }
     7 yielddisc_fn |s, a, sv| {
         // Excel reads and validates the optional basis before its required slots.
         let basis = validated_bond_basis(s, a, 4)?;
-        let (settlement, maturity) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?);
+        let (settlement, maturity) = (later_date(s, a, 0, sv)?, later_date(s, a, 1, sv)?);
         let [price, redemption] = amounts(s, a, 2)?.judged()?;
         bond_out(s, bond::yielddisc_kernel(settlement, maturity, price, redemption, Some(basis)))
     }
@@ -309,7 +334,7 @@ ported_shared_family! {
     // ACCRINTM takes 4 or 5 arguments (dc-mx3x, Excel 16.0.20527, 2026-11-07, Formula2 and Formula
     // alike): `=ACCRINTM(B1,B1,B1)` is refused and `=ACCRINTM(B1,B1,B1,B1)` enters.
     9 accrintm_fn |s, a, sv| {
-        let (issue, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?);
+        let (issue, settlement) = (later_date(s, a, 0, sv)?, later_date(s, a, 1, sv)?);
         // The rate and par, the two amounts, hand Excel's number past the largest double on, as
         // PRICEMAT's and YIELDMAT's amounts do: the interest then overflows, which is 0 (Excel
         // 16.0.20625, cfr2 S09, A13 = ROUND(8E+307*2,-308): `=ACCRINTM(A1,A2,A13,1000,0)` is 0);
@@ -330,19 +355,19 @@ ported_shared_family! {
     }
     10 coupdaybs_fn |s, a, sv| {
         let (settlement, maturity, frequency, b) = coupon_args(s, a, sv)?;
-        coupon_out(s, coupon::coupdaybs_kernel(settlement, maturity, frequency, b))
+        coupon_out(s, coupon::coupdaybs_kernel(settlement + day_later(sv), maturity + day_later(sv), frequency, b))
     }
     11 coupdays_fn |s, a, sv| {
         let (settlement, maturity, frequency, b) = coupon_args(s, a, sv)?;
-        coupon_out(s, coupon::coupdays_kernel(settlement, maturity, frequency, b))
+        coupon_out(s, coupon::coupdays_kernel(settlement + day_later(sv), maturity + day_later(sv), frequency, b))
     }
     12 coupdaysnc_fn |s, a, sv| {
         let (settlement, maturity, frequency, b) = coupon_args(s, a, sv)?;
-        coupon_out(s, coupon::coupdaysnc_kernel(settlement, maturity, frequency, b))
+        coupon_out(s, coupon::coupdaysnc_kernel(settlement + day_later(sv), maturity + day_later(sv), frequency, b))
     }
     13 coupncd_fn |s, a, sv| {
         let (settlement, maturity, frequency, b) = coupon_args(s, a, sv)?;
-        date_out(s, sv, coupon::coupncd_kernel(settlement, maturity, frequency, b))
+        later_date_out(s, sv, coupon::coupncd_kernel(settlement + day_later(sv), maturity + day_later(sv), frequency, b))
     }
     14 coupnum_fn |s, a, sv| {
         let (settlement, maturity, frequency, b) = coupon_args(s, a, sv)?;
@@ -350,7 +375,7 @@ ported_shared_family! {
     }
     15 couppcd_fn |s, a, sv| {
         let (settlement, maturity, frequency, b) = coupon_args(s, a, sv)?;
-        date_out(s, sv, coupon::couppcd_kernel(settlement, maturity, frequency, b))
+        later_date_out(s, sv, coupon::couppcd_kernel(settlement + day_later(sv), maturity + day_later(sv), frequency, b))
     }
     16 disc_fn |s, a, sv| {
         let (settlement, maturity, x, y, basis) = security_arguments(s, a, sv)?;
@@ -385,26 +410,26 @@ ported_shared_family! {
         bill_out(s, bill::tbillyield_kernel(settlement, maturity, rate))
     }
     23 oddfprice_fn |s, a, sv| {
-        let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?, bond_date(s, a, 3, sv)?];
+        let dates = [later_date(s, a, 0, sv)?, later_date(s, a, 1, sv)?, later_date(s, a, 2, sv)?, later_date(s, a, 3, sv)?];
         let (amounts, frequency, basis) = odd_terms(s, a, 4)?;
         // A sum of stored terms, as PRICE.
         let price = odd::oddfprice_kernel(dates[0], dates[1], dates[2], dates[3], amounts[0], amounts[1], amounts[2], frequency, basis);
         super::kit::out_with_subnormal(s, price.map_err(|error| odd::map_odd_bond_error_to_ws(&error)))
     }
     24 oddfyield_fn |s, a, sv| {
-        let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?, bond_date(s, a, 3, sv)?];
+        let dates = [later_date(s, a, 0, sv)?, later_date(s, a, 1, sv)?, later_date(s, a, 2, sv)?, later_date(s, a, 3, sv)?];
         // ODDFYIELD keeps frequency before basis, unlike YIELD.
         let ([rate, price, redemption], frequency, basis) = odd_terms(s, a, 4)?;
         odd_out(s, odd::oddfyield_kernel(dates[0], dates[1], dates[2], dates[3], rate, price, redemption, frequency, basis))
     }
     25 oddlprice_fn |s, a, sv| {
-        let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
+        let dates = [later_date(s, a, 0, sv)?, later_date(s, a, 1, sv)?, later_date(s, a, 2, sv)?];
         let (amounts, frequency, basis) = odd_terms(s, a, 3)?;
         // Its last step is a difference, which keeps a result below the normal range.
         odd_subnormal_out(s, odd::oddlprice_kernel(dates[0], dates[1], dates[2], amounts[0], amounts[1], amounts[2], frequency, basis))
     }
     26 oddlyield_fn |s, a, sv| {
-        let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
+        let dates = [later_date(s, a, 0, sv)?, later_date(s, a, 1, sv)?, later_date(s, a, 2, sv)?];
         let (amounts, frequency, basis) = odd_terms(s, a, 3)?;
         odd_out(s, odd::oddlyield_kernel(dates[0], dates[1], dates[2], amounts[0], amounts[1], amounts[2], frequency, basis))
     }

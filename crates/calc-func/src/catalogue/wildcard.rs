@@ -44,6 +44,20 @@ pub(crate) fn has_wildcard(units: &[u16]) -> bool {
     units.iter().any(|&u| u == STAR || u == QUESTION)
 }
 
+/// Whether the pattern `units` matches `text` as a whole with every code unit for itself, capitals and small
+/// letters apart, as the lookups match on a sheet with the Lotus evaluation option.
+pub(crate) fn matches_units(units: &[u16], text: &[u16]) -> bool {
+    match units {
+        [] => text.is_empty(),
+        [STAR, rest @ ..] => (0..=text.len()).any(|from| matches_units(rest, &text[from..])),
+        [QUESTION, rest @ ..] => !text.is_empty() && matches_units(rest, &text[1..]),
+        [TILDE] => text.is_empty(),
+        [TILDE, unit, rest @ ..] | [unit, rest @ ..] => {
+            text.first() == Some(unit) && matches_units(rest, &text[1..])
+        }
+    }
+}
+
 /// A truth that may be undecided, combined as Kleene's logic combines it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Truth {
@@ -269,6 +283,14 @@ mod tests {
     fn search(p: &str, t: &str) -> Option<usize> {
         let t = units(t);
         Pattern::wildcards(&units(p)).first_start(&t, 0..t.len()).unwrap()
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_pattern_of_units_minds_capitals() {
+        let matches = |p: &str, t: &str| matches_units(&units(p), &units(t));
+        assert!(matches("b*", "b.x") && matches("b?x", "b.x") && matches("*x", "b.x") && matches("~*", "*"));
+        assert!(!matches("B*", "b.x") && !matches("b", "b.x") && !matches("~*", "b") && !matches("?", ""));
     }
 
     /// Excel 16.0, question service, 2026-12-16 (text/tilde.txt, text/window.txt,
