@@ -18,7 +18,7 @@ extern "C" int xloil_python_init(AddinContext*, const PluginContext&);
 extern "C" int xlAutoOpen()
 {
   // Extension modules (numpy) resolve the Python C API from the global namespace.
-  dlopen("libpython3.14.so.1.0", RTLD_NOW | RTLD_GLOBAL);
+  dlopen(XLOIL_LIBPYTHON, RTLD_NOW | RTLD_GLOBAL);
   Dl_info info;
   if (!dladdr((void*)&xlAutoOpen, &info)) return 0;
   std::string path = info.dli_fname;

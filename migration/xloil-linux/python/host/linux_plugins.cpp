@@ -194,8 +194,8 @@ namespace xloil
 }
 
 // What an XLL's xlAutoOpen calls. Returns 1 when the add-in context was created (a settings file is optional) and every
-// plugin it names loaded, 0 otherwise.
-extern "C" __attribute__((visibility("default"))) int xloil_linux_open_addin(const char* xllPath)
+// plugin it names loaded, 0 otherwise. `python`: without a settings file, or one that names no plugin, xlOil_Python loads.
+static int openAddin(const char* xllPath, bool python)
 {
   using namespace xloil;
   Environment::initAppContext();
@@ -208,6 +208,16 @@ extern "C" __attribute__((visibility("default"))) int xloil_linux_open_addin(con
     {
       std::fprintf(stderr, "xlOil: cannot parse %s: %s\n", ini.c_str(), e.what());
     }
+  }
+  if (python)
+  {
+    settings->insert("Addin", toml::table{});
+    if (auto addin = (*settings)["Addin"].as_table())
+      addin->insert("Plugins", toml::array{ "xlOil_Python" });
+    settings->insert("xlOil_Python", toml::table{});
+    // The functions are registered before xlAutoOpen returns, as the host expects them.
+    if (auto own = (*settings)["xlOil_Python"].as_table())
+      own->insert("UseLoaderThread", false);
   }
   // [Addin] LogLevel / LogFile / LogMaxSize (KB) / LogNumberOfFiles, as in xlOil's own settings. With a settings file the
   // log file defaults to "<ini name>.log" beside it on Windows; here no LogFile means stderr (dc-g5mi9).
@@ -228,4 +238,14 @@ extern "C" __attribute__((visibility("default"))) int xloil_linux_open_addin(con
   context->loadPlugins();
   searchPlugins(*context, std::as_const(*settings)["Addin"]);
   return 1;
+}
+
+extern "C" __attribute__((visibility("default"))) int xloil_linux_open_addin(const char* xllPath)
+{
+  return openAddin(xllPath, false);
+}
+
+extern "C" __attribute__((visibility("default"))) int xloil_linux_open_python_addin(const char* xllPath)
+{
+  return openAddin(xllPath, true);
 }
