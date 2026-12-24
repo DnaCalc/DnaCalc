@@ -69,9 +69,19 @@ Two settings of `FormView` serve such a form. With `quiet` a click on a button l
 
 ### Menus
 
-An open menu of rows is a form of its own (`menu_form.rs` in `dna-kit`, with CalcForms' `MenuList`). The owner keeps which menus are open and where the keys are. The keys go to the unseen element of a row, and the menu marks the row that has them. The pointer's part comes back as events: a row was chosen, a row wants its submenu, the submenu was left. The bars, the cell menu and the menu of the sheet tabs use it. A menu that the mouse opened leaves the keys where they were; the first Up or Down brings them into it.
+An open menu of rows is a form of its own (`menu_form.rs` in `dna-kit`, with CalcForms' `MenuList`). The owner keeps which menus are open and where the keys are. The keys go to the unseen element of a row, and the menu marks the row that has them. The pointer's part comes back as events: a row was chosen, a row wants its submenu, the submenu was left. The bars, the cell menu, the menus of the sheet tabs, of objects, of the status bar and of filter arrows use it. A menu that the mouse opened leaves the keys where they were; the first Up or Down brings them into it.
 
 A menu that offers colors, lines, shapes or styles has a gallery between its rows (`Kind::Gallery`, CalcForms' `Gallery`). `samples.rs` in `dna-kit` makes each picture as an SVG file. The arrow keys go to the nearest picture in their direction.
+
+The list of values of a filter arrow is a second form below the entries (`filter_list.rs` in `dna-grid`). Its rows are a `Kind::Tree`, of which only those near the view have page elements, because a filter can have 10,000 values. The arrow keys go from one form to the other.
+
+### Toolbars
+
+The Quick Access Toolbar and the toolbars of views are forms of the ribbon's buttons (`toolbar` in `ribbon_form.rs`). `command_bar.rs` decides from their widths what goes under More. A form takes its colors from the CSS tokens of its place in the page, so a toolbar on the title bar has that bar's colors. Two forms on one page can have different ones: each `Board` of `runtime.rs` keeps its own.
+
+### The File page
+
+Two forms side by side (`file_page.rs` in `dna-shell`): what can be done with the file, and what is known of it or the options. The keys go through the buttons of both.
 
 ### Side panels
 
@@ -81,10 +91,8 @@ All forms share one drawing surface, and a form that has not changed does not dr
 
 ### What still draws with page elements, in the order to move it
 
-1. The filter lists (`filter_menu.rs`, `pivot_rules.rs`) and the menus of objects and of the status bar.
-2. The Quick Access Toolbar (`command_bar.rs`). It can use the ribbon's buttons.
-3. The formula bar, Name Box, sheet tabs and status bar.
-4. The File page and the view editor.
-5. Menus with boxes to type in, outside the ribbon, and the icon in a message (the last `Kind::Hole`).
+1. The formula bar, Name Box, sheet tabs and status bar.
+2. The print preview's controls and the view editor.
+3. Menus with boxes to type in, outside the ribbon, and the icon in a message (the last `Kind::Hole`).
 
 The table under the painted grid goes when the painter's own layer answers the pointer, the keyboard, the cell editor and screen readers. The Notebook, Model map, Inspector and App views keep their page elements until one of them needs a second platform.

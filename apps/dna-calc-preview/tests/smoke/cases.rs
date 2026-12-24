@@ -21087,7 +21087,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("nav [data-dnacalc=open-file]")),
             Action::Click("[data-command='file.page']"),
             Action::Wait(Check::Js("New has the keyboard", "document.activeElement?.dataset.command === 'file.new'")),
-            Action::Wait(Check::Js("Save says why it cannot", "(() => { const save = document.querySelector('[data-dnacalc=file-page] [data-command=\"file.save\"]'); return save.disabled && save.textContent.includes('cannot write'); })()")),
+            Action::Wait(Check::Js("Save says why it cannot", "(() => { const save = document.querySelector('[data-dnacalc=file-page] [data-command=\"file.save\"]'); return save.getAttribute('aria-disabled') === 'true' && save.title.includes('cannot write'); })()")),
             Action::Click("[data-dnacalc=file-page] [data-command='file.new']"),
             Action::DiscardReplacement,
             Action::Wait(Check::Js("an empty workbook opened", "/^Book[0-9]+$/.test(document.querySelector('.dna-book-title').textContent) && __dnaProbe().file === null && __dnaProbe().stamp.model === 0")),
@@ -21968,11 +21968,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadTo("Properties.xlsx", "open-file"),
             Action::Wait(Check::TextContains("[class~='dna-book-title']", "Properties.xlsx")),
             Action::Click("[data-command='file.page']"),
-            Action::Wait(Check::TextContains("[data-file=properties] dl", "Budget & plan")),
+            Action::Wait(Check::Text("[data-property-value=Title]", "Budget & plan")),
         ],
         checks: &[
-            Check::Js("each property has Excel's name, and an empty one is left out", "(() => { const names = [...document.querySelectorAll('[data-file=properties] dt')].map(e => e.textContent).join(); return names === 'Title,Tags,Comments,Status,Categories,Company,Last Modified,Created,Manager,Author,Last Modified By,Program,Client,Checked,Pages,Due'; })()"),
-            Check::Js("a date is written for this place and Yes stands for true", "(() => { const at = name => [...document.querySelectorAll('[data-file=properties] dt')].find(e => e.textContent === name).nextElementSibling.textContent; return at('Checked') === 'Yes' && at('Pages') === '12' && at('Created') === new Date('2026-01-02T08:30:00Z').toLocaleString(); })()"),
+            Check::Js("each property has Excel's name, and an empty one is left out", "(() => { const names = [...document.querySelectorAll('[data-property]')].map(e => e.textContent).join(); return names === 'Title,Tags,Comments,Status,Categories,Company,Last Modified,Created,Manager,Author,Last Modified By,Program,Client,Checked,Pages,Due'; })()"),
+            Check::Js("a date is written for this place and Yes stands for true", "(() => { const at = name => document.querySelector(`[data-property-value='${name}']`).textContent; return at('Checked') === 'Yes' && at('Pages') === '12' && at('Created') === new Date('2026-01-02T08:30:00Z').toLocaleString(); })()"),
         ],
     },
     // U2.05 (dc-sun2w). The Quick Access Toolbar: buttons, digits after Alt and saved order are one list.

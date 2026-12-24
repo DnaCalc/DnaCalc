@@ -15,6 +15,7 @@ serde = "=1.0.229"
 serde_json = "=1.0.154"
 calc-skin = { path = "../../crates/calc-skin" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
+dna-forms = { path = "../dna-forms" }
 dna-kit = { path = "../dna-kit" }
 # DomRect: the sheet tab menu's keyboard anchor (dc-s2xup).
 web-sys = { version = "=0.3.94", features = ["Blob", "DomRect", "Element", "EventTarget", "File", "FileList", "FileReader", "FocusOptions", "HtmlElement", "HtmlInputElement", "NodeList", "Storage", "Window"] }

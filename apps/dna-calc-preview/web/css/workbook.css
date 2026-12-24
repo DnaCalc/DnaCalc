@@ -1093,19 +1093,16 @@
     color: var(--dna-ink);
 }
 .dna-file-page[open] { display: grid; grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr); }
-.dna-file-page > nav { display: flex; flex-direction: column; overflow: auto; background: var(--dna-chrome); color: var(--dna-chrome-ink); }
-.dna-file-page.dna-file-page > nav button { display: block; padding: var(--dna-gap-2) var(--dna-gap-3); border: 0; border-radius: 0; background: none; color: inherit; text-align: start; font: inherit; }
-.dna-file-page.dna-file-page > nav button:is(:hover, [aria-current="true"]):not(:disabled) { background: color-mix(in srgb, currentColor 14%, transparent); }
-.dna-file-page.dna-file-page > nav button:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
-.dna-file-page.dna-file-page > nav button:disabled > span { opacity: 0.6; }
-.dna-file-page > nav span { display: flex; justify-content: space-between; }
-.dna-file-page > nav small { display: block; }
-.dna-file-page > section { padding: var(--dna-gap-3) calc(2 * var(--dna-gap-3)); overflow: auto; }
-.dna-file-page dd { white-space: pre-line; overflow-wrap: anywhere; }
-.dna-file-page [data-file=properties] dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--dna-gap-2) var(--dna-gap-3); }
-.dna-file-page [data-file=properties] dt { margin: 0; }
-.dna-file-page dt { margin-block-start: var(--dna-gap-3); }
-.dna-file-page dd { margin-inline-start: 0; color: var(--dna-ink-2); }
+.dna-file-page > :is(nav, section) { overflow: auto; }
+.dna-file-page > nav { background: var(--dna-chrome); }
+.dna-file-page > nav > .dna-form {
+    --dna-bg: var(--dna-chrome);
+    --dna-paper: var(--dna-chrome);
+    --dna-ink: var(--dna-chrome-ink);
+    --dna-ink-2: var(--dna-chrome-ink-2);
+    --dna-line: var(--dna-chrome-2);
+}
+.dna-file-page > section > .dna-form { --dna-bg: var(--dna-paper); }
 
 .dna-book-stage {
     display: grid;

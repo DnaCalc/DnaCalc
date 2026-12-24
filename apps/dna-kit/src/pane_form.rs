@@ -88,6 +88,12 @@ fn heading(pane: &Pane, width: f64) -> [Control; 2] {
     [title, close]
 }
 
+/// Whether the forms library is there. It is on its way once this was asked.
+pub fn ready() -> Memo<bool> {
+    crate::dialog::canvas::warm_after(std::time::Duration::ZERO, |_| {});
+    Memo::new(|_| dna_forms::ready())
+}
+
 /// Draws a panel. `body` places the controls for the room there is; `on_key` is asked before the controls.
 pub fn pane(
     session: Session,
@@ -96,8 +102,7 @@ pub fn pane(
     on_event: impl Fn(Event) + Send + Sync + 'static,
     on_key: impl Fn(&KeyInput, Option<&str>) -> bool + Send + Sync + 'static,
 ) -> AnyView {
-    crate::dialog::canvas::warm_after(std::time::Duration::ZERO, |_| {});
-    let ready = Memo::new(|_| dna_forms::ready());
+    let ready = ready();
     let element = NodeRef::<leptos::html::Aside>::new();
     let size = watched(element);
     let (component, title, close, dropped) = (pane.component, pane.title, pane.close, pane.dropped);
@@ -195,11 +200,16 @@ fn drags(dropped: Callback<(String, String)>) -> ReadSignal<Option<String>> {
 }
 
 /// The inside of an element in points, as it is now.
-fn watched(element: NodeRef<leptos::html::Aside>) -> RwSignal<(f64, f64)> {
+pub fn watched<E>(element: NodeRef<E>) -> RwSignal<(f64, f64)>
+where
+    E: leptos::tachys::html::element::ElementType + 'static,
+    E::Output: JsCast + Clone + 'static,
+{
     let size = RwSignal::new((0., 0.));
     let held = StoredValue::new_local(None::<(web_sys::ResizeObserver, Closure<dyn FnMut()>)>);
     Effect::new(move |_| {
         let Some(element) = element.get() else { return };
+        let element: web_sys::Element = element.unchecked_into();
         let measured = element.clone();
         let measure = move || {
             let now = (f64::from(measured.client_width()) * POINT, f64::from(measured.client_height()) * POINT);

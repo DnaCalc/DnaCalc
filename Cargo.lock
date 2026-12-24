@@ -2241,6 +2241,7 @@ dependencies = [
  "calc-skin-host",
  "calc-vba",
  "cfb",
+ "dna-forms",
  "dna-grid",
  "dna-kit",
  "dna-skin-runtime",
