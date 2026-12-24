@@ -17,6 +17,26 @@ Private WithEvents R As CalcFormsExtra.TreeList
 Private WithEvents H As CalcFormsExtra.SheetTabs
 Private WithEvents N As CalcFormsExtra.Slider
 
+' The form is closed for good.
+Public Sub LetGo()
+    Set T = Nothing
+    Set C = Nothing
+    Set O = Nothing
+    Set B = Nothing
+    Set G = Nothing
+    Set L = Nothing
+    Set D = Nothing
+    Set S = Nothing
+    Set P = Nothing
+    Set K = Nothing
+    Set F = Nothing
+    Set M = Nothing
+    Set Y = Nothing
+    Set R = Nothing
+    Set H = Nothing
+    Set N = Nothing
+End Sub
+
 Public Sub OnText(ByVal X As MSForms.TextBox)
     Set T = X
 End Sub
