@@ -205,7 +205,8 @@ typedef struct xloper12 {
  *                                 than the longest text goes as an array of texts.
  *   (name, title, "", command)    Close the pane.
  *   (name)                        The next thing the person did in the pane, as JSON text, or "" when
- *                                 there is nothing more. The command asks until it gets "". */
+ *                                 there is nothing more. The command asks until it gets "". After
+ *                                 {"event":"closed"} the person has closed the pane. */
 #define xlDnaPane (0x0D4F | xlSpecial)
 
 /*
