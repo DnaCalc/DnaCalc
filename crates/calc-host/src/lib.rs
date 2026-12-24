@@ -271,7 +271,7 @@ pub use save_calculation::{
     begin_calculated_save,
 };
 pub use session::{
-    CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, HostDelta, HostSession,
+    BeforePaste, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, HostDelta, HostSession,
     INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay,
 };
@@ -352,7 +352,7 @@ pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, Re
 
 mod table_formats;
 mod tables;
-pub use tables::{TableChange, follow_edges, total_choices};
+pub use tables::{TableChange, follow_edges, total_choices, totals_give_way};
 /// DrawingML colour modifiers.
 pub mod shape_colour;
 mod shapes;
