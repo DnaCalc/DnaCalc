@@ -3543,6 +3543,7 @@ impl HostSession {
     ) -> Result<(), IntentError> {
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
+        crate::table_formats::follow_formats(&self.host, &mut edits).map_err(IntentError::Workbook)?;
         let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);

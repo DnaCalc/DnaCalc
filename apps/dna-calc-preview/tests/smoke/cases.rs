@@ -23487,8 +23487,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WaitWorkbook(Check::Text("[data-cell=A4]", "c")),
             Action::Ribbon("h", &["h-i"]),
             Action::Wait(Check::Rendered("[data-command='grid.insert-table-rows']", false)),
+            // Tab in the last cell adds a row and goes to its first cell; what stands below moves down.
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "9\u{e004}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A5]", "c")),
+            Action::Wait(Check::Text("[data-cell=A6]", "under")),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Wait(Check::Attr("[data-cell=A4]", "aria-selected", "true")),
+            Action::Keys("grid", "d\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A4]", "d")),
         ],
-        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A4]", "c")],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A5]", "c")],
     },
     Case {
         name: "Draw Border, Draw Border Grid and Erase Border work on the cells the pointer covers, until Escape",

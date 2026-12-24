@@ -925,6 +925,9 @@ impl Walk {
                     Self::Right => LimitedKey::Tab,
                     Self::Left => LimitedKey::BackTab,
                 }));
+            } else if let Some(first) = selection.active.filter(|_| matches!(self, Self::Right)).and_then(|at| tables::row_after(session, at)) {
+                tab_run.set_value(None);
+                select_cell_or_merge(session, first, merges);
             } else if let (Some(at), Some(stamp)) = (selection.active, session.stamp()) {
                 let workbook = stamp.workbook;
                 let run = tab_run.get_value().filter(|run| (run.workbook, run.current) == (workbook, at));

@@ -1,7 +1,7 @@
 //! The commands about the table under the selection: Home's Insert, Delete and Clear Rules menus, and the Table Design
 //! tab.
 
-use calc_skin::grid::Area;
+use calc_skin::grid::{Area, Key};
 use calc_skin::{ClearWhat, ModelChange, TableEdit, TableOption, TableShift};
 use dna_kit::commands::{Args, StateBinding};
 use dna_kit::dialogs::table_design::selected_table;
@@ -34,6 +34,22 @@ fn design(session: Session, label: &str, change: TableEdit) -> Result<(), String
     let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a cell of a table.")?;
     session.submit(model_batch(stamp, label, ModelChange::ChangeTable { at, change }));
     Ok(())
+}
+
+/// Tab in the last cell of a table's data adds a row, also above the total row, and goes to its first cell. That cell,
+/// or `None` where Tab only moves.
+pub(super) fn row_after(session: Session, at: Key) -> Option<Key> {
+    if session.context().read_only || dna_kit::dialogs::protection::sheet_protected(session) {
+        return None;
+    }
+    let Live::Ready(geometry) = session.worksheet_geometry() else { return None };
+    let data = containing_table(Area(at, at), &geometry.body)?.1?;
+    if at != data.1 {
+        return None;
+    }
+    let (label, shift) = ("Insert Table Row Below", TableShift::RowBelow);
+    session.submit(model_batch(session.stamp()?, label, ModelChange::ShiftTable { selected: Area(at, at), shift }));
+    Some(Key(at.0, at.1, at.2 + 1, data.0.3))
 }
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
