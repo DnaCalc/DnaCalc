@@ -375,3 +375,125 @@ fn a_path_from_the_home_folder_is_whole() {
     assert!(full("~/a.xlsx").is_absolute() && !full("~/a.xlsx").to_string_lossy().contains('~'));
     assert!(full("a.xlsx").is_absolute());
 }
+
+/// The guide's loan workbook with an App made of its cells, saved in `folder`.
+fn loan_app(folder: &std::path::Path, input: &str) -> String {
+    use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+    use calc_skin::grid::{Area, Key, Sheet};
+    use calc_skin::{Batch, CellFormatting, Change, DocId, ModelChange, Origin, PresentationChange, ViewId, WorkbookPort, WritePolicy};
+
+    let bytes = include_bytes!("../../../../docs/guide/skinning/examples/Loan.xlsx").to_vec();
+    let session = HostSession::open(std::sync::Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    let cell = |row, column| Key(sheet.0, sheet.1, row, column);
+    let format = |first: (u32, u32), last: (u32, u32), code: &str| Change::Model(ModelChange::FormatCells {
+        areas: vec![Area(cell(first.0, first.1), cell(last.0, last.1))],
+        format: Box::new(CellFormatting { number_format: Some(code.into()), ..Default::default() }),
+    });
+    let part = |id: &str, component: &str, label: &str, slot: &str, anchor: u32, address: &str| serde_json::json!({
+        "kind": "part", "id": id, "component": component, "props": { "label": label },
+        "bind": { slot: { "anchor": format!("00000000-0000-0000-0000-{anchor:012}"), "address": address } },
+    });
+    let prose = serde_json::json!({
+        "kind": "part", "id": "words", "component": "rich-prose",
+        "props": { "text": "Over {=years} years this loan costs {=total} in all. Change an assumption and every figure follows it." },
+        "bind": {
+            "years": { "anchor": "00000000-0000-0000-0000-000000000003", "address": "Loan!B3" },
+            "total": { "anchor": "00000000-0000-0000-0000-000000000006", "address": "Loan!B5" },
+        },
+    });
+    let body = serde_json::json!({ "schema": "dna.page/1", "title": "Loan calculator", "input": input, "root": { "kind": "stack", "children": [
+        { "kind": "grid", "columns": 2, "children": [
+            { "kind": "section", "title": "Assumptions", "children": [
+                part("principal", "input", "Principal", "value", 1, "Loan!B1"),
+                part("rate", "input", "Annual rate", "value", 2, "Loan!B2"),
+                part("years", "input", "Years", "value", 3, "Loan!B3"),
+            ] },
+            { "kind": "section", "title": "Repayment", "children": [
+                part("payment", "value", "Monthly payment", "value", 4, "Loan!B4"),
+                part("total", "value", "Total paid", "value", 6, "Loan!B5"),
+            ] },
+        ] },
+        prose,
+        part("schedule", "data-frame", "The first months", "rows", 5, "Loan!A9:D20"),
+    ] } });
+    let host = calc_skin_host::SkinHost::with_read_only(session, false);
+    let port = host.connect(Origin::Automation, WritePolicy::Commit);
+    let commit = |id: u32, changes| {
+        let budget = dna_skin_runtime::client::PAGE_BUDGET;
+        let base = Some(port.ask(calc_skin::query::Query::request(&calc_skin::query::ViewPartOf), budget).unwrap().stamp.model);
+        port.commit(Batch { id: id.to_string(), workbook: None, base, expects: Vec::new(), selection_seq: None, label: None, changes }).unwrap();
+    };
+    commit(1, vec![format((1, 2), (1, 2), "#,##0")]);
+    commit(2, vec![format((2, 2), (2, 2), "0.00%")]);
+    commit(3, vec![format((4, 2), (5, 2), "#,##0.00")]);
+    commit(4, vec![format((10, 2), (20, 4), "#,##0.00")]);
+    commit(5, vec![Change::Presentation(PresentationChange::CreateDoc {
+        doc: DocId(0x4150_5001.try_into().unwrap()), expect_view_rev: None, view: ViewId("app".into()), sheet: None, schema: 1, body,
+    })]);
+    let path = folder.join("Loan calculator.xlsx").to_string_lossy().into_owned();
+    host.with_session(calc_skin::SelectionCause::Open, |session| crate::session::save(session, "Loan.xlsx", &path)).unwrap_or_else(|_| panic!("saved"));
+    path
+}
+
+#[test]
+fn an_app_takes_its_inputs_and_shows_its_results() {
+    let folder = folder("app");
+    let window = open(Some(&loan_app(&folder, "live")), Some("en-US")).unwrap();
+    window.open_app(true).unwrap();
+    settle(&window);
+    let shown = window.screen();
+    for text in ["Loan calculator", "▾ Assumptions", "200,000", "5.00%", "Monthly payment", "1,073.64", "costs 386,511.57 in all", "Balance", "199,759.69"] {
+        assert!(shown.contains(text), "{text}\n{shown}");
+    }
+    // The first input is below its section's title.
+    press(&window, "Tab");
+    window.type_keys("300000");
+    assert!(window.screen().contains("300000"), "{}", window.screen());
+    press(&window, "Tab");
+    assert!(window.screen().contains("300,000") && window.screen().contains("1,610.46"), "{}", window.screen());
+    // Enter edits what is there, Esc leaves it as it was, and Esc does not leave an App that stands alone.
+    press(&window, "Enter Backspace Escape Escape");
+    assert!(window.screen().contains("5.00%") && window.screen().contains("Loan calculator"), "{}", window.screen());
+    press(&window, "Ctrl+Z");
+    assert!(window.screen().contains("1,073.64"), "{}", window.screen());
+    // A folded section takes no room.
+    press(&window, "Home Enter");
+    assert!(window.screen().contains("▸ Assumptions") && !window.screen().contains("Principal"), "{}", window.screen());
+    // The sheet has the same values.
+    palette(&window, "show grid");
+    assert_eq!(row(&window, 1), ["Principa", "200,000"], "{}", window.screen());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn an_app_that_waits_enters_all_its_inputs_at_once() {
+    let folder = folder("app-waits");
+    let window = open(Some(&loan_app(&folder, "batched")), Some("en-US")).unwrap();
+    palette(&window, "show app");
+    press(&window, "Tab");
+    window.type_keys("300000");
+    press(&window, "ArrowDown ArrowDown");
+    window.type_keys("15");
+    press(&window, "Enter");
+    assert!(window.screen().contains("300000 *") && window.screen().contains("1,073.64"), "{}", window.screen());
+    press(&window, "End Shift+Tab Enter PageUp");
+    assert!(window.screen().contains("300,000") && window.screen().contains("2,372.38"), "{}", window.screen());
+    press(&window, "Ctrl+Z");
+    assert!(window.screen().contains("200,000") && window.screen().contains("1,073.64"), "{}", window.screen());
+    // Narrow, the two sections stand one below the other, and the page scrolls.
+    window.resize(40, 12);
+    press(&window, "End");
+    assert!(window.screen().contains("[ Discard ]"), "{}", window.screen());
+    press(&window, "Escape");
+    assert!(window.screen().contains("│"), "{}", window.screen());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_workbook_without_an_app_says_so() {
+    let window = window();
+    assert_eq!(window.open_app(true).unwrap_err(), "This workbook has no App.");
+    palette(&window, "show app");
+    assert!(status(&window).contains("has no App"), "{}", status(&window));
+}

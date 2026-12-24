@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""dc-5rwgm: build the Excel-DNA samples that use RTD or async as Linux add-ins.
+"""dc-5rwgm: build Excel-DNA samples (all that use RTD or async, and others) as Linux add-ins.
 
 Each sample's folder is copied from a read-only clone of github.com/Excel-DNA/samples (EXCELDNA_SAMPLES, default
 ~/work/exceldna-samples) into $EXCELDNA_OUT/samples/<name>/src. Every project file there is retargeted: net10.0 instead of
 the Windows frameworks, the ExcelDna.AddIn.Linux package (build.sh packs it into $EXCELDNA_OUT/nupkg) instead of
-ExcelDna.AddIn / ExcelDna.Integration, and a <Project>-AddIn.dna written the way the Windows package writes it (its
+ExcelDna.AddIn / ExcelDna.Integration, DnaCalc.Excel instead of ExcelDna.Interop, and a <Project>-AddIn.dna written the way the Windows package writes it (its
 ExplicitExports, ExplicitRegistration and ComServer properties honoured). The packed add-in is
 $EXCELDNA_OUT/samples/<name>/packed/<Assembly>.xll. Writes $EXCELDNA_OUT/samples/build.tsv: sample, result, xll or error.
 Nothing in the samples clone is changed.
@@ -16,6 +16,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+REPOSITORY = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OWN = "calc-form-pane/dotnet"
 # (name, the sample's top folder, the add-in project inside it). The Excel-DNA samples (commit ba5732c7) that use RTD
 # (ExcelRtdServer, XlCall.RTD, IRtdServer) or async (ExcelAsyncUtil.Run/Observe, native ExcelAsyncHandle, Task
 # registration, QueueAsMacro), per docs/plan/exceldna-samples.tsv; the ExcelDna.Testing projects drive Excel itself and the
@@ -43,8 +45,18 @@ SAMPLES = [
     ("RtdPerformance-v032", "RtdPerformance", "v032/RtdPerformance-v032.csproj"),
     ("RtdPerformance-v110", "RtdPerformance", "v110/RtdPerformance-v110.csproj"),
     ("Uploader", "Uploader", "Uploader.csproj"),
+    # Beyond live data and async: information functions, libraries from NuGet, plain functions.
+    ("GetInfoFunctions", "GetInfoFunctions", "GetInfoFunctions.csproj"),
+    ("Sample", "Testing", "TestingSample/Sample/Sample.csproj"),
+    ("UsingLog4Net", "UsingLog4Net", "UsingLog4Net.csproj"),
+    # DNA Calc's own pane examples (crates/calc-form-pane/dotnet), which need no change.
+    ("OrderPane", OWN, "OrderPane/OrderPane.csproj"),
+    ("HtmlPaneExample", OWN, "HtmlPaneExample/HtmlPaneExample.csproj"),
+    ("Data", OWN, "Data/Data.csproj"),
 ]
 REPLACED = {"exceldna.addin", "exceldna.integration"}
+# Excel's own object library is COM. DnaCalc.Excel has the same names (build.sh packs it from `cargo xtask object-library`).
+OBJECTS = {"exceldna.interop"}
 
 
 def retarget(project):
@@ -68,6 +80,9 @@ def retarget(project):
         for item in list(group):
             if item.tag == "PackageReference" and item.get("Include", "").lower() in REPLACED:
                 group.remove(item)
+            elif item.tag == "PackageReference" and item.get("Include", "").lower() in OBJECTS:
+                item.set("Include", "DnaCalc.Excel")
+                item.set("Version", "0.1.0-linux")
     group = ET.SubElement(root, "PropertyGroup")
     for tag, value in [("TargetFramework", "net10.0"), ("EnableWindowsTargeting", "true"), ("NoWarn", "$(NoWarn);CA1416;NU1701"),
                        ("GenerateDocumentationFile", "false")]:
@@ -105,24 +120,27 @@ def main():
         if os.path.isdir(base):
             shutil.rmtree(base)
         src = os.path.join(base, "src")
-        shutil.copytree(os.path.join(samples, top), src, ignore=shutil.ignore_patterns("bin", "obj", ".vs"))
+        own = top == OWN
+        top = os.path.join(REPOSITORY, "crates", top) if own else os.path.join(samples, top)
+        shutil.copytree(top, src, ignore=shutil.ignore_patterns("bin", "obj", ".vs"))
         for folder, _, files in os.walk(src):
             for file in files:
-                if re.search(r"\.(cs|vb|fs)proj$", file):
+                if not own and re.search(r"\.(cs|vb|fs)proj$", file):
                     project = os.path.join(folder, file)
                     props = retarget(project)
                     write_dna(project, props)
         project = os.path.join(src, relative)
         log = os.path.join(base, "build.log")
         result = subprocess.run(
-            ["dotnet", "build", project, "-c", "Release", "-o", os.path.join(base, "bin"), "-v", "q", "-nologo",
+            ["dotnet", "build", project, "-f", "net10.0", "-c", "Release", "-o", os.path.join(base, "bin"), "-v", "q", "-nologo",
              f"-p:RestoreSources={feed};https://api.nuget.org/v3/index.json",
              f"-p:RestorePackagesPath={os.path.join(out, 'nuget-packages')}"],
             capture_output=True, text=True, env=dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1"))
         open(log, "w").write(result.stdout + result.stderr)
         packed = os.path.join(base, "bin", "packed")
-        main = os.path.splitext(os.path.basename(relative))[0] + ".xll"
         xlls = sorted(os.listdir(packed)) if os.path.isdir(packed) else []
+        # Our own projects name their add-in themselves.
+        main = xlls[0] if own and xlls else os.path.splitext(os.path.basename(relative))[0] + ".xll"
         if result.returncode == 0 and main in xlls:
             rows.append((name, "built", os.path.join(packed, main)))
         else:

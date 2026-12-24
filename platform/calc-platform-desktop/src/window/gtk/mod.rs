@@ -1,4 +1,5 @@
 //! The window, the dialogs and the events of a Linux desktop: GTK 3, which WebKitGTK 4.1 is made for.
+pub mod desktop;
 pub mod dialogs;
 pub mod http;
 pub(super) mod shell;

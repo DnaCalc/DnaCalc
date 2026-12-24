@@ -2,7 +2,7 @@
 
 First version, 24 December 2026. Govert asked for it that day: a terminal spreadsheet as DNA VisiCalc was, but over the skin contract and not over the engine library.
 
-    dnacalc tui [book.xlsx] [--locale <culture>] [--colors terminal|workbook] [--no-mouse]
+    dnacalc tui [book.xlsx] [--app] [--locale <culture>] [--colors terminal|workbook] [--no-mouse]
 
 It is the second window over `calc-skin`, and the first without a page. So it also shows what the contract still leaves to the page. That list is section 3.
 
@@ -17,12 +17,29 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 ## 2. What a person sees
 
 - Excel's keys, where a terminal can send them. `/`, F10 or Alt+Q open every command by name. F1 lists the keys.
-- The terminal's own 16 colors, so the sheet follows its theme. A filled cell is drawn reversed in the nearest of them, which a theme always keeps readable. `--colors workbook` uses the workbook's colors.
+- The terminal's own 16 colors, so the sheet follows its theme. A filled cell is drawn reversed in the nearest of them, which a theme keeps readable. Yellow, which light themes do not, gets black text. `--colors workbook` uses the workbook's colors.
 - A row is one line. A column is as many characters wide as it is digits wide in the Normal font. A number whose column ends off the screen moves into the part that shows, or gives `›`: half a number would be another number.
 - A command that needs a value asks for it on one line or in a short list: a font size, a color, a number format, icon sets, a table's name. The palette lists these commands too.
 - A setting that a terminal does not draw, such as zoom, gridlines or margins, is made in the workbook all the same, and the status line says where it shows.
 - Copied cells also go to the terminal's clipboard as text (OSC 52), and the terminal's own paste brings text in. Copying and pasting inside the workbook takes the cells whole.
 - Macros do not run.
+
+### The workbook's App
+
+`dnacalc tui book.xlsx --app` shows the workbook's App by itself, as a small program of inputs and results. Inside the terminal, "Show App" in the palette does it, and Esc goes back to the sheet. A workbook whose author suggests the App opens on it. It reads the same `dna.page/1` document as the App view (`apps/dna-terminal/src/app.rs`), so an App made in the window works here as it is.
+
+- Shown: stacks, rows, grids, sections, tabs, inputs, results, prose with values in it, tables and notebook excerpts. Columns stand side by side where each gets 30 characters, and otherwise below one another.
+- Typing goes into the input that has the focus. Enter, Tab and the arrows enter it. A page that waits for Apply marks what is typed with a star and enters all of it as one step of the undo list.
+- All values of the page come from one question (`ConsistentBindings`), so they belong to one calculation.
+- Not shown yet: charts, scenarios, the clock, macro buttons (they say so in their place), the App's baseline and its report.
+
+What the App format lacks for a terminal, found with this trial:
+
+1. **A chart is a picture.** `ChartImageOf` gives an image. A terminal could draw simple bars and lines if the contract gave the series, their names and their values.
+2. **An input has no kind of its own.** The page finds a slider, a list or a checkbox by a form control that is linked to the cell. An App made for a terminal has no such control, and a list in the cell's validation rule is not offered. *Proposal:* the contract's `input_editor` also answers from a validation list, a whole-number range and a logical value. Both windows would gain.
+3. **Labels and units.** A field has a label, and nothing for a unit or a line of help. The input message of the validation rule could serve for the help.
+4. **Size.** A grid has a number of columns for a page. The document can't say what matters most when only 24 lines show. Sections that start folded help. Order does the rest.
+5. **The way in.** The program's name, whether the sheet can be reached and which arguments fill the inputs (`--rate 4.5%`) are not in the document. The last one needs a stable name for each input, which [The App as a calculation](APP_AS_CALCULATION.md) also asks for.
 
 ## 3. Where the contract leaves a window without a page on its own
 

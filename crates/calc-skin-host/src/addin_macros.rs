@@ -2,7 +2,7 @@
 
 use crate::{AddinDesk, SkinHost};
 use calc_host::automation::{
-    Actor, AutomationHost, CallerContext, FileOrigin, Grant, WorkbookAutomation,
+    Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, WorkbookAutomation,
 };
 use calc_host::HostSession;
 use calc_host::c_api_macros::{AddinWorkbook, MacroWorkbook};
@@ -45,7 +45,7 @@ impl AddinMacros {
         }
         let before = state.stamp();
         let panes = addin.map(|addin| state.addin_panes(addin));
-        let model = self.model(&state, before.workbook, level);
+        let model = self.model(&state.runtime, state.session().workbook_events_switch(), before.workbook, level);
         let workbook = Rc::new(AddinWorkbook::new(model.clone(), self.objects.clone(), panes.clone()));
         self.objects.runs(addin.unwrap_or_default());
         let ran = state.session_mut().with_addin_history(name, |session| {
@@ -61,6 +61,22 @@ impl AddinMacros {
         ran
     }
 
+    /// [`Self::run`] on a workbook that no page shows, as the command line opens one. `runtime` holds it, and the
+    /// command can show no pane.
+    pub fn run_unseen(
+        &self,
+        runtime: &Rc<HostRuntime>,
+        session: &mut HostSession,
+        level: MacroSecurity,
+        name: &str,
+        run: impl FnOnce(Rc<dyn MacroWorkbook>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let model = self.model(runtime, session.workbook_events_switch(), session.host().skin_stamp().workbook, level);
+        let workbook = Rc::new(AddinWorkbook::new(model.clone(), self.objects.clone(), None));
+        self.objects.runs("");
+        session.with_addin_history(name, |session| model.with_event_session(session, false, || run(workbook)))
+    }
+
     /// Ask `desk` to run the commands that wait to hear of an event in the workbook of `host`. The program calls
     /// this between its other work, before [`AddinDesk::serve`].
     pub fn tell_events(&self, host: &SkinHost, desk: &AddinDesk) {
@@ -74,7 +90,7 @@ impl AddinMacros {
             return;
         }
         let workbook = state.stamp().workbook;
-        let model = self.model(&state, workbook, level);
+        let model = self.model(&state.runtime, state.session().workbook_events_switch(), workbook, level);
         self.hear(&mut state, &model);
         for (addin, command) in self.objects.commands_due() {
             if let Err(why) = desk.ask_run(addin.clone(), command, workbook) {
@@ -104,7 +120,13 @@ impl AddinMacros {
         *hears = Some(on);
     }
 
-    fn model(&self, state: &crate::State, workbook: WorkbookId, level: MacroSecurity) -> Rc<WorkbookAutomation> {
+    fn model(
+        &self,
+        runtime: &Rc<HostRuntime>,
+        events: Rc<Cell<bool>>,
+        workbook: WorkbookId,
+        level: MacroSecurity,
+    ) -> Rc<WorkbookAutomation> {
         let context = CallerContext::new(Actor::Face, Grant::new(level, FileOrigin::Local));
         let mut last = self.last.borrow_mut();
         if let Some((held, model)) = &*last {
@@ -117,8 +139,7 @@ impl AddinMacros {
                 on.set(false);
             }
         }
-        let events = state.session().workbook_events_switch();
-        let model = Rc::new(WorkbookAutomation::with_caller(Rc::new(Application(events)), &state.runtime, context));
+        let model = Rc::new(WorkbookAutomation::with_caller(Rc::new(Application(events)), runtime, context));
         *last = Some((workbook, model.clone()));
         model
     }

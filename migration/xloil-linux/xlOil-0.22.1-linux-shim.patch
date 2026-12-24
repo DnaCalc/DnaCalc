@@ -1,5 +1,5 @@
 diff --git a/include/xloil/AppObjects.h b/include/xloil/AppObjects.h
-index 220e78e..d7e17de 100644
+index 220e78ed..2cdfbff3 100644
 --- a/include/xloil/AppObjects.h
 +++ b/include/xloil/AppObjects.h
 @@ -58,7 +58,7 @@ namespace xloil
@@ -11,8 +11,17 @@ index 220e78e..d7e17de 100644
      {}
      NullComObjectException()
        : std::exception()
+@@ -219,7 +219,7 @@ namespace xloil
+   {
+   public:
+     Collection(Ptr* ptr)
+-      : AppObject(ptr, true)
++      : detail::AppObject<Ptr>(ptr, true)
+     {}
+ 
+     T get(const std::wstring_view& name) const;
 diff --git a/include/xloil/DynamicRegister.h b/include/xloil/DynamicRegister.h
-index b772b1d..6ab15d0 100644
+index b772b1db..c4c1590a 100644
 --- a/include/xloil/DynamicRegister.h
 +++ b/include/xloil/DynamicRegister.h
 @@ -44,7 +44,7 @@ namespace xloil
@@ -33,6 +42,18 @@ index b772b1d..6ab15d0 100644
          return nullptr;
        }
      }
+@@ -96,9 +96,9 @@ namespace xloil
+           try
+           {
+             if constexpr (decltype(hasInfo<TFunc>(0))::value)
+-              return func(info, (ArgTypes<TFunc>::arg<ArgIndices>::type)(*args[ArgIndices])...);
++              return func(info, (typename ArgTypes<TFunc>::template arg<ArgIndices>::type)(*args[ArgIndices])...);
+             else
+-              return func((ArgTypes<TFunc>::arg<ArgIndices>::type)(*args[ArgIndices])...);
++              return func((typename ArgTypes<TFunc>::template arg<ArgIndices>::type)(*args[ArgIndices])...);
+           }
+           catch (const std::exception& e)
+           {
 @@ -145,18 +145,18 @@ namespace xloil
      DynamicExcelFunc<TRet> function;
    };
@@ -55,8 +76,26 @@ index b772b1d..6ab15d0 100644
    {
      function(*info(), args);
      return nullptr;
+@@ -173,6 +173,8 @@ namespace xloil
+   {
+     DynamicExcelFunc<TRet> _registerFunction;
+ 
++    using FuncInfoBuilderT<RegisterLambda<TRet>>::_info;
++
+   public:
+     /// <summary>
+     /// Creates a lambda registration builder from a callable and optionally
+@@ -181,7 +183,7 @@ namespace xloil
+     /// </summary>
+     template <class TFunc>
+     RegisterLambda(TFunc func, std::shared_ptr<FuncInfo> info = nullptr)
+-      : FuncInfoBuilderT(detail::ArgTypes<TFunc>::types)
++      : FuncInfoBuilderT<RegisterLambda<TRet>>(detail::ArgTypes<TFunc>::types)
+     {
+       _registerFunction = detail::dynamicCallbackFromLambda<TRet, TFunc>(func);
+       if (info)
 diff --git a/include/xloil/Events.h b/include/xloil/Events.h
-index cc50594..10fa640 100644
+index cc505943..10fa6408 100644
 --- a/include/xloil/Events.h
 +++ b/include/xloil/Events.h
 @@ -150,7 +150,7 @@ namespace xloil
@@ -79,7 +118,7 @@ index cc50594..10fa640 100644
          return _collector(copy, std::forward<Args>(args)...);
        }
 diff --git a/include/xloil/ExcelCall.h b/include/xloil/ExcelCall.h
-index 9efb7cd..830200a 100644
+index 9efb7cd7..830200a3 100644
 --- a/include/xloil/ExcelCall.h
 +++ b/include/xloil/ExcelCall.h
 @@ -38,7 +38,10 @@ namespace xloil
@@ -107,7 +146,7 @@ index 9efb7cd..830200a 100644
        }
  
 diff --git a/include/xloil/ExcelObj.h b/include/xloil/ExcelObj.h
-index 7740761..b687873 100644
+index 77407613..9711baf2 100644
 --- a/include/xloil/ExcelObj.h
 +++ b/include/xloil/ExcelObj.h
 @@ -134,22 +134,23 @@ namespace xloil
@@ -212,7 +251,39 @@ index 7740761..b687873 100644
  
    /// <summary>
    /// Holder class which allows the type converter implementation to select
-@@ -848,9 +849,10 @@ namespace xloil
+@@ -740,6 +741,13 @@ namespace xloil
+     inline size_t stringLength(const wchar_t* s) { return wcslen(s); }
+   }
+ 
++  class ExcelArrayBuilder;
++  namespace detail
++  {
++    // ExcelArrayBuilder (ArrayBuilder.h) is complete only where these templates are used, so its name must depend on them.
++    template<class> struct ArrayBuilderFor { using type = ExcelArrayBuilder; };
++  }
++
+   template<class TIter> inline
+   ExcelObj::ExcelObj(TIter begin, TIter end)
+   {
+@@ -748,7 +756,7 @@ namespace xloil
+     for (auto i = begin; i != end; ++i, ++nItems)
+       stringLen += detail::stringLength(*i);
+ 
+-    ExcelArrayBuilder builder(nItems, 1, stringLen);
++    typename detail::ArrayBuilderFor<TIter>::type builder(nItems, 1, stringLen);
+     size_t idx = 0;
+     for (auto i = begin; i != end; ++i, ++idx)
+       builder(idx, 0) = *i;
+@@ -772,7 +780,7 @@ namespace xloil
+       }
+     }
+ 
+-    ExcelArrayBuilder builder(nRows, nCols, stringLen);
++    typename detail::ArrayBuilderFor<T>::type builder(nRows, nCols, stringLen);
+     size_t idx = 0;
+     for (const auto& row : vals)
+     {
+@@ -848,9 +856,10 @@ namespace xloil
      return CellError(val.err);
    }
  
@@ -224,7 +295,7 @@ index 7740761..b687873 100644
    }
  
    template<> inline const XLOIL_XLOPER* ExcelObj::cast() const
-@@ -875,7 +877,7 @@ namespace xloil
+@@ -875,7 +884,7 @@ namespace xloil
        case ExcelType::Int:     return functor(val.w);
        case ExcelType::Bool:    return functor(val.xbool != 0);
        case ExcelType::Num:     return functor(val.num);
@@ -234,7 +305,7 @@ index 7740761..b687873 100644
        case ExcelType::Missing: return functor(MissingVal());
        case ExcelType::Err:     return functor(CellError(val.err));
 diff --git a/include/xloil/Log.h b/include/xloil/Log.h
-index 2ee4eca..77da8ad 100644
+index 2ee4eca0..77da8adb 100644
 --- a/include/xloil/Log.h
 +++ b/include/xloil/Log.h
 @@ -4,11 +4,47 @@
@@ -302,7 +373,7 @@ index 2ee4eca..77da8ad 100644
  #include <spdlog/spdlog.h> 
  
 diff --git a/include/xloil/ObjectCache.h b/include/xloil/ObjectCache.h
-index 4a35767..9e3420c 100644
+index 4a35767c..9e3420c4 100644
 --- a/include/xloil/ObjectCache.h
 +++ b/include/xloil/ObjectCache.h
 @@ -61,22 +61,14 @@ namespace xloil
@@ -342,7 +413,7 @@ index 4a35767..9e3420c 100644
        uint16_t iPos = 0;
        {
 diff --git a/include/xloil/PString.h b/include/xloil/PString.h
-index 4621a8d..4c25b50 100644
+index 4621a8df..4c25b505 100644
 --- a/include/xloil/PString.h
 +++ b/include/xloil/PString.h
 @@ -55,7 +55,7 @@ namespace xloil
@@ -409,7 +480,7 @@ index 4621a8d..4c25b50 100644
      /// <summary>
      /// Constructs a view of an existing Pascal string given its
 diff --git a/include/xloil/Plugin.h b/include/xloil/Plugin.h
-index c0f31be..2fb7b40 100644
+index c0f31bea..2fb7b40b 100644
 --- a/include/xloil/Plugin.h
 +++ b/include/xloil/Plugin.h
 @@ -13,8 +13,10 @@ namespace xloil
@@ -424,7 +495,7 @@ index c0f31be..2fb7b40 100644
    /// <summary>
    /// Throws if the version of xlOil used to build the plugin does not exactly match
 diff --git a/include/xloil/RtdServer.h b/include/xloil/RtdServer.h
-index ba826ab..8068815 100644
+index ba826ab4..8068815a 100644
 --- a/include/xloil/RtdServer.h
 +++ b/include/xloil/RtdServer.h
 @@ -177,7 +177,7 @@ namespace xloil
@@ -437,10 +508,19 @@ index ba826ab..8068815 100644
        void wait() override
        {
 diff --git a/include/xloil/StaticRegister.h b/include/xloil/StaticRegister.h
-index 4381e30..35e9a48 100644
+index 4381e301..b77ca308 100644
 --- a/include/xloil/StaticRegister.h
 +++ b/include/xloil/StaticRegister.h
-@@ -306,7 +306,7 @@ namespace xloil
+@@ -236,6 +236,8 @@ namespace xloil
+ 
+   struct FuncInfoBuilder : public FuncInfoBuilderT<FuncInfoBuilder> {};
+ 
++  namespace detail { template<class T> struct ArgTypes; }
++
+   struct StaticRegistrationBuilder : public FuncInfoBuilderT<StaticRegistrationBuilder>
+   {
+     StaticRegistrationBuilder(
+@@ -306,7 +308,7 @@ namespace xloil
      template<> struct VoidArgType<FPArray&> { static constexpr auto value = FuncArg::Array | FuncArg::ReturnVal; };
      template<> struct VoidArgType<const AsyncHandle&> { static constexpr auto value = FuncArg::AsyncHandle; };
  
@@ -450,7 +530,7 @@ index 4381e30..35e9a48 100644
  #else
  #define XLOIL_STDCALL
 diff --git a/include/xloil/StringUtils.h b/include/xloil/StringUtils.h
-index b1b57d7..81cfbcb 100644
+index b1b57d79..81cfbcbe 100644
 --- a/include/xloil/StringUtils.h
 +++ b/include/xloil/StringUtils.h
 @@ -7,11 +7,22 @@ namespace xloil
@@ -499,7 +579,7 @@ index b1b57d7..81cfbcb 100644
  
    namespace detail
 diff --git a/include/xloil/XlCallSlim.h b/include/xloil/XlCallSlim.h
-index 9dcacb2..c5d328e 100644
+index 9dcacb28..c5d328e8 100644
 --- a/include/xloil/XlCallSlim.h
 +++ b/include/xloil/XlCallSlim.h
 @@ -26,7 +26,7 @@ namespace msxll
@@ -511,8 +591,21 @@ index 9dcacb2..c5d328e 100644
  
    typedef __int32 BOOL;			/* Boolean */
    typedef wchar_t XCHAR;			/* Wide Character */
+diff --git a/libs/xlOil_Python/Package/xloil/_core.py b/libs/xlOil_Python/Package/xloil/_core.py
+index fc481106..5f6d0efe 100644
+--- a/libs/xlOil_Python/Package/xloil/_core.py
++++ b/libs/xlOil_Python/Package/xloil/_core.py
+@@ -146,7 +146,7 @@ workbooks = _ActiveWorkbooks()
+ 
+ """
+ 
+-def create_gui(*args, **kwargs) -> ExcelGUI:
++def create_gui(*args, **kwargs) -> "ExcelGUI":
+     # DEPRECATED. Rather create the xloil.ExcelGUI object directly.
+ 
+     import warnings
 diff --git a/libs/xlOil_Python/Package/xloil/_paths.py b/libs/xlOil_Python/Package/xloil/_paths.py
-index 5f214ec..d75584d 100644
+index 5f214ece..d75584d4 100644
 --- a/libs/xlOil_Python/Package/xloil/_paths.py
 +++ b/libs/xlOil_Python/Package/xloil/_paths.py
 @@ -43,6 +43,10 @@ def _get_environment_strings():
@@ -527,7 +620,7 @@ index 5f214ec..d75584d 100644
      import locale
  
 diff --git a/src/xlOil-Dynamic/PEHelper.h b/src/xlOil-Dynamic/PEHelper.h
-index 35ef172..b30bab1 100644
+index 35ef172a..b30bab13 100644
 --- a/src/xlOil-Dynamic/PEHelper.h
 +++ b/src/xlOil-Dynamic/PEHelper.h
 @@ -63,7 +63,7 @@ namespace xloil
@@ -549,7 +642,7 @@ index 35ef172..b30bab1 100644
      return std::string(name);
  #else
 diff --git a/src/xlOil-XLL/Caller.cpp b/src/xlOil-XLL/Caller.cpp
-index d453dec..60b369b 100644
+index d453dec1..60b369b5 100644
 --- a/src/xlOil-XLL/Caller.cpp
 +++ b/src/xlOil-XLL/Caller.cpp
 @@ -25,6 +25,7 @@ namespace
@@ -572,7 +665,7 @@ index d453dec..60b369b 100644
  
  namespace xloil
 diff --git a/src/xlOil-XLL/Date.cpp b/src/xlOil-XLL/Date.cpp
-index fe14120..5ff8ff2 100644
+index fe14120e..5ff8ff27 100644
 --- a/src/xlOil-XLL/Date.cpp
 +++ b/src/xlOil-XLL/Date.cpp
 @@ -1,3 +1,5 @@
@@ -657,7 +750,7 @@ index fe14120..5ff8ff2 100644
        return false;
      }
 diff --git a/src/xlOil-XLL/State.cpp b/src/xlOil-XLL/State.cpp
-index 2f87636..0569600 100644
+index 2f876367..05696006 100644
 --- a/src/xlOil-XLL/State.cpp
 +++ b/src/xlOil-XLL/State.cpp
 @@ -23,7 +23,7 @@ namespace xloil
@@ -692,7 +785,7 @@ index 2f87636..0569600 100644
      void setCoreHandle(void* coreHInstance)
      {
 diff --git a/src/xlOil/Interface.cpp b/src/xlOil/Interface.cpp
-index 60a887a..24bd1d4 100644
+index 60a887af..24bd1d47 100644
 --- a/src/xlOil/Interface.cpp
 +++ b/src/xlOil/Interface.cpp
 @@ -64,13 +64,14 @@ namespace xloil
@@ -752,7 +845,7 @@ index 60a887a..24bd1d4 100644
          _vbaModuleName = wstring(theAutoGenModulePrefix) + L"_linked__";
          action = LocalFuncs::CLEAR_MODULES;
 diff --git a/src/xlOilHelpers/Environment.cpp b/src/xlOilHelpers/Environment.cpp
-index 348140b..16e19e2 100644
+index 348140b5..16e19e21 100644
 --- a/src/xlOilHelpers/Environment.cpp
 +++ b/src/xlOilHelpers/Environment.cpp
 @@ -160,30 +160,41 @@ namespace xloil
@@ -817,7 +910,7 @@ index 348140b..16e19e2 100644
  
 diff --git a/src/xlOilHelpers/GuidUtils_linux.cpp b/src/xlOilHelpers/GuidUtils_linux.cpp
 new file mode 100644
-index 0000000..dda7e11
+index 00000000..dda7e11d
 --- /dev/null
 +++ b/src/xlOilHelpers/GuidUtils_linux.cpp
 @@ -0,0 +1,115 @@

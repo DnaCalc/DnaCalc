@@ -105,7 +105,9 @@ fn an_xloil_python_udf_registers_calculates_and_recalculates_on_linux() {
     // SAFETY: set before the host starts any thread of its own.
     unsafe {
         std::env::set_var("PYTHONPATH", &package);
-        std::env::set_var("PYTHONEXECUTABLE", "/usr/bin/python3");
+        if std::env::var_os("PYTHONEXECUTABLE").is_none() {
+            std::env::set_var("PYTHONEXECUTABLE", "/usr/bin/python3");
+        }
     }
     let library = dir.join("xloil_py_test.xll");
     assert!(library.exists(), "{} is missing: build the xlOil patch set first", library.display());

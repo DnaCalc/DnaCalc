@@ -1,0 +1,730 @@
+//! The workbook's App in the terminal: the page of inputs and results that the App view shows, read from the same
+//! document. A part that needs a drawing or a macro says so in its place.
+
+use crate::entry::{byte_of, units};
+use crate::window::Window;
+use calc_skin::editor::replace_text;
+use calc_skin::query::{self, InputEditor, ViewPartFacts};
+use calc_skin::{
+    AnchorId, BindingKind, BindingRead, BindingSnapshot, BindingValue, Bound, InputPolicy, ModelChange, Page, PageNode, Provenance, RawValue,
+    RowPage, WorkbookCell,
+};
+use dna_skin_runtime::commands::KeyInput;
+use ratatui::style::{Modifier, Style};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+use unicode_width::UnicodeWidthStr;
+
+type Done = Result<(), String>;
+
+/// The view that the document belongs to.
+pub(crate) const VIEW: &str = "app";
+/// The rows of a table that are read for the page.
+const TABLE_ROWS: u32 = 200;
+/// The rows of a notebook excerpt, as many as the App view shows.
+const EXCERPT_ROWS: u32 = 12;
+/// A column narrower than this goes below the one before it.
+const NARROWEST: u16 = 30;
+/// The characters between two columns.
+const GAP: u16 = 3;
+/// The widest field of an input or a result.
+const FIELD: u16 = 24;
+
+const PLAIN: Style = Style::new();
+const QUIET: Style = Style::new().add_modifier(Modifier::DIM);
+const STRONG: Style = Style::new().add_modifier(Modifier::BOLD);
+const FIELD_STYLE: Style = Style::new().add_modifier(Modifier::UNDERLINED);
+
+/// What this window keeps for an open App.
+#[derive(Default)]
+pub(crate) struct App {
+    /// The program was started for the App alone.
+    pub alone: bool,
+    /// The one of the page's [`Item`]s that takes the keys.
+    focus: usize,
+    /// The first line of the page on the screen.
+    from: u16,
+    /// What is being typed into the input with the focus, and its caret in UTF-16 units.
+    typing: Option<(String, usize)>,
+    /// What was typed on a page that waits for Apply.
+    drafts: BTreeMap<AnchorId, (Bound, String)>,
+    /// The tab that shows of each set, by the set's place on the page.
+    tabs: BTreeMap<Vec<usize>, usize>,
+    /// The sections that are not as the document has them, by their place on the page.
+    turned: BTreeSet<Vec<usize>>,
+    /// The values drawn last, shown while the next ones are read.
+    held: Option<Rc<BindingSnapshot>>,
+}
+
+/// A place on the page that the focus goes to.
+#[derive(Clone, Debug, PartialEq)]
+enum Item {
+    Input(Bound),
+    Button { label: String },
+    Section(Vec<usize>),
+    Tab(Vec<usize>, usize),
+    Apply,
+    Discard,
+}
+
+/// A text at its place on the page.
+pub(crate) struct Piece {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub text: String,
+    pub style: Style,
+    item: Option<usize>,
+}
+
+/// The page laid out for a width.
+#[derive(Default)]
+pub(crate) struct Laid {
+    pub pieces: Vec<Piece>,
+    pub height: u16,
+    items: Vec<Item>,
+    pub focus: usize,
+    /// The caret's place on the page while something is typed.
+    pub caret: Option<(u16, u16)>,
+}
+
+/// The App of a workbook, or why it can't be shown.
+pub(crate) fn page_of(part: &ViewPartFacts) -> Result<Page, String> {
+    let document = part.documents.iter().find(|document| document.sheet.is_none() && document.view.0 == VIEW)
+        .ok_or("This workbook has no App.")?;
+    if document.schema != 1 {
+        return Err("This App was made by a newer DNA Calc.".into());
+    }
+    serde_json::from_value(document.body.clone()).map_err(|why| format!("The App cannot be read: {why}"))
+}
+
+/// Every value that the page shows, for one question whose answers belong to one calculation.
+pub(crate) fn reads(page: &Page) -> query::ConsistentBindings {
+    let mut reads = Vec::new();
+    page.root.for_each_part(&mut |_, component, slots| {
+        let mut read = |bound: &Bound, kind| {
+            let read = BindingRead { bound: bound.clone(), kind };
+            if !reads.contains(&read) {
+                reads.push(read);
+            }
+        };
+        match component {
+            "input" | "value" => slots.get("value").into_iter().for_each(|bound| read(bound, BindingKind::Value)),
+            "rich-prose" => slots.values().for_each(|bound| read(bound, BindingKind::Value)),
+            "data-frame" | "notebook-excerpt" => {
+                slots.get("rows").into_iter().for_each(|bound| read(bound, BindingKind::Rows { limit: Some(rows_of(component)) }));
+            }
+            _ => {}
+        }
+    });
+    query::ConsistentBindings { reads }
+}
+
+fn rows_of(component: &str) -> u32 {
+    if component == "data-frame" { TABLE_ROWS } else { EXCERPT_ROWS }
+}
+
+/// A value as text, whether it is a number, and what to say of where it comes from.
+fn told(snapshot: Option<&BindingSnapshot>, bound: Option<&Bound>) -> (String, bool, Option<&'static str>) {
+    let (Some(snapshot), Some(bound)) = (snapshot, bound) else {
+        return ((if bound.is_some() { "…" } else { "Source missing" }).into(), false, None);
+    };
+    match snapshot.get(bound, BindingKind::Value) {
+        Some(BindingValue::Cell(cell)) => {
+            let from = match cell.shown.provenance {
+                Provenance::AsSaved => Some("saved value"),
+                Provenance::Stale { .. } => Some("previous calculation"),
+                Provenance::Refused { .. } => Some("calculation refused"),
+                _ => None,
+            };
+            (one_line(&cell.text), matches!(cell.shown.value, RawValue::Number { .. }), from)
+        }
+        Some(BindingValue::Name(name)) => {
+            let number = matches!(name.values[..], [RawValue::Number { .. }]);
+            (name.values.iter().map(calc_skin::clipboard::value_text).collect::<Vec<_>>().join("  "), number, None)
+        }
+        _ => ("Source missing".into(), false, None),
+    }
+}
+
+fn one_line(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// `text` in lines of at most `width` characters, broken at spaces.
+fn wrapped(text: &str, width: u16) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            if !line.is_empty() && line.width() + 1 + word.width() > width.into() {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+/// Lays a page out: every part gets its lines, one below the other or side by side where there is room.
+struct Layouter<'a> {
+    app: &'a App,
+    snapshot: Option<&'a BindingSnapshot>,
+    /// Where each part of the tree is: the numbers of the children on the way to it.
+    path: Vec<usize>,
+    laid: Laid,
+}
+
+impl Layouter<'_> {
+    fn put(&mut self, x: u16, y: u16, width: u16, text: impl Into<String>, style: Style, item: Option<usize>) {
+        let focused = item.is_some_and(|item| item == self.app.focus);
+        let style = if focused { style.add_modifier(Modifier::REVERSED) } else { style };
+        self.laid.pieces.push(Piece { x, y, width, text: text.into(), style, item });
+    }
+
+    fn item(&mut self, item: Item) -> usize {
+        self.laid.items.push(item);
+        self.laid.items.len() - 1
+    }
+
+    /// Lays `node` out from line `y` on, and gives the line after it.
+    fn node(&mut self, node: &PageNode, x: u16, y: u16, width: u16) -> u16 {
+        match node {
+            PageNode::Stack { children } => self.side_by_side(children, 1, x, y, width),
+            PageNode::Row { children } => self.side_by_side(children, children.len(), x, y, width),
+            PageNode::Grid { columns, children } => self.side_by_side(children, columns.get().into(), x, y, width),
+            PageNode::Section { title, folded, children } => {
+                let open = *folded == self.app.turned.contains(&self.path);
+                let item = self.item(Item::Section(self.path.clone()));
+                self.put(x, y, width, format!("{} {title}", if open { "▾" } else { "▸" }), STRONG, Some(item));
+                if open { self.side_by_side(children, 1, x + 2, y + 1, width.saturating_sub(2)) + 1 } else { y + 1 }
+            }
+            PageNode::Tabs { tabs } => {
+                let shown = self.app.tabs.get(&self.path).copied().unwrap_or(0).min(tabs.len().saturating_sub(1));
+                let (mut at, mut line) = (x, y);
+                for (index, tab) in tabs.iter().enumerate() {
+                    let text = format!(" {} ", tab.label);
+                    let wide = text.width() as u16;
+                    if at > x && at + wide > x + width {
+                        (at, line) = (x, line + 1);
+                    }
+                    let item = self.item(Item::Tab(self.path.clone(), index));
+                    self.put(at, line, wide, text, if index == shown { STRONG.add_modifier(Modifier::UNDERLINED) } else { QUIET }, Some(item));
+                    at += wide + 1;
+                }
+                let Some(tab) = tabs.get(shown) else { return y };
+                self.path.push(shown);
+                let end = self.node(&tab.body, x, line + 1, width);
+                self.path.pop();
+                end
+            }
+            PageNode::Part { id, component, bind, props } => {
+                let text = |name: &str| props.get(name).and_then(|value| value.as_str());
+                let label = text("label").unwrap_or(id);
+                match component.as_str() {
+                    "input" => self.input(label, bind.get("value"), x, y, width),
+                    "value" => {
+                        let (shown, number, from) = told(self.snapshot, bind.get("value"));
+                        self.labelled(label, shown, number, STRONG, None, x, y, width);
+                        let Some(from) = from else { return y + 1 };
+                        self.put(x + 2, y + 1, width.saturating_sub(2), from, QUIET, None);
+                        y + 2
+                    }
+                    "rich-prose" => self.prose(text("text").unwrap_or_default(), bind, x, y, width),
+                    "data-frame" | "notebook-excerpt" => self.table(label, component, bind.get("rows"), x, y, width),
+                    "action-button" => {
+                        let item = self.item(Item::Button { label: label.into() });
+                        self.put(x, y, width, format!("[ {label} ]"), PLAIN, Some(item));
+                        y + 1
+                    }
+                    "chart" => {
+                        self.put(x, y, width, format!("{label}: a chart, which shows in a window"), QUIET, None);
+                        y + 1
+                    }
+                    _ => {
+                        self.put(x, y, width, format!("{label}: not in the terminal yet"), QUIET, None);
+                        y + 1
+                    }
+                }
+            }
+        }
+    }
+
+    /// Lays `children` out in `columns`, or in as many as there is room for.
+    fn side_by_side(&mut self, children: &[PageNode], columns: usize, x: u16, y: u16, width: u16) -> u16 {
+        let room = usize::from((width + GAP) / (NARROWEST + GAP)).max(1);
+        let columns = columns.clamp(1, room);
+        let each = (width + GAP) / columns as u16 - GAP;
+        let mut top = y;
+        for (row, children_of_row) in children.chunks(columns).enumerate() {
+            let mut bottom = top;
+            for (column, child) in children_of_row.iter().enumerate() {
+                self.path.push(row * columns + column);
+                bottom = bottom.max(self.node(child, x + column as u16 * (each + GAP), top, each));
+                self.path.pop();
+            }
+            top = bottom;
+        }
+        top
+    }
+
+    /// A label and its value, in the same two columns for every part of a stack.
+    #[allow(clippy::too_many_arguments)]
+    fn labelled(&mut self, label: &str, text: String, right: bool, style: Style, item: Option<usize>, x: u16, y: u16, width: u16) -> (u16, u16) {
+        let field = (width / 2).min(FIELD);
+        let at = x + width.min(NARROWEST + FIELD) - field;
+        self.put(x, y, at - x - 1, label, PLAIN, None);
+        let spare = usize::from(field).saturating_sub(text.width());
+        let text = if right { format!("{}{text}", " ".repeat(spare)) } else { format!("{text}{}", " ".repeat(spare)) };
+        self.put(at, y, field, text, style, item);
+        (at, field)
+    }
+
+    fn input(&mut self, label: &str, bound: Option<&Bound>, x: u16, y: u16, width: u16) -> u16 {
+        let (shown, number, _) = told(self.snapshot, bound);
+        let Some(bound) = bound else {
+            self.labelled(label, shown, false, QUIET, None, x, y, width);
+            return y + 1;
+        };
+        let item = self.item(Item::Input(bound.clone()));
+        if let Some((text, caret)) = self.app.typing.as_ref().filter(|_| item == self.app.focus) {
+            let before = text[..byte_of(text, *caret)].width();
+            // A long text shows the part before its caret.
+            let room = usize::from((width / 2).min(FIELD)).saturating_sub(1);
+            let mut skipped = before.saturating_sub(room);
+            let after = before - skipped;
+            let part = text.chars().skip_while(|c| {
+                let skip = skipped > 0;
+                skipped = skipped.saturating_sub(c.to_string().width());
+                skip
+            }).collect();
+            let (at, _) = self.labelled(label, part, false, FIELD_STYLE, Some(item), x, y, width);
+            self.laid.caret = Some((at + after as u16, y));
+        } else if let Some((_, draft)) = self.app.drafts.get(&bound.anchor) {
+            self.labelled(label, format!("{draft} *"), false, FIELD_STYLE, Some(item), x, y, width);
+        } else {
+            self.labelled(label, shown, number, FIELD_STYLE, Some(item), x, y, width);
+        }
+        y + 1
+    }
+
+    /// A text with the workbook's values in the place of `{=name}`.
+    fn prose(&mut self, text: &str, bind: &BTreeMap<String, Bound>, x: u16, y: u16, width: u16) -> u16 {
+        let (mut whole, mut rest) = (String::new(), text);
+        while let Some((before, (name, after))) = rest.split_once("{=").and_then(|(before, after)| Some((before, after.split_once('}')?))) {
+            whole.push_str(before);
+            whole.push_str(&told(self.snapshot, bind.get(name.trim())).0);
+            rest = after;
+        }
+        whole.push_str(rest);
+        let lines = wrapped(&whole, width);
+        let end = y + lines.len() as u16;
+        for (line, y) in lines.into_iter().zip(y..) {
+            self.put(x, y, width, line, PLAIN, None);
+        }
+        end + 1
+    }
+
+    fn table(&mut self, label: &str, component: &str, bound: Option<&Bound>, x: u16, y: u16, width: u16) -> u16 {
+        self.put(x, y, width, label, STRONG, None);
+        let rows = bound.zip(self.snapshot)
+            .and_then(|(bound, snapshot)| snapshot.get(bound, BindingKind::Rows { limit: Some(rows_of(component)) }));
+        let Some(BindingValue::Rows(page)) = rows else {
+            self.put(x + 2, y + 1, width.saturating_sub(2), if self.snapshot.is_some() { "Source missing" } else { "…" }, QUIET, None);
+            return y + 2;
+        };
+        let lines = lines_of(page);
+        let mut at = x;
+        for column in 0..page.columns as usize {
+            let cells = || lines.iter().filter_map(|line| line.get(column));
+            let wide = cells().map(|(text, _)| text.width()).max().unwrap_or(0) as u16;
+            // A column that does not fit is not cut: half a number would be another number.
+            if at + wide > x + width {
+                self.put(at.min(x + width - 1), y + 1, 1, "›", QUIET, None);
+                break;
+            }
+            let first = y + 1;
+            for ((text, right), y) in cells().zip(y + 1..) {
+                let pad = if *right { wide - text.width() as u16 } else { 0 };
+                self.put(at + pad, y, wide - pad, text.clone(), if y == first && page.headers.is_some() { QUIET } else { PLAIN }, None);
+            }
+            at += wide + 2;
+        }
+        let end = y + 1 + lines.len() as u16;
+        let more = page.matched_rows.saturating_sub(page.rows.len() as u32);
+        if more > 0 {
+            self.put(x, end, width, format!("and {more} more rows"), QUIET, None);
+        }
+        end + 1 + u16::from(more > 0)
+    }
+}
+
+/// The lines of a table with its headings and totals: each cell's text, and whether it stands at the right.
+fn lines_of(page: &RowPage) -> Vec<Vec<(String, bool)>> {
+    let line = |cells: &[WorkbookCell]| {
+        let mut line = vec![(String::new(), false); page.columns as usize];
+        for cell in cells {
+            if let Some(place) = cell.at.3.checked_sub(page.bounds.0.3).and_then(|column| line.get_mut(column as usize)) {
+                *place = (one_line(&cell.text), matches!(cell.shown.value, RawValue::Number { .. }));
+            }
+        }
+        line
+    };
+    let mut lines: Vec<_> = page.rows.iter().map(|row| line(&row.cells)).collect();
+    if let Some(headers) = &page.headers {
+        // A heading stands over its numbers.
+        let right = |column: usize| lines.iter().any(|line: &Vec<(String, bool)>| line.get(column).is_some_and(|cell| cell.1));
+        let headers = headers.iter().enumerate().map(|(column, text)| (one_line(text), right(column))).collect();
+        lines.insert(0, headers);
+    }
+    lines.extend(page.totals.as_deref().map(line));
+    lines
+}
+
+impl Window {
+    /// Shows the workbook's App in place of the sheet. `alone` when the program was started for it.
+    pub fn open_app(&self, alone: bool) -> Result<(), String> {
+        self.app_page()?;
+        self.view(|view| view.app = Some(App { alone, ..App::default() }));
+        self.aim_again();
+        Ok(())
+    }
+
+    pub(crate) fn close_app(&self) {
+        self.view(|view| view.app = None);
+        self.aim_again();
+    }
+
+    pub(crate) fn in_app(&self) -> bool {
+        self.view(|view| view.app.is_some())
+    }
+
+    fn app<T>(&self, call: impl FnOnce(&mut App) -> T) -> Option<T> {
+        self.view(|view| view.app.as_mut().map(call))
+    }
+
+    /// The App laid out for the screen, with its title.
+    pub(crate) fn laid_app(&self, width: u16) -> Result<(String, Laid), String> {
+        let page = self.app_page()?;
+        let read = self.app_values();
+        let laid = self.app(|app| {
+            if let Some(read) = read {
+                app.held = Some(Rc::new(read));
+            }
+            let held = app.held.clone();
+            let mut layouter = Layouter { app, snapshot: held.as_deref(), path: Vec::new(), laid: Laid::default() };
+            let mut height = layouter.node(&page.root, 0, 0, width);
+            if page.input == InputPolicy::Batched {
+                let apply = layouter.item(Item::Apply);
+                layouter.put(0, height + 1, 9, "[ Apply ]", STRONG, Some(apply));
+                let discard = layouter.item(Item::Discard);
+                layouter.put(11, height + 1, 11, "[ Discard ]", PLAIN, Some(discard));
+                height += 2;
+            }
+            let mut laid = layouter.laid;
+            laid.height = height;
+            app.focus = app.focus.min(laid.items.len().saturating_sub(1));
+            laid.focus = app.focus;
+            laid
+        });
+        Ok((page.title, laid.unwrap_or_default()))
+    }
+
+    /// The first line of the page to draw on a screen of `height` lines, so that the focus shows.
+    pub(crate) fn app_from(&self, laid: &Laid, height: u16) -> u16 {
+        let focus = laid.pieces.iter().find(|piece| piece.item == Some(laid.focus)).map(|piece| piece.y);
+        self.app(|app| {
+            app.from = app.from.min(laid.height.saturating_sub(height));
+            if let Some(y) = focus.filter(|_| app.typing.is_some()) {
+                app.from = app.from.clamp(y.saturating_sub(height - 1), y);
+            }
+            app.from
+        }).unwrap_or(0)
+    }
+
+    fn items(&self) -> Vec<Item> {
+        let width = self.view(|view| view.size.0);
+        self.laid_app(width).map(|(_, laid)| laid.items).unwrap_or_default()
+    }
+
+    fn focused(&self) -> Option<Item> {
+        let focus = self.app(|app| app.focus)?;
+        self.items().into_iter().nth(focus)
+    }
+
+    /// A key while the App shows. `false` when the keymap should have it.
+    pub(crate) fn app_key(&self, input: &KeyInput) -> bool {
+        if input.ctrl || input.alt || input.meta {
+            return false;
+        }
+        if let Some((text, caret)) = self.app(|app| app.typing.clone()).flatten() {
+            self.type_in_app(input, &text, caret);
+            return true;
+        }
+        let focused = self.focused();
+        match input.key.as_str() {
+            "Tab" if input.shift => self.move_focus(-1),
+            "Tab" | "ArrowDown" => self.move_focus(1),
+            "ArrowUp" => self.move_focus(-1),
+            "ArrowLeft" | "ArrowRight" => match focused {
+                Some(Item::Input(bound)) => self.step(bound, input.key == "ArrowRight"),
+                _ => self.move_focus(if input.key == "ArrowRight" { 1 } else { -1 }),
+            },
+            "Home" => self.focus_on(0),
+            "End" => self.focus_on(usize::MAX),
+            "PageDown" => self.scroll_app(1),
+            "PageUp" => self.scroll_app(-1),
+            "Enter" | "F2" | " " => self.act(focused),
+            "Escape" => {
+                if !self.app(|app| app.alone).unwrap_or(true) {
+                    self.close_app();
+                }
+            }
+            "Backspace" | "Delete" => {
+                if let Some(Item::Input(bound)) = focused {
+                    self.edit_input(bound, Some(String::new()));
+                }
+            }
+            // As on the sheet, it opens the list of commands.
+            "/" => return false,
+            _ => match (input.text(), focused) {
+                (Some(text), Some(Item::Input(bound))) => self.edit_input(bound, Some(text.to_owned())),
+                (Some(_), _) => {}
+                (None, _) => return false,
+            },
+        }
+        true
+    }
+
+    fn focus_on(&self, item: usize) {
+        let last = self.items().len().saturating_sub(1);
+        self.app(|app| app.focus = item.min(last));
+        self.show_focus();
+    }
+
+    fn move_focus(&self, by: isize) {
+        let count = self.items().len();
+        if count == 0 {
+            return self.scroll_app(by);
+        }
+        self.app(|app| app.focus = (app.focus as isize + by).rem_euclid(count as isize) as usize);
+        self.show_focus();
+    }
+
+    fn page_height(&self) -> u16 {
+        self.view(|view| view.size.1).saturating_sub(crate::draw::APP_FRAME)
+    }
+
+    fn show_focus(&self) {
+        let (width, height) = (self.view(|view| view.size.0), self.page_height());
+        let Ok((_, laid)) = self.laid_app(width) else { return };
+        if let Some(y) = laid.pieces.iter().find(|piece| piece.item == Some(laid.focus)).map(|piece| piece.y) {
+            self.app(|app| app.from = app.from.clamp(y.saturating_sub(height.saturating_sub(1)), y));
+        }
+    }
+
+    pub(crate) fn scroll_app(&self, pages: isize) {
+        let (width, height) = (self.view(|view| view.size.0), self.page_height());
+        let Ok((_, laid)) = self.laid_app(width) else { return };
+        let last = laid.height.saturating_sub(height);
+        let by = height.saturating_sub(2).max(1);
+        self.app(|app| app.from = if pages > 0 { (app.from + by).min(last) } else { app.from.saturating_sub(by) });
+    }
+
+    pub(crate) fn click_app(&self, x: u16, y: u16) {
+        let Ok((_, laid)) = self.laid_app(self.view(|view| view.size.0)) else { return };
+        let y = y.saturating_sub(1) + self.app(|app| app.from).unwrap_or(0);
+        let hit = laid.pieces.iter().find(|piece| piece.y == y && (piece.x..piece.x + piece.width).contains(&x)).and_then(|piece| piece.item);
+        let Some(hit) = hit else { return };
+        if self.app(|app| app.typing.is_some() && app.focus != hit).unwrap_or(false) {
+            self.finish_typing();
+        }
+        let again = self.app(|app| std::mem::replace(&mut app.focus, hit) == hit).unwrap_or(false);
+        let item = laid.items.into_iter().nth(hit);
+        if again || !matches!(item, Some(Item::Input(_))) {
+            self.act(item);
+        }
+    }
+
+    /// Enter or a click on what has the focus.
+    fn act(&self, item: Option<Item>) {
+        match item {
+            Some(Item::Input(bound)) => self.edit_input(bound, None),
+            Some(Item::Button { label }) => self.say(format!("{label} runs a macro, which the terminal does not do yet.")),
+            Some(Item::Section(path)) => {
+                self.app(|app| if !app.turned.remove(&path) { app.turned.insert(path); });
+            }
+            Some(Item::Tab(path, index)) => {
+                self.app(|app| app.tabs.insert(path, index));
+            }
+            Some(Item::Apply) => {
+                if let Err(reason) = self.apply_app() {
+                    self.say(reason);
+                }
+            }
+            Some(Item::Discard) => self.discard_app(),
+            None => {}
+        }
+    }
+
+    /// What the input holds and how a person edits it, for `then`. Nothing when it can't be written.
+    fn input_facts(&self, bound: Bound, then: impl FnOnce(&Self, String, InputEditor) + 'static) {
+        let cell = self.app(|app| match app.held.as_ref()?.get(&bound, BindingKind::Value)? {
+            BindingValue::Cell(cell) => Some(cell.at),
+            _ => None,
+        }).flatten();
+        self.ask(query::BoundInput { bound: bound.clone() }, move |window, facts| {
+            let draft = window.app(|app| app.drafts.get(&bound.anchor).map(|(_, text)| text.clone())).flatten();
+            let facts = facts.body;
+            if !facts.writable || facts.input.starts_with('=') {
+                return window.say("This input cannot be changed.");
+            }
+            let input = draft.unwrap_or(facts.input);
+            // A defined name that stands for no cell has no validation rule.
+            let Some(at) = cell else { return then(window, input, InputEditor::Field) };
+            window.ask(query::Rules { at }, move |window, rules| match rules.body.refusal {
+                Some(_) => window.say("This input cannot be changed."),
+                None => then(window, input, rules.body.input_editor),
+            });
+        });
+    }
+
+    /// Opens the input for typing, with `text` in place of what it holds. One that has a list offers it.
+    fn edit_input(&self, bound: Bound, text: Option<String>) {
+        self.input_facts(bound.clone(), move |window, input, editor| match editor {
+            InputEditor::Choices(choices) => {
+                let now = choices.iter().position(|choice| choice.entry == input || choice.entry.strip_prefix('\'') == Some(&input));
+                let labels: Vec<_> = choices.iter().map(|choice| choice.label.as_str()).collect();
+                let entries: Vec<_> = choices.iter().map(|choice| choice.entry.clone()).collect();
+                window.ask_choice("Choose", &labels, now.unwrap_or(0), move |window, chosen| window.enter(&bound, entries[chosen].clone()));
+            }
+            InputEditor::Checkbox if text.is_none() => {
+                let on = input.eq_ignore_ascii_case("TRUE");
+                if let Err(reason) = window.enter(&bound, if on { "FALSE" } else { "TRUE" }.into()) {
+                    window.say(reason);
+                }
+            }
+            _ => {
+                let text = text.unwrap_or(input);
+                window.app(|app| app.typing = Some((text.clone(), units(&text))));
+            }
+        });
+    }
+
+    /// Left and Right on a number that has steps.
+    fn step(&self, bound: Bound, up: bool) {
+        self.input_facts(bound.clone(), move |window, input, editor| {
+            let (InputEditor::Slider { min, max, step } | InputEditor::Stepper { min, max, step }) = editor else { return };
+            let Ok(now) = input.parse::<i64>() else { return };
+            let next = now.saturating_add(if up { step } else { -step });
+            if (min..=max).contains(&next) && let Err(reason) = window.enter(&bound, next.to_string()) {
+                window.say(reason);
+            }
+        });
+    }
+
+    fn type_in_app(&self, input: &KeyInput, text: &str, caret: usize) {
+        let back = || units(&text[..byte_of(text, caret)].chars().rev().skip(1).collect::<String>());
+        let on = || caret + text[byte_of(text, caret)..].chars().next().map_or(0, char::len_utf16);
+        let next = match input.key.as_str() {
+            "Escape" => {
+                self.app(|app| app.typing = None);
+                return;
+            }
+            "Enter" | "Tab" | "ArrowDown" | "ArrowUp" => {
+                if self.finish_typing() && input.key != "Enter" {
+                    self.move_focus(if input.shift || input.key == "ArrowUp" { -1 } else { 1 });
+                }
+                return;
+            }
+            "ArrowLeft" => (text.to_owned(), back()),
+            "ArrowRight" => (text.to_owned(), on()),
+            "Home" => (text.to_owned(), 0),
+            "End" => (text.to_owned(), units(text)),
+            "Backspace" => replace_text(text, back(), caret, ""),
+            "Delete" => replace_text(text, caret, on(), ""),
+            _ => match input.text() {
+                Some(typed) => replace_text(text, caret, caret, typed),
+                None => return,
+            },
+        };
+        self.app(|app| app.typing = Some(next));
+    }
+
+    /// Text that the terminal pasted, into the input with the focus.
+    pub(crate) fn paste_into_app(&self, pasted: &str) {
+        let line = pasted.lines().next().unwrap_or_default().trim_end_matches('\t').to_owned();
+        if let Some((text, caret)) = self.app(|app| app.typing.clone()).flatten() {
+            self.app(|app| app.typing = Some(replace_text(&text, caret, caret, &line)));
+        } else if let Some(Item::Input(bound)) = self.focused() {
+            self.edit_input(bound, Some(line));
+        }
+    }
+
+    /// Enters what is typed. `false` when the workbook refused it: then it stays open to be corrected.
+    fn finish_typing(&self) -> bool {
+        let Some(Item::Input(bound)) = self.focused() else { return true };
+        let Some(typing) = self.app(|app| app.typing.take()).flatten() else { return true };
+        if let Err(reason) = self.enter(&bound, typing.0.clone()) {
+            self.app(|app| app.typing = Some(typing));
+            self.say(reason);
+            return false;
+        }
+        true
+    }
+
+    /// A live page enters a value at once, another keeps it for Apply.
+    fn enter(&self, bound: &Bound, text: String) -> Done {
+        if self.app_page()?.input == InputPolicy::Batched {
+            self.app(|app| app.drafts.insert(bound.anchor, (bound.clone(), text)));
+            return Ok(());
+        }
+        self.write(vec![(bound.clone(), text)])
+    }
+
+    fn write(&self, entries: Vec<(Bound, String)>) -> Done {
+        let before = self.stamp().map(|stamp| stamp.model);
+        self.submit("Apply page inputs", entries.into_iter().map(|(bound, text)| ModelChange::EnterBound { bound, text }).collect())?;
+        // The workbook is in this process and has answered.
+        let refused = self.peek(|client| client.last_refusal().cloned());
+        match refused.filter(|_| self.stamp().map(|stamp| stamp.model) == before) {
+            Some(reason) => Err(dna_skin_runtime::client::refusal_text(reason)),
+            None => Ok(()),
+        }
+    }
+
+    /// Enters everything that was typed on a page that waits for it, as one change.
+    pub(crate) fn apply_app(&self) -> Done {
+        if !self.finish_typing() {
+            return Ok(());
+        }
+        let entries: Vec<_> = self.app(|app| app.drafts.values().cloned().collect()).unwrap_or_default();
+        if !entries.is_empty() {
+            self.write(entries)?;
+            self.discard_app();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn discard_app(&self) {
+        self.app(|app| {
+            app.drafts.clear();
+            app.typing = None;
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_is_broken_at_spaces() {
+        assert_eq!(wrapped("one two three\n\nfour", 7), ["one two", "three", "", "four"]);
+        assert_eq!(wrapped("unbreakable", 4), ["unbreakable"]);
+    }
+}

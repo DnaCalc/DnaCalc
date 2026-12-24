@@ -33,6 +33,39 @@
   if (!host) { return; }
   // The program runs the workbook and answers `characters` beside the page. A plain web server does neither.
   window.__dnacalcNative = true;
+  // The program on Linux says what it knows of the desktop (app/host_desktop.rs). The colors of the desktop's theme go on
+  // the page's root, beneath the look of a skin or of a view, and off again when the person wants DNA Calc's own. The print
+  // frame is paper.
+  var hostDesktop = window === window.top ? window.__dnacalcHostDesktop : null;
+  if (hostDesktop) {
+    var FOLLOW = "dna-follow-desktop", wears = false;
+    hostDesktop.follows = function () {
+      try { return window.localStorage.getItem(FOLLOW) !== "off"; } catch (error) { return true; }
+    };
+    hostDesktop.follow = function (follows) {
+      try { window.localStorage.setItem(FOLLOW, follows ? "on" : "off"); } catch (error) { /* For this window only. */ }
+      hostDesktop.wear();
+    };
+    hostDesktop.wear = function () {
+      var root = document.documentElement, look = hostDesktop.follows() ? hostDesktop.look : null;
+      if (look) {
+        root.style.cssText = look.style;
+        root.setAttribute("data-dna-theme", look.base);
+      } else if (wears) {
+        root.style.cssText = "";
+        root.removeAttribute("data-dna-theme");
+      }
+      wears = Boolean(look);
+      window.dispatchEvent(new Event("dnacalc-look"));
+    };
+    if (hostDesktop.look) { hostDesktop.wear(); }
+    // The keys with Super are the desktop's. One that it has no use for must not work as one with Ctrl here.
+    ["keydown", "keyup"].forEach(function (type) {
+      window.addEventListener(type, function (event) {
+        if (event.metaKey && event.key !== "Meta") { event.stopImmediatePropagation(); }
+      }, true);
+    });
+  }
   // The host may ask for print requests to be answered without the native print dialog (it blocks
   // the page until a person closes it). This script also runs in the print frame.
   if (window.__dnacalcNoPrintUi) {
@@ -239,11 +272,17 @@
     // bytes. The page opens it as it opens a file it read itself.
     var OPEN_MARK = DESKTOP_MARK + "open:";
     var CLOSE_MARK = DESKTOP_MARK + "close:";
+    var LOOK_MARK = DESKTOP_MARK + "look:";
     host.addEventListener("message", function (event) {
       var data = event.data;
       if (typeof data !== "string") { return; }
       if (data.startsWith(CLOSE_MARK)) {
         window.dispatchEvent(new CustomEvent("dnacalc-desktop-close", { detail: data.slice(CLOSE_MARK.length) }));
+        return;
+      }
+      if (hostDesktop && data.startsWith(LOOK_MARK)) {
+        hostDesktop.look = JSON.parse(data.slice(LOOK_MARK.length));
+        hostDesktop.wear();
         return;
       }
       if (!data.startsWith(OPEN_MARK)) { return; }

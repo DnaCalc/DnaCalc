@@ -82,6 +82,22 @@ use calc_platform_desktop::pump_pending;
 #[cfg(not(windows))]
 fn pump_pending() {}
 
+/// What a person can do about a file that `dlopen` would only call an invalid header: above all the same add-in's
+/// Windows build.
+#[cfg(target_os = "linux")]
+fn built_for_linux(path: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let mut magic = [0; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .map_err(|why| format!("{}: {why}", path.display()))?;
+    match &magic {
+        b"\x7fELF" => Ok(()),
+        [b'M', b'Z', ..] => Err(format!("{} is a Windows add-in and must be rebuilt for Linux", path.display())),
+        _ => Err(format!("{} is not a Linux ELF shared library", path.display())),
+    }
+}
+
 impl AddinHost {
     /// An empty add-in set against `document`, with its object model attached to `shell`.
     #[cfg(windows)]
@@ -177,6 +193,8 @@ impl AddinHost {
     /// Loads an XLL, running its open routine. A failure rolls the whole load back; the error
     /// says what is left registered afterwards, so a caller can see the rollback was complete.
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
+        #[cfg(target_os = "linux")]
+        built_for_linux(path)?;
         if let Err(why) = self.native.load(path) {
             let active = self
                 .native

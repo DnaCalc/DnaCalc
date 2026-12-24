@@ -388,7 +388,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_sei2d__an_entrys_menu_offers_only_the_moves_that_change_something() {
         let facts = PivotFacts {
-            name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 9, 2)), source: None, style: None, options: Vec::new(), fixed: None,
+            name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 9, 2)), source: None, style: None, options: Vec::new(), settings: Default::default(), fixed: None,
             fields: ["Region", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false, source: None, settings: Default::default() }).to_vec(),
             arrangement: PivotArrangement {
                 rows: vec![PivotPlace::Field(0)],
