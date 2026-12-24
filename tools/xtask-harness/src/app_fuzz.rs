@@ -172,15 +172,15 @@ const last = (key, along) => {
     return new Set([...ends].filter(([, cell]) => free(cell)).map(([at]) => at));
 };
 const rows = last('row', 0), columns = last('column', 1);
-cells = cells.filter(cell => rows.has(cell.row) && columns.has(cell.column)).map(({row, column, edges}) => ({row, column, edges}));
+cells = cells.filter(cell => rows.has(cell.row) && columns.has(cell.column)).map(({row, column, edges, e}) => ({row, column, edges, merged: e.colSpan > 1 || e.rowSpan > 1}));
 // The picture of the new grid stands over the page's cells: both have to agree where a cell is.
 let misdrawn = null;
-if (own?.painted) for (const {row, column, edges: [left, top, right, bottom]} of cells) {
+if (own?.painted) for (const {row, column, merged, edges: [left, top, right, bottom]} of cells) {
     const block = own.blocks.find(b => b.rows.some(r => r[0] === row) && b.columns.some(c => c[0] === column));
     if (!block) continue;
     const [, y, height] = block.rows.find(r => r[0] === row), [, x, width] = block.columns.find(c => c[0] === column);
     const drawn = [x, y, x + width, y + height];
-    if ([left, top, right, bottom].some((edge, i) => Math.abs(edge - drawn[i]) > 2)) {
+    if ([left, top, right, bottom].some((edge, i) => (i < 2 || !merged) && Math.abs(edge - drawn[i]) > 2)) {
         misdrawn = `row ${row}, column ${column} is drawn at ${drawn.map(v => v.toFixed(1))} and stands in the page at ${[left, top, right, bottom].map(v => v.toFixed(1))}`;
         break;
     }
@@ -208,7 +208,7 @@ return {
 };
 "#;
 
-/// One control of a dialog that CalcForms draws: the unseen page element over it.
+/// One control of a form that CalcForms draws: the unseen page element over it.
 #[derive(Clone, Debug, Deserialize)]
 struct Control {
     name: String,
@@ -221,15 +221,16 @@ struct Control {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-struct Dialog {
+struct Form {
     controls: Vec<Control>,
     fault: Option<String>,
     /// Whether the keyboard is in the dialog, on the form or on a page element that stands in it.
     focused: bool,
 }
 
-const DIALOG: &str = r#"
-const form = [...document.querySelectorAll('.dna-form')].filter(e => e.getClientRects().length).pop();
+/// `PLACE` is what the form stands in.
+const FORM: &str = r#"
+const form = [...document.querySelectorAll(PLACE + ' .dna-form')].filter(e => e.getClientRects().length).pop();
 if (!form) return null;
 const canvas = form.querySelector('canvas'), layer = form.querySelector('.dna-form-controls');
 let fault = form.querySelector('.dna-form-failure')?.textContent ?? null;
@@ -252,7 +253,7 @@ for (const e of layer.querySelectorAll('button, input, select, textarea')) {
         value: e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.getAttribute('role') === 'tab' ? e.getAttribute('aria-selected') === 'true' : e.value,
     });
 }
-return {controls, fault, focused: !!form.closest('.dna-dialog')?.contains(document.activeElement)};
+return {controls, fault, focused: !!form.closest(PLACE).contains(document.activeElement)};
 "#;
 
 #[derive(Clone, Debug)]
@@ -388,27 +389,30 @@ impl Page<'_> {
         Ok(false)
     }
 
-    /// The open dialog's form, when CalcForms draws it, after the rules that hold for one at rest.
-    fn form(&self) -> Result<Option<Dialog>, Stop> {
-        let read = || -> Result<Option<Dialog>, Stop> {
-            let form = self.session.script(DIALOG)?;
-            serde_json::from_value(form.clone()).map_err(|why| Stop::Browser(format!("{why}: {form}")))
-        };
-        let wrong = |form: &Dialog| {
+    /// The form in a place of the page, when CalcForms draws one there, after the rules that hold for it at rest.
+    fn form_in(&self, place: &str, rules: [&'static str; 2], focused: bool) -> Result<Option<Form>, Stop> {
+        let script = FORM.replace("PLACE", &json!(place).to_string());
+        let wrong = |form: &Form| {
             let covered = form.controls.iter().find_map(|one| Some((&one.name, one.covered.as_ref()?)));
-            form.fault.as_ref().map(|fault| ("a dialog is drawn", fault.clone()))
-                .or_else(|| covered.map(|(name, over)| ("a dialog's controls can be clicked", format!("a click on {name} meets {over}"))))
-                .or_else(|| (!form.focused).then(|| ("the keyboard is in the open dialog", "it is elsewhere".to_owned())))
+            form.fault.as_ref().map(|fault| (rules[0], fault.clone()))
+                .or_else(|| covered.map(|(name, over)| (rules[1], format!("a click on {name} meets {over}"))))
+                .or_else(|| (focused && !form.focused).then(|| ("the keyboard is in the open dialog", "it is elsewhere".to_owned())))
         };
         let started = Instant::now();
         loop {
-            let Some(form) = read()? else { return Ok(None) };
+            let form = self.session.script(&script)?;
+            let form: Option<Form> = serde_json::from_value(form.clone()).map_err(|why| Stop::Browser(format!("{why}: {form}")))?;
+            let Some(form) = form else { return Ok(None) };
             match wrong(&form) {
                 None => return Ok(Some(form)),
                 Some((rule, detail)) if started.elapsed() > Duration::from_secs(2) => return Err(broken(rule, detail)),
                 Some(_) => thread::sleep(Duration::from_millis(100)),
             }
         }
+    }
+
+    fn form(&self) -> Result<Option<Form>, Stop> {
+        self.form_in(".dna-dialog", ["a dialog is drawn", "a dialog's controls can be clicked"], true)
     }
 
     /// Uses one control of the open dialog, or presses Tab, and checks that it took it.
@@ -456,6 +460,11 @@ impl Page<'_> {
             Step::Click { across, down, extend } => {
                 let Some(cell) = before.pointed(*across, *down) else { return Ok(false) };
                 let [left, top, right, bottom] = cell.edges;
+                // A chart or a shape over the cell takes the click.
+                let over = format!("return !!document.elementFromPoint({}, {})?.closest('.dna-sheet-objects');", (left + right) / 2.0, (top + bottom) / 2.0);
+                if self.session.script(&over)? == json!(true) {
+                    return Ok(false);
+                }
                 let hold = |kind: &str| json!({"actions":[{"type":"key","id":"hold","actions":[{"type":kind,"value":SHIFT.to_string()}]}]});
                 if *extend {
                     self.session.post("/actions", hold("keyDown"))?;
@@ -601,6 +610,9 @@ impl Page<'_> {
             return Err(broken("the page does not fail", wrong.join("; ")));
         }
         let seen = self.look()?;
+        if !seen.dialog {
+            self.form_in("[role=tabpanel]", ["the ribbon is drawn", "the ribbon's controls can be clicked"], false)?;
+        }
         if let Some(detail) = seen.misplaced_box() {
             return Err(broken("the selection box fits its cells", detail));
         }
