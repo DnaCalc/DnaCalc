@@ -65,21 +65,20 @@ pub(super) fn back(session: Session, state: MapState) -> bool {
     true
 }
 
-pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
-    let id = ViewId(ID.into());
+pub(super) fn install(id: &dna_kit::view::Scope, session: Session, state: MapState) -> Vec<ViewCommand> {
     vec![
-        ViewCommand::new(&id, "map.new", "Add a box", &["N"], move |_| {
+        ViewCommand::new(id, "map.new", "Add a box", &["N"], move |_| {
             add::focus(state);
             Ok(())
         })
         .when("mode:ready")
         .when("writable"),
-        ViewCommand::new(&id, "map.add", "Add the typed box", &[], move |invocation| {
+        ViewCommand::new(id, "map.add", "Add the typed box", &[], move |invocation| {
             add::add(session, state, &args::<String>(invocation)?)
         })
         .args(dna_kit::commands::Args::Any)
         .when("writable"),
-        ViewCommand::new(&id, "map.define", "Add a box for a name", &[], move |invocation| {
+        ViewCommand::new(id, "map.define", "Add a box for a name", &[], move |invocation| {
             let name: String = args(invocation)?;
             state.editing.set(None);
             state.line.set(format!("{name} = "));
@@ -88,13 +87,13 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
         })
         .args(dna_kit::commands::Args::Any)
         .when("writable"),
-        ViewCommand::new(&id, "map.edit", "Change box", &["F2"], move |_| add::edit(session, state))
+        ViewCommand::new(id, "map.edit", "Change box", &["F2"], move |_| add::edit(session, state))
             .when("mode:ready")
             .when("writable"),
-        ViewCommand::new(&id, "map.remove", "Remove box", &["Delete"], move |_| add::remove(session, state))
+        ViewCommand::new(id, "map.remove", "Remove box", &["Delete"], move |_| add::remove(session, state))
             .when("mode:ready")
             .when("writable"),
-        ViewCommand::new(&id, "map.open", "Open map scope", &[], move |invocation| {
+        ViewCommand::new(id, "map.open", "Open map scope", &[], move |invocation| {
             let scope: Scope = args(invocation)?;
             if let Some(sheet) = scope.sheet() {
                 let entry = session
@@ -130,7 +129,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
         })
             .args(dna_kit::commands::Args::Any),
         ViewCommand::new(
-            &id,
+            id,
             "map.select",
             "Select worksheet cell",
             &[],
@@ -141,7 +140,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
         )
             .args(dna_kit::commands::Args::Any),
         ViewCommand::new(
-            &id,
+            id,
             "map.drill",
             "Drill into map",
             &["Enter", "+"],
@@ -151,13 +150,13 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
             },
         )
         .when("mode:ready"),
-        ViewCommand::new(&id, "map.back", "Zoom out of map", &["-"], move |_| {
+        ViewCommand::new(id, "map.back", "Zoom out of map", &["-"], move |_| {
             back(session, state);
             Ok(())
         })
         .when("mode:ready"),
         ViewCommand::new(
-            &id,
+            id,
             "map.expand-all",
             "Expand all formulas",
             &[],
@@ -167,7 +166,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
             },
         ),
         ViewCommand::new(
-            &id,
+            id,
             "map.inventory",
             "Show sheet inventory",
             &[],
@@ -177,7 +176,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
             },
         ),
         ViewCommand::new(
-            &id,
+            id,
             "map.connections",
             "Show connections list",
             &[],
@@ -187,7 +186,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
             },
         ),
         ViewCommand::new(
-            &id,
+            id,
             "map.companion",
             "Grid companion",
             &["Ctrl+Alt+0", "Alt+Shift+0"],
@@ -197,7 +196,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
             },
         ),
         ViewCommand::new(
-            &id,
+            id,
             "map.node-page",
             "Page through map items",
             &[],
@@ -208,7 +207,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
         )
             .args(dna_kit::commands::Args::Any),
         ViewCommand::new(
-            &id,
+            id,
             "map.wire-page",
             "Page through connections",
             &[],
@@ -219,7 +218,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
         )
             .args(dna_kit::commands::Args::Any),
         ViewCommand::new(
-            &id,
+            id,
             "map.rewire",
             "Choose formula operand",
             &["W"],
@@ -245,7 +244,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
         .when("mode:ready")
         .when("writable"),
         ViewCommand::new(
-            &id,
+            id,
             "map.replace",
             "Preview port rewire",
             &[],

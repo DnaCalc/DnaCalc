@@ -182,6 +182,9 @@ namespace DnaCalc.Forms
             _title = title;
         }
 
+        /// <summary>Whether the pane is on the screen.</summary>
+        public bool IsOpen => _host != null && _host.IsOpen;
+
         /// <summary>Draw the form as it is now. It is asked for after each event.</summary>
         protected abstract void Draw(FormDrawing form);
 
@@ -206,6 +209,9 @@ namespace DnaCalc.Forms
             s_open.Remove(_name);
         }
 
+        /// <summary>The person has closed the pane. <see cref="Show"/> opens it again.</summary>
+        protected virtual void Closed() { }
+
         /// <summary>Do something to the workbook, which the C API and the object model allow in commands only. The
         /// pane is shown anew afterwards.</summary>
         protected void InCommand(Action change)
@@ -224,7 +230,13 @@ namespace DnaCalc.Forms
         void Take(string json)
         {
             FormEvent what = FormEvent.Read(json);
-            if (what.Kind == "resized")
+            if (what.Kind == "closed")
+            {
+                _host = null;
+                s_open.Remove(_name);
+                Closed();
+            }
+            else if (what.Kind == "resized")
             {
                 _width = what.Width;
                 _height = what.Height;
@@ -236,6 +248,7 @@ namespace DnaCalc.Forms
         {
             public abstract void Show(string form);
             public abstract void Close();
+            public virtual bool IsOpen => true;
         }
 
         sealed class DnaCalcHost : Host
@@ -299,6 +312,7 @@ namespace DnaCalc.Forms
             readonly Told _told;
             readonly IntPtr _control;
             ExcelDna.Integration.CustomUI.CustomTaskPane _taskPane;
+            bool _making;
 
             internal ExcelHost(FormPane pane)
             {
@@ -313,14 +327,22 @@ namespace DnaCalc.Forms
             public override void Show(string form)
             {
                 if (CalcFormsPaneShow(_control, form, out string why) != 0) throw new InvalidOperationException(why);
+                // The control hears its size, and is shown anew for it, while Excel is still making the pane.
+                if (_making) return;
                 if (_taskPane == null)
                 {
+                    _making = true;
                     object control = Marshal.GetObjectForIUnknown(_control);
                     _taskPane = ExcelDna.Integration.CustomUI.CustomTaskPaneFactory.CreateCustomTaskPane(control, _pane._title);
+                    _making = false;
                     _taskPane.Width = 300;
+                    // Excel hides a pane that the person closes.
+                    _taskPane.VisibleStateChange += pane => { if (!pane.Visible) _pane.Closed(); };
                 }
                 if (!_taskPane.Visible) _taskPane.Visible = true;
             }
+
+            public override bool IsOpen => _taskPane != null && _taskPane.Visible;
 
             public override void Close()
             {
@@ -335,7 +357,7 @@ namespace DnaCalc.Forms
                 try
                 {
                     _pane.Take(json);
-                    if (_pane._host == this) _pane.Show();
+                    if (_pane._host == this && (_making || IsOpen)) _pane.Show();
                 }
                 catch (Exception why) { System.Diagnostics.Trace.TraceError(why.ToString()); }
             }

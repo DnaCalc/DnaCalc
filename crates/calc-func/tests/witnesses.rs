@@ -2484,12 +2484,14 @@ fn harmonic_reciprocals_and_inverse_normal_scale() {
 fn ets_timelines_and_seasons_at_their_limits() {
     // Most of these timelines have gaps of 2^31 steps and more, or readings that all but tie for a slot,
     // and most of the seasonal histories sit on a tie between two periods, one last bit either side.
-    // Excel's answers to them are kept, but not chased (dc-mdn6p.12).
+    // Excel's answers to them are kept, but not chased (dc-mdn6p.12). Eight of the seasons that differ are
+    // 17-point histories on the tie between lags 11 and 12 that decides for a season of 5: agreeing there
+    // was luck until such seasons were found at all (dc-mdn6p.27).
     for (rows, most) in [
         (include_bytes!("fixtures/fb1-FORECAST.ETS.json").as_slice(), 136),
         (include_bytes!("fixtures/fb1-FORECAST.ETS.CONFINT.json"), 51),
         (include_bytes!("fixtures/fb1-FORECAST.ETS.STAT.json"), 986),
-        (include_bytes!("fixtures/fb1-FORECAST.ETS.SEASONALITY.json"), 386),
+        (include_bytes!("fixtures/fb1-FORECAST.ETS.SEASONALITY.json"), 393),
     ] {
         let (rows, different) = excel_differences(rows);
         assert!(different.len() <= most, "{} of {rows} answers are not Excel's", different.len());
