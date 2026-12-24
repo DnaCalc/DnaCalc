@@ -23,6 +23,7 @@ dna-view-notebook = { path = "../dna-view-notebook" }
 dna-view-app = { path = "../dna-view-app" }
 dna-view-custom = { path = "../dna-view-custom" }
 dna-view-map = { path = "../dna-view-map" }
+dna-view-board = { path = "../dna-view-board" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

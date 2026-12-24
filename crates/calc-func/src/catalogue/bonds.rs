@@ -12,7 +12,7 @@
 //! modelled.
 
 use super::financial::{OFFSET_1904, date_1900, handed_on, required_num, required_number};
-use super::kit::{Read, checked_date_serial, fail, given, num_as_stored, num_without_logical, read_from, read_given};
+use super::kit::{Read, checked_date_serial, fail, given, num_as_stored, num_without_logical, read_from};
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
 use crate::locale::DateSystem;
@@ -287,8 +287,15 @@ ported_shared_family! {
         let (issue, first, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
         // A left-out rate is #N/A before par is read, as in the other bond functions (sweep280,
         // Excel 16.0.20625: ACCRINT(45000,45180,45100,,#DIV/0!,2,0) is #N/A).
-        let rate = amounts(s, a, 3)?;
-        let par = if given(a, 4) { amounts(s, a, 4)? } else { read_given(s, a, 4, [1000.0])? };
+        // Excel's number past the largest double is handed on in both, as in ACCRINTM: the interest is
+        // then 0 (sweep-ACCRINT-20261222T2035-1).
+        let rate = required_handed_on(s, a, 3)?;
+        let par = if given(a, 4) {
+            super::kit::reject_logical(&a[4])?;
+            handed_on(s, a, 4)?
+        } else {
+            1000.0
+        };
         let frequency = bond_frequency(s, a, 5)?;
         let basis = if given(a, 6) { num_without_logical(s, a, 6)? } else { 0.0 };
         // calc_method is TRUE for every number but zero: fractions in (-1, 0) U (0, 1) (Excel 20625,
@@ -297,7 +304,6 @@ ported_shared_family! {
         // ROUND(8E+307*2,-308), ACCRINT(44000,45180,45100,0.05,1000,2,0,B3) is 150.69444444444443,
         // the TRUE answer). A blank is 0, FALSE; left out, TRUE.
         let calc_method = if given(a, 7) { num_as_stored(s, a, 7)? != 0.0 } else { true };
-        let ([rate], [par]) = (rate.judged()?, par.judged()?);
         bond_out(s, bond::accrint_kernel(issue, first, settlement, rate, Some(par), frequency, Some(basis), Some(calc_method)))
     }
     // ACCRINTM takes 4 or 5 arguments (dc-mx3x, Excel 16.0.20527, 2026-11-07, Formula2 and Formula

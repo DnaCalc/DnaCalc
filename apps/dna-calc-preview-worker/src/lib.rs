@@ -371,7 +371,7 @@ mod tests {
         turn("key\tkeyup\t13\t0");
         assert!(hosted.runtime.macro_waits());
         // A step for a window that is not there leaves this one waiting.
-        hosted.take_form_message(r#"{"form":1,"event":"close"}"#.into()).unwrap();
+        hosted.take_form_message(r#"{"form":999,"event":"close"}"#.into()).unwrap();
         assert!(hosted.runtime.macro_waits());
         turn("key\tkeydown\t27\t0");
         assert!(!hosted.runtime.macro_waits());

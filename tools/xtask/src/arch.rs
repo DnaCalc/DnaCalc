@@ -1073,13 +1073,13 @@ mod tests {
         let config = real_config();
         let mut members = real_members();
         let views: Vec<&String> = members.iter().filter(|member| config.view_rules.is_view(member)).collect();
-        assert_eq!(views.len(), 7, "{views:?}");
+        assert_eq!(views.len(), 8, "{views:?}");
         assert_eq!(config.view_rules.coverage_findings(&config.rules, &members), Vec::<String>::new());
 
         members.push("dna-view-ledger".into());
         let found = config.view_rules.coverage_findings(&config.rules, &members);
         let mut expected: Vec<String> = [
-            "dna-view-app", "dna-view-classic", "dna-view-custom", "dna-view-explorer", "dna-view-inspector",
+            "dna-view-app", "dna-view-board", "dna-view-classic", "dna-view-custom", "dna-view-explorer", "dna-view-inspector",
             "dna-view-map", "dna-view-notebook",
         ]
         .map(|view| format!("the closure rule for {view} does not forbid dna-view-ledger"))
@@ -1187,6 +1187,7 @@ mod tests {
                 "dna-view-notebook",
                 "dna-view-app",
                 "dna-view-map",
+                "dna-view-board",
                 "dna-view-custom"
             ]
         );

@@ -1,4 +1,4 @@
-//! The windows of UserForms in a page that `userform.js` draws (dc-3ir9d). A form travels to the
+//! The windows of UserForms in a page of `userform.js` (dc-3ir9d). A form's drawings travel to the
 //! page as JSON and the person's input comes back the same way. Each application gives the link
 //! between its workbook thread and its page.
 
@@ -19,22 +19,19 @@ pub trait PageLink {
     fn wait(&self) -> Option<String>;
     /// Whether [`PageLink::wait`] can hold this thread. A browser's worker gets no message while it runs.
     fn can_wait(&self) -> bool;
-    /// Whether the macro of a modal form on CalcForms should pause between two inputs, so that this
+    /// Whether the macro of a modal form should pause between two inputs, so that this
     /// thread serves the page meanwhile, also where [`PageLink::wait`] could hold it.
     fn prefers_pause(&self) -> bool {
         !self.can_wait()
     }
 }
 
-/// Forms on CalcForms count from here, and DNA Calc's own forms from 1.
-const FIRST_DRAWN: u64 = 1 << 40;
-
 /// The page that shows the forms of this thread's workbooks.
 pub struct PageForms {
     link: RefCell<Option<Rc<dyn PageLink>>>,
     /// Input for a form other than the one asked about (a modeless form under a modal one).
     stash: RefCell<VecDeque<(u64, String)>>,
-    next_drawn: Cell<u64>,
+    next_form: Cell<u64>,
 }
 
 impl PageForms {
@@ -43,7 +40,7 @@ impl PageForms {
         Rc::new(Self {
             link: RefCell::new(None),
             stash: RefCell::new(VecDeque::new()),
-            next_drawn: Cell::new(FIRST_DRAWN),
+            next_form: Cell::new(1),
         })
     }
 
@@ -82,8 +79,6 @@ struct PageForm {
     forms: Rc<PageForms>,
     id: u64,
     link: Rc<dyn PageLink>,
-    /// The form runs on CalcForms: the page gets drawings and answers with turns.
-    drawn: bool,
     open: Cell<bool>,
 }
 
@@ -94,9 +89,6 @@ impl PageForm {
 
     /// The person's input as the form's runtime reads it.
     fn turn(&self, input: String) -> Result<String, String> {
-        if !self.drawn {
-            return Ok(input);
-        }
         let input: serde_json::Value = serde_json::from_str(&input).map_err(|error| error.to_string())?;
         // The window's own close button says so as it does for every form.
         Ok(match input["turn"].as_str() {
@@ -109,33 +101,15 @@ impl PageForm {
 impl FormPresenter for PagePresenter {
     fn present(&self, form: &FormWindow) -> Result<Rc<dyn FormView>, String> {
         let link = self.0.link.borrow().clone().ok_or("no browser page is connected to show the form")?;
-        if form.modal && !form.drawn && !link.can_wait() {
-            return Err("this form cannot be shown modally in a browser page yet".into());
-        }
-        let mut model: serde_json::Value = match &form.model {
-            Some(model) => serde_json::from_str(model).map_err(|error| error.to_string())?,
-            // A form without saved controls: its caption over an empty client area.
-            None => serde_json::json!({
-                "form": 0, "caption": form.caption, "width": 304, "height": 160,
-                "left": form.geometry[0].map(|left| left * 4.0 / 3.0), "top": form.geometry[1].map(|top| top * 4.0 / 3.0),
-                "back": "#f0f0f0", "fore": "#000000", "controls": [], "focus": null,
-                "font": {"name": "Tahoma", "size": 10.67, "bold": false, "italic": false, "underline": false, "strike": false},
-            }),
-        };
-        if form.drawn {
-            model["form"] = self.0.next_drawn.replace(self.0.next_drawn.get() + 1).into();
-            model["drawn"] = true.into();
-            for (at, side) in ["width", "height"].into_iter().enumerate() {
-                if let Some(size) = form.geometry[at + 2] {
-                    model[side] = (size * 4.0 / 3.0).into();
-                }
-            }
-        }
-        model["modal"] = serde_json::Value::Bool(form.modal);
-        model["startUp"] = form.start_up_position.into();
-        let id = model["form"].as_u64().unwrap_or(0);
+        let id = self.0.next_form.replace(self.0.next_form.get() + 1);
+        // The page works in its own pixels.
+        let pixels = form.geometry.map(|points| points.map(|points| points * 4.0 / 3.0));
+        let model = serde_json::json!({
+            "form": id, "caption": form.caption, "modal": form.modal, "startUp": form.start_up_position,
+            "left": pixels[0], "top": pixels[1], "width": pixels[2], "height": pixels[3],
+        });
         link.send(serde_json::json!({ "open": model }).to_string())?;
-        Ok(Rc::new(PageForm { forms: self.0.clone(), id, link, drawn: form.drawn, open: Cell::new(true) }))
+        Ok(Rc::new(PageForm { forms: self.0.clone(), id, link, open: Cell::new(true) }))
     }
 }
 
@@ -153,29 +127,12 @@ impl FormView for PageForm {
     }
 
     fn set_caption(&self, caption: &str) -> Result<(), String> {
-        if self.drawn {
-            return self.send(serde_json::json!({ "state": { "form": self.id, "caption": caption } }));
-        }
-        // The caption travels with the form's next state.
-        Ok(())
-    }
-
-    fn wait_until_closed(&self) -> Result<(), String> {
-        while self.open.get() {
-            match self.next_input()? {
-                Some(input) if input.contains("\"close\"") => self.close(),
-                Some(_) => {}
-                None => self.open.set(false),
-            }
-        }
-        Ok(())
+        self.send(serde_json::json!({ "state": { "form": self.id, "caption": caption } }))
     }
 
     fn post(&self, state: &str) -> Result<(), String> {
         let mut state: serde_json::Value = serde_json::from_str(state).map_err(|error| error.to_string())?;
-        if self.drawn {
-            state["form"] = self.id.into();
-        }
+        state["form"] = self.id.into();
         self.send(serde_json::json!({ "state": state }))
     }
 
@@ -205,7 +162,7 @@ impl FormView for PageForm {
     }
 
     fn holds_thread(&self) -> bool {
-        if self.drawn { !self.link.prefers_pause() } else { self.link.can_wait() }
+        !self.link.prefers_pause()
     }
 
     fn can_hold_thread(&self) -> bool {

@@ -169,6 +169,8 @@ pub struct DifferentialFormat {
     pub border: Option<Border>,
     pub alignment: Option<Alignment>,
     pub protection: Option<Protection>,
+    /// The cells show their TRUE or FALSE as a checkbox.
+    pub checkbox: bool,
 }
 
 /// The styles part's colour tables.

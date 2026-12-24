@@ -162,7 +162,7 @@ fn open(session: Session) -> Result<(), String> {
         ask_pivot(session, request, None, x, y);
         return Ok(());
     }
-    session.ask_once(
+    session.ask_in_turn(
         query::ColumnEntries {
             at,
             use_validation: true,
@@ -190,6 +190,7 @@ fn open(session: Session) -> Result<(), String> {
                         x,
                         y,
                     }));
+                    list_takes_keys(session);
                 }
                 Ok(_) => {}
                 // The arrow of a protected sheet without "Use AutoFilter" does nothing in Excel, without a message
@@ -202,10 +203,16 @@ fn open(session: Session) -> Result<(), String> {
     Ok(())
 }
 
+/// Keys that come before the list has the keyboard are the list's.
+fn list_takes_keys(session: Session) {
+    let list = session.mounted::<Picker>().list;
+    session.menu_opens("#dna-column-entry-list", move || list.try_with_untracked(Option::is_some) == Some(true));
+}
+
 /// Show the items of `field`, or of the arrow's first field.
 fn ask_pivot(session: Session, request: Request, field: Option<u32>, x: i32, y: i32) {
     let picker = session.mounted::<Picker>();
-    session.ask_once(query::PivotItemsAt { at: request.at, field }, move |result| {
+    session.ask_in_turn(query::PivotItemsAt { at: request.at, field }, move |result| {
         if picker.pending.try_get_untracked().flatten() != Some(request) {
             return;
         }
@@ -218,6 +225,7 @@ fn ask_pivot(session: Session, request: Request, field: Option<u32>, x: i32, y: 
                 let values = answer.body.items.iter().map(|(_, text, shown)| (text.clone(), *shown)).collect();
                 super::filter_menu::begin(session, query::ColumnFilterChoices { values, ..Default::default() });
                 picker.list.set(Some(List { request, choices: Choices::Pivot(answer.body), x, y }));
+                list_takes_keys(session);
             }
             // The arrow of a protected sheet without "Use PivotTable" does nothing in Excel either, without a message
             // (docs/research/protection-2026-12-22/commands3.tsv).
