@@ -929,3 +929,55 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
     assert_eq!(marked(&page), Some(None), "an edit ends a cut");
     assert!(matches!(mode(), AutoValue::Bool(false)));
 }
+
+/// Excel 16.0.20527 opening local.xlsm with its macros disabled: the VBA function's saved 102 stays until a
+/// recalculation, which gives #NAME? (VBA_UDF_NAMES_IN_FILES.md section 3). Enabling the macros calculates it.
+/// Native-only: compiles a real VBA file.
+#[test]
+fn dc_838pc__with_macros_off_a_vba_functions_saved_value_stays_until_a_recalculation_gives_name() {
+    let mut session = HostSession::open_named(Arc::new(MemorySource::new(MACRO_FIXTURE.to_vec())),
+        &OpenPolicy::default(), HostOptions::default(), "local.xlsm").unwrap();
+    // In automatic mode the first calculation follows at once.
+    session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+    let sheet = session.host().sheets()[0].id();
+    let host = SkinHost::new(session);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::default(), calc_host_vba::FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let shown = || {
+        for _ in 0..1000 {
+            if !host.has_pending_calculation() { break }
+            host.advance();
+        }
+        // MyFunc(2) and the qualified [0]!MyFunc(2).
+        [1, 3].map(|row| {
+            let at = Key::of(calc_host::value::CellKey::new(sheet, row, 2).unwrap());
+            let q = query::Cells { interest: Interest::Area(calc_skin::grid::Area(at, at)) };
+            let answer = query::Cells::decode(page.ask(q.request(), Budget {
+                cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000,
+            }).unwrap()).unwrap();
+            let shown = answer.body.cells[0].shown.clone();
+            (shown.value, shown.provenance)
+        })
+    };
+    let number = |bits: f64| RawValue::Number { bits: bits.to_bits() };
+    for (value, provenance) in shown() {
+        assert_eq!((value, provenance), (number(102.), Provenance::AsSaved));
+    }
+    page.run(Operation::CalculateFull).unwrap();
+    for (value, provenance) in shown() {
+        assert_eq!(value, RawValue::Error("#NAME?".into()), "{provenance:?}");
+        assert!(matches!(provenance, Provenance::Calculated { .. }), "{provenance:?}");
+    }
+    let (workbook, ..) = macro_status(&page);
+    page.run(Operation::EnableFileMacros { workbook }).unwrap();
+    page.run(Operation::CalculateFull).unwrap();
+    for (value, provenance) in shown() {
+        assert_eq!(value, number(102.), "{provenance:?}");
+    }
+    page.run(Operation::SetMacroSecurity(MacroSecurity::Guarded)).unwrap();
+    page.run(Operation::CalculateFull).unwrap();
+    for (value, provenance) in shown() {
+        assert_eq!(value, RawValue::Error("#NAME?".into()), "{provenance:?}");
+    }
+}

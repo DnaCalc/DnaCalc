@@ -188,6 +188,8 @@ pub struct HostState {
     /// The functions the host set ([`HostState::set_user_functions`]), before the projects of the
     /// other open workbooks are added to them (dc-snz.9).
     pub(crate) base_functions: calc_fml::CallableTable,
+    /// The workbook's VBA project provides no function ([`HostState::set_macros_disabled`]).
+    macros_disabled: bool,
     /// The workbook's own VBA project, as it publishes it to the other open workbooks.
     pub(crate) project_functions: Option<calc_fml::CallableTable>,
     /// The runtime register of open workbooks this one is among, with its identity there.
@@ -472,6 +474,7 @@ impl HostState {
     /// Replaces user-function registrations while preserving the host’s installed service routes.
     pub fn set_user_functions(&mut self, functions: calc_fml::CallableTable) {
         self.base_functions = functions.clone();
+        let functions = if self.macros_disabled { functions.with_macros_disabled() } else { functions };
         let mut functions = self.with_open_books(functions);
         if self.fetch_route.is_some() || !self.picture_cache.is_empty() {
             let mediated: Option<std::rc::Rc<dyn calc_func::FetchRoute>> =
@@ -508,6 +511,17 @@ impl HostState {
             .set_callable_bindings(&self.model, self.functions.bindings());
         self.published = None;
         self.last_failure = None;
+    }
+
+    /// Says whether the workbook's own VBA project provides no function, because the file holds none or its macros
+    /// are disabled: a call of a name nothing provides is then #NAME? when it is calculated
+    /// ([`calc_fml::CallableTable::with_macros_disabled`]). A host that has not settled this leaves such a call
+    /// refused.
+    pub fn set_macros_disabled(&mut self, disabled: bool) {
+        if self.macros_disabled != disabled {
+            self.macros_disabled = disabled;
+            self.set_user_functions(self.base_functions.clone());
+        }
     }
 
     /// `functions` with the projects the other open workbooks publish, each under its full name
@@ -749,6 +763,7 @@ impl HostState {
             cube_cache: Default::default(),
             functions: calc_fml::CallableTable::new(),
             base_functions: calc_fml::CallableTable::new(),
+            macros_disabled: false,
             project_functions: None,
             open_books: Default::default(),
             provided: Default::default(),

@@ -424,7 +424,17 @@ impl CallableTable {
         self
     }
 
-    /// Whether the table holds the workbook's own VBA project ([`Self::with_workbook_project`]).
+    /// The table marked as that of a workbook whose VBA project provides no function, because it holds none or
+    /// its macros are disabled: a call of a name the table does not hold is #NAME?. Excel recalculating
+    /// local.xlsm opened with `AutomationSecurity=3` gives its UDF calls #NAME?, and shows the saved values
+    /// until then (VBA_UDF_NAMES_IN_FILES.md section 3).
+    pub fn with_macros_disabled(self) -> Self {
+        // The same answer as beside a project that runs and holds no such name.
+        self.with_workbook_project()
+    }
+
+    /// Whether the table holds the workbook's own VBA project ([`Self::with_workbook_project`]), or knows that
+    /// the project provides nothing ([`Self::with_macros_disabled`]).
     pub fn holds_workbook_project(&self) -> bool {
         self.workbook_project
     }

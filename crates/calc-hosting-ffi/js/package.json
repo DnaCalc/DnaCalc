@@ -1,0 +1,14 @@
+{
+  "name": "dnacalc",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Excel's functions, formulas and workbooks in JavaScript, by DNA Calc",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    "./formulas": { "types": "./formulas.d.ts", "default": "./formulas.js" },
+    "./functions": { "types": "./functions.d.ts", "default": "./functions.js" }
+  }
+}

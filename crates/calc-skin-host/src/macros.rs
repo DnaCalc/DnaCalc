@@ -159,6 +159,7 @@ impl State {
         let policy = self.macros.policy;
         self.macros.files = self.macros.page().then(Default::default);
         self.open_scope();
+        self.session_mut().set_macros_disabled(true);
         if has_project && let Some(level) = self.macros.runs_on_open() {
             let grant = ProjectGrant::trust_all(policy.trust_source(), level);
             if let Err(why) = self.install_file_macros(grant) {
@@ -209,7 +210,14 @@ impl State {
         }
     }
 
+    /// Runs the file's project. When DNA Calc can't, its functions exist all the same, so their calls are refused
+    /// and not #NAME?.
     fn install_file_macros(&mut self, grant: ProjectGrant) -> Result<(), String> {
+        self.session_mut().set_macros_disabled(false);
+        self.run_file_project(grant)
+    }
+
+    fn run_file_project(&mut self, grant: ProjectGrant) -> Result<(), String> {
         let before = self.stamp();
         let project = {
             let session = self.session();
@@ -222,6 +230,8 @@ impl State {
         };
         let mut functions = self.external_functions.clone().unwrap_or_default();
         functions.add_from(&project.functions())?;
+        // The prompts of its events go to the page, the first of them as it opens.
+        project.wait_for_page();
         self.macros.project = Some(project.clone());
         self.macros.grant = Some(grant);
         self.macros.installed = true;
@@ -292,6 +302,7 @@ impl Connection {
         }
         if state.macros.mode() != mode {
             state.macros.policy.choose(mode).map_err(invalid)?;
+            state.session_mut().set_macros_disabled(true);
             if state.macros.installed {
                 let mut session = state.session_mut();
                 session.set_workbook_event_handler(None);
@@ -604,6 +615,7 @@ impl State {
     fn replace_file_project(&mut self, project: Rc<WorkbookEvents>) -> Result<(), String> {
         let mut functions = self.external_functions.clone().unwrap_or_default();
         functions.add_from(&project.functions())?;
+        project.wait_for_page();
         self.macros.project = Some(project.clone());
         self.set_scope(project.clone());
         self.macros.epoch += 1;

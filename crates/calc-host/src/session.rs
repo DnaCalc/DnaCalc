@@ -680,6 +680,11 @@ impl HostSession {
         );
     }
 
+    /// [`HostState::set_macros_disabled`].
+    pub fn set_macros_disabled(&mut self, disabled: bool) {
+        self.host.set_macros_disabled(disabled);
+    }
+
     /// Bind IMPORTCSV and IMPORTTEXT to a host's file-read route.
     pub fn set_import_route(&mut self, route: std::rc::Rc<dyn calc_func::ImportRoute>) {
         self.host.set_import_route(route);

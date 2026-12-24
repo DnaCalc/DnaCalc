@@ -38,14 +38,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, PartialEq)]
-enum Place {
+pub(super) enum Place {
     /// What a person reads there, and which of several.
     Text(String, usize),
     Css(String),
 }
 
 #[derive(Debug, PartialEq)]
-enum Press {
+pub(super) enum Press {
     Click,
     Double,
     Right,
@@ -113,6 +113,7 @@ fn key(name: &str) -> Result<String, String> {
         "Down" => "\u{E015}",
         "Home" => "\u{E011}",
         "End" => "\u{E010}",
+        "Alt" => "\u{E00A}",
         "F2" => "\u{E032}",
         "F4" => "\u{E034}",
         "F9" => "\u{E039}",
@@ -220,7 +221,7 @@ return {focus: label ?? 'nothing', view: page.view, notice: page.notice ?? null,
     text: document.body.innerText + '\n' + [...document.querySelectorAll('input,textarea')].filter(e => e.getClientRects().length).map(e => e.value).join('\n')};
 "#;
 
-fn point(session: &Session, how: &Press, at: &Place) -> Result<(), String> {
+pub(super) fn point(session: &Session, how: &Press, at: &Place) -> Result<(), String> {
     let script = match at {
         Place::Text(text, which) => FIND.replace("WANT", &json!(text).to_string()).replace("WHICH", &which.to_string()),
         Place::Css(css) => format!("const e = document.querySelector({}); return e ? point(e) : {{problem: 'it is not on the page'}};", json!(css)),
@@ -275,17 +276,20 @@ fn until(mut holds: impl FnMut() -> Result<Result<(), String>, String>) -> Resul
     }
 }
 
+/// Opens a workbook of the cast through the page's file input.
+pub(super) fn open(session: &Session, name: &str) -> Result<(), String> {
+    let path = session.downloads.join(format!("{name}.xlsx"));
+    fs::write(&path, super::cast::fixture(name)?).map_err(|e| e.to_string())?;
+    session.keys("[data-dnacalc=open-file]", &super::uploadable(&path)?)?;
+    until(|| {
+        let title = session.script("return document.querySelector('.dna-book-title')?.textContent;")?;
+        Ok(if title.as_str() == Some(&format!("{name}.xlsx")) { Ok(()) } else { Err(format!("the title is {title}")) })
+    })
+}
+
 fn take(session: &Session, step: &Step) -> Result<(), String> {
     match step {
-        Step::Open(name) => {
-            let path = session.downloads.join(format!("{name}.xlsx"));
-            fs::write(&path, super::cast::fixture(name)?).map_err(|e| e.to_string())?;
-            session.keys("[data-dnacalc=open-file]", &super::uploadable(&path)?)?;
-            until(|| {
-                let title = session.script("return document.querySelector('.dna-book-title')?.textContent;")?;
-                Ok(if title.as_str() == Some(&format!("{name}.xlsx")) { Ok(()) } else { Err(format!("the title is {title}")) })
-            })
-        }
+        Step::Open(name) => open(session, name),
         Step::View(name) => {
             point(session, &Press::Click, &Place::Css("[data-dnacalc=view-menu] [data-node='views']".into()))?;
             thread::sleep(Duration::from_millis(150));
