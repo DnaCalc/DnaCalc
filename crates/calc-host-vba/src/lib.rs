@@ -55,9 +55,8 @@ pub struct WorkbookEvents {
     page: calc_vba::events::EventPage,
     /// The next event delivered is the last one that waited.
     resumes: Cell<bool>,
-    /// Some sheet holds controls on CalcForms, which its module makes.
-    /// The sheets with controls on CalcForms, and the modules that hold these.
-    sheet_controls: Vec<(SheetId, String)>,
+    /// The sheets with controls on CalcForms, the modules that hold these, and the controls' places in the file.
+    sheet_controls: Vec<(SheetId, String, ControlPlaces)>,
     /// The event just delivered waits.
     paused: Cell<bool>,
     /// A macro the application started waits at this prompt.
@@ -77,6 +76,9 @@ pub use calc_vba::{calcforms, forms as userforms};
 mod command;
 mod book;
 pub use book::{ApplicationOptions, install_application, install_application_in, prepare_plain_workbook};
+
+/// Each control's name, and its left, top, width and height in points.
+type ControlPlaces = Vec<(String, [f64; 4])>;
 
 struct VbaAutomationHost {
     events_enabled: Cell<bool>,
@@ -1117,7 +1119,13 @@ fn prepare_project(
                 .map(Ok),
         )
         .collect::<Result<Vec<_>, String>>()?;
-    let control_modules: Vec<_> = sheet_controls.iter().map(|(sheet, own)| (*sheet, own.module.clone())).collect();
+    let control_modules: Vec<_> = sheet_controls
+        .iter()
+        .map(|(sheet, own)| {
+            let places = own.controls.iter().map(|own| (own.name.clone(), [own.left, own.top, own.width, own.height]));
+            (*sheet, own.module.clone(), places.collect())
+        })
+        .collect();
     let (control_sheets, sheet_controls): (Vec<_>, Vec<_>) = sheet_controls.into_iter().unzip();
     let mut modules = modules;
     if !sheet_controls.is_empty() {

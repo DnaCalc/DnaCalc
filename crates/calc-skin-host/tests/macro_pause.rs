@@ -1483,6 +1483,32 @@ fn a_long_handler_runs_to_its_end() {
     assert!(!bench.runtime.macro_waits());
 }
 
+/// Code that sets a control's `Left` or `Width` moves it on the sheet.
+#[test]
+fn code_moves_a_control_on_a_sheet() {
+    calc_host_vba::calcforms::use_for_all_projects();
+    let file = include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/sheet-controls.xlsm");
+    let source = "Private Sub RunButton_Click()\n Words.Left = 30\n OLEObjects(\"Words\").Width = 150\nEnd Sub\n";
+    let file = vba_project::replace_sources(file, &[("Sheet1", source)]);
+    let bench = Bench::with_file(calc_skin_host::MacroCarrier::Page, file, HostRuntime::new());
+    let sheet = bench.sheet();
+    let frame = || {
+        let query = query::Objects { sheet };
+        let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+        answer.body.drawings.into_iter().find(|drawing| drawing.name == "Words").unwrap().frame.unwrap()
+    };
+    assert!(matches!(frame(), calc_skin::ObjectFrame::Cells { .. }), "{:?}", frame());
+    for action in [ControlMouse::Down, ControlMouse::Up] {
+        let workbook = bench.session.borrow().host().skin_stamp().workbook;
+        let input = ControlInput::Mouse { action, x: 10.0, y: 6.0, button: 1, shift: 0 };
+        bench.send(WorkbookRequest::Run(Operation::ControlInput { workbook, sheet, control: "RunButton".into(), input }));
+        bench.settle();
+    }
+    assert_eq!(bench.failures(), Vec::<String>::new());
+    let calc_skin::ObjectFrame::Absolute { x, width, .. } = frame() else { panic!("{:?}", frame()) };
+    assert_eq!((x, width), (40.0, 200.0));
+}
+
 /// The ActiveX controls on a sheet come with their own picture, and take the person's input. A handler that asks waits
 /// for the answer.
 #[test]

@@ -34,6 +34,12 @@ fn address(svg: &str) -> String {
 }
 
 impl SheetControls {
+    /// Where code put the control `name` of `sheet`, in points. `None` for one that stands where the file has it.
+    pub(crate) fn moved(&self, sheet: SheetId, name: &str) -> Option<[f32; 4]> {
+        let own = self.drawings.get(&sheet)?.controls.iter().find(|control| control.name.eq_ignore_ascii_case(name))?;
+        own.moved.then_some(own.place)
+    }
+
     /// The control `name` of `sheet`, and whether it is shown. `None` for one that does not run.
     pub(crate) fn live(&self, sheet: SheetId, name: &str) -> Option<(LiveControl, bool)> {
         let sheet = self.drawings.get(&sheet)?;

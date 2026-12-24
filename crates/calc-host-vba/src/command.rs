@@ -207,7 +207,7 @@ impl WorkbookEvents {
 
     /// The sheets whose controls are live: they run on CalcForms.
     pub fn control_sheets(&self) -> impl Iterator<Item = SheetId> + '_ {
-        self.sheet_controls.iter().map(|(sheet, _)| *sheet)
+        self.sheet_controls.iter().map(|(sheet, ..)| *sheet)
     }
 
     /// The controls on `sheet` as they are now, after `known`, their last drawing, and the text that a Ctrl+C in one
@@ -218,17 +218,25 @@ impl WorkbookEvents {
         sheet: SheetId,
         known: Option<&calcforms::SheetDrawing>,
     ) -> Option<(calcforms::SheetDrawing, Option<String>)> {
-        let (_, module) = self.sheet_controls.iter().find(|(own, _)| *own == sheet)?;
+        let (_, module, places) = self.sheet_controls.iter().find(|(own, ..)| *own == sheet)?;
         if self.automation.is_lent() {
             return None;
         }
-        self.automation.with_event_session(session, self.file_project, || self.project.draw_sheet_controls(module, known))
+        let (mut drawing, copied) = self
+            .automation
+            .with_event_session(session, self.file_project, || self.project.draw_sheet_controls(module, known))?;
+        for control in &mut drawing.controls {
+            let place = places.iter().find(|(name, _)| name.eq_ignore_ascii_case(&control.name));
+            // The controls keep their places as Single.
+            control.moved = place.is_some_and(|(_, place)| place.iter().zip(control.place).any(|(own, now)| (own - f64::from(now)).abs() > 0.1));
+        }
+        Some((drawing, copied))
     }
 
     /// Give the controls on `sheet` one input of the person ([`calc_vba::events::EventProject::sheet_controls_input`]). Code
     /// that waits for the page is kept for [`Self::take_prompt`]. The reason, when code failed.
     pub fn sheet_controls_input(self: &Rc<Self>, session: &mut HostSession, sheet: SheetId, input: &str) -> Result<(), String> {
-        let Some((_, module)) = self.sheet_controls.iter().find(|(own, _)| *own == sheet) else { return Ok(()) };
+        let Some((_, module, _)) = self.sheet_controls.iter().find(|(own, ..)| *own == sheet) else { return Ok(()) };
         self.take_input(session, module, || Some(self.project.sheet_controls_input(module, input, self.max_steps)))
     }
 

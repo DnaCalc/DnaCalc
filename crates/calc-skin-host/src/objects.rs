@@ -105,8 +105,12 @@ pub(crate) fn worksheet_objects(
             continue;
         }
         let scope = if shape.kind == ShapeKind::Picture { print } else { restricted };
+        // An ActiveX control stands where its code put it. A pixel is three quarters of a point.
+        let moved = live.moved(id, &shape.name).filter(|_| shape.kept.as_deref() == Some("ActiveX control"));
+        let moved = moved.map(|place| place.map(|points| f64::from(points) / 0.75));
+        let moved = moved.map(|[x, y, width, height]| ChartPlace::Absolute { x, y, width, height });
         if let Some(regions) = scope
-            && let Some(place) = host.frame_place(id, &shape.anchor, shape.edit_as.as_deref(), shape.made)
+            && let Some(place) = moved.or_else(|| host.frame_place(id, &shape.anchor, shape.edit_as.as_deref(), shape.made))
             && !regions.intersects(place, shape.rotation)
         {
             meter.work(0, 1, 0)?;
@@ -114,6 +118,9 @@ pub(crate) fn worksheet_objects(
         }
         let mut object = drawing(host, sheet, shape, meter)?;
         object.layer = shape_layers[&shape.id];
+        if let Some(place) = moved {
+            object.frame = Some(frame(place));
+        }
         if shape.kept.as_deref() == Some("ActiveX control")
             && let Some((control, visible)) = live.live(id, &shape.name)
         {
