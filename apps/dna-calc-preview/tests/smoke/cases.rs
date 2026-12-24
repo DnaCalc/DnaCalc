@@ -25985,10 +25985,47 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "18"), Check::Text("[data-cell=B4]", "running")],
     },
+    // dc-a6y26: Alt was dropped before a cell had the keys, and while an entry was on its way.
+    Case {
+        name: "Classic takes Alt in its turn, as the first key of all and right after entries",
+        actions: &[
+            Action::Keys("body", "\u{e03a}wfr"),
+            Action::Wait(Check::Rendered("[data-cell=D1][class~=dna-frozen-row]", true)),
+            Action::Click("[data-cell=C4]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}3\u{e007}\u{e03a}wff"),
+            Action::Wait(Check::Text("[data-cell=C6]", "3")),
+            Action::Wait(Check::Absent("[data-cell][class~=dna-frozen-row]")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Text("[data-cell=C4]", "1"),
+            Check::Text("[data-cell=C5]", "2"),
+            Check::Text("[data-cell=C7]", ""),
+            Check::Value("name-box", "C7"),
+            Check::Text("mode", "Ready"),
+        ],
+    },
+    // The entries that were still on their way took the keys back from the Name Box, so its address went into a cell.
+    Case {
+        name: "Classic keeps an address typed in the Name Box while entries are still on their way",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}3\u{e007}4\u{e007}5\u{e007}6\u{e007}7\u{e007}8\u{e007}9\u{e007}10\u{e007}"),
+            Action::Click("[data-dnacalc=name-box]"),
+            Action::Keys("name-box", "D5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B11]", "10")),
+            Action::Wait(Check::Value("name-box", "D5")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B12]", ""),
+            Check::Attr("[data-cell=D5]", "aria-selected", "true"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 679;
+const DIALOG_CASES: usize = 681;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30599,4 +30636,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("dotnet-add-in", 676),
     dialog_single_case("classic-pivot-fields", 677),
     dialog_single_case("classic-stop-macro", 678),
+    dialog_single_case("classic-alt-in-turn", 679),
+    dialog_single_case("classic-address-after-entries", 680),
 ];

@@ -1108,6 +1108,17 @@ pub fn workbook(
                 let editing = session.mode().editing();
                 let focused = |input: &leptos::web_sys::HtmlTextAreaElement| document().active_element()
                     .is_some_and(|active| active.is_same_node(Some(AsRef::<leptos::web_sys::Node>::as_ref(input))));
+                // A person may be typing elsewhere by now, in the Name Box or a dialog. Those keys are not the
+                // worksheet's.
+                let elsewhere = || document().active_element().is_some_and(|active| {
+                    matches!(active.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA")
+                        && !stage_node.get_untracked().is_some_and(|stage| stage.contains(Some(&active)))
+                        && !formula_input.get_untracked().is_some_and(|input| input.is_same_node(Some(&active)))
+                });
+                // Entries typed before that still go in, without the caret.
+                if editing && session.awaiting_input() && elsewhere() {
+                    return;
+                }
                 if editing {
                     let inline = stage_node.get_untracked().and_then(|stage| {
                         stage.query_selector("[data-dna-editor] textarea, textarea[data-dna-editor]").ok().flatten()
@@ -1127,13 +1138,7 @@ pub fn workbook(
                         formula_bar.update_caret();
                     }
                 } else if let Some(stage) = stage_node.get_untracked() {
-                    // A person may be typing elsewhere by now, in the Name Box or a dialog. Those keys are not the
-                    // worksheet's.
-                    let elsewhere = document().active_element().is_some_and(|active| {
-                        matches!(active.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA") && !stage.contains(Some(&active))
-                            && !formula_input.get_untracked().is_some_and(|input| input.is_same_node(Some(&active)))
-                    });
-                    if !elsewhere {
+                    if !elsewhere() {
                         let _ = stage.focus();
                     }
                 }
@@ -1199,15 +1204,30 @@ pub fn workbook(
     // committed draft closed, before the stage takes the keys back) reaches only the document
     // body. It is the worksheet's key, as in Excel's window, where nothing typed is lost
     // (Windows, 2026-12-11: typing at 30-80 ms a key lost a digit after each Enter).
-    let stray_keys = window_event_listener(leptos::ev::keydown, move |event| {
+    let is_stray = move |event: &leptos::ev::KeyboardEvent| {
         let on_body = event.target()
             .and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
             .is_none_or(|element| matches!(element.tag_name().as_str(), "BODY" | "HTML"));
-        if on_body && !event.default_prevented() && frame.get_untracked().is_some_and(|frame| frame.is_connected()) {
-            workbook_key(event);
-        }
+        on_body && !event.default_prevented() && frame.get_untracked().is_some_and(|frame| frame.is_connected())
+    };
+    let stray_keys = window_event_listener(leptos::ev::keydown, move |event| if is_stray(&event) {
+        workbook_key(event);
     });
-    on_cleanup(move || stray_keys.remove());
+    // Letting Alt go opens the key tips, so that too is the worksheet's.
+    let key_let_go = move |event: leptos::ev::KeyboardEvent| {
+        let path = (focus_of(&event) == Focus::KeyTip).then(|| session.key_tip_path()).flatten();
+        session.key_released(&key_input(&event));
+        if let Some(path) = path {
+            tip_path_changed(session, chrome.tips, stage_node, path);
+        }
+    };
+    let stray_releases = window_event_listener(leptos::ev::keyup, move |event| if is_stray(&event) {
+        key_let_go(event);
+    });
+    on_cleanup(move || {
+        stray_keys.remove();
+        stray_releases.remove();
+    });
     view! {
         <div class="dna-workbook" data-dnacalc="frame" node_ref=frame
             data-dna-theme=move || look.get().map(|look| look.base).or_else(|| chrome.studio.theme())
@@ -1220,13 +1240,7 @@ pub fn workbook(
                 }
             }
             on:pointerdown=move |event: leptos::ev::PointerEvent| sheet_tab_menu.outside(&event)
-            on:keydown=workbook_key on:keyup=move |event: leptos::ev::KeyboardEvent| {
-            let path = (focus_of(&event) == Focus::KeyTip).then(|| session.key_tip_path()).flatten();
-            session.key_released(&key_input(&event));
-            if let Some(path) = path {
-                tip_path_changed(session, chrome.tips, stage_node, path);
-            }
-        }>
+            on:keydown=workbook_key on:keyup=key_let_go>
             <header class="dna-book-mast">
                 <span class="dna-fe-mark" aria-hidden="true"><i></i><i></i></span>
                 <strong>"DNA Calc"</strong>

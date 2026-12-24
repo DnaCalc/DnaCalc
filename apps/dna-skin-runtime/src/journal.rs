@@ -482,7 +482,8 @@ impl Recovered {
             }
         }
         recovered.drafts.retain(|draft| !draft.text.is_empty());
-        (!recovered.entries.is_empty() || !recovered.drafts.is_empty()).then_some(recovered)
+        // A calculation or a copy alone leaves nothing to restore.
+        (recovered.committed() > 0 || !recovered.drafts.is_empty()).then_some(recovered)
     }
 
     /// The committed changes that count for the person: every entry that changed the workbook.
@@ -834,6 +835,9 @@ mod tests {
         let at = Key(0, 1, 1, 1);
         writer.opened("Budget.xlsx", &[1, 2, 3], stamp(4, 0));
         assert_eq!(Recovered::read(&current(&store)), None, "an opened, unchanged workbook has nothing to recover");
+        writer.ran(&Operation::CalculateFull, stamp(4, 0));
+        assert_eq!(Recovered::read(&current(&store)), None, "a calculation changes nothing that is kept (dc-ipxn1)");
+        writer.opened("Budget.xlsx", &[1, 2, 3], stamp(4, 0));
         writer.committed(&enter(1, 4, 0, at, "5"), stamp(4, 1));
         writer.ran(&Operation::ToggleGridlines { workbook: WorkbookId(4), sheet: Sheet(0, 1) }, stamp(4, 1));
         writer.ran(&Operation::RunMacro { approval: 7 }, stamp(4, 2));

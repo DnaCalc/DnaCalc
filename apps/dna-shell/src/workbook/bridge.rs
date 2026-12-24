@@ -36,8 +36,18 @@ pub fn name_box(session: Session) -> impl IntoView {
             let _ = stage.focus();
         }
     };
+    // The address stays selected while entries on their way still move the active cell, so typing replaces it.
+    let field = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        shown();
+        if typed.with_untracked(Option::is_none) && let Some(field) = field.get_untracked()
+            && document().active_element().is_some_and(|active| active.is_same_node(Some(&field)))
+        {
+            field.select();
+        }
+    });
     view! {
-        <input class="dna-book-name" aria-label="Cell address" data-dnacalc="name-box"
+        <input class="dna-book-name" aria-label="Cell address" data-dnacalc="name-box" node_ref=field
             disabled=move || session.active().is_none()
             prop:value=move || typed.get().unwrap_or_else(shown)
             on:input=move |event| typed.set(Some(event_target_value(&event)))
