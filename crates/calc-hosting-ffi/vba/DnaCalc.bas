@@ -43,8 +43,11 @@ Private Type DnaSettings
 #End If
     Now As Double
     Seed As Double
+    Processor As Long
+    Reserved As Long
 End Type
 
+Private Declare PtrSafe Function dna_processor_of Lib "dnacalc" Alias "dna_processor" (ByVal engine As LongPtr) As Long
 Private Declare PtrSafe Function dna_engine_new Lib "dnacalc" (ByVal settings As LongPtr, ByRef engine As LongPtr) As Long
 Private Declare PtrSafe Function dna_last_error Lib "dnacalc" (ByVal engine As LongPtr) As LongPtr
 Private Declare PtrSafe Function dna_length Lib "dnacalc" (ByVal text As LongPtr) As LongPtr
@@ -60,6 +63,7 @@ Private Declare PtrSafe Function dna_set Lib "dnacalc" (ByVal book As LongPtr, B
 Private Declare PtrSafe Function dna_get Lib "dnacalc" (ByVal book As LongPtr, ByVal address As LongPtr, ByRef answer As LongPtr) As Long
 
 Private m_engine As LongPtr
+Private m_processor As Long
 
 ' One worksheet function. An argument can be a value or an array; leave one out as in DnaCall("PMT", r, n, pv, , 1).
 Public Function DnaCall(ByVal name As String, ParamArray arguments() As Variant) As Variant
@@ -87,6 +91,19 @@ Public Function DnaCall(ByVal name As String, ParamArray arguments() As Variant)
     Settle cells, size, text
     Check dna_call(Engine(), StrPtr(name), VarPtr(given(0)), count, answer)
     DnaCall = Taken(answer)
+End Function
+
+' Whose processor's last bits the answers have, for Intel's and AMD's differ there: 0 the default, 1 this machine's own,
+' 2 a model of Intel's, 3 a model of AMD's. Choose before anything else is called; it then stays.
+Public Sub DnaUseProcessor(ByVal processor As Long)
+    If m_engine <> 0 Then Err.Raise 5, "DnaCalc", "Choose the processor before anything else is called."
+    If processor < 0 Or processor > 3 Then Err.Raise 5, "DnaCalc", "There is no such processor."
+    m_processor = processor
+End Sub
+
+' Which one is in use: 1, 2 or 3.
+Public Function DnaProcessor() As Long
+    DnaProcessor = dna_processor_of(Engine())
 End Function
 
 Public Function DnaWorkbookNew() As LongPtr
@@ -139,6 +156,7 @@ Private Function Engine() As LongPtr
     Dim settings As DnaSettings
     If m_engine = 0 Then
         settings.Size = LenB(settings)
+        settings.Processor = m_processor
         If dna_engine_new(VarPtr(settings), m_engine) <> 0 Then Err.Raise 5, "DnaCalc", "DNA Calc did not start."
     End If
     Engine = m_engine
