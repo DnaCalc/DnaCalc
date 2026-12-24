@@ -128,6 +128,11 @@ impl LoadedProject {
     ) -> Option<(crate::calcforms::SheetDrawing, Option<String>)> {
         crate::calcforms::draw_sheet(self.session.form_session(), module, known)
     }
+    /// What the controls on the sheet of `module` have for the file, or `None` where they were never made. Their
+    /// cells are read, so the workbook's session must be lent.
+    pub fn sheet_control_states(&self, module: &str) -> Option<Vec<crate::calcforms::SheetState>> {
+        crate::calcforms::sheet_states(self.session.form_session(), module)
+    }
     pub fn reset(&self) -> Result<(), String> {
         calcvba_host_api::Session::reset(&*self.session).map_err(|e| e.to_string())
     }
