@@ -187,7 +187,6 @@ pub static SOURCE: Family = Family {
     shown: |_, field| field != SHEETS,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         // The source may be a table or a name, which stays as it is.
         if !state.changed(RANGE) {

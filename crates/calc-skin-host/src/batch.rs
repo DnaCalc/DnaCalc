@@ -2699,13 +2699,13 @@ fn prepare_one(
                     }
                     let at = cell(*at)?;
                     let held = state.session();
-                    let area = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?.area;
+                    let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
                     // Another source reads its records anew, which a protected sheet refuses as it refuses Refresh.
                     let edit = if matches!(change, calc_skin::PivotEdit::Source(_)) { calc_host::ProtectedEdit::Sheet } else { calc_host::ProtectedEdit::PivotFilter };
-                    allowed(held.host(), area, edit)?;
+                    allowed(held.host(), table.area, edit)?;
                     edits.extend(crate::pivot_facts::change(held.host(), at, change)?);
-                    areas.push(area);
-                    pivot_cache = calc_host::pivot_cache_at(held.host(), at);
+                    areas.push(table.area);
+                    pivot_cache = Some(table.cache_id);
                 }
                 ModelChange::MovePivot { at, to } => {
                     require_current_model(request, base.model)?;

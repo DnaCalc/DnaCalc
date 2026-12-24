@@ -3382,9 +3382,15 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     change(33, ModelChange::ChangePivot { at: top, change: PivotEdit::Source(Area(at(1, 1), at(3, 3))) }).unwrap();
     assert_eq!(facts(20, 2).unwrap().source.as_deref(), Some("Sheet1!A1:C3"));
     assert_eq!(cell(1, 1), None);
+    // With a field in the columns no filter arrow stands in the first cell, which names the table all the same.
+    let values = facts(20, 2).unwrap().arrangement.values;
+    change(34, ModelChange::ArrangePivot { at: top, arrangement: PivotArrangement { rows: vec![Field(1)], columns: vec![Field(0)], filters: Vec::new(), values: vec![values[0].clone()] } }).unwrap();
+    let crossed = facts(20, 2).unwrap();
+    change(35, ModelChange::ChangePivot { at: crossed.area.0, change: PivotEdit::Option { option: PivotOption::BandedRows, on: false } }).unwrap();
+    assert!(!facts(20, 2).unwrap().options.contains(&PivotOption::BandedRows));
 
     // An empty PivotTable on a sheet of its own, which is the one shown.
-    change(11, ModelChange::InsertPivot { source: Area(at(1, 1), at(4, 3)), to: None }).unwrap();
+    change(36, ModelChange::InsertPivot { source: Area(at(1, 1), at(4, 3)), to: None }).unwrap();
     let summary = ask(&connection, query::Summary);
     assert_eq!(summary.sheets.len(), 2);
     let first = Key(summary.sheets[0].sheet.0, summary.sheets[0].sheet.1, 3, 1);
@@ -3399,7 +3405,7 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!(shown(&summary.sheets[0]), (vec![held.area], vec![name(&held.name, true)]));
     assert_eq!(shown(&summary.sheets[1]).1, [name("Totals", false)]);
     let arrangement = PivotArrangement { rows: vec![Field(0)], ..Default::default() };
-    change(12, ModelChange::ArrangePivot { at: first, arrangement }).unwrap();
+    change(37, ModelChange::ArrangePivot { at: first, arrangement }).unwrap();
     assert_eq!(shown(&summary.sheets[0]).1, [name(&held.name, false)]);
 }
 

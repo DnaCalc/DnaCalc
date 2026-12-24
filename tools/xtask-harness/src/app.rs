@@ -2518,11 +2518,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::DoubleClick(name) | Action::HeldClick(name, _) => {
-            let element = session.element(&select(app, name))?;
-            let mut clicks = vec![
-                json!({"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0}),
-                json!({"type":"pointerDown","button":0}),
-            ];
+            let mut clicks = vec![json!({"type":"pointerDown","button":0})];
             if let Action::HeldClick(_, duration) = action {
                 clicks.push(json!({"type":"pause","duration":duration}));
             } else {
@@ -2530,7 +2526,18 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 clicks.push(json!({"type":"pointerDown","button":0}));
             }
             clicks.push(json!({"type":"pointerUp","button":0}));
-            session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":clicks}]}))?;
+            let selector = select(app, name);
+            let press = |session: &Session| -> Result<Value, String> {
+                let mut actions = vec![json!({"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":session.element(&selector)?},"x":0,"y":0})];
+                actions.extend(clicks.iter().cloned());
+                session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":actions}]}))
+            };
+            // The first step looks for the element, so a stale reference means that nothing was pressed: as in a click,
+            // the element that took its place is looked up once.
+            match press(session) {
+                Err(error) if error.contains("stale element reference") => press(session)?,
+                other => other?,
+            };
             Ok(())
         }
         Action::Drag(from, to) | Action::CtrlDrag(from, to)
