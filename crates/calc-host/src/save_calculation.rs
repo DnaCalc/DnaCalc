@@ -96,8 +96,8 @@ pub struct CalculatingSave {
     axis_edits: Vec<AxisEdit>,
     mode: calc_doc::CalcMode,
     calc_settings: (bool, bool),
-    /// The VBA project as edited since the load, as pinned with the model.
-    vba_project: Option<Arc<[u8]>>,
+    /// The VBA project and the ActiveX controls as they changed since the load, as pinned with the model.
+    changed_parts: crate::save::ChangedParts,
     policy: SavePolicy,
     functions: calc_fml::CallableBindings,
     waiting_live: Option<CalcCommandId>,
@@ -137,7 +137,7 @@ pub fn begin_calculated_save(
         axis_edits: host.axis_edits.clone(),
         mode: host.calc_mode(),
         calc_settings: (host.calculate_before_save(), host.precision_as_displayed()),
-        vba_project: host.vba_project.clone(),
+        changed_parts: (host.vba_project.clone(), host.active_x.clone()),
         policy: crate::save::effective_save_policy(host, policy),
         functions: host.functions.bindings(),
         waiting_live,
@@ -376,7 +376,7 @@ impl CalculatingSave {
             &self.policy,
             Some(receipt.clone()),
             self.calc_settings,
-            self.vba_project.clone(),
+            self.changed_parts.clone(),
         )
         .map_err(CalculatedSaveError::Save)
     }

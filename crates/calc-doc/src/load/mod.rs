@@ -194,6 +194,8 @@ pub struct SheetActiveXControl {
     pub class_id: Option<String>,
     /// The control's own saved state: its class ID and its properties, in a form only its class reads.
     pub data: Option<Vec<u8>>,
+    /// The part that holds `data`.
+    pub data_part: Option<String>,
     /// The cell its value is kept in.
     pub linked_cell: String,
     /// The cells its list comes from.
