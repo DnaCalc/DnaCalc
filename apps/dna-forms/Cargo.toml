@@ -11,8 +11,8 @@ portability = "portable"
 
 [dependencies]
 calc-form-drawing = { path = "../../crates/calc-form-drawing" }
-calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "d62e3a454aa44537c6f989a6996a0162278af7b1", default-features = false }
-calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "d62e3a454aa44537c6f989a6996a0162278af7b1" }
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "7c75a53a0e1c1e41662f020ba8e72920697497a9", default-features = false }
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "7c75a53a0e1c1e41662f020ba8e72920697497a9" }
 calcvba-com = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "49a912b4e4618808e9773dc8c8a3ea4d27206e11" }
 calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "49a912b4e4618808e9773dc8c8a3ea4d27206e11" }
 calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "49a912b4e4618808e9773dc8c8a3ea4d27206e11", default-features = false }

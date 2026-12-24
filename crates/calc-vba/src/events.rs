@@ -121,6 +121,15 @@ impl LoadedProject {
     pub fn attach_calcforms(&self) {
         crate::calcforms::attach(self.session.form_session());
     }
+    /// `sheet` holds controls on CalcForms, as members of `module`.
+    pub fn attach_sheet_controls(&self, module: &str, space: usize, sheet: calc_object_model::ObjectKey) {
+        crate::calcforms::attach_sheet(self.session.form_session(), module, space, sheet);
+    }
+    /// Make the sheets' controls that are not there yet. Their cells are read, so the workbook's
+    /// session must be lent.
+    pub fn build_sheet_controls(&self) {
+        crate::calcforms::build_sheet_controls(self.session.form_session());
+    }
     pub fn reset(&self) -> Result<(), String> {
         calcvba_host_api::Session::reset(&*self.session).map_err(|e| e.to_string())
     }
