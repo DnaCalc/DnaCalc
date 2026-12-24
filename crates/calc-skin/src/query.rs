@@ -105,6 +105,10 @@ query!(
     PivotItemsAt { at: Key, field: Option<u32> } => PivotFilterChoices,
     |q: &PivotItemsAt| WorkbookQuery::PivotItems { at: q.at, field: q.field });
 query!(
+    /// The PivotTable at a cell, as its tabs and its field list show it.
+    PivotAt { at: Key } => Option<crate::PivotFacts>,
+    |q: &PivotAt| WorkbookQuery::Pivot { at: q.at });
+query!(
     /// What Show Details needs to know before it makes the sheet, or nothing where Excel does nothing.
     PivotDetailAt { at: Key } => Option<PivotDetailColumns>,
     |q: &PivotDetailAt| WorkbookQuery::PivotDetail { at: q.at });

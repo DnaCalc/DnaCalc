@@ -3278,6 +3278,95 @@ fn dc_sei2d__refresh_all_has_every_pivot_table_read_its_source() {
     assert_eq!([compare(13), compare(18)], [PivotFreshness::Current, PivotFreshness::Stale]);
 }
 
+/// The field list: what it is told of a PivotTable, and the arrangements it asks for.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
+    use calc_skin::{PivotArrangement, PivotPlace::{Field, Values}, PivotSummary, PivotValue};
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut entries = Vec::new();
+    for (row, texts) in [["Region", "Product", "Amount"], ["West", "Tea", "2"], ["East", "Tea", "5"], ["West", "Milk", "7"]].iter().enumerate() {
+        entries.extend(texts.iter().enumerate().map(|(column, text)| enter(at(row as u32 + 1, column as u32 + 1), text)));
+    }
+    connection.commit(batch(1, entries)).unwrap();
+    while host.advance() {}
+    host.with_session(SelectionCause::Open, |session| {
+        let revision = session.host().revision().get();
+        let source = Area(at(1, 1), at(4, 3)).area().unwrap();
+        let receipt = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::PivotCreate {
+            revision, source, destination: "F5".into(), row: 0, value: 2, subtotal: "sum".into(),
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    let facts = |row, column| ask(&connection, query::PivotAt { at: at(row, column) });
+    assert_eq!(facts(1, 1), None);
+    let held = facts(6, 6).unwrap();
+    assert_eq!(held.source.as_deref(), Some("Sheet1!A1:C4"));
+    assert_eq!(held.fields.iter().map(|field| (field.name.as_str(), field.numeric)).collect::<Vec<_>>(),
+        [("Region", false), ("Product", false), ("Amount", true)]);
+    let sum = PivotValue { held: Some(0), field: 2, summary: PivotSummary::Sum, caption: "Sum of Amount".into() };
+    assert_eq!(held.arrangement, PivotArrangement { rows: vec![Field(0)], values: vec![sum.clone()], ..Default::default() });
+
+    let mut arrange = |id, arrangement: PivotArrangement| {
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(ModelChange::ArrangePivot { at: at(5, 6), arrangement })]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        connection.commit(request).map(|_| while host.advance() {})
+    };
+    let max = PivotValue { held: None, field: 2, summary: PivotSummary::Max, caption: "Highest".into() };
+    let wanted = PivotArrangement { rows: vec![Field(1)], columns: vec![Values], filters: vec![0], values: vec![sum, max.clone()] };
+    arrange(2, wanted.clone()).unwrap();
+    let held = facts(6, 6).unwrap();
+    assert_eq!(held.arrangement, PivotArrangement { values: vec![wanted.values[0].clone(), PivotValue { held: Some(1), ..max }], ..wanted });
+    // A report filter stands two rows above the table, and the table is found from there too.
+    assert_eq!(facts(held.area.0.2 - 2, 6).map(|facts| facts.name), Some(held.name.clone()));
+    let text = |row, column| ask(&connection, query::Cells { interest: Interest::Area(Area(at(row, column), at(row, column))) }).cells.first().map(|cell| cell.text.clone());
+    let top = held.area.0.2;
+    assert_eq!([text(top, 8), text(top + 1, 6), text(top + 1, 7), text(top + 1, 8)].map(Option::unwrap_or_default), ["Highest", "Milk", "7", "7"]);
+
+    // Move PivotTable gives it another first cell. Its report filters go along.
+    let mut change = |id, change| {
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(change)]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        connection.commit(request).map(|_| while host.advance() {})
+    };
+    let top = held.area.0;
+    change(3, ModelChange::MovePivot { at: top, to: at(30, 2) }).unwrap();
+    let moved = facts(30, 2).unwrap();
+    assert_eq!((moved.area.0, moved.arrangement.filters.as_slice()), (at(30, 2), &[0][..]));
+    assert_eq!((facts(28, 2).map(|facts| facts.name), facts(top.2, top.3)), (Some(moved.name), None));
+    let top = moved.area.0;
+    change(4, ModelChange::ArrangePivot { at: top, arrangement: PivotArrangement { filters: Vec::new(), ..held.arrangement } }).unwrap();
+    change(5, ModelChange::MovePivot { at: top, to: at(20, 2) }).unwrap();
+    assert_eq!(facts(20, 2).map(|facts| facts.area.0), Some(at(20, 2)));
+    assert_eq!(facts(top.2, top.3), None);
+
+    // The Design tab's changes, and one style option without the others.
+    use calc_skin::{PivotEdit, PivotForm, PivotOption};
+    let top = at(20, 2);
+    let options = facts(20, 2).unwrap().options;
+    let bands = PivotEdit::Option { option: PivotOption::BandedRows, on: true };
+    for (id, edit) in [(6, PivotEdit::Name("Totals".into())), (7, PivotEdit::Style(Some("PivotStyleMedium9".into()))), (8, bands),
+        (9, PivotEdit::Form(PivotForm::Tabular)), (10, PivotEdit::GrandTotals { rows: true, columns: false })] {
+        change(id, ModelChange::ChangePivot { at: top, change: edit }).unwrap();
+    }
+    let held = facts(20, 2).unwrap();
+    assert_eq!((held.name.as_str(), held.style.as_deref()), ("Totals", Some("PivotStyleMedium9")));
+    assert_eq!(held.options.len(), options.len() + 1);
+    assert!(held.options.contains(&PivotOption::BandedRows) && options.iter().all(|option| held.options.contains(option)));
+
+    // An empty PivotTable on a sheet of its own, which is the one shown.
+    change(11, ModelChange::InsertPivot { source: Area(at(1, 1), at(4, 3)), to: None }).unwrap();
+    let summary = ask(&connection, query::Summary);
+    assert_eq!(summary.sheets.len(), 2);
+    let first = Key(summary.sheets[0].sheet.0, summary.sheets[0].sheet.1, 3, 1);
+    let held = ask(&connection, query::PivotAt { at: first }).unwrap();
+    assert_eq!((held.fields.len(), held.arrangement), (3, PivotArrangement::default()));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn close_summary_counts_distinct_inputs_and_added_native_scenarios() {

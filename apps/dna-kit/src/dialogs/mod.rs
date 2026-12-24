@@ -39,6 +39,7 @@ pub mod hyperlink;
 pub mod insert_delete;
 mod insert_chart;
 pub(crate) mod insert_function;
+mod insert_pivot;
 pub mod merge;
 pub mod create_table;
 pub mod table_design;
@@ -47,6 +48,7 @@ pub mod outline_group;
 pub mod pivot_detail;
 pub mod pivot_filter;
 pub mod pivot_sort;
+pub mod pivot_value;
 pub mod number_format;
 pub mod page_setup;
 pub(crate) mod paste_name;
@@ -171,6 +173,9 @@ pub const FAMILIES: &[&Family] = &[
     &convert_notes::FAMILY,
     &alt_text::FAMILY,
     &edit_ranges::FAMILY,
+    &insert_pivot::FAMILY,
+    &insert_pivot::MOVE,
+    &pivot_value::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
