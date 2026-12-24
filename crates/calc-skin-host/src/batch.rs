@@ -1312,7 +1312,7 @@ fn prepare_one(
                             let change = NameChange::SetFormula {
                                 name, formula: crate::names::constant_formula(text)?, comment: None,
                             };
-                            let (plan, prepared, _) = crate::names::prepare(state, scope, &change, &[])?;
+                            let (plan, prepared, _) = crate::names::prepare(state, scope, &change, &request.changes)?;
                             edits.extend(prepared);
                             names.push(plan);
                             continue;

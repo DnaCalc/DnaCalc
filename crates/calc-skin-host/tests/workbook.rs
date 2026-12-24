@@ -11544,9 +11544,9 @@ fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
         panic!("the structure is derived");
     };
     let ports: Vec<_> = structure.ports.iter().map(|port| (port.name.as_str(), port.area, port.spill)).collect();
-    assert_eq!(ports, [("Cells", Area(rate, Key(sheet.0, sheet.1, 2, 1)), false), ("List", Area(spill, spill), true)]);
+    assert_eq!(ports, [("Month", Area(rate, rate), false), ("Cells", Area(rate, Key(sheet.0, sheet.1, 2, 1)), false), ("List", Area(spill, spill), true)]);
     let named: Vec<_> = structure.values.iter().map(|name| name.name.as_str()).collect();
-    assert_eq!((named, structure.value_count), (vec!["Years", "Hour", "Owed", "Label", "Grid"], 5));
+    assert_eq!((named, structure.value_count), (vec!["Years", "Hour", "Owed", "Earlier", "Label", "Grid"], 6));
     let list = value("List");
     assert_eq!((list.rows, list.columns, list.source), (3, 1, Some(SourceRef::Spill { anchor: spill })));
 
