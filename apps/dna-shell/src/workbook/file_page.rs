@@ -2,13 +2,14 @@
 //! back to the workbook. An item this window cannot carry out stays in the list and says why.
 
 use calc_skin::query::PropertiesOf;
-use calc_skin::{WorkbookProperties, WorkbookPropertyKind};
+use calc_skin::{Answer, WorkbookProperties, WorkbookPropertyKind};
+use dna_forms::{Control, Event, Face, Form, FormView, Handle, Kind, Place, Value};
 use dna_kit::files::{self, Section};
-use dna_kit::{Live, Session};
+use dna_kit::pane_form::{self, Column, KeyInput, mark};
+use dna_kit::{Focus, Live, Session};
 use leptos::prelude::*;
-use leptos::wasm_bindgen::JsCast;
 
-use super::{arranging, command_button, studio};
+use super::{arranging, studio};
 
 /// The items, in Excel's order, each with the letter Excel's key tips give it.
 const ITEMS: [(&str, &str, &str); 7] = [
@@ -121,66 +122,211 @@ pub(super) fn view(session: Session, stage: NodeRef<leptos::html::Main>) -> impl
         session.dismiss_key_tips();
         files::show(session, None);
     };
-    let keys = move |event: leptos::ev::KeyboardEvent| {
-        if event.ctrl_key() || event.meta_key() || event.is_composing() {
-            return;
-        }
-        let key = event.key();
-        let item = ITEMS.iter().find(|(.., letter)| key.eq_ignore_ascii_case(letter));
-        match key.as_str() {
-            "Escape" => leave(),
-            "ArrowDown" | "ArrowUp" | "Home" | "End" => step(shown, &key),
-            _ => match item {
-                Some((id, ..)) => act(session, id),
-                None => return,
-            },
-        }
-        event.prevent_default();
-        event.stop_propagation();
-    };
     view! {
         <Show when=move || open.get()>
             <dialog class="dna-file-page" data-dnacalc="file-page" node_ref=shown data-dna-action-field aria-label="File"
-                on:keydown=keys
                 on:cancel=move |event: leptos::ev::Event| {
                     event.prevent_default();
                     leave();
                 }>
-                <nav aria-label="File">
-                    <button type="button" data-file="back" on:click=move |_| leave()>"← Back"</button>
-                    {ITEMS.into_iter().map(|(id, label, letter)| item(session, id, label, letter)).collect_view()}
-                </nav>
-                <section>
-                    {move || files::page(session).map(|section| match section {
-                        Section::Info => info(session).into_any(),
-                        Section::Options => options_part(session).into_any(),
-                    })}
-                </section>
+                {inside(session, leave)}
             </dialog>
         </Show>
     }
 }
 
-fn item(session: Session, id: &'static str, label: &'static str, letter: &'static str) -> impl IntoView {
-    let limit = Memo::new(move |_| files::limit(session, id));
-    let note = move || limit.get().or_else(|| files::detail(session, id).map(str::to_owned));
-    let here = move || (id == files::OPTIONS && files::page(session) == Some(Section::Options)).then_some("true");
+const BACK: &str = "back";
+/// The room at the edges, and between two parts.
+const EDGE: f64 = 9.;
+const GAP: f64 = 6.;
+const ROW: f64 = 21.;
+
+/// The two forms: what can be done, and what is known of the workbook or the options.
+fn inside(session: Session, leave: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoView {
+    let ready = pane_form::ready();
+    let (nav, section) = (NodeRef::<leptos::html::Nav>::new(), NodeRef::<leptos::html::Section>::new());
+    let (nav_size, section_size) = (pane_form::watched(nav), pane_form::watched(section));
+    let read = session.following::<PropertiesOf>();
+    let items = Memo::new(move |_| items(session, nav_size.get()));
+    let part = Memo::new(move |_| match files::page(session) {
+        Some(Section::Options) => options_part(session, section_size.get()),
+        _ => info(session, section_size.get(), read.at(Some(PropertiesOf {}))),
+    });
+    let (left, right) = (Handle::default(), Handle::default());
+    // The keys go through the buttons of both forms.
+    let step = move |from: Option<&str>, key: &str| {
+        let buttons = |form: Memo<Form>| form.with_untracked(|form| {
+            let usable = form.controls.iter().filter(|control| control.enabled && !matches!(control.kind, Kind::Label { .. }));
+            usable.map(|control| control.id.clone()).collect::<Vec<_>>()
+        });
+        let first = buttons(items);
+        let all: Vec<String> = first.iter().cloned().chain(buttons(part)).collect();
+        let at = from.and_then(|from| all.iter().position(|id| id == from));
+        let last = all.len().saturating_sub(1);
+        let to = match (key, at) {
+            ("Home", _) | (_, None) => 0,
+            ("End", _) => last,
+            ("ArrowDown", Some(at)) => if at == last { 0 } else { at + 1 },
+            (_, Some(at)) => at.checked_sub(1).unwrap_or(last),
+        };
+        if let Some(id) = all.get(to) {
+            if to < first.len() { left.focus(id) } else { right.focus(id) }
+        }
+    };
+    let on_key = Callback::new(move |(key, from): (KeyInput, Option<String>)| {
+        if key.composing {
+            return false;
+        }
+        let function = key.key.len() > 1 && key.key.starts_with('F');
+        if key.ctrl || key.alt || key.meta || function {
+            return session.key_in_component(&key, Focus::ActionField, None);
+        }
+        let item = ITEMS.iter().find(|(.., letter)| key.key.eq_ignore_ascii_case(letter));
+        match key.key.as_str() {
+            "Escape" => leave(),
+            "Tab" => step(from.as_deref(), if key.shift { "ArrowUp" } else { "ArrowDown" }),
+            to @ ("ArrowDown" | "ArrowUp" | "Home" | "End") => step(from.as_deref(), to),
+            _ => match item {
+                Some((id, ..)) => act(session, id),
+                None => return false,
+            },
+        }
+        true
+    });
+    let on_event = Callback::new(move |event: Event| {
+        let Event::Pressed { id } = event else { return };
+        if id == BACK {
+            leave();
+        } else if let Some((id, ..)) = ITEMS.iter().find(|item| item.0 == id) {
+            act(session, id);
+        } else if let Some((id, ..)) = options(session).iter().find(|option| option.0 == id) {
+            // The part's own command takes the page's place.
+            let _ = session.command(*id);
+            files::show(session, None);
+        }
+    });
+    let sized = |size: RwSignal<(f64, f64)>| move || ready.get() && size.with(|size| size.0 > 0.);
+    let start = move || {
+        let new = items.with_untracked(|form| form.controls.iter().any(|control| control.id == files::NEW && control.enabled));
+        left.focus(if new { files::NEW } else { BACK });
+    };
+    // The keys that come before the forms are there, as in Alt F T typed in one go.
+    let early = window_event_listener(leptos::ev::keydown, move |event| {
+        use leptos::wasm_bindgen::JsCast;
+        let on_form = event.target().and_then(|at| at.dyn_into::<leptos::web_sys::Element>().ok())
+            .is_some_and(|at| at.closest(".dna-form").ok().flatten().is_some());
+        if !on_form && !event.default_prevented() && on_key.run((super::key_input(&event), None)) {
+            event.prevent_default();
+        }
+    });
+    on_cleanup(move || early.remove());
     view! {
-        <button type="button" data-command=id aria-keyshortcuts=letter aria-current=here autofocus=id == files::NEW
-            disabled=move || limit.get().is_some() on:click=move |_| act(session, id)>
-            <span>{label}<kbd aria-hidden="true">{letter}</kbd></span>
-            {move || note().map(|note| view! { <small>{note}</small> })}
-        </button>
+        <nav node_ref=nav aria-label="File">
+            <Show when=sized(nav_size)>
+                {start()}
+                <FormView form=items handle=left on_event=on_event on_key=on_key beside=true/>
+            </Show>
+        </nav>
+        <section node_ref=section>
+            <Show when=sized(section_size)>
+                <FormView form=part handle=right on_event=on_event on_key=on_key beside=true/>
+            </Show>
+        </section>
     }
 }
 
-fn info(session: Session) -> impl IntoView {
-    view! {
-        <h2>{move || session.summary().map(|book| book.name)}</h2>
-        <p data-file="condition">{move || condition(session)}</p>
-        <p data-file="place">{move || place(session)}</p>
-        {properties(session)}
+fn line(column: &mut Column, id: &str, text: &str, bold: bool) {
+    column.top = column.text(id.to_owned(), text, EDGE, bold, vec![mark("data-file", id)]) + GAP;
+}
+
+/// What is inside the picture of an item.
+fn picture(id: &str) -> &'static str {
+    match id {
+        BACK => r#"<path d="M14 8H2.5 M7 3.5L2.5 8L7 12.5"/>"#,
+        files::NEW => dna_kit::icons::picture("new").unwrap_or_default(),
+        files::OPEN => dna_kit::icons::picture("open").unwrap_or_default(),
+        files::SAVE => dna_kit::icons::picture("save").unwrap_or_default(),
+        files::SAVE_AS => r#"<path d="M7 14.5h-5.5v-13h11l2 2v3 M4.5 1.5v4h6v-4 M9 14.5l.5-2.5 4-4 2 2-4 4z"/>"#,
+        files::PRINT => dna_kit::icons::picture("print").unwrap_or_default(),
+        files::CLOSE => r#"<path d="M3.5 3.5l9 9 M12.5 3.5l-9 9"/>"#,
+        _ => r#"<path d="M1.5 4h5 M10.5 4h4 M1.5 11.5h2 M7.5 11.5h7"/><circle cx="8.5" cy="4" r="2"/><circle cx="5.5" cy="11.5" r="2"/>"#,
     }
+}
+
+fn items(session: Session, size: (f64, f64)) -> Form {
+    let mut column = Column::new(size.0, EDGE);
+    let button = |id: &str, caption: &str, y: f64| Control {
+        caption: caption.into(),
+        picture: Some(dna_kit::icons::file(picture(id))),
+        ..Control::new(id, Kind::RibbonButton { large: false, arrow: Default::default() }, Place { x: 3., y, w: size.0 - 6., h: ROW })
+    };
+    column.controls.push(Control { marks: vec![mark("data-file", BACK)], ..button(BACK, "Back", column.top) });
+    column.top += ROW + GAP;
+    for (id, label, letter) in ITEMS {
+        let limit = files::limit(session, id);
+        let here = id == files::OPTIONS && files::page(session) == Some(Section::Options);
+        let mut marks = vec![mark("data-command", id), mark("aria-keyshortcuts", letter)];
+        marks.extend(here.then(|| mark("aria-current", "true")));
+        column.controls.push(Control {
+            enabled: limit.is_none(),
+            value: Value::Face(Face { on: here.then_some(true), ..Face::default() }),
+            tip: limit.clone().unwrap_or_default(),
+            marks,
+            ..button(id, label, column.top)
+        });
+        column.top += ROW;
+        if let Some(note) = limit.or_else(|| files::detail(session, id).map(str::to_owned)) {
+            column.top = column.text(format!("{id} note"), &note, 21., false, Vec::new());
+        }
+        column.top += 3.;
+    }
+    column.form("File", size.1)
+}
+
+fn info(session: Session, size: (f64, f64), properties: Live<Answer<WorkbookProperties>>) -> Form {
+    let mut column = Column::new(size.0, EDGE);
+    line(&mut column, "name", &session.summary().map(|book| book.name).unwrap_or_default(), true);
+    line(&mut column, "condition", condition(session).unwrap_or_default(), false);
+    line(&mut column, "place", place(session), false);
+    column.top += GAP;
+    line(&mut column, "heading", "Properties", true);
+    let stated = match properties {
+        Live::Ready(answer) => stated(answer.body),
+        other => {
+            let text = if let Live::Refused(why) = other { dna_kit::refusal_text(why) } else { "Reading the file's properties…".into() };
+            line(&mut column, "properties", &text, false);
+            return column.form("Workbook", size.1);
+        }
+    };
+    let empty = stated.is_empty();
+    line(&mut column, "properties", if empty { "The file states no title, author or other properties." } else { "As the file had them when it was opened." }, false);
+    let names = stated.iter().map(|(name, _)| dna_forms::text_size(name, false, None).0).fold(0., f64::max);
+    let left = EDGE + names.min(size.0 / 3.) + 2. * EDGE;
+    for (at, (name, value)) in stated.iter().enumerate() {
+        column.text(format!("name {at}"), name, EDGE, false, vec![mark("data-property", name)]);
+        column.top = column.text(format!("value {at}"), value, left, false, vec![mark("data-property-value", name)]) + GAP;
+    }
+    column.form("Workbook", size.1)
+}
+
+fn options_part(session: Session, size: (f64, f64)) -> Form {
+    const BUTTON: f64 = 132.;
+    let mut column = Column::new(size.0, EDGE);
+    line(&mut column, "heading", "Options", true);
+    for (id, label, what) in options(session) {
+        let hint = session.chords_for(&dna_kit::commands::CommandId::new(id)).first().map(ToString::to_string).unwrap_or_default();
+        column.controls.push(Control {
+            caption: label.into(),
+            tip: hint,
+            marks: vec![mark("data-command", id)],
+            ..Control::new(id, Kind::Button { default: false }, Place { x: EDGE, y: column.top, w: BUTTON, h: ROW })
+        });
+        let top = column.top;
+        column.top += 4.;
+        let end = column.text(format!("{id} what"), what, EDGE + BUTTON + EDGE, false, Vec::new());
+        column.top = end.max(top + ROW) + GAP;
+    }
+    column.form("Options", size.1)
 }
 
 /// The document properties with Excel's names, in the order of its Info page. What the file leaves out is left out.
@@ -230,59 +376,4 @@ fn moment(at: &str) -> String {
         }
     }
     at.to_owned()
-}
-
-fn properties(session: Session) -> impl IntoView {
-    let read = session.following::<PropertiesOf>();
-    view! {
-        <section data-file="properties">
-            <h3>"Properties"</h3>
-            {move || match read.at(Some(PropertiesOf {})) {
-                Live::Ready(answer) => {
-                    let stated = stated(answer.body);
-                    if stated.is_empty() {
-                        return view! { <p>"The file states no title, author or other properties."</p> }.into_any();
-                    }
-                    view! {
-                        <p>"As the file had them when it was opened."</p>
-                        <dl>{stated.into_iter().map(|(name, value)| view! { <dt>{name}</dt><dd>{value}</dd> }).collect_view()}</dl>
-                    }.into_any()
-                }
-                Live::Refused(why) => view! { <p>{dna_kit::refusal_text(why)}</p> }.into_any(),
-                _ => view! { <p aria-busy="true">"Reading the file's properties…"</p> }.into_any(),
-            }}
-        </section>
-    }
-}
-
-fn options_part(session: Session) -> impl IntoView {
-    view! {
-        <h2>"Options"</h2>
-        <dl>
-            {move || options(session).into_iter().map(|(id, label, what)| view! {
-                // The part's own command takes the page's place.
-                <dt on:click=move |_| files::show(session, None)>{command_button(session, id, label)}</dt><dd>{what}</dd>
-            }).collect_view()}
-        </dl>
-    }
-}
-
-/// Moves the keyboard among the buttons that can be used, round the ends.
-fn step(page: NodeRef<leptos::html::Dialog>, key: &str) {
-    let Some(page) = page.get_untracked() else { return };
-    let Ok(found) = page.query_selector_all("button:not([disabled])") else { return };
-    let buttons: Vec<leptos::web_sys::HtmlElement> =
-        (0..found.length()).filter_map(|index| found.item(index)?.dyn_into().ok()).collect();
-    let now = document().active_element();
-    let at = buttons.iter().position(|button| now.as_ref().is_some_and(|now| now.is_same_node(Some(button))));
-    let last = buttons.len().saturating_sub(1);
-    let to = match (key, at) {
-        ("Home", _) | (_, None) => 0,
-        ("End", _) => last,
-        ("ArrowDown", Some(at)) => if at == last { 0 } else { at + 1 },
-        (_, Some(at)) => at.checked_sub(1).unwrap_or(last),
-    };
-    if let Some(button) = buttons.get(to) {
-        let _ = button.focus();
-    }
 }

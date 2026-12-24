@@ -3,7 +3,6 @@
 
 use calc_skin::{StyleChoices, StyleSample};
 use dna_skin_runtime::nodes::{CommandNode, NodeKind};
-use leptos::prelude::*;
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,38 +80,53 @@ pub(crate) fn with_styles(tree: &[CommandNode], gallery: Gallery, styles: &Style
     }).collect()
 }
 
-pub(crate) fn is_sample(icon: &str) -> bool {
-    icon.starts_with(SAMPLES) || icon.starts_with(CHOSEN)
-}
-
 fn rgb([red, green, blue]: [u8; 3]) -> String {
     format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
-/// A style's picture: a small table, a line with its points, or the name of a cell style in its own look.
-pub(crate) fn picture(node: &CommandNode) -> Option<AnyView> {
+/// Whether an icon is the style that is there now.
+pub(crate) fn is_chosen(icon: &str) -> bool {
+    icon.starts_with(CHOSEN)
+}
+
+/// The size of a cell style's picture and of the others, in points.
+pub(crate) const CELL: (f64, f64) = (88.0, 15.0);
+pub(crate) const TABLE: (f64, f64) = (43.0, 30.0);
+
+/// A style's picture as an SVG file: a small table, a line with its points, or the name of a cell style in its own look.
+pub(crate) fn picture(node: &CommandNode) -> Option<(&'static str, String)> {
     let icon = node.icon.as_deref()?;
-    let chosen = icon.starts_with(CHOSEN);
     let samples: Vec<StyleSample> = serde_json::from_str(icon.strip_prefix(CHOSEN).or_else(|| icon.strip_prefix(SAMPLES))?).ok()?;
-    if let [cell] = samples[..] {
-        let edge = |color: Option<[u8; 3]>| color.map(|color| format!("1px solid {}", rgb(color)));
-        return Some(view! {
-            <span class="dna-style-cell" data-chosen=chosen.then_some("true")
-                style:background=cell.fill.map(rgb) style:color=cell.ink.map(rgb)
-                style:font-weight=cell.bold.then_some("bold") style:font-style=cell.italic.then_some("italic")
-                style:text-decoration=cell.underline.then_some("underline")
-                style:border-top=edge(cell.above) style:border-bottom=edge(cell.below)
-                style:border-right=edge(cell.beside)>{node.label.clone()}</span>
-        }.into_any());
-    }
-    if samples.len() == 8 {
-        return Some(view! {
-            <svg class="dna-style-sparkline" data-chosen=chosen.then_some("true") viewBox="0 0 50 35" aria-hidden="true" inner_html=sparkline(&samples)></svg>
-        }.into_any());
-    }
-    Some(view! {
-        <svg class="dna-style-table" data-chosen=chosen.then_some("true") viewBox="0 0 50 35" aria-hidden="true" inner_html=table(&samples)></svg>
-    }.into_any())
+    let file = |inside: String| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="70" viewBox="0 0 50 35" shape-rendering="crispEdges">{inside}</svg>"#);
+    let paper = r##"<rect width="50" height="35" fill="#ffffff"/>"##;
+    Some(match samples[..] {
+        [cell] => ("cell-style", cell_look(&node.label, cell)),
+        _ if samples.len() == 8 => ("sparkline-style", file(paper.to_owned() + &sparkline(&samples)).replace("crispEdges", "auto")),
+        _ => ("table-style", file(paper.to_owned() + &table(&samples))),
+    })
+}
+
+/// The name of a cell style as a cell with it looks.
+fn cell_look(name: &str, cell: StyleSample) -> String {
+    let (width, height) = CELL;
+    let mut drawn = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {width} {height}">"#, width * 2., height * 2.);
+    drawn.push_str(&format!(r#"<rect width="{width}" height="{height}" fill="{}"/>"#, rgb(cell.fill.unwrap_or([255; 3]))));
+    let mut line = |x: f64, y: f64, width: f64, height: f64, color: Option<[u8; 3]>| {
+        if let Some(color) = color {
+            drawn.push_str(&format!(r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="{}"/>"#, rgb(color)));
+        }
+    };
+    line(0.0, 0.0, width, 0.75, cell.above);
+    line(0.0, height - 0.75, width, 0.75, cell.below);
+    line(width - 0.75, 0.0, 0.75, height, cell.beside);
+    let looks = [(cell.bold, r#" font-weight="bold""#), (cell.italic, r#" font-style="italic""#), (cell.underline, r#" text-decoration="underline""#)];
+    let looks: String = looks.iter().filter(|look| look.0).map(|look| look.1).collect();
+    let name = name.replace('&', "&amp;").replace('<', "&lt;");
+    drawn.push_str(&format!(
+        r#"<text x="3" y="10.5" font-family="Segoe UI, Carlito, Arial, sans-serif" font-size="8.5" fill="{}"{looks}>{name}</text></svg>"#,
+        rgb(cell.ink.unwrap_or_default())
+    ));
+    drawn
 }
 
 /// A line with every kind of point that a sparkline can show apart, each in the style's color.

@@ -28,11 +28,46 @@ fn focus_soon(selector: String, frames: u32) {
     }
 }
 
+/// Gives the first row of the menu that `selector` finds the keys, as soon as it is drawn. Stops when `open` says
+/// that the menu has closed.
+pub fn focus_first(selector: String, open: impl Fn() -> bool + 'static) {
+    when_drawn(selector, open, |row| drop(row.focus()));
+}
+
+/// Runs `then` with the first row of the menu that `selector` finds, as soon as there is one: a form can take some
+/// frames to come.
+pub fn when_drawn(selector: String, open: impl Fn() -> bool + 'static, then: impl FnOnce(&HtmlElement) + 'static) {
+    within_frames(selector, open, then, 600);
+}
+
+fn within_frames(selector: String, open: impl Fn() -> bool + 'static, then: impl FnOnce(&HtmlElement) + 'static, left: u32) {
+    request_animation_frame(move || {
+        if !open() {
+            return;
+        }
+        match rows(&selector).first() {
+            Some(row) => then(row),
+            None if left > 0 => within_frames(selector, open, then, left - 1),
+            None => {}
+        }
+    });
+}
+
+/// Moves the keys to the next or the previous row of the menu that `selector` finds.
+pub fn focus_beside(selector: &str, next: bool) {
+    let (rows, active) = (rows(selector), document().active_element());
+    let Some(at) = rows.iter().position(|row| active.as_ref().is_some_and(|active| row.is_same_node(Some(active)))) else { return };
+    let _ = rows[(at + if next { 1 } else { rows.len() - 1 }) % rows.len()].focus();
+}
+
+fn rows(selector: &str) -> Vec<HtmlElement> {
+    let found = document().query_selector_all(&format!("{selector} [role^=menuitem]:not([aria-disabled=true])"));
+    found.map(|found| (0..found.length()).filter_map(|at| found.item(at)?.dyn_into().ok()).collect()).unwrap_or_default()
+}
+
 /// The arrow keys, Home and End in an open menu whose component has no key commands of its own.
 pub fn step_focus(component: &str, event: &leptos::ev::KeyboardEvent) {
-    let rows = format!("[data-dnacalc='{component}'] [role^=menuitem]:not([aria-disabled=true])");
-    let Ok(rows) = document().query_selector_all(&rows) else { return };
-    let rows: Vec<HtmlElement> = (0..rows.length()).filter_map(|at| rows.item(at)?.dyn_into().ok()).collect();
+    let rows = rows(&format!("[data-dnacalc='{component}']"));
     let (Some(last), focused) = (rows.len().checked_sub(1), document().active_element()) else { return };
     let at = rows.iter().position(|row| focused.as_ref() == Some(row.as_ref()));
     let to = match event.key().as_str() {

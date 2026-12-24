@@ -112,6 +112,11 @@ pub fn two_lines(label: &str) -> String {
         .map_or_else(|| label.to_owned(), |(first, second)| format!("{first}\n{second}"))
 }
 
+/// A menu's button that shows only an arrow with a line over it.
+pub fn is_arrow(node: &CommandNode) -> bool {
+    node.kind == NodeKind::Menu && node.icon.as_deref() == Some("toolbar-menu")
+}
+
 fn is_field(node: &CommandNode) -> bool {
     matches!(node.kind, NodeKind::Combo | NodeKind::List)
 }
@@ -142,7 +147,7 @@ fn small_width(node: &CommandNode, caption: &str, size: &dyn Fn(&str) -> f64) ->
     if !caption.is_empty() {
         width += size(caption) + PAD;
     }
-    if node.opens() {
+    if node.opens() && !is_arrow(node) {
         width += ARROW - PAD;
     }
     width + 2. * PAD

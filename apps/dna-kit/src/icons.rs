@@ -8,6 +8,11 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
+/// A picture as an SVG file, given what is inside it.
+pub fn file(inside: &str) -> std::sync::Arc<str> {
+    format!("{}>{inside}</svg>", crate::ribbon_form::PICTURE).into()
+}
+
 pub const PICTURES: [(&str, &str); 242] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),

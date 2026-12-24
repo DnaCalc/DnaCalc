@@ -1876,6 +1876,14 @@ fn capture_print_pdf(
 }
 
 fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<(), String> {
+    // The print preview keeps the last pages on the screen while it fetches new ones, and takes no change until then.
+    if let Action::Click(name) | Action::Choose(name, _) | Action::Into(name, _) | Action::Keys(name, _) = action
+        && name.starts_with("print-")
+    {
+        let there = serde_json::to_string(&select(app, name)).expect("a serializable selector");
+        let ready = format!("return !document.querySelector('[data-dnacalc=classic-print-preview][aria-busy=true]') && !!document.querySelector({there});");
+        wait_skin(session, &ready, &format!("The print preview does not offer {name}"))?;
+    }
     match action {
 
         Action::FormulaLink(fragment) => {
@@ -2033,7 +2041,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::SetChecked(name, want) => {
             let quoted = serde_json::to_string(&select(app, name)).unwrap();
             if session.script(&format!(
-                "return document.querySelector({quoted})?.checked===true;"
+                "const e=document.querySelector({quoted});return e?.checked===true||e?.getAttribute('aria-checked')==='true';"
             ))? != json!(*want)
             {
                 act_click(app, session, name)?;
@@ -2754,7 +2762,9 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::WaitWorkbook(check) => wait_for(app, session, check, Duration::from_secs(120)).map_or(Ok(()), Err),
         Action::Print(selection) => {
             act_click(app, session, "[data-ribbon-tab=f]")?;
-            act_click(app, session, "[data-dnacalc=file-page] [data-command='file.print']")?;
+            const ITEM: &str = "[data-dnacalc=file-page] [data-command='file.print']";
+            wait_skin(session, &format!("return !!document.querySelector(\"{ITEM}\");"), "The File page did not open")?;
+            act_click(app, session, ITEM)?;
             if *selection {
                 const SCOPE: &str = "[data-dnacalc='print-scope'] option[value='selection']";
                 wait_skin(session, &format!("return !!document.querySelector(\"{SCOPE}\");"), "The print preview did not open")?;
