@@ -1,3 +1,4 @@
+use crate::sheet_controls::SheetControls;
 use crate::query::{QueryWork, checked_sheet, raw, render_chart_image};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use calc_doc_model::{Shape, ShapeKind, ShapePicture};
@@ -34,6 +35,7 @@ pub(crate) fn worksheet_objects(
     host: &HostState,
     sheet: Sheet,
     print: Option<&PrintRegions<'_>>,
+    live: &SheetControls,
     meter: &mut QueryWork,
 ) -> Result<WorksheetObjects, Refusal> {
     let id = checked_sheet(host, sheet)?;
@@ -112,6 +114,22 @@ pub(crate) fn worksheet_objects(
         }
         let mut object = drawing(host, sheet, shape, meter)?;
         object.layer = shape_layers[&shape.id];
+        if shape.kept.as_deref() == Some("ActiveX control")
+            && let Some((control, visible)) = live.live(id, &shape.name)
+        {
+            meter.charge_payload((control.picture.len() + control.list.as_ref().map_or(0, |list| list.picture.len())) as u64)?;
+            if print.is_some() {
+                if !visible {
+                    continue;
+                }
+                object.picture = Some(PictureObject {
+                    description: None, crop: [0; 4], content_type: None, stored_bytes: None, data_url: Some(control.picture),
+                });
+            } else {
+                object.hidden |= !visible;
+                object.control = Some(Box::new(control));
+            }
+        }
         if shape.kind != ShapeKind::Picture
             && let Some(mut appearance) = crate::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
         {
@@ -265,6 +283,7 @@ fn drawing(
         children,
         appearance: None,
         layer: 0,
+        control: None,
     })
 }
 

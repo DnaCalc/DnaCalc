@@ -773,7 +773,7 @@ pub struct WorksheetGeometry {
     /// The areas of the sheet's PivotTables, without their report filters. New in 1.40.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_tables: Vec<Area>,
-    /// The name of each PivotTable, and whether it is still empty, in the order of `pivot_tables`. New in 1.61.
+    /// The name of each PivotTable, and whether it is still empty, in the order of `pivot_tables`. New in 1.62.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_names: Vec<PivotName>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
@@ -2946,6 +2946,8 @@ pub enum Operation {
     /// A person's approval is limited to this open workbook.
     EnableFileMacros { workbook: WorkbookId },
     RunMacro { approval: u64 },
+    /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
+    ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
     RestoreCheckpoint { workbook: WorkbookId, entry: EntryId },
     /// Stage model changes from an agent without changing the workbook.
     Propose(Proposal),

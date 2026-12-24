@@ -353,6 +353,17 @@ impl WorkbookAutomation {
         on("ChartTitle", "Text", Get, Self::chart_title_text);
         on("ChartTitle", "Text", Put, Self::chart_title_put_text);
         // Drawings.
+        on("Worksheet", "OLEObjects", Method, Self::sheet_ole_objects);
+        on("OLEObjects", "Count", Get, Self::ole_objects_count);
+        on("OLEObjects", "Item", Method, Self::ole_objects_item);
+        on("OLEObject", "Name", Get, Self::ole_object_name);
+        on("OLEObject", "Index", Get, Self::ole_object_index);
+        on("OLEObject", "Visible", Get, Self::ole_object_visible);
+        on("OLEObject", "TopLeftCell", Get, Self::ole_object_top_left_cell);
+        on("OLEObject", "Left", Get, Self::ole_object_left);
+        on("OLEObject", "Top", Get, Self::ole_object_top);
+        on("OLEObject", "Width", Get, Self::ole_object_width);
+        on("OLEObject", "Height", Get, Self::ole_object_height);
         on("Shapes", "Count", Get, Self::shapes_count);
         on("Shapes", "Item", Method, Self::shapes_item);
         on("Shapes", "_Default", Method, Self::shapes_item);
@@ -564,6 +575,18 @@ impl WorkbookAutomation {
             return Err(geometry::type_mismatch());
         };
         self.chart_objects_item(&collection, call)
+    }
+
+    /// `Worksheet.OLEObjects(Index)`: the collection without an index, an object with one.
+    fn sheet_ole_objects(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let collection = self.collection(target, "OLEObjects", ReportItem::OleObjects)?;
+        if call.arg(0).is_missing() {
+            return Ok(collection);
+        }
+        let AutoValue::Object(collection) = collection else {
+            return Err(geometry::type_mismatch());
+        };
+        self.ole_objects_item(&collection, call)
     }
 
     // --- tables --------------------------------------------------------------------------------

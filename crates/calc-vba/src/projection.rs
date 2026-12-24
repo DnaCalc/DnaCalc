@@ -738,6 +738,9 @@ impl ModelObject {
         names: &[Option<&str>],
     ) -> Result<Variant, api::TypedFault> {
         check_lease(self.lease)?;
+        if let Some(answer) = crate::calcforms::ole_member(self.model.identity_space(), &self.object.key, member, values) {
+            return answer.map_err(|(number, description)| fault(number, description));
+        }
         let args = bind_arguments(member, values, names)
             .map_err(|err| map_auto_error(&*self.model, err))?;
         let call = Call {

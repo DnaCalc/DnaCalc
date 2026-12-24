@@ -56,7 +56,8 @@ pub struct WorkbookEvents {
     /// The next event delivered is the last one that waited.
     resumes: Cell<bool>,
     /// Some sheet holds controls on CalcForms, which its module makes.
-    sheet_controls: bool,
+    /// The sheets with controls on CalcForms, and the modules that hold these.
+    sheet_controls: Vec<(SheetId, String)>,
     /// The event just delivered waits.
     paused: Cell<bool>,
     /// A macro the application started waits at this prompt.
@@ -1116,6 +1117,7 @@ fn prepare_project(
                 .map(Ok),
         )
         .collect::<Result<Vec<_>, String>>()?;
+    let control_modules: Vec<_> = sheet_controls.iter().map(|(sheet, own)| (*sheet, own.module.clone())).collect();
     let (control_sheets, sheet_controls): (Vec<_>, Vec<_>) = sheet_controls.into_iter().unzip();
     let mut modules = modules;
     if !sheet_controls.is_empty() {
@@ -1206,7 +1208,7 @@ fn prepare_project(
         opened_by_program: std::cell::Cell::new(false),
         page: Default::default(),
         resumes: Cell::new(false),
-        sheet_controls: !control_sheets.is_empty(),
+        sheet_controls: control_modules,
         paused: Cell::new(false),
         waiting_macro: Default::default(),
     };
@@ -1261,7 +1263,7 @@ impl WorkbookEvents {
     /// an `End` statement took them away.
     fn lend<T>(&self, session: &mut calc_host::HostSession, call: impl FnOnce() -> T) -> T {
         self.automation.with_event_session(session, self.file_project, || {
-            if self.sheet_controls && !self.resumes.get() {
+            if !self.sheet_controls.is_empty() && !self.resumes.get() {
                 self.project.build_sheet_controls();
             }
             call()

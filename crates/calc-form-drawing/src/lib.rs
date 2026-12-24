@@ -6,12 +6,16 @@
 //! `save` (scale x, scale y, move x, move y) and `clip` (rectangle) hold until their `restore`.
 //! A line `width` of 0 is one pixel of the screen.
 
+mod svg;
+
+pub use svg::{place_of, svg};
+
 use base64::Engine as _;
 use calcforms_pal::Color;
 use calcforms_pal::accessibility::AccessibilitySnapshot;
 use calcforms_pal::picture::Picture;
 use calcforms_pal::scene::{
-    Affine, CaretTable, EdgeBorder, EdgeEffect, FontFace, Paint, Prim, PrimSink, RectF, RunMetrics, Scene, Stroke, TextAlign,
+    Affine, CaretTable, EdgeBorder, EdgeEffect, FontFace, NodeId, Paint, Prim, PrimSink, RectF, RunMetrics, Scene, Stroke, TextAlign,
     TextKey, TextRun, TextShaper, render_full, text_run_id,
 };
 use serde_json::{Value, json};
@@ -23,6 +27,15 @@ pub fn steps(scene: &Scene) -> Value {
     let mut list = List { scene, steps: Vec::new() };
     render_full(scene, &mut list);
     Value::Array(list.steps)
+}
+
+/// The steps that draw one node of `scene` and what is in it, in the coordinates of the scene.
+fn steps_of(scene: &Scene, node: NodeId) -> Vec<Value> {
+    let mut list = List { scene, steps: Vec::new() };
+    let mut own = scene.clone();
+    own.root = node;
+    render_full(&own, &mut list);
+    list.steps
 }
 
 /// The visible controls of CalcForms' accessibility rows, as the page reads them. The form itself is
