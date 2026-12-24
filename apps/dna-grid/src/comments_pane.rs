@@ -116,7 +116,7 @@ fn pane(session: Session) -> AnyView {
         }
     };
     let close = Callback::new(move |()| toggle(session));
-    pane_form::pane(session, Pane { component: "comments-pane", title: "Comments", close }, body, on_event, |_, _| false)
+    pane_form::pane(session, Pane { component: "comments-pane", title: "Comments", close, dropped: None }, body, on_event, |_, _| false)
 }
 
 const ONWARD: &str = "onward";

@@ -168,5 +168,5 @@ fn panel(session: Session) -> AnyView {
     let close = Callback::new(move |()| {
         let _ = session.run(&Invocation { command: CommandId::new(VISIBILITY), args: false.into() });
     });
-    pane_form::pane(session, Pane { component: "selection-pane", title: "Selection Pane", close }, body, on_event, |_, _| false)
+    pane_form::pane(session, Pane { component: "selection-pane", title: "Selection Pane", close, dropped: None }, body, on_event, |_, _| false)
 }

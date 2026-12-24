@@ -12,6 +12,8 @@ Private WithEvents P As MSForms.TabStrip
 Private WithEvents K As CalcFormsExtra.ColorPalette
 Private WithEvents F As CalcFormsExtra.RibbonButton
 Private WithEvents M As CalcFormsExtra.MenuList
+Private WithEvents Y As CalcFormsExtra.Gallery
+Private WithEvents R As CalcFormsExtra.TreeList
 
 Public Sub OnText(ByVal X As MSForms.TextBox)
     Set T = X
@@ -43,6 +45,12 @@ End Sub
 Public Sub OnMenu(ByVal X As CalcFormsExtra.MenuList)
     Set M = X
 End Sub
+Public Sub OnGallery(ByVal X As CalcFormsExtra.Gallery)
+    Set Y = X
+End Sub
+Public Sub OnTree(ByVal X As CalcFormsExtra.TreeList)
+    Set R = X
+End Sub
 Public Sub OnPalette(ByVal X As CalcFormsExtra.ColorPalette)
     Set K = X
 End Sub
@@ -66,13 +74,13 @@ Private Sub G_Change()
     Note G.Name, "flag", IIf(G.Value, "1", "0")
 End Sub
 Private Sub L_Change()
-    Dim R As Long, Rows As String
+    Dim At As Long, Rows As String
     If L.MultiSelect = fmMultiSelectSingle Then
         Note L.Name, "rows", CStr(L.ListIndex)
     Else
-        For R = 0 To L.ListCount - 1
-            If L.Selected(R) Then Rows = Rows & "," & CStr(R)
-        Next R
+        For At = 0 To L.ListCount - 1
+            If L.Selected(At) Then Rows = Rows & "," & CStr(At)
+        Next At
         Note L.Name, "rows", Mid$(Rows, 2)
     End If
 End Sub
@@ -114,4 +122,20 @@ Private Sub M_SubmenuLeft()
 End Sub
 Private Sub M_Leave(ByVal Way As Long)
     Note M.Name, "leave", CStr(Way)
+End Sub
+Private Sub Y_Chosen(ByVal Key As String)
+    Note Y.Name, "chosen", Key
+End Sub
+Private Sub Y_Leave(ByVal Way As exMenuWay)
+    Note Y.Name, "leave", CStr(Way)
+End Sub
+' The rows of a tree have numbers: the host knows their names.
+Private Sub R_Click(ByVal Index As Long)
+    Note R.Name, "row", CStr(Index)
+End Sub
+Private Sub R_Expand(ByVal Index As Long, ByVal Opened As Boolean)
+    Note R.Name, "expand", CStr(Index) & IIf(Opened, ",1", ",0")
+End Sub
+Private Sub R_Check(ByVal Index As Long, ByVal Value As Boolean)
+    Note R.Name, "check", CStr(Index) & IIf(Value, ",1", ",0")
 End Sub

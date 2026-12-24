@@ -130,7 +130,7 @@ fn pane(session: Session) -> AnyView {
         }
     };
     let close = Callback::new(move |()| toggle(session));
-    pane_form::pane(session, Pane { component: "watch-window", title: "Watch Window", close }, body, on_event, on_key)
+    pane_form::pane(session, Pane { component: "watch-window", title: "Watch Window", close, dropped: None }, body, on_event, on_key)
 }
 
 const LIST: &str = "cells";

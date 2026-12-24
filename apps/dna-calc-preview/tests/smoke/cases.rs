@@ -22692,7 +22692,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B2]"),
             Action::Click("[data-node-open='TabHome.GroupFont.CellFillColorPicker']"),
             Action::Wait(Check::Js("six rows of ten theme colors stand before the ten standard ones",
-                "document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch').length === 70")),
+                "document.querySelectorAll('.dna-bar-menu[data-palette] [data-picture=color]').length === 70")),
             Action::Click("[data-node='TabHome.GroupFont.CellFillColorPicker.theme-2-4']"),
             Action::Wait(Check::Js("one edit filled B2", "__dnaProbe().stamp.model === 1")),
             Action::Click("[data-cell=C3]"),
@@ -22709,10 +22709,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "getComputedStyle(document.querySelector('[data-cell=C3]')).color === 'rgb(192, 0, 0)'")),
             Action::Ribbon("h", &["h-o", "h-o-t"]),
             Action::Wait(Check::Js("the tab's menu has the theme too",
-                "document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch').length === 70")),
+                "document.querySelectorAll('.dna-bar-menu[data-palette] [data-picture=color]').length === 70")),
             Action::Wait(Check::Js("the whole menu is in the window, with its colors apart", "(() => { \
                 const menu = document.querySelector('.dna-bar-menu[data-palette]').getBoundingClientRect(); \
-                const tops = [...document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch')].map(color => color.getBoundingClientRect()); \
+                const tops = [...document.querySelectorAll('.dna-bar-menu[data-palette] [data-picture=color]')].map(color => color.getBoundingClientRect()); \
                 return menu.left >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight && tops[10].top >= tops[0].bottom; })()")),
             Action::Click("[data-node='h-o-t.theme-0-5']"),
             Action::Wait(Check::Js("four edits were made", "__dnaProbe().stamp.model === 4")),
@@ -22937,7 +22937,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const menu = document.querySelector('[data-node=h-l-d]').closest('.dna-bar-entry').querySelector('.dna-bar-menu'); \
                 const at = menu.getBoundingClientRect(); \
                 return menu.innerText.includes('Gradient Fill') && menu.innerText.includes('Solid Fill') \
-                    && menu.querySelectorAll('.dna-bar-swatch').length === 12 \
+                    && menu.querySelectorAll('[data-picture=blend]').length === 12 \
                     && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
             Action::Click("[data-node='h-l-d-green-solid']"),
             Action::Wait(Check::Js("4 has a green bar and -4 a red one", "(() => { \
@@ -23119,7 +23119,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 if (!menu) return false; \
                 const at = menu.getBoundingClientRect(); \
                 return ['Light', 'Medium', 'Dark'].every(name => menu.innerText.includes(name)) \
-                    && menu.querySelectorAll('.dna-style-table').length === 60 && !menu.querySelector('[data-chosen]') \
+                    && menu.querySelectorAll('[data-picture=table-style]').length === 60 && !menu.querySelector('[data-chosen]') \
                     && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
             Action::Click("[data-node='h-t.style.TableStyleMedium3']"),
             Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
@@ -23133,7 +23133,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     && header.backgroundColor !== first.backgroundColor && first.backgroundColor !== second.backgroundColor; })()")),
             // Now it shows the table's own style, and another one needs no dialog.
             Action::Ribbon("h", &["h-t"]),
-            Action::Wait(Check::Rendered("[data-node='h-t.style.TableStyleMedium3'] [data-chosen]", true)),
+            Action::Wait(Check::Rendered("[data-node='h-t.style.TableStyleMedium3'][data-chosen]", true)),
             Action::Click("[data-node='h-t.style.TableStyleLight1']"),
             Action::Wait(Check::Js("Light 1 has no filled header", "getComputedStyle(document.querySelector('[data-cell=A1]')).color !== 'rgb(255, 255, 255)'")),
             Action::Click("[data-cell=C2]"),
@@ -23142,7 +23142,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the names in their own look, Normal chosen", "(() => { \
                 const menu = document.querySelector('.dna-bar-menu[data-gallery=cells]'); \
                 const at = menu?.getBoundingClientRect(); \
-                return at && menu.querySelectorAll('.dna-style-cell').length === 47 \
+                return at && menu.querySelectorAll('[data-picture=cell-style]').length === 47 \
                     && menu.querySelector('[data-chosen]')?.innerText === 'Normal' \
                     && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
             Action::Click("[data-node='h-j.style.Good']"),
@@ -23729,8 +23729,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the high point is drawn", "document.querySelector(\"[data-node$='SparklineToggleHighPoint']\")?.getAttribute('aria-pressed') === 'true' \
                 && getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage !== window.before")),
             Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorStyleGallery"]),
-            Action::Wait(Check::Js("the 36 styles by their pictures, the inserted one marked", "document.querySelectorAll('.dna-style-sparkline').length === 36 \
-                && [...document.querySelectorAll('.dna-style-sparkline')].findIndex(style => style.dataset.chosen) === 0")),
+            Action::Wait(Check::Js("the 36 styles by their pictures, the inserted one marked", "document.querySelectorAll('[data-picture=sparkline-style]').length === 36 \
+                && [...document.querySelectorAll('[data-picture=sparkline-style]')].findIndex(style => style.dataset.chosen) === 0")),
             Action::Click("[data-node$='SparklineColorStyleGallery.style.28']"),
             Action::Wait(Check::Js("the line is black with a blue high point", "/000000[^]*0070C0/i.test(decodeURIComponent(getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage))")),
             Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker", "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.green"]),

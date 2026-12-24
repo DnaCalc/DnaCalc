@@ -71,15 +71,20 @@ Two settings of `FormView` serve such a form. With `quiet` a click on a button l
 
 An open menu of rows is a form of its own (`menu_form.rs` in `dna-kit`, with CalcForms' `MenuList`). The owner keeps which menus are open and where the keys are. The keys go to the unseen element of a row, and the menu marks the row that has them. The pointer's part comes back as events: a row was chosen, a row wants its submenu, the submenu was left. The bars, the cell menu and the menu of the sheet tabs use it. A menu that the mouse opened leaves the keys where they were; the first Up or Down brings them into it.
 
+A menu that offers colors, lines, shapes or styles has a gallery between its rows (`Kind::Gallery`, CalcForms' `Gallery`). `samples.rs` in `dna-kit` makes each picture as an SVG file. The arrow keys go to the nearest picture in their direction.
+
+### Side panels
+
+A panel is a form as wide as its place in the dock (`pane_form.rs` in `dna-kit`). Its owner gives a function that places the controls in the room there is, and it runs again when the size changes. One that needs more height scrolls. `FormView` has `beside` for it: the form opens without the focus and gives it up when the focus goes elsewhere. Navigation and the PivotTable Fields use a list whose rows open and close (`Kind::Tree`, CalcForms' `TreeList`). What can be dragged says so with a mark on its page element, and so does each place that takes it, so a drag needs nothing from the form.
+
 All forms share one drawing surface, and a form that has not changed does not draw again. So a form that wants its drawing compares the number of its own last one with the surface's, and draws in full when another form drew since.
 
 ### What still draws with page elements, in the order to move it
 
-1. The holes left in the dialogs: borders and previews. Color palettes are a control since 24 December.
-2. The menus that offer more than rows of captions: colors, styles, shapes and lines from the ribbon, the filter lists (`filter_menu.rs`, `pivot_rules.rs`), and the menus of objects and of the status bar.
-3. The Quick Access Toolbar (`command_bar.rs`). It can use the ribbon's buttons.
-4. The side panels (`dock.rs` and what stands in it), each a form that follows its panel's size.
-5. The formula bar, Name Box, sheet tabs and status bar.
-6. The File page and the view editor.
+1. The filter lists (`filter_menu.rs`, `pivot_rules.rs`) and the menus of objects and of the status bar.
+2. The Quick Access Toolbar (`command_bar.rs`). It can use the ribbon's buttons.
+3. The formula bar, Name Box, sheet tabs and status bar.
+4. The File page and the view editor.
+5. Menus with boxes to type in, outside the ribbon, and the icon in a message (the last `Kind::Hole`).
 
 The table under the painted grid goes when the painter's own layer answers the pointer, the keyboard, the cell editor and screen readers. The Notebook, Model map, Inspector and App views keep their page elements until one of them needs a second platform.

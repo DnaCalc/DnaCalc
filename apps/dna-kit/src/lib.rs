@@ -13,6 +13,7 @@ pub mod dialog;
 pub mod dialogs;
 pub mod icons;
 mod circular;
+mod samples;
 mod style_gallery;
 pub mod dock;
 #[cfg(target_arch = "wasm32")]

@@ -76,8 +76,8 @@
       if (kind === "list") { node.multiple = control.many; node.size = 4; }
       if (kind === "combo") { node.setAttribute("role", "combobox"); node.setAttribute("aria-expanded", "false"); }
       if (kind === "tabs") { node.setAttribute("role", "tablist"); }
-      if (kind === "menu") {
-        node.setAttribute("role", "menu");
+      if (kind === "menu" || kind === "gallery" || kind === "tree") {
+        node.setAttribute("role", kind === "tree" ? "tree" : "menu");
         node.style.overflow = "hidden";
         // The runtime scrolls the rows, and places the elements anew.
         node.addEventListener("scroll", function () { node.scrollTop = 0; });
@@ -140,7 +140,7 @@
       else { mark(node, "aria-disabled", control.enabled ? null : "true"); }
       if (kind === "label") { words(node, control.caption); return; }
       if (kind === "button" || kind === "toggle" || kind === "ribbon") { words(node, control.caption); }
-      else if (kind !== "spin" && kind !== "menu") { mark(node, "aria-label", control.label || null); }
+      else if (kind !== "spin" && kind !== "menu" && kind !== "gallery") { mark(node, "aria-label", control.label || null); }
       mark(node, "title", control.tip || null);
       if (kind === "check") {
         node.checked = control.value === true;
@@ -174,7 +174,7 @@
           mark(tab, "aria-selected", on ? "true" : "false");
           words(tab, control.rows[at][1]);
         });
-      } else if (kind === "menu") {
+      } else if (kind === "menu" || kind === "gallery" || kind === "tree") {
         menu(node, control);
       } else if (kind === "spin") {
         parts(node, 2, "button").forEach(function (arrow, at) {
@@ -193,25 +193,31 @@
     function menu(node, control) {
       var marked = null;
       parts(node, control.menu.length, "button").forEach(function (row, at) {
-        var now = control.menu[at], item = now.kind === "item", id = group + "-" + control.name + "-" + at;
+        var now = control.menu[at], item = now.kind === "item", branch = now.kind === "row";
+        var id = group + "-" + control.name + "-" + now.at;
         row.type = "button";
         row.tabIndex = -1;
-        row.onfocus = function () { send("mark\t" + control.name + "\t" + at); };
+        row.at = now.at;
+        row.onfocus = function () { send("mark\t" + control.name + "\t" + now.at); };
+        // The mark goes along when the keys go to a menu's other part.
+        row.onblur = function (event) { if (!branch && event.relatedTarget && layer.contains(event.relatedTarget) && !node.contains(event.relatedTarget)) { send("mark\t" + control.name + "\t-1"); } };
         row.style.position = "absolute";
-        box(row, 0, now.top, control.place[2], now.height);
+        box(row, now.place[0], now.place[1], now.place[2], now.place[3]);
         // The rows of the last menu may have left theirs.
         Array.from(row.attributes).forEach(function (old) {
           if (/^(data-|disabled$|title$|aria-)/.test(old.name) && !(now.marks || []).some(function (pair) { return pair[0] === old.name; })) { row.removeAttribute(old.name); }
         });
         mark(row, "id", id);
-        mark(row, "role", item ? now.checked ? "menuitemcheckbox" : "menuitem" : now.kind === "line" ? "separator" : "presentation");
-        mark(row, "aria-checked", item && now.checked ? "true" : null);
-        mark(row, "aria-disabled", item && !now.enabled ? "true" : null);
+        mark(row, "role", branch ? "treeitem" : item ? now.checked ? "menuitemcheckbox" : "menuitem" : now.kind === "line" ? "separator" : "presentation");
+        mark(row, "aria-checked", branch && now.checks ? now.checked === null ? "mixed" : String(now.checked) : item && now.checked ? "true" : null);
+        mark(row, "aria-disabled", (item || branch) && !now.enabled ? "true" : null);
+        mark(row, "aria-level", branch ? now.level : null);
+        mark(row, "aria-selected", branch ? String(now.marked) : null);
         mark(row, "aria-haspopup", item && now.submenu !== null ? "menu" : null);
-        mark(row, "aria-expanded", item && now.submenu !== null ? String(now.submenu) : null);
+        mark(row, "aria-expanded", item && now.submenu !== null ? String(now.submenu) : branch && now.open !== null ? String(now.open) : null);
         mark(row, "aria-keyshortcuts", now.shortcut || null);
         (now.marks || []).forEach(function (pair) { mark(row, pair[0], pair[1]); });
-        words(row, now.caption || "");
+        words(row, (now.caption || "") + (now.detail ? " " + now.detail : ""));
         if (now.marked) { marked = id; }
       });
       mark(node, "aria-activedescendant", marked);
@@ -340,9 +346,9 @@
       var node = event.target.closest("[data-control]");
       var entry = node && shown.get(node.getAttribute("data-control"));
       var tab = event.target.closest("[role=tab]");
-      var row = event.target.closest("[role=menu] > button");
+      var row = node && event.target.parentNode === node && event.target.at !== undefined ? event.target : null;
       if (row) {
-        if (!pressed) { send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(row)); }
+        if (!pressed) { send("set\t" + entry.control.name + "\t" + row.at); }
       } else if (tab) {
         send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(tab));
       } else if (!pressed && entry && entry.control.enabled && event.target.matches("button, [type=checkbox], [type=radio]")) {
