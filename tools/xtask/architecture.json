@@ -140,6 +140,25 @@
       "reason": "Skin architecture section 3.2: the workbook service has no page dependencies"
     },
     {
+      "package": "dna-terminal",
+      "scope": "closure",
+      "forbidden": [
+        "calc-doc-model",
+        "calc-doc",
+        "calc-engine",
+        "calc-host",
+        "calc-skin-host",
+        "calc-formula-host",
+        "calc-chart-render",
+        "dna-kit",
+        "dna-grid",
+        "dna-shell",
+        "dna-formula-ui",
+        "leptos"
+      ],
+      "reason": "docs/design/front-end/TERMINAL_APP.md: the terminal window works through the skin interface, without a page and without the engine"
+    },
+    {
       "package": "dna-grid",
       "scope": "closure",
       "forbidden": [

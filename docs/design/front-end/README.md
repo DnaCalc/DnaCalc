@@ -4,6 +4,8 @@ Owner, 2026-11-20 evening: "gather everything (the designs work, brief, skin dis
 
 **Current rule on screen technology:** [RETARGETING.md](RETARGETING.md) says what `calc-skin` and CalcForms each cover, so that drawing code can be rewritten for another platform.
 
+**The terminal window:** [TERMINAL_APP.md](TERMINAL_APP.md) says how `dnacalc tui` works over the same contract, and where the contract is not enough without a page.
+
 ## The questions for Sunday
 
 1. **How do we merge without losing ideas?** A provisional method is in [MERGE_PROMPT_PROVISIONAL.md](MERGE_PROMPT_PROVISIONAL.md); it is not yet approved.

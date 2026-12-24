@@ -8,6 +8,7 @@ pub mod definition;
 pub mod draft;
 pub mod factory;
 pub mod journal;
+pub mod movement;
 pub mod nodes;
 pub mod qat;
 pub mod ribbon;
