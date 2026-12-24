@@ -1149,6 +1149,8 @@ fn structure_reports_exact_run_members_around_an_override() {
                 standalone: Vec::new(),
                 ports: Vec::new(),
                 port_count: 0,
+                values: Vec::new(),
+                value_count: 0,
                 runs: vec![FormulaRun {
                     extent: Area(b1, b5),
                     r1c1: "=RC[-1]*2".into(),
@@ -11382,8 +11384,26 @@ fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
     assert!(ask("Twice").is_err());
     assert!(ask("Nothing").is_err());
 
+    // The structure lists the names to choose from: those for cells with their area, a spill marked as one,
+    // and those with no cell by name alone, without a function among them.
+    let spill = Key(sheet.0, sheet.1, 7, 3);
+    let mut more = batch(2, vec![enter(spill, "=SEQUENCE(3)"), define("List", "=Sheet1!$C$7#")]);
+    more.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(more).unwrap();
+    while host.advance() {}
+    let whole = SourceRef::Cells { sheet, areas: vec![Area(rate, Key(sheet.0, sheet.1, 20, 5))] };
+    let Evidence::Derived { body: structure, .. } = query::StructureOf::decode(connection.ask(query::StructureOf { scope: whole }.request(), BUDGET).unwrap()).unwrap().body else {
+        panic!("the structure is derived");
+    };
+    let ports: Vec<_> = structure.ports.iter().map(|port| (port.name.as_str(), port.area, port.spill)).collect();
+    assert_eq!(ports, [("Cells", Area(rate, Key(sheet.0, sheet.1, 2, 1)), false), ("List", Area(spill, spill), true)]);
+    let named: Vec<_> = structure.values.iter().map(|name| name.name.as_str()).collect();
+    assert_eq!((named, structure.value_count), (vec!["Years", "Hour", "Owed", "Label", "Grid"], 5));
+    let list = value("List");
+    assert_eq!((list.rows, list.columns, list.source), (3, 1, Some(SourceRef::Spill { anchor: spill })));
+
     // A change to the cell the names read is in the next answer.
-    connection.commit(batch(2, vec![enter(rate, "100")])).unwrap();
+    connection.commit(batch(3, vec![enter(rate, "100")])).unwrap();
     while host.advance() {}
     assert_eq!(value("Hour").values, [number(100. * 1.18)]);
 }

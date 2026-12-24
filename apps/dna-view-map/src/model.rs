@@ -299,7 +299,7 @@ mod tests {
     }
 
     fn port(name: &str, area: Area) -> NamedPort {
-        NamedPort { name: name.into(), scope: NameScope::Workbook, area }
+        NamedPort { name: name.into(), scope: NameScope::Workbook, area, spill: false }
     }
 
     fn graph(reads: &[(Area, Area)]) -> Dependencies {
