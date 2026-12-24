@@ -32850,23 +32850,31 @@ fn dc_1nbp_17__rename_follows_chart_series_rules_and_tables() {
 }
 
 /// Removing a sheet a chart series names writes `#REF!` for the series (Excel's exact spelling
-/// is probe E6 in `~/codex-runs/p10g/windows`), keeps the other series, and
-/// refuses (typed, nothing changed) to remove the sheet that owns the chart.
+/// is probe E6 in `~/codex-runs/p10g/windows`) and keeps the other series. A sheet's own charts go with it, parts
+/// and relationships too, and come back with Undo.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_1nbp_17__remove_writes_ref_error_for_series_and_refuses_owned_objects() {
+fn dc_1nbp_17__remove_writes_ref_error_for_series_and_takes_owned_objects() {
     use calc_host::{SheetChange, WorkbookCommand};
     let bytes = dc_1nbp_17_book_with_chart_naming_extra();
     let mut book = session(&bytes);
     let data = book.host().sheets()[0].id();
     let extra = book.host().sheets()[1].id();
-    let revision = book.host().revision();
     let owned = book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
         sheet: Some(data),
         change: SheetChange::Remove,
     }));
-    assert!(!owned.accepted());
-    assert_eq!(book.host().revision(), revision);
+    assert!(owned.accepted(), "{owned:?}");
+    let without = saved_bytes(&mut book);
+    let kept: Vec<String> = existing_wire_support::parse_zip(&without)
+        .entries
+        .iter()
+        .map(|entry| entry.name.clone())
+        .filter(|name| name.contains("drawing") || name.contains("chart") || name.contains("worksheets/sheet1"))
+        .collect();
+    assert!(kept.is_empty(), "{kept:?}");
+    assert_eq!(session(&without).host().sheets().len(), 1);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
     let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
         sheet: Some(extra),
         change: SheetChange::Remove,
@@ -34123,6 +34131,86 @@ fn dc_e6b0j__an_automatic_save_keeps_the_values_of_refused_formulas() {
     assert!(xml.contains(r#"<c r="F1"><f aca="1" ca="1" t="array" ref="F1:G1">NOW()+{1,2}</f><v>8</v></c><c r="G1"><v>9</v></c>"#), "{xml}");
 }
 
+/// Inserting a row keeps what doesn't stand in cells: tab colors, and the scenarios and watched cells of other sheets
+/// (they left the model with the first insertion, and the file with the next save).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e6b0j__an_inserted_row_keeps_tab_colors_and_other_sheets_records() {
+    let mut book = session(&calc_host::blank_package());
+    let add = calc_host::SheetChange::Add { name: "Other".into() };
+    assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: None, change: add })).accepted());
+    let bytes = package_with_part_from(&saved_bytes(&mut book), "xl/worksheets/sheet1.xml", |xml| {
+        let root = xml.find("<worksheet").unwrap();
+        let (head, rest) = xml.split_at(root + xml[root..].find('>').unwrap() + 1);
+        let rest = rest.replace("<sheetData/>", r#"<sheetData><row r="5"><c r="A5"><v>1</v></c></row></sheetData>"#);
+        format!(r#"{head}<sheetPr><tabColor rgb="FFFF0000"/></sheetPr>{rest}"#)
+    });
+    let other = existing_wire_support::parse_zip(&bytes)
+        .entries
+        .iter()
+        .map(|entry| entry.name.clone())
+        .find(|name| name.starts_with("xl/worksheets/") && name.ends_with(".xml") && name != "xl/worksheets/sheet1.xml")
+        .expect("the second sheet's part");
+    let bytes = package_with_part_from(&bytes, &other, |xml| {
+        xml.replace(
+            "<sheetData/>",
+            r#"<sheetData/><scenarios><scenario name="Best" count="1"><inputCells r="A5" val="2"/></scenario></scenarios><cellWatches><cellWatch r="B2"/></cellWatches>"#,
+        )
+    });
+    let mut book = session(&bytes);
+    let sheets: Vec<_> = book.host().sheets().iter().map(|sheet| sheet.id()).collect();
+    let red = book.host().model().definitions().tab_color(sheets[0]).cloned();
+    assert!(red.is_some());
+    let edit = AxisEdit::new(sheets[0], Axis::Rows, AxisChange::Insert, 2, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    let definitions = book.host().model().definitions().clone();
+    assert_eq!(definitions.tab_color(sheets[0]).cloned(), red);
+    assert!(definitions.scenarios(sheets[1]).is_some());
+    assert_eq!(definitions.watches(sheets[1]), [at(sheets[1], "B2")]);
+    let before = part_text(&bytes, &other);
+    let bytes = saved_bytes(&mut book);
+    assert_eq!(part_text(&bytes, &other), before);
+    let xml = part_text(&bytes, "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"<sheetPr><tabColor rgb="FFFF0000"/></sheetPr>"#), "{xml}");
+}
+
+/// A sheet takes another name, or goes, although its workbook has content no model record holds: only what names that
+/// very sheet stands in the way, and the message says what it is.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p__a_sheet_is_renamed_unless_unread_content_names_it() {
+    let package = |links: &str| {
+        let mut book = session(&calc_host::blank_package());
+        let add = calc_host::SheetChange::Add { name: "R&D's plan".into() };
+        assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: None, change: add })).accepted());
+        let links = links.to_owned();
+        package_with_part_from(&saved_bytes(&mut book), "xl/worksheets/sheet1.xml", move |xml| {
+            assert!(xml.contains("<sheetData/>"), "{xml}");
+            xml.replace("<sheetData/>", &format!("<sheetData/><hyperlinks>{links}</hyperlinks>"))
+        })
+    };
+    let outcome = |bytes: &[u8], change: calc_host::SheetChange| {
+        let mut book = session(bytes);
+        let sheet = book.host().sheets()[1].id();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: Some(sheet), change }));
+        if receipt.accepted() {
+            let saved = saved_bytes(&mut book);
+            session(&saved);
+            Ok(part_text(&saved, "xl/workbook.xml"))
+        } else {
+            Err(format!("{:?}", receipt.error))
+        }
+    };
+    let rename = || calc_host::SheetChange::Rename { name: "Plan".into() };
+    let first = r#"<hyperlink ref="A1" location="Sheet1!B2" display="back"/>"#;
+    assert!(outcome(&package(first), rename()).unwrap().contains(r#"name="Plan""#));
+    assert!(!outcome(&package(first), calc_host::SheetChange::Remove).unwrap().contains("plan"));
+    let second = r#"<hyperlink ref="A1" location="'r&amp;d''s PLAN'!B2" display="there"/>"#;
+    let refused = outcome(&package(second), rename()).unwrap_err();
+    assert!(refused.contains("a hyperlink on the sheet 'Sheet1' names it"), "{refused}");
+    assert!(outcome(&package(second), calc_host::SheetChange::Remove).is_err());
+}
+
 /// Some programs write a sheet's AutoFilter range with `$`, which Excel's own files don't have.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -34201,6 +34289,12 @@ fn dc_n9otb__second_save_keeps_the_unedited_refused_formulas_file_cache() {
 }
 
 /// Reopens `book` saved under the default policy.
+fn saved_bytes(book: &mut HostSession) -> Vec<u8> {
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).expect("saves");
+    saved
+}
+
 fn saved_and_reopened(book: &mut HostSession) -> HostSession {
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved)

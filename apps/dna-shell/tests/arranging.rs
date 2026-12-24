@@ -174,7 +174,7 @@ fn dc_ukuui__a_view_that_opens_first_goes_only_after_another_is_chosen() {
     // A file under the bare ID of one of DNA Calc's own views does not come in as a view of the person's own.
     assert!(editor::import(session, &ledger("Mine").replace("custom.ledger", "map")).is_err());
     let own = |session| shown(session).rows.into_iter().filter(|row| row.id.0.starts_with("custom.")).map(|row| row.name).collect::<Vec<_>>();
-    assert_eq!(own(session), ["Grid - Retro", "Ledger", "Other ledger", "Third"]);
+    assert_eq!(own(session), ["Retro Grid", "Ledger", "Other ledger", "Third"]);
     let text = editor::export(session, Some(&id("custom.ledger-3"))).unwrap();
     assert!(text.contains(r#""name": "Third""#), "{text}");
 
@@ -202,7 +202,7 @@ fn dc_ukuui__a_view_that_opens_first_goes_only_after_another_is_chosen() {
     page.settle();
     assert_eq!((session.view(), offered(session)), (id("custom.ledger-2"), vec!["custom.ledger-2".to_owned()]));
     session.command("arrange.open").unwrap();
-    assert_eq!(own(session), ["Other ledger", "Grid - Retro", "Third"]);
+    assert_eq!(own(session), ["Other ledger", "Retro Grid", "Third"]);
     // A view that Default takes in by itself goes without a trace in the arrangement.
     editor::follow(session, None).unwrap();
     editor::drop_view(session, &id("custom.ledger-3"), true).unwrap();

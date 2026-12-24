@@ -157,7 +157,7 @@ impl View for Inspector {
             })
             .collect::<Vec<_>>();
         commands.extend([
-            ViewCommand::global("inspector.dock", "Inspector", &[], move |_| {
+            ViewCommand::global("inspector.dock", "Inspector", &["Alt+Shift+I"], move |_| {
                 dock::toggle(session, TRACE_PANEL);
                 Ok(())
             }),
