@@ -4,7 +4,7 @@
 //! window shows and sends its one answer. Its inside is a form of CalcForms ([`super::question`]) in a native modal
 //! dialog, so closing it gives the focus back to where it was. A modal surface with no presenter here is answered as refused, so its caller never hangs.
 
-use super::question::{self, Button, ENTRY, Field, Question, marks};
+use super::question::{self, Button, ENTRY, Field, Icon, Question, marks};
 use crate::Session;
 use calc_skin::{
     Alert, AlertChoice, Capability, EntryFault, HelpTopic, MsgBoxButtons, MsgBoxIcon, Prompt, PromptPosition, PromptValue, Refusal, SurfaceAnswer,
@@ -47,13 +47,34 @@ fn pressed(buttons: MsgBoxButtons, key: &str) -> Option<i32> {
     buttons.results().iter().copied().find(|code| button(*code).1 == Some(letter))
 }
 
-fn icon(icon: MsgBoxIcon) -> (&'static str, &'static str, &'static str) {
-    match icon {
-        MsgBoxIcon::Critical => ("critical", "Error", "✕"),
-        MsgBoxIcon::Question => ("question", "Question", "?"),
-        MsgBoxIcon::Exclamation => ("exclamation", "Warning", "!"),
-        MsgBoxIcon::Information => ("information", "Information", "i"),
-    }
+fn icon(icon: MsgBoxIcon) -> Icon {
+    let (name, label, ground, mark) = match icon {
+        MsgBoxIcon::Critical => (
+            "critical",
+            "Error",
+            r##"<circle cx="12" cy="12" r="12" fill="#B3261E"/>"##,
+            r##"<path d="M8 8l8 8M16 8l-8 8" fill="none" stroke="#FFFFFF" stroke-width="2"/>"##,
+        ),
+        MsgBoxIcon::Question => (
+            "question",
+            "Question",
+            r##"<circle cx="12" cy="12" r="12" fill="#0067C0"/>"##,
+            r##"<path d="M8.5 9.5a3.5 3.5 0 1 1 5.2 3c-1.2.7-1.7 1.2-1.7 2.5M12 16.8v2" fill="none" stroke="#FFFFFF" stroke-width="2"/>"##,
+        ),
+        MsgBoxIcon::Exclamation => (
+            "exclamation",
+            "Warning",
+            r##"<rect width="24" height="24" rx="4" fill="#FFC83D"/>"##,
+            r##"<path d="M12 5.5v8.5M12 16.5v2" fill="none" stroke="#1B1B1B" stroke-width="2"/>"##,
+        ),
+        MsgBoxIcon::Information => (
+            "information",
+            "Information",
+            r##"<circle cx="12" cy="12" r="12" fill="#0067C0"/>"##,
+            r##"<path d="M12 10.5v8M12 6v2" fill="none" stroke="#FFFFFF" stroke-width="2"/>"##,
+        ),
+    };
+    Icon { name, label, ground, mark }
 }
 
 #[derive(Clone, Copy)]
@@ -233,7 +254,7 @@ fn alert_dialog(
             }
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
             <h2 id=format!("{name}-title")>{APPLICATION}</h2>
-            {question::view(question, Handle::default(), None, on_event, key)}
+            {question::view(question, Handle::default(), on_event, key)}
         </dialog>
     }
 }
@@ -253,7 +274,6 @@ pub(super) struct Drawn<E, K> {
     pub(super) position: Option<PromptPosition>,
     pub(super) question: Signal<Question>,
     pub(super) handle: Handle,
-    pub(super) icon: Option<ViewFn>,
     pub(super) on_event: E,
     /// Whether it took a key that is neither Enter nor Escape.
     pub(super) key: K,
@@ -265,7 +285,7 @@ pub(super) fn frame(
     drawn: Drawn<impl Fn(Event) + Send + Sync + 'static, impl Fn(&str) -> bool + Copy + Send + Sync + 'static>,
     dismiss: impl Fn() + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
-    let Drawn { kind, position, question, handle, icon, on_event, key } = drawn;
+    let Drawn { kind, position, question, handle, on_event, key } = drawn;
     // A box that takes picked cells leaves the worksheet in reach.
     let picks = asked.kinds.is_some();
     if picks {
@@ -306,7 +326,7 @@ pub(super) fn frame(
             }
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
             <h2 id="dna-prompt-title">{move || question.with(|question| question.title.clone())}</h2>
-            {question::view(question, handle, icon, Callback::new(on_event), key)}
+            {question::view(question, handle, Callback::new(on_event), key)}
         </dialog>
     }
 }
@@ -351,7 +371,7 @@ fn alert_box(asked: Asked, Alert { text, choices, default, .. }: Alert) -> impl 
         }
     };
     let drawn = Drawn {
-        kind: "alert", position: None, question: Signal::stored(question), handle: Handle::default(), icon: None, on_event, key: |_: &str| false,
+        kind: "alert", position: None, question: Signal::stored(question), handle: Handle::default(), on_event, key: |_: &str| false,
     };
     frame(asked, drawn, move || {
         if let Some(code) = stop {
@@ -375,7 +395,7 @@ fn msg_box(
     let question = Signal::derive(move || {
         let mut question = Question {
             title: title.clone().unwrap_or_else(|| APPLICATION.into()),
-            icon: shown.is_some(),
+            icon: shown.map(icon),
             texts: vec![asks(text.clone())],
             buttons: buttons.results().iter().map(|code| {
                 let (caption, key) = button(*code);
@@ -401,10 +421,7 @@ fn msg_box(
         }
         code.is_some()
     };
-    let icon = shown.map(icon).map(|(name, label, mark)| ViewFn::from(move || view! {
-        <span class="dna-prompt-icon" data-prompt-icon=name role="img" aria-label=label>{mark}</span>
-    }));
-    let drawn = Drawn { kind: "msgbox", position: None, question, handle: Handle::default(), icon, on_event, key };
+    let drawn = Drawn { kind: "msgbox", position: None, question, handle: Handle::default(), on_event, key };
     frame(asked, drawn, move || {
         if let Some(code) = dismissal(buttons) {
             choose(code);
@@ -477,7 +494,7 @@ fn input_box(
         _ => {}
     };
     let kind = if kinds.is_some() { "application-input" } else { "inputbox" };
-    let drawn = Drawn { kind, position, question, handle, icon: None, on_event, key: |_: &str| false };
+    let drawn = Drawn { kind, position, question, handle, on_event, key: |_: &str| false };
     view! {
         {frame(asked, drawn, cancel)}
         {move || asked.wrong.get().map(|text| wrong_entry(asked, text, handle))}

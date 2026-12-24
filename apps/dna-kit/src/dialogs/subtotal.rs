@@ -1,6 +1,7 @@
 //! Subtotal: the column whose changes make the groups, what is worked out, the columns that get it, and Remove All.
 
-use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece;
+use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::Area;
 use calc_skin::{ModelChange, SubtotalFunction, address, query};
@@ -40,7 +41,7 @@ pub(super) static FAMILY: Family = Family {
                 Field::new(FUNCTION, "&Use function:", Kind::DropDown(
                     SubtotalFunction::ALL.iter().map(|function| Choice::new(function.label(), function.label())).collect(),
                 )),
-                Field::new(COLUMNS, "", Kind::Custom),
+                Field::new(COLUMNS, "", Kind::Own(&LIST)),
                 Field::new(REPLACE, "Replace &current subtotals", Kind::Check),
                 Field::new(PAGE_BREAKS, "&Page break between groups", Kind::Check),
                 Field::new(BELOW, "&Summary below data", Kind::Check),
@@ -64,17 +65,21 @@ pub(super) static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act,
-    custom: |session, _| {
-        let local = session.local::<Local>();
-        let names = Memo::new(move |_| match local.list.get().map(|watch| session.read(watch)) {
-            Some(Live::Ready(answer)) => column_names(answer.body.area, answer.body.first_row),
-            _ => Vec::new(),
-        });
-        super::column_boxes("Add subtotal to:", "subtotal-column", names, local.chosen)
-    },
     commit: |_, _| Ok(Commit::Press(ADD)),
     done: |_, _, _| {},
     modal: true,
+};
+
+static LIST: Own = Own {
+    hear: |session, event| piece::check(event, session.local::<Local>().chosen),
+    ..Own::drawn(|session| {
+        let local = session.local::<Local>();
+        let names = match local.list.get().map(|watch| session.read(watch)) {
+            Some(Live::Ready(answer)) => column_names(answer.body.area, answer.body.first_row),
+            _ => Vec::new(),
+        };
+        local.chosen.with(|chosen| piece::checks("Add subtotal to:", "subtotal-column", &names, chosen))
+    })
 };
 
 #[derive(Clone, Copy, Default)]

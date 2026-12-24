@@ -48,11 +48,11 @@ pub struct Sizes<'a> {
     pub text: &'a dyn Fn(&str) -> f32,
     /// The room of a field that the page draws itself, with its label, instead of the frame. A field of its
     /// family's own drawing is always one of these.
-    pub hole: &'a dyn Fn(FieldId) -> Option<(f32, f32)>,
+    pub own: &'a dyn Fn(FieldId) -> Option<(f32, f32)>,
 }
 
-/// The room of a hole until the page has drawn what goes there.
-const HOLE: (f32, f32) = (220., 3. * BOX);
+/// The room of a part that nothing says the size of.
+const PART: (f32, f32) = (220., 3. * BOX);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -100,7 +100,7 @@ pub enum Part {
     Palette,
     Note,
     /// Room that the frame leaves free, for a field that the page draws.
-    Hole,
+    Own,
     Tab(usize),
     Accept,
     Cancel,
@@ -184,13 +184,13 @@ fn widest(choices: &[Choice], sizes: Sizes<'_>) -> f32 {
     choices.iter().map(|choice| (sizes.text)(&caption(&choice.label).0)).fold(0., f32::max)
 }
 
-fn hole(field: &Field, sizes: Sizes<'_>) -> Option<(f32, f32)> {
-    (sizes.hole)(field.id).or((field.kind == Kind::Custom).then_some(HOLE))
+fn part(field: &Field, sizes: Sizes<'_>) -> Option<(f32, f32)> {
+    (sizes.own)(field.id).or(matches!(field.kind, Kind::Own(_)).then_some(PART))
 }
 
 /// Whether a label stands before the control. Lists, long texts and sets of options have it above.
 fn beside(field: &Field, sizes: Sizes<'_>) -> bool {
-    hole(field, sizes).is_none() && matches!(field.kind, Kind::Edit { .. } | Kind::Password { .. } | Kind::Spin { .. } | Kind::DropDown(_) | Kind::Color { .. })
+    part(field, sizes).is_none() && matches!(field.kind, Kind::Edit { .. } | Kind::Password { .. } | Kind::Spin { .. } | Kind::DropDown(_) | Kind::Color { .. })
 }
 
 /// The room of a palette with so many colors under each heading and so many rows with a caption, as CalcForms'
@@ -204,7 +204,7 @@ fn palette_size(sections: &[usize], rows: usize) -> (f32, f32) {
 
 /// How wide a control wants to be, without a label beside it.
 fn natural(field: &Field, sizes: Sizes<'_>) -> f32 {
-    if let Some((width, _)) = hole(field, sizes) {
+    if let Some((width, _)) = part(field, sizes) {
         return width;
     }
     let text = (sizes.text)(&caption(field.label).0);
@@ -219,7 +219,7 @@ fn natural(field: &Field, sizes: Sizes<'_>) -> f32 {
         Kind::Combo(choices) => (widest(choices, sizes) + 2. * INSET + ARROW).clamp(80., 220.),
         Kind::Edit { max_length } | Kind::Password { max_length } if *max_length <= 6 => 40.,
         Kind::Edit { .. } | Kind::Password { .. } => 140.,
-        Kind::Multiline { .. } | Kind::Custom => HOLE.0,
+        Kind::Multiline { .. } | Kind::Own(_) => PART.0,
         Kind::Spin { .. } => 48.,
         Kind::Palette { .. } => palette_size(&[], 0).0,
         Kind::Button | Kind::Toggle => BUTTON.0.max(text + 2. * INSET),
@@ -269,8 +269,8 @@ fn natural_column(fields: &[&Field], sizes: Sizes<'_>) -> f32 {
     let labels = label_width(fields, sizes);
     fields.iter().map(|field| {
         let own = natural(field, sizes);
-        // The page has already drawn it: it is as wide as it is.
-        if hole(field, sizes).is_some() {
+        // Its family has placed what is in it: it is as wide as it is.
+        if part(field, sizes).is_some() {
             return own;
         }
         let own = own.min(WIDEST);
@@ -296,8 +296,12 @@ fn natural_group(group: &Group<'_>, sizes: Sizes<'_>) -> f32 {
 /// Places one field across `width` from `(x, y)` down and returns where it ends.
 fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Sizes<'_>, out: &mut Vec<Placed>) -> f32 {
     let id = field.id;
-    if let Some((_, height)) = hole(field, sizes) {
-        out.push(plain(id, Part::Hole, Rect::new(x, y, width, height)));
+    if let Some((_, height)) = part(field, sizes) {
+        if !field.label.is_empty() {
+            out.push(titled(Some(id), Part::Label, Rect::new(x, y, width, LINE), field.label));
+            y += LINE + LABEL.1;
+        }
+        out.push(plain(id, Part::Own, Rect::new(x, y, width, height)));
         return y + height;
     }
     let label = caption(field.label).0;
@@ -381,8 +385,8 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
             out.push(Placed { lines, ..plain(id, Part::Note, Rect::new(x, y, width, high)) });
             y + high
         }
-        // It had its place as a hole.
-        Kind::Custom => y,
+        // It had its place above.
+        Kind::Own(_) => y,
         Kind::Button | Kind::Toggle => {
             let part = if field.kind == Kind::Button { Part::Button } else { Part::Toggle };
             out.push(titled(Some(id), part, Rect::new(x, y, own, BUTTON.1), field.label));
@@ -528,7 +532,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// Every letter is five points wide.
-    pub(crate) const SIZES: Sizes<'static> = Sizes { text: &five, hole: &|_| None };
+    pub(crate) const SIZES: Sizes<'static> = Sizes { text: &five, own: &|_| None };
 
     fn five(text: &str) -> f32 {
         text.chars().count() as f32 * 5.
@@ -614,23 +618,23 @@ pub(crate) mod tests {
         assert!(boxes[1].y == boxes[0].y && boxes[1].x > boxes[0].right() || boxes[2].x > boxes[0].right(), "{boxes:?}");
     }
 
+    static TABLE: super::super::model::Own = super::super::model::Own::drawn(|_| Default::default());
+
     #[test]
-    fn dc_sei2d__a_field_that_the_page_draws_has_the_room_it_asks_for() {
+    fn dc_sei2d__a_part_that_the_family_places_has_the_room_it_asks_for() {
         let spec = one(vec![
-            Field::new("table", "", Kind::Custom),
+            Field::new("table", "", Kind::Own(&TABLE)),
             Field::new("color", "Color:", Kind::Color { automatic: "Automatic" }),
             Field::new("name", "Name:", Kind::Edit { max_length: 255 }),
         ]);
-        let hole = |id: FieldId| match id {
+        let own = |id: FieldId| match id {
             "table" => Some((260., 150.)),
-            "color" => Some((100., 40.)),
             _ => None,
         };
-        let shown = layout(&spec, &all, Sizes { hole: &hole, ..SIZES });
-        sound("holes", &shown);
-        let holes: Vec<_> = shown.panels[0].iter().filter(|one| one.part == Part::Hole).map(|one| (one.at.width, one.at.height)).collect();
-        assert_eq!(holes, [(260., 150.), (260., 40.)]);
-        assert_eq!(shown.panels[0].len(), 4);
+        let shown = layout(&spec, &all, Sizes { own: &own, ..SIZES });
+        sound("parts", &shown);
+        let parts: Vec<_> = shown.panels[0].iter().filter(|one| one.part == Part::Own).map(|one| (one.at.width, one.at.height)).collect();
+        assert_eq!(parts, [(260., 150.)]);
     }
 
     #[test]

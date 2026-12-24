@@ -14,6 +14,24 @@ const ICON: &str = "icon";
 const MARGIN: f64 = 10.;
 const GAP: f64 = 6.;
 const ICON_SIZE: f64 = 24.;
+
+/// The sign beside a message, drawn in a square of 24.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Icon {
+    pub(super) name: &'static str,
+    /// What a screen reader says of it.
+    pub(super) label: &'static str,
+    /// Its colored shape, as SVG, and the mark on that.
+    pub(super) ground: &'static str,
+    pub(super) mark: &'static str,
+}
+
+impl Icon {
+    fn picture(&self) -> std::sync::Arc<str> {
+        let Self { ground, mark, .. } = self;
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24">{ground}{mark}</svg>"#).into()
+    }
+}
 /// The widest that a text is before it goes on in the next line.
 const WIDEST: f64 = 320.;
 const NARROWEST: f64 = 150.;
@@ -50,8 +68,7 @@ pub(super) struct Field {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Question {
     pub(super) title: String,
-    /// Room for an icon, which the page draws.
-    pub(super) icon: bool,
+    pub(super) icon: Option<Icon>,
     /// The question, then what else there is to say, each with the marks of its element.
     pub(super) texts: Vec<(String, Marks)>,
     pub(super) entry: Option<Field>,
@@ -84,7 +101,7 @@ pub(super) fn form(question: &Question, size: &dyn Fn(&str, f64) -> (f64, f64)) 
         }).collect()
     };
     let (texts, after) = (measured(&question.texts), measured(&question.after));
-    let indent = if question.icon { ICON_SIZE + MARGIN } else { 0. };
+    let indent = if question.icon.is_some() { ICON_SIZE + MARGIN } else { 0. };
     let widths: Vec<f64> = question.buttons.iter().map(|button| (size(&button.caption, WIDEST).0 + 2. * GAP).max(BUTTON)).collect();
     let row = widths.iter().sum::<f64>() + GAP * widths.len().saturating_sub(1) as f64;
     let wide = |texts: &[(String, Marks, (f64, f64))]| texts.iter().map(|(_, _, (width, _))| width.min(WIDEST) + SPARE).fold(0., f64::max);
@@ -92,8 +109,14 @@ pub(super) fn form(question: &Question, size: &dyn Fn(&str, f64) -> (f64, f64)) 
     let inside = (indent + wide(&texts)).max(wide(&after)).max(row).max(fields);
     let mut controls = Vec::new();
     let mut y = MARGIN;
-    if question.icon {
-        controls.push(Control::new(ICON, Kind::Hole, Place { x: MARGIN, y, w: ICON_SIZE, h: ICON_SIZE }));
+    if let Some(icon) = &question.icon {
+        let place = Place { x: MARGIN, y, w: ICON_SIZE, h: ICON_SIZE };
+        let marks = [("data-prompt-icon", icon.name), ("role", "img"), ("aria-label", icon.label)];
+        controls.push(Control {
+            picture: Some(icon.picture()),
+            marks: marks.map(|(name, value)| (name.into(), value.into())).to_vec(),
+            ..Control::new(ICON, Kind::Label { wrap: false }, place)
+        });
     }
     let say = |name: &str, texts: Vec<(String, Marks, (f64, f64))>, indent: f64, y: &mut f64, controls: &mut Vec<Control>| {
         for (at, (text, marks, (_, height))) in texts.into_iter().enumerate() {
@@ -103,7 +126,7 @@ pub(super) fn form(question: &Question, size: &dyn Fn(&str, f64) -> (f64, f64)) 
         }
     };
     say("text", texts, indent, &mut y, &mut controls);
-    if question.icon {
+    if question.icon.is_some() {
         y = y.max(MARGIN + ICON_SIZE + GAP);
     }
     let text = Kind::Text { lines: false, secret: false, locked: false, most: 0 };
@@ -144,7 +167,6 @@ pub(super) fn form(question: &Question, size: &dyn Fn(&str, f64) -> (f64, f64)) 
 pub(super) fn view(
     question: Signal<Question>,
     handle: Handle,
-    icon: Option<ViewFn>,
     on_event: Callback<Event>,
     on_key: impl Fn(&str) -> bool + Send + Sync + 'static,
 ) -> impl IntoView {
@@ -183,12 +205,11 @@ pub(super) fn view(
         }
         true
     });
-    let hole: dna_forms::Hole = std::sync::Arc::new(move |_: &str| icon.as_ref().map(ViewFn::run).into_any());
     let points = |of: fn(&Form) -> f64| move || shown.get().then(|| form.with(|form| format!("{}pt", of(form))));
     view! {
         <div class="dna-dialog-form" style:width=points(|form| form.width) style:height=points(|form| form.height)>
             <Show when=move || shown.get()>
-                <FormView form=form handle=handle on_event=on_event on_key=on_key hole=hole.clone()/>
+                <FormView form=form handle=handle on_event=on_event on_key=on_key/>
             </Show>
             {move || broken.get().map(|text| view! { <p class="dna-dialog-message" role="alert">{text}</p> })}
         </div>
@@ -214,10 +235,10 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn everything_in_a_question_has_its_own_room() {
         let long = "word ".repeat(100);
-        for icon in [false, true] {
+        for icon in [None, Some(Icon { name: "question", label: "Question", ground: "", mark: "" })] {
             for entry in [None, Some(Field { label: "File name", ..Field::default() })] {
                 let question = Question {
-                    icon,
+                    icon: icon.clone(),
                     texts: vec![("Keep it?\r\nYes or no".into(), Vec::new()), (long.clone(), Vec::new())],
                     kinds: entry.clone(),
                     entry,

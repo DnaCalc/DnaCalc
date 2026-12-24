@@ -1,6 +1,5 @@
 //! Data Table: the cells into which the values beside and above a what-if data table go.
 
-use crate::Session;
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use calc_skin::ModelChange;
 use calc_skin::grid::{Area, Key};
@@ -40,7 +39,6 @@ pub(super) static FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit,
     act: Family::no_act,
     done: Family::no_done,

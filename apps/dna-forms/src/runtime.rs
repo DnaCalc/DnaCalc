@@ -3,7 +3,7 @@
 //! [`Board`] is one form in it. It holds the [`Form`] as CalcForms has it, so that the next one
 //! costs only its differences.
 
-use crate::form::{Arrow, Captions, Choose, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, MenuRow, Pick, TreeRow, Value};
+use crate::form::{Arrow, Captions, Choose, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, MenuRow, Pick, SheetTab, TreeRow, Value};
 use calc_form_drawing::PageLetters;
 use calcforms_calcvba_adapter::{extra, office};
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
@@ -249,13 +249,12 @@ impl Control {
     /// Whether `other` differs only in what a control can change while it is on a form.
     fn is_same_control(&self, other: &Self) -> bool {
         let same_kind = self.kind == other.kind
-            || matches!((&self.kind, &other.kind), (Kind::RibbonButton { .. }, Kind::RibbonButton { .. }));
+            || matches!((&self.kind, &other.kind), (Kind::RibbonButton { .. }, Kind::RibbonButton { .. }) | (Kind::SheetTabs { .. }, Kind::SheetTabs { .. }));
         same_kind && (&self.id, self.key, self.bold, self.is_drawn()) == (&other.id, other.key, other.bold, other.is_drawn())
     }
 
     fn is_drawn(&self) -> bool {
         match self.kind {
-            Kind::Hole => false,
             Kind::Group => !self.caption.is_empty(),
             _ => true,
         }
@@ -291,7 +290,6 @@ impl Board {
         self.runtime.current.set(self.id);
         for control in form.controls.iter().filter(|control| control.is_drawn()) {
             let (kind, extra) = match &control.kind {
-                Kind::Hole => unreachable!("a hole is not drawn"),
                 Kind::Label { wrap } => ("Label", if *wrap { "wrap".to_owned() } else { String::new() }),
                 Kind::Group => ("Frame", String::new()),
                 Kind::Text { lines, secret, locked, most } => {
@@ -347,6 +345,8 @@ impl Board {
                     ("Gallery", format!("{columns},{width},{height},{captions}"))
                 }
                 Kind::Tree { checks } => ("TreeList", if *checks { "checks".into() } else { String::new() }),
+                Kind::SheetTabs { .. } => ("SheetTabs", String::new()),
+                Kind::Slider { least, middle, most } => ("Slider", format!("{least},{middle},{most}")),
             };
             let [x, y, w, h] = placed(form, control);
             self.runtime.call(
@@ -418,6 +418,19 @@ impl Board {
             let rows: Vec<String> = control.tree.iter().map(|row| tree_line(row, &tree_words(row))).collect();
             let marked = marked.map_or(-1, |row| row as i32);
             return self.runtime.call("SetTree", &[text(&control.id), text(&rows.join("\n")), whole(marked)]).map(drop);
+        }
+        if let Kind::SheetTabs { add, moves } = control.kind {
+            let active = |control: &Control| match &control.value {
+                Value::Rows(rows) => rows.first().copied().filter(|row| *row < control.sheets.len()),
+                _ => None,
+            };
+            let name = |control: &Control| active(control).map(|at| control.sheets[at].id.clone());
+            let seek = self.control(&control.id).is_none_or(|old| name(old) != name(control));
+            let rows: Vec<String> = control.sheets.iter().map(sheet_line).collect();
+            let add = add.map_or(0, |on| if on { 2 } else { 1 });
+            let active = active(control).map_or(-1, |at| at as i32);
+            let args = [text(&control.id), text(&rows.join("\n")), whole(active), whole(add), flag(moves), flag(seek)];
+            return self.runtime.call("SetSheets", &args).map(drop);
         }
         if control.items.is_empty() && self.form.controls.iter().all(|old| old.id != control.id || old.items.is_empty()) {
             return Ok(());
@@ -502,13 +515,19 @@ impl Board {
     }
 
     fn set(&self, control: &Control) -> Result<()> {
+        if matches!(control.kind, Kind::SheetTabs { .. }) {
+            return Ok(());
+        }
+        if let (Kind::Slider { .. }, Value::Number(value)) = (&control.kind, &control.value) {
+            return self.runtime.call("SetNumber", &[text(&control.id), number(*value)]).map(drop);
+        }
         if matches!(control.kind, Kind::Menu | Kind::Gallery { .. } | Kind::Tree { .. }) {
             let Value::Rows(rows) = &control.value else { return Ok(()) };
             let row = rows.first().filter(|row| **row < control.menu.len().max(control.tree.len())).map_or(-1, |row| *row as i32);
             return self.runtime.call("MarkRow", &[text(&control.id), whole(row)]).map(drop);
         }
         let value = match (&control.kind, &control.value) {
-            (Kind::Label { .. } | Kind::Group | Kind::Button { .. } | Kind::Spin | Kind::Hole | Kind::RibbonGroup, _) | (_, Value::None) => return Ok(()),
+            (Kind::Label { .. } | Kind::Group | Kind::Button { .. } | Kind::Spin | Kind::RibbonGroup, _) | (_, Value::None | Value::Number(_)) => return Ok(()),
             (_, Value::Text(value)) => value.replace('\n', "\r\n"),
             (_, Value::Flag(value)) => value.map_or("", |value| if value { "1" } else { "0" }).to_owned(),
             (Kind::Drop | Kind::Tabs | Kind::List { choose: Choose::One, .. }, Value::Rows(rows)) => {
@@ -570,7 +589,8 @@ impl Board {
             if old.caption != new.caption {
                 self.runtime.call("SetCaption", &[id(), text(&new.caption)])?;
             }
-            if old.items != new.items {
+            let sheets = matches!(new.kind, Kind::SheetTabs { .. }) && (&old.sheets, &old.kind, &old.value) != (&new.sheets, &new.kind, &new.value);
+            if old.items != new.items || sheets {
                 self.fill(new)?;
             }
             let other_rows = old.tree.len() != new.tree.len()
@@ -659,9 +679,6 @@ impl Board {
 
     fn focus_at(&mut self, id: &str, (start, length): (i32, i32)) -> Result<Vec<Event>> {
         self.choose()?;
-        if self.control(id).is_some_and(|control| control.kind == Kind::Hole) {
-            return Ok(vec![Event::EnteredHole { id: id.into(), forwards: true }]);
-        }
         self.runtime.call("Focus", &[text(id), whole(start), whole(length)])?;
         self.take()
     }
@@ -695,9 +712,6 @@ impl Board {
         let Some(target) = next.into_iter().find(|at| is_stop(*at)).map(|at| controls[at].clone()) else {
             return Ok(Vec::new());
         };
-        if target.kind == Kind::Hole {
-            return Ok(vec![Event::EnteredHole { id: target.id, forwards }]);
-        }
         self.focus(&target.id)
     }
 
@@ -711,6 +725,20 @@ impl Board {
     /// A key of the control with the focus. `kind` is `keydown` or `keyup`.
     pub fn key(&mut self, kind: &str, code: i16, shift: i16) -> Result<Vec<Event>> {
         const TAB: i16 = 9;
+        const ENTER: i16 = 13;
+        const SPACE: i16 = 32;
+        // CalcForms' own Enter always presses the default button, and Space no button. In a dialog of Windows both
+        // press the button that has the focus.
+        if matches!(code, ENTER | SPACE) && shift & 7 == 0
+            && let Some(id) = self.focused()?
+            && let Some(control) = self.form.controls.iter().find(|control| control.id == id && control.enabled)
+        {
+            match control.kind {
+                Kind::Button { .. } => return Ok(if kind == "keydown" { vec![Event::Pressed { id }] } else { Vec::new() }),
+                Kind::Toggle if code == ENTER => return self.key(kind, SPACE, shift),
+                _ => {}
+            }
+        }
         if code == TAB && shift & 6 == 0 {
             if kind != "keydown" {
                 return Ok(Vec::new());
@@ -795,6 +823,7 @@ impl Board {
                 let row = value.parse::<usize>().ok().and_then(|row| palette_rows(control).get(row).map(|row| row.0));
                 Value::Color(row.unwrap_or_default())
             }
+            Kind::Slider { .. } => Value::Number(value.parse().unwrap_or_default()),
             _ => Value::Rows(value.split(',').filter_map(|row| row.parse().ok()).collect()),
         };
         if !control.enabled || control.value == value {
@@ -846,6 +875,16 @@ impl Board {
                     events.push(Event::Chosen { id: id.into(), row: value.into() });
                     continue;
                 }
+                "dropped" => {
+                    let parts: Vec<usize> = rows();
+                    let tab = |at: usize| Some(self.form.controls.iter().find(|control| control.id == id)?.sheets.get(at)?.id.clone());
+                    if let [from, before, copies] = parts[..]
+                        && let Some(moved) = tab(from)
+                    {
+                        events.push(Event::Dropped { id: id.into(), tab: moved, before: tab(before), copies: copies == 1 });
+                    }
+                    continue;
+                }
                 "row" | "expand" | "check" => {
                     let mut parts = value.split(',');
                     let at = parts.next().and_then(|at| at.parse::<usize>().ok());
@@ -886,6 +925,7 @@ impl Board {
                 "text" => Value::Text(value.replace('\u{1}', "\n")),
                 "flag" => Value::Flag((!value.is_empty()).then_some(value == "1")),
                 "rows" => Value::Rows(rows()),
+                "number" => Value::Number(value.parse::<f64>().unwrap_or_default() / 1000.0),
                 "color" => Value::Color(match value {
                     "-2" => Pick::Automatic,
                     "-3" => Pick::NoColor,
@@ -939,6 +979,26 @@ impl Board {
         let marked = self.menu_state(id).ok().and_then(|state| state.0);
         let marked = marked.and_then(|at| item(self.control(id)?.menu.get(at)?));
         marked.is_some_and(|item| item.id == row)
+    }
+
+    /// The tabs of the sheets for the page: each stands where it is seen, one that isn't has no width.
+    fn sheet_places(&self, control: &Control, add: bool) -> Result<(Vec<[f64; 4]>, [f64; 4])> {
+        /// How wide the button for a new sheet is in CalcForms' SheetTabs.
+        const ADD: f64 = 19.5;
+        self.choose()?;
+        let said = self.runtime.call("SheetPlaces", &[text(&control.id)])?.as_bstr().map(|text| text.to_string()).unwrap_or_default();
+        let parts: Vec<f64> = said.split(',').filter_map(|part| part.parse::<f64>().ok()).map(|part| part / 100.0).collect();
+        let (scrolled, tabs) = parts.split_first().ok_or("the tabs say nothing")?;
+        let first = tabs.first().map_or(0.0, |left| left + scrolled);
+        let end = control.place.w - if add { ADD } else { 0.0 };
+        let mut places = Vec::new();
+        for tab in tabs.chunks_exact(2) {
+            let left = tab[0].clamp(first, end.max(first));
+            let right = (tab[0] + tab[1]).clamp(first, end.max(first));
+            places.push([left, 0.0, right - left, control.place.h]);
+        }
+        let last = places.last().map_or(first, |place| place[0] + place[2]);
+        Ok((places, [last, 0.0, ADD, control.place.h]))
     }
 
     /// Where each row of a menu, or each thing in a gallery, stands: left, top, width and height.
@@ -1032,6 +1092,7 @@ impl Board {
                 Value::Text(value) => entry["value"] = value.as_str().into(),
                 Value::Flag(value) => entry["value"] = (*value).into(),
                 Value::Rows(rows) => entry["value"] = rows.clone().into(),
+                Value::Number(value) => entry["value"] = (*value).into(),
                 Value::Face(face) => {
                     entry["value"] = face.on.into();
                 }
@@ -1076,6 +1137,22 @@ impl Board {
                 }
                 entry["menu"] = rows.into();
                 entry["count"] = place.into();
+            }
+            if let Kind::Slider { least, most, .. } = control.kind {
+                entry["least"] = least.into();
+                entry["most"] = most.into();
+            }
+            if let Kind::SheetTabs { add, .. } = control.kind {
+                let (places, last) = self.sheet_places(control, add.is_some())?;
+                let tab = |(at, tab): (usize, &SheetTab)| serde_json::json!({
+                    "at": at, "caption": tab.text, "enabled": tab.enabled, "vacant": tab.vacant, "marks": tab.marks,
+                    "notes": tab.notes.iter().map(|note| &note.2).collect::<Vec<_>>(), "place": places.get(at).unwrap_or(&last),
+                });
+                let mut tabs: Vec<_> = control.sheets.iter().enumerate().map(tab).collect();
+                tabs.extend(add.map(|on| serde_json::json!({
+                    "caption": "+", "enabled": on, "vacant": false, "marks": control.arrow_marks, "notes": [], "place": last,
+                })));
+                entry["menu"] = tabs.into();
             }
             if matches!(control.kind, Kind::Menu | Kind::Gallery { .. }) {
                 let marked = self.menu_state(&control.id)?.0;
@@ -1152,6 +1229,18 @@ fn tree_line(row: &TreeRow, words: &str) -> String {
 fn tree_words(row: &TreeRow) -> String {
     let words = [(!row.open, 'o'), (row.checked == Some(true), 'c'), (row.checked.is_none(), 'p')];
     words.iter().filter(|word| word.0).map(|word| word.1).collect()
+}
+
+/// A row for `SetSheets` of Host.bas.
+fn sheet_line(tab: &SheetTab) -> String {
+    let clean = |text: &str| text.replace(['\n', '\t'], " ");
+    let words = [
+        (tab.color.is_some_and(|color| color.1), 'l'), (tab.selected, 's'), (tab.in_span, 'r'), (!tab.enabled, 'd'), (tab.vacant, 'v'),
+    ];
+    let words: String = words.iter().filter(|word| word.0).map(|word| word.1).collect();
+    let color = tab.color.map_or(-1, |color| red_last(color.0));
+    let notes: String = tab.notes.iter().map(|note| format!("\t{}\t{}", clean(&note.0), red_last(note.1))).collect();
+    format!("{}\t{}\t{color}\t{words}{notes}", tab.id, clean(&tab.text))
 }
 
 /// Where everything in an unscrolled gallery stands, and how high it is.
@@ -1261,10 +1350,11 @@ fn kind_word(kind: &Kind) -> &'static str {
         Kind::Tabs => "tabs",
         Kind::RibbonButton { .. } => "ribbon",
         Kind::RibbonGroup => "ribbon-group",
-        Kind::Hole => "hole",
         Kind::Menu => "menu",
         Kind::Gallery { .. } => "gallery",
         Kind::Tree { .. } => "tree",
+        Kind::SheetTabs { .. } => "sheets",
+        Kind::Slider { .. } => "slider",
     }
 }
 
@@ -1322,7 +1412,6 @@ mod tests {
                     ..control("list", Kind::List { columns: vec![40.0, 40.0], choose: Choose::One, marks: false }, 9.0, 130.0, 100.0, 50.0)
                 },
                 Control { tab_stop: false, ..control("passed", Kind::Check, 200.0, 130.0, 60.0, 15.0) },
-                control("hole", Kind::Hole, 120.0, 130.0, 50.0, 50.0),
                 Control {
                     items: rows(&["red", "green"]),
                     value: Value::Rows(vec![1]),
@@ -1404,11 +1493,10 @@ mod tests {
         fewer.controls.retain(|control| control.id != "unseen");
         board.update(&fewer, look).unwrap();
         assert_eq!(board.selection().unwrap(), Some((4, 0)));
-        // The spin arrows take no focus; after the list comes the hole.
+        // The spin arrows take no focus; after the list comes the drop-down.
         board.focus("list").unwrap();
         assert_eq!(board.key("keydown", 40, 0).unwrap(), [Event::Changed { id: "list".into(), value: Value::Rows(vec![2]) }]);
-        assert_eq!(board.key("keydown", 9, 0).unwrap(), [Event::EnteredHole { id: "hole".into(), forwards: true }]);
-        board.focus_beside(Some("hole"), true).unwrap();
+        assert_eq!(board.key("keydown", 9, 0).unwrap(), []);
         assert_eq!(board.focused().unwrap().as_deref(), Some("drop"));
         assert_eq!(board.key("keydown", 38, 0).unwrap(), [Event::Changed { id: "drop".into(), value: Value::Rows(vec![0]) }]);
 
@@ -1515,6 +1603,98 @@ mod tests {
         time("half of the rows", &mut || board.update(&form, Look::default()).unwrap());
         form.controls[0].tree[3].checked = Some(true);
         time("one check", &mut || board.update(&form, Look::default()).unwrap());
+    }
+
+    #[test]
+    fn a_button_in_a_group_takes_the_focus_and_enter() {
+        let place = |x: f64| Place { x, y: 5.0, w: 40.0, h: 18.0 };
+        let inside = Control { caption: "Add".into(), parent: Some("own".into()), ..Control::new("own:add", Kind::Button { default: false }, place(5.0)) };
+        let form = Form {
+            title: "Group".into(), width: 200.0, height: 60.0,
+            controls: vec![
+                Control { caption: "Case".into(), ..Control::new("case", Kind::Check, place(100.0)) },
+                Control::new("own", Kind::Group, Place { x: 0.0, y: 0.0, w: 90.0, h: 40.0 }),
+                inside,
+                Control { caption: "OK".into(), ..Control::new("ok", Kind::Button { default: true }, place(150.0)) },
+            ],
+        };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        board.focus("case").unwrap();
+        board.focus("own:add").unwrap();
+        assert_eq!(board.focused().unwrap().as_deref(), Some("own:add"));
+        let pressed = || [Event::Pressed { id: "own:add".into() }];
+        assert_eq!(board.key("keydown", 13, 0).unwrap(), pressed());
+        assert_eq!(board.key("keyup", 13, 0).unwrap(), []);
+        assert_eq!(board.key("keydown", 32, 0).unwrap(), pressed());
+        assert_eq!(board.focused().unwrap().as_deref(), Some("own:add"));
+    }
+
+    #[test]
+    #[ignore = "a measurement"]
+    fn time_of_a_long_list() {
+        for count in [250, 1_000] {
+            let place = Place { x: 0.0, y: 0.0, w: 400.0, h: 90.0 };
+            let items = (0..count).map(|at| vec!["Sheet1".into(), format!("$A${at}"), "match".into(), String::new()]).collect();
+            let kind = Kind::List { columns: vec![60., 60., 100., 150.], choose: Choose::One, marks: false };
+            let list = Control { items, value: Value::Rows(Vec::new()), ..Control::new("list", kind, place) };
+            let mut form = Form { title: "List".into(), width: 400.0, height: 90.0, controls: vec![list] };
+            let time = |what: &str, run: &mut dyn FnMut()| {
+                let start = std::time::Instant::now();
+                run();
+                println!("{count} rows, {what}: {:?}", start.elapsed());
+            };
+            let mut board = None;
+            time("open", &mut || board = Some(Board::open(&form, Look::default()).unwrap()));
+            let mut board = board.unwrap();
+            time("drawing", &mut || drop(board.drawing().unwrap()));
+            time("described", &mut || drop(board.described().unwrap()));
+            form.controls[0].value = Value::Rows(vec![count - 1]);
+            time("the last row", &mut || board.update(&form, Look::default()).unwrap());
+            time("drawing", &mut || drop(board.drawing().unwrap()));
+        }
+    }
+
+    #[test]
+    fn sheet_tabs_scroll_and_say_where_one_was_dropped() {
+        let tab = |at: usize| SheetTab { id: format!("k{at}"), text: format!("Sheet{at}"), enabled: true, ..SheetTab::default() };
+        let tabs = Control {
+            sheets: (1..=3).map(tab).collect(),
+            value: Value::Rows(vec![0]),
+            ..Control::new("tabs", Kind::SheetTabs { add: Some(true), moves: true }, Place { x: 0.0, y: 0.0, w: 300.0, h: 20.0 })
+        };
+        let slider = Control {
+            value: Value::Number(100.0),
+            ..Control::new("zoom", Kind::Slider { least: 10.0, middle: 100.0, most: 400.0 }, Place { x: 300.0, y: 0.0, w: 80.0, h: 12.0 })
+        };
+        let mut form = Form { title: String::new(), width: 400.0, height: 20.0, controls: vec![tabs, slider] };
+        let look = Look::default();
+        let mut board = Board::open(&form, look).unwrap();
+        let places = |board: &mut Board| {
+            board.drawing().unwrap();
+            let menu = board.described().unwrap()[0]["menu"].clone();
+            menu.as_array().unwrap().iter().map(|tab| (tab["place"][0].as_f64().unwrap(), tab["place"][2].as_f64().unwrap())).collect::<Vec<_>>()
+        };
+        let all = places(&mut board);
+        assert_eq!(all.len(), 4, "three tabs and the button");
+        assert!(all.iter().all(|place| place.1 > 15.0), "{all:?}");
+        let middle = |at: usize| (all[at].0 + all[at].1 / 2.0) as i32;
+        // The first tab goes to the end.
+        board.mouse("mousedown", middle(0), 8, 1, 0).unwrap();
+        board.mouse("mousemove", middle(1), 8, 1, 0).unwrap();
+        board.mouse("mousemove", middle(3), 8, 1, 0).unwrap();
+        let dropped = Event::Dropped { id: "tabs".into(), tab: "k1".into(), before: None, copies: false };
+        assert_eq!(board.mouse("mouseup", middle(3), 8, 1, 0).unwrap(), [dropped]);
+        // A new active tab comes into view, and one that is scrolled away has no width.
+        form.controls[0].sheets = (1..=20).map(tab).collect();
+        form.controls[0].value = Value::Rows(vec![19]);
+        board.update(&form, look).unwrap();
+        let many = places(&mut board);
+        assert!(many[19].1 > 15.0 && many[0].1 == 0.0, "{many:?}");
+        // The slider says its value when it is let go.
+        board.mouse("mousedown", 340, 6, 1, 0).unwrap();
+        board.mouse("mousemove", 378, 6, 1, 0).unwrap();
+        let events = board.mouse("mouseup", 378, 6, 1, 0).unwrap();
+        assert!(matches!(&events[..], [Event::Changed { id, value: Value::Number(value) }] if id == "zoom" && *value > 300.0), "{events:?}");
     }
 
     #[test]

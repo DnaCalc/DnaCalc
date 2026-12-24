@@ -102,7 +102,6 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, sp
         shown: |_, field| field != NAME && field != LOOKS,
         changed: Family::unlinked,
         press: Family::unlinked,
-        custom: Family::no_custom,
         commit: |_, _| Ok(Commit::Nothing),
         act: Family::no_act,
         done: Family::no_done,

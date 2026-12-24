@@ -50,7 +50,6 @@ pub(super) static FAMILY: Family = Family {
             crate::dialog::say(session, message);
         }
     },
-    custom: Family::no_custom,
     commit: |state, _| {
         if state.flag(PASTE_LIST) == Some(true) {
             return Err("Use Paste List to write the name list.".into());

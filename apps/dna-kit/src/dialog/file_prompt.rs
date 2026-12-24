@@ -129,7 +129,7 @@ pub(super) fn view(asked: Asked, prompt: FilePrompt) -> impl IntoView {
         _ => {}
     };
     let kind = if opens { "open-file" } else { "save-file" };
-    let drawn = Drawn { kind, position: None, question, handle: Handle::default(), icon: None, on_event, key: |_: &str| false };
+    let drawn = Drawn { kind, position: None, question, handle: Handle::default(), on_event, key: |_: &str| false };
     view! {
         {frame(asked, drawn, cancel)}
         {opens.then(|| view! {

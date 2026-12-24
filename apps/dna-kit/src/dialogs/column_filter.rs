@@ -1,6 +1,7 @@
 //! Custom AutoFilter and Top 10 AutoFilter, which the menu of a filter arrow opens.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::about;
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::{ColumnFilter, FilterCondition, FilterContent, FilterTest, ModelChange, query::ColumnFilterChoices};
 use leptos::prelude::*;
@@ -85,7 +86,6 @@ const fn family(id: &'static str, command: &'static str, label: &'static str) ->
         changed: Family::unlinked,
         press: Family::unlinked,
         act: Family::no_act,
-        custom: column,
         commit: custom,
         done: Family::no_done,
         modal: true,
@@ -112,7 +112,7 @@ fn custom_spec() -> Spec {
             id: "custom-column-filter",
             label: "Custom AutoFilter",
             fields: vec![
-                Field::new(COLUMN, "", Kind::Custom),
+                Field::new(COLUMN, "", Kind::Own(&ABOUT)),
                 Field::new(FIRST, "&Condition", tests()),
                 Field::new(FIRST_VALUE, "&Value", Kind::Combo(Vec::new())),
                 Field::new(JOIN, "", Kind::Options(vec![Choice::new("and", "&And"), Choice::new("or", "&Or")])),
@@ -125,10 +125,10 @@ fn custom_spec() -> Spec {
 }
 
 /// The column the dialog filters.
-fn column(session: Session, _: FieldId) -> AnyView {
-    let name = move || session.local::<OpenArrow>().0.with(|arrow| arrow.as_ref().map(|arrow| arrow.choices.name.clone()));
-    view! { <p>"Show rows where: " <strong data-dnacalc="column-filter-name">{name}</strong></p> }.into_any()
-}
+static ABOUT: Own = Own::drawn(|session| {
+    let name = session.local::<OpenArrow>().0.with(|arrow| arrow.as_ref().map(|arrow| arrow.choices.name.clone()));
+    about("Show rows where:", &name.unwrap_or_default(), "column-filter-name")
+});
 
 fn start_custom(session: Session, _: &Target, state: &mut State) -> Live<()> {
     with_arrow(session, |arrow| {

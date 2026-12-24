@@ -1,6 +1,7 @@
 //! Label Filter, Date Filter, Value Filter and Top 10 Filter of a PivotTable's filter arrow.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::about;
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::{ModelChange, PivotRule, PivotTest, PivotTop, query::PivotFilterChoices};
 use leptos::prelude::*;
@@ -92,20 +93,22 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, sp
         changed: Family::unlinked,
         press: Family::unlinked,
         act: Family::no_act,
-        custom: |session, _| {
-            let name = move || session.local::<OpenArrow>().0.with(|arrow| arrow.as_ref().map(|arrow| field_name(&arrow.choices)));
-            view! { <p>"Show items of: " <strong data-dnacalc="pivot-filter-field">{name}</strong></p> }.into_any()
-        },
         commit: filter,
         done: Family::no_done,
         modal: true,
     }
 }
 
+/// Whose items are filtered.
+static ABOUT: Own = Own::drawn(|session| {
+    let name = session.local::<OpenArrow>().0.with(|arrow| arrow.as_ref().map(|arrow| field_name(&arrow.choices)));
+    about("Show items of:", &name.unwrap_or_default(), "pivot-filter-field")
+});
+
 pub static FAMILIES: [Family; 4] = [
     family("pivot-label-filter", LABELS, "Label Filter", |_| {
         spec("pivot-label-filter", "Label Filter", vec![
-            Field::new(NAME, "", Kind::Custom),
+            Field::new(NAME, "", Kind::Own(&ABOUT)),
             Field::new(TEST, "&Label", Kind::DropDown(vec![Choice::new("", "")])),
             Field::new(FIRST, "&Text", Kind::Edit { max_length: 255 }),
             Field::new(UPPER, "&And", Kind::Edit { max_length: 255 }),
@@ -116,7 +119,7 @@ pub static FAMILIES: [Family; 4] = [
         commit: filter_dates,
         ..family("pivot-date-filter", DATES, "Date Filter", |_| {
             spec("pivot-date-filter", "Date Filter", vec![
-                Field::new(NAME, "", Kind::Custom),
+                Field::new(NAME, "", Kind::Own(&ABOUT)),
                 Field::new(TEST, "&Condition", Kind::DropDown(vec![Choice::new("", "")])),
                 Field::new(FIRST, "&Date", Kind::Edit { max_length: 255 }),
                 Field::new(UPPER, "&And", Kind::Edit { max_length: 255 }),
@@ -126,7 +129,7 @@ pub static FAMILIES: [Family; 4] = [
     },
     family("pivot-value-filter", VALUES, "Value Filter", |_| {
         spec("pivot-value-filter", "Value Filter", vec![
-            Field::new(NAME, "", Kind::Custom),
+            Field::new(NAME, "", Kind::Own(&ABOUT)),
             Field::new(MEASURE, "&Value field", Kind::DropDown(vec![Choice::new("", "")])),
             Field::new(TEST, "&Condition", Kind::DropDown(vec![Choice::new("", "")])),
             Field::new(FIRST, "&Number", Kind::Edit { max_length: 255 }),
@@ -135,7 +138,7 @@ pub static FAMILIES: [Family; 4] = [
     }),
     family("pivot-top-filter", TOP_TEN, "Top 10 Filter", |_| {
         spec("pivot-top-filter", "Top 10 Filter", vec![
-            Field::new(NAME, "", Kind::Custom),
+            Field::new(NAME, "", Kind::Own(&ABOUT)),
             Field::new(END, "&Show", Kind::DropDown(vec![Choice::new("top", "Top"), Choice::new("bottom", "Bottom")])),
             Field::new(AMOUNT, "&How many", Kind::Edit { max_length: 255 }),
             Field::new(UNIT, "&Of", Kind::DropDown(vec![

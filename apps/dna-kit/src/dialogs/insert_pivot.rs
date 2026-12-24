@@ -87,7 +87,6 @@ pub static FAMILY: Family = Family {
     shown: |_, field| field != SHEETS,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         let source = reference(state, RANGE, target.sheet).ok_or("Data source reference is not valid.")?;
         let to = if state.choice(PLACE) == Some(HERE) {
@@ -142,7 +141,6 @@ pub static MOVE: Family = Family {
     shown: |_, field| field != SHEETS,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         let to = reference(state, LOCATION, target.sheet).filter(|area| area.0 == area.1).ok_or("Reference isn't valid.")?.0;
         Ok(Commit::Edit(target.batch("Move PivotTable", ModelChange::MovePivot { at: target.active, to })))

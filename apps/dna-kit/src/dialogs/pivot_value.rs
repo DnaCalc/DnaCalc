@@ -2,7 +2,8 @@
 //! as. The names are those of Microsoft's pages "Summarize values in a PivotTable" and "Show different calculations in
 //! PivotTable value fields". Its number format is not offered.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::about;
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::pivots::{ActivePivot, SUMMARIES, automatic_caption};
 use crate::{Live, Session, Watch};
 use calc_skin::{
@@ -69,7 +70,7 @@ pub static FAMILY: Family = Family {
             id: "summarize",
             label: "Summarize Values By",
             fields: vec![
-                Field::new(SOURCE, "", Kind::Custom),
+                Field::new(SOURCE, "", Kind::Own(&ABOUT)),
                 Field::new(NAME, "&Custom Name:", Kind::Edit { max_length: 255 }),
                 Field::new(SUMMARY, "&Summarize value field by", Kind::List(
                     SUMMARIES.iter().map(|(_, id, label)| Choice::new(*id, *label)).collect(), 6)),
@@ -143,12 +144,6 @@ pub static FAMILY: Family = Family {
     },
     press: Family::unlinked,
     act: Family::no_act,
-    custom: |session, _| {
-        let name = move || chosen(session).and_then(|(facts, at)| {
-            facts.fields.get(facts.arrangement.values[at].field as usize).map(|field| field.name.clone())
-        });
-        view! { <p>"Source Name: " <strong data-dnacalc="pivot-value-source">{name}</strong></p> }.into_any()
-    },
     commit: |state, target| {
         let ((facts, at), summary) = held(state).zip(summary(state)).ok_or("Choose how to summarize the values.")?;
         let name = state.text(NAME).trim();
@@ -172,6 +167,14 @@ pub static FAMILY: Family = Family {
     done: Family::no_done,
     modal: true,
 };
+
+/// The field of the source whose values it sums up.
+static ABOUT: Own = Own::drawn(|session| {
+    let name = chosen(session).and_then(|(facts, at)| {
+        facts.fields.get(facts.arrangement.values[at].field as usize).map(|field| field.name.clone())
+    });
+    about("Source Name:", &name.unwrap_or_default(), "pivot-value-source")
+});
 
 fn chosen(session: Session) -> Option<(PivotFacts, usize)> {
     let facts = session.local::<ActivePivot>().0.get()?;
