@@ -10,16 +10,20 @@ Open an Excel workbook, recalculate it with the DNA Calc engine, and compare, re
   dnacalc serve                       open the printed URL in Firefox or Chromium; Ctrl+C stops it
   dnacalc --help | --version
 
-Add --json for one JSON document on stdout. The file's VBA project runs only with
---macro-level guarded (operating-system services refused; safe is accepted as an alias) or unguarded;
-the default is off.
-Exit status: 0 done (diff: all cells matched), 1 done with differing or refused cells, 2 usage
-or a typed refusal. A formula the engine does not model is a counted refusal, never a pass.
+Add --json for one JSON document on stdout. The macros in a workbook run
+only when you allow them: with --macro-level guarded they can work on the workbook but cannot reach
+your files or other programs, and with --macro-level unguarded they can do anything you can. Without
+the option macro security is Off and no macro runs. https://dnacalc.com/help/macros/
+Exit status: 0 done (diff: all cells matched), 1 done with differing or refused cells, 2 wrong usage
+or something dnacalc cannot do. A formula that DNA Calc cannot calculate is refused, which means that
+it says what is missing and gives no value. diff counts it as a failure.
 
 serve carries the workbook page inside the executable. Its WebSocket uses the native workbook
 worker. Open and save use your browser's file picker and downloads. It binds only to 127.0.0.1,
 chooses a free port and a fresh private URL each run; keep that URL private. --port N selects a
-port. Macros start off, as in the web app; XLL and COM add-ins are unavailable on Linux.
+port. Macros do not run until you allow them in the page.
+Add-ins written in VBA load as they are; .xll files and COM add-ins are Windows programs and do not.
+https://dnacalc.com/help/add-ins/
 
 Install: unpack the tarball and copy `dnacalc` anywhere on PATH, or install the .deb
 (`sudo apt install ./dnacalc_@VERSION@_amd64.deb`).

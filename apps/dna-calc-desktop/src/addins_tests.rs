@@ -508,3 +508,15 @@ fn recompiled_excel_dna_add_ins_show_a_chart_and_a_form() {
     post(&orders, json!({ "ready": true }));
     wait("the form", &says("Save order"));
 }
+
+/// The help page's table of which add-ins load in this program is what the program offers.
+#[test]
+fn the_help_page_says_which_addins_load_here() {
+    let place = if cfg!(windows) { "Windows app" } else { "Linux app" };
+    let guide = include_str!("../../../docs/user/add-ins.md");
+    for route in routes(cfg!(windows)) {
+        let loads = !matches!(route.way, AddinWay::Refused { .. });
+        let says = calc_skin_host::guide_says_it_loads(guide, route.kind, place);
+        assert_eq!(says, Some(loads), "docs/user/add-ins.md, column {place}, {:?}", route.kind);
+    }
+}

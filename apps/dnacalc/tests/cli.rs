@@ -325,7 +325,7 @@ fn run_calls_a_project_function_under_each_macro_level() {
     // The default level is off: a typed refusal, exit 2, and nothing runs.
     let (report, code, _) = dnacalc(&["run", &book, "--macro", "DnaSimple.SimpleNeg", "--arg", "4", "--json"]);
     assert_eq!(code, 2);
-    assert!(report["error"].as_str().unwrap().contains("macro level is off"));
+    assert!(report["error"].as_str().unwrap().contains("macro security is Off"));
     // A function the project does not have is refused, not invented.
     let (report, code, _) = dnacalc(&["run", &book, "--macro", "DnaSimple.NoSuchProc", "--macro-level", "guarded", "--json"]);
     assert_eq!(code, 2, "{report}");
@@ -1617,7 +1617,7 @@ End Function
         off["error"]
             .as_str()
             .unwrap()
-            .contains("macro level is off")
+            .contains("macro security is Off")
     );
     let (guarded, code, _) = run("guarded");
     assert_eq!(code, 1, "{guarded}");
@@ -1806,7 +1806,7 @@ End Sub"#,
         assert_eq!(code, 2, "{report}");
         let failure = report["error"].as_str().unwrap();
         assert!(
-            failure.contains(level) && failure.contains("unguarded"),
+            failure.to_lowercase().contains(level) && failure.contains("unguarded"),
             "{failure}"
         );
     }
@@ -2010,7 +2010,7 @@ End Function
         reply["error"]
             .as_str()
             .unwrap()
-            .contains("macro level is off"),
+            .contains("macro security is Off"),
         "{reply}"
     );
 }

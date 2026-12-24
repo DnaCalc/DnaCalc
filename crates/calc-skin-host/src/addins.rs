@@ -135,6 +135,23 @@ pub fn vba_addin_features(addin: &LoadedVbaAddin) -> AddinFeatures {
 const WINDOWS_XLL: &str =
     "An XLL is a Windows program file, and a page cannot run one. Load it in DNA Calc for Windows.";
 
+/// Whether the help page (docs/user/add-ins.md, given as `guide`) says that add-ins of `kind` load in the column
+/// `place` of its table. Each program's tests compare this with the routes it offers.
+pub fn guide_says_it_loads(guide: &str, kind: AddinKind, place: &str) -> Option<bool> {
+    let row = match kind {
+        AddinKind::Vba => "VBA add-in",
+        AddinKind::Xll if place == "Windows app" => "XLL add-in, as built for Windows",
+        AddinKind::Xll => "XLL add-in, built again",
+        AddinKind::Com => "COM add-in",
+        AddinKind::Office => "Office Add-in",
+    };
+    let mut table = guide.lines().skip_while(|line| !line.starts_with("| Add-in |")).take_while(|line| line.starts_with('|'));
+    let cells = |line: &'_ str| -> Vec<String> { line.split('|').map(|cell| cell.trim().to_owned()).collect() };
+    let column = cells(table.next()?).iter().position(|cell| cell == place)?;
+    let answer = cells(table.find(|line| line.starts_with(&format!("| {row}")))?);
+    Some(answer.get(column)? == "Yes")
+}
+
 /// The routes of a program that takes its add-ins from a page.
 pub fn page_addin_routes() -> Vec<AddinRoute> {
     let refused = |reason: &str| AddinWay::Refused { reason: reason.into() };

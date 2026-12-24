@@ -1,22 +1,26 @@
 <article>
   <p class="site-kicker">Platforms</p>
   <h1>The browser, Linux and Windows from one code base</h1>
-  <p class="site-lede">The engine and the page are the same Rust code on every host. What differs is what the host can load, and DNA Calc says so instead of failing quietly.</p>
+  <p class="site-lede">The engine and the page are the same Rust code on every host. What differs is which macros and add-ins can run there. DNA Calc tells you when something cannot.</p>
   <div class="site-table"><table>
     <thead><tr><th scope="col"></th><th scope="col">Browser</th><th scope="col">Linux</th><th scope="col">Windows desktop</th></tr></thead>
     <tbody>
-      <tr><th scope="row">How it runs</th><td>WebAssembly in a tab</td><td><code>dnacalc</code>, a static x86-64 executable</td><td>A desktop application on WebView2</td></tr>
-      <tr><th scope="row">Open, recalculate, save</th><td>Yes. Files come from the file picker and save as downloads.</td><td>Yes, from the command line, or in a browser with <code>dnacalc serve</code>.</td><td>Yes</td></tr>
-      <tr><th scope="row">Workbook VBA</th><td>Yes. Macros start Off.</td><td>Yes. Off unless <code>--macro-level</code> is given.</td><td>Yes</td></tr>
-      <tr><th scope="row">Native XLL and COM add-ins</th><td>No</td><td>No</td><td>Yes, x64</td></tr>
-      <tr><th scope="row">Get it</th><td><a href="/app/">Open the app</a></td><td><a href="/download/">Package names</a>; not yet published</td><td><a href="/download/">Package names</a>; not yet published</td></tr>
+      <tr><th scope="row">How it runs</th><td>WebAssembly in a tab</td><td>A desktop application, and <code>dnacalc</code>, a program for the terminal and for scripts</td><td>A desktop application on WebView2</td></tr>
+      <tr><th scope="row">Open, recalculate, save</th><td>Yes. Files come from the file picker and save as downloads.</td><td>Yes</td><td>Yes</td></tr>
+      <tr><th scope="row">A workbook's macros (VBA)</th><td>Yes, one macro at a time, after you allow it</td><td>Yes, after you allow it</td><td>Yes, after you allow it</td></tr>
+      <tr><th scope="row">VBA add-ins (<code>.xlam</code>)</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+      <tr><th scope="row">XLL add-ins</th><td>Not the Windows file. Built again from source: yes.</td><td>Not the Windows file. Built again from source: yes.</td><td>Yes, 64-bit</td></tr>
+      <tr><th scope="row">COM add-ins</th><td>No</td><td>No</td><td>Yes</td></tr>
+      <tr><th scope="row">Office Add-ins (JavaScript)</th><td>Yes</td><td>Not yet</td><td>Not yet</td></tr>
+      <tr><th scope="row">Get it</th><td><a href="/app/">Open the app</a></td><td>A first release <a href="https://github.com/DnaCalc/DnaCalc/blob/master/deploy/linux/omarchy/README.md">for Omarchy</a>; the general <a href="/download/">package</a> is not yet published</td><td><a href="/download/">Package names</a>; not yet published</td></tr>
     </tbody>
   </table></div>
-  <p class="site-note">There is no macOS build. Printing and some drawing objects are in progress on every host.</p>
+  <p>Macros do not run until you allow them, and you decide how much they may do: <a href="/help/macros/">Macros in DNA Calc</a>. <a href="/help/add-ins/">Add-ins in DNA Calc</a> explains the kinds of add-in and what "built again" takes.</p>
+  <p class="site-note">There is no macOS build. Printing and some drawing objects are in progress everywhere.</p>
   <h2>In the browser</h2>
   <p>Calculation runs in your browser. The site's content security policy lets its pages connect only to this site. <a href="/web/">More about the browser app →</a></p>
   <h2>On Linux</h2>
-  <p><code>dnacalc serve</code> carries the workbook page inside the executable, binds to 127.0.0.1 and prints a private address to open in Firefox or Chromium. <a href="/developers/engine/">The runner's commands →</a></p>
+  <p>The desktop application has the same window as on Windows. Without it, <code>dnacalc serve</code> carries the workbook page inside the executable, binds to 127.0.0.1 and prints a private address to open in Firefox or Chromium. <a href="/developers/engine/">The runner's commands →</a></p>
   <h2>On Windows</h2>
-  <p>The desktop preview adds the hosts that need Windows: native XLL add-ins, COM, and .xlam add-ins loaded from the Add-ins panel. <a href="/desktop/">More about DNA Calc for Windows →</a></p>
+  <p>The Windows app also loads the add-ins that are Windows programs: <code>.xll</code> files and COM add-ins. <a href="/desktop/">More about DNA Calc for Windows →</a></p>
 </article>

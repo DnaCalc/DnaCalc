@@ -16,8 +16,14 @@ On another distribution, install WebKitGTK 4.1 (Fedora and Arch: webkit2gtk-4.1)
 dna-calc-@VERSION@-linux-x64.tar.gz over /usr/local, or run bin/dna-calc from where you unpacked it.
 
 Settings are kept in ~/.config/dnacalc and the window's own data in ~/.local/share/dnacalc/webview.
-Macros start off; choose their level under Macros in the program. An add-in for Windows (.xll) or a
-COM add-in does not load here: an add-in must be built for Linux.
+Macros in a workbook do not run until you allow them. The setting is called macro security and has
+three levels: Off, where no macro runs and where you start; Guarded, where macros can work on the
+workbook but cannot reach your files or other programs; and Unguarded, where they can do anything
+you can. Choose it in the program under View, Macros. https://dnacalc.com/help/macros/
+
+Add-ins written in VBA (.xlam) load as they are. An .xll file or a COM add-in is a Windows program
+and does not load here, but the source of an .xll add-in can often be built again for Linux.
+https://dnacalc.com/help/add-ins/
 
 LICENSE is the MIT licence of DNA Calc. THIRD-PARTY-NOTICES.txt lists the notices of ported code and
 the crates linked in. https://dnacalc.com

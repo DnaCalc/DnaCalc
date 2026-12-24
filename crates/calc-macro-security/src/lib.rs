@@ -69,6 +69,18 @@ impl MacroSecurity {
         }
     }
 
+    /// What the level means, in one sentence. The program shows it beside the level, and the help page
+    /// (docs/user/macros.md) and the site say the same words.
+    pub fn meaning(self) -> &'static str {
+        match self {
+            Self::Off => "No macro runs until you enable the macros of a file. DNA Calc starts at this level.",
+            Self::Guarded => {
+                "Macros can read and change the workbook, but cannot reach your files, your settings, other programs or the network."
+            }
+            Self::Unguarded => "Macros can do anything you can do on this computer, as when you enable macros in Excel.",
+        }
+    }
+
     /// The level a stored or typed key names (case and surrounding space ignored).
     /// The former name `safe` is accepted as an alias for `guarded` (dc-8ovd).
     pub fn parse(text: &str) -> Option<Self> {
@@ -240,6 +252,17 @@ mod tests {
             Some(MacroSecurity::Guarded)
         );
         assert_eq!(MacroSecurity::parse("yes"), None);
+    }
+
+    /// The help page has a row for each level, in the program's own words.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_help_page_says_what_each_level_means() {
+        let page = std::str::from_utf8(include_bytes!("../../../docs/user/macros.md")).unwrap();
+        for level in MacroSecurity::ALL {
+            let row = format!("| **{}** | {} |", level.label(), level.meaning());
+            assert!(page.contains(&row), "docs/user/macros.md needs this row:\n{row}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -178,6 +178,32 @@ pub enum Capability {
 }
 
 impl Capability {
+    /// Every capability, in the order the help page lists them.
+    pub const ALL: [Self; 14] = [
+        Self::FsRead, Self::FsWrite, Self::Process, Self::Env, Self::Settings, Self::Ffi, Self::ComActivate,
+        Self::UiKeys, Self::Network, Self::ProjectWrite, Self::UiDialog, Self::UiFileDialog, Self::Clipboard, Self::Print,
+    ];
+
+    /// What a macro does with it, in the words of the help page (docs/user/macros.md).
+    pub const fn in_words(self) -> &'static str {
+        match self {
+            Self::FsRead => "Read files on your computer",
+            Self::FsWrite => "Write, rename or delete files",
+            Self::Process => "Start another program",
+            Self::Env => "Read the computer's environment variables",
+            Self::Settings => "Read or write saved program settings",
+            Self::Ffi => "Call a library outside DNA Calc (VBA's `Declare`)",
+            Self::ComActivate => "Use another program's objects, such as Word's (`CreateObject`)",
+            Self::UiKeys => "Press keys for you (`SendKeys`)",
+            Self::Network => "Reach the network or open a web address",
+            Self::ProjectWrite => "Change VBA code",
+            Self::UiDialog => "Show a message or ask you for input",
+            Self::UiFileDialog => "Ask you to choose a file",
+            Self::Clipboard => "Use the clipboard",
+            Self::Print => "Print",
+        }
+    }
+
     /// The stable spelling shared by the descriptor overlay and execution policy.
     pub fn key(self) -> &'static str {
         match self {
@@ -752,5 +778,22 @@ impl Descriptor {
             .into_iter()
             .find(|m| m.name.eq_ignore_ascii_case(name))
             .map(|m| m.dispid)
+    }
+}
+
+#[cfg(test)]
+mod guide_tests {
+    use super::Capability;
+
+    /// The help page's table of what a Guarded macro can do is the policy's own list.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_help_page_lists_what_guarded_allows() {
+        let page = std::str::from_utf8(include_bytes!("../../../docs/user/macros.md")).unwrap();
+        for capability in Capability::ALL {
+            let answer = if capability.allowed_in_guarded() { "Yes" } else { "No" };
+            let row = format!("| {} | {answer} |", capability.in_words());
+            assert!(page.contains(&row), "docs/user/macros.md needs this row:\n{row}");
+        }
     }
 }

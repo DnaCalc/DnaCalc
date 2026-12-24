@@ -54,8 +54,8 @@ gives the reason.
 
 - Office Add-ins load only in the browser. Their functions, task panes and pane buttons work. Their dialogs, their own ribbon buttons
   and signing in do not.
-- An XLL add-in that was built again for Linux gives the Linux app its worksheet functions. Its commands and task panes do not work
-  there yet.
+- The commands of an XLL add-in that was built again for Linux or the browser are run from the Add-ins window. Its own ribbon buttons and
+  menus do not appear. The first Omarchy release, 0.1.0, has only the functions of such an add-in.
 - Ribbon buttons of a VBA add-in do not appear. Its functions work.
 
 If you write add-ins, the [developer pages](https://dnacalc.com/developers/addins/) have the tests and what they cover.
