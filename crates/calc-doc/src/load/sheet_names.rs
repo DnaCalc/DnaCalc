@@ -42,10 +42,18 @@ fn named(text: &str, name: &str) -> bool {
             return false;
         }
         // `Sheet1!A1`, `'Sheet 1'!A1`, `Sheet1:Sheet3!A1`, and the attribute of a pivot table's source.
-        after.starts_with(['!', '\'', ':'])
+        after.starts_with(['!', '\''])
+            || after.strip_prefix(':').is_some_and(ends_a_span)
             || after.starts_with(['"'])
                 && before.strip_suffix('"').is_some_and(|before| before.trim_end().ends_with("sheet="))
     })
+}
+
+/// Whether `text`, which follows a name and a colon, is the last sheet of a span and its `!`. The drive of a path
+/// (`C:\Books\`), the prefix of an XML name (`r:id`) and a range of columns (`C:C`) are not: no sheet's name has any of
+/// the other characters looked for.
+fn ends_a_span(text: &str) -> bool {
+    text.find(['!', '\\', '/', '?', '*', '[', ']', ':']).is_some_and(|at| text[at..].starts_with('!'))
 }
 
 /// The characters XML and a relationship's target hide: entities and percent signs.
@@ -245,5 +253,23 @@ pub(crate) fn in_workbook(package: &Package, workbook: &str, names: &[String]) -
     match element_naming(&xml, names, |name| !matches!(name, "sheets" | "definedNames")) {
         Ok(None) => related(package, workbook, names, false, &mut BTreeSet::new()),
         _ => Some("a setting of the workbook"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_a_sheet;
+
+    /// A sheet may be called `C` or `R`: a drive, an XML prefix or a range of columns doesn't name it, a span does.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_971p__a_colon_after_a_name_is_a_reference_only_in_a_span_of_sheets() {
+        let names = |text: &str, name: &str| names_a_sheet(text, &[name.to_owned()]);
+        assert!(!names(r#"<x15ac:absPath url="C:\Books\"/>"#, "C"));
+        assert!(!names(r#"<pivotCache cacheId="1" r:id="rId4"/>"#, "R"));
+        assert!(!names("SUM(C:C)", "C"));
+        for text in ["SUM(C:Y!A1)", "SUM(X:C!A1)", "SUM('C:My data'!A1)", "C!A1", "'C'!A1"] {
+            assert!(names(text, "C"), "{text}");
+        }
     }
 }
