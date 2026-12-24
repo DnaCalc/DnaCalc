@@ -314,9 +314,19 @@
     keys.setAttribute("role", "group");
     keys.setAttribute("aria-label", label);
     var last = null, waiting = null, sentAt = 0;
+    // Where the left button is held down, and the clock of its next repeat.
+    var held = null, repeats = 0, clock = 0;
+
+    function letGo() {
+      clearTimeout(clock);
+      held = null;
+      repeats = clock = 0;
+    }
+    ["mouseup", "lostpointercapture"].forEach(function (kind) { canvas.addEventListener(kind, letGo); });
 
     function mouse(kind, event) {
       var at = [Math.round(event.offsetX / ZOOM), Math.round(event.offsetY / ZOOM)];
+      if (held) { held = at; }
       // MSForms' numbers for the buttons: left 1, right 2, middle 4.
       var button = kind === "mousemove" ? event.buttons & 7 : [1, 4, 2][event.button] || 0;
       send(["mouse", kind, at[0], at[1], button, shift(event)].join("\t"));
@@ -347,7 +357,11 @@
     ["mousedown", "mouseup"].forEach(function (kind) {
       canvas.addEventListener(kind, function (event) {
         // As in Windows, the second press of a double click comes in place of a mousedown.
-        if (kind === "mousedown") { event.preventDefault(); reader.focus(); }
+        if (kind === "mousedown") {
+          event.preventDefault();
+          reader.focus();
+          if (event.button === 0) { held = [0, 0]; }
+        }
         mouse(kind === "mousedown" && event.detail % 2 === 0 ? "dblclick" : kind, event);
       });
     });
@@ -391,6 +405,16 @@
     return {
       describe: reader.describe,
       point: function (pointer) { canvas.style.cursor = POINTERS[pointer] || "default"; },
+      // The runtime says so after each turn while the press repeats. The next repeat waits for that, so
+      // that they never pile up.
+      repeat: function (delay) {
+        if (!held || clock) { return; }
+        clock = setTimeout(function () {
+          clock = 0;
+          repeats += 1;
+          send(["mouse", "repeat", held[0], held[1], 1, 0].join("\t"));
+        }, repeats ? delay : delay * 5);
+      },
       draw: function (state) { take(state.pictures); shown = state; show(state); }
     };
     function show(state) {
