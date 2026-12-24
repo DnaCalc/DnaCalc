@@ -20291,7 +20291,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-prompt=msgbox] h2", "Figures")),
             Action::Wait(Check::Js(
                 "the box shows its text, icon and buttons, and its second button is the default",
-                "document.querySelector('#dna-prompt-text').textContent === 'Keep the figures?\\r\\nThey are not saved.' && !!document.querySelector('[data-prompt-icon=question]') && [...document.querySelectorAll('[data-prompt=msgbox] footer button')].map(b => b.textContent).join() === 'Yes,No,Cancel' && document.activeElement.dataset.promptButton === '7'",
+                "document.querySelector('#dna-prompt-text').textContent === 'Keep the figures?\\nThey are not saved.' && !!document.querySelector('[data-prompt-icon=question]') && [...document.querySelectorAll('[data-prompt=msgbox] [data-prompt-button]')].map(b => b.textContent).join() === 'Yes,No,Cancel' && document.activeElement.dataset.promptButton === '7'",
             )),
             Action::Wait(Check::Text("[data-cell=B2]", "1")),
             Action::Wait(Check::Text("[data-cell=B3]", "")),
