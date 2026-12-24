@@ -3,7 +3,6 @@
 loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
 loaded | refused one way: Sorting moving multirow or blocked array formulas*	dc-v3ikr.31
 loaded | refused one way: the edit would change part of the array*	dc-v3ikr.53
-refusal | Excel always takes this step: the edit was refused: the document refused the edit: Renaming or deleting sheets with layout*	dc-v3ikr.54
 loaded | value nothing for b | calc-mode formula*	dc-v3ikr.55
 loaded | value nothing for n | calc-mode formula*	dc-v3ikr.55
 settled | no value under manual calculation | calc-mode calculate-sheet cut*	dc-v3ikr.55
@@ -14,3 +13,7 @@ undo | undo refused | data-table delete-*	dc-v3ikr.54
 undo | undo leaves a cell without its value | calc-mode delete-rows delete-sheet*	dc-v3ikr.55
 undo | undo leaves a cell without its value | array calc-mode | =IF(R,N,SEQUENCE(N))*	dc-v3ikr.55
 undo | redo leaves a cell without its value | array calc-mode | =IF(R,N,SEQUENCE(N))*	dc-v3ikr.55
+loaded | refused one way: AutoFilter cannot read unloaded data*	dc-v3ikr.53
+loaded | value nothing for n | calc-mode insert-rows*	dc-v3ikr.55
+settled | no value under manual calculation | calc-mode data-table*	dc-v3ikr.55
+undo | redo leaves a cell without its value | calc-mode data-table*	dc-v3ikr.55

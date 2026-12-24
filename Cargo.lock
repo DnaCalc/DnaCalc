@@ -8422,6 +8422,7 @@ dependencies = [
  "calc-fml",
  "calc-func",
  "calc-host",
+ "calc-session-types",
  "calc-vba",
  "calc-verdict",
  "calcvba-ovba",

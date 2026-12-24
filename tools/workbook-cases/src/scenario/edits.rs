@@ -2,7 +2,8 @@
 //! the Excel job does not know them. Each is dispatched as the application dispatches it.
 
 use super::{
-    CellRef, Drive, RangeRef, area_of, change_table, key_at, key_of, send, sheet_id, table_part,
+    CellRef, Drive, RangeRef, area_of, change_table, key_at, key_of, received, send, sheet_id,
+    table_part,
 };
 use calc_doc_model::Table;
 use calc_host::value::{CellKey, GridArea};
@@ -382,7 +383,27 @@ pub(super) fn apply(
         Edit::Array { range, formula } => {
             let area = area_of(session.host(), range)?;
             let edit = session.prepare_legacy_array(area, formula).map_err(text)?;
-            send(session, SkinIntent::Edit { edits: vec![edit] }, drive)
+            use calc_session_types as types;
+            let entry = types::HistoryEntry {
+                id: types::EntryId(1),
+                at: types::Stamp {
+                    workbook: types::WorkbookId(1),
+                    model: types::Revision(session.host().revision().get()),
+                    view: types::Revision(0),
+                    calc: types::CalcGeneration(0),
+                },
+                label: "Array formula".into(),
+                origin: types::Origin::Automation,
+                kind: types::ChangeKind::Model,
+                targets: Vec::new(),
+                cells_touched: 0,
+                reversibility: types::Reversibility::Reversible,
+                group: None,
+                proposal_unit: None,
+                unreviewed: false,
+            };
+            let receipt = session.dispatch_skin_edit(vec![edit], entry);
+            received(session, receipt, drive)
         }
         Edit::Enter { range, text } => {
             let entries = vec![(area_of(session.host(), range)?, text.clone())];

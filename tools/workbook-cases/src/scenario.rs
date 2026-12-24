@@ -1495,6 +1495,14 @@ pub(crate) fn send(
     drive: &mut Drive,
 ) -> Result<(), String> {
     let receipt = session.dispatch(intent);
+    received(session, receipt, drive)
+}
+
+pub(crate) fn received(
+    session: &mut HostSession,
+    receipt: calc_host::IntentReceipt,
+    drive: &mut Drive,
+) -> Result<(), String> {
     if let Some(error) = &receipt.error {
         return Err(error.to_string());
     }
