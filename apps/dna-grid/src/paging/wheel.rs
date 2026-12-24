@@ -3,11 +3,32 @@
 //! The browser would move the view by itself and at once, and the rows for it come up to 80 ms later: blank rows at a
 //! fast wheel. It asks only at the first event of a movement whether the page takes it, so the page takes them all.
 use super::*;
+use leptos::wasm_bindgen::closure::Closure;
 use leptos::web_sys::{Element, WheelEvent};
 
 /// The movement that goes on.
 #[derive(Clone, Copy, Default)]
-struct Movement(StoredValue<Option<Going>>);
+struct Movement {
+    going: StoredValue<Option<Going>>,
+    /// Whether [`advance`] comes at the next frame.
+    asked: StoredValue<bool>,
+    /// When the wheel last turned, and when a key or a button was last pressed (ms).
+    turned: StoredValue<f64>,
+    pressed: StoredValue<f64>,
+}
+
+/// How long (ms) after a turn of the wheel a cell that becomes active does not bring the view back.
+const AFTER_MS: f64 = 1000.0;
+
+impl Movement {
+    /// Has the next frame go on with it, once.
+    fn go_on(self, session: Session) {
+        if !self.asked.get_value() {
+            self.asked.set_value(true);
+            request_animation_frame(move || advance(session, self));
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Going {
@@ -32,7 +53,7 @@ const LINE: f64 = 100.0 / 3.0;
 /// Where a movement stands after `passed` ms.
 fn eased(at: f64, target: f64, passed: f64, direct: bool) -> f64 {
     let left = target - at;
-    if direct || left.abs() < 1.0 { target } else { target - left * (-passed / EASE_MS).exp() }
+    if direct || left.abs() < 2.0 { target } else { target - left * (-passed / EASE_MS).exp() }
 }
 
 /// Whether the wheel scrolls something that stands on the grid, a list for one, and not the sheet.
@@ -71,9 +92,10 @@ pub(in super::super) fn wheel(session: Session, event: &WheelEvent) {
         return;
     }
     event.prevent_default();
-    let movement = session.mounted::<Movement>().0;
+    let movement = session.mounted::<Movement>();
+    movement.turned.set_value(now());
     let sheet = Sheet(position.at.0, position.at.1);
-    let before = movement.get_value().filter(|going| (going.workbook, going.sheet) == (position.workbook, sheet));
+    let before = movement.going.get_value().filter(|going| (going.workbook, going.sheet) == (position.workbook, sheet));
     let offset = (position.columns.offset, position.rows.offset);
     let mut going = before.unwrap_or(Going { workbook: position.workbook, sheet, target: offset, at: offset, then: now(), direct: false });
     let end = |start: f64, available: f64| (start - available).max(0.0);
@@ -82,21 +104,71 @@ pub(in super::super) fn wheel(session: Session, event: &WheelEvent) {
         (going.target.1 + y).clamp(0.0, end(position.row_start(super::super::LAST_ROW + 1), position.rows.available)),
     );
     going.direct = x.abs().max(y.abs()) <= SMALL;
-    movement.set_value(Some(going));
-    if before.is_none() {
-        request_animation_frame(move || advance(session, movement));
+    movement.going.set_value(Some(going));
+    movement.go_on(session);
+}
+
+/// Whether a movement goes on.
+pub(super) fn moves(session: Session) -> bool {
+    session.mounted::<Movement>().going.with_value(Option::is_some)
+}
+
+/// Notes when a key or a button is pressed, wherever that is on the page and whoever takes it, while its owner lives.
+pub(in super::super) fn watch_presses(session: Session) {
+    if !cfg!(target_arch = "wasm32") {
+        return;
     }
+    let pressed = session.mounted::<Movement>().pressed;
+    let listener = Closure::<dyn Fn()>::new(move || { pressed.try_set_value(now()); });
+    const PRESSES: [&str; 2] = ["keydown", "pointerdown"];
+    for name in PRESSES {
+        let _ = window().add_event_listener_with_callback_and_bool(name, listener.as_ref().unchecked_ref(), true);
+    }
+    let listener = StoredValue::new_local(listener);
+    on_cleanup(move || {
+        if let Some(listener) = listener.try_read_value() {
+            for name in PRESSES {
+                let _ = window().remove_event_listener_with_callback_and_bool(name, listener.as_ref().unchecked_ref(), true);
+            }
+        }
+    });
+}
+
+/// Whether the person has turned the wheel just now and pressed nothing since: the view stays where the wheel takes it.
+/// The cell that an entry goes on to can become active after that.
+pub(in super::super) fn has_the_view(session: Session) -> bool {
+    let movement = session.mounted::<Movement>();
+    let turned = movement.turned.get_value();
+    turned > movement.pressed.get_value() && now() - turned < AFTER_MS
+}
+
+/// The view was moved by so many pixels (columns, rows) to show a cell: a wheel turned since goes on from there.
+pub(in super::super) fn shifted(session: Session, by: (f64, f64)) {
+    if !has_the_view(session) {
+        return stop(session);
+    }
+    session.mounted::<Movement>().going.update_value(|going| if let Some(going) = going {
+        for place in [&mut going.target, &mut going.at] {
+            *place = ((place.0 + by.0).max(0.0), (place.1 + by.1).max(0.0));
+        }
+    });
+}
+
+/// Ends the movement: something else has a place for the view.
+pub(super) fn stop(session: Session) {
+    session.mounted::<Movement>().going.set_value(None);
 }
 
 /// One frame of the movement: on over what is drawn, and past that once it is there.
-fn advance(session: Session, movement: StoredValue<Option<Going>>) {
+fn advance(session: Session, movement: Movement) {
     // Nothing is held any more when the view has closed meanwhile.
-    let Some(mut going) = movement.try_get_value().flatten() else { return };
+    movement.asked.try_set_value(false);
+    let Some(mut going) = movement.going.try_get_value().flatten() else { return };
     let position = Position::read(session)
         .filter(|position| (position.workbook, Sheet(position.at.0, position.at.1)) == (going.workbook, going.sheet));
     let grid = session.mounted::<super::super::autofit::GridElement>().0.get_untracked();
     let (Some(position), Some(grid)) = (position, grid) else {
-        movement.set_value(None);
+        movement.going.set_value(None);
         return;
     };
     let model = session.mounted::<Paging>();
@@ -106,10 +178,14 @@ fn advance(session: Session, movement: StoredValue<Option<Going>>) {
     if pending.is_none() || pending.is_some_and(|page| page.follow) {
         // A key, a scroll bar or another command has moved the view.
         if (offset.0 - going.at.0).abs() > 2.0 || (offset.1 - going.at.1).abs() > 2.0 {
-            movement.set_value(None);
-            return;
+            if !has_the_view(session) {
+                movement.going.set_value(None);
+                return;
+            }
+            // The browser has: it keeps what has the keys in view, an entry that closes for one.
+            going.at = offset;
         }
-        let passed = (time - going.then).clamp(1.0, 50.0);
+        let passed = (time - going.then).clamp(1.0, 250.0);
         let next = (eased(going.at.0, going.target.0, passed, going.direct), eased(going.at.1, going.target.1, passed, going.direct));
         if position.holds(next) {
             let by = (next.0.round() - offset.0.round(), next.1.round() - offset.1.round());
@@ -127,9 +203,9 @@ fn advance(session: Session, movement: StoredValue<Option<Going>>) {
         going.then = time;
     }
     let there = going.at == going.target && model.pending.get_untracked().is_none_or(|page| page.follow);
-    movement.set_value((!there).then_some(going));
+    movement.going.set_value((!there).then_some(going));
     if !there {
-        request_animation_frame(move || advance(session, movement));
+        movement.go_on(session);
     }
 }
 

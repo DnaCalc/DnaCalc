@@ -1,7 +1,7 @@
 //! Worksheet paging uses the visible body of the worksheet, beyond its pinned headings and panes.
 mod wheel;
 
-pub(super) use wheel::wheel;
+pub(super) use wheel::{has_the_view, shifted, watch_presses, wheel};
 
 use calc_skin::{
     WorkbookId, WorksheetGeometry,
@@ -195,6 +195,22 @@ pub(super) fn release(session: Session, at: Key) {
             model.pending.set(None);
         }
         model.current.set(None);
+        wheel::stop(session);
+    }
+}
+
+/// `at` has become active while the wheel moves the view: the window stays where it is.
+pub(super) fn keep(session: Session, at: Key) {
+    let model = session.mounted::<Paging>();
+    let on_sheet = |page: &Page| (page.area.0.0, page.area.0.1) == (at.0, at.1);
+    let page = model.current.get_untracked().filter(on_sheet).or_else(|| {
+        let (workbook, area) = model.shown.get_untracked()?;
+        let grid = session.mounted::<super::autofit::GridElement>().0.get_untracked()?;
+        Some(Page { workbook, area, scroll: window_scroll(session, &grid), stationary: None, follow: false, exact: true })
+            .filter(on_sheet)
+    });
+    if let Some(page) = page {
+        model.current.set(Some(Page { stationary: Some(at), ..page }));
     }
 }
 
@@ -204,12 +220,15 @@ pub(super) fn release(session: Session, at: Key) {
 pub(super) fn projected(session: Session, at: Key) -> Area {
     let workbook = session.stamp().map(|stamp| stamp.workbook);
     let viewport = session.mounted::<Paging>().current.get();
+    // Until [`keep`] has said so to the page.
+    let kept = |area: Area| (area.0.0, area.0.1) == (at.0, at.1) && wheel::has_the_view(session);
     let paged = viewport
-        .filter(|page| workbook == Some(page.workbook) && (page.stationary == Some(at) || shows(session, page.area, at)))
+        .filter(|page| workbook == Some(page.workbook)
+            && (page.stationary == Some(at) || shows(session, page.area, at) || kept(page.area)))
         .map(|page| window_of(session, page));
     let drawn = || {
         session.mounted::<Drawn>().0.get_value()
-            .filter(|(shown, area)| workbook == Some(*shown) && shows(session, *area, at))
+            .filter(|(shown, area)| workbook == Some(*shown) && (shows(session, *area, at) || kept(*area)))
             .map(|(_, area)| area)
     };
     paged.or_else(drawn).unwrap_or_else(|| fill_viewport(session, super::page_of(at)))
@@ -416,6 +435,7 @@ pub(super) fn scroll_band(session: Session, direction: Direction) -> Result<(), 
 }
 
 fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: bool) -> Result<(), String> {
+    wheel::stop(session);
     let at = session.active().ok_or("Select a worksheet cell first.")?;
     let workbook = session
         .stamp()
@@ -860,6 +880,11 @@ pub(super) fn now() -> f64 {
     leptos::web_sys::window().and_then(|window| window.performance()).map_or(0.0, |clock| clock.now())
 }
 
+/// Whether the wheel still moves the view, or a window for it is still to come.
+pub(super) fn moves(session: Session) -> bool {
+    wheel::moves(session) || session.mounted::<Paging>().pending.get_untracked().is_some()
+}
+
 /// The table the grid has just drawn, for [`follow`].
 pub(super) fn shown(session: Session, area: Area) {
     if let Some(stamp) = session.stamp() {
@@ -938,6 +963,7 @@ pub(super) fn first_band(session: Session, rows: bool) -> Option<String> {
 
 /// A scroll bar moved to `offset` on its axis: the window there is drawn.
 pub(super) fn scroll_to(session: Session, rows: bool, offset: f64) {
+    wheel::stop(session);
     let Some(position) = Position::read(session) else { return };
     let current = (position.columns.offset, position.rows.offset);
     let target = if rows { (current.0, offset) } else { (offset, current.1) };
