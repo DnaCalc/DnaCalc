@@ -286,7 +286,15 @@ pub(super) fn finish(
         let empty =
             format!("<table xmlns=\"{MAIN_NAMESPACE}\"><tableColumns count=\"0\"/></table>");
         let mut xml = parts::current_part(package, out, &table.part, empty.as_bytes())?;
+        // The range of the last sort followed the rows and columns; after another change of the table's place it says
+        // something else, and it only repeats a sort.
+        let placed = area(table.area);
+        let mut reader = Reader::new(&xml);
+        let stale = reader.root("table")?.0.attribute("ref").is_some_and(|held| held != placed);
         xml = xml.with_bytes(root(&xml, table)?);
+        if stale {
+            xml = xml.with_bytes(parts::root_child(&xml, "table", "sortState", &[], &["tableColumns", "tableStyleInfo", "extLst"])?);
+        }
         if totals_changed || old.is_none_or(|t| {
             t.columns != table.columns
                 || t.totals_functions != table.totals_functions

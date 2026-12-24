@@ -998,6 +998,26 @@ impl LoadedWorkbook {
         sheet_names::in_workbook(&self.package, &self.workbook_part, names)
     }
 
+    /// Whether a slicer or timeline of the file filters the PivotTable `name`. Neither the model nor the save follows
+    /// one whose PivotTable goes.
+    pub fn slicer_filters(&self, name: &str) -> bool {
+        self.package.parts().iter()
+            .filter(|part| ["/slicercaches/", "/timelinecaches/"].iter().any(|folder| part.name().to_ascii_lowercase().contains(folder)))
+            .any(|part| self.package.read_part(part.name()).map_or(true, |bytes| {
+                let text = String::from_utf8_lossy(&bytes);
+                let mut escaped = String::new();
+                for c in name.chars() {
+                    match c {
+                        '&' => escaped.push_str("&amp;"),
+                        '<' => escaped.push_str("&lt;"),
+                        '"' => escaped.push_str("&quot;"),
+                        c => escaped.push(c),
+                    }
+                }
+                text.contains(&format!("name=\"{escaped}\""))
+            }))
+    }
+
     /// What the worksheet part of `sheet` holds that no model record carries, in words for "it has ...", so a
     /// copy made from the model can refuse instead of leaving it out. `None` when there is no such content.
     pub fn sheet_content_outside_model(&self, sheet: SheetId) -> Option<&'static str> {

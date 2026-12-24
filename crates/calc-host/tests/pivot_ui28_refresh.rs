@@ -338,15 +338,28 @@ fn dc_8wp_16__unrelated_sheet_axes_leave_pivot_sources_and_outputs_intact() {
             },
         )],
     };
-    assert!(!book.dispatch(rename(source, "Source2")).accepted());
-    assert!(!book.dispatch(rename(output, "Pivot2")).accepted());
-    let renamed = book.dispatch(rename(unrelated, "Queries"));
-    assert!(renamed.accepted(), "no PivotTable reads or stands on the sheet: {renamed:?}");
+    // dc-p1ef1.15: a sheet's new name goes into the source of the PivotTables that read it.
+    for (sheet, name) in [(source, "Données 2"), (output, "Pivot2"), (unrelated, "Queries")] {
+        let renamed = book.dispatch(rename(sheet, name));
+        assert!(renamed.accepted(), "{renamed:?}");
+    }
+    let reads = |book: &HostSession| {
+        let pivots = book.host().model().definitions().pivots().clone();
+        let table = &pivots.sheets.values().flat_map(|sheet| &sheet.tables).next().unwrap().cache_id;
+        pivots.caches.caches[table].source_sheet.clone()
+    };
+    assert_eq!(reads(&book).as_deref(), Some("Données 2"));
+    let part = book.host().model().definitions().pivots().sheets[&output].tables[0].part.clone();
+    let refresh = SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh { sheet: output, revision: book.host().revision().get(), part });
+    let done = book.dispatch(refresh);
+    assert!(done.accepted(), "{done:?}");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let reopened: Arc<dyn PackageRead> = Arc::new(MemorySource::new(saved));
     let mut book =
         HostSession::open(reopened, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    assert_eq!(reads(&book).as_deref(), Some("Données 2"));
     assert!(book.dispatch(SkinIntent::Recalculate).accepted());
     let result = project(
         book.host(),
@@ -359,6 +372,45 @@ fn dc_8wp_16__unrelated_sheet_axes_leave_pivot_sources_and_outputs_intact() {
         matches!(result.cells()[0].value(), ProjectedValue::Calculated { value, .. }
         if matches!(value.core_ref(), CoreRef::Number(n) if n == 691.5))
     );
+}
+
+#[test]
+/// Native-only: opens a saved workbook file.
+fn dc_p1ef1_15__sheets_with_pivot_tables_move_and_go() {
+    use calc_host::{CellEdit, SheetEdit};
+    let bytes = include_bytes!("fixtures/pivot_getpivotdata/oracle.xlsx");
+    let mut book = HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let named = |book: &HostSession, name: &str| book.host().sheets().iter().find(|s| s.name().text().to_string_lossy() == name).map(|s| s.id());
+    let (source, output) = (named(&book, "Source").unwrap(), named(&book, "PvOne").unwrap());
+    let tables = |book: &HostSession| book.host().model().definitions().pivots().tables().map(|table| (table.name.clone(), table.area)).collect::<Vec<_>>();
+    let before = tables(&book);
+    let mut run = |book: &mut HostSession, edit: SheetEdit| {
+        let done = book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Sheet(edit)] });
+        assert!(done.accepted(), "{done:?}");
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert!(again.host().model().definitions().pivots().caches.issues.is_empty());
+        assert!(again.host().model().definitions().pivots().sheets.values().all(|sheet| sheet.issues.is_empty()));
+        again
+    };
+    run(&mut book, SheetEdit::Move { sheet: output, position: std::num::NonZeroU32::new(1).unwrap() });
+    assert_eq!(tables(&book), before);
+    // The sheet's own PivotTables go with it, in the model and in the file.
+    let again = run(&mut book, SheetEdit::Remove { sheet: output });
+    let left = before.iter().filter(|(_, area)| area.sheet() != output).count();
+    assert!(left < before.len());
+    assert_eq!((tables(&book).len(), tables(&again).len()), (left, left));
+    // Without its source a PivotTable keeps what it shows, and Refresh says what is missing.
+    let again = run(&mut book, SheetEdit::Remove { sheet: source });
+    assert_eq!((tables(&book).len(), tables(&again).len()), (left, left));
+    let (sheet, part) = book.host().model().definitions().pivots().tables().map(|table| (table.area.sheet(), table.part.clone())).next().unwrap();
+    let refused = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh { sheet, revision: book.host().revision().get(), part }));
+    assert!(format!("{refused:?}").contains("source name or worksheet range is unavailable"), "{refused:?}");
+    for _ in 0..3 {
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+    }
+    assert_eq!(tables(&book), before);
 }
 
 #[test]
