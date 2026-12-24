@@ -1200,7 +1200,7 @@ fn stage_slice<T>(
         .map_err(|s| CommandError::Document(EditError::SheetOperation(s)))?;
     for op in &batch.operations {
         if let WorkbookOp::SetTables(tables) = op {
-            crate::tables::validate(host, tables)
+            crate::tables::validate(host, tables, &crate::tables::proposed_merges(&batch.operations))
                 .map_err(|s| CommandError::Document(EditError::SheetOperation(s)))?;
         }
         if let WorkbookOp::SetValidations { sheet, rules } = op {
