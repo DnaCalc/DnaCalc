@@ -9,6 +9,7 @@
 //! - `commands`: what each command does here. Names, conditions and keys come from the installation's catalogue.
 //! - `keys`: a key press, first to an open question, then to the keymap, then to the text being typed.
 //! - `draw`: the screen. `cells`: a cell's text and colors in characters. `sheet`: which rows and columns are where.
+//! - `app`: the workbook's App, a page of inputs and results, in place of the sheet.
 //! - `terminal`: the terminal itself: raw mode, events and the loop.
 //!
 //! What the contract cannot give a window without a page is listed in docs/design/front-end/TERMINAL_APP.md.
@@ -16,6 +17,7 @@
 #[cfg(target_arch = "wasm32")]
 compile_error!("dna-terminal is native-only");
 
+mod app;
 mod ask;
 mod cells;
 mod clipboard;
