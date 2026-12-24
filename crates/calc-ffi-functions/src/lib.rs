@@ -8,8 +8,8 @@ pub mod page;
 pub mod value;
 
 use calc_func::locale::{CalcEnvironment, DateSystem, FormatProfile};
-use calc_func::{FunctionFault, Notation, RandomSource};
-use calc_value::{CalcValue, WorksheetErrorCode};
+use calc_func::{FunctionFault, Notation, Processor, RandomSource};
+use calc_value::{CalcValue, NumericMode, WorksheetErrorCode};
 use direct::Cells;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -42,11 +42,13 @@ pub fn refused(why: impl ToString) -> Fault {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Settings {
-    size: u32,
-    date_1904: u32,
-    locale: *const u16,
-    now: f64,
-    seed: u64,
+    pub size: u32,
+    pub date_1904: u32,
+    pub locale: *const u16,
+    pub now: f64,
+    pub seed: u64,
+    pub processor: u32,
+    pub reserved: u32,
 }
 
 /// What a larger library keeps with the engine.
@@ -64,6 +66,10 @@ pub struct Engine {
     /// The fixed date and time, when the program gave one.
     pub now: Option<f64>,
     pub seed: Option<u64>,
+    /// Whose last bits a calculation has. It never changes, so every formula and workbook of the engine has it.
+    pub processor: Processor,
+    /// `processor` for the calculations.
+    pub numeric: NumericMode,
     random: Rc<Cell<u64>>,
     parts: RefCell<Vec<Rc<dyn Part>>>,
     /// In UTF-16 with a zero at its end.
@@ -197,6 +203,7 @@ impl Engine {
             target,
             cells: &cells,
             environment: &environment,
+            numeric: &self.numeric,
             random: &mut self.random(),
             asked: 0,
         };
@@ -315,7 +322,7 @@ pub extern "system" fn dna_version() -> u32 {
 }
 
 /// The size of the first version of `dna_settings`. It never changes.
-const FIRST_SETTINGS: usize = std::mem::offset_of!(Settings, seed) + size_of::<u64>();
+const FIRST_SETTINGS: usize = std::mem::offset_of!(Settings, processor);
 
 /// The settings of a caller that was compiled with this header, an older one or a newer one. Fields the caller does
 /// not know are zero. Fields this library does not know must be zero, or something was asked that it cannot do.
@@ -365,6 +372,19 @@ pub unsafe extern "system" fn dna_engine_new(
     if FormatProfile::for_culture(&locale).is_none() {
         return BAD_ARGUMENT;
     }
+    let processor = match given.map_or(0, |given| given.processor) {
+        0 => Processor::Default,
+        1 => Processor::This,
+        2 => Processor::Intel,
+        3 => Processor::Amd,
+        _ => return REFUSED,
+    };
+    let Ok(numeric) = processor.numeric_mode() else {
+        return REFUSED;
+    };
+    if given.is_some_and(|given| given.reserved != 0) {
+        return REFUSED;
+    }
     let seed = given.map(|given| given.seed).filter(|seed| *seed != 0);
     let made = Engine {
         thread: std::thread::current().id(),
@@ -372,6 +392,8 @@ pub unsafe extern "system" fn dna_engine_new(
         date_1904: given.is_some_and(|given| given.date_1904 != 0),
         now: given.map(|given| given.now).filter(|now| *now != 0.),
         seed,
+        processor,
+        numeric,
         random: Rc::new(Cell::new(seed.unwrap_or_else(|| system_clock().to_bits()))),
         parts: Default::default(),
         error: RefCell::new(vec![0]),
@@ -389,6 +411,17 @@ pub unsafe extern "system" fn dna_engine_free(engine: *mut Engine) {
             drop(unsafe { Box::from_raw(engine) });
         }
     }));
+}
+
+/// Whose last bits the engine's calculations have: 1, 2 or 3, never 0 for the default; 0 without an engine.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn dna_processor(engine: *const Engine) -> u32 {
+    match unsafe { engine.as_ref() }.map(|engine| Processor::in_use(&engine.numeric)) {
+        None | Some(Processor::Default) => 0,
+        Some(Processor::This) => 1,
+        Some(Processor::Intel) => 2,
+        Some(Processor::Amd) => 3,
+    }
 }
 
 #[unsafe(no_mangle)]

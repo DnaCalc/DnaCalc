@@ -5,23 +5,34 @@ import { FUNCTIONS } from "./names.js";
 /** Frees what a program dropped without close(). */
 const dropped = new FinalizationRegistry((free) => free());
 
+const PROCESSORS = ["default", "this", "intel", "amd"];
+
 export class Functions {
     #open = true;
-    constructor(library, { locale = "en-US", now = 0, seed = 0, date1904 = false } = {}) {
+    constructor(library, { locale = "en-US", now = 0, seed = 0, date1904 = false, processor = "default" } = {}) {
+        const which = PROCESSORS.indexOf(processor);
+        if (which < 0) throw new DnaCalcError(`no such processor: ${processor}`);
         this.library = library;
         this.handle = library.call((call, c) => {
-            const settings = call.space(32), name = call.text(locale), { view } = library;
-            view.setUint32(settings, 32, true);
+            const settings = call.space(40), name = call.text(locale), { view } = library;
+            view.setUint32(settings, 40, true);
             view.setUint32(settings + 4, +date1904, true);
             view.setUint32(settings + 8, name, true);
             view.setFloat64(settings + 16, now, true);
             view.setBigUint64(settings + 24, BigInt(seed), true);
-            if (c.dna_engine_new(settings, call.out)) throw new DnaCalcError(`the settings are not valid: ${locale}`);
+            view.setUint32(settings + 32, which, true);
+            view.setUint32(settings + 36, 0, true);
+            const status = c.dna_engine_new(settings, call.out);
+            if (status === 2) throw new DnaCalcError(`this library cannot calculate as the processor "${processor}"`);
+            if (status) throw new DnaCalcError(`the settings are not valid: ${locale}`);
             return library.view.getUint32(call.out, true);
         });
         const { handle } = this;
         dropped.register(this, () => library.c.dna_engine_free(handle), this);
     }
+
+    /** Whose last bits the answers have: "intel" or "amd" here. */
+    get processor() { return PROCESSORS[this.call((_, c) => c.dna_processor(this.handle))]; }
 
     /** @internal */
     check(status) {

@@ -4,6 +4,7 @@
 //! |---|---|
 //! | [`cover`] | Which places in our code a call reached |
 //! | [`ordinary`], [`make`] | The ways to make a case |
+//! | [`traits`] | What makes a function hard, and what is new for it because of that |
 //! | [`explore`] | Runs thousands of cases on our side and picks those worth asking |
 //! | [`excel`] | Asks Excel and us the same sheet and compares |
 //! | [`shrink`] | A failing case made simple |
@@ -24,6 +25,7 @@ mod shrink;
 mod stand_in;
 pub mod store;
 pub(crate) mod table;
+mod traits;
 mod visit;
 
 use super::domain::DomainSpec;
@@ -41,6 +43,7 @@ const USAGE: &str = "\
 cargo xtask fuzz smart run [--minutes N] [--excel-seconds N] [--folder F] [--endpoint E] [--culture en-ZA] [--reserved FILE] [--seed N] [FUNCTION...]
 cargo xtask fuzz smart explore [--looks N] [--seed N] [FUNCTION...]    our side alone: what would be asked
 cargo xtask fuzz smart run --against PROGRAM --folder F [--seed N] FUNCTION...    another build answers for Excel
+cargo xtask fuzz smart region --culture de-DE --out SET [--seed N] [FUNCTION...]    questions for an Excel started under another region
 cargo xtask fuzz smart recheck [--folder F]    judges the findings again with today's code
 cargo xtask fuzz smart keep [--folder F] [FUNCTION...]    makes the findings permanent tests, and writes fuzz-status.tsv
 cargo xtask fuzz smart status [--folder F]
@@ -71,6 +74,8 @@ struct Options {
     /// The culture Excel has to answer with.
     culture: String,
     looks: usize,
+    /// Where `region` writes its questions.
+    out: Option<PathBuf>,
     functions: Vec<String>,
 }
 
@@ -86,6 +91,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         against: None,
         culture: "en-ZA".to_owned(),
         looks: 20_000,
+        out: None,
         functions: Vec::new(),
     };
     let mut args = args.iter();
@@ -104,6 +110,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--seed" => out.seed = Some(number()? as u64),
             "--folder" => out.folder = value.into(),
             "--culture" => out.culture.clone_from(value),
+            "--out" => out.out = Some(value.into()),
             "--against" => out.against = Some(value.into()),
             "--reserved" => out.reserved = Some(value.into()),
             "--endpoint" => out.endpoint = Some(value.into()),
@@ -180,7 +187,8 @@ fn explore(root: &Path, options: &Options) -> Result<(), String> {
         }
         let seconds = started.elapsed().as_secs_f64();
         println!(
-            "{function}: {:.0} calls a second, behaviours seen after each fifth {steps:?}, {constants} constants, {} faults",
+            "{function} [{}]: {:.0} calls a second, behaviours seen after each fifth {steps:?}, {constants} constants, {} faults",
+            explorer.traits.names().join(", "),
             options.looks as f64 / seconds,
             explorer.faults.len()
         );
@@ -205,6 +213,42 @@ fn explore(root: &Path, options: &Options) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The questions one function gets in a set for another region.
+const REGIONAL: usize = 48;
+
+/// Writes questions for the functions whose answers follow the region, as a cell-context set. The service's Excel has
+/// the PC's own region, so an Excel started under the other one is asked (docs/research/locale-regions-2026-12-23).
+fn region(root: &Path, options: &Options) -> Result<(), String> {
+    let out = options.out.as_ref().ok_or(USAGE)?;
+    let settings = traits::settings_of(&options.culture).ok_or_else(|| format!("{}: not one of the regions in traits.rs", options.culture))?;
+    let (hints, known, designed) = (super::hints::load_default_hints()?, queue::read_order(root)?, make::designed(root)?);
+    let (context, taught) = (excel::invocation(&settings), Taught::new());
+    let (mut layouts, mut cases) = (serde_json::Map::new(), Vec::new());
+    let all = if options.functions.is_empty() { functions(&hints) } else { options.functions.clone() };
+    for function in all.iter().filter(|function| !queue::LATER.contains(&function.as_str())) {
+        let spec = DomainSpec::for_function_with_hints(function, &hints)?;
+        if !traits::follows_the_region(&spec.merged) {
+            continue;
+        }
+        let source = source(root, known.get(function).map_or("", |k| &k.source));
+        let maker = Maker { spec: &spec, designed: &designed, constants: make::constants(&source), taught: &taught };
+        let mut explorer = explore::Explorer::new(maker, &context, options.seed.unwrap_or(1));
+        explorer.explore(options.looks / 5, &mut Arms::default());
+        let name = format!("fuzz-{}-{function}", options.culture);
+        let (mut cells, mut formulas) = (serde_json::Map::new(), Vec::new());
+        for candidate in explorer.choose(REGIONAL).iter().filter(|c| visit::held_back(&c.case).is_none()) {
+            let top = formulas.len() * case::BAND + 1;
+            formulas.extend(candidate.case.place("", top, &mut cells).ok());
+        }
+        println!("{function}: {} questions", formulas.len());
+        cases.extend(formulas.iter().enumerate().map(|(i, formula)| crate::cell_ask::set_case(&cells, formula, &format!("{name} {i:02}"), &name)));
+        layouts.insert(name, serde_json::json!({"sheets": [{"name": "D", "cells": cells}], "names": {}}));
+    }
+    println!("{} questions on {} functions", cases.len(), layouts.len());
+    let set = serde_json::json!({"format": crate::cell_context::FORMAT, "family": "functions", "layouts": layouts, "cases": cases});
+    crate::cell_ask::write_set(out, &set)
 }
 
 fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
@@ -249,8 +293,11 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         let aside = queue::set_aside(&visits, &now);
         let suspected = store.suspected().into_iter().filter(|f| excel.room(f, 3) && all.contains(f));
         let order = queue::order(&all, &known, &visits, &now, |file| source(root, file));
-        // Named functions are visited once; a run over all of them goes on with what is worth most.
-        let Some(function) = suspected.chain(order).find(|f| if options.functions.is_empty() { !aside.contains(f) } else { !done.contains(f) }) else { break };
+        // Named functions are visited once; a run over all of them goes on with what is worth most, and now and then with
+        // what has waited longest.
+        let waited = options.functions.is_empty() && turn % queue::LONGEST == queue::LONGEST - 1;
+        let waited = queue::longest(&all, &visits).filter(|_| waited).cloned();
+        let Some(function) = suspected.chain(waited).chain(order).find(|f| if options.functions.is_empty() { !aside.contains(f) } else { !done.contains(f) }) else { break };
         done.insert(function.clone());
         let spec = DomainSpec::for_function_with_hints(&function, &hints)?;
         let setting = Setting {
@@ -333,6 +380,10 @@ fn keep(root: &Path, options: &Options) -> Result<(), String> {
     for record in store.findings() {
         let asked = record.finding.property == "same answer as Excel" && !done.contains(&record.finding.signature);
         if asked && (options.functions.is_empty() || options.functions.contains(&record.function)) {
+            if queue::LATER.contains(&record.function.as_str()) {
+                println!("{} stays here only: the function waits for the next Excel build", record.finding.signature);
+                continue;
+            }
             if [&record.excel, &record.ours].iter().any(|answer| crate::cell_work::names_a_folder(&answer.to_string())) {
                 println!("{} stays here only: an answer may name a folder of the Excel machine", record.finding.signature);
                 continue;
@@ -391,6 +442,7 @@ pub fn run(args: &[String]) -> ExitCode {
             "explore" => explore(&root, &options),
             "answer" => stand_in::answer(),
             "recheck" => recheck(&options),
+            "region" => region(&root, &options),
             "keep" => keep(&root, &options),
             "status" => status(&options),
             _ => Err(USAGE.to_owned()),
