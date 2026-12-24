@@ -29,6 +29,7 @@ pub struct Site {
     active: RefCell<Option<IOleInPlaceActiveObject>>,
     in_place: Cell<bool>,
     has_keys: Cell<bool>,
+    ui_active: Cell<bool>,
 }
 
 impl Site {
@@ -42,6 +43,7 @@ impl Site {
             return;
         }
         if has {
+            self.ui_active.set(true);
             if let Some(site) = self.as_::<IOleInPlaceSite>() {
                 let _ = unsafe { site.OnUIActivate() };
             }
@@ -52,6 +54,22 @@ impl Site {
         }
         if let Some(site) = self.as_::<IOleControlSite>() {
             let _ = unsafe { site.OnFocus(has) };
+        }
+    }
+
+    /// The form is no longer the active one: the program stops asking it about keys. Losing the focus alone
+    /// doesn't say so.
+    pub fn ui_deactivate(&self) {
+        // The program may ask for the same while it hears of it.
+        if !self.ui_active.replace(false) {
+            return;
+        }
+        let frame = self.frame.borrow().clone();
+        if let Some(frame) = frame {
+            let _ = unsafe { frame.SetActiveObject(None, PCWSTR::null()) };
+        }
+        if let Some(site) = self.as_::<IOleInPlaceSite>() {
+            let _ = unsafe { site.OnUIDeactivate(false) };
         }
     }
 }
@@ -121,16 +139,14 @@ impl Control_Impl {
         }
         self.pane.close_window();
         site.has_keys.set(false);
+        site.ui_deactivate();
         let frame = site.frame.borrow_mut().take();
         // The control held itself for the frame.
         let own = site.active.borrow_mut().take();
-        if let Some(frame) = frame {
-            let _ = unsafe { frame.SetActiveObject(None::<&IOleInPlaceActiveObject>, PCWSTR::null()) };
-        }
         if let Some(place) = site.as_::<IOleInPlaceSite>() {
             let _ = unsafe { place.OnInPlaceDeactivate() };
         }
-        drop(own);
+        drop((frame, own));
     }
 }
 
@@ -261,9 +277,7 @@ impl IOleInPlaceObject_Impl for Control_Impl {
         Ok(())
     }
     fn UIDeactivate(&self) -> Result<()> {
-        if let Some(place) = self.pane.site.as_::<IOleInPlaceSite>() {
-            let _ = unsafe { place.OnUIDeactivate(false) };
-        }
+        self.pane.site.ui_deactivate();
         Ok(())
     }
     fn SetObjectRects(&self, at: *const RECT, _: *const RECT) -> Result<()> {

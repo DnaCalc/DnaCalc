@@ -130,22 +130,6 @@ fn gives_way(host: &HostState, at: CellKey, asked: u32, route: EntryRoute) -> bo
     held != Kind::Number && asked != Some(Kind::Number) && asked != Some(held)
 }
 
-/// What the cell `at` shows of a number, a truth value or an error that `entry` puts there, in the format it then has.
-pub(crate) fn shown(host: &HostState, at: CellKey, entry: &TypedEntry) -> String {
-    let environment = host.entry_environment();
-    let number = match entered(&entry.edits, at) {
-        Some(CellInput::Number(number)) => *number,
-        _ => return entry.text.trim().to_uppercase(),
-    };
-    let asked = entry_id(entry.format).filter(|id| gives_way(host, at, *id, entry.route));
-    let code = asked.and_then(|_| patch(entry.format, environment.profile.as_ref())).and_then(|patch| patch.number_format)
-        .or_else(|| host.number_format(at).map(str::to_owned)).unwrap_or_else(|| "General".into());
-    let system = if host.declared_date1904() { calc_func::locale::DateSystem::System1904 } else { calc_func::locale::DateSystem::System1900 };
-    environment.profile.as_ref()
-        .and_then(|profile| calc_func::cell_text(profile, system, &calc_value::CalcValue::number(number.get()), &code).ok())
-        .unwrap_or_else(|| entry.text.trim().to_owned())
-}
-
 /// The edits that give the cells of `typed` the formats Excel gives them.
 pub(crate) fn prepare(host: &HostState, typed: &[TypedEntry]) -> Result<Vec<CellEdit>, String> {
     let environment = host.entry_environment();

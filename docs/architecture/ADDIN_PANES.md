@@ -37,7 +37,8 @@ Undo:
   cells. What the person did before it stays in the list. This holds for an Office Add-in's pane too. After other
   changes, such as a new sheet, "Restore workbook before" is there instead.
 - Excel empties its undo list when any add-in writes by the C API or the object model, and an add-in can't prevent that.
-  It can put one step of its own there: call `OfferUndo(text, command)` last, with a command that puts the old values back.
+  It can put one step of its own there: call `OfferUndo(text, command)` last, with a command that puts the old values back. Only the last
+  change of the pane can be undone so.
 
 Following the sheet: the example draws its chart again when anything changes the cells, be it a person, a macro, another
 add-in or Undo. It listens as any Excel-DNA add-in does, and the lines are the same for both programs:
@@ -55,6 +56,10 @@ add-in or Undo. It listens as any Excel-DNA add-in does, and the lines are the s
 - There are `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `WindowActivate` and `WindowDeactivate` of the Application
   and of a workbook, `AfterCalculate` of the Application, and `Change`, `Calculate` and `SelectionChange` of a worksheet.
   Events with a `Cancel` can't be offered in this way, and don't compile.
+- While a macro has set `Application.EnableEvents` to False, neither program tells of anything, and nothing is told later.
+  The chart is behind until the next change, so a pane that must be right offers a button to read the cells again.
+- In manual calculation a typed cell shows at once, and formulas after F9.
+- A pane that only follows leaves Excel's undo list whole.
 - What the pane writes comes back as an event too. The example posts a chart only when it differs from the last one.
 
 Escape in the pane gives the keys back to the sheet, unless the page's script has called `preventDefault` for it.

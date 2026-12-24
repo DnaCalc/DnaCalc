@@ -382,6 +382,7 @@ impl Pane {
                     board.key("keydown", code, shift)
                 });
                 if leaves {
+                    self.site.ui_deactivate();
                     // Excel's main window, also while the pane floats. It gives the keys to the sheet.
                     let _ = unsafe { SetFocus(Some(GetAncestor(window, GA_ROOTOWNER))) };
                 }

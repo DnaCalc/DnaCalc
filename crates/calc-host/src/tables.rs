@@ -79,26 +79,6 @@ pub enum TableChange {
         /// Excel totals function keyword. An empty string clears the function.
         function: String,
     },
-    /// Write a text into one cell of the totals row.
-    TotalLabel {
-        /// Package part name identifying the existing table.
-        part: String,
-        /// One-based worksheet column within the table.
-        column: u32,
-        /// What the cell gets: a text, or a number, which the table keeps as the text of its label.
-        input: CellInput,
-        /// The text.
-        label: String,
-    },
-    /// Put a formula of its own in a column's cell of the total row.
-    TotalFormula {
-        /// Package part name identifying the existing table.
-        part: String,
-        /// One-based worksheet column within the table.
-        column: u32,
-        /// The formula.
-        formula: calc_doc_model::FormulaText,
-    },
     /// Rename a table column.
     RenameColumn {
         /// Package part name identifying the existing table.
@@ -338,6 +318,7 @@ fn renamed(
     at: Option<CellKey>,
     source: &str,
     table: &str,
+    columns: &[String],
     old: &str,
     new: &str,
 ) -> Result<String, String> {
@@ -352,14 +333,6 @@ fn renamed(
                 .map(|t| t.display_name.as_str()),
         )
     });
-    let columns = &host
-        .model()
-        .definitions()
-        .tables()
-        .iter()
-        .find(|t| calc_value::workbook_names_equal(&t.display_name, table))
-        .ok_or_else(|| refusal("The table is unavailable"))?
-        .columns;
     calc_fml::reference::rename_table_column(source, table, columns, old, new, context, &|name| {
         host.sheets()
             .iter()
@@ -836,8 +809,6 @@ pub(crate) fn prepare(
                 | TableChange::ShiftRow { part, .. }
                 | TableChange::Options { part, .. }
                 | TableChange::Total { part, .. }
-                | TableChange::TotalLabel { part, .. }
-                | TableChange::TotalFormula { part, .. }
                 | TableChange::RenameColumn { part, .. }
                 | TableChange::Rename { part, .. }
                 | TableChange::CalculatedColumn { part, .. } => part,
@@ -851,8 +822,6 @@ pub(crate) fn prepare(
             let mut table = old.clone();
             let mut rewrite_totals = false;
             let mut total_column = None;
-            // What a total row's cell gets where the table's record says less than the cell.
-            let mut total_value = None;
             let inserting_column = matches!(&change, TableChange::InsertColumn { .. });
             let shifting_rows = matches!(&change, TableChange::ShiftRow { .. });
             let shifting_cells = shifting_rows || inserting_column || matches!(&change, TableChange::DeleteColumn { .. });
@@ -1213,30 +1182,6 @@ pub(crate) fn prepare(
                     table.totals_labels[i] = None;
                     table.totals_formulas[i] = None;
                 }
-                TableChange::TotalLabel { column, input, label, .. } => {
-                    if old.axis_opaque || old.totals_rows == 0 {
-                        return Err(refusal("Show an editable total row first"));
-                    }
-                    let i = column_index(&old, column)?;
-                    rewrite_totals = true;
-                    total_column = Some(i);
-                    table.totals_functions[i] = None;
-                    table.totals_labels[i] = Some(label);
-                    table.totals_formulas[i] = None;
-                    total_value = Some(input);
-                }
-                TableChange::TotalFormula { column, formula, .. } => {
-                    if old.axis_opaque || old.totals_rows == 0 {
-                        return Err(refusal("Show an editable total row first"));
-                    }
-                    let i = column_index(&old, column)?;
-                    rewrite_totals = true;
-                    total_column = Some(i);
-                    table.totals_functions[i] = Some("custom".into());
-                    table.totals_labels[i] = None;
-                    table.totals_formulas[i] = Some(formula.text().to_string_lossy());
-                    total_value = Some(CellInput::Formula(formula));
-                }
                 TableChange::Rename { name, .. } => {
                     if name == old.name {
                         return Ok(Vec::new());
@@ -1280,9 +1225,7 @@ pub(crate) fn prepare(
                         ));
                     }
                     let i = column_index(&old, column)?;
-                    if name.trim().is_empty()
-                        || name.encode_utf16().count() > 255
-                        || name.chars().any(char::is_control)
+                    if !column_name_allowed(&name)
                         || old
                             .columns
                             .iter()
@@ -1299,7 +1242,7 @@ pub(crate) fn prepare(
                     rename_references(
                         host,
                         &mut tables,
-                        &|at, source| renamed(host, at, source, &old.display_name, &old.columns[i], &name),
+                        &|at, source| renamed(host, at, source, &old.display_name, &old.columns, &old.columns[i], &name),
                         &mut edits,
                     )?;
                     table = tables[index].clone();
@@ -1400,9 +1343,6 @@ pub(crate) fn prepare(
                         return Err(refusal("This imported total function cannot be rewritten"));
                     }
                     total_writes(&table, &mut edits, total_column);
-                    if let (Some(input), Some(CellEdit::Set { input: written, .. })) = (total_value, edits.last_mut()) {
-                        *written = input;
-                    }
                 }
             }
             if table.header_rows > 0 && (!shifting_cells || table.filter.is_some()) {
@@ -1630,57 +1570,205 @@ pub(crate) fn column_fill(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>
     prepare(host, host.revision().get(), change).ok()
 }
 
-/// What an entry in the header or the total row of a table changes in the table: a header renames its column, and the
-/// total row keeps a text or a calculation. `entry` is what was typed, or `None` when the cell is emptied. `None` where
-/// the entry is one like any other. Measured on Excel 16.0.20625, 24 December 2026 (dc-7agsh).
-pub fn prepare_edge_entry(
-    host: &HostState,
-    at: CellKey,
-    entry: Option<&crate::TypedEntry>,
-) -> Result<Option<Vec<CellEdit>>, String> {
-    let input = entry.and_then(|entry| crate::entry_format::entered(&entry.edits, at));
-    let shown = || entry.map(|entry| crate::entry_format::shown(host, at, entry)).unwrap_or_default();
-    let Some(table) = host.model().definitions().tables().iter().find(|table| table.area.contains(at)) else {
-        return Ok(None);
+fn column_name_allowed(name: &str) -> bool {
+    !name.trim().is_empty() && name.encode_utf16().count() <= 255 && !name.chars().any(char::is_control)
+}
+
+/// What `edits` put in the cell `at`: the outer `None` where they leave it, the inner one where they empty it.
+fn put(edits: &[CellEdit], at: CellKey) -> Option<Option<&CellInput>> {
+    edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Set { at: cell, input } if *cell == at => Some(Some(input)),
+        CellEdit::Clear { area } if area.contains(at) => Some(None),
+        _ => None,
+    })
+}
+
+/// What the cell `at` shows of `input` once `edits` are done, in the format they give it.
+fn shown(host: &HostState, edits: &[CellEdit], at: CellKey, input: &CellInput) -> String {
+    let value = match input {
+        // Excel makes a text of a formula before it has calculated it.
+        CellInput::Formula(_) => return "0".into(),
+        CellInput::Text(text) => return text.text().to_string_lossy(),
+        CellInput::Logical(value) => return if *value { "TRUE" } else { "FALSE" }.into(),
+        CellInput::Error(error) => return error.excel_spelling().into(),
+        CellInput::Number(number) => calc_value::CalcValue::number(number.get()),
     };
-    let (part, column) = (table.part.clone(), at.column());
-    let index = (column - table.area.first().column()) as usize;
-    let change = if table.header_rows > 0 && at.row() == table.area.first().row() {
-        let others: Vec<String> = table.columns.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, name)| name.clone()).collect();
-        let name = match input {
-            None => calc_doc_model::free_column_name(&others),
-            // Excel makes a text of a formula before it has calculated it.
-            Some(CellInput::Formula(_)) => "0".into(),
-            Some(CellInput::Text(typed)) => typed.text().to_string_lossy(),
-            // The text is what the cell would have shown: 5%, 24-Dec-26.
-            Some(_) => shown(),
-        };
-        let taken = others.iter().any(|other| calc_value::workbook_names_equal(other, &name));
-        let name = if taken { calc_doc_model::numbered_duplicate(&name, &others) } else { name };
-        if name == table.columns[index] {
-            return Ok(None);
+    let styles = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Styles(styles) => Some(&**styles),
+        _ => None,
+    });
+    let format = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::SetFormat { at: cell, format } if *cell == at => Some(*format),
+        _ => None,
+    });
+    let styles = styles.unwrap_or(host.styles());
+    let code = host.style_number_format(styles, host.cell_style_after(styles, format, at)).unwrap_or("General");
+    let system = if host.declared_date1904() { calc_func::locale::DateSystem::System1904 } else { calc_func::locale::DateSystem::System1900 };
+    let environment = host.entry_environment();
+    let text = environment.profile.as_ref().and_then(|profile| calc_func::cell_text(profile, system, &value, code).ok());
+    text.unwrap_or_else(|| value.as_number().map(|number| number.to_string()).unwrap_or_default())
+}
+
+/// Lets the tables follow what `edits` put in their header and total rows: a header renames its column, and the total
+/// row keeps a text or a calculation. An emptied header gets a name of its own, and a name that another column has a
+/// number. Returns whether a table changed. Measured on Excel 16.0.20625, 24 December 2026 (dc-7agsh).
+pub fn follow_edges(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<bool, String> {
+    // A change of rows or columns moves the tables itself.
+    if edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_))) {
+        return Ok(false);
+    }
+    let authored = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Tables(tables) => Some(&tables[..]),
+        _ => None,
+    });
+    let mut tables = authored.unwrap_or(host.model().definitions().tables()).to_vec();
+    let mut followed = false;
+    for place in 0..tables.len() {
+        let table = &tables[place];
+        let held = host.model().definitions().tables().iter().find(|held| held.part == table.part);
+        // Another change of the same edits puts the table elsewhere, and its rows with it.
+        if table.axis_opaque || held.is_none_or(|held| {
+            (held.area, held.header_rows, held.totals_rows, &held.columns) != (table.area, table.header_rows, table.totals_rows, &table.columns)
+        }) {
+            continue;
         }
-        TableChange::RenameColumn { part, column, name }
-    } else if table.totals_rows > 0 && at.row() == table.area.last().row() {
-        match input {
-            None => TableChange::Total { part, column, function: String::new() },
-            Some(input @ CellInput::Text(typed)) => TableChange::TotalLabel { part, column, input: input.clone(), label: typed.text().to_string_lossy() },
-            Some(CellInput::Formula(formula)) => {
-                match total_function(table, index, &formula.text().to_string_lossy()) {
-                    Some(function) => TableChange::Total { part, column, function: function.into() },
-                    None => TableChange::TotalFormula { part, column, formula: formula.clone() },
+        let old = table.clone();
+        let cells = |row: u32| (0..old.columns.len()).map(move |index| {
+            (index, CellKey::new(old.sheet, row, old.area.first().column() + index as u32).unwrap())
+        });
+
+        // The names of all headers at once: a paste can exchange two of them.
+        let headers: Vec<(usize, CellKey)> = cells(old.area.first().row()).filter(|_| old.header_rows > 0)
+            .filter(|(_, at)| put(edits, *at).is_some()).collect();
+        let mut names: Vec<Option<String>> = old.columns.iter().cloned().map(Some).collect();
+        for (index, _) in &headers {
+            names[*index] = None;
+        }
+        for (index, at) in &headers {
+            let others: Vec<String> = names.iter().flatten().cloned().collect();
+            let name = match put(edits, *at).flatten() {
+                None => calc_doc_model::free_column_name(&others),
+                Some(input) => shown(host, edits, *at, input),
+            };
+            if name != old.columns[*index] && !column_name_allowed(&name) {
+                return Err(refusal("Use a nonempty, unique column name of at most 255 UTF-16 units"));
+            }
+            let taken = others.iter().any(|other| calc_value::workbook_names_equal(other, &name));
+            names[*index] = Some(if taken { calc_doc_model::numbered_duplicate(&name, &others) } else { name });
+        }
+        let names: Vec<String> = names.into_iter().flatten().collect();
+        let changed: Vec<usize> = (0..names.len()).filter(|index| names[*index] != old.columns[*index]).collect();
+        if !changed.is_empty() {
+            // Names that change places go by others that no column has.
+            let exchanged = changed.iter().any(|index| changed.iter().any(|other| {
+                other != index && calc_value::workbook_names_equal(&names[*index], &old.columns[*other])
+            }));
+            let mut steps: Vec<(usize, String)> = Vec::new();
+            if exchanged {
+                let mut held: Vec<String> = old.columns.iter().chain(&names).cloned().collect();
+                for index in &changed {
+                    let free = calc_doc_model::free_column_name(&held);
+                    held.push(free.clone());
+                    steps.push((*index, free));
                 }
             }
-            Some(input) => TableChange::TotalLabel { part, column, input: input.clone(), label: shown() },
+            steps.extend(changed.iter().map(|index| (*index, names[*index].clone())));
+            let follow = |at: Option<CellKey>, source: &str| {
+                let (mut columns, mut source) = (old.columns.clone(), source.to_owned());
+                for (index, name) in &steps {
+                    source = renamed(host, at, &source, &old.display_name, &columns, &columns[*index], name)?;
+                    columns[*index].clone_from(name);
+                }
+                Ok::<_, String>(source)
+            };
+            let mut references = Vec::new();
+            rename_references(host, &mut tables, &follow, &mut references)?;
+            follow_in(edits, &follow)?;
+            // What the edits put on a worksheet already holds its rules, and what they put in a cell goes over it.
+            references.retain(|reference| !edits.iter().any(|edit| match (reference, edit) {
+                (CellEdit::ConditionalRules { sheet, .. }, CellEdit::ConditionalRules { sheet: own, .. })
+                | (CellEdit::Validations { sheet, .. }, CellEdit::Validations { sheet: own, .. }) => sheet == own,
+                _ => false,
+            }));
+            references.append(edits);
+            *edits = references;
+            tables[place].columns.clone_from(&names);
+            followed = true;
         }
-    } else {
-        return Ok(None);
-    };
-    let mut edits = prepare(host, host.revision().get(), change)?;
-    if let Some(entry) = entry {
-        edits.extend(crate::entry_format::prepare(host, std::slice::from_ref(entry))?);
+        for (index, at) in headers {
+            let name = text(&names[index]);
+            if put(edits, at) != Some(Some(&name)) {
+                edits.push(CellEdit::Set { at, input: name });
+            }
+        }
+
+        for (index, at) in cells(old.area.last().row()).filter(|_| old.totals_rows > 0) {
+            let Some(input) = put(edits, at).map(Option::<&CellInput>::cloned) else { continue };
+            let table = &mut tables[place];
+            if input.as_ref() == host.model().cell(at) && is_total(table, index, input.as_ref()) {
+                continue;
+            }
+            let (mut function, mut label, mut formula) = (None, None, None);
+            match &input {
+                None => {}
+                Some(CellInput::Formula(typed)) => {
+                    let typed = typed.text().to_string_lossy();
+                    match total_function(table, index, &typed) {
+                        Some(known) => function = Some(known.to_owned()),
+                        None => (function, formula) = (Some("custom".to_owned()), Some(typed)),
+                    }
+                }
+                Some(input) => label = Some(shown(host, edits, at, input)),
+            }
+            table.totals_functions[index] = function;
+            table.totals_labels[index] = label;
+            table.totals_formulas[index] = formula;
+            if !is_total(table, index, input.as_ref()) && let Some(input) = total_input(table, index) {
+                edits.push(CellEdit::Set { at, input });
+            }
+            followed = true;
+        }
     }
-    Ok(Some(edits))
+    if followed {
+        edits.retain(|edit| !matches!(edit, CellEdit::Tables(_)));
+        edits.push(CellEdit::Tables(tables));
+    }
+    Ok(followed)
+}
+
+/// Puts `renamed` in place of the formulas and rules that `edits` write.
+fn follow_in(edits: &mut [CellEdit], renamed: &dyn Fn(Option<CellKey>, &str) -> Result<String, String>) -> Result<(), String> {
+    for edit in edits {
+        match edit {
+            CellEdit::Set { at, input: CellInput::Formula(formula) } => {
+                let source = formula.text().to_string_lossy();
+                let next = renamed(Some(*at), &source)?;
+                if next != source {
+                    let next = ExcelText::from_utf16_code_units(next.encode_utf16().collect());
+                    *formula = if formula.is_form_explicit() { FormulaText::with_form(next, formula.form()) } else { FormulaText::new(next) }
+                        .map_err(|_| refusal("The renamed formula is empty"))?;
+                }
+            }
+            CellEdit::ConditionalRules { rules, .. } => {
+                for rule in rules {
+                    let at = rule.origin();
+                    for source in rule.formulas.iter_mut().chain(&mut rule.threshold_formulas) {
+                        *source = renamed(at, source)?;
+                    }
+                }
+            }
+            CellEdit::Validations { sheet, rules } => {
+                for rule in rules {
+                    let at = rule.areas.first().and_then(|&(r, c, _, _)| CellKey::new(*sheet, r, c).ok());
+                    for source in [&mut rule.formula1, &mut rule.formula2].into_iter().flatten() {
+                        *source = renamed(at, source)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The function of the total row that `formula` is in the column `index`, with or without the table's name.
