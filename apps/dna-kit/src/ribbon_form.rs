@@ -88,11 +88,13 @@ fn arrange(groups: &[Group], nodes: &[CommandNode], room: Room) -> (Vec<Drawn>, 
     };
     let lay = |at: usize, form: &str| layout::group(&groups[at].label, parts[at], form, low, &text_width);
     let (forms, buttons): (Vec<String>, Vec<bool>) = room.plan.with_value(|plan| {
+        // A command that stands alone on the tab has no name to put on a button in its place.
+        let is_button = |at: usize, level: usize| plan.is_button(at, level) && !groups[at].label.is_empty();
         let mut wide = |at: usize, level: usize| {
-            if plan.is_button(at, level) { button(at) } else { lay(at, plan.form(at, level)).width }
+            if is_button(at, level) { button(at) } else { lay(at, plan.form(at, level)).width }
         };
         let levels = if width > 0. { plan.levels(width, &mut wide) } else { vec![0; groups.len()] };
-        levels.iter().enumerate().map(|(at, level)| (plan.form(at, *level).to_owned(), plan.is_button(at, *level))).unzip()
+        levels.iter().enumerate().map(|(at, level)| (plan.form(at, *level).to_owned(), is_button(at, *level))).unzip()
     });
     let height = if low { LINE + 3. } else { HEIGHT };
     let (mut x, mut y, mut widest) = (0f64, 0., 0f64);

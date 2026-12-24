@@ -2754,7 +2754,9 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::WaitWorkbook(check) => wait_for(app, session, check, Duration::from_secs(120)).map_or(Ok(()), Err),
         Action::Print(selection) => {
             act_click(app, session, "[data-ribbon-tab=f]")?;
-            act_click(app, session, "[data-dnacalc=file-page] [data-command='file.print']")?;
+            const ITEM: &str = "[data-dnacalc=file-page] [data-command='file.print']";
+            wait_skin(session, &format!("return !!document.querySelector(\"{ITEM}\");"), "The File page did not open")?;
+            act_click(app, session, ITEM)?;
             if *selection {
                 const SCOPE: &str = "[data-dnacalc='print-scope'] option[value='selection']";
                 wait_skin(session, &format!("return !!document.querySelector(\"{SCOPE}\");"), "The print preview did not open")?;
