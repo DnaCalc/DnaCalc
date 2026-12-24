@@ -1,0 +1,33 @@
+{
+  "case": "array-over-a-formula-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "array-over-a-formula-under-manual-calculation",
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "array",
+      "Data!A5:A10",
+      "=SUM($2:$3)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A5": "=1"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

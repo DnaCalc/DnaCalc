@@ -991,7 +991,8 @@ fn census_counts_sparse_scopes_and_current_errors_without_calculating() {
     assert_eq!(pending.coverage, Coverage::Complete);
     assert_eq!(pending.body.formulas, 1);
     assert_eq!(pending.body.literals, 1);
-    assert!(pending.body.sheets[0].errors.is_empty());
+    // An entry shows its value at once under Manual calculation too (dc-v3ikr.52).
+    assert_eq!(pending.body.sheets[0].errors.len(), 1);
 
     port.run(Operation::Calculate {
         scope: SourceRef::Workbook,

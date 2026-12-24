@@ -1,0 +1,41 @@
+{
+  "case": "table-column-deleted-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "table-column-deleted-under-manual-calculation",
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "table-delete-column",
+      "Orders",
+      "Price"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "E1": "Qty",
+          "F1": "Price",
+          "G2": "=[@Qty]"
+        },
+        "name": "Data",
+        "tables": [
+          {
+            "name": "Orders",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

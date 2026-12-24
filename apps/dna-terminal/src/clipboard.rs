@@ -1,0 +1,177 @@
+//! Copy, cut and paste. Inside the workbook the contract carries the cells whole. To and from other programs it is
+//! text: copied cells go to the terminal's clipboard with the OSC 52 sequence, and a paste of the terminal comes in.
+
+use crate::window::Window;
+use calc_skin::clipboard::{COPY_CELL_LIMIT, Separator, decode_text, encode};
+use calc_skin::grid::{Area, Key};
+use calc_skin::{Interest, ModelChange, Operation, PasteContents, PastePart, Refusal, Revision, WorkbookId, query};
+use dna_skin_runtime::client::{Changes, Seam};
+
+#[derive(Default)]
+pub(crate) struct Clipboard {
+    sequence: u64,
+    copied: Option<(WorkbookId, u64)>,
+    cut: Option<Cut>,
+    /// What the terminal's clipboard should hold now. The loop takes it.
+    pub out: Option<String>,
+    /// The last text this window gave it: when that comes back, the cells are pasted and not the text.
+    given: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Cut {
+    workbook: WorkbookId,
+    revision: Revision,
+    from: Area,
+}
+
+pub(crate) fn special(part: PastePart, transpose: bool) -> PasteContents {
+    PasteContents::Special { part, transpose, skip_blanks: false, arithmetic: None }
+}
+
+impl Window {
+    pub(crate) fn copy(&self) -> Result<(), String> {
+        let areas = self.areas();
+        let workbook = self.stamp().filter(|_| !areas.is_empty()).ok_or("Select worksheet cells first.")?.workbook;
+        let copy = self.view(|view| {
+            view.clipboard.sequence += 1;
+            view.clipboard.cut = None;
+            view.clipboard.copied = Some((workbook, view.clipboard.sequence));
+            view.clipboard.sequence
+        });
+        self.operate(match areas.as_slice() {
+            [from] => Operation::CopyCells { workbook, copy, from: *from },
+            _ => Operation::CopyAreas { workbook, copy, from: areas.clone() },
+        });
+        self.give_text(&areas);
+        Ok(())
+    }
+
+    pub(crate) fn cut(&self) -> Result<(), String> {
+        let areas = self.areas();
+        let ([from], Some(stamp)) = (areas.as_slice(), self.stamp()) else {
+            return Err("Select one rectangular range of worksheet cells.".into());
+        };
+        let copy = self.view(|view| {
+            view.clipboard.sequence += 1;
+            view.clipboard.copied = None;
+            view.clipboard.cut = Some(Cut { workbook: stamp.workbook, revision: stamp.model, from: *from });
+            view.clipboard.sequence
+        });
+        self.update(|client| {
+            client.cut_cells(stamp.workbook, copy, *from, || {});
+            Changes::default()
+        });
+        self.give_text(&areas);
+        Ok(())
+    }
+
+    /// Puts the cells of one area on the terminal's clipboard as the text they show.
+    fn give_text(&self, areas: &[Area]) {
+        let [area] = *areas else { return };
+        let count = |first: u32, last: u32| (last - first + 1) as usize;
+        if count(area.0.2, area.1.2) * count(area.0.3, area.1.3) > COPY_CELL_LIMIT {
+            return;
+        }
+        self.ask(query::Cells { interest: Interest::Area(area) }, move |window, answer| {
+            let mut rows = vec![vec![String::new(); count(area.0.3, area.1.3)]; count(area.0.2, area.1.2)];
+            for cell in answer.body.cells {
+                rows[(cell.at.2 - area.0.2) as usize][(cell.at.3 - area.0.3) as usize] = cell.text;
+            }
+            let text = encode(&rows, Separator::Tab);
+            window.view(|view| {
+                view.clipboard.given = Some(text.clone());
+                view.clipboard.out = Some(text);
+            });
+        });
+    }
+
+    /// Pastes the copied cells, or moves the cut ones. `Ok(false)` when there are none.
+    pub(crate) fn paste_cells(&self, label: &str, contents: PasteContents) -> Result<bool, String> {
+        let Some(stamp) = self.stamp() else { return Ok(false) };
+        let (cut, copied) = self.view(|view| (view.clipboard.cut, view.clipboard.copied));
+        let areas = self.areas();
+        let one = || match areas.as_slice() {
+            [area] => Ok(*area),
+            _ => Err("Select one rectangular range of worksheet cells.".to_owned()),
+        };
+        if let Some(cut) = cut.filter(|cut| cut.workbook == stamp.workbook) {
+            self.view(|view| view.clipboard.cut = None);
+            if cut.revision != stamp.model {
+                self.refuse(Refusal::StaleSelection);
+                return Ok(true);
+            }
+            if contents != special(PastePart::All, false) {
+                return Err("Paste the cut cells before using Paste Special.".into());
+            }
+            let Area(first, last) = cut.from;
+            let Key(sheet, generation, row, column) = one()?.0;
+            let to = Area(one()?.0, Key(sheet, generation, row + last.2 - first.2, column + last.3 - first.3));
+            to.area().ok_or("The cut cells would extend outside the worksheet.")?;
+            if to != cut.from {
+                self.submit("Cut and Paste", vec![ModelChange::MoveRange { from: cut.from, to, alert_before_overwriting: true }])?;
+            }
+            return Ok(true);
+        }
+        let Some((_, copy)) = copied.filter(|(workbook, _)| *workbook == stamp.workbook) else { return Ok(false) };
+        self.submit(label, vec![ModelChange::PasteCopied { copy, to: one()?, contents }])?;
+        Ok(true)
+    }
+
+    /// Enter on a sheet with copied cells pastes them once, as in Excel.
+    pub(crate) fn paste_once(&self) -> Result<bool, String> {
+        if self.peek(|client| client.copy_mark().is_none()) || !self.paste_cells("Paste", special(PastePart::All, false))? {
+            return Ok(false);
+        }
+        self.forget_copy();
+        Ok(true)
+    }
+
+    /// Escape: the copied cells are marked no more.
+    pub(crate) fn forget_copy(&self) {
+        self.view(|view| {
+            view.clipboard.cut = None;
+            view.clipboard.copied = None;
+        });
+        self.update(|client| {
+            client.clear_copy_mark();
+            Changes::default()
+        });
+    }
+
+    /// Text that the terminal pasted: into the draft, or over the cells from the active one on.
+    pub(crate) fn paste_text(&self, text: &str) -> Result<(), String> {
+        if self.mode().editing() {
+            self.type_text(&text.replace("\r\n", "\n").replace('\r', "\n"));
+            return Ok(());
+        }
+        let ends = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n").trim_end_matches('\n').to_owned();
+        let ours = self.view(|view| view.clipboard.given.as_deref().is_some_and(|given| ends(given) == ends(text)));
+        if ours && self.paste_cells("Paste", special(PastePart::All, false))? {
+            return Ok(());
+        }
+        let rows = decode_text(text);
+        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+        let areas = self.areas();
+        let ([area], false) = (areas.as_slice(), width == 0) else {
+            return Err("Select one rectangular range of worksheet cells.".into());
+        };
+        if rows.len() * width > COPY_CELL_LIMIT {
+            return Err(format!("Paste at most {COPY_CELL_LIMIT} cells at a time."));
+        }
+        if !self.peek(|client| matches!(client.seam(), Seam::Idle)) {
+            return Err("Finish the change in progress first.".into());
+        }
+        let Key(sheet, generation, top, left) = area.0;
+        let last = Key(sheet, generation, top + rows.len() as u32 - 1, left + width as u32 - 1);
+        last.cell().ok_or("The pasted text would extend outside the worksheet.")?;
+        let changes = rows.into_iter().zip(top..).flat_map(|(fields, row)| {
+            fields.into_iter().zip(left..).map(move |(text, column)| ModelChange::PasteText { at: Key(sheet, generation, row, column), text })
+        }).collect();
+        let batch = self.batch("Paste", changes)?;
+        let (area, pasted) = (*area, Area(area.0, last));
+        self.update(|client| client.paste_external(batch, area));
+        self.select(pasted.0, vec![pasted]);
+        Ok(())
+    }
+}

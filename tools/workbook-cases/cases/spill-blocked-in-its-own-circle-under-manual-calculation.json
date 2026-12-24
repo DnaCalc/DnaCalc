@@ -1,0 +1,33 @@
+{
+  "case": "spill-blocked-in-its-own-circle-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "spill-blocked-in-its-own-circle-under-manual-calculation",
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "formula",
+      "S!C12",
+      "=1"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C11": "=S!C10:C14>3"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

@@ -6,6 +6,7 @@ use crate::dialog::Target;
 use crate::paste_special;
 use crate::commands::CommandId;
 use crate::{Invocation, Session};
+pub use calc_skin::clipboard::decode_text;
 use calc_skin::clipboard::{COPY_CELL_LIMIT, Separator, TableStyles, field, grouped};
 use calc_skin::grid::{Area, Key};
 use calc_skin::{Batch, Budget, Change, Interest, ModelChange, Refusal, Selection, SourceRef, SpecialCells, query};
@@ -165,75 +166,6 @@ pub fn copy_text(rows: &[Vec<String>]) -> String {
         text.push_str("\r\n");
     }
     text
-}
-
-/// Text from another program as rows of fields: rows end at CR LF, LF or CR, fields at a tab, and
-/// a field that starts with a quote runs to its closing quote (a doubled quote inside is one
-/// quote), so a quoted field can hold tabs and line breaks. The line end after the last row adds
-/// no row. A quote that never closes is text, as the rest of its field is.
-pub fn decode_text(text: &str) -> Vec<Vec<String>> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let chars: Vec<char> = text.chars().collect();
-    let mut rows = Vec::new();
-    let mut row = Vec::new();
-    let mut field = String::new();
-    let mut at = 0;
-    let mut row_open = false;
-    while at < chars.len() {
-        let ch = chars[at];
-        if ch == '"' && field.is_empty() {
-            if let Some((quoted, next)) = quoted_field(&chars, at) {
-                field.push_str(&quoted);
-                at = next;
-                row_open = true;
-                continue;
-            }
-        }
-        match ch {
-            '\t' => {
-                row.push(std::mem::take(&mut field));
-                row_open = true;
-            }
-            '\r' | '\n' => {
-                if ch == '\r' && chars.get(at + 1) == Some(&'\n') {
-                    at += 1;
-                }
-                row.push(std::mem::take(&mut field));
-                rows.push(std::mem::take(&mut row));
-                row_open = false;
-            }
-            _ => {
-                field.push(ch);
-                row_open = true;
-            }
-        }
-        at += 1;
-    }
-    if row_open {
-        row.push(field);
-        rows.push(row);
-    }
-    rows
-}
-
-/// The quoted field starting at `start`, and where reading goes on: `None` when the quote never
-/// closes before the end of the text.
-fn quoted_field(chars: &[char], start: usize) -> Option<(String, usize)> {
-    let mut text = String::new();
-    let mut at = start + 1;
-    while at < chars.len() {
-        if chars[at] == '"' {
-            if chars.get(at + 1) == Some(&'"') {
-                text.push('"');
-                at += 2;
-                continue;
-            }
-            return Some((text, at + 1));
-        }
-        text.push(chars[at]);
-        at += 1;
-    }
-    None
 }
 
 /// Text from another program entered at the top-left cell of the selection, one field to a cell as

@@ -43,6 +43,22 @@ impl Spill {
         Some(Self { area, values: self.values.clone(), fixed: self.fixed })
     }
 
+    /// The spill with the value `round` gives each of its cells, or the first refusal of it.
+    pub(crate) fn rounded<E>(self, round: impl Fn(CellKey, CalcValue) -> Result<CalcValue, E>) -> Result<Self, E> {
+        let shape = self.values.shape();
+        let first = self.area.first();
+        let mut cells = Vec::with_capacity(shape.rows * shape.cols);
+        for row in 0..shape.rows {
+            for column in 0..shape.cols {
+                let at = CellKey::new(first.sheet(), first.row() + row as u32, first.column() + column as u32)
+                    .expect("a cell of the spill");
+                cells.push(round(at, self.values.get(row, column).expect("one value per cell").clone())?);
+            }
+        }
+        let values = CalcArray::new(shape, cells).expect("one value per cell of the area");
+        Ok(Self { values, ..self })
+    }
+
     /// Whether the area is a legacy array formula's, fixed by the file, rather than a dynamic
     /// array's spill.
     pub fn is_fixed(&self) -> bool {
