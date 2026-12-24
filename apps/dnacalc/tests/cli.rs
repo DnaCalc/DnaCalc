@@ -244,7 +244,7 @@ End Sub
 fn help_names_every_command_and_option() {
     let (_, code, text) = dnacalc(&["--help"]);
     assert_eq!(code, 0);
-    for word in ["recalc", "diff", "get", "set", "run", "--macro", "--macro-level", "--addin", "guarded", "--json", "--out"] {
+    for word in ["recalc", "diff", "get", "text", "set", "run", "--macro", "--macro-level", "--addin", "guarded", "--json", "--out"] {
         assert!(text.contains(word), "{word} in the help");
     }
 }
@@ -725,6 +725,35 @@ fn get_gives_formula_cached_and_calculated_values() {
     assert_eq!(a1["value"]["value"], -2.5);
     assert_eq!(a1["provenance"], "calculated");
     assert_eq!(report["cells"][1]["provenance"], "empty");
+}
+
+/// The lines `git diff` compares (dc-oknmw.2): what the file holds, with no calculation, and the module's code.
+#[test]
+fn text_shows_what_the_file_holds() {
+    let (_, code, text) = dnacalc(&["text", &inbook("dna-simple.xlsm")]);
+    assert_eq!(code, 0, "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "sheet Sheet1", "{text}");
+    assert!(lines.contains(&"Sheet1!A1 =SimpleNeg(2.5)\t-2.5"), "{text}");
+    assert!(lines.iter().any(|line| line.starts_with("module ")), "{text}");
+    assert!(lines.iter().any(|line| line.starts_with("  ") && line.contains("Function SimpleNeg")), "{text}");
+}
+
+#[test]
+fn text_gives_one_line_a_cell_and_changes_only_where_the_workbook_did() {
+    let (before, after) = (temp("text-before.xlsx"), temp("text-after.xlsx"));
+    let set = |from: &str, to: &str, entries: &[&str]| {
+        let (report, code, _) = dnacalc(&[&["set", from][..], entries, &["--out", to, "--json"]].concat());
+        assert!(code < 2, "{report}");
+    };
+    set(&inbook("dna-simple.xlsm"), &before, &["Z1", "2", "Z2", "=Z1*2", "Z3", "'12", "Z4", "=1/0", "Z5", "TRUE", "Z6", "one\ntwo"]);
+    set(&before, &after, &["Z1", "5"]);
+    let (old, new) = (dnacalc(&["text", &before]).2, dnacalc(&["text", &after]).2);
+    for line in ["Sheet1!Z1 2", "Sheet1!Z2 =Z1*2\t4", "Sheet1!Z3 \"12\"", "Sheet1!Z4 =1/0\t#DIV/0!", "Sheet1!Z5 TRUE", "Sheet1!Z6 \"one\\ntwo\""] {
+        assert!(old.lines().any(|held| held == line), "{line} in {old}");
+    }
+    let changed: Vec<(&str, &str)> = old.lines().zip(new.lines()).filter(|(old, new)| old != new).collect();
+    assert_eq!(changed, [("Sheet1!Z1 2", "Sheet1!Z1 5"), ("Sheet1!Z2 =Z1*2\t4", "Sheet1!Z2 =Z1*2\t10")]);
 }
 
 #[test]

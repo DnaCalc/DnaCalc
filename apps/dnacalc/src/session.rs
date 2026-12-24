@@ -563,7 +563,7 @@ pub(crate) fn a1(session: &HostSession, cell: CellKey) -> String {
     )
 }
 
-fn quote_sheet(name: &str) -> String {
+pub(crate) fn quote_sheet(name: &str) -> String {
     if name
         .chars()
         .all(|c| c.is_alphanumeric() || c == '_')

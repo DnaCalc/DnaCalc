@@ -1,0 +1,8 @@
+A1  Excel-DNA: Double 21                                COM: Double 21
+A2  Excel-DNA: DnaCalcError ExcelErrorDiv0              COM: Int32 -2146826281
+A3  Excel-DNA: DnaCalcEmpty                             COM: null
+A4  Excel-DNA: Double 42                                COM: Double 42
+A5  Excel-DNA: DnaCalcError ExcelErrorNA                COM: Int32 -2146826246
+A6  Excel-DNA: Double 46387                             COM: DateTime 12/31/2026 00:00:00
+A7  Excel-DNA: Double 12.5                              COM: Double 12.5
+arrays start at 0 and 1

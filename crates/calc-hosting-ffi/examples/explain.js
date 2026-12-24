@@ -1,6 +1,6 @@
 // One formula, looked into: its value, its steps, what is wrong with it, and help while it is typed. The same as explain.c,
 // explain.py and Explain/Program.cs.
-import { Formulas } from "../js/formulas.js";
+import { Formulas } from "dnacalc/formulas";
 
 const excel = new Formulas();
 const tax = excel.formula("=IF(B1>Limit, (B1-Limit)*Rate, 0)");
