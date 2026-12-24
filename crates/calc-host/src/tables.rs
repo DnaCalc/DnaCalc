@@ -1540,6 +1540,33 @@ pub(crate) fn auto_expansion(host: &HostState, at: CellKey) -> Option<Vec<CellEd
     Some(edits)
 }
 
+/// The formula in the cell `at`, just entered, for all data cells of its table column. Excel does so when the other
+/// cells are empty, or all follow the column's formula; one cell that differs keeps the entry to itself.
+pub(crate) fn column_fill(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>> {
+    let Some(CellInput::Formula(typed)) = host.model().cell(at) else { return None };
+    let table = host.model().definitions().tables().iter().find(|table| table.area.contains(at))?;
+    let (first, last) = (table.area.first().row() + table.header_rows, table.area.last().row() - table.totals_rows);
+    if !(first..=last).contains(&at.row()) {
+        return None;
+    }
+    let index = (at.column() - table.area.first().column()) as usize;
+    let others = || (first..=last).filter(|row| *row != at.row()).map(|row| CellKey::new(at.sheet(), row, at.column()).unwrap());
+    let empty = others().all(|cell| host.model().cell(cell).is_none());
+    let follows = |cell: CellKey| calculated_input(host, table, index, cell.row()).is_ok_and(|own| host.model().cell(cell) == Some(&own));
+    let ruled = table.column_formulas[index].is_some();
+    if ruled && follows(at) || !empty && !(ruled && others().all(follows)) {
+        return None;
+    }
+    let top = CellKey::new(at.sheet(), first, at.column()).ok()?;
+    let formula = if top == at { typed.clone() } else { calc_engine::relocate_formula(host.model(), typed, at, top)? };
+    let change = TableChange::CalculatedColumn {
+        part: table.part.clone(),
+        column: at.column(),
+        formula: Some(formula.text().to_string_lossy()),
+    };
+    prepare(host, host.revision().get(), change).ok()
+}
+
 /// What an entry in the header or the total row of a table changes in the table: a header renames its column, and the
 /// total row keeps a text or a calculation. `text` was typed and `input` is what a cell makes of it, or `None` when the
 /// cell is emptied. `None` where the entry is one like any other, or one this layer has no place for.

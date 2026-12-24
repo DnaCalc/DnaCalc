@@ -11590,6 +11590,28 @@ fn dc_p1ef1__a_table_follows_what_is_typed_in_its_header_and_total_rows() {
     assert_eq!((total(&host, 3), text(&host, 13, 4)), ((None, None), String::new()));
     // Other formulas have no place in the table yet (dc-p1ef1.2).
     assert!(send(&host, 10, enter(13, 4, "=MAX([Amount])/2")).is_err());
+
+    // A formula fills an empty column, from whichever row it is typed in, and one undo takes back the fill alone.
+    let undo = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    let column = |host: &SkinHost, column| (5..=12).map(|row| text(host, row, column)).collect::<Vec<_>>();
+    send(&host, 11, ModelChange::ClearContents { areas: vec![Area(key(5, 8), key(12, 8))] }).unwrap();
+    send(&host, 12, enter(7, 8, "=ROW()*2+D7*0")).unwrap();
+    let filled: Vec<_> = (5..=12).map(|row| (row * 2).to_string()).collect();
+    assert_eq!((column(&host, 8), formula(&host, 12, 8)), (filled.clone(), "ROW()*2+D12*0".into()));
+    assert!(table(&host).column_formulas[7].is_some());
+    undo(&host);
+    assert_eq!((text(&host, 7, 8), text(&host, 8, 8), table(&host).column_formulas[7].clone()), ("14".into(), String::new(), None));
+    undo(&host);
+    assert_eq!(column(&host, 8), vec![String::new(); 8]);
+    // Over the column's formula it changes them all, and a new row has it.
+    send(&host, 13, enter(5, 8, "=ROW()*2")).unwrap();
+    send(&host, 14, enter(9, 8, "=ROW()*3")).unwrap();
+    assert_eq!(column(&host, 8), (5..=12).map(|row| (row * 3).to_string()).collect::<Vec<_>>());
+    assert_eq!(column(&open(saved(&host)), 8), column(&host, 8));
+    // One cell that differs keeps the next formula to itself.
+    send(&host, 15, enter(6, 8, "x")).unwrap();
+    send(&host, 16, enter(9, 8, "=ROW()*4")).unwrap();
+    assert_eq!((text(&host, 9, 8), text(&host, 10, 8), text(&host, 6, 8)), ("36".into(), "30".into(), "x".into()));
 }
 
 /// What a new row of the jobs list has of its columns' formats, as in Excel 16.0.20625 (24 December 2026): the format

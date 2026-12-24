@@ -5,17 +5,14 @@
 
 use crate::form::{Arrow, Captions, Choose, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, MenuRow, Pick, SheetTab, TreeRow, Value};
 use calc_form_drawing::PageLetters;
-use calcforms_calcvba_adapter::{extra, office};
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
 use calcforms_pal::picture::Picture;
 use calcforms_pal::scene::{FontFace, Scene, TextKey};
 use calcvba_hal::adapters::builder::HostBuilder;
 use calcvba_hal::callbacks::HostCallbacks;
 use calcvba_hal::model::{HalProfileId, HostPolicy, WasmRuntimeClass};
-use calcvba_host::portability::Mode;
 use calcvba_host::{Backend, BoundProcedure, Module, OwnedSession};
 use calcvba_runtime::Variant;
-use calcvba_symbol::manifest as m;
 #[cfg(feature = "page")]
 use leptos::prelude::{ArcRwSignal, Get, Set};
 use std::cell::{Cell, RefCell};
@@ -170,25 +167,6 @@ fn flag(value: bool) -> Variant {
 
 impl Runtime {
     fn new(shaper: SharedShaper) -> Result<Self> {
-        let unit = |name: &str, module_kind, source: &str| m::ModuleUnit {
-            module_name: name.into(),
-            module_kind,
-            attributes: m::ModuleAttributes::named(name),
-            source: source.into(),
-        };
-        let project = m::SymbolProjectManifest {
-            project_name: "DnaForms".into(),
-            project_kind: m::ProjectKind::Library,
-            modules: vec![
-                unit("Watch", m::ModuleKind::Class, include_str!("../vba/Watch.cls")),
-                unit("Host", m::ModuleKind::Procedural, include_str!("../vba/Host.bas")),
-            ],
-            references: vec![office::library_reference(), extra::reference()],
-            reference_projects: vec![office::library_declarations(), extra::declarations()],
-            conditional_constants: Default::default(),
-            conditional_compilation_target: Default::default(),
-            codepage: None,
-        };
         let surface = Arc::new(SurfaceFactory::with_shaper(shaper));
         let objects = Arc::new(calcvba_com::PortableComProjection::new());
         surface::register_surface(&objects, surface.clone());
@@ -199,14 +177,9 @@ impl Runtime {
             .callbacks(Arc::new(Quiet))
             .portable_objects(objects)
             .build();
-        // The library comes compiled from the build.
-        let session = Module::load_project_with_compiled_references(
-            &project,
-            &[office::library_image(), extra::image()],
-            &calcvba_symbol::CatalogTypeLibResolver,
-            Mode::WindowsFaithful,
-        )
-        .map_err(|error| format!("DNA Calc's forms do not compile: {error}"))?
+        // Compiled by the build, with the libraries.
+        let session = Module::from_image(include_bytes!(concat!(env!("OUT_DIR"), "/forms.image")))
+            .map_err(|error| format!("DNA Calc's forms are not readable: {error}"))?
             .with_host(host)
             .into_session(Backend::Interpreter)
             .map_err(|error| format!("the forms library does not start: {error}"))?;
