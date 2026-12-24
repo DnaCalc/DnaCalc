@@ -141,7 +141,7 @@ pub(crate) fn style(cell: &WorkbookCell, colors: Colors) -> Style {
         return style;
     }
     if let Some(ground) = fill.and_then(ground) {
-        // Reversed, the text has the color of the terminal's own background. Every theme makes its colors readable on
+        // Reversed, the text has the color of the terminal's own background. A theme makes its colors readable on
         // that, so the text is readable on them, whatever the workbook's font color.
         return style.patch(ground);
     }
@@ -155,10 +155,16 @@ fn light([r, g, b]: [u8; 3]) -> f64 {
     (f64::from(r.max(g).max(b)) + f64::from(r.min(g).min(b))) / 510.
 }
 
+/// Black outside the 16 colors that a theme changes.
+const BLACK: Color = Color::Indexed(16);
+
 /// The ground nearest to a fill: one of the terminal's colors, or a dim one for the grays. White is no fill.
 fn ground(color: [u8; 3]) -> Option<Style> {
     let ground = Style::new().add_modifier(Modifier::REVERSED);
     match hue(color) {
+        // Yellow is the one that a light theme does not keep readable under its own light background: exact black is
+        // readable on every theme's.
+        Some(Color::Yellow) => Some(ground.fg(Color::Yellow).bg(BLACK)),
         Some(hue) => Some(ground.fg(hue)),
         None => (light(color) <= 0.97).then(|| ground.add_modifier(Modifier::DIM)),
     }
@@ -197,7 +203,7 @@ mod tests {
     #[test]
     fn office_colors_become_the_terminals_and_grays_stay_grays() {
         assert_eq!(ground([0xff, 0xff, 0xff]), None);
-        assert_eq!(ground([0xff, 0xf2, 0xcc]), Some(Style::new().fg(Color::Yellow).reversed()));
+        assert_eq!(ground([0xff, 0xf2, 0xcc]), Some(Style::new().fg(Color::Yellow).bg(BLACK).reversed()));
         assert_eq!(ground([0xdd, 0xeb, 0xf7]), Some(Style::new().fg(Color::Blue).reversed()));
         assert_eq!(ground([0xe2, 0xef, 0xda]), Some(Style::new().fg(Color::Green).reversed()));
         assert_eq!(ground([0xc0, 0x00, 0x00]), Some(Style::new().fg(Color::Red).reversed()));
