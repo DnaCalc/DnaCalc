@@ -11181,8 +11181,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic Shift+F10 opens the worksheet tab menu and Escape restores tab focus",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
-            Action::Click("[aria-label='Worksheets'] button[aria-current='true']"),
-            Action::KeyChord("\u{e008}", "\u{e03a}"),
+            // A click leaves the keys on the sheet, so the tab gets them first.
+            Action::Keys("[aria-label='Worksheets'] button[aria-current='true']", "\u{e008}\u{e03a}\u{e000}"),
             Action::Wait(Check::Focused("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']")),
             Action::Keys("[data-dnacalc='worksheet-tab-menu'] [data-command='sheet.rename']", "\u{e00c}"),
         ],
@@ -20589,17 +20589,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 return true;
             })()"#)),
             Action::Click("dialog-ok"),
-            Action::Wait(Check::Js("the selected tab is washed with the theme color", r#"(() => {
+            // The tabs are drawn on a canvas: this reads the color a little inside the tab's left edge.
+            Action::Wait(Check::Js("the selected tab is washed with the theme color from below", r#"(() => {
+                const canvas = document.querySelector('.dna-book-sheets canvas'), scale = canvas.width / canvas.clientWidth;
+                window.tabInk = (tab, y) => [...canvas.getContext('2d').getImageData((tab.offsetLeft + 5) * scale, y * scale, 1, 1).data].slice(0, 3);
                 const tab = document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)");
-                const style = getComputedStyle(tab);
-                return tab.dataset.tabColor === 'dark' && style.backgroundImage.startsWith('linear-gradient')
-                    && tab.style.getPropertyValue('--dna-tab-color') === '#B5E6A2';
+                const above = window.tabInk(tab, 5), below = window.tabInk(tab, 21);
+                return tab.dataset.tabColor === 'dark' && tab.dataset.tabRgb === 'B5E6A2' && Math.min(...above) > 240 && below[1] > below[2] + 15;
             })()"#)),
             Action::Click("[aria-label='Worksheets'] button:nth-of-type(2)"),
-            Action::Wait(Check::Js("the tab behind is filled with it", r#"(() => {
-                const style = getComputedStyle(document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)"));
-                return style.backgroundImage === 'none' && style.backgroundColor === 'rgb(181, 230, 162)';
-            })()"#)),
+            Action::Wait(Check::Js("the tab behind is filled with it",
+                r#"window.tabInk(document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)"), 5).join() === '181,230,162'"#)),
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
             Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
@@ -20618,11 +20618,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"##)),
             Action::Wait(Check::Value("[data-field='tab-color.color']", "12AB3F")),
             Action::Click("dialog-ok"),
-            Action::Wait(Check::Js("the tab has the custom color", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
+            Action::Wait(Check::Js("the tab has the custom color", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").dataset.tabRgb === '12AB3F'"##)),
             Action::KeyChord("\u{e009}", "z"),
-            Action::Wait(Check::Js("Undo brings the theme color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#B5E6A2'"##)),
+            Action::Wait(Check::Js("Undo brings the theme color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").dataset.tabRgb === 'B5E6A2'"##)),
             Action::KeyChord("\u{e009}", "y"),
-            Action::Wait(Check::Js("Redo brings the custom color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
+            Action::Wait(Check::Js("Redo brings the custom color back", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").dataset.tabRgb === '12AB3F'"##)),
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
             Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),

@@ -117,7 +117,7 @@ fn move_commit(state: &State, target: &Target) -> Result<Commit, String> {
 }
 
 /// The one-based place `sheet` takes in `order` after it moves before `before` (`None`: to the end).
-fn destination(order: &[Sheet], sheet: Sheet, before: Option<Sheet>) -> Option<u32> {
+pub fn destination(order: &[Sheet], sheet: Sheet, before: Option<Sheet>) -> Option<u32> {
     let rest: Vec<_> = order.iter().copied().filter(|entry| *entry != sheet).collect();
     let to = match before {
         Some(before) if before == sheet => order.iter().position(|entry| *entry == sheet)?,

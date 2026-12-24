@@ -69,6 +69,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
     Dim Own As Object, Palette As CalcFormsExtra.ColorPalette, Words() As String
     Dim Part As CalcFormsExtra.RibbonGroup, Face As CalcFormsExtra.RibbonButton
     Dim Menu As CalcFormsExtra.MenuList, Pictures As CalcFormsExtra.Gallery, Tree As CalcFormsExtra.TreeList
+    Dim Sheets As CalcFormsExtra.SheetTabs, Slide As CalcFormsExtra.Slider
     Glyph = Kind
     If Kind = "Drop" Then Glyph = "ComboBox"
     If Kind = "ColorPalette" Then
@@ -95,6 +96,14 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Set Tree = New CalcFormsExtra.TreeList
         mForm.Controls.AddControl Tree, Name
         Set Made = Tree
+    ElseIf Kind = "SheetTabs" Then
+        Set Sheets = New CalcFormsExtra.SheetTabs
+        mForm.Controls.AddControl Sheets, Name
+        Set Made = Sheets
+    ElseIf Kind = "Slider" Then
+        Set Slide = New CalcFormsExtra.Slider
+        mForm.Controls.AddControl Slide, Name
+        Set Made = Slide
     Else
         Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
     End If
@@ -206,6 +215,13 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Case "TreeList"
             Tree.CheckBoxes = (Extra = "checks")
             Watcher.OnTree Tree
+        Case "SheetTabs"
+            Watcher.OnSheets Sheets
+        Case "Slider"
+            Words = Split(Extra, ",")
+            Slide.SetRange Val(Words(0)), Val(Words(2))
+            Slide.Middle = Val(Words(1))
+            Watcher.OnSlider Slide
     End Select
     Place Name, L, T, W, H
     mWatches.Add Watcher
@@ -375,6 +391,12 @@ Public Sub Scroll(ByVal Name As String, ByVal Rows As Long)
         Tree.ScrollTop = Tree.ScrollTop + Rows * Tree.RowHeight
         mForm.Render 96, 96
         Exit Sub
+    ElseIf TypeOf X Is CalcFormsExtra.SheetTabs Then
+        Dim Sheets As CalcFormsExtra.SheetTabs
+        Set Sheets = X
+        Sheets.ScrollLeft = Sheets.ScrollLeft + Rows * 15
+        mForm.Render 96, 96
+        Exit Sub
     End If
     If X.Core.Kind <> oxControlListBox Then Exit Sub
     Set List = X
@@ -539,7 +561,7 @@ Public Sub MarkRow(ByVal Name As String, ByVal Row As Long)
     Dim X As Object
     Set X = mForm.ControlByName(Name)
     mSetting = True
-    X.ListIndex = Row
+    If TypeOf X Is CalcFormsExtra.SheetTabs Then X.InView = Row Else X.ListIndex = Row
     mSetting = False
 End Sub
 
@@ -623,3 +645,54 @@ Public Function MenuState(ByVal Name As String) As String
     MenuState = CStr(X.ListIndex) & "," & CStr(CLng(X.ScrollTop * 100)) & "," & _
         CStr(CLng(Wide * 100)) & "," & CStr(CLng(X.BestHeight * 100))
 End Function
+
+' The tabs of the sheets, one to a line: key, caption, color or -1, letters for what it is (l light text, s in the
+' group, r in a picked reference, d off, v without its text), and its marks as text and color in turn. NewButton: 0
+' none, 1 off, 2 on. Seek brings the active tab into view.
+Public Sub SetSheets(ByVal Name As String, ByVal Items As String, ByVal Active As Long, ByVal NewButton As Long, _
+        ByVal Moves As Boolean, ByVal Seek As Boolean)
+    Dim Sheets As CalcFormsExtra.SheetTabs, Rows() As String, Cells() As String, R As Long, M As Long
+    Set Sheets = mForm.ControlByName(Name)
+    mSetting = True
+    Sheets.Clear
+    If Len(Items) > 0 Then
+        Rows = Split(Items, vbLf)
+        For R = 0 To UBound(Rows)
+            Cells = Split(Rows(R), vbTab)
+            Sheets.AddTab Cells(0), Cells(1), CLng(Cells(2))
+            If InStr(Cells(3), "l") > 0 Then Sheets.TabLightText(R) = True
+            If InStr(Cells(3), "s") > 0 Then Sheets.TabSelected(R) = True
+            If InStr(Cells(3), "r") > 0 Then Sheets.TabInSpan(R) = True
+            If InStr(Cells(3), "d") > 0 Then Sheets.TabEnabled(R) = False
+            If InStr(Cells(3), "v") > 0 Then Sheets.TabVacant(R) = True
+            For M = 4 To UBound(Cells) - 1 Step 2
+                Sheets.AddMark R, Cells(M), CLng(Cells(M + 1))
+            Next M
+        Next R
+    End If
+    Sheets.Active = Active
+    Sheets.ShowNew = (NewButton > 0)
+    Sheets.NewEnabled = (NewButton = 2)
+    Sheets.CanMove = Moves
+    If Seek And Active >= 0 Then Sheets.InView = Active
+    mSetting = False
+End Sub
+
+' How far the tabs are scrolled, then each one's left edge and width, in hundredths of a point. They count once the
+' form is drawn.
+Public Function SheetPlaces(ByVal Name As String) As String
+    Dim Sheets As CalcFormsExtra.SheetTabs, R As Long
+    Set Sheets = mForm.ControlByName(Name)
+    SheetPlaces = CStr(CLng(Sheets.ScrollLeft * 100))
+    For R = 0 To Sheets.TabCount - 1
+        SheetPlaces = SheetPlaces & "," & CStr(CLng(Sheets.TabLeft(R) * 100)) & "," & CStr(CLng(Sheets.TabWidth(R) * 100))
+    Next R
+End Function
+
+Public Sub SetNumber(ByVal Name As String, ByVal Value As Double)
+    Dim Slide As CalcFormsExtra.Slider
+    Set Slide = mForm.ControlByName(Name)
+    mSetting = True
+    Slide.Value = Value
+    mSetting = False
+End Sub

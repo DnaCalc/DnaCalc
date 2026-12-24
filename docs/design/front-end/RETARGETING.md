@@ -79,6 +79,12 @@ The list of values of a filter arrow is a second form below the entries (`filter
 
 The Quick Access Toolbar and the toolbars of views are forms of the ribbon's buttons (`toolbar` in `ribbon_form.rs`). `command_bar.rs` decides from their widths what goes under More. A form takes its colors from the CSS tokens of its place in the page, so a toolbar on the title bar has that bar's colors. Two forms on one page can have different ones: each `Board` of `runtime.rs` keeps its own.
 
+### Sheet tabs and status bar
+
+The tabs are one control of a form (`sheet_tabs.rs` in `dna-shell`, `Kind::SheetTabs`, CalcForms' `SheetTabs`). It draws them, scrolls them and shows where a dragged one goes. A click, a double click and the menu are the owner's, which listens to the page elements of the tabs, so that Ctrl and Shift, a formula that is being typed and the keyboard work as before.
+
+Each item of the status bar gives its texts, buttons or slider as data (`strip.rs`, `status_bar.rs`), and `strip_form.rs` places them: from the left, and from the figures on at the right end. A text that finds no room is cut off, and its tip has all of it.
+
 ### The File page
 
 Two forms side by side (`file_page.rs` in `dna-shell`): what can be done with the file, and what is known of it or the options. The keys go through the buttons of both.
@@ -91,8 +97,9 @@ All forms share one drawing surface, and a form that has not changed does not dr
 
 ### What still draws with page elements, in the order to move it
 
-1. The formula bar, Name Box, sheet tabs and status bar.
-2. The print preview's controls and the view editor.
-3. Menus with boxes to type in, outside the ribbon, and the icon in a message (the last `Kind::Hole`).
+1. The view editor.
+2. Menus with boxes to type in, outside the ribbon, and the icon in a message (the last `Kind::Hole`).
+
+The formula bar and the Name Box stay the page's own text fields for now. A CalcForms field gets its keys through an unseen page field, and typing a formula, with input methods and dictation, is where a detour costs most and gains least.
 
 The table under the painted grid goes when the painter's own layer answers the pointer, the keyboard, the cell editor and screen readers. The Notebook, Model map, Inspector and App views keep their page elements until one of them needs a second platform.

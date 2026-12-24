@@ -25,8 +25,8 @@ calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "b19ab
 calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "b19ab088cf74da254d6abb38da2a7c170dbb9174", default-features = false }
 calcvba-host-api = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "b19ab088cf74da254d6abb38da2a7c170dbb9174" }
 # DNA Calc's UserForms on the VBA-first MSForms library; it pins the same CalcVBA revision.
-calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "af37d7fc182c500003fe82ff9393b658bc65d8f7", default-features = false }
-calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "af37d7fc182c500003fe82ff9393b658bc65d8f7" }
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "512922be8620b7439aca5467b2d54cf3ea20798a", default-features = false }
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "512922be8620b7439aca5467b2d54cf3ea20798a" }
 calcvba-lib = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "b19ab088cf74da254d6abb38da2a7c170dbb9174" }
 calc-form-drawing = { path = "../calc-form-drawing" }
 calc-fml = { path = "../calc-fml" }

@@ -52,12 +52,15 @@ pub struct Control {
     /// Attributes of the page element that stands for the control, for screen readers and tests:
     /// `("data-field", "replace")`.
     pub marks: Vec<(String, String)>,
-    /// The same for the arrow of a [`Kind::RibbonButton`] with [`Arrow::Split`].
+    /// The same for the arrow of a [`Kind::RibbonButton`] with [`Arrow::Split`], and for the button of a
+    /// [`Kind::SheetTabs`] for a new sheet.
     pub arrow_marks: Vec<(String, String)>,
     /// The rows of a [`Kind::Menu`], or what stands in a [`Kind::Gallery`].
     pub menu: Vec<MenuRow>,
     /// The rows of a [`Kind::Tree`].
     pub tree: Vec<TreeRow>,
+    /// The tabs of a [`Kind::SheetTabs`]. Its value is the active one.
+    pub sheets: Vec<SheetTab>,
 }
 
 impl Control {
@@ -83,6 +86,7 @@ impl Control {
             arrow_marks: Vec::new(),
             menu: Vec::new(),
             tree: Vec::new(),
+            sheets: Vec::new(),
         }
     }
 }
@@ -132,6 +136,34 @@ pub enum Kind {
     /// Rows that open and close, in [`Control::tree`], which scroll when they don't fit. `checks`: a check box
     /// before each.
     Tree { checks: bool },
+    /// The tabs of a workbook's sheets, in [`Control::sheets`]. Ones that don't fit scroll. A click on one is the
+    /// owner's, from its page element; the form only says where one was dropped. `add`: whether the button for a
+    /// new sheet, which stands after the last, can be used, and `None` without one. `moves`: whether tabs can be
+    /// dragged.
+    SheetTabs { add: Option<bool>, moves: bool },
+    /// A value on a line, as for a zoom. The middle of the line is `middle`, and both halves have their own scale.
+    Slider { least: f64, middle: f64, most: f64 },
+}
+
+/// One tab of a [`Kind::SheetTabs`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SheetTab {
+    /// Its name among the tabs, unlike every other. No tab and no line end.
+    pub id: String,
+    pub text: String,
+    /// The color of the tab, as 0xRRGGBB, and whether its text is light on it.
+    pub color: Option<(u32, bool)>,
+    /// Whether it belongs to the group of selected sheets.
+    pub selected: bool,
+    /// Whether it belongs to the sheets of a reference that is being picked.
+    pub in_span: bool,
+    pub enabled: bool,
+    /// It keeps its place without its text: the owner has a field there.
+    pub vacant: bool,
+    /// Short texts after its own, each with a color as 0xRRGGBB and the attributes of its page element.
+    pub notes: Vec<(String, u32, Vec<(String, String)>)>,
+    /// Attributes of the page element that stands for the tab.
+    pub marks: Vec<(String, String)>,
 }
 
 /// Where the captions of a [`Kind::Gallery`]'s pictures stand.
@@ -234,6 +266,8 @@ pub enum Value {
     Color(Pick),
     /// How a [`Kind::RibbonButton`] looks.
     Face(Face),
+    /// The value of a [`Kind::Slider`].
+    Number(f64),
 }
 
 /// The arrow of a [`Kind::RibbonButton`], which asks for a menu with [`Event::Unfolded`].
@@ -290,6 +324,8 @@ pub enum Event {
     Expanded { id: String, row: String, open: bool },
     /// The check box of a row of a [`Kind::Tree`] changed. The form shows it already.
     Checked { id: String, row: String, on: bool },
+    /// A tab of a [`Kind::SheetTabs`] was dropped before another, or at the end; `copies`: Ctrl was down.
+    Dropped { id: String, tab: String, before: Option<String>, copies: bool },
     /// A row wants its submenu, beside `top`, which counts in points from the menu's upper edge. `by_pointer`:
     /// the pointer rested on the row, so the submenu does not take the keys yet.
     Submenu { id: String, row: String, top: f64, by_pointer: bool },

@@ -1012,7 +1012,7 @@ dependencies = [
 [[package]]
 name = "calcforms-calcvba-adapter"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=af37d7fc182c500003fe82ff9393b658bc65d8f7#af37d7fc182c500003fe82ff9393b658bc65d8f7"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=512922be8620b7439aca5467b2d54cf3ea20798a#512922be8620b7439aca5467b2d54cf3ea20798a"
 dependencies = [
  "calcforms-pal",
  "calcvba-com",
@@ -1028,7 +1028,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=af37d7fc182c500003fe82ff9393b658bc65d8f7#af37d7fc182c500003fe82ff9393b658bc65d8f7"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=512922be8620b7439aca5467b2d54cf3ea20798a#512922be8620b7439aca5467b2d54cf3ea20798a"
 dependencies = [
  "serde",
 ]

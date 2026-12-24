@@ -6,18 +6,21 @@
 //! other view can order, leave out or hide its strip. A refusal is never lost with it: while no strip on the
 //! page has the notice item, [`refusal_overlay`] says it.
 
+use super::strip_form::{self, Part};
 use super::status_bar;
 pub use super::status_bar::{Figure, SelectionFigures};
 use calc_skin::grid::Key;
 use calc_skin::query::{self, Census};
 use calc_skin::{SourceRef, ViewId};
 use dna_kit::commands::{Args, Invocation};
+use dna_forms::{Event, Value};
 use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region};
+use dna_kit::pane_form::{self, mark};
 use dna_kit::view::PartContext;
 use dna_kit::{InputMode, Live, Located, Registry, Session, Slot, ViewCommand};
 use dna_skin_runtime::view::status_part;
 use leptos::{ev::MouseEvent, prelude::*};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 pub const ARRANGE: &str = "strip.arrange";
@@ -269,22 +272,22 @@ pub fn set_hidden(session: Session, view: &ViewId, hidden: bool) -> Result<(), S
     Ok(())
 }
 
-fn items_of(value: &Value) -> Result<Vec<StripItem>, String> {
+fn items_of(value: &serde_json::Value) -> Result<Vec<StripItem>, String> {
     listed(value, StripItem::named)
 }
 
-fn figures_of(value: &Value) -> Result<Vec<Figure>, String> {
+fn figures_of(value: &serde_json::Value) -> Result<Vec<Figure>, String> {
     listed(value, Figure::named)
 }
 
-fn listed<T>(value: &Value, named: fn(&str) -> Option<T>) -> Result<Vec<T>, String> {
+fn listed<T>(value: &serde_json::Value, named: fn(&str) -> Option<T>) -> Result<Vec<T>, String> {
     value.as_array().ok_or("Give a list")?.iter()
         .map(|id| id.as_str().and_then(named).ok_or_else(|| format!("The status strip has no {id}")))
         .collect()
 }
 
 /// The two lists as a command and the block take them.
-fn members() -> Value {
+fn members() -> serde_json::Value {
     let items: Vec<&str> = StripItem::ALL.iter().map(|(_, id)| *id).collect();
     let figures: Vec<&str> = Figure::ALL.iter().map(|(figure, _)| figure.id()).collect();
     json!({
@@ -386,78 +389,137 @@ pub(super) fn of_view(session: Session) -> impl IntoView {
 
 fn strip(session: Session, place: Place) -> impl IntoView {
     let items = Memo::new(move |_| place.layout(session).items);
+    let held = RwSignal::new(BTreeMap::<&'static str, Memo<Vec<Part>>>::new());
+    let footer = NodeRef::<leptos::html::Footer>::new();
+    let size = pane_form::watched(footer);
+    let form = Memo::new(move |_| {
+        let held = held.get();
+        let parts = |item: &StripItem| held.get(item.id()).map(|parts| parts.get()).unwrap_or_default();
+        let items = items.get();
+        // The figures, the view buttons and the zoom stand at the right, with all that follows them.
+        let ends = items.iter().position(|item| {
+            matches!(item, StripItem::Figures | StripItem::SheetView | StripItem::ZoomSlider | StripItem::Zoom | StripItem::ZoomLevel)
+        });
+        let (left, right) = items.split_at(ends.unwrap_or(items.len()));
+        strip_form::form(size.get().0, left.iter().flat_map(parts).collect(), right.iter().flat_map(parts).collect())
+    });
+    let on_event = Callback::new(move |event: Event| match event {
+        Event::Pressed { id } if id == AGENT => {
+            let _ = session.command("proposal.open");
+        }
+        Event::Pressed { id } => status_bar::press(session, &id),
+        Event::Changed { value: Value::Number(percent), .. } => status_bar::zoom_to(session, percent),
+        _ => {}
+    });
+    let ready = pane_form::ready();
     view! {
-        <footer class="dna-book-strip" role="status" data-dnacalc="strip"
+        <footer class="dna-book-strip" role="status" data-dnacalc="strip" node_ref=footer
             on:contextmenu=move |event: MouseEvent| {
                 if items.with_untracked(|items| items.contains(&StripItem::Figures)) {
                     status_bar::open_chooser(session, place, &event);
                 }
             }>
-            // An item that moves keeps its element and what it reads.
-            <For each=move || items.get() key=|item| *item children=move |item| draw(session, place, items, item)/>
+            // An item that moves keeps what it reads.
+            <For each=move || items.get() key=|item| *item children=move |item| {
+                let read = reader(session, place, items, item);
+                held.update(|held| {
+                    held.insert(item.id(), read);
+                });
+                on_cleanup(move || {
+                    held.try_update(|held| held.remove(item.id()));
+                });
+            }/>
+            <Show when=move || ready.get() && size.with(|size| size.0 > 0.)>
+                {dna_kit::menu_form::drawn(form.into(), on_event)}
+            </Show>
         </footer>
     }
 }
 
-fn draw(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: StripItem) -> AnyView {
+const AGENT: &str = "agent-state";
+
+/// What an item shows, read for as long as the strip has it.
+fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: StripItem) -> Memo<Vec<Part>> {
+    let one = |name: &'static str, text: Option<String>| -> Vec<Part> {
+        text.filter(|text| !text.is_empty()).map(|text| Part::text(name, text)).into_iter().collect()
+    };
     match item {
-        StripItem::ApplicationStatus => status_bar::application_status(session).into_any(),
-        StripItem::Mode => view! {
-            <span data-dnacalc="mode" hidden=move || {
-                items.with(|items| items.contains(&StripItem::ApplicationStatus))
-                    && session.mode() == InputMode::Ready && session.application_status().is_some()
-            }>{move || session.mode().label()}</span>
+        StripItem::ApplicationStatus => Memo::new(move |_| one("application-status", session.application_status())),
+        StripItem::Mode => Memo::new(move |_| {
+            let replaced = items.with(|items| items.contains(&StripItem::ApplicationStatus))
+                && session.mode() == InputMode::Ready && session.application_status().is_some();
+            vec![Part { shown: !replaced, ..Part::text("mode", session.mode().label()) }]
+        }),
+        StripItem::GroupedSheets => Memo::new(move |_| {
+            let grouped = session.selection().map_or(0, |selection| selection.grouped.len());
+            let text = (grouped > 0).then(|| Part { bold: true, ..Part::text("grouped-sheets", format!("Grouped: {grouped} sheets")) });
+            text.into_iter().collect()
+        }),
+        StripItem::Flags => Memo::new(move |_| flags(session)),
+        StripItem::Calculation => calculation(session),
+        StripItem::Errors => {
+            let read = session.following::<query::CensusOf>();
+            Memo::new(move |_| match read.at(Some(query::CensusOf { scope: SourceRef::Workbook })) {
+                Live::Ready(answer) => one("error-count", error_count(&answer.body)),
+                _ => Vec::new(),
+            })
         }
-        .into_any(),
-        StripItem::GroupedSheets => (move || session.selection().filter(|s| !s.grouped.is_empty()).map(|s| view! {
-            <span data-dnacalc="grouped-sheets">{format!("Grouped: {} sheets", s.grouped.len())}</span>
-        }))
-        .into_any(),
-        StripItem::Flags => flags(session).into_any(),
-        StripItem::Calculation => calculation(session).into_any(),
-        StripItem::Errors => errors(session).into_any(),
         StripItem::Location => {
             let locator = session.local::<Locator>();
-            view! { <span>{move || locator.text(session)}</span> }.into_any()
+            Memo::new(move |_| one("location", locator.text(session)))
         }
-        StripItem::Difference => difference(session).into_any(),
-        StripItem::HeldEdits => view! {
-            <span>{move || match session.held_edits() {
-                0 => String::new(),
-                1 => "1 Notebook cell edited, not run".into(),
-                count => format!("{count} Notebook cells edited, not run"),
-            }}</span>
-        }
-        .into_any(),
-        StripItem::Clipboard => view! { <span>{move || dna_kit::paste_special::clipboard_notice(session)}</span>
-            <span data-dnacalc="border-pen">{move || session.local::<dna_kit::border_pen::BorderPen>().notice()}</span>
-            <span data-dnacalc="object-pen">{move || session.local::<dna_kit::shapes::ObjectPen>().notice()}</span>
-            <span data-dnacalc="object-picker">{move || session.local::<dna_kit::shapes::ObjectPicker>().notice()}</span> }.into_any(),
+        StripItem::Difference => difference(session),
+        StripItem::HeldEdits => Memo::new(move |_| one("held-edits", match session.held_edits() {
+            0 => None,
+            1 => Some("1 Notebook cell edited, not run".into()),
+            count => Some(format!("{count} Notebook cells edited, not run")),
+        })),
+        StripItem::Clipboard => Memo::new(move |_| [
+            one("clipboard", dna_kit::paste_special::clipboard_notice(session).map(Into::into)),
+            vec![Part::text("border-pen", session.local::<dna_kit::border_pen::BorderPen>().notice().map(String::from).unwrap_or_default())],
+            vec![Part::text("object-pen", session.local::<dna_kit::shapes::ObjectPen>().notice().map(String::from).unwrap_or_default())],
+            vec![Part::text("object-picker", session.local::<dna_kit::shapes::ObjectPicker>().notice().map(String::from).unwrap_or_default())],
+        ].concat()),
         StripItem::Notice => {
             claim_notice(session);
-            view! { <span data-dnacalc="notice">{move || session.notice()}</span> }.into_any()
+            Memo::new(move |_| one("notice", Some(session.notice())))
         }
-        StripItem::LiveData => live_data(session).into_any(),
-        StripItem::Agent => agent(session).into_any(),
-        StripItem::Figures => status_bar::figures(session, place).into_any(),
-        StripItem::SheetView => status_bar::sheet_views(session).into_any(),
-        StripItem::ZoomSlider => status_bar::zoom_slider(session).into_any(),
-        StripItem::Zoom => status_bar::zoom_button(session).into_any(),
-        StripItem::ZoomLevel => status_bar::zoom_level(session).into_any(),
+        StripItem::LiveData => {
+            let read = session.following::<query::SourceInventory>();
+            Memo::new(move |_| {
+                let Live::Ready(answer) = read.at(Some(query::SourceInventory)) else { return Vec::new() };
+                one("live-data", match answer.body.topics.len() {
+                    0 => None,
+                    1 => Some("1 live topic".to_owned()),
+                    count => Some(format!("{count} live topics")),
+                })
+            })
+        }
+        StripItem::Agent => Memo::new(move |_| {
+            let text = match session.summary().map_or(0, |book| book.pending_proposals) {
+                0 => return Vec::new(),
+                1 => "1 agent proposal".to_owned(),
+                count => format!("{count} agent proposals"),
+            };
+            vec![Part { marks: vec![mark("data-command", "proposal.open")], ..Part::button(AGENT, &text, text.clone()) }]
+        }),
+        StripItem::Figures => status_bar::figures(session, place),
+        StripItem::SheetView => Memo::new(move |_| status_bar::sheet_views(session)),
+        StripItem::ZoomSlider => Memo::new(move |_| status_bar::zoom_slider(session)),
+        StripItem::Zoom => Memo::new(move |_| status_bar::zoom_button(session)),
+        StripItem::ZoomLevel => Memo::new(move |_| one("zoom", status_bar::zoom_level(session))),
     }
 }
 
-fn flags(session: Session) -> impl IntoView {
-    let flag = move |on: fn(Session) -> bool, id: &'static str, title: &'static str, text: &'static str| {
-        move || on(session).then(|| view! { <span data-dnacalc=id title=title>{text}</span> })
-    };
-    view! {
-        {flag(Session::overtype, "overtype", "Overtype", "OVR")}
-        {flag(Session::extending_selection, "extend-selection", "Extend Selection", "EXT")}
-        {flag(Session::adding_selection, "add-selection", "Add to Selection", "ADD")}
-        {flag(Session::end_mode, "end-mode", "End Mode", "END")}
-        {flag(Session::scroll_lock, "scroll-lock", "Scroll Lock", "SCRL")}
-    }
+fn flags(session: Session) -> Vec<Part> {
+    let flags: [(fn(Session) -> bool, &str, &str, &str); 5] = [
+        (Session::overtype, "overtype", "Overtype", "OVR"),
+        (Session::extending_selection, "extend-selection", "Extend Selection", "EXT"),
+        (Session::adding_selection, "add-selection", "Add to Selection", "ADD"),
+        (Session::end_mode, "end-mode", "End Mode", "END"),
+        (Session::scroll_lock, "scroll-lock", "Scroll Lock", "SCRL"),
+    ];
+    flags.into_iter().filter(|flag| flag.0(session)).map(|(_, id, title, text)| Part { tip: title.to_owned(), ..Part::text(id, text) }).collect()
 }
 
 /// The state of calculation in words. As Excel does, it names the cell of a circular reference on the active sheet, and
@@ -473,17 +535,17 @@ fn status_word(status: &query::CalcStatus, active: Option<Key>) -> String {
     }
 }
 
-fn calculation(session: Session) -> impl IntoView {
+fn calculation(session: Session) -> Memo<Vec<Part>> {
     let read = session.following::<query::CalcState>();
-    let status = Memo::new(move |_| match read.at(Some(query::CalcState)) {
-        Live::Ready(answer) => Some(answer.body),
-        _ => None,
-    });
-    view! {
-        <span data-dnacalc="calculation" data-running=move || status.get().map(|status| {
-            (status.activity == query::CalcActivity::Pending && status.running.is_some()).to_string()
-        })>{move || status.get().map(|status| status_word(&status, session.active()))}</span>
-    }
+    Memo::new(move |_| {
+        let Live::Ready(answer) = read.at(Some(query::CalcState)) else { return Vec::new() };
+        let status = answer.body;
+        let running = status.activity == query::CalcActivity::Pending && status.running.is_some();
+        vec![Part {
+            marks: vec![mark("data-running", running.to_string())],
+            ..Part::text("calculation", status_word(&status, session.active()))
+        }]
+    })
 }
 
 /// The error values in a workbook, or `None` when there are none.
@@ -495,54 +557,15 @@ fn error_count(census: &Census) -> Option<String> {
     }
 }
 
-fn errors(session: Session) -> impl IntoView {
-    let read = session.following::<query::CensusOf>();
-    move || match read.at(Some(query::CensusOf { scope: SourceRef::Workbook })) {
-        Live::Ready(answer) => error_count(&answer.body),
-        _ => None,
-    }
-    .map(|text| view! { <span data-dnacalc="error-count">{text}</span> })
-}
-
-fn live_data(session: Session) -> impl IntoView {
-    let read = session.following::<query::SourceInventory>();
-    move || {
-        let Live::Ready(answer) = read.at(Some(query::SourceInventory)) else { return None };
-        let text = match answer.body.topics.len() {
-            0 => return None,
-            1 => "1 live topic".to_owned(),
-            count => format!("{count} live topics"),
-        };
-        Some(view! { <span data-dnacalc="live-data">{text}</span> })
-    }
-}
-
-fn agent(session: Session) -> impl IntoView {
-    move || {
-        let text = match session.summary()?.pending_proposals {
-            0 => return None,
-            1 => "1 agent proposal".to_owned(),
-            count => format!("{count} agent proposals"),
-        };
-        Some(view! {
-            <button type="button" data-dnacalc="agent-state" data-command="proposal.open"
-                on:click=move |_| { let _ = session.command("proposal.open"); }>{text}</button>
-        })
-    }
-}
-
-fn difference(session: Session) -> impl IntoView {
+fn difference(session: Session) -> Memo<Vec<Part>> {
     let comparison = session.following::<query::CompareCells>();
-    move || {
+    Memo::new(move |_| {
         let compared = session.compared_cells().map(|(left, right)| query::CompareCells { left, right });
-        let Live::Ready(answer) = comparison.at(compared) else { return None };
-        let calc_skin::Evidence::Derived { body, .. } = answer.body else { return None };
-        body.difference.map(|bits| view! {
-            <span data-dnacalc="compare-difference">
-                "Difference " {calc_skin::RawValue::Number { bits }.display()}
-            </span>
-        })
-    }
+        let Live::Ready(answer) = comparison.at(compared) else { return Vec::new() };
+        let calc_skin::Evidence::Derived { body, .. } = answer.body else { return Vec::new() };
+        let text = body.difference.map(|bits| format!("Difference {}", calc_skin::RawValue::Number { bits }.display()));
+        text.map(|text| Part::text("compare-difference", text)).into_iter().collect()
+    })
 }
 
 /// The strip as a block. Without properties it starts as a general view's strip does.

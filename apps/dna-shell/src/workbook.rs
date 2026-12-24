@@ -32,6 +32,7 @@ mod sheet_tab_menu;
 pub mod sheet_tabs;
 mod status_bar;
 pub mod strip;
+mod strip_form;
 mod studio;
 mod system_clipboard;
 mod toolbar_menu;
