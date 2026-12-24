@@ -14,6 +14,8 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_QUERY_CELLS: u64 = 65_536;
+/// The cells of one window: a large screen at a very small zoom shows that many (dc-bh2hz).
+const MAX_WINDOW_CELLS: u64 = 262_144;
 
 pub(crate) fn capabilities(state: &State) -> Capabilities {
     use calc_host::portability::{Need, Provision};
@@ -828,7 +830,7 @@ pub(crate) fn area_size(areas: &[GridArea], budget: Budget) -> Result<(), Refusa
     let count = areas
         .iter()
         .fold(0u64, |n, area| n.saturating_add(area.cell_count()));
-    if count > budget.cells.min(MAX_QUERY_CELLS) {
+    if count > budget.cells.min(MAX_WINDOW_CELLS) {
         return Err(over_budget(count, 0));
     }
     Ok(())
