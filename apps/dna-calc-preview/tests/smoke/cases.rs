@@ -4836,6 +4836,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
             Action::Wait(Check::Js("the Controls workbook opened", "document.querySelector('.dna-book-title')?.textContent === 'form-controls.xlsx'")),
+            // The workbook has no App yet, so the menu lists only the builder, which leads to the empty App.
+            Action::Click("[data-command='view.forms']"),
             Action::Click("[data-command='view.app']"),
             Action::Click("[data-command='app.draft-from-file']"),
             Action::Wait(Check::Rendered("[data-dnacalc=app-draft]", true)),
@@ -20871,10 +20873,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.arrange']"),
             Action::Wait(Check::Rendered("arrange-views", true)),
             Action::Keys("[id='arrange-map-up']", "\u{e007}"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Retro Grid, Model map, Notebook")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Retro Grid, Board, Model map, Notebook")),
             Action::Click("[id='arrange-classic-offer']"),
             Action::Wait(Check::Js("the keys are on the question", "document.activeElement?.id === 'arrange-ask'")),
-            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[2] === 'notebook' && window.__dnaProbe().arranging.asks === 'classic'")),
+            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[3] === 'notebook' && window.__dnaProbe().arranging.asks === 'classic'")),
             Action::Click("[data-arrange=replace]"),
             Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Retro Grid")),
             Action::Keys("[id='arrange-notebook-down']", "\u{e00c}"),
@@ -21725,6 +21727,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Upload("open-file", "docs/guide/skinning/examples/Loan.xlsx"),
             Action::Wait(Check::Text("[data-cell=B2]", "0.05")),
             Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-command='arrange.open']"),
             Action::Wait(Check::Js("Manage views takes files", "!!document.querySelector('[data-dnacalc=arrange-import]')")),
             Action::Upload("[data-dnacalc=arrange-import]", "docs/guide/skinning/examples/loan-desk.dnaview.json"),
@@ -21828,7 +21831,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("[data-field='dv.error-message']", "From 1 to 10 only."),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
-            // The empty App leads to its page in Forms maker.
+            // The builder leads to the empty App, and the empty App to its page in the builder.
+            Action::Click("[data-command='view.forms']"),
             Action::Click("[data-command='view.app']"),
             Action::Click("[data-dnacalc=create-app]"),
             Action::Wait(Check::Js("Forms maker has the new page", "__dnaProbe().view === 'forms' && !!document.querySelector('[data-command=\"forms.title\"]')")),
@@ -26350,6 +26354,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B2]", "6")),
             Action::Wait(Check::Text("[data-cell=B3]", "15")),
             Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-command='arrange.open']"),
             Action::Wait(Check::Js("Manage views takes files", "!!document.querySelector('[data-dnacalc=arrange-import]')")),
             Action::Upload("[data-dnacalc=arrange-import]", "apps/dna-calc-preview/tests/fixtures/names-page.dnaview.json"),
