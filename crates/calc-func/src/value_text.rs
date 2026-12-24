@@ -81,6 +81,8 @@ pub enum EntryFormat {
         /// Whether the typed amount has digits after its decimal point.
         decimals: bool,
     },
+    /// The region's currency format with two decimals and negatives that are not red: a VBA Currency gives it.
+    PlainCurrency,
     /// The text has a digit of another script, whose format is not modelled.
     Unmeasured,
 }
