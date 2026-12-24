@@ -1,5 +1,6 @@
 //! Light per-commit checks. The nightly build (nightly.rs) runs everything.
 use crate::cargo::{self, Resolved, Workspace};
+use crate::libraries;
 use crate::test_output;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -563,6 +564,16 @@ fn execute_checks(ws: &Workspace, options: &Options) -> Result<Report, String> {
             println!(
                 "CHECK note: DNA Calc's Linux window was not compiled; it needs the package libwebkit2gtk-4.1-dev"
             );
+        }
+    }
+    if cfg!(all(target_os = "linux", target_arch = "x86_64"))
+        && !options.all
+        && libraries::CRATES.iter().any(|package| touched.contains(*package))
+    {
+        let outcome = libraries::execute(ws, true)?;
+        println!("CHECK libraries {}", outcome.line());
+        if !outcome.failed.is_empty() {
+            errors.push("the libraries' samples".into());
         }
     }
     if !options.all && !options.dependents {
