@@ -902,17 +902,8 @@
 }
 .dna-worksheet-menu :is([role^="menuitem"], [role="option"]):is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) { background: var(--dna-paper-2); }
 .dna-worksheet-menu :is([role^="menuitem"], [role="option"]):disabled { opacity: 0.5; }
-.dna-worksheet-menu [aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
-/* The first command of each group of the cell menu has a line above it. */
-.dna-worksheet-menu > :is([data-command="classic.insert"], [data-command="grid.quick-analysis"], [data-command="grid.get-data-from-table"], [data-command="classic.cell-comment"], [data-command="classic.format-cells"], [data-command="classic.hyperlink"]):not(:first-child) {
-    margin-block-start: 0.45rem;
-}
-.dna-worksheet-menu > :is([data-command="classic.insert"], [data-command="grid.quick-analysis"], [data-command="grid.get-data-from-table"], [data-command="classic.cell-comment"], [data-command="classic.format-cells"], [data-command="classic.hyperlink"]):not(:first-child)::before {
-    content: "";
-    position: absolute;
-    inset: -0.3rem 0 auto;
-    border-block-start: 1px solid var(--dna-line);
-}
+.dna-worksheet-menu[data-form] { padding: 0; border: 0; min-inline-size: 0; overflow: visible; }
+.dna-worksheet-menu:not([data-form]) [aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
 .dna-column-entry-list {
     grid-auto-rows: min-content;
     max-block-size: min(16rem, 100vh);

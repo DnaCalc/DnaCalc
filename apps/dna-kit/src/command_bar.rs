@@ -113,8 +113,6 @@ pub(crate) struct Bar {
     pub(crate) leave: Callback<()>,
     /// Whether this bar is counted among those that read states from the workbook ([`Bar::reads`]).
     counted: StoredValue<bool>,
-    /// Whether the keys moved last, not the pointer: a menu then marks the entry they are on.
-    pub(crate) by_keys: RwSignal<bool>,
 }
 
 impl Bar {
@@ -166,7 +164,6 @@ impl Bar {
     pub(crate) fn flip(self, id: &str) {
         let tree = self.shown.get_untracked();
         let was_open = untrack(|| menu_open(self, id));
-        self.by_keys.set(false);
         self.nav.update(|nav| {
             nav.focus_node(&tree, id);
             if !was_open {
@@ -552,7 +549,7 @@ fn bar_view(
     });
     let counted = StoredValue::new(false);
     on_cleanup(move || session.bar_gone(counted.try_get_value().unwrap_or(false)));
-    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, taken, passed: StoredValue::new(None), invoke, choose, leave: Callback::new(move |()| give_back()), counted, by_keys: RwSignal::new(false) };
+    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, taken, passed: StoredValue::new(None), invoke, choose, leave: Callback::new(move |()| give_back()), counted };
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()
@@ -563,7 +560,6 @@ fn bar_view(
     // Puts the page's focus where the keys are. An entry of a menu that has just opened is drawn a moment later;
     // until then its menu holds the focus, so that no key typed meanwhile goes to the worksheet.
     let focus_current = move || {
-        bar.by_keys.set(true);
         let target = move || {
             let tree = shown.get_untracked();
             nav.with_untracked(|nav| {
@@ -1285,7 +1281,7 @@ pub(crate) fn menu_of(bar: Bar, node: &CommandNode) -> AnyView {
         matches!(child.kind, NodeKind::Button | NodeKind::Toggle | NodeKind::Menu | NodeKind::Separator)
             && child.icon.as_deref().is_none_or(|icon| !is_sample(icon) && blend(icon).is_none())
     });
-    if rows && dna_forms::ready() {
+    if rows {
         let menu = NodeRef::<leptos::html::Div>::new();
         let room = with_room(menu);
         return view! {

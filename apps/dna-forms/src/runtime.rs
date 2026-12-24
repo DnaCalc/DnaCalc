@@ -836,6 +836,13 @@ impl Board {
         Ok(((marked >= 0.0).then_some(marked as usize), top / 100.0, [width / 100.0, height / 100.0]))
     }
 
+    /// Marks a row of a menu: the page's focus came to its element.
+    pub fn mark(&mut self, id: &str, row: i32) -> Result<()> {
+        self.choose()?;
+        self.runtime.call("MarkRow", &[text(id), whole(row)])?;
+        self.runtime.call("Render", &[]).map(drop)
+    }
+
     /// Whether the mark of a menu is still on this row.
     pub fn is_marked(&self, id: &str, row: &str) -> bool {
         let marked = self.menu_state(id).ok().and_then(|state| state.0);

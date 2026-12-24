@@ -189,11 +189,12 @@
         var now = control.menu[at], item = now.kind === "item", id = group + "-" + control.name + "-" + at;
         row.type = "button";
         row.tabIndex = -1;
+        row.onfocus = function () { send("mark\t" + control.name + "\t" + at); };
         row.style.position = "absolute";
         box(row, 0, now.top, control.place[2], now.height);
         // The rows of the last menu may have left theirs.
         Array.from(row.attributes).forEach(function (old) {
-          if (/^data-/.test(old.name) && !(now.marks || []).some(function (pair) { return pair[0] === old.name; })) { row.removeAttribute(old.name); }
+          if (/^(data-|disabled$|title$|aria-)/.test(old.name) && !(now.marks || []).some(function (pair) { return pair[0] === old.name; })) { row.removeAttribute(old.name); }
         });
         mark(row, "id", id);
         mark(row, "role", item ? now.checked ? "menuitemcheckbox" : "menuitem" : now.kind === "line" ? "separator" : "presentation");

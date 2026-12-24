@@ -143,6 +143,9 @@ impl Live {
         if let Some((id, value)) = (what == "set").then(|| rest.split_once('\t')).flatten() {
             return self.board.enter(id, value);
         }
+        if let Some((id, row)) = (what == "mark").then(|| rest.split_once('\t')).flatten() {
+            return self.board.mark(id, row.parse().unwrap_or(-1)).map(|()| Vec::new());
+        }
         if what == "clipboard" {
             const V: i16 = 86;
             const CTRL: i16 = 2;
