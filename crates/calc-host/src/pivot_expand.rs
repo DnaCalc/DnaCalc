@@ -26,9 +26,23 @@ fn is_off(value: Option<&String>) -> bool {
     value.is_some_and(|value| value == "0" || value == "false")
 }
 
+/// An item's place on an axis of its table.
+struct Place<'a> {
+    axis: &'a [i32],
+    level: usize,
+    field: usize,
+    position: usize,
+    columns: bool,
+}
+
+impl Place<'_> {
+    fn innermost(&self) -> bool {
+        self.level + 1 == self.axis.len()
+    }
+}
+
 /// The item whose row or column label `at` is, in a compact PivotTable that lets a person show details.
-pub fn pivot_label(host: &HostState, at: CellKey) -> Option<PivotLabel> {
-    let table = table_at(host, at)?;
+fn place(table: &PivotTable, at: CellKey) -> Option<Place<'_>> {
     let number = |name: &str| table.location.get(name).and_then(|value| value.parse::<u32>().ok());
     if table.collapsed
         || number("firstDataCol") != Some(1)
@@ -55,9 +69,43 @@ pub fn pivot_label(host: &HostState, at: CellKey) -> Option<PivotLabel> {
         let [position] = item.indexes.as_slice() else { return None };
         (&table.row_fields, item.repeat as usize, *position)
     };
-    let field = usize::try_from(*axis.get(level)?).ok()?;
-    let held = table.fields.get(field)?.items.get(position as usize)?;
-    let innermost = level + 1 == axis.len();
+    let (field, position) = (usize::try_from(*axis.get(level)?).ok()?, position as usize);
+    table.fields.get(field)?.items.get(position)?;
+    Some(Place { axis, level, field, position, columns })
+}
+
+/// What stands before a label of a PivotTable's rows or columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PivotButton {
+    /// A minus sign: the items under it show.
+    Expanded,
+    /// A plus sign: they are hidden.
+    Collapsed,
+    /// Nothing, but the text stands as far in as that of the labels with a button.
+    Room,
+}
+
+/// The button before the label at `at`, where the table shows them (PivotTable Options, Show expand/collapse buttons).
+pub fn pivot_button(host: &HostState, at: CellKey) -> Option<PivotButton> {
+    let table = table_at(host, at)?;
+    if !crate::pivot_design::on(&table.attributes, "showDrill", true) {
+        return None;
+    }
+    let place = place(table, at)?;
+    match place.innermost() {
+        true => (!place.columns && place.axis.len() > 1).then_some(PivotButton::Room),
+        false if table.fields[place.field].items[place.position].collapsed => Some(PivotButton::Collapsed),
+        false => Some(PivotButton::Expanded),
+    }
+}
+
+/// The item whose row or column label `at` is, and what it can do.
+pub fn pivot_label(host: &HostState, at: CellKey) -> Option<PivotLabel> {
+    let table = table_at(host, at)?;
+    let place = place(table, at)?;
+    let innermost = place.innermost();
+    let Place { axis, field, position, columns, .. } = place;
+    let held = &table.fields[field].items[position];
     let fields = if innermost {
         let cache = host.model().definitions().pivots().caches.caches.get(&table.cache_id)?;
         let count = crate::pivot::worksheet_field_count(cache).unwrap_or(0);
@@ -68,7 +116,7 @@ pub fn pivot_label(host: &HostState, at: CellKey) -> Option<PivotLabel> {
         Vec::new()
     };
     let expanded = (!innermost).then_some(!held.collapsed);
-    Some(PivotLabel { expanded, fields, field, position: position as usize, columns })
+    Some(PivotLabel { expanded, fields, field, position, columns })
 }
 
 fn not_here() -> String {

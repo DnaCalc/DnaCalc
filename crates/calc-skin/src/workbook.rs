@@ -1003,6 +1003,27 @@ pub struct CellMark {
     /// The cell shows its logical value as a checkbox, ticked or not. New in 1.55.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkbox: Option<bool>,
+    /// The button of a PivotTable's label, or the room for one. New in 1.73.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expander: Option<PivotExpander>,
+}
+
+/// What stands before the text of a PivotTable's row or column label. New in 1.73.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PivotExpander {
+    /// A minus sign: the items under it show.
+    Expanded,
+    /// A plus sign: they are hidden.
+    Collapsed,
+    /// Nothing, but the text stands as far in as that of the labels with a button.
+    Room,
+}
+
+impl PivotExpander {
+    /// The room before the text in pixels at 100%: Excel 16.0.20625 makes a column of labels with buttons 14 pixels
+    /// wider than one of the same labels without (dc-2y7n7).
+    pub const ROOM: u32 = 14;
 }
 
 /// A sparkline with the look of its group.

@@ -696,6 +696,11 @@ fn dc_b4k8c__a_double_click_on_a_label_offers_the_other_fields_and_then_opens_an
     page.commit(add).unwrap();
     assert_eq!(texts(), ["East", "West", "2", "7", "Grand Total"]);
     assert_eq!([label(at(1)), label(at(2))].map(|label| label.unwrap().expanded), [Some(false), Some(true)]);
+    let cells = query::Cells { interest: Interest::Area(Area(at(1), at(5))) };
+    let cells = query::Cells::decode(page.port.ask(cells.request(), BUDGET).unwrap()).unwrap().body.cells;
+    let buttons: Vec<_> = cells.iter().map(|cell| cell.mark.as_ref().and_then(|mark| mark.expander)).collect();
+    let room = Some(PivotExpander::Room);
+    assert_eq!(buttons, [Some(PivotExpander::Collapsed), Some(PivotExpander::Expanded), room, room, None]);
     page.commit(ModelChange::ExpandPivotItem { at: at(1), expand: true }).unwrap();
     assert_eq!(texts(), ["East", "5", "West", "2", "7"]);
     page.commit(ModelChange::ExpandPivotItem { at: at(3), expand: false }).unwrap();

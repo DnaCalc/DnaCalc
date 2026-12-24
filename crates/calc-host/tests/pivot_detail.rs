@@ -3,7 +3,7 @@
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{
     CellInput, DetailRefusal, DetailSheet, HostOptions, HostSession, MemorySource, OpenPolicy, PackageRead,
-    PivotLabel, SavePolicy, SkinIntent, pivot_detail, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field,
+    PivotButton, PivotLabel, PivotSettings, SavePolicy, SkinIntent, pivot_button, pivot_detail, pivot_label, pivot_settings, prepare_pivot_settings, prepare_pivot_expand, prepare_pivot_inner_field,
 };
 use std::sync::Arc;
 
@@ -205,6 +205,23 @@ fn dc_b4k8c_a_field_goes_under_a_label_and_the_labels_open_and_close_like_excels
     let edits = prepare_pivot_inner_field(book.host(), cell, 1);
     edit(&mut book, edits);
     assert_eq!(table_text(&book), steps("after1 Quarter"));
+    // East shows its rows, which have no button but its room, and West hides them.
+    let buttons = |book: &HostSession| (4..11).map(|row| pivot_button(book.host(), at(book, "Out", row, 2))).collect::<Vec<_>>();
+    use PivotButton::{Collapsed, Expanded, Room};
+    let shown = [None, Some(Expanded), Some(Room), Some(Room), Some(Collapsed), None, None];
+    assert_eq!(buttons(&book), shown);
+    let wanted = |book: &HostSession, buttons| {
+        let sheet = at(book, "Out", 1, 1).sheet();
+        PivotSettings { buttons, ..pivot_settings(&book.host().model().definitions().pivots().sheet(sheet).unwrap().tables[0]) }
+    };
+    let edits = prepare_pivot_settings(book.host(), cell, &wanted(&book, false));
+    edit(&mut book, edits);
+    assert_eq!(buttons(&book), [None; 7]);
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    assert_eq!(buttons(&open(&bytes)), [None; 7]);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(buttons(&book), shown);
     assert_eq!(names(&label(&book, 6).unwrap()), ["Units", "Amount", "Day"]);
     turn(&mut book, 5);
     assert_eq!(table_text(&book), steps("after2 second double-click"));
