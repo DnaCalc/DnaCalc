@@ -263,7 +263,7 @@ pub mod lambda_helpers {
     5 "BYCOL" (1, 2) [R "array" ~ ArrayAtRoot, V "lambda"] traits take_reference_array; three_d (None, Some(&[0]), Some(&[1]));
         context [Cells, Callables]; ;
     6 "MAKEARRAY" (3, 3) [V "rows", V "cols", R "lambda" ~ AggregateAtRoot] traits value_error_references; three_d (None, None, Some(&[]));
-        context [NumericMode, Callables]; ;
+        context [NumericMode, Callables, Environment]; ;
     }
 }
 
@@ -356,9 +356,9 @@ pub mod grouping {
     data_family! {
         code: CODE;
     1 "GROUPBY" (3, 8) [R "row_fields" ~ ArrayAlways, R "values" ~ ArrayAlways + first_cell_references, R "function", V "field_headers", V "total_depth", R "sort_order", R "filter_array" ~ ArrayAlways, V "field_relationship"] traits value_error_references; three_d (None, Some(&[0, 1]), Some(&[3]));
-        context [NumericMode, Cells, Callables]; ;
+        context [NumericMode, Cells, Callables, Environment]; ;
     2 "PIVOTBY" (4, 11) [R "row_fields" ~ ArrayAlways, R "col_fields" ~ ArrayAlways, R "values" ~ ArrayAlways + first_cell_references, R "function", V "field_headers", V "row_total_depth", R "row_sort_order", V "col_total_depth", R "col_sort_order", R "filter_array" ~ ArrayAlways, V "relative_to"] traits value_error_references;
-        context [NumericMode, Cells, Callables]; ;
+        context [NumericMode, Cells, Callables, Environment]; ;
     }
 }
 
@@ -390,7 +390,7 @@ pub mod host_facts {
     3 "SHEET" (0, 1) [R "value" ~ AggregateAtRoot] traits value_error_references; volatile true; three_d (Some(&[0]), None, None); context [NumericMode, Host]; ;
     4 "SHEETS" (0, 1) [R "reference" ~ ArrayAtRoot] traits value_error_references; volatile true; three_d (Some(&[0]), None, None); context [NumericMode, Host]; ;
     5 "FORMULATEXT" (1, 1) [F "reference" @Reference] traits lift_dynamic_references, lift_computed_array, shaped_by_reference; volatile true; three_d (None, Some(&[]), None); context [Host]; ;
-    6 "ADDRESS" (2, 5) [V "row_num", V "column_num", V "abs_num", V "a1", V "sheet_text"] three_d (None, None, Some(&[])); context [NumericMode]; ;
+    6 "ADDRESS" (2, 5) [V "row_num", V "column_num", V "abs_num", V "a1", V "sheet_text"] three_d (None, None, Some(&[])); context [NumericMode, Environment]; ;
     // Excel 20625 (dc-mlhgn) keeps a range whole in either leading slot
     // and calls once per element of an array of values or references.
     // Keep references intact there. Field names still take values.
@@ -464,7 +464,7 @@ pub mod dates {
     data_family! {
         code: CODE;
     1 "DATE" (3, 3) [V "year", V "month", V "day"] three_d (None, None, Some(&[])); context [NumericMode, Environment]; ;
-    2 "TIME" (3, 3) [V "hour", V "minute", V "second"] three_d (None, None, Some(&[])); context [NumericMode]; ;
+    2 "TIME" (3, 3) [V "hour", V "minute", V "second"] three_d (None, None, Some(&[])); context [NumericMode, Environment]; ;
     3 "YEAR" (1, 1) [V "serial_number"] three_d (None, None, Some(&[])); context [NumericMode, Environment]; ;
     4 "MONTH" (1, 1) [V "serial_number"] three_d (None, None, Some(&[])); context [NumericMode, Environment]; ;
     5 "DAY" (1, 1) [V "serial_number"] three_d (None, None, Some(&[])); context [NumericMode, Environment]; ;
@@ -476,8 +476,8 @@ pub mod dates {
     11 "DATEDIF" (3, 3) [V "start_date", V "end_date", V "unit"] three_d (None, None, Some(&[])); context [NumericMode, Environment]; ;
     12 "DATEVALUE" (1, 1) [V "date_text"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
     13 "TIMEVALUE" (1, 1) [V "time_text"] three_d (None, None, Some(&[])); context [NumericMode, Environment, NumberSeparators]; ;
-    14 "EDATE" (2, 2) [V "start_date", V "months"] three_d (None, Some(&[]), None); context [NumericMode, Environment]; ;
-    15 "EOMONTH" (2, 2) [V "start_date", V "months"] three_d (None, Some(&[]), None); context [NumericMode, Environment]; ;
+    14 "EDATE" (2, 2) [V "start_date", V "months"] three_d (None, Some(&[]), None); context [NumericMode, Environment, WeekReset]; ;
+    15 "EOMONTH" (2, 2) [V "start_date", V "months"] three_d (None, Some(&[]), None); context [NumericMode, Environment, WeekReset]; ;
     16 "WEEKDAY" (1, 2) [V "serial_number", V "return_type"] three_d (None, None, Some(&[])); context [NumericMode, Environment]; ;
     17 "WEEKNUM" (1, 2) [V "serial_number", V "return_type"] three_d (None, Some(&[]), None); context [NumericMode, Environment, WeekState]; ;
     18 "ISOWEEKNUM" (1, 1) [V "date"] three_d (None, None, Some(&[])); context [NumericMode, Environment, WeekState]; ;
@@ -639,8 +639,8 @@ pub mod subtotal {
     pub const AGGREGATE: FunctionId = FunctionId::new(CODE, 2);
     data_family! {
         code: CODE;
-    1 "SUBTOTAL" (2, 255) [V "function_num" + number, F "ref1" @Reference ~ ArrayAlwaysLiftReferences, F "ref2" @Reference ~ ArrayAlwaysLiftReferencesRepeated] traits skip_nested_subtotals, lift_dynamic_references; three_d (None, Some(&[1, usize::MAX]), Some(&[0])); context [NumericMode, Cells]; ;
-    2 "AGGREGATE" (3, 253) [V "function_num" + number, V "options" + number, R "ref1" ~ ArrayAtRoot + kept_references, R "ref2" ~ AggregateAtRoot, R "ref3" @Reference] traits skip_nested_subtotals, value_error_references, lift_references_after_ref1; three_d (None, Some(&[2, usize::MAX]), Some(&[0, 1])); context [NumericMode, Cells]; ;
+    1 "SUBTOTAL" (2, 255) [V "function_num" + number, F "ref1" @Reference ~ ArrayAlwaysLiftReferences, F "ref2" @Reference ~ ArrayAlwaysLiftReferencesRepeated] traits skip_nested_subtotals, lift_dynamic_references; three_d (None, Some(&[1, usize::MAX]), Some(&[0])); context [NumericMode, Cells, Environment]; ;
+    2 "AGGREGATE" (3, 253) [V "function_num" + number, V "options" + number, R "ref1" ~ ArrayAtRoot + kept_references, R "ref2" ~ AggregateAtRoot, R "ref3" @Reference] traits skip_nested_subtotals, value_error_references, lift_references_after_ref1; three_d (None, Some(&[2, usize::MAX]), Some(&[0, 1])); context [NumericMode, Cells, Environment]; ;
     }
 }
 
@@ -664,7 +664,7 @@ pub mod text_format {
     9 "ASC" (1, 1) [V "text"] three_d (None, None, Some(&[])); ;
     10 "DBCS" (1, 1) [V "text"] three_d (None, None, Some(&[])); ;
     100 "JIS" (1, 1) [V "text"] availability AbsentOnWindows; ;
-    12 "PHONETIC" (1, 1) [F "reference" @Reference] traits lift_dynamic_references; three_d (None, Some(&[]), None); context [Cells]; ;
+    12 "PHONETIC" (1, 1) [F "reference" @Reference] traits lift_dynamic_references; three_d (None, Some(&[]), None); context [Cells, Environment]; ;
     13 "TEXTBEFORE" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] traits value_error_references; three_d (None, None, Some(&[])); ;
     14 "TEXTAFTER" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] traits value_error_references; three_d (None, None, Some(&[])); ;
     15 "TEXTSPLIT" (2, 6) [V "text", R "col_delimiter" ~ AggregateAtRoot, R "row_delimiter" ~ AggregateAtRoot, V "ignore_empty", V "match_mode", R "pad_with" ~ AggregateAtRoot] traits value_error_references; three_d (None, None, Some(&[])); ;
@@ -740,8 +740,8 @@ pub mod random {
     data_family! {
         code: CODE;
     1 "RAND" (0, 0) [] volatile true; context [NumericMode, Random]; ;
-    2 "RANDBETWEEN" (2, 2) [V "bottom", V "top"] volatile true; three_d (None, Some(&[]), None); context [NumericMode, Random]; ;
-    3 "RANDARRAY" (0, 5) [V "rows", V "columns", V "min", V "max", V "whole_number"] volatile true; context [NumericMode, Random]; ;
+    2 "RANDBETWEEN" (2, 2) [V "bottom", V "top"] volatile true; three_d (None, Some(&[]), None); context [NumericMode, Random, Environment]; ;
+    3 "RANDARRAY" (0, 5) [V "rows", V "columns", V "min", V "max", V "whole_number"] volatile true; context [NumericMode, Random, Environment]; ;
     }
 }
 

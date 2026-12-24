@@ -138,6 +138,7 @@ const fn conditional(
             super::ContextFacility::NumericMode,
             super::ContextFacility::Cells,
             super::ContextFacility::Host,
+            super::ContextFacility::Environment,
             super::ContextFacility::NumberSeparators,
         ]),
         id,

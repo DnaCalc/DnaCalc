@@ -93,7 +93,12 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value_or_reference("match_type").lifts_arrays(),
         ],
     )
-    .with_context(&[super::ContextFacility::NumericMode, super::ContextFacility::Cells])
+    .with_context(&[
+        super::ContextFacility::NumericMode,
+        super::ContextFacility::Cells,
+        super::ContextFacility::Host,
+        super::ContextFacility::Environment,
+    ])
     .with_three_d(super::ThreeD::new(None, Some(&[1, 2]), Some(&[0])))
     .with_traits(super::EntryTraits::NONE.value_error_references()),
     eager(
@@ -107,7 +112,11 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("search_mode"),
         ],
     )
-    .with_context(&[super::ContextFacility::NumericMode, super::ContextFacility::Cells])
+    .with_context(&[
+        super::ContextFacility::NumericMode,
+        super::ContextFacility::Cells,
+        super::ContextFacility::Environment,
+    ])
     // dc-b1l (Touchstone 2026-11-16, three-d): a 3-D search_mode is #REF!.
     .with_three_d(super::ThreeD::new(None, Some(&[1]), Some(&[0, 2, 3])))
     .with_traits(super::EntryTraits::NONE.value_error_references()),
@@ -128,7 +137,11 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("search_mode"),
         ],
     )
-    .with_context(&[super::ContextFacility::NumericMode, super::ContextFacility::Cells])
+    .with_context(&[
+        super::ContextFacility::NumericMode,
+        super::ContextFacility::Cells,
+        super::ContextFacility::Environment,
+    ])
     // dc-b1l (Touchstone 2026-11-16, three-d): a 3-D if_not_found is #VALUE! where it is given
     // (`=XLOOKUP(2,A1:A3,B1:B3,Ja:Ma!A1)` 20, `=XLOOKUP(9,...)` #VALUE!), the modes #REF!.
     .with_three_d(super::ThreeD::new(None, Some(&[1, 2]), Some(&[0, 4, 5])).value_arguments(&[3]))
@@ -149,7 +162,11 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("range_lookup"),
         ],
     )
-    .with_context(&[super::ContextFacility::NumericMode, super::ContextFacility::Cells])
+    .with_context(&[
+        super::ContextFacility::NumericMode,
+        super::ContextFacility::Cells,
+        super::ContextFacility::Environment,
+    ])
     .with_three_d(super::ThreeD::new(None, Some(&[1]), Some(&[0, 2, 3])))
     .with_traits(super::EntryTraits::NONE.value_error_references()),
     eager(
@@ -165,7 +182,11 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("range_lookup"),
         ],
     )
-    .with_context(&[super::ContextFacility::NumericMode, super::ContextFacility::Cells])
+    .with_context(&[
+        super::ContextFacility::NumericMode,
+        super::ContextFacility::Cells,
+        super::ContextFacility::Environment,
+    ])
     .with_three_d(super::ThreeD::new(None, Some(&[1]), Some(&[0, 2, 3])))
     .with_traits(super::EntryTraits::NONE.value_error_references()),
     eager(

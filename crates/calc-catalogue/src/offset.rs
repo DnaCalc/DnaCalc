@@ -22,7 +22,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     // `=COUNTBLANK(OFFSET(A1,0,0))` enters, and so does `=OFFSET(A1,0,0)(3)` (#REF!).
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: Some(&[crate::ContextFacility::NumericMode, crate::ContextFacility::Host, crate::ContextFacility::Cells]),
+        context_facilities: Some(&[crate::ContextFacility::NumericMode, crate::ContextFacility::Host, crate::ContextFacility::Cells, crate::ContextFacility::Environment]),
         id: OFFSET,
         kind: super::EntryKind::Worksheet,
         spelling: "OFFSET",
@@ -62,7 +62,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     // `=TRIMRANGE(B1)(3)` enter. Its range takes any operand: `=TRIMRANGE(2)` enters.
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: Some(&[crate::ContextFacility::NumericMode, crate::ContextFacility::Cells]),
+        context_facilities: Some(&[crate::ContextFacility::NumericMode, crate::ContextFacility::Cells, crate::ContextFacility::Environment]),
         id: TRIMRANGE,
         kind: super::EntryKind::Worksheet,
         spelling: "TRIMRANGE",

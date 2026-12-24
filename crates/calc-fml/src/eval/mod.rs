@@ -577,6 +577,18 @@ impl CompiledPlan {
             })
     }
 
+    /// Every catalogue entry the plan names as a value and does not call itself, for a function such
+    /// as MAP or a LET name to call (`=MAP(A1:A3,WEBSERVICE)`), in defined names' formulas included.
+    pub fn function_values(&self) -> impl Iterator<Item = FunctionCallTarget<'static>> + '_ {
+        self.blocks
+            .iter()
+            .flatten()
+            .filter_map(|instruction| match instruction {
+                Instruction::Function(target) => Some(target.0),
+                _ => None,
+            })
+    }
+
     /// The innermost defined-name body that owns `block`, as its first block; `None` for the
     /// formula's own blocks.
     fn name_owner(&self, block: usize) -> Option<usize> {

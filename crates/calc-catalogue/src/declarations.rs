@@ -1133,8 +1133,12 @@ pub enum ContextFacility {
     Host,
     /// Invocation of a callable operand.
     Callables,
-    /// Date and week-number state.
+    /// The week start that a WEEKNUM or ISOWEEKNUM leaves for a later WEEKNUM of the pass: the entry
+    /// reads it or may leave one.
     WeekState,
+    /// The entry may end that week start, and never reads it or leaves another (EDATE and EOMONTH). A
+    /// formula that calls one leaves other formulas what a fresh pass gives them.
+    WeekReset,
 }
 
 /// Data for a worksheet function whose executable kernel is attached by the caller.
