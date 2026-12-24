@@ -2,14 +2,14 @@
 //! tab.
 
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Batch, ClearWhat, ModelChange, Stamp, TableEdit, TableOption, TableShift};
+use calc_skin::{ClearWhat, ModelChange, Stamp, TableEdit, TableOption, TableShift};
 use dna_kit::commands::{Args, StateBinding};
 use dna_kit::dialogs::table_design::selected_table;
 use dna_kit::{Live, Session, ViewCommand};
 
 use serde_json::json;
 
-use super::{containing_table, model_batch, select_cell_or_merge, selected_areas};
+use super::{Direction, GridMetrics, containing_table, model_batch, next_cell, select_cell_or_merge, selected_areas};
 
 const SHIFTS: [(&str, &str, TableShift); 6] = [
     ("grid.insert-table-rows", "Insert Table Rows Above", TableShift::RowsAbove),
@@ -36,28 +36,34 @@ fn design(session: Session, label: &str, change: TableEdit) -> Result<(), String
     Ok(())
 }
 
-/// Tab in the last cell of a table's data adds a row, also above the total row, and goes to its first cell. Whether it
-/// does so here: elsewhere Tab only moves.
-pub(super) fn add_row_after(session: Session, stamp: Option<Stamp>, at: Key) -> bool {
-    row_after(session, stamp, at).is_some_and(|(first, batch)| {
-        // The selection moves once the row is there: a change is refused when it moves while the change is on its way.
-        session.submit_then(batch, move || { select_cell_or_merge(session, first, &[]); });
-        true
-    })
-}
-
-fn row_after(session: Session, stamp: Option<Stamp>, at: Key) -> Option<(Key, Batch)> {
+/// Tab from the last column of a table goes to the first cell of its next row, and from the last cell of its data to
+/// that of a row it adds, also above the total row. Whether `at` is such a cell: elsewhere Tab only moves.
+pub(super) fn next_row(session: Session, stamp: Option<Stamp>, at: Key, layout: &GridMetrics) -> bool {
+    let Live::Ready(geometry) = session.worksheet_geometry() else { return false };
+    let Some(Area(first, last)) = containing_table(Area(at, at), &geometry.body).and_then(|(_, data)| *data) else { return false };
+    if at.3 != last.3 || !(first.2..=last.2).contains(&at.2) {
+        return false;
+    }
+    if at.2 < last.2 {
+        // The next row that is not hidden, as a filter does. A table has no merged cells.
+        let next = next_cell(Key(at.0, at.1, at.2, first.3), Direction::Down, layout, &[]);
+        let within = at.2 < next.2 && next.2 <= last.2;
+        if within {
+            select_cell_or_merge(session, next, &[]);
+        }
+        return within;
+    }
+    let next = Key(at.0, at.1, at.2 + 1, first.3);
     if session.context().read_only || dna_kit::dialogs::protection::sheet_protected(session) {
-        return None;
+        return false;
     }
-    let Live::Ready(geometry) = session.worksheet_geometry() else { return None };
-    let data = containing_table(Area(at, at), &geometry.body)?.1?;
-    if at != data.1 {
-        return None;
-    }
-    let (label, shift) = ("Insert Table Row Below", TableShift::RowBelow);
-    let batch = model_batch(stamp?, label, ModelChange::ShiftTable { selected: Area(at, at), shift });
-    Some((Key(at.0, at.1, at.2 + 1, data.0.3), batch))
+    let Some(stamp) = stamp else { return false };
+    let change = ModelChange::ShiftTable { selected: Area(at, at), shift: TableShift::RowBelow };
+    // The selection moves once the row is there: a change is refused when it moves while the change is on its way.
+    session.submit_then(model_batch(stamp, "Insert Table Row Below", change), move || {
+        select_cell_or_merge(session, next, &[]);
+    });
+    true
 }
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
