@@ -177,13 +177,21 @@ What the contract has (read on 24 Dec; the thread on the story of flexible views
 - A page cannot read the value of a name that has no cell. `Structure.ports` lists only names that lead to
   cells. So a bound block has nothing to show for such a name.
 
-What is proposed, not built:
+Built on 24 Dec 2026 (contract 1.65):
 
-1. A query for the value of a name, a whole array included, answered with the same stamp and provenance as a
-   cell's value, and watched the same way so the page hears of a change.
-2. Names without cells in `Structure`, so the Model map and the App builder can list them as inputs and
+- `WorkbookQuery::NameValue { scope, name, at }`, typed `query::NameValue`, answers `DefinedNameValue`: rows,
+  columns, the values by rows as a cell the name spills into would hold them (at most 4096, whole rows, with
+  `complete`), and `source` when the name stands for cells. The answer has the workbook's stamp and a watch on
+  it is answered again after an edit or a calculation. A name that is a function is refused. `at` is the cell
+  the name is read from, for names with relative references.
+- Found with it: a name whose formula multiplies an array name by another name gives #VALUE! in each element,
+  in a cell too (dc-62ywo). The query shows what the engine calculates, so it shows those errors.
+
+Still proposed, not built:
+
+1. Names without cells in `Structure`, so the Model map and the App builder can list them as inputs and
    outputs.
-3. A bound slot of a block may then name a cell, a range or a defined name. A write to a name's slot is
+2. A bound slot of a block may name a cell, a range or a defined name. A write to a name's slot is
    `NameChange::Define` with a constant.
-4. Number format and validation have no place on a name. A block that shows a name holds them in its own
+3. Number format and validation have no place on a name. A block that shows a name holds them in its own
    properties.

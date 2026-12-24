@@ -622,6 +622,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::Inventory { .. } => authored && intersects(&[], false),
         WorkbookQuery::DefinedName { .. } => authored,
+        WorkbookQuery::NameValue { .. } => authored || recalculated || rtd_changed,
         WorkbookQuery::ValidationSettings { .. } => authored,
         WorkbookQuery::CellFormat { .. } => authored || recalculated,
         // Protection can change without an authored edit (a macro's Protect), and the answer is two lookups.
@@ -1583,6 +1584,15 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::DefinedName { scope, name } => {
             meter.work(0, 1, 0)?;
             query::DefinedName::encode(&crate::names::facts(host, scope, name)?)?
+        }
+        WorkbookQuery::NameValue { scope, name, at } => {
+            if host.has_pending_calculation() {
+                return Err(invalid("Wait for calculation before reading the name."));
+            }
+            let at = at.map(cell).transpose()?;
+            let value = crate::names::value(host, scope, name, at, &mut meter)?;
+            meter.charge_bytes(&value)?;
+            query::NameValue::encode(&value)?
         }
         WorkbookQuery::FormulaNames { cells } => {
             let mut entries = Vec::new();
