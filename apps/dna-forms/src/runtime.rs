@@ -481,6 +481,12 @@ impl Board {
         Ok(Some(self.runtime.ask("Focused")?).filter(|name| !name.is_empty()))
     }
 
+    /// Whether the control with the focus has its list open, which then takes the keys.
+    pub fn list_open(&self) -> Result<bool> {
+        self.choose()?;
+        Ok(!self.runtime.ask("ListOpen")?.is_empty())
+    }
+
     /// A text field that gets the focus has its whole text chosen, so that typing replaces it.
     pub fn focus(&mut self, id: &str) -> Result<Vec<Event>> {
         self.focus_at(id, (0, -1))

@@ -1,9 +1,10 @@
 //! A dialog as a form of CalcForms: its controls from the dialog's state and layout, and what the
 //! person's changes in the form mean for the state.
 
-use super::layout::{Layout, Part, Placed, Rect};
+use super::frame::STANDARD_COLORS;
+use super::layout::{Layout, PALETTE_COLUMNS, Part, Placed, Rect};
 use super::model::{Choice, Field, FieldId, Focus, Kind, State, Value, caption};
-use dna_forms::{Control, Event, Form, Kind as Drawn, Place, Value as Shown};
+use dna_forms::{Control, Event, Form, Kind as Drawn, Pick, Place, Value as Shown};
 
 pub(super) const OK: &str = "dialog:ok";
 pub(super) const CLOSE: &str = "dialog:cancel";
@@ -15,6 +16,8 @@ pub(super) enum Asked {
     Change(FieldId, Value),
     Switch(FieldId),
     Press(FieldId),
+    /// More Colors was chosen for this field.
+    MoreColors(FieldId),
     Show(usize),
     Accept,
     Cancel,
@@ -40,6 +43,74 @@ fn row_of(choices: &[Choice], value: Option<&str>) -> Shown {
 fn rows(control: &mut Control, choices: &[Choice]) {
     control.items = choices.iter().map(|choice| vec![caption(&choice.label).0]).collect();
     control.names = choices.iter().map(|choice| choice.value.clone()).collect();
+}
+
+/// The six digits of a color choice: a theme entry's value ends in them.
+pub(super) fn digits(value: &str) -> Option<&str> {
+    let last = value.rsplit(':').next()?;
+    (last.len() == 6 && last.bytes().all(|digit| digit.is_ascii_hexdigit())).then_some(last)
+}
+
+/// The colors a field offers, under their headings, and what is chosen among them.
+struct Colors {
+    kind: Drawn,
+    items: Vec<Vec<String>>,
+    /// The choice that each color stands for.
+    values: Vec<String>,
+    chosen: Pick,
+    /// The choice of the row without a color.
+    plain: (Pick, &'static str),
+}
+
+fn colors(kind: &Kind, chosen: Option<&str>) -> Option<Colors> {
+    let standard = |from: usize| STANDARD_COLORS[from..].iter().map(|(rgb, name)| Choice::new(*rgb, *name)).collect::<Vec<_>>();
+    let (sections, caption, value, columns, drop) = match kind {
+        Kind::Color { automatic } => (vec![("Standard Colors", standard(0))], *automatic, "auto", 6, true),
+        Kind::Palette { none, theme } => {
+            (vec![("Theme Colors", theme.clone()), ("Standard Colors", standard(2))], *none, "none", PALETTE_COLUMNS, false)
+        }
+        _ => return None,
+    };
+    // The row shows the color that it stands for, where it stands for one.
+    let automatic = match caption {
+        "Automatic" => Some(0),
+        "White" => Some(0xFF_FFFF),
+        _ => None,
+    };
+    let (mut items, mut values) = (Vec::new(), Vec::new());
+    let mut add = |heading: &str, choices: &[Choice]| {
+        items.push(vec![heading.to_owned()]);
+        for choice in choices {
+            items.push(vec![digits(&choice.value).unwrap_or("000000").to_ascii_uppercase(), choice.label.clone()]);
+            values.push(choice.value.clone());
+        }
+    };
+    for (heading, colors) in &sections {
+        if !colors.is_empty() {
+            add(heading, colors);
+        }
+    }
+    let plain = (if automatic.is_some() { Pick::Automatic } else { Pick::NoColor }, value);
+    // A color from neither part of the palette.
+    let known = |chosen: &str| sections.iter().flat_map(|(_, colors)| colors).any(|choice| choice.value == chosen);
+    if let Some(own) = chosen.filter(|chosen| *chosen != value && !known(chosen)) {
+        add("Custom Color", &[Choice::new(own, format!("Custom color #{}", digits(own).unwrap_or_default()))]);
+    }
+    let chosen = match chosen {
+        None => Pick::Nothing,
+        Some(chosen) if chosen == value => plain.0,
+        Some(chosen) => values.iter().position(|one| one == chosen).map_or(Pick::Nothing, Pick::Color),
+    };
+    let row = |shown: bool| if shown { caption.to_owned() } else { String::new() };
+    let kind = Drawn::Palette {
+        columns: columns as u32,
+        automatic: row(automatic.is_some()),
+        automatic_color: automatic.unwrap_or_default(),
+        none: row(automatic.is_none()),
+        more: "More Colors".into(),
+        drop,
+    };
+    Some(Colors { kind, items, values, chosen, plain })
 }
 
 /// The control of one option of a set.
@@ -151,6 +222,14 @@ fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, out
             out.push(control);
             return;
         }
+        Part::Color | Part::Palette => {
+            let Some(colors) = colors(&field.kind, state.choice(id)) else { return };
+            let mut control = main(colors.kind);
+            control.items = colors.items;
+            control.names = colors.values;
+            control.value = Shown::Color(colors.chosen);
+            control
+        }
         Part::Button => main(Drawn::Button { default: false }),
         Part::Toggle => {
             let pressed = state.choice(id).map(|choice| choice != "none");
@@ -163,7 +242,7 @@ fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, out
             out.push(control);
             return;
         }
-        Part::Group | Part::Swatch(_) | Part::MoreColors | Part::Tab(_) | Part::Accept | Part::Cancel => return,
+        Part::Group | Part::Tab(_) | Part::Accept | Part::Cancel => return,
     };
     match one.part {
         Part::Check | Part::Button | Part::Toggle => write_caption(&mut control, field.label, one),
@@ -270,6 +349,15 @@ pub(super) fn asked(state: &State, event: &Event) -> Option<Asked> {
     Some(match (event, &field.kind) {
         (Event::Pressed { .. }, Kind::Button) | (Event::Changed { .. }, Kind::Toggle) => Asked::Press(field.id),
         (Event::Changed { .. }, Kind::Check) => Asked::Switch(field.id),
+        (Event::Pressed { .. }, Kind::Color { .. } | Kind::Palette { .. }) => Asked::MoreColors(field.id),
+        (Event::Changed { value: Shown::Color(pick), .. }, kind @ (Kind::Color { .. } | Kind::Palette { .. })) => {
+            let colors = colors(kind, state.choice(field.id))?;
+            Asked::Change(field.id, Value::Choice(Some(match pick {
+                Pick::Color(at) => colors.values.get(*at)?.clone(),
+                pick if *pick == colors.plain.0 => colors.plain.1.into(),
+                _ => return None,
+            })))
+        }
         (Event::Changed { value: Shown::Flag(Some(true)), .. }, Kind::Options(_)) => {
             let value = id.strip_prefix(field.id)?.strip_prefix('=')?;
             Asked::Change(field.id, Value::Choice(Some(value.into())))
@@ -400,5 +488,36 @@ mod tests {
         assert_eq!(focus(&state, Some(TABS)), Focus::Tabs);
         assert_eq!(focus(&state, Some(OK)), Focus::Frame);
         assert_eq!(focus_id(&state, "what"), "what=some");
+    }
+
+    #[test]
+    fn dc_sei2d__a_field_of_colors_gives_and_takes_the_choices_of_its_dialog() {
+        let theme = vec![Choice::new("theme:0:0:FFFFFF", "Background 1"), Choice::new("theme:4:-8191:0F4761", "Accent 1, Darker 25%")];
+        let field = |id, kind| Field::new(id, "", kind);
+        let spec = Spec {
+            id: "colors",
+            title: "Colors",
+            tabs: vec![Tab { id: "one", label: "One", fields: vec![
+                field("tab", Kind::Palette { none: "No Color", theme }),
+                field("font", Kind::Color { automatic: "Automatic" }),
+                field("bar", Kind::Color { automatic: "White" }),
+            ] }],
+            accept: "OK",
+        };
+        let choice = |value: &str| Value::Choice(Some(value.into()));
+        let state = State::new(spec, [("tab", choice("theme:4:-8191:0F4761")), ("font", choice("12AB3F")), ("bar", choice("auto"))]);
+        let shown = drawn(&state);
+        assert_eq!(control(&shown, "tab").value, Shown::Color(Pick::Color(1)));
+        assert_eq!(control(&shown, "bar").value, Shown::Color(Pick::Automatic));
+        let font = control(&shown, "font");
+        assert_eq!((font.value.clone(), font.names.last().unwrap().as_str()), (Shown::Color(Pick::Color(12)), "12AB3F"));
+        assert_eq!(font.items.last().unwrap()[0], "12AB3F");
+        let picked = |id: &str, pick| asked(&state, &Event::Changed { id: id.into(), value: Shown::Color(pick) });
+        assert_eq!(picked("tab", Pick::Color(0)), Some(Asked::Change("tab", choice("theme:0:0:FFFFFF"))));
+        assert_eq!(picked("tab", Pick::Color(2)), Some(Asked::Change("tab", choice("C00000"))));
+        assert_eq!(picked("tab", Pick::NoColor), Some(Asked::Change("tab", choice("none"))));
+        assert_eq!(picked("font", Pick::Automatic), Some(Asked::Change("font", choice("auto"))));
+        assert_eq!(picked("font", Pick::NoColor), None);
+        assert_eq!(asked(&state, &Event::Pressed { id: "tab".into() }), Some(Asked::MoreColors("tab")));
     }
 }

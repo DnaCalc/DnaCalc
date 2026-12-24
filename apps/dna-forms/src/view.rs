@@ -157,7 +157,7 @@ impl Live {
                     composing: false,
                 };
                 let down = kind == "keydown";
-                if down && let Some(on_key) = on_key {
+                if down && let Some(on_key) = on_key && !self.board.list_open()? {
                     let focused = self.board.focused()?;
                     if on_key.run((input, focused)) {
                         return Ok(Vec::new());

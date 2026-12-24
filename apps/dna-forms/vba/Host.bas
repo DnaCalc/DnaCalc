@@ -354,6 +354,16 @@ Public Function Focused() As String
     Focused = mReducer.FocusName
 End Function
 
+' Whether the control with the focus has its list open. Enter and Escape are then the list's.
+Public Function ListOpen() As String
+    Dim X As Object, List As MSForms.IOxDropDown
+    If Len(mReducer.FocusName) = 0 Then Exit Function
+    Set X = mForm.Controls(mReducer.FocusName)
+    If Not TypeOf X Is MSForms.IOxDropDown Then Exit Function
+    Set List = X
+    If List.DropDownOpen Then ListOpen = "1"
+End Function
+
 Public Function TakeChanges() As String
     TakeChanges = mChanges
     mChanges = ""

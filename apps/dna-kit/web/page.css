@@ -221,14 +221,18 @@
 .dna-dialog form { display: grid; gap: var(--dna-gap-3); }
 /* A dialog that CalcForms draws is as large as its form. */
 .dna-workbook-dialog.dna-dialog.dna-dialog-drawn { inline-size: max-content; max-inline-size: calc(100vw - 2rem); padding: 0; }
+/* A strip beside the page's content is as wide as that content. */
+.dna-workbook-dialog.dna-dialog.dna-dialog-drawn.dna-dialog-docked { inline-size: auto; max-inline-size: none; }
 .dna-dialog-drawn h2 { margin: 0; padding: 0.45rem 0.6rem 0.2rem; font-size: 1rem; }
 /* A title can be wider than its form: the frame has the form's color, so no strip shows beside it. */
-dialog.dna-dialog-drawn, .dna-dialog-drawn { background: var(--dna-bg); }
+.dna-workbook-dialog.dna-dialog.dna-dialog-drawn { background: var(--dna-bg); }
 .dna-dialog-form { position: relative; min-inline-size: 142pt; min-block-size: 45pt; }
 .dna-dialog-lines { position: absolute; display: grid; align-content: center; overflow: hidden; font-size: 9pt; line-height: 11pt; pointer-events: none; }
 .dna-dialog-lines p { margin: 0; }
 .dna-dialog-hole { box-sizing: border-box; min-inline-size: 0; margin: 0; padding: 0; border: 0; font-size: 9pt; }
 .dna-dialog-hole-inside { inline-size: max-content; min-inline-size: 100%; max-inline-size: 45rem; }
+/* Only the browser's color dialog that it opens is seen, below the field. */
+.dna-dialog-more-colors { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .dna-dialog-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-block-end: 1px solid var(--dna-line); }
 .dna-dialog.dna-dialog .dna-dialog-tabs [role="tab"] {
     border: 1px solid transparent;
@@ -273,8 +277,6 @@ dialog.dna-dialog-drawn, .dna-dialog-drawn { background: var(--dna-bg); }
 .dna-dialog-check:not([hidden]) { display: flex; align-items: center; gap: var(--dna-gap-2); }
 .dna-dialog-options { border: 0; margin: 0; padding: 0; }
 .dna-dialog-options label { display: flex; align-items: center; gap: var(--dna-gap-2); }
-.dna-dialog-color:not([hidden]) { grid-template-columns: 1fr auto; align-items: end; }
-.dna-dialog-color .dna-dialog-caption { grid-column: 1 / -1; }
 .dna-dialog-toggle[aria-pressed="true"] { outline: 2px solid var(--dna-ink); outline-offset: -2px; }
 .dna-dialog-toggle[aria-pressed="mixed"] { border-style: dashed; }
 .dna-dialog-caption u { text-decoration: underline; text-underline-offset: 2px; }
