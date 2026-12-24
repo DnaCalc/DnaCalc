@@ -3,7 +3,7 @@
 A spreadsheet for Excel workbooks that belongs on an [Omarchy](https://omarchy.org) desktop. It opens, calculates, edits and saves
 `.xlsx`, `.xlsm` and `.xlsb` files with its own engine, in a window that takes your theme and fits your tiles.
 
-![A sales model in DNA Calc beside a narrow tile, in the colors of Tokyo Night](pictures/tokyo-night.png)
+![A sales model in DNA Calc, and beside it the same workbook in the terminal, in the colors of Tokyo Night](pictures/tokyo-night.png)
 
 **This is an early version.** It was tried in an Arch container on a virtual screen, and not yet on a real Omarchy machine. See
 [what was tried](#what-was-tried).
