@@ -56,7 +56,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   serve [--port <n>] [--assets <dir>] [--deployment <file>]   open the printed loopback URL in your browser (Ctrl+C stops it)
          --together           every window that opens the address joins the one workbook: names, live selections and typing,
                               an Undo of one's own (an experiment); --open <file> starts with a workbook
-         --game [--robot]     the same with "Make the number", a race for two to six; the robot sits in too
+         --game [--robot]     the same with Make the number, a race for two to six; the robot sits in too
          --locale <culture>   the regional settings of its workbooks (default this computer's: the Windows region,
                               or LC_ALL, LC_NUMERIC or LANG)
          --deployment <file>  the views its windows offer and whether that is locked (dna.deployment/1);
