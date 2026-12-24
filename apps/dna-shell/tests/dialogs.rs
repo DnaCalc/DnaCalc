@@ -4434,7 +4434,7 @@ fn page_setup_preview_repeats_title_bands_in_one_edit_and_keeps_them_under_fit()
 #[test]
 fn page_setup_preview_saves_only_the_previewed_selection_then_shows_the_sheet() {
     use dna_grid::printing::{SELECTION, cancel, edit_print_area};
-    use dna_kit::dialogs::page_setup::PrintAreaEdit::{Add, Clear, Set};
+    use dna_kit::dialogs::page_setup::PrintArea::{Add, Clear, Set};
     let page = Page::open();
     let session = page.session;
     enter(&page, 2, 2, "West");

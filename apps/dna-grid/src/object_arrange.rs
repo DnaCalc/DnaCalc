@@ -212,7 +212,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     let mut commands: Vec<_> = edits.chain(places).chain(nudges).collect();
     let color = |id, label, edit: fn(Option<FormatColor>) -> DrawingEdit| {
         ViewCommand::new(view, id, label, &[], move |invocation| {
-            change(session, label, edit(Some(super::formatting::color(&invocation.args)?)))
+            change(session, label, edit(Some(dna_kit::edits::color(&invocation.args)?)))
         })
         .when(object)
         .args(Args::Schema(json!({ "type": "string" })))

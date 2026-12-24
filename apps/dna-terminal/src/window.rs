@@ -505,6 +505,8 @@ impl Window {
         let refused = match handler {
             Ok(handler) => handler(invocation).err(),
             Err(CommandError::NotNow(_)) => Some(format!("{} is not available now.", known.1.unwrap_or_default())),
+            // A key, a menu or another command gave no value: the window asks for it.
+            Err(CommandError::BadArguments(id, reason)) if invocation.args.is_null() => (!self.ask_value(&id)).then_some(reason),
             Err(CommandError::Refused(reason) | CommandError::BadArguments(_, reason)) => Some(reason),
             Err(CommandError::Unknown(id)) => Some(format!("There is no command {id}.")),
         };

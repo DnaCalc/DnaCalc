@@ -4,7 +4,9 @@
 use crate::entry::{byte_of, units};
 use crate::window::Window;
 use calc_skin::editor::replace_text;
-use dna_skin_runtime::commands::{CommandId, Invocation, KeyInput};
+use dna_skin_runtime::commands::{Args, CommandId, CommandSpec, Invocation, KeyInput};
+use dna_skin_runtime::edits::PAPERS;
+use serde_json::Value;
 use std::rc::Rc;
 
 type Then<T> = Rc<dyn Fn(&Window, T) -> Result<(), String>>;
@@ -27,7 +29,44 @@ pub(crate) struct Found {
     pub keys: String,
 }
 
+/// The value that a command needs: one of a list, or a text when the list is empty. `None` for a command that needs
+/// none, or one that a person can't give on one line.
+fn value_of(spec: &CommandSpec) -> Option<Vec<(String, Value)>> {
+    if spec.id.as_str() == "classic.paper-size" {
+        return Some(PAPERS.iter().map(|(code, name)| ((*name).to_owned(), Value::from(*code))).collect());
+    }
+    let Args::Schema(schema) = &spec.about.args else { return None };
+    if let Some(choices) = schema["enum"].as_array() {
+        return choices.iter().map(|choice| Some((choice.as_str()?.to_owned(), choice.clone()))).collect();
+    }
+    let text = |kind: &Value| kind == "string";
+    (text(&schema["type"]) || schema["type"].as_array().is_some_and(|kinds| kinds.iter().any(text))).then(Vec::new)
+}
+
 impl Window {
+    /// Asks for the value of a command, and then runs it. `false` when it can't be asked for.
+    pub(crate) fn ask_value(&self, id: &CommandId) -> bool {
+        let Some((label, choices)) = self.commands(|commands, _| {
+            let spec = commands.spec(id)?;
+            Some((spec.label.to_string(), value_of(spec)?))
+        }) else { return false };
+        let run = { let id = id.clone(); move |window: &Self, args: Value| {
+            window.invoke(&Invocation { args, ..Invocation::of(id.clone()) });
+            Ok(())
+        } };
+        if choices.is_empty() {
+            let title = match id.as_str() {
+                "grid.font-color" | "grid.fill-color" | "classic.set-tab-color" => format!("{label}: #RRGGBB, or automatic"),
+                _ => label,
+            };
+            self.ask_line(&title, String::new(), move |window, text| run(window, Value::from(text)));
+        } else {
+            let names: Vec<String> = choices.iter().map(|(name, _)| name.clone()).collect();
+            self.ask_choice(&label, &names.iter().map(String::as_str).collect::<Vec<_>>(), 0, move |window, chosen| run(window, choices[chosen].1.clone()));
+        }
+        true
+    }
+
     pub(crate) fn open(&self, ask: Ask) {
         self.view(|view| view.ask = Some(ask));
     }
@@ -42,12 +81,13 @@ impl Window {
         self.open(Ask::Choice { title: title.into(), choices, selected, then: Rc::new(then) });
     }
 
-    /// The commands the palette offers for `text`: the ones this window can do and that need nothing more.
+    /// The commands the palette offers for `text`: the ones this window can do and that need nothing more than a value
+    /// that it can ask for.
     pub(crate) fn found(&self, text: &str) -> Vec<Found> {
         let context = self.context();
         self.commands(|commands, keymap| {
             commands.search(text, &context).into_iter()
-                .filter(|spec| !commands.is_declared(&spec.id) && spec.about.args.check(&serde_json::Value::Null).is_ok())
+                .filter(|spec| !commands.is_declared(&spec.id) && (spec.about.args.check(&Value::Null).is_ok() || value_of(spec).is_some()))
                 .filter(|spec| spec.id.as_str() != crate::commands::PALETTE)
                 .map(|spec| Found {
                     id: spec.id.clone(),

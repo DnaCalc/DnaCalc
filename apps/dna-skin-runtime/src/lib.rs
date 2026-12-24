@@ -3,6 +3,7 @@
 pub mod assistant;
 pub mod blocks;
 pub mod client;
+pub mod colors;
 pub mod commands;
 pub mod definition;
 pub mod draft;
