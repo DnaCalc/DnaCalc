@@ -199,9 +199,9 @@ fn inside(session: Session, leave: impl Fn() + Copy + Send + Sync + 'static) -> 
             leave();
         } else if let Some((id, ..)) = ITEMS.iter().find(|item| item.0 == id) {
             act(session, id);
-        } else {
+        } else if let Some((id, ..)) = options(session).iter().find(|option| option.0 == id) {
             // The part's own command takes the page's place.
-            let _ = session.command(&id);
+            let _ = session.command(*id);
             files::show(session, None);
         }
     });
