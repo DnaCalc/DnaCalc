@@ -15,7 +15,7 @@ section 0, which decides where it differs from the plan below.
 
 The headers are the contract: `include/*.h` in each crate. Everything begins with `dna_`, which the
 owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, `dotnet/`,
-`powershell/`, `vba/`. `generate.py` writes the function names of the wrappers from the catalogue.
+`powershell/`, `vba/`, `js/`. `generate.py` writes the function names of the wrappers from the catalogue.
 
 - **Text** is UTF-16, inside DNA Calc and across the C boundary in both directions: cells, names, addresses,
   formulas, paths, errors. No setting changes it (owner, 2026-12-24: a setting is dangerous, build a pit of
@@ -39,11 +39,18 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   `DnaCalc.Application`, our own CLSID, LIBID and type library name. It never registers, answers to or
   shadows `Excel.Application` or any other Excel key, in PowerShell or elsewhere (owner, 2026-12-24).
 - **PowerShell** (`powershell/DnaCalc`) needs PowerShell 7.6 and stands on the C# wrapper.
+- **JavaScript** (`js/`, trial) is the same three C libraries compiled for `wasm32-unknown-unknown`, with no
+  binding generator: `js/library.js` reads and writes `dna_value` in the module's memory, as the Python wrapper
+  does. The module imports three functions: the clock, the words of a fault, and the call of a program's own
+  function. A blank is `null`, an argument left out `undefined`. A `Date` goes in as it reads on the clock there. A
+  fault ends the module, because WebAssembly cannot unwind. The object model is by name only; Office.js's
+  names come later. The `.wasm` files are built, not kept:
+  `cargo build --profile web --target wasm32-unknown-unknown -p calc-ffi-functions` and copied to `js/`.
 - **Open:** the COM server in `dnacalc.dll`; a run on real Windows and with the Microsoft compiler, and a
   macOS build; Excel's VBA with `DnaCalc.bas`; in the functions library, EDATE and its like refuse an array
   beside a range; `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
   on Linux has no option that names the folder of a `Declare` library (a compiled program does find it).
-- Publishing to PyPI, NuGet, PowerShell Gallery or a GitHub release waits for the owner's yes.
+- Publishing to PyPI, NuGet, npm, PowerShell Gallery or a GitHub release waits for the owner's yes.
 
 ## 1. Two binding interfaces
 

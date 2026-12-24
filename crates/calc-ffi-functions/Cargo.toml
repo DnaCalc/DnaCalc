@@ -7,7 +7,7 @@ license.workspace = true
 description = "Excel's worksheet functions as a C library (dnacalc_functions.h)"
 
 [package.metadata.dnacalc]
-portability = "native-only"
+portability = "portable"
 
 [lib]
 name = "dnacalc_functions"
@@ -19,3 +19,6 @@ doctest = false
 calc-catalogue = { path = "../calc-catalogue" }
 calc-func = { path = "../calc-func" }
 calc-value = { path = "../calc-value" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

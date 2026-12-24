@@ -7,7 +7,7 @@ license.workspace = true
 description = "Excel formulas, their steps and help for an editor as a C library (dnacalc_formulas.h)"
 
 [package.metadata.dnacalc]
-portability = "native-only"
+portability = "portable"
 
 [lib]
 name = "dnacalc_formulas"

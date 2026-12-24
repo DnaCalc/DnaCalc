@@ -9,7 +9,7 @@
 //!
 //! `tools/ui-fuzz` checks the rules beneath the page, a thousand times faster.
 
-use super::play::{decoded, keys, rest};
+use super::play::{Place, Press, decoded, keys, open, point, rest};
 use super::{App, Session, bundle, faults, open_attached, serve, start_group, usage, webdriver};
 use crate::accept::BROWSERS;
 use crate::cargo::Workspace;
@@ -54,6 +54,10 @@ enum Step {
     Zoom(i64),
     /// Select a cell and freeze the panes there, or unfreeze.
     Freeze,
+    /// Clicks on the ribbon's places, one after another: a button, or a menu and what is in it.
+    Ribbon(Vec<String>),
+    /// One of the cast's workbooks, which bring merged cells, tables, charts and notes. Only as the first step.
+    Open(String),
     /// F2 and Escape.
     EditAndLeave,
     ScrollAndReturn(i64),
@@ -69,9 +73,12 @@ const TEXTS: &[&str] = &[
     "=1/0", "10%", "=REPT(\"wide \",12)", "=A1&\" and more\"",
 ];
 
+/// The cast's workbooks that a case may start with.
+const BOOKS: &[&str] = &["Budget", "ClassicTable", "ClassicNotes", "ClassicCharts", "Sales", "Stock", "StockTicked", "Inherited"];
+
 fn step(choices: &mut Choices) -> Step {
     let press = |with: &str, key: &str, times: u64| Step::Press { with: with.to_owned(), key: key.to_owned(), times };
-    match choices.below(24) {
+    match choices.below(25) {
         0..=4 => Step::Click { across: choices.below(1000), down: choices.below(1000), extend: choices.below(4) == 0 },
         5..=7 => Step::Enter((*choices.pick(TEXTS)).to_owned()),
         8 | 9 => {
@@ -85,8 +92,12 @@ fn step(choices: &mut Choices) -> Step {
         },
         12 | 13 => Step::Zoom(*choices.pick(&[1, 2, 5, 9, -1, -3, -5])),
         14 => Step::Freeze,
+        // Merge and centre, wrap, fill, data bars, colour scales and icons.
+        15 => Step::Ribbon(
+            choices.pick(&["h-m", "h-m", "h-w", "h-1", "h-l h-l-d h-l-d-green-solid", "h-l h-l-d h-l-d-blue-gradient",
+                "h-l h-l-s h-l-s-green-yellow-red", "h-l h-l-i h-l-i-3arrows"]).split(' ').map(str::to_owned).collect(),
+        ),
         // Hide the rows or columns, show them again, filter, undo, redo, delete.
-        15 => press("\u{E009}", "9", 1),
         16 => press("\u{E009}", "0", 1),
         17 => press("\u{E009}\u{E008}", *choices.pick(&["(", "l"]), 1),
         18 => press("\u{E009}", *choices.pick(&["z", "y"]), 1),
@@ -94,7 +105,8 @@ fn step(choices: &mut Choices) -> Step {
         20 => Step::ScrollAndReturn(*choices.pick(&[120, 613, 5000, 90_000])),
         21 => Step::ZoomAndReturn(*choices.pick(&[1, 4, -3])),
         22 => Step::ScrollWhileCalculating,
-        _ => Step::Dialog { key: (*choices.pick(&["1", "h", "g", "f"])).to_owned(), tabs: choices.below(12) },
+        23 => Step::Dialog { key: (*choices.pick(&["1", "h", "g", "f"])).to_owned(), tabs: choices.below(12) },
+        _ => press("\u{E009}", "9", 1),
     }
 }
 
@@ -114,6 +126,8 @@ struct Seen {
     dialog: bool,
     focus: String,
     in_grid: bool,
+    /// Whether something is being typed.
+    entering: bool,
     can_redraw: bool,
     /// Where the grid's picture and the page's cells differ.
     misdrawn: Option<String>,
@@ -182,6 +196,7 @@ return {
     dialog: !!probe.dialog,
     focus: focus ? `${focus.tagName} ${focus.getAttribute('data-dnacalc') ?? focus.className ?? ''}`.trim() : 'nothing',
     in_grid: !!focus && (grid.contains(focus) || focus.contains(grid) && focus !== document.body),
+    entering: probe.draft != null,
     can_redraw: !!window.dnacalcGrid?.redraw,
 };
 "#;
@@ -320,6 +335,10 @@ impl Page<'_> {
                 let hit = after.range.is_none_or(|(r1, c1, r2, c2)| {
                     (r1..=r2).contains(&cell.row) && (c1..=c2).contains(&cell.column)
                 });
+                // An entry that was refused, or a formula that takes the cell in, stays open.
+                if after.entering {
+                    return self.press("", ESCAPE, 1).map(|()| true);
+                }
                 // A merged cell is entered at its first cell, so only its row and column can be before the cell.
                 if !hit || !extend && (row > cell.row || column > cell.column) {
                     let detail = format!(
@@ -337,6 +356,16 @@ impl Page<'_> {
                 // Alt, W, F, F as in Excel.
                 keys(self.session, "", ["\u{E00A}", "w", "f", "f"].into_iter().map(str::to_owned))?;
             }
+            Step::Ribbon(places) => {
+                for place in places {
+                    // A button is off while something is typed, and not there in a narrow window.
+                    if point(self.session, &Press::Click, &Place::Css(format!("[data-node='{place}']"))).is_err() {
+                        self.press("", ESCAPE, 2)?;
+                        return Ok(false);
+                    }
+                }
+            }
+            Step::Open(name) => open(self.session, name)?,
             Step::EditAndLeave => {
                 let Some(cell) = before.active.and_then(|at| before.cell(at)) else { return Ok(false) };
                 let picture = self.picture()?;
@@ -378,7 +407,8 @@ impl Page<'_> {
                 self.type_in("=SUM(SQRT(SEQUENCE(3000,1000)))+SUM(SQRT(SEQUENCE(3000,1000)))")?;
                 let from = self.look()?.scroll;
                 let started = Instant::now();
-                self.wheel(0, 613, false)?;
+                // Up where there is something above, as the sheet may be at its end.
+                self.wheel(0, if from.1 > 0.0 { -613 } else { 613 }, false)?;
                 while self.look()?.scroll == from {
                     if started.elapsed() > Duration::from_secs(2) {
                         let detail = "the sheet had not moved two seconds after the wheel turned".to_owned();
@@ -567,6 +597,7 @@ fn kind(step: &Step) -> String {
             _ => c.to_string(),
         }).collect::<String>()),
         Step::Dialog { key, .. } => format!("Dialog {key}"),
+        Step::Ribbon(places) => format!("Ribbon {}", places.last().map_or("", String::as_str)),
         _ => format!("{step:?}").split([' ', '(']).next().unwrap_or_default().to_owned(),
     }
 }
@@ -644,6 +675,9 @@ impl Run<'_> {
             let mut length = 0;
             let next = std::iter::from_fn(|| {
                 length += 1;
+                if length == 1 && choices.below(3) == 0 {
+                    return Some(Step::Open((*choices.pick(BOOKS)).to_owned()));
+                }
                 (length <= LONGEST).then(|| step(&mut choices))
             });
             let (steps, broken) = self.steps(next)?;
