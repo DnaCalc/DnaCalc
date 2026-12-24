@@ -150,7 +150,9 @@ fn compare(
 /// `tev1-matrix-live.tsv`, `tev1b-matrix-live.tsv`): with the flag `"abc"=0`, `"5"=0`, `""=0` and
 /// `A3=0` (blank) are TRUE, `"5">1` is FALSE, `"a"<5` TRUE, `5<"a"` FALSE, `TRUE=1` TRUE; two texts
 /// compare as texts as before (`"abc"<"abd"` TRUE, `"abc"="ABC"` TRUE). `None` when the option is off or
-/// nothing changes.
+/// nothing changes. A blank beside a text is 0 beside 0, whatever the text (`A3=""` is TRUE there): six public
+/// workbooks saved with the option take the first branch of `IF(A3=" ",..)` and `IF(A3="Check",..)` over a blank cell,
+/// and the second of `IF(A1>A3,..)` over " " and a blank (2026-12-24).
 fn lotus_operands(arguments: &[CalcValue], services: &EvalServices<'_>) -> Option<Vec<CalcValue>> {
     if !services.lotus_evaluation() {
         return None;
@@ -162,6 +164,11 @@ fn lotus_operands(arguments: &[CalcValue], services: &EvalServices<'_>) -> Optio
         CoreRef::Logical(b) => Some(CalcValue::number(if b { 1.0 } else { 0.0 })),
         _ => None,
     };
+    let blank = |value: &CalcValue| matches!(value.core_ref(), CoreRef::Empty);
+    let text = |value: &CalcValue| matches!(value.core_ref(), CoreRef::Text(_));
+    if (blank(left) && text(right)) || (text(left) && blank(right)) {
+        return Some(vec![CalcValue::number(0.0), CalcValue::number(0.0)]);
+    }
     if number(right) && let Some(l) = read(left) {
         return Some(vec![l, right.clone()]);
     }

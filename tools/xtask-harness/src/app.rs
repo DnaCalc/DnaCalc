@@ -3200,6 +3200,19 @@ fn open_view_menu(session: &Session, selector: &str) -> Result<(), String> {
         "if (![...document.querySelectorAll({quoted})].some(e => e.getClientRects().length)) \
          document.querySelector(\"[data-dnacalc=view-menu] [data-node='views']\")?.click(); return null;"
     ))?;
+    // A panel and the look stand in the menu's short lists: open the one that holds the entry.
+    let list = if selector.contains("studio.open") { "views.customize" } else { "views.panels" };
+    if !selector.contains("data-command='view.") {
+        let open = format!(
+            "if ([...document.querySelectorAll({quoted})].some(e => e.getClientRects().length)) return true; \
+             const list = [...document.querySelectorAll(\"[data-node='{list}']\")].find(e => e.getClientRects().length); \
+             if (list && list.getAttribute('aria-expanded') !== 'true') list.click(); return false;"
+        );
+        let started = Instant::now();
+        while session.script(&open)? != Value::Bool(true) && started.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
     Ok(())
 }
 

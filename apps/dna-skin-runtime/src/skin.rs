@@ -780,6 +780,8 @@ impl ResolvedArrangement {
 /// The view made from the Retro starter. An arrangement that takes in every installed view puts it directly
 /// after Classic; an arrangement that names it keeps the place it gives it.
 pub const RETRO_VIEW: &str = "custom.retro";
+/// The views that came with DNA Calc and stand directly after the grid, in this order.
+const AFTER_GRID: [&str; 2] = [RETRO_VIEW, "board"];
 
 /// Resolve an arrangement against what is installed now. It never fails: what cannot be shown is reported in
 /// `issues` and keeps its place in `entries`.
@@ -812,9 +814,15 @@ pub fn resolve_arrangement(arrangement: &Arrangement, installation: &Installatio
                 continue;
             }
             let entry = ArrangedView { id: stage.id.clone(), usable: stage.usable };
-            // Retro is the grid with the older bars, so it stands with the grid and not at the end.
-            match entries.iter().position(|entry| entry.id.0 == Arrangement::CLASSIC).filter(|_| stage.id.0 == RETRO_VIEW) {
-                Some(grid) => entries.insert(grid + 1, entry),
+            // Retro is the grid with the older bars, so it stands with the grid and not at the end. The Board
+            // comes with DNA Calc too and stands after the two grids, before a person's own views.
+            let rank = AFTER_GRID.iter().position(|id| *id == stage.id.0);
+            let grid = entries.iter().position(|entry| entry.id.0 == Arrangement::CLASSIC);
+            match rank.zip(grid) {
+                Some((rank, grid)) => {
+                    let before = entries.iter().filter(|entry| AFTER_GRID[..rank].contains(&entry.id.0.as_str())).count();
+                    entries.insert((grid + 1 + before).min(entries.len()), entry);
+                }
                 None => entries.push(entry),
             }
         }

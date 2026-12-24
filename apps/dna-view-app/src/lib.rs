@@ -1156,6 +1156,9 @@ fn forms(session: Session, state: State) -> AnyView {
                     None => view! {
                         <p>{message}</p>
                         {button(session, "forms.create", "Create App page")}
+                        // The view menu lists the App only once the workbook has one. Its empty page, with the
+                        // draft from the workbook, is reached from here.
+                        {button(session, "view.app", "Open the empty App")}
                     }.into_any(),
                 },
             }}

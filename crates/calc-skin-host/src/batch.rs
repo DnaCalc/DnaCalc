@@ -2756,6 +2756,24 @@ fn prepare_one(
                     areas.push(GridArea::cell(to));
                     pivot_cache = Some(table.cache_id);
                 }
+                ModelChange::DeletePivot { at } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Delete the PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
+                    allowed(held.host(), table.area, calc_host::ProtectedEdit::Sheet)?;
+                    let prepared = calc_host::prepare_pivot_delete(held.host(), at).map_err(invalid)?;
+                    let cleared: Vec<_> = prepared.iter().filter_map(|edit| match edit {
+                        calc_host::CellEdit::Clear { area } => Some(*area),
+                        _ => None,
+                    }).collect();
+                    edits.extend(prepared);
+                    areas.extend(cleared.iter().copied());
+                    ranges_with_metadata.extend(cleared);
+                }
                 ModelChange::MovePivotToNewSheet { at } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -3543,6 +3561,7 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::InsertPivot { to: None, .. }
             | ModelChange::InsertPivotFrom { to: None, .. }
             | ModelChange::MovePivotToNewSheet { .. }
+            | ModelChange::DeletePivot { .. }
             | ModelChange::MoveChart { .. }
             | ModelChange::InsertChartSheet { .. }
             | ModelChange::RenameSheet { .. }

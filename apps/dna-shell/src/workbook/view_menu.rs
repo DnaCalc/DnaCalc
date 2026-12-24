@@ -1,5 +1,5 @@
 //! The menu in the title bar: which view has the input, the views to switch to, a second view beside the
-//! first, the panels, and what the person can do about the views. Each part stands under its heading. A window
+//! first, the panels, and what the person can do about the views. A line stands between the parts. A window
 //! with nothing to offer shows no menu.
 
 use calc_skin::ViewId;
@@ -16,42 +16,63 @@ const MENU: &str = "views";
 const TOOL: &str = "views.tool.";
 const BESIDE: &str = "views.beside.";
 const PANEL: &str = "views.panel.";
+const PANELS: &str = "views.panels";
 /// The App of the workbook and the builder that makes it. One place, so that either is easy to move.
 const WORKBOOKS_OWN: [&str; 2] = ["app", "forms"];
+
+/// The App page the open workbook holds, by the title its author gave it. `None` while the workbook has none.
+fn workbooks_app(session: Session) -> Option<String> {
+    let dna_kit::Live::Ready(answer) = session.view_part() else { return None };
+    let page = answer.body.documents.iter().find(|page| page.sheet.is_none() && page.view.0 == calc_skin::Arrangement::APP)?;
+    let title = page.body.get("title").and_then(serde_json::Value::as_str).map(str::trim).unwrap_or_default();
+    Some(if title.is_empty() { session.view_name(&page.view) } else { title.to_owned() })
+}
+
+/// Every view is named the same way, whether it came with DNA Calc or is the person's own. The App is named
+/// as its workbook names it.
+fn name(session: Session, view: &ViewId) -> String {
+    match view.0 == calc_skin::Arrangement::APP {
+        true => workbooks_app(session).unwrap_or_else(|| session.view_name(view)),
+        false => session.view_name(view),
+    }
+}
 
 fn view_node(prefix: &str, session: Session, view: &ViewId) -> CommandNode {
     let command = session::show_command(session, view);
     CommandNode {
         args: command.args,
-        ..CommandNode::toggle(&format!("{prefix}{}", view.0), &session.view_name(view), command.command.as_str())
+        ..CommandNode::toggle(&format!("{prefix}{}", view.0), &name(session, view), command.command.as_str())
     }
 }
 
-/// Every view is named the same way, whether it came with DNA Calc or is the person's own.
 fn title(session: Session) -> String {
-    session.view_name(&session.view())
+    name(session, &session.view())
 }
 
-/// The groups of the menu, each under its heading. A group without one stands after a line.
-fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
+/// The groups of the menu, with a line between them: the views, what belongs to the open workbook, what stands
+/// beside a view, and what the person can change. The last two are short lists of their own.
+fn groups(session: Session) -> Vec<Vec<CommandNode>> {
     let Some(now) = session.arrangement() else { return Vec::new() };
     let choices = arrangement::choices(session);
     let mut groups = Vec::new();
+    let mut beside_it = Vec::new();
     if choices.len() > 1 {
         // A view makes sense with any workbook. An App belongs to the workbook that is open, as a sheet does,
-        // so it stands under its own heading, with the builder that makes and changes it.
-        let (apps, views): (Vec<&ViewId>, Vec<&ViewId>) = choices.iter().partition(|id| WORKBOOKS_OWN.contains(&id.0.as_str()));
-        if !views.is_empty() {
-            groups.push(("Views", views.into_iter().map(|id| view_node("views.", session, id)).collect()));
+        // so it stands apart, with the builder that makes and changes it. A workbook without an App shows
+        // none, unless the window stands on it.
+        let has_app = workbooks_app(session).is_some();
+        let listed = |id: &&ViewId| id.0 != calc_skin::Arrangement::APP || has_app || session.view() == **id;
+        let (apps, views): (Vec<&ViewId>, Vec<&ViewId>) = choices.iter().filter(listed).partition(|id| WORKBOOKS_OWN.contains(&id.0.as_str()));
+        for group in [views, apps] {
+            if !group.is_empty() {
+                groups.push(group.into_iter().map(|id| view_node("views.", session, id)).collect());
+            }
         }
-        if !apps.is_empty() {
-            groups.push(("Apps in this workbook", apps.into_iter().map(|id| view_node("views.", session, id)).collect()));
-        }
-        let mut beside: Vec<_> = choices.iter()
+        let mut beside: Vec<_> = choices.iter().filter(listed)
             .filter(|id| session.staged(Slot::Stage).as_ref() != Some(*id))
             .map(|id| CommandNode {
                 args: serde_json::json!({ "id": id.0 }),
-                ..CommandNode::toggle(&format!("{BESIDE}{}", id.0), &session.view_name(id), session::OPEN_COMPANION)
+                ..CommandNode::toggle(&format!("{BESIDE}{}", id.0), &name(session, id), session::OPEN_COMPANION)
             })
             .collect();
         if session.staged(Slot::Companion).is_some() {
@@ -60,7 +81,7 @@ fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
         }
         // The first view stays; the choice stands beside it. The menu's own name can be either of the two, the
         // one with the input, so the entry names neither.
-        groups.push(("", vec![CommandNode::menu("views.beside", "Side by side with", beside)]));
+        beside_it.push(CommandNode::menu("views.beside", "Side by side with", beside));
     }
     let docks = session.docks();
     let commands = session.command_descriptors();
@@ -85,11 +106,14 @@ fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
         open.push(CommandNode::button("views.pages", "Workbook pages", studio::PAGES));
     }
     if !open.is_empty() {
-        groups.push(("Panels", open));
+        beside_it.push(CommandNode::menu(PANELS, "Panels", open));
+    }
+    if !beside_it.is_empty() {
+        groups.push(beside_it);
     }
     if now.can_amend() {
         let view = session.view();
-        let name = session.view_name(&view);
+        let name = name(session, &view);
         let document = session.document();
         // A view that came with DNA Calc has no document of its own yet. The grid's ribbon can be changed and
         // copied all the same; for the others both ways are shown as not built.
@@ -103,38 +127,36 @@ fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
             _ => studio::EDIT_VIEW,
         });
         let copy = CommandNode::button("views.copy", &format!("Make a new view that starts as {name}…"), studio::COPY_VIEW);
-        let mut ways = match document.is_some() || grid || dna_kit::arrange::as_it_came(session, &view).is_some() {
-            true => vec![itself, copy],
-            false => vec![later(itself), later(copy)],
+        // An App is changed in its builder, not as a view.
+        let mut change = match (WORKBOOKS_OWN.contains(&view.0.as_str()), document.is_some() || grid || dna_kit::arrange::as_it_came(session, &view).is_some()) {
+            (true, _) => Vec::new(),
+            (false, true) => vec![itself, copy],
+            (false, false) => vec![later(itself), later(copy)],
         };
         // The person's version of a view that came with DNA Calc goes, and the view is as it came.
         if dna_kit::arrange::is_customized(session, &view) {
-            ways.push(CommandNode::button("views.undo", "Undo customization", arranging::UNDO));
+            change.push(CommandNode::button("views.undo", "Undo customization", arranging::UNDO));
         }
-        // An App is changed in its builder, not as a view.
-        let mut change = match WORKBOOKS_OWN.contains(&view.0.as_str()) {
-            true => Vec::new(),
-            false => vec![CommandNode::menu("views.customize", &format!("Customize {name}"), ways)],
-        };
         if document.is_some_and(|document| document.source.chrome.ribbon.as_ref().and_then(dna_kit::ribbon::renewal).is_some()) {
             change.push(CommandNode::button("views.renew-ribbon", "Take the new Excel ribbon…", studio::RENEW_RIBBON));
+        }
+        if !change.is_empty() {
+            change.push(CommandNode::separator("views.customize-line"));
         }
         change.extend([
             CommandNode::button("views.new", "New view…", studio::NEW_VIEW),
             CommandNode::button("views.look", "Colors and spacing…", studio::OPEN),
             CommandNode::button("views.arrange", "Manage views…", arranging::OPEN),
         ]);
-        groups.push(("Customize", change));
+        groups.push(vec![CommandNode::menu("views.customize", "Customize", change)]);
     }
     groups
 }
 
 fn tree(session: Session) -> Option<CommandNode> {
     let mut entries = Vec::new();
-    for (index, (heading, group)) in groups(session).into_iter().enumerate() {
-        if !heading.is_empty() {
-            entries.push(CommandNode::of(&format!("views.heading-{index}"), NodeKind::Separator, heading));
-        } else if index > 0 {
+    for (index, group) in groups(session).into_iter().enumerate() {
+        if index > 0 {
             entries.push(CommandNode::separator(&format!("views.line-{index}")));
         }
         entries.extend(group);
@@ -151,6 +173,8 @@ fn marked(session: Session, node: &CommandNode) -> Option<bool> {
         let docks = session.docks();
         let dock = docks.iter().find(|dock| dock.id == id)?;
         return match dock.panel {
+            // A panel that the person opens and moves is open where it has a place.
+            Some(_) if dock.movable => Some(dock::placed(session, id).is_some()),
             Some(panel) => Some((panel.visible)(session)),
             // A tool that keeps its own place does not say whether it is open.
             None => dock.movable.then(|| dock::placed(session, id).is_some()),
@@ -163,11 +187,15 @@ fn marked(session: Session, node: &CommandNode) -> Option<bool> {
 }
 
 pub(super) fn probe(session: Session) -> serde_json::Value {
-    let labels = |nodes: &[CommandNode]| nodes.iter().filter(|node| node.kind != NodeKind::Separator)
-        .map(|node| serde_json::json!({ "id": node.id, "label": node.label, "on": marked(session, node) }))
-        .collect::<Vec<_>>();
+    fn labels(session: Session, nodes: &[CommandNode]) -> Vec<serde_json::Value> {
+        nodes.iter().filter(|node| node.kind != NodeKind::Separator)
+            .map(|node| serde_json::json!({
+                "id": node.id, "label": node.label, "on": marked(session, node), "entries": labels(session, &node.children),
+            }))
+            .collect()
+    }
     tree(session).map_or(serde_json::Value::Null, |menu| serde_json::json!({
-        "label": menu.label, "entries": labels(&menu.children),
+        "label": menu.label, "entries": labels(session, &menu.children), "lines": menu.children.iter().filter(|node| node.kind == NodeKind::Separator).count(),
     }))
 }
 

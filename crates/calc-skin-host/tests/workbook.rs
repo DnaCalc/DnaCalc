@@ -3446,6 +3446,9 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     change(42, ModelChange::InsertPivotFrom { source: table.clone(), at: at_new, to: None }).unwrap();
     let last = ask(&connection, query::Summary);
     assert_eq!(ask(&connection, query::PivotAt { at: own(last.sheets[0].sheet) }).unwrap().source, Some(table));
+    change(43, ModelChange::DeletePivot { at: at_new }).unwrap();
+    assert_eq!(ask(&connection, query::PivotAt { at: at_new }), None);
+    assert!(change(44, ModelChange::DeletePivot { at: at_new }).is_err());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
