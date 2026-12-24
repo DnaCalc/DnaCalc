@@ -182,7 +182,9 @@ fn dc_hnb1m__a_dialog_sheets_controls_stay_unless_one_names_a_sheet() {
     const PROPERTY: &str = "xl/ctrlProps/ctrlProp1.xml";
     let supported = |bytes: &[u8]| {
         let loaded = load(bytes);
-        loaded.sheet_rename_metadata_supported(sheet(&loaded, "Dialog1"))
+        loaded
+            .unread_sheet_reference(sheet(&loaded, "Dialog1"), &["Dialog1".to_owned(), "Data".to_owned(), "My data".to_owned()])
+            .is_none()
     };
     // The controls link a cell of the dialog itself and run a macro of the workbook.
     assert!(supported(CONTROLS));

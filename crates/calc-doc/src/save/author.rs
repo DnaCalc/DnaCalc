@@ -412,9 +412,13 @@ pub(super) fn plan(
     // These parts can refer to any sheet by name (for example chart series). We cannot
     // transform their opaque references, so preserving their bytes after a rename/removal
     // would silently corrupt the saved workbook. Reordering/visibility changes remain safe.
-    let sheet_names_changed = base.sheets().iter().any(|before| {
-        model.sheet_by_id(before.id()).is_none_or(|after| after.name() != before.name())
-    });
+    let old_names: Vec<String> = base
+        .sheets()
+        .iter()
+        .filter(|before| model.sheet_by_id(before.id()).is_none_or(|after| after.name() != before.name()))
+        .map(|before| before.name().text().to_string_lossy())
+        .collect();
+    let sheet_names_changed = !old_names.is_empty();
     // A chart sheet's series are rewritten with every other chart's; what else it holds is judged as a worksheet's
     // drawing is, when the edit is made and here (dc-qwlhk). A dialog sheet that names no sheet needs no change.
     let follows_names = |sheet: &crate::LoadedSheet| {
@@ -422,7 +426,7 @@ pub(super) fn plan(
         structural.is_none()
             && (dialog || sheet_rewriter.is_some() && sheet.preserved_kind() == Some("chart sheet"))
             && sheet.charts().unread == 0
-            && load::rename_metadata_supported(package, sheet)
+            && load::sheet_names::on_sheet(package, sheet, load::has_unread_formulas(base, sheet.id()), &old_names).is_none()
     };
     if (structural.is_some() || sheet_names_changed)
         // A chart sheet the session removed (its chart moved out or went with it, dc-oxh8w.48) or a dialog sheet it
@@ -1461,7 +1465,7 @@ pub(super) fn plan(
         || visibility_changed
         || model.definitions().styles().runs.iter().next().is_some()
     {
-        for sheet in sheets.iter() {
+        for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
             let changed = base
                 .definitions()
                 .hidden_rows(sheet.id(), 1, 1048576)
@@ -1711,7 +1715,7 @@ pub(super) fn plan(
         }
     }
     if conditional_changed {
-        for sheet in sheets.iter().filter(|s| {
+        for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()).filter(|s| {
             base.definitions().conditional_rules(s.id())
                 != model.definitions().conditional_rules(s.id())
         }) {
@@ -1728,7 +1732,7 @@ pub(super) fn plan(
         }
     }
     if merges_changed {
-        for sheet in sheets.iter().filter(|s| {
+        for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()).filter(|s| {
             base.definitions().merges(s.id()) != model.definitions().merges(s.id())
         }) {
             let Some(areas) = model.definitions().merges(sheet.id()) else {
@@ -1745,7 +1749,7 @@ pub(super) fn plan(
         }
     }
     if watches_changed {
-        for sheet in sheets.iter().filter(|s| {
+        for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()).filter(|s| {
             base.definitions().watches(s.id()) != model.definitions().watches(s.id())
         }) {
             let original = super::sheets::read_sheet(package, sheet.part().name())?;
@@ -1761,7 +1765,7 @@ pub(super) fn plan(
         }
     }
     if validation_changed {
-        for sheet in sheets.iter().filter(|s| {
+        for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()).filter(|s| {
             base.definitions().validations(s.id()) != model.definitions().validations(s.id())
         }) {
             let original = super::sheets::read_sheet(package, sheet.part().name())?;
@@ -1803,7 +1807,7 @@ pub(super) fn plan(
         super::tables::finish(package, workbook_part, &sheets, base, model, &mut out)?;
     }
     if links_changed || structural.is_some() {
-        for sheet in sheets.iter() {
+        for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
             // Pure physical axis movement already preserves every original tag through the
             // structural writer. Only a different authored placement needs the sort rewrite.
             let mut natural = base.definitions().review_links(sheet.id()).to_vec();

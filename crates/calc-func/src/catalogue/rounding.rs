@@ -247,6 +247,17 @@ fn round(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
+    // On a sheet with the Lotus evaluation option an empty text is 0: a real workbook holds 0 for
+    // ROUND(IF(C13="","",...),2) with an empty C13. Other texts there are not known and stay #VALUE!.
+    let empty = |a: &CalcValue| matches!(a.core_ref(), CoreRef::Text(t) if t.utf16_code_units().is_empty());
+    let mut zeroed = Vec::new();
+    let arguments = if services.lotus_evaluation() && empty(&arguments[0]) {
+        zeroed.extend_from_slice(arguments);
+        zeroed[0] = CalcValue::number(0.0);
+        &zeroed
+    } else {
+        arguments
+    };
     numeric(ROUND, arguments, services, |site, n| {
         // ROUND tests its number for zero, on its top 16 bits, before it reads num_digits: such a
         // number (0, or a computed subnormal below 2^-1026) is returned as it is, where any other

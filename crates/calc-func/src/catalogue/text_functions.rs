@@ -16,6 +16,7 @@
 //! functions (UPPER, LOWER, PROPER) read
 //! characters, an unpaired surrogate passed through as it is.
 
+use crate::call::EvalServices;
 use super::kit::{HeldCells, fail, held_cells, num, out, out_text, reject_logical, text_arg};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::LocaleId;
@@ -120,6 +121,16 @@ fn piece(text: ExcelText) -> Step<CalcValue> {
         return fail(WorksheetErrorCode::Value);
     }
     Ok(CalcValue::text(text))
+}
+
+/// LEN and LEFT take only text on a sheet with the Lotus evaluation option, as `&` does: a number is #VALUE!
+/// (Excel 16.0.20625, ww35 `tev1b-matrix-live.tsv`: `LEN(A5)` and `LEFT(A5)&"x"` over 7). The other text functions were
+/// not asked.
+fn lotus_text(a: &[CalcValue], services: &EvalServices<'_>) -> Step<()> {
+    if services.lotus_evaluation() && matches!(a[0].core_ref(), CoreRef::Number(_)) {
+        return Err(Exit::Error(WorksheetErrorCode::Value));
+    }
+    Ok(())
 }
 
 fn left(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
@@ -502,6 +513,7 @@ ported_shared_family! {
         out(s, k::unicode(&text))
     }
     5 len_fn |s, a, sv| {
+        lotus_text(a, sv)?;
         let text = text_arg(s, a, 0)?;
         let count = if count_surrogate_pairs(s)? {
             k::len_character_count(&text)
@@ -510,7 +522,7 @@ ported_shared_family! {
         };
         s.number(count as f64)
     }
-    6 left_fn |s, a, sv| { left(s, a) }
+    6 left_fn |s, a, sv| { lotus_text(a, sv)?; left(s, a) }
     7 right_fn |s, a, sv| { right(s, a) }
     8 mid_fn |s, a, sv| { mid(s, a, false) }
     9 lenb_fn |s, a, sv| {
