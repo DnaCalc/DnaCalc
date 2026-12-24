@@ -193,11 +193,17 @@ pub struct PivotValueFacts {
 }
 
 /// What a cell of a PivotTable says for its menu. New in 1.64.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotCell {
     /// The value field whose total it shows, by its place among them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<u32>,
+    /// It shows that field's name and not a total. New in 1.68.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub heading: bool,
+    /// What that field's totals are shown as. New in 1.68.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<PivotCalculation>,
     /// The field of a row or a column whose label it shows, by its place in [`PivotFacts::fields`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<u32>,

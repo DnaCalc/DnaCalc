@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=DNA Calc
+GenericName=Spreadsheet
+Comment=Open, calculate, edit and save Excel workbooks
+Exec=dna-calc %f
+Icon=com.dnakode.dnacalc
+Terminal=false
+Categories=Office;Spreadsheet;
+Keywords=Excel;XLSX;spreadsheet;workbook;VBA;
+MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.spreadsheetml.template;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.ms-excel.template.macroEnabled.12;application/vnd.ms-excel.sheet.binary.macroEnabled.12;application/vnd.ms-excel;
+StartupWMClass=com.dnakode.dnacalc

@@ -11,14 +11,7 @@ use serde_json::{Value, json};
 
 /// The fonts of this computer, with Carlito for one that has neither it nor Calibri.
 pub(crate) fn fonts() -> Result<Fonts, Failure> {
-    let mut db = fontdb::Database::new();
-    db.load_system_fonts();
-    if !db.faces().any(|face| face.families.iter().any(|(name, _)| name == "Carlito")) {
-        for font in calc_chart_render::FONTS {
-            db.load_font_data(font.to_vec());
-        }
-    }
-    Fonts::new(db).map_err(fail)
+    Fonts::new(calc_platform_desktop::fonts::system("Carlito", &calc_chart_render::FONTS)).map_err(fail)
 }
 
 /// The serial number of a time as a workbook stores it for a note: `2025-11-30T14:05:09.12`, in UTC.

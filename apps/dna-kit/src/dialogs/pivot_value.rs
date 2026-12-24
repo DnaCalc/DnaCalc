@@ -14,6 +14,8 @@ use calc_skin::{
 };
 use leptos::prelude::*;
 
+/// The tab Show Values As.
+pub const SHOW_TAB: &str = "show";
 /// The tab with the number format.
 pub const NUMBER_TAB: &str = "number";
 pub const VALUE: &str = "classic.pivot-value-settings";
@@ -30,7 +32,7 @@ const HELD: FieldId = "pivot-value.held";
 const BASES: FieldId = "pivot-value.bases";
 
 /// Each calculation with its id here and its name.
-const CALCULATIONS: [(PivotCalculation, &str, &str); 15] = [
+pub const CALCULATIONS: [(PivotCalculation, &str, &str); 15] = [
     (PivotCalculation::None, "none", "No Calculation"),
     (PivotCalculation::PercentOfTotal, "percent-of-total", "% of Grand Total"),
     (PivotCalculation::PercentOfColumn, "percent-of-column", "% of Column Total"),
@@ -57,6 +59,10 @@ struct Reading(RwSignal<Option<Watch<query::PivotValueAt>>>, RwSignal<Option<Wat
 #[derive(Clone, Copy, Default)]
 pub struct OpenValue(pub RwSignal<Option<usize>>);
 
+/// The calculation that the window starts with in place of the field's own, for the menu's entries that need a base.
+#[derive(Clone, Copy, Default)]
+pub struct OpenShown(pub RwSignal<Option<PivotCalculation>>);
+
 pub static FAMILY: Family = Family {
     id: "pivot-value",
     command: VALUE,
@@ -82,7 +88,7 @@ pub static FAMILY: Family = Family {
                 Field::new(HELD, "", Kind::Edit { max_length: 0 }),
             ],
         }, Tab {
-            id: "show",
+            id: SHOW_TAB,
             label: "Show Values As",
             fields: vec![
                 Field::new(SHOWN, "Show v&alues as", Kind::DropDown(
@@ -131,9 +137,13 @@ pub static FAMILY: Family = Family {
         state.set_text(HELD, serde_json::to_string(&(facts, at)).unwrap_or_default());
         show(state, &shown);
         state.settle();
+        if let Some(asked) = session.local::<OpenShown>().0.get_untracked() {
+            state.set_choice(SHOWN, CALCULATIONS.iter().find(|(own, ..)| *own == asked).map(|(_, id, _)| *id).unwrap_or_default());
+        }
         Live::Ready(())
     },
     end: |session| {
+        session.local::<OpenShown>().0.set(None);
         let reading = session.local::<Reading>();
         if let Some(watch) = reading.0.try_update(Option::take).flatten() {
             session.unwatch(watch);

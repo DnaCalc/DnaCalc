@@ -268,6 +268,7 @@ fn a_marked_file_and_one_that_ended_the_program_wait_for_the_person() {
 
 /// Native-only: the list of the program's COM add-ins, which only Unguarded admits. The ones that are gone leave
 /// the list, and loading one asks the object model.
+#[cfg(windows)]
 #[test]
 fn com_add_ins_are_listed_only_when_macro_security_admits_them() {
     let folder = folder("com");
@@ -290,6 +291,21 @@ fn com_add_ins_are_listed_only_when_macro_security_admits_them() {
     assert!(program.ask(one, MacroSecurity::Unguarded).unwrap_err().contains("registered"));
     program.addins().list_com(None);
     assert!(refused(&program) && program.list().addins.is_empty());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Native-only: the program's list of add-ins. Where there is no COM, a COM add-in is refused at every level, with the reason.
+#[cfg(not(windows))]
+#[test]
+fn com_add_ins_are_refused_where_there_is_no_com() {
+    let folder = folder("com");
+    for level in [MacroSecurity::Off, MacroSecurity::Unguarded] {
+        let program = Program::start(&folder, level);
+        assert!(matches!(
+            program.list().way(AddinKind::Com),
+            Some(AddinWay::Refused { reason }) if reason == "COM add-ins need Windows."
+        ));
+    }
     std::fs::remove_dir_all(folder).unwrap();
 }
 

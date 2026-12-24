@@ -11,6 +11,8 @@ use calc_value::CellKey;
 pub struct PivotCell {
     /// The value field whose total the cell shows, by its place among them.
     pub value: Option<u32>,
+    /// The cell shows that value field's name and not a total.
+    pub heading: bool,
     /// The source field of a row or a column whose label the cell shows.
     pub label: Option<u32>,
     pub sort: Option<PivotCellSort>,
@@ -80,7 +82,7 @@ fn read(table: &PivotTable, at: CellKey) -> Option<(Option<u32>, Option<Order>)>
             let line = table.row_items.get(row as usize)?;
             // Fields in compact form share a column with the next one; the innermost label of the line shows in it.
             let compact = |field: i32| usize::try_from(field).ok().and_then(|field| table.fields.get(field))
-                .and_then(|field| field.attributes.get("compact")).is_none_or(|value| value != "0" && value != "false");
+                .is_none_or(|field| ["compact", "outline"].iter().all(|flag| field.attributes.get(*flag).is_none_or(|value| value != "0" && value != "false")));
             let mut place = 0;
             let mut found = None;
             for (level, &field) in table.row_fields.iter().enumerate() {
@@ -121,7 +123,10 @@ pub fn pivot_cell(host: &HostState, at: CellKey) -> Option<PivotCell> {
         let content = if order.measure.is_some() { ColumnContent::Number } else { field_content(host, table, order.field)? };
         Some(PivotCellSort { field: order.field, content, sorted })
     });
-    Some(PivotCell { value, label, sort })
+    // A name of a value field is that of no other field, but an item can read the same.
+    let named = value.or(label).is_none().then(|| crate::tables::cell_text(host, at).ok()).flatten()
+        .and_then(|text| table.data_fields.iter().position(|data| data.name.as_ref() == Some(&text)));
+    Some(PivotCell { value: value.or(named.map(|at| at as u32)), heading: named.is_some(), label, sort })
 }
 
 /// Sort from the cell `at` of a PivotTable: from a value, the items of its row by the values of its column; from a
