@@ -11,6 +11,7 @@ use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, Mode
 use dna_kit::session::ViewCause;
 use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::session::key_input;
+use dna_kit::edits;
 use dna_kit::{
     DockSide, Focus, Live, Registry, Seam, Session, Slot, View, Watch,
 };
@@ -370,34 +371,15 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         step(Operation::Redo);
         Ok(())
     });
-    session.register(spec("calc.calculate", "Calculate", ""), move |_| {
-        session.operate(
-            Operation::Calculate {
-                scope: SourceRef::Workbook,
-            },
-            None,
-        );
-        Ok(())
-    });
-    session.register(spec("calc.calculate-sheet", "Calculate active sheet", "!editing"), move |_| {
-        let at = session.active().ok_or("Select a worksheet cell.")?;
-        session.operate(Operation::Calculate { scope: SourceRef::Sheet(Sheet(at.0, at.1)) }, None);
-        Ok(())
-    });
-    for (id, label, operation) in [
-        ("calc.calculate-full", "Calculate all formulas", Operation::CalculateFull),
-        ("calc.calculate-rebuild", "Rebuild dependencies and calculate", Operation::CalculateRebuild),
-    ] {
-        session.register(spec(id, label, "!editing"), move |_| {
-            session.operate(operation.clone(), None);
-            Ok(())
-        });
-    }
-    session.register(spec("calc.refresh-all", "Refresh All", "writable && !editing"), move |_| {
-        let workbook = session.stamp().ok_or("Open the workbook first.")?.workbook;
-        session.operate(Operation::RefreshAll { workbook }, None);
-        Ok(())
-    });
+    // What these do is in the table that every window shares.
+    let shared = |id: &'static str, label: &'static str, when, state| {
+        session.register(CommandSpec { state, ..spec(id, label, when) }, move |invocation| edits::run(session, id, label, &invocation.args));
+    };
+    shared("calc.calculate", "Calculate", "", None);
+    shared("calc.calculate-sheet", "Calculate active sheet", "!editing", None);
+    shared("calc.calculate-full", "Calculate all formulas", "!editing", None);
+    shared("calc.calculate-rebuild", "Rebuild dependencies and calculate", "!editing", None);
+    shared("calc.refresh-all", "Refresh All", "writable && !editing", None);
     let mut refresh = spec("calc.refresh-pivot", "Refresh PivotTable", "writable && !editing");
     refresh.about.args = Args::Any;
     session.register(refresh, move |invocation| {
@@ -423,11 +405,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         ("calc.partial", "Partial", CalculationMode::ExceptTables),
         ("calc.manual", "Manual", CalculationMode::Manual),
     ] {
-        let mode_command = CommandSpec { state: Some(StateBinding::Calculation(mode)), ..spec(id, label, "!editing") };
-        session.register(mode_command, move |_| {
-            session.operate(Operation::SetCalculation(mode), None);
-            Ok(())
-        });
+        shared(id, label, "!editing", Some(StateBinding::Calculation(mode)));
     }
     let stale = CommandSpec {
         state: Some(StateBinding::StaleValues),

@@ -29,7 +29,7 @@ pub static GROUP_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    commit: |state, target| commit(state, target, "Group", |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true }),
+    commit: |state, target| commit(state, target, "Group", GROUP_CELLS),
     act: Family::no_act,
     done: Family::no_done,
     modal: true,
@@ -50,7 +50,7 @@ pub static UNGROUP_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    commit: |state, target| commit(state, target, "Ungroup", |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: false }),
+    commit: |state, target| commit(state, target, "Ungroup", UNGROUP_CELLS),
     act: Family::no_act,
     done: Family::no_done,
     modal: true,
@@ -71,7 +71,7 @@ pub static SHOW_DETAIL_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    commit: |state, target| commit(state, target, "Show Detail", |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: true }),
+    commit: |state, target| commit(state, target, "Show Detail", SHOW_DETAIL_CELLS),
     act: Family::no_act,
     done: Family::no_done,
     modal: true,
@@ -92,7 +92,7 @@ pub static HIDE_DETAIL_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    commit: |state, target| commit(state, target, "Hide Detail", |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: false }),
+    commit: |state, target| commit(state, target, "Hide Detail", HIDE_DETAIL_CELLS),
     act: Family::no_act,
     done: Family::no_done,
     modal: true,
@@ -187,16 +187,15 @@ fn commit(
     state: &State,
     target: &Target,
     label: &'static str,
-    make: fn(calc_skin::grid::Sheet, bool, u32, u32) -> ModelChange,
+    ask: &'static str,
 ) -> Result<Commit, String> {
     let rows = match state.choice(AXIS) {
         Some("rows") => true,
         Some("columns") => false,
         _ => return Err("Choose rows or columns.".into()),
     };
-    let calc_skin::grid::Area(first, last) = target.areas[0];
-    let (from, to) = if rows { (first.2, last.2) } else { (first.3, last.3) };
-    Ok(Commit::Edit(target.batch(label, make(target.sheet, rows, from, to))))
+    let change = crate::edits::outlined(ask, target.areas[0], rows).expect("a question about rows or columns");
+    Ok(Commit::Edit(target.batch(label, change)))
 }
 
 #[cfg(test)]

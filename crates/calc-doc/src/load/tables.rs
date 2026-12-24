@@ -58,6 +58,7 @@ fn read_table(
     let mut totals_labels = Vec::new();
     let mut style = TableStyle::default();
     let mut filter = None;
+    let mut sorted = Vec::new();
     let mut manual = None;
     let mut opaque = root
         .attribute("tableType")
@@ -143,8 +144,34 @@ fn read_table(
                 filter = parsed.0;
                 manual = parsed.1;
             }
-            // The save moves the ranges of the last sort, and the extension holds the table's alternative text.
-            Some(XmlEvent::Start(e)) if ["sortState", "extLst"].iter().any(|name| e.name.is(MAIN_NAMESPACE, name)) => {
+            Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "sortState") => {
+                let mut plain = ["caseSensitive", "columnSort"].iter().all(|name| matches!(e.attribute(name), None | Some("0" | "false")));
+                loop {
+                    match events.next()? {
+                        Some(XmlEvent::Start(e)) => {
+                            let column = e.attribute("ref").and_then(address::area)
+                                .filter(|(_, first, _, last)| first == last && (left..=right).contains(first))
+                                .map(|(_, column, _, _)| column - left);
+                            plain &= e.name.is(MAIN_NAMESPACE, "sortCondition")
+                                && matches!(e.attribute("sortBy"), None | Some("value"))
+                                && ["customList", "dxfId", "iconSet", "iconId"].iter().all(|name| e.attribute(name).is_none());
+                            match column {
+                                Some(column) => sorted.push((column, matches!(e.attribute("descending"), Some("1" | "true")))),
+                                None => plain = false,
+                            }
+                            events.skip()?;
+                        }
+                        Some(XmlEvent::End(_)) => break,
+                        Some(XmlEvent::Text(_)) => {}
+                        None => return Err(events.invalid("table sort ends unexpectedly")),
+                    }
+                }
+                if !plain {
+                    sorted.clear();
+                }
+            }
+            // The table's alternative text.
+            Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "extLst") => {
                 opaque = true;
                 events.skip()?;
             }
@@ -171,6 +198,7 @@ fn read_table(
             column_formulas,
             column_formats,
             totals_formulas,
+            sorted,
             name,
             display_name,
             part: part.to_owned(),
@@ -209,8 +237,8 @@ pub(crate) fn read_tables(
     Ok(tables)
 }
 
-/// Admit complete table records for row sorting and for an edit that shifts a table's cells.
-/// Extensions, calculated columns and recorded sort criteria need separate handling.
+/// Admit complete table records for row sorting and for an edit that shifts a table's cells: every attribute and
+/// child is one of the file format's (ECMA-376 18.5.1) that names no cell, or whose cells the caller follows.
 pub(super) fn position_metadata_supported(
     package: &Package,
     sheet_part: &str,
@@ -248,6 +276,7 @@ pub(super) fn position_metadata_supported(
                 {
                     events.text()?;
                 }
+                Some(XmlEvent::Start(e)) if ["xmlColumnPr", "extLst"].iter().any(|name| e.name.is(MAIN_NAMESPACE, name)) => events.skip()?,
                 Some(XmlEvent::Text(s)) if s.trim().is_empty() => {}
                 Some(XmlEvent::End(_)) => return Ok(true),
                 _ => return Ok(false),
@@ -256,15 +285,11 @@ pub(super) fn position_metadata_supported(
     }
     fn table_source(package: &Package, table: &Table) -> Result<bool, LoadError> {
         let mut names = std::collections::BTreeSet::new();
-        if table.axis_opaque
-            || table.columns.len() != table.area.column_count() as usize
+        if table.columns.len() != table.area.column_count() as usize
             || table.columns.iter().any(|name| {
                 name.trim().is_empty()
                     || !names.insert(calc_doc_model::value::fold_workbook_name(name))
             })
-            || package
-                .relationships_of(Some(&table.part))
-                .is_some_and(|r| !r.items().is_empty())
         {
             return Ok(false);
         }
@@ -281,7 +306,21 @@ pub(super) fn position_metadata_supported(
                 "headerRowCount",
                 "totalsRowCount",
                 "totalsRowShown",
+                "comment",
+                "tableType",
+                "insertRow",
+                "insertRowShift",
+                "published",
+                "connectionId",
                 "headerRowDxfId",
+                "dataDxfId",
+                "totalsRowDxfId",
+                "headerRowBorderDxfId",
+                "tableBorderDxfId",
+                "totalsRowBorderDxfId",
+                "headerRowCellStyle",
+                "dataCellStyle",
+                "totalsRowCellStyle",
             ],
         ) || root
             .attribute("id")
@@ -319,6 +358,11 @@ pub(super) fn position_metadata_supported(
                                         "dataDxfId",
                                         "headerRowDxfId",
                                         "totalsRowDxfId",
+                                        "uniqueName",
+                                        "queryTableFieldId",
+                                        "headerRowCellStyle",
+                                        "dataCellStyle",
+                                        "totalsRowCellStyle",
                                     ],
                                 ) || e
                                     .attribute("id")
@@ -345,9 +389,20 @@ pub(super) fn position_metadata_supported(
                         return Ok(false);
                     }
                     filter = true;
-                    let (filter, _) = super::filter::read(&mut events, &e, table.sheet)?;
-                    if filter.is_none_or(|f| f.unsupported) {
+                    if super::filter::read(&mut events, &e, table.sheet)?.0.is_none() {
                         return Ok(false);
+                    }
+                }
+                Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "sortState") && !columns => events.skip()?,
+                Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "extLst") && columns => {
+                    loop {
+                        match events.next()? {
+                            // The table's alternative text (MS-XLSX 2.6.52).
+                            Some(XmlEvent::Start(e)) if e.attribute("uri").is_some_and(|uri| uri.eq_ignore_ascii_case("{504A1905-F514-4f6f-8877-14C23A59335A}")) => events.skip()?,
+                            Some(XmlEvent::Text(s)) if s.trim().is_empty() => {}
+                            Some(XmlEvent::End(_)) => break,
+                            _ => return Ok(false),
+                        }
                     }
                 }
                 Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "tableStyleInfo") => {
@@ -407,6 +462,10 @@ pub(super) fn position_metadata_supported(
             else {
                 return Ok(false);
             };
+            // A query's part names its fields and no cell; any other part of a table may say where its cells stand.
+            if package.relationships_of(Some(target)).is_some_and(|own| own.items().iter().any(|own| !own.kind.ends_with("/queryTable"))) {
+                return Ok(false);
+            }
             if !ids.insert(rel.id.clone())
                 || !targets.insert(target.to_ascii_lowercase())
                 || package
@@ -444,8 +503,7 @@ pub(super) fn position_metadata_supported(
                     if seen
                         || !e.name.is(MAIN_NAMESPACE, "tableParts")
                         || !attrs(&e, &["count"])
-                        || e.attribute("count").and_then(|s| s.parse::<usize>().ok())
-                            != Some(ids.len())
+                        || e.attribute("count").is_some_and(|s| s.parse::<usize>().ok() != Some(ids.len()))
                     {
                         return Ok(false);
                     }

@@ -10,7 +10,7 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 
 - **`apps/dna-terminal`** is the window. It uses `calc-skin`, `dna-skin-runtime` and `calc-formula-kernel`, and nothing of the engine, the host or Leptos. A rule in `tools/xtask/architecture.json` checks that.
 - **`apps/dnacalc/src/tui.rs`** implements its `Host`: the workbook in the same process (`calc_skin_host::WireSession`), and the files. Messages go over the same JSON contract as to a page.
-- The commands, their names, conditions and keys come from `apps/dnacalc/data/installation.json`, which the page exports. The terminal gives a handler to about 170 of them, and takes 70 of those from the table that the page uses too (`dna_skin_runtime::edits`). The others are known and answer "… is not in the terminal yet."
+- The commands, their names, conditions and keys come from `apps/dnacalc/data/installation.json`, which the page exports. The terminal can do about 260 of them, and takes some 180 of those from the table that the page uses too (`dna_skin_runtime::edits`). The others are known and answer "… is not in the terminal yet."
 - Rules that the page's drawing code held moved out when this second user came (rule 5 of [RETARGETING](RETARGETING.md)): moving in the grid to `dna_skin_runtime::movement`, references in a formula being typed to `calc_formula_kernel::references`, reading pasted text to `calc_skin::clipboard`.
 - `Window::press`, `type_keys` and `screen` drive the window without a terminal. The tests in `apps/dnacalc/src/tui/tests.rs` use them at 80 by 24, with the real host.
 
@@ -19,7 +19,8 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 - Excel's keys, where a terminal can send them. `/`, F10 or Alt+Q open every command by name. F1 lists the keys.
 - The terminal's own 16 colors, so the sheet follows its theme. A filled cell is drawn reversed in the nearest of them, which a theme always keeps readable. `--colors workbook` uses the workbook's colors.
 - A row is one line. A column is as many characters wide as it is digits wide in the Normal font. A number whose column ends off the screen moves into the part that shows, or gives `›`: half a number would be another number.
-- Dialogs are one line to fill in or a short list of choices, for the few commands that need them.
+- A command that needs a value asks for it on one line or in a short list: a font size, a color, a number format, icon sets, a table's name. The palette lists these commands too.
+- A setting that a terminal does not draw, such as zoom, gridlines or margins, is made in the workbook all the same, and the status line says where it shows.
 - Copied cells also go to the terminal's clipboard as text (OSC 52), and the terminal's own paste brings text in. Copying and pasting inside the workbook takes the cells whole.
 - Macros do not run.
 
@@ -27,7 +28,9 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 
 The order is by how much a second window has to write again.
 
-1. **What a command does.** The catalogue exports a command's name, condition and keys, but not what it does. For the commands that are one edit of the selection, `dna_skin_runtime::edits` now says it, for the page and the terminal alike: borders, fill, clear, formats, hiding, freezing, whole rows and columns, new sheets. A new command of this kind goes there, and both windows have it. The rest of the handlers are Rust in `dna-grid`, `dna-kit` or `dna-shell`, which need a page: moving, sorting, pasting, and everything that asks first.
+1. **What a command does.** The catalogue exports a command's name, condition and keys, but not what it does. For every command that is one change to the workbook or one setting of a sheet, `dna_skin_runtime::edits` now says it, for the page and the terminal alike. A rule is a plain function: it gets the selection, the command's argument and the sheet's geometry, and answers with a change, an operation, nothing, or the name of the command that asks the person something first (`Edit::Ask`). It never asks itself, because each window asks in its own way. Beside it stand the tables of what Go To Special selects, what the paste commands paste, when a merge asks, and AutoSum's functions. A new command of this kind goes there, and both windows have it: a test in `dna-grid` (`shared_commands.rs`) refuses one that is written into the page.
+
+   Still in the page, on purpose: PivotTables, charts, shapes and sparklines (they need the object that is selected, and the terminal draws few of them), page breaks and AutoFit (they need measured sizes), sorting and deleting a sheet (they ask the workbook something, then the person), moving in the grid, showing notes, drags, and what a dialog's OK does (point 4).
 2. **The number formats of the format keys.** Done: they are in that table, with the steps of Increase and Decrease Decimal in `dna_skin_runtime::number_format`.
 3. **AutoSum.** `dna_skin_runtime::totals` says which cells a total covers, given the cells beside it. Each window still asks for those cells itself.
 4. **Dialogs.** The contract carries the edits a dialog makes, but not the dialog: its fields, choices and conditions are CalcForms descriptions in `dna-kit`. A window in characters can't show them. So Format Cells, Page Setup, Data Validation and the others are missing. *Proposal:* `dna-forms::Form` is already plain data. A character painter for it would bring many dialogs at once. Try it on one before deciding.

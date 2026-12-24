@@ -2,14 +2,13 @@
 //! tab.
 
 use calc_skin::grid::{Area, Key};
-use calc_skin::{ClearWhat, ModelChange, Stamp, TableEdit, TableOption, TableShift};
+use calc_skin::{ModelChange, Stamp, TableOption, TableShift};
 use dna_kit::commands::{Args, StateBinding};
-use dna_kit::dialogs::table_design::selected_table;
-use dna_kit::{Live, Session, ViewCommand};
+use dna_kit::{Live, Session, ViewCommand, edits};
 
 use serde_json::json;
 
-use super::{Direction, GridMetrics, containing_table, model_batch, next_cell, select_cell_or_merge, selected_areas};
+use super::{Direction, GridMetrics, containing_table, model_batch, next_cell, select_cell_or_merge};
 
 const SHIFTS: [(&str, &str, TableShift); 6] = [
     ("grid.insert-table-rows", "Insert Table Rows Above", TableShift::RowsAbove),
@@ -29,12 +28,6 @@ const OPTIONS: [(&str, &str, TableOption); 7] = [
     ("grid.table-banded-columns", "Banded Columns", TableOption::BandedColumns),
     ("grid.table-filter-button", "Filter Button", TableOption::FilterButton),
 ];
-
-fn design(session: Session, label: &str, change: TableEdit) -> Result<(), String> {
-    let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a cell of a table.")?;
-    session.submit(model_batch(stamp, label, ModelChange::ChangeTable { at, change }));
-    Ok(())
-}
 
 /// Tab from the last column of a table goes to the first cell of its next row, and from the last cell of its data to
 /// that of a row it adds, also above the total row. Whether `at` is such a cell: elsewhere Tab only moves.
@@ -67,59 +60,13 @@ pub(super) fn next_row(session: Session, stamp: Option<Stamp>, at: Key, layout: 
 }
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
-    let mut commands: Vec<ViewCommand> = SHIFTS.into_iter().map(|(id, label, shift)| {
-        ViewCommand::new(view, id, label, &[], move |_| {
-            let areas = selected_areas(session);
-            let [selected] = areas[..] else { return Err("Select one range of a table.".into()) };
-            let stamp = session.stamp().ok_or("Select cells of a table.")?;
-            session.submit(model_batch(stamp, label, ModelChange::ShiftTable { selected, shift }));
-            Ok(())
-        })
-        .when("mode:ready && writable")
-        .state(StateBinding::Table(Some(shift)))
-    }).collect();
-    commands.push(
-        ViewCommand::new(view, "grid.clear-table-rules", "Clear Rules from This Table", &[], move |_| {
-            let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a cell of a table.")?;
-            let Live::Ready(geometry) = session.worksheet_geometry() else {
-                return Err("The worksheet is still loading.".into());
-            };
-            let (whole, _) = *containing_table(Area(at, at), &geometry.body).ok_or("Select a cell of a table.")?;
-            let change = ModelChange::Clear { areas: vec![whole], what: ClearWhat::ConditionalRules };
-            session.submit(model_batch(stamp, "Clear Rules from This Table", change));
-            Ok(())
-        })
-        .when("mode:ready && writable")
-        .state(StateBinding::Table(None)),
-    );
-    commands.push(
-        ViewCommand::new(view, "grid.table-name", "Table Name", &[], move |invocation| {
-            let name = invocation.args.as_str().ok_or("Enter a name for the table.")?.trim().to_owned();
-            if selected_table(session).is_some_and(|table| table.name == name) {
-                return Ok(());
-            }
-            design(session, "Table Name", TableEdit::Rename(name))
-        })
-        .when("mode:ready && writable")
-        .args(Args::Schema(json!({ "type": "string" })))
-        .state(StateBinding::TableName),
-    );
-    commands.extend(OPTIONS.into_iter().map(|(id, label, option)| {
-        ViewCommand::new(view, id, label, &[], move |_| {
-            let table = selected_table(session).ok_or("Select a cell of a table.")?;
-            design(session, label, TableEdit::Set { option, on: !table.options.contains(&option) })
-        })
-        .when("mode:ready && writable")
-        .state(StateBinding::TableOption(option))
-    }));
-    commands.push(
-        ViewCommand::new(view, "grid.table-style-clear", "Clear", &[], move |_| {
-            let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a cell of a table.")?;
-            session.submit(model_batch(stamp, "Table Style", ModelChange::StyleTable { at, style: String::new() }));
-            Ok(())
-        })
-        .when("mode:ready && writable")
-        .state(StateBinding::Table(None)),
-    );
-    commands
+    let edit = |id, label| edits::command(view, session, id, label, &[]);
+    SHIFTS.into_iter().map(|(id, label, shift)| edit(id, label).state(StateBinding::Table(Some(shift))))
+        .chain([
+            edit("grid.clear-table-rules", "Clear Rules from This Table").state(StateBinding::Table(None)),
+            edit("grid.table-name", "Table Name").args(Args::Schema(json!({ "type": "string" }))).state(StateBinding::TableName),
+        ])
+        .chain(OPTIONS.into_iter().map(|(id, label, option)| edit(id, label).state(StateBinding::TableOption(option))))
+        .chain([edit("grid.table-style-clear", "Clear").state(StateBinding::Table(None))])
+        .collect()
 }

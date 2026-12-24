@@ -927,21 +927,31 @@ pub(crate) fn validate_batch(
         }
     }
     let mut identities = Vec::new();
-    let mut revision_ids = BTreeSet::new();
+    // A worksheet that Excel copied has the notes' numbers of its source; such a workbook keeps them (dc-p1ef1.16).
+    let number = |note: &calc_doc_model::ReviewNote| match note.source.as_ref()? {
+        ReviewSource::Note { uid, .. } => uid.as_ref().map(|id| id.to_ascii_lowercase()),
+        ReviewSource::NewNote { id, .. } => Some(id.to_ascii_lowercase()),
+        _ => None,
+    };
+    let mut held: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for id in host.model().definitions().all_review_notes().flat_map(|(_, notes)| notes).filter_map(number) {
+        *held.entry(id).or_default() += 1;
+    }
+    let mut revision_ids: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     let mut people = std::collections::BTreeMap::new();
     let mut parts = std::collections::BTreeMap::new();
     for notes in sheets.values() {
         let mut cells = BTreeSet::new();
         for note in notes {
-            if let Some(source) = &note.source {
-                let uid = match source {
-                    ReviewSource::Note { uid, .. } => uid.as_ref(),
-                    ReviewSource::NewNote { id, .. } => Some(id),
-                    _ => None,
-                };
-                if uid.is_some_and(|id| !revision_ids.insert(id.to_ascii_lowercase())) {
+            if let Some(id) = number(note) {
+                let most = held.get(&id).copied().unwrap_or(0).max(1);
+                let count = revision_ids.entry(id).or_default();
+                *count += 1;
+                if *count > most {
                     return Err("Legacy note revision IDs must be unique".into());
                 }
+            }
+            if let Some(source) = &note.source {
                 if parts
                     .insert(source.part().to_owned(), note.at.sheet())
                     .is_some_and(|s| s != note.at.sheet())

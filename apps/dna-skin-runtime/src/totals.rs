@@ -8,6 +8,18 @@ use std::collections::BTreeMap;
 /// The farthest cells examined in one direction.
 const WINDOW: u32 = 512;
 
+/// The function that a command totals with. `None` for a command that is no total.
+pub fn function(command: &str) -> Option<&'static str> {
+    Some(match command {
+        "grid.auto-sum" => "SUM",
+        "grid.auto-average" => "AVERAGE",
+        "grid.auto-count" => "COUNT",
+        "grid.auto-max" => "MAX",
+        "grid.auto-min" => "MIN",
+        _ => return None,
+    })
+}
+
 /// Where a command such as AutoSum puts its totals.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {

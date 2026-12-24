@@ -1,8 +1,8 @@
 //! Context commands for the current worksheet selection.
 
 use super::worksheet_menu::{focus_grid, focus_item_in};
-use calc_skin::{CellFilter, ModelChange, PivotCell, Refusal, address, grid::Key, query};
-use dna_kit::{worksheet_menu::Row, InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{define_name, format_cells, hyperlink, insert_delete, protection, review}};
+use calc_skin::{ModelChange, PivotCell, Refusal, address, grid::Key, query};
+use dna_kit::{edits, worksheet_menu::Row, InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{define_name, format_cells, hyperlink, insert_delete, protection, review}};
 use std::borrow::Cow;
 use leptos::{
     ev::{MouseEvent, PointerEvent},
@@ -23,32 +23,13 @@ const SUMMARIZE: &str = "grid.cell-menu-summarize";
 const SHOW: &str = "grid.cell-menu-show-values";
 const CLEAR: &str = "grid.clear-column-filter";
 const REAPPLY: &str = "grid.reapply-filter";
-const FILTER_ITEMS: [(Item, CellFilter); 4] = [
-    (
-        ("grid.filter-cell-value", "Filter by Selected Cell's Value"),
-        CellFilter::Value,
-    ),
-    (
-        ("grid.filter-cell-color", "Filter by Selected Cell's Color"),
-        CellFilter::Fill,
-    ),
-    (
-        (
-            "grid.filter-font-color",
-            "Filter by Selected Cell's Font Color",
-        ),
-        CellFilter::Font,
-    ),
-    (
-        ("grid.filter-icon", "Filter by Selected Cell's Icon"),
-        CellFilter::Icon,
-    ),
+const FILTER_ITEMS: [Item; 4] = [
+    ("grid.filter-cell-value", "Filter by Selected Cell's Value"),
+    ("grid.filter-cell-color", "Filter by Selected Cell's Color"),
+    ("grid.filter-font-color", "Filter by Selected Cell's Font Color"),
+    ("grid.filter-icon", "Filter by Selected Cell's Icon"),
 ];
-const ON_TOP: [(&str, CellFilter); 3] = [
-    ("grid.sort-fill", CellFilter::Fill),
-    ("grid.sort-font", CellFilter::Font),
-    ("grid.sort-icon", CellFilter::Icon),
-];
+const ON_TOP: [&str; 3] = ["grid.sort-fill", "grid.sort-font", "grid.sort-icon"];
 const SORT_ITEMS: [Item; 6] = [
     (dna_kit::sort_dialog::ASCENDING, "Sort A to Z"),
     (dna_kit::sort_dialog::DESCENDING, "Sort Z to A"),
@@ -129,7 +110,7 @@ impl Submenu {
             super::pivot_menu::sorts(&cell)
         } else if self.parent == FILTER {
             let mut items = vec![(CLEAR, "Clear Filter"), (REAPPLY, "Reapply")];
-            items.extend(FILTER_ITEMS.map(|(item, _)| item));
+            items.extend(FILTER_ITEMS);
             items
         } else {
             SORT_ITEMS.to_vec()
@@ -658,47 +639,17 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<Vie
         .when("mode:ready")
         .in_component(COMPONENT),
     ];
-    commands.extend(FILTER_ITEMS.map(|((id, label), by)| {
-        ViewCommand::new(view, id, label, &[], move |_| {
-            let target = Target::selection(session)?;
+    commands.extend(FILTER_ITEMS.map(|(id, label)| {
+        ViewCommand::new(view, id, label, &[], move |invocation| {
             // Without "Use AutoFilter" Excel does nothing here, without a message.
             if protection::sheet_allowance(session).is_some_and(|allowed| !allowed.filter) {
                 return Ok(());
             }
-            session.submit(target.batch(
-                label,
-                ModelChange::FilterByCell {
-                    at: target.active,
-                    by,
-                },
-            ));
-            Ok(())
+            edits::run(session, id, label, &invocation.args)
         })
         .when("mode:ready && writable")
     }));
-    commands.extend(ON_TOP.map(|(id, by)| {
-        let label = SORT_ITEMS
-            .iter()
-            .find(|item| item.0 == id)
-            .expect("a Sort entry")
-            .1;
-        ViewCommand::new(view, id, label, &[], move |_| {
-            let target = Target::selection(session)?;
-            let [selected] = target.areas[..] else {
-                return Err("Select one range to sort.".into());
-            };
-            session.submit_for_review(target.batch(
-                label,
-                ModelChange::SortOnTop {
-                    selected,
-                    at: target.active,
-                    by,
-                },
-            ));
-            Ok(())
-        })
-        .when("mode:ready && writable")
-    }));
+    commands.extend(SORT_ITEMS.iter().filter(|(id, _)| ON_TOP.contains(id)).map(|(id, label)| edits::command(view, session, id, label, &[])));
     commands
 }
 

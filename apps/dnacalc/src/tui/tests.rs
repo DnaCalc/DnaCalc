@@ -273,6 +273,55 @@ fn the_commands_shared_with_the_page_work_here() {
 }
 
 #[test]
+fn a_command_asks_for_the_value_or_the_choice_it_needs() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home Shift+ArrowDown Shift+ArrowDown");
+    // A value on one line, and its limits.
+    palette(&window, "number format");
+    window.type_keys("0.00");
+    press(&window, "Enter");
+    assert_eq!(row(&window, 2), ["2.00"], "{}", window.screen());
+    palette(&window, "font size");
+    window.type_keys("999");
+    press(&window, "Enter");
+    assert!(status(&window).contains("between 1 and 409"), "{}", status(&window));
+    // One of a list.
+    palette(&window, "data bars");
+    assert!(window.screen().contains("green-gradient"), "{}", window.screen());
+    press(&window, "ArrowDown Enter Ctrl+Z");
+    // What a terminal does not draw says where it shows.
+    palette(&window, "toggle gridlines");
+    assert!(status(&window).contains("not in the terminal"), "{}", status(&window));
+    palette(&window, "paper size");
+    assert!(window.screen().contains("A4"), "{}", window.screen());
+    press(&window, "A Enter");
+    assert!(status(&window).contains("printed"), "{}", status(&window));
+}
+
+#[test]
+fn a_merge_that_loses_values_asks_and_an_outline_asks_for_rows_or_columns() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home Shift+ArrowDown");
+    palette(&window, "merge cells");
+    assert!(window.screen().contains("Discard the other values?"), "{}", window.screen());
+    press(&window, "Escape");
+    assert_eq!(row(&window, 2), ["2"]);
+    palette(&window, "merge cells");
+    press(&window, "ArrowDown Enter");
+    assert!(row(&window, 2).is_empty(), "{}", window.screen());
+    press(&window, "Ctrl+Z");
+    assert_eq!(row(&window, 2), ["2"]);
+    press(&window, "Alt+Shift+ArrowRight");
+    assert!(window.screen().contains("Columns"), "{}", window.screen());
+    press(&window, "Enter");
+    palette(&window, "hide detail");
+    press(&window, "Enter");
+    assert!(!window.screen().lines().any(|line| line.trim_start().starts_with("2 ")), "{}", window.screen());
+}
+
+#[test]
 fn a_small_or_scrolled_screen_keeps_the_active_cell_on_it() {
     let window = window();
     press(&window, "PageDown PageDown ArrowDown");

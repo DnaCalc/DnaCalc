@@ -41,6 +41,7 @@ pub(crate) mod filter;
 pub(crate) mod page_setup;
 mod tab_color;
 pub mod pivot;
+pub(crate) mod places;
 pub(crate) mod iso_date;
 mod properties;
 pub(crate) use properties::document_properties;
@@ -994,6 +995,13 @@ impl LoadedWorkbook {
         sheet_names::on_sheet(&self.package, self.sheet(sheet)?, unread_formulas, names)
     }
 
+    /// [`Self::unread_sheet_reference`] for a move of cells: without the links, which keep the address they were given,
+    /// and the extension list, whose references [`Self::extension_references`] has.
+    pub fn unread_cell_reference(&self, sheet: SheetId, names: &[String]) -> Option<&'static str> {
+        let unread_formulas = has_unread_formulas(&self.model, sheet);
+        sheet_names::to_cells(&self.package, self.sheet(sheet)?, unread_formulas, names)
+    }
+
     /// [`Self::unread_sheet_reference`] for what belongs to no sheet: the workbook part and the parts it relates to.
     pub fn unread_workbook_sheet_reference(&self, names: &[String]) -> Option<&'static str> {
         sheet_names::in_workbook(&self.package, &self.workbook_part, names)
@@ -1063,40 +1071,49 @@ impl LoadedWorkbook {
     /// the shift meets a table and, with `pivots_checked`, every pivot table and cache (dc-8wp.16); the pivot parts are
     /// not changed.
     pub fn cell_shift_metadata_supported(&self, sheet: SheetId, pivots_checked: bool) -> bool {
-        self.cell_position_metadata_supported(sheet, false, pivots_checked, true)
+        self.cell_position_metadata_supported(sheet, pivots_checked)
+    }
+
+    /// Whether the table parts of `sheet` hold only what a move of the tables' cells takes along.
+    pub fn table_position_metadata_supported(&self, sheet: SheetId) -> bool {
+        self.sheet(sheet).is_none_or(|sheet| {
+            tables::position_metadata_supported(&self.package, sheet.part().name(), sheet.id(), self.model().definitions().tables())
+        })
+    }
+
+    /// Every formula in the extension lists of the worksheets. `None` where one can't be read.
+    pub fn extension_references(&self) -> Option<Vec<String>> {
+        places::extension_references(&self.package, self.sheets.iter().map(|sheet| sheet.part().name()))
+    }
+
+    /// Every formula of the file's chart parts, those the model doesn't hold among them. `None` where a part can't be
+    /// read.
+    pub fn chart_references(&self) -> Option<Vec<String>> {
+        places::chart_references(&self.package)
+    }
+
+    /// The objects and extension settings that stand on cells of `sheet`, by the cells of the file. `None` where one
+    /// can't be read.
+    pub fn sheet_places(&self, sheet: SheetId) -> Option<places::SheetPlaces> {
+        self.sheet(sheet).map_or(Some(Default::default()), |loaded| places::read(&self.package, loaded.part().name()))
     }
 
     fn cell_position_metadata_supported(
         &self,
         sheet: SheetId,
-        sorting: bool,
         pivots_checked: bool,
-        check_tables: bool,
     ) -> bool {
-        let review_supported = sorting
-            && self
-                .check_sorted_note_shapes(sheet, self.model().definitions().review_notes(sheet))
-                .is_ok();
         let Some(sheet) = self.sheet(sheet) else {
             return true;
         };
-        let tables_supported = check_tables
-            && tables::position_metadata_supported(
-                &self.package,
-                sheet.part().name(),
-                sheet.id(),
-                self.model().definitions().tables(),
-            );
+        let tables_supported =
+            tables::position_metadata_supported(&self.package, sheet.part().name(), sheet.id(), self.model().definitions().tables());
         if self
             .package
             .relationships_of(Some(sheet.part().name()))
             .is_some_and(|rels| {
                 rels.items().iter().any(|r| {
-                    !(review_supported
-                        && ["comments", "threadedComment", "vmlDrawing"]
-                            .iter()
-                            .any(|kind| r.kind.ends_with(&format!("/{kind}"))))
-                        && !(tables_supported && r.kind == tables::TABLE)
+                    !(tables_supported && r.kind == tables::TABLE)
                         && !(pivots_checked && r.kind.ends_with("/pivotTable"))
                         && !["printerSettings", "image", "customProperty", "hyperlink"]
                             .iter()
@@ -1129,26 +1146,11 @@ impl LoadedWorkbook {
                             | "controls"
                             | "smartTags"
                             | "webPublishItems"
+                            | "rowBreaks"
+                            | "colBreaks"
+                            | "hyperlinks"
+                            | "legacyDrawing"
                     ) =>
-                {
-                    return false;
-                }
-                // Excel keeps manual breaks at their coordinates through a sort (mac1 case 58).
-                Ok(Some(crate::xml::XmlEvent::Start(e)))
-                    if matches!(e.name.local.as_str(), "rowBreaks" | "colBreaks")
-                        && (!sorting || e.name.namespace.as_deref() != Some(MAIN_NAMESPACE)) =>
-                {
-                    return false;
-                }
-                Ok(Some(crate::xml::XmlEvent::Start(e)))
-                    if e.name.local == "hyperlinks"
-                        && (!sorting || !e.name.is(MAIN_NAMESPACE, "hyperlinks")) =>
-                {
-                    return false;
-                }
-                Ok(Some(crate::xml::XmlEvent::Start(e)))
-                    if e.name.local == "legacyDrawing"
-                        && (!review_supported || !e.name.is(MAIN_NAMESPACE, "legacyDrawing")) =>
                 {
                     return false;
                 }
@@ -1161,13 +1163,18 @@ impl LoadedWorkbook {
 
     /// Source text records follow the canonical row permutation. Unknown cell attributes,
     /// formula storage and positional objects still refuse before mutation.
-    pub fn cell_sort_metadata_supported(&self, sheet: SheetId) -> bool {
-        if !self.cell_position_metadata_supported(sheet, true, false, true) {
+    ///
+    /// `notes` is whether notes move. [`Self::sheet_places`] has what stands on cells and stays.
+    pub fn cell_sort_metadata_supported(&self, sheet: SheetId, notes: bool) -> bool {
+        if notes && self.check_sorted_note_shapes(sheet, self.model().definitions().review_notes(sheet)).is_err() {
             return false;
         }
         let Some(sheet) = self.sheet(sheet) else {
             return true;
         };
+        if !tables::position_metadata_supported(&self.package, sheet.part().name(), sheet.id(), self.model().definitions().tables()) {
+            return false;
+        }
         let mut parts = vec![(sheet.part().name().to_owned(), false)];
         if let Some(rels) = self.package.relationships_of(Some(&self.workbook_part)) {
             for rel in rels
@@ -1269,7 +1276,10 @@ impl LoadedWorkbook {
                                                     )))
                                     }),
                                     "si" if strings => e.attributes.is_empty(),
-                                    "v" | "is" => parent == Some("c") && e.attributes.is_empty(),
+                                    "v" | "is" => {
+                                        parent == Some("c")
+                                            && e.attributes.iter().all(|a| a.name.is("http://www.w3.org/XML/1998/namespace", "space"))
+                                    }
                                     "t" => {
                                         matches!(parent, Some("si" | "is" | "r" | "rPh"))
                                             && e.attributes.iter().all(|a| {
