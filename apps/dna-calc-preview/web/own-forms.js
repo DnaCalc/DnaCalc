@@ -75,7 +75,12 @@
       if (kind === "list") { node.multiple = control.many; node.size = 4; }
       if (kind === "combo") { node.setAttribute("role", "combobox"); node.setAttribute("aria-expanded", "false"); }
       if (kind === "tabs") { node.setAttribute("role", "tablist"); }
-      if (kind === "menu") { node.setAttribute("role", "menu"); }
+      if (kind === "menu") {
+        node.setAttribute("role", "menu");
+        node.style.overflow = "hidden";
+        // The runtime scrolls the rows, and places the elements anew.
+        node.addEventListener("scroll", function () { node.scrollTop = 0; });
+      }
       if (kind === "spin") { node.setAttribute("role", "presentation"); }
       if (writes) { node.autocomplete = "off"; node.spellcheck = false; }
       node.addEventListener("focus", function () {
@@ -134,7 +139,7 @@
       else { mark(node, "aria-disabled", control.enabled ? null : "true"); }
       if (kind === "label") { words(node, control.caption); return; }
       if (kind === "button" || kind === "toggle" || kind === "ribbon") { words(node, control.caption); }
-      else if (kind !== "spin") { mark(node, "aria-label", control.label || null); }
+      else if (kind !== "spin" && kind !== "menu") { mark(node, "aria-label", control.label || null); }
       mark(node, "title", control.tip || null);
       if (kind === "check") {
         node.checked = control.value === true;
