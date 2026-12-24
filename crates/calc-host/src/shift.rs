@@ -104,7 +104,11 @@ fn prepare_shift(
     };
     // Whole merged areas and other tables under a table go down or up with its rows; its command moves their tables.
     let follows = |other: GridArea| table.is_some() && down && tail.contains(other.first()) && tail.contains(other.last());
-    if host.loaded().sheets().iter().any(|s| {
+    let charts = match table {
+        Some(_) => shifted_objects(host, area, tail, down, insert, pivots_checked)?,
+        None => Vec::new(),
+    };
+    if table.is_none() && host.loaded().sheets().iter().any(|s| {
             !s.charts().charts.is_empty()
                 || s.charts().unread != 0
                 || s.is_macro_sheet()
@@ -114,13 +118,13 @@ fn prepare_shift(
             .blocks()
             .iter()
             .any(|b| b.anchor().is_some_and(|a| intersects(a, tail)))
-        || !(if pivots_checked {
+        || table.is_none() && !(if pivots_checked {
             host.loaded()
                 .sheet_reference_metadata_supported_beside_pivots()
         } else {
             host.loaded().sheet_reference_metadata_supported()
         })
-        || host.loaded().sheets().iter().any(|s| {
+        || table.is_none() && host.loaded().sheets().iter().any(|s| {
             // A table that the shifted cells do not meet stays as the file has it (dc-v3ikr.53).
             !host.loaded().cell_shift_metadata_supported(s.id(), pivots_checked)
         })
@@ -141,8 +145,9 @@ fn prepare_shift(
             .definitions()
             .hidden_rows(area.sheet(), tail.first().row(), tail.last().row())
             .any(|(row, why)| {
-                why != calc_doc_model::RowHidden::Filtered
-                    || !table
+                // A row that was hidden by hand stays hidden where it is: only its cells move.
+                (why != calc_doc_model::RowHidden::Filtered && table.is_none())
+                    || why == calc_doc_model::RowHidden::Filtered && !table
                         .and_then(|table| table.filter.as_ref())
                         .is_some_and(|filter| filter.filtered_rows.contains(&row))
             })
@@ -245,6 +250,7 @@ fn prepare_shift(
         CellEdit::Clear { area: tail },
     ];
     edits.extend(rules);
+    edits.extend(charts);
     let merged = host.merged_areas(area.sheet());
     if merged.iter().any(|merge| intersects(*merge, tail)) {
         let areas = merged.iter().map(|merge| if intersects(*merge, tail) { moved_rows(*merge, area, insert) } else { Ok(*merge) });
@@ -311,6 +317,13 @@ fn prepare_shift(
                 .map_err(|_| "The formula cannot be rewritten")?;
             let rewritten = calc_engine::shift_formula(model, &text, at, area, down, insert, false)
                 .map_err(str::to_owned)?;
+            // An array formula keeps its cells; it stands outside the ones that move.
+            if let (Some(text), Some(array)) = (&rewritten, model.definitions().array(at)) {
+                let formula = FormulaText::with_form(ExcelText::from_utf16_code_units(text.encode_utf16().collect()), formula.form())
+                    .map_err(|e| e.to_string())?;
+                edits.push(CellEdit::SetArray { array: array.clone(), formula });
+                continue;
+            }
             if tail.contains(at) || rewritten.is_some() {
                 let input = rewritten
                     .map(|text| {
@@ -351,6 +364,176 @@ fn prepare_shift(
         }
     }
     Ok(edits)
+}
+
+/// What a table's command does to the charts, links and notes of the workbook, or why it can't: an object, a setting or
+/// a reference that would have to follow the cells, in content the model does not hold.
+fn shifted_objects(
+    host: &HostState,
+    area: GridArea,
+    tail: GridArea,
+    down: bool,
+    insert: bool,
+    pivots_checked: bool,
+) -> Result<Vec<CellEdit>, String> {
+    let (model, loaded) = (host.model(), host.loaded());
+    let sheet = area.sheet();
+    let refuse = |what: &str| Err(format!("Shifting a table's cells: {what} (dc-p1ef1.16); nothing changed"));
+    if loaded.sheets().iter().any(|s| s.is_macro_sheet()) {
+        return refuse("the formulas of a macro sheet may refer to them");
+    }
+    if loaded.defined_names_outside_model() != 0 {
+        return refuse("the workbook has a name that belongs to no sheet");
+    }
+    if !pivots_checked && !loaded.sheet_reference_metadata_supported() && loaded.sheet_reference_metadata_supported_beside_pivots() {
+        return refuse("a PivotTable's data can't be read");
+    }
+    let mut names: Vec<String> = [model, loaded.model()]
+        .iter()
+        .filter_map(|model| model.sheet_by_id(sheet))
+        .map(|entry| entry.name().text().to_string_lossy())
+        .collect();
+    names.dedup();
+    for other in loaded.sheets().iter().filter(|other| model.sheet_by_id(other.id()).is_some()) {
+        if let Some(what) = loaded.unread_cell_reference(other.id(), &names) {
+            return refuse(&format!("{what} on another place refers to the sheet"));
+        }
+    }
+    if let Some(what) = loaded.unread_workbook_sheet_reference(&names) {
+        return refuse(&format!("{what} refers to the sheet"));
+    }
+    if !loaded.table_position_metadata_supported(sheet) {
+        return refuse("a table's definition can't be read");
+    }
+    let Some(places) = loaded.sheet_places(sheet) else {
+        return refuse("the sheet has drawings or settings that could not be read");
+    };
+    // What Excel does with an object or a setting there is not measured.
+    if host.current_areas(sheet, &places.objects).iter().any(|at| intersects(*at, tail)) {
+        return refuse("a picture, shape, chart or control stands on cells that would move");
+    }
+    if host.current_areas(sheet, &places.settings).iter().any(|at| intersects(*at, tail)) {
+        return refuse("a setting such as a sparkline or a data bar covers cells that would move");
+    }
+    let definitions = model.definitions();
+    let made = definitions.charts(sheet).iter().filter(|chart| chart.made).map(|chart| &chart.anchor)
+        .chain(definitions.shapes(sheet).iter().filter(|shape| shape.made).map(|shape| &shape.anchor));
+    if made.filter_map(|anchor| anchor_area(sheet, anchor)).any(|at| intersects(at, tail)) {
+        return refuse("a picture, shape, chart or control stands on cells that would move");
+    }
+    if definitions.auto_filter(sheet).is_some_and(|filter| intersects(filter.area, tail)) {
+        return refuse("a filtered range is among the cells that would move");
+    }
+    if definitions.scenarios(sheet).is_some() {
+        return refuse("the sheet has scenarios");
+    }
+    let origin = CellKey::new(sheet, 1, 1).expect("the first cell of a sheet");
+    let shifted = |text: &str| calc_engine::shift_formula(model, text, origin, area, down, insert, false).map_err(str::to_owned);
+    for text in definitions.all_sparklines().flat_map(|(_, groups)| groups)
+        .flat_map(|group| group.dates.iter().chain(group.sparklines.iter().map(|sparkline| &sparkline.data)))
+    {
+        if shifted(text)?.is_some() {
+            return refuse("a sparkline shows cells that would move");
+        }
+    }
+    let mut edits = Vec::new();
+    let mut known = BTreeSet::new();
+    for (on, charts) in definitions.all_charts() {
+        let mut charts = charts.to_vec();
+        let mut changed = false;
+        for chart in &mut charts {
+            let made = chart.made;
+            for formula in chart.formulas_mut() {
+                known.insert(formula.clone());
+                if let Some(text) = shifted(formula)? {
+                    // The stored text of a chart from the file still means the cells before the rows or columns moved.
+                    if !made && !host.axis_edits.is_empty() {
+                        return refuse("a chart shows them after rows or columns were inserted or deleted; save and reopen first");
+                    }
+                    *formula = text;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            edits.push(CellEdit::Charts { sheet: on, charts });
+        }
+    }
+    // Error bars, data labels and the charts that aren't read.
+    let Some(references) = loaded.chart_references() else {
+        return refuse("a chart could not be read");
+    };
+    for text in references.iter().filter(|text| !known.contains(*text)) {
+        if !matches!(shifted(text), Ok(None)) {
+            return refuse("a chart that isn't read in full shows cells that would move");
+        }
+    }
+    // The rules and sparklines in the worksheets' extension lists, beyond the validation rules the model has.
+    known.extend(definitions.all_validations().flat_map(|(_, rules)| rules).flat_map(|rule| rule.formula1.iter().chain(&rule.formula2)).cloned());
+    let Some(references) = loaded.extension_references() else {
+        return refuse("a worksheet's settings could not be read");
+    };
+    for text in references.iter().filter(|text| !known.contains(*text) && calc_doc::names_a_sheet(text, &names)) {
+        // A relative reference means other cells for each cell of the rule.
+        if !matches!(calc_engine::shift_formula(model, text, origin, area, down, insert, true), Ok(None)) {
+            return refuse("a rule or a sparkline refers to cells that would move");
+        }
+    }
+    let edit = calc_fml::reference::StructuralEdit::ShiftCells { area, down, insert };
+    let review = host.sheet_review(sheet);
+    if !review.unsupported.is_empty() && review.links.iter().map(|link| link.area).chain(review.notes.iter().map(|note| GridArea::cell(note.at))).any(|at| intersects(at, tail)) {
+        return refuse("links or notes among them can't be read in full");
+    }
+    if review.links.iter().any(|link| intersects(link.area, tail)) {
+        let mut links = Vec::with_capacity(review.links.len());
+        for link in &review.links {
+            if !intersects(link.area, tail) {
+                links.push(link.clone());
+                continue;
+            }
+            let pieces = shifted_area(link.area, area, down, insert, false);
+            // New cells carry no link, as they carry no text.
+            if link.area.cell_count() == 1 {
+                if let Some(at) = edit.cell(link.area.first()) {
+                    links.push(calc_doc_model::ReviewLink { area: GridArea::cell(at), ..link.clone() });
+                }
+            } else if let [piece] = &pieces[..] {
+                links.push(calc_doc_model::ReviewLink { area: piece.area, ..link.clone() });
+            } else {
+                return refuse("a link covers some of them and other cells");
+            }
+        }
+        if loaded.check_sorted_links(model, sheet, &links).is_err() {
+            return refuse("their links can't be read in full");
+        }
+        edits.push(CellEdit::ReviewLinks { sheet, links });
+    }
+    if review.notes.iter().any(|note| tail.contains(note.at)) {
+        if host.axis_edits.iter().any(|e| e.sheet() == sheet) {
+            return refuse("notes stand on them after rows or columns were inserted or deleted; save and reopen first");
+        }
+        let notes: Vec<_> = review.notes.iter()
+            .filter_map(|note| {
+                let at = if tail.contains(note.at) { edit.cell(note.at)? } else { note.at };
+                Some(calc_doc_model::ReviewNote { at, ..note.clone() })
+            })
+            .collect();
+        if loaded.check_sorted_note_shapes(sheet, &notes).is_err() {
+            return refuse("their notes can't be read in full");
+        }
+        edits.push(CellEdit::ReviewNotes { sheet, notes });
+    }
+    Ok(edits)
+}
+
+/// The cells under an object that moves with them.
+fn anchor_area(sheet: calc_doc_model::value::SheetId, anchor: &calc_doc_model::ChartAnchor) -> Option<GridArea> {
+    let cell = |point: &calc_doc_model::DrawingPoint| CellKey::new(sheet, point.row + 1, point.column + 1).ok();
+    match anchor {
+        calc_doc_model::ChartAnchor::TwoCell { from, to } => GridArea::new(cell(from)?, cell(to)?).ok(),
+        calc_doc_model::ChartAnchor::OneCell { from, .. } => cell(from).map(GridArea::cell),
+        calc_doc_model::ChartAnchor::Absolute { .. } => None,
+    }
 }
 
 /// The part of a rule that keeps one text through a shift: one of its cells before the shift, where that cell stands

@@ -2578,6 +2578,32 @@ mod tests {
         assert_eq!(edit.cell(at(one, 1, 1)), Some(at(one, 1, 1)));
     }
 
+    /// dc-p1ef1.16: cells that move down leave whole columns alone, also where only some of them move; a range that
+    /// they would split still waits for Excel's answer.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn shifted_cells_leave_whole_columns_and_rows_alone() {
+        let (catalog, one, _) = fixture();
+        let at = |row, column| CellKey::new(one, row, column).unwrap();
+        let area = GridArea::new(at(3, 2), at(3, 4)).unwrap();
+        let (far, name) = (at(1, 9), false);
+        for (text, down, held) in [
+            ("VLOOKUP(H1,C:D,2,0)", true, true),
+            ("SUM(A:C)", true, true),
+            ("SUM(2:3)", false, true),
+            ("SUM(2:3)", true, false),
+            ("SUM(C:D)", false, false),
+            ("SUM(A1:C9)", true, false),
+        ] {
+            assert_eq!(shift_formula_supported(text, far, area, down, name, &catalog), held, "{text} {down}");
+            if held {
+                for insert in [true, false] {
+                    assert_eq!(transform_formula(text, far, &StructuralEdit::ShiftCells { area, down, insert }, &catalog), None, "{text}");
+                }
+            }
+        }
+    }
+
     /// dc-gf0: a move of Sheet1!A1:B3 to Sheet2!C2, the forms Excel 16.0.20430 wrote for the same
     /// move (calc-host's tests/fixtures/dc_gf0/cut-excel.json, with Data as Sheet1 and Other as
     /// Sheet2): references to the moved cells follow with Sheet2's qualifier, a formula that moves
@@ -2733,6 +2759,11 @@ pub fn shift_formula_supported(
         };
         let _ = first;
         if high < band_low || low > band_high || last < band_first {
+            continue;
+        }
+        // Cells that move down or up leave the columns of `A:A` what they are, and cells that move sideways the rows of
+        // `1:3`.
+        if if down { matches!(operand.shape, ReferenceShape::Columns { .. }) } else { matches!(operand.shape, ReferenceShape::Rows { .. }) } {
             continue;
         }
         if low < band_low
