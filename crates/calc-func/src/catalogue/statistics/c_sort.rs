@@ -95,14 +95,16 @@ mod tests {
         items.into_iter().map(|item| item.1).collect()
     }
 
-    #[test]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn equal_items_move_as_in_the_c_library() {
         assert_eq!(order(&[1, 1, 1, 2, 3]), [1, 2, 3, 4, 5]);
         assert_eq!(order(&[3, 2, 1, 1, 1]), [4, 3, 5, 2, 1]);
         assert_eq!(order(&[2, 3, 1, 1, 1, 1, 4, 1, 1]), [5, 8, 3, 4, 9, 6, 1, 2, 7]);
     }
 
-    #[test]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn long_and_patterned_runs_are_sorted() {
         let mut state = 1_u32;
         for length in 0..300 {
