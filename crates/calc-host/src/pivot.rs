@@ -276,6 +276,9 @@ pub(crate) fn source_area(
     if cache.source_type != "worksheet" {
         return Err(fail("Only worksheet source data can be refreshed"));
     }
+    if let Some(part) = &cache.source_part {
+        return Err(fail(&format!("The source data is in another workbook, {part}, which can't be read here")));
+    }
     let quote = |name: &str| format!("'{}'", name.replace('\'', "''"));
     if let Some(name) = &cache.source_name {
         if let Some(table) = host.model().definitions().tables().iter().find(|t| {
@@ -1557,6 +1560,9 @@ pub(crate) struct PivotCut {
 /// (Excel 16.0.20625, dc-2y7n7). Cells beside the filters stay, and so does the cache, as when all its cells are cleared.
 pub fn prepare_pivot_delete(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
     let table = crate::pivot_design::table_with(host, at).ok_or("Choose a cell inside the PivotTable")?;
+    if host.loaded().slicer_filters(&table.name) {
+        return Err(fail("A slicer or timeline filters this PivotTable, which can't be deleted yet"));
+    }
     let filters = if table.collapsed { 0 } else { table.page_fields.len() };
     let areas = [vec![table.area], page_cells(table, table.area.first(), filters)?].concat();
     let range = calc_value::ReferenceLike::from_areas(areas.clone()).map_err(|_| fail("Invalid pivot area"))?;
@@ -3408,6 +3414,7 @@ pub(crate) fn prepare_create_layout(
         source_sheet,
         source_range,
         source_name,
+        source_part: None,
         calculated_items: Vec::new(),
         fields: names
             .iter()

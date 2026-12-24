@@ -4053,19 +4053,10 @@ fn d2b_structural__edits_excel_refuses_are_refused() {
         matches!(error, calc_host::EditError::ArrayPart { .. }),
         "{error:?}"
     );
-    // The table Sales (Data!D1:E6 with its header in row 1): deleting the header row, or
-    // inserting a column inside it, is refused.
+    // The table Sales (Data!D1:E6 with its header in row 1): deleting the header row is refused.
     let error = refused(
         &mut session,
         AxisEdit::new(data, Axis::Rows, AxisChange::Delete, 1, 1).unwrap(),
-    );
-    assert!(
-        matches!(error, calc_host::EditError::TablePart { .. }),
-        "{error:?}"
-    );
-    let error = refused(
-        &mut session,
-        AxisEdit::new(data, Axis::Columns, AxisChange::Insert, 5, 1).unwrap(),
     );
     assert!(
         matches!(error, calc_host::EditError::TablePart { .. }),
@@ -23887,13 +23878,13 @@ fn dc_971p_41__imported_custom_totals_and_linked_tables_keep_their_source() {
         if linked {
             assert_eq!(book.host().revision(), revision);
         }
-        assert!(
-            !book
-                .dispatch(SkinIntent::EditAxis(
-                    AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 2, 1).unwrap()
-                ))
-                .accepted()
-        );
+        // A worksheet row goes into either: what the file says of the columns stays (dc-p1ef1.15).
+        let row = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 2, 1).unwrap()));
+        assert!(row.accepted(), "{row:?}");
+        let mut grown = Vec::new();
+        book.save(&SavePolicy::default(), &mut grown).unwrap();
+        assert!(part_text(&grown, &part).contains(if linked { "connectionId=\"7\"" } else { "totalsRowFunction=\"custom\"" }));
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
         // A function that this layer can't write, or a formula of its own without the formula.
         let mut raw = book.host().model().definitions().tables().to_vec();
         raw[0].totals_functions[0] = Some(if linked { "sum" } else { "custom" }.into());
@@ -24063,7 +24054,7 @@ fn dc_971p_41__imported_filter_revision_identity_survives_criteria_changes() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_41__axis_edits_refuse_imported_column_formula_rewrites_atomically() {
+fn dc_p1ef1_15__worksheet_rows_and_columns_go_into_tables_with_calculated_columns() {
     let mut book = session(&calc_host::blank_package());
     let (s, part) = create_test_table(&mut book);
     assert!(enter(&mut book, at(s, "A2"), "=B2*2").accepted());
@@ -24079,6 +24070,10 @@ fn dc_971p_41__axis_edits_refuse_imported_column_formula_rewrites_atomically() {
         );
         let mut xml = xml.to_owned();
         xml.replace_range(start..end, &replacement);
+        let columns = xml.find("<tableColumns").unwrap();
+        xml.insert_str(columns, r#"<sortState ref="A2:B3"><sortCondition ref="B2:B3"/></sortState>"#);
+        let end = xml.rfind("</table>").unwrap();
+        xml.insert_str(end, r#"<extLst><ext uri="{504A1905-F514-4f6f-8877-14C23A59335A}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:table altText="Sales of the week"/></ext></extLst>"#);
         xml
     });
     let mut book = session(&augmented);
@@ -24087,27 +24082,54 @@ fn dc_971p_41__axis_edits_refuse_imported_column_formula_rewrites_atomically() {
     assert!(table.opaque);
     assert!(!table.axis_opaque);
     assert_eq!(table.column_formulas[0].as_deref(), Some("B2*2"));
-    let revision = book.host().revision();
-    assert!(
-        !book
-            .dispatch(SkinIntent::EditAxis(
-                AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 1, 1).unwrap()
-            ))
-            .accepted()
-    );
-    assert_eq!(book.host().revision(), revision);
-    assert!(
-        book.dispatch(SkinIntent::EditAxis(
-            AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 20, 1).unwrap()
-        ))
-        .accepted()
-    );
+    let formula = |book: &HostSession, a: &str| match book.host().model().cell(at(s, a)) {
+        Some(CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+        other => format!("{other:?}"),
+    };
+    let held = |book: &HostSession| book.host().model().definitions().tables()[0].clone();
+    let before = held(&book);
+    let step = |book: &mut HostSession, axis, change, first, count| {
+        let done = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, axis, change, first, count).unwrap()));
+        assert!(done.accepted(), "{axis:?} {change:?} {first}: {done:?}");
+    };
+    // A row above the table moves the column's formula with it.
+    step(&mut book, Axis::Rows, AxisChange::Insert, 1, 1);
+    assert_eq!(held(&book).column_formulas[0].as_deref(), Some("B3*2"));
+    // Rows inside it are filled: one between the data rows, and one under the header.
+    step(&mut book, Axis::Rows, AxisChange::Insert, 4, 1);
+    assert_eq!((formula(&book, "A3"), formula(&book, "A4"), formula(&book, "A5")), ("B3*2".into(), "B4*2".into(), "B5*2".into()));
+    step(&mut book, Axis::Rows, AxisChange::Insert, 3, 2);
+    assert_eq!((formula(&book, "A3"), formula(&book, "A4"), formula(&book, "A5")), ("B3*2".into(), "B4*2".into(), "B5*2".into()));
+    assert_eq!(held(&book).column_formulas[0].as_deref(), Some("B3*2"));
+    // The first data row deleted: the formula is that of the next one.
+    step(&mut book, Axis::Rows, AxisChange::Delete, 3, 1);
+    assert_eq!(held(&book).column_formulas[0].as_deref(), Some("B3*2"));
+    // A column inside the table joins it, and the formula follows the column it reads.
+    step(&mut book, Axis::Columns, AxisChange::Insert, 2, 1);
+    let table = held(&book);
+    assert_eq!(table.columns.len(), 3);
+    assert_eq!((table.column_formulas[0].as_deref(), formula(&book, "A3")), (Some("C3*2"), "C3*2".into()));
+    // The file has all of it, with the range of the last sort in its new place.
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
-    assert!(
-        part_text(&saved, &part)
-            .contains("<calculatedColumnFormula>B2*2</calculatedColumnFormula>")
-    );
+    let xml = part_text(&saved, &part);
+    assert!(xml.contains(">C3*2</calculatedColumnFormula>"), "{xml}");
+    assert!(xml.contains(r#"<sortState ref="A4:C6"><sortCondition ref="C4:C6"/></sortState>"#), "{xml}");
+    assert!(xml.contains(r#"altText="Sales of the week""#), "{xml}");
+    let again = session(&saved);
+    let read = &again.host().model().definitions().tables()[0];
+    assert_eq!((read.area.last().row(), &read.columns, &read.column_formulas), (6, &table.columns, &table.column_formulas));
+    for _ in 0..5 {
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+    }
+    assert_eq!(held(&book), before);
+    assert_eq!(formula(&book, "A3"), "B3*2");
+    // A column that a formula names by its table can't be deleted yet; another one can.
+    assert!(enter(&mut book, at(s, "F1"), "=SUM(Sales[Amount])").accepted());
+    let refused = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 2, 1).unwrap()));
+    assert!(format!("{refused:?}").contains("TablePart"), "{refused:?}");
+    step(&mut book, Axis::Columns, AxisChange::Delete, 1, 1);
+    assert_eq!(held(&book).columns, ["Amount"]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -24794,7 +24816,7 @@ fn dc_971p_41__all_six_medium_presets_round_trip_with_their_flags() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_41__calculated_row_insert_and_filtered_fill_refuse_atomically() {
+fn dc_971p_41__calculated_row_insert_fills_and_filtered_fill_refuses_atomically() {
     use calc_host::{
         FilterChange as F, FilterCriteria as C, TableChange as T, WorkbookCommand as W,
     };
@@ -24811,16 +24833,12 @@ fn dc_971p_41__calculated_row_insert_and_filtered_fill_refuse_atomically() {
         )
         .accepted()
     );
-    let before = book.host().revision();
     let definitions = book.host().model().definitions().tables().to_vec();
-    assert!(
-        !book
-            .dispatch(SkinIntent::EditAxis(
-                AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 3, 1).unwrap()
-            ))
-            .accepted()
-    );
-    assert_eq!(book.host().revision(), before);
+    let row = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 3, 1).unwrap()));
+    assert!(row.accepted(), "{row:?}");
+    assert_eq!(calculated(book.host(), at(s, "A3")), Some(CalcValue::number(0.)));
+    assert_eq!(calculated(book.host(), at(s, "A4")), Some(CalcValue::number(18.)));
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(book.host().model().definitions().tables(), definitions);
     assert_eq!(
         calculated(book.host(), at(s, "A3")),

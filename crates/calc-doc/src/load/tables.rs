@@ -143,6 +143,11 @@ fn read_table(
                 filter = parsed.0;
                 manual = parsed.1;
             }
+            // The save moves the ranges of the last sort, and the extension holds the table's alternative text.
+            Some(XmlEvent::Start(e)) if ["sortState", "extLst"].iter().any(|name| e.name.is(MAIN_NAMESPACE, name)) => {
+                opaque = true;
+                events.skip()?;
+            }
             Some(XmlEvent::Start(_)) => {
                 opaque = true;
                 axis_opaque = true;

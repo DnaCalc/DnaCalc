@@ -41,6 +41,9 @@ pub struct PivotCache {
     pub source_sheet: Option<String>,
     pub source_range: Option<String>,
     pub source_name: Option<String>,
+    /// The part of another workbook that holds the source, or its relationship where the part has no name. The names
+    /// above are then that workbook's.
+    pub source_part: Option<String>,
     pub fields: Vec<PivotCacheField>,
     pub calculated_items: Vec<PivotCalculatedItem>,
     pub attributes: BTreeMap<String, String>,

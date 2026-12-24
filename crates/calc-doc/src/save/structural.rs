@@ -91,13 +91,15 @@ const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/20
 
 /// The relationship types of a worksheet whose targets hold no position of its cells (an OLE object's embedded data,
 /// `oleObject` or `package`, and an ActiveX control's part, `control`, dc-zjsg.8: their places are their anchors and
-/// VML shapes, an ActiveX control's linked cell and list range its `controlPr`'s attributes, as Excel writes them).
-const HELD_KINDS: [&str; 8] = [
+/// VML shapes, an ActiveX control's linked cell and list range its `controlPr`'s attributes, as Excel writes them; a query's cells are
+/// a defined name or a table).
+const HELD_KINDS: [&str; 9] = [
     "printerSettings",
     "hyperlink",
     "image",
     "customProperty",
     "pivotTable",
+    "queryTable",
     "oleObject",
     "package",
     "control",
