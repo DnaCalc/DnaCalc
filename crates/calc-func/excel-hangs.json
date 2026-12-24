@@ -1,0 +1,773 @@
+{
+ "cases": [
+  {
+   "answers_nearby": [
+    "rows 1 to 12 alone, and rows 13 to 24 alone",
+    "each of the four columns alone, with exactly_once"
+   ],
+   "avoid": "Clear or replace the error values in the table first, for example with IFERROR, and give UNIQUE columns of one kind of value.",
+   "bead": "dc-gev3i.2",
+   "cells_in": "bead dc-gev3i.2",
+   "formula": "=UNIQUE(B1:E22)",
+   "found": [
+    "unique-20261223t050027z"
+   ],
+   "functions": [
+    "UNIQUE"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "unique-mixed-table",
+   "likely_cause": "SORTBY fails in the same way, which points to one sorting routine used by both. Not proved.",
+   "ours": null,
+   "outcome": "excel-ended",
+   "pattern": "UNIQUE by rows over a table of 22 to 24 rows and 4 columns whose first two columns mix numbers, texts, logicals, blanks and error values. The arguments by_col and exactly_once make no difference.",
+   "readings": [
+    {
+     "date": "2026-12-23",
+     "excel": "16.0.20625.20232",
+     "how": "service",
+     "note": "eight questions in five minutes; Windows recorded eight EXCEL.EXE access violations (0xc0000005) in the same minutes",
+     "outcome": "excel-ended"
+    }
+   ],
+   "status": "repeated",
+   "title": "a table that mixes values, blanks and errors"
+  },
+  {
+   "answers_nearby": [
+    "shorter tables and single keys of the same kinds of value, in thousands of other questions"
+   ],
+   "avoid": "Clear or replace the error values in the key columns first, and round computed keys, for example with ROUND.",
+   "bead": "dc-gev3i.2",
+   "cells_in": "bead dc-gev3i.2",
+   "formula": "=SORTBY(B1:B24,C1:C24,-1,D1:D24,-1,E1:E24,1)",
+   "found": [
+    "sortby-20261223t055610z"
+   ],
+   "functions": [
+    "SORTBY"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "sortby-mixed-keys",
+   "likely_cause": "UNIQUE fails in the same way, which points to one sorting routine used by both. Not proved.",
+   "ours": null,
+   "outcome": "excel-ended",
+   "pattern": "SORTBY of 24 rows by three keys that mix numbers, texts, logicals, blanks and error values. The first key holds numbers that differ only past the 15th digit; which of these matters is not known.",
+   "readings": [
+    {
+     "date": "2026-12-23",
+     "excel": "16.0.20625.20232",
+     "how": "service",
+     "note": "three questions in half a minute; three EXCEL.EXE access violations (0xc0000005)",
+     "outcome": "excel-ended"
+    }
+   ],
+   "status": "repeated",
+   "title": "several keys that mix values, blanks and errors"
+  },
+  {
+   "answers_nearby": [
+    "targets from 0 to 40700 over the same months, in milliseconds",
+    "target -24 over timelines of equal steps (1 to 20, -5 to 14, days, weeks): #NUM! at once"
+   ],
+   "avoid": "Check that the target date is a real date on or after the last date of the timeline, for example with IF(target>=MAX(timeline),...). A target that comes out below 0, such as a difference of two dates taken the wrong way round, is how a real sheet would meet this. An empty target cell reads as 0, which is answered.",
+   "bead": "dc-mdn6p.12",
+   "cells": {
+    "B1": "0xc038000000000000",
+    "C1": "0xc0a3ce0000000000",
+    "C10": "0x40569a3886594af5",
+    "C11": "0x4091200000000000",
+    "C12": "0x40a5220000000000",
+    "C13": "0x40b672d47ae147ae",
+    "C14": "0x40bb38170a3d70a4",
+    "C15": "0x40bcff2666666666",
+    "C16": "0x40bf184000000000",
+    "C17": "0x4143b10400000000",
+    "C18": "0x4143beb000000000",
+    "C19": "0x414ee43400000000",
+    "C2": "0x0000000000000000",
+    "C20": "0x41517a9c00000000",
+    "C3": "0x3fe9a9fbe76c8b44",
+    "C4": "0x4010000000000000",
+    "C5": "0x4018000000000000",
+    "C6": "0x4024000000000000",
+    "C7": "0x4028000000000000",
+    "C8": "0x402c000000000000",
+    "C9": "0x4030000000000000",
+    "D1": "0x40e38fc000000000",
+    "D10": "0x40e3b1e000000000",
+    "D11": "0x40e3b5c000000000",
+    "D12": "0x40e3b98000000000",
+    "D13": "0x40e3bd6000000000",
+    "D14": "0x40e3c12000000000",
+    "D15": "0x40e3c50000000000",
+    "D16": "0x40e3c8c000000000",
+    "D17": "0x40e3cca000000000",
+    "D18": "0x40e3d06000000000",
+    "D19": "0x40e3d42000000000",
+    "D2": "0x40e3938000000000",
+    "D20": "0x40e3d80000000000",
+    "D3": "0x40e3974000000000",
+    "D4": "0x40e39b2000000000",
+    "D5": "0x40e39ee000000000",
+    "D6": "0x40e3a2c000000000",
+    "D7": "0x40e3a68000000000",
+    "D8": "0x40e3aa6000000000",
+    "D9": "0x40e3ae2000000000",
+    "E1": "0x4000000000000000",
+    "F1": "0x3ff0000000000000",
+    "G1": "0x4018000000000000"
+   },
+   "formula": "=FORECAST.ETS(B1,C1:C20,D1:D20,E1,F1,G1)",
+   "found": [
+    "forecast-ets-20261223t111504z"
+   ],
+   "functions": [
+    "FORECAST.ETS"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "forecast-ets-before-the-timeline",
+   "likely_cause": "With months Excel seems to step the calendar from the timeline to the target; a target before day 0 of the date system is never reached.",
+   "ours": "error:Num",
+   "outcome": "no-answer",
+   "pattern": "A target date below 0 over a timeline of calendar months, whose steps are 28 to 31 days and not all equal. Targets -1 and -24 gave no answer in 230 s, -0.5 none in 60 s.",
+   "readings": [
+    {
+     "date": "2026-12-23",
+     "excel": "16.0.20625.20232",
+     "how": "service",
+     "limit_seconds": 20,
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 230,
+     "note": "targets -1 and -24; -0.5 none in 60 s; nearby targets answered in milliseconds in between",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "a target below 0 over months"
+  },
+  {
+   "answers_nearby": [
+    "the same x and beta with alphas 1E+3 to 1E+160: at once, #NUM! from 1E+20 to 1E+120 and 0 at 1E+140 and 1E+160",
+    "GAMMA.DIST(1E+300,1E+300,1,TRUE) is 0.5 at once"
+   ],
+   "avoid": "No sensible model has such an alpha. Check the inputs when alpha is calculated, and use IF(alpha<1E+10,...).",
+   "bead": "dc-4pn60",
+   "formula": "=GAMMA.DIST(1.25E-49,1E+175,0.00207,TRUE)",
+   "found": [
+    "gamma-dist-20261223t072918z",
+    "gammadist-20261224t082524z"
+   ],
+   "functions": [
+    "GAMMA.DIST",
+    "GAMMADIST"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "gamma-dist-stalled-step",
+   "likely_cause": "A sum that stops only when a step is exactly 1. For these alphas every step is 1 - 2^-53, so it never stops. The rule predicted the two later cases.",
+   "ours": "0x0000000000000000",
+   "outcome": "no-answer",
+   "pattern": "The cumulative form with a very large alpha (from 1.87E+26 up) and a small x / beta, but only for the alphas whose product with their own rounded reciprocal comes out just below 1 (1 - 2^-53). Alphas 1.87E+26, 1.48E+125, 1E+175 and 7.86E+186 are of that kind.",
+   "readings": [
+    {
+     "date": "2026-12-12",
+     "excel": "16.0.20625.20174",
+     "how": "service, alone",
+     "limit_seconds": 120,
+     "note": "alphas 1E+175 and 7.86E+186",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-23",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "alpha 1.48E+125",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "GAMMADIST, alpha 1.87E+26, twice",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "certain very large alphas"
+  },
+  {
+   "answers_nearby": [
+    "POISSON.DIST(0.1,-0.125,TRUE) is 1.133, at once",
+    "a negative x: #NUM! at once"
+   ],
+   "avoid": "Test the mean first: IF(mean>=0,POISSON.DIST(...),NA()).",
+   "bead": "dc-4pn60",
+   "formula": "=POISSON.DIST(230,-9007199254740992,TRUE)",
+   "functions": [
+    "POISSON",
+    "POISSON.DIST"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "poisson-negative-mean",
+   "likely_cause": "The terms are added one after another without the check, and for these values the end of the sum is not reached.",
+   "ours": "error:Num",
+   "outcome": "no-answer",
+   "pattern": "The cumulative form with a negative mean and either x above 1,000 or a mean below -1,000. Excel does not check the sign of the mean first.",
+   "readings": [
+    {
+     "date": "2026-12-12",
+     "excel": "16.0.20625.20174",
+     "how": "service, alone",
+     "limit_seconds": 120,
+     "note": "(230.0000000000001, -2^53) and (1.9E+302, -3.2E-9)",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "a negative mean"
+  },
+  {
+   "answers_nearby": [
+    "x of 1E+300 and 1E+305 with means from 0.5 to 1.1, at once",
+    "x of 1E+306 with a mean of 2: #NUM! at once"
+   ],
+   "avoid": "Test that x is a count a data set can have.",
+   "bead": "dc-ymjf.2.154",
+   "cells": {
+    "B1": "0x7fefffffffffffff",
+    "C1": "0x0d50000000000000",
+    "D1": "0xc03e000000000000"
+   },
+   "formula": "=POISSON(B1,C1,D1)",
+   "found": [
+    "poisson-20261224t080638z"
+   ],
+   "functions": [
+    "POISSON",
+    "POISSON.DIST"
+   ],
+   "id": "poisson-huge-count",
+   "ours": "error:Num",
+   "outcome": "no-answer",
+   "pattern": "The cumulative form with x of 1E+307 or more. Met in two Excel versions, a month apart.",
+   "readings": [
+    {
+     "date": "2026-11-22",
+     "excel": "16.0.20527.20196",
+     "how": "service",
+     "note": "recorded as x of 1E+307 or more with cumulative TRUE ending the service's Excel; whether at its time limit is not recorded",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "the call shown, twice: x is the largest number and D1 is -30, which counts as TRUE",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "x of 1E+307 or more"
+  },
+  {
+   "answers_nearby": [
+    "BETADIST(0.5,a,2) is 0 in 0.3 s for a up to 1E+287",
+    "BETADIST(0.5,a,a) in 0.2 s up to 1E+307"
+   ],
+   "avoid": "No sensible model has such a shape. Check calculated shapes before the call.",
+   "bead": "dc-4pn60",
+   "formula": "=BETA.DIST(0.5,1E+300,2,TRUE)",
+   "functions": [
+    "BETA.DIST",
+    "BETADIST"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "beta-dist-huge-shape",
+   "likely_cause": "An intermediate product of a shape passes the largest number, and the sum that uses it no longer meets its end test.",
+   "ours": "0x0000000000000000",
+   "outcome": "no-answer",
+   "pattern": "The cumulative form with one shape past about 1E+290. The limit for BETADIST(0.5,a,2) lies between 1E+287 and 1E+293. BETADIST(0.5,1.0107842753001615,b) is 1 at b = 9.9E+292 and gives no answer at the next number up.",
+   "readings": [
+    {
+     "date": "2026-12-11",
+     "excel": "16.0.20625.20174",
+     "how": "service, alone",
+     "limit_seconds": 120,
+     "note": "a = 1E+300",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-12",
+     "excel": "16.0.20625.20174",
+     "how": "service, alone",
+     "limit_seconds": 77,
+     "note": "a = 1E+293 and 1E+298",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-14",
+     "excel": "16.0.20625.20206",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "the limit in beta, between two adjacent numbers",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "a shape past about 1E+290"
+  },
+  {
+   "answers_nearby": [
+    "BETA.INV(0.5,1E+298,2) is #NUM! in 3.6 s",
+    "the 142 inputs that gave no answer, with their second shape divided by 8: #NUM! at once"
+   ],
+   "avoid": "As for BETA.DIST.",
+   "bead": "dc-j9k.559",
+   "formula": "=BETA.INV(1E-100,2,1E+307)",
+   "functions": [
+    "BETA.INV",
+    "BETAINV"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "beta-inv-huge-shape",
+   "ours": "0x3fe0000000000000",
+   "outcome": "no-answer",
+   "pattern": "A second shape so large that twice the shape, or the shape times an exponential of the starting point, passes the largest number (from about 7E+307 on for many inputs; 1E+307 with a probability of 1E-100). BETAINV answers at 8.988465674311579E+307, where twice the shape still fits, and not at the next number up.",
+   "readings": [
+    {
+     "date": "2026-12-01",
+     "excel": "16.0.20625.20142",
+     "how": "service, alone",
+     "limit_seconds": 5,
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-14",
+     "excel": "16.0.20625.20206",
+     "how": "service",
+     "limit_seconds": 20,
+     "note": "142 of 804 questions with a huge second shape stayed without an answer; the two overflow tests above tell all 142 from the others",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "a second shape near 1E+307"
+  },
+  {
+   "answers_nearby": [
+    "PERMUT(100000,10000) is #NUM! in 0.2 s",
+    "COMBIN, COMBINA, PERMUTATIONA and FACT with such numbers"
+   ],
+   "avoid": "The answer is #NUM! long before: PERMUT passes the largest number after a few hundred factors. Use GAMMALN(n+1)-GAMMALN(n-k+1) for its logarithm.",
+   "bead": "dc-067ka",
+   "formula": "=PERMUT(1444003735.07,1030961454.54)",
+   "functions": [
+    "PERMUT"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "permut-many-factors",
+   "likely_cause": "One multiplication for each of a billion factors, going on after the product has passed the largest number. If so, it does end, after some minutes.",
+   "ours": "error:Num",
+   "outcome": "no-answer",
+   "pattern": "number_chosen of hundreds of millions or more.",
+   "readings": [
+    {
+     "date": "2026-12-11",
+     "excel": "16.0.20625.20174",
+     "how": "service, alone",
+     "limit_seconds": 120,
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "hundreds of millions chosen"
+  },
+  {
+   "answers_nearby": [
+    "the same end periods where the schedule turns to straight-line at once: 288 of 288",
+    "ordinary lives and periods"
+   ],
+   "avoid": "Check that life and periods are counts of real periods. A date typed in place of a period number is harmless (about 46,000 steps).",
+   "bead": "dc-y4ahp",
+   "formula": "=VDB(30,100000,1E+307,536870912,1E+300,0)",
+   "functions": [
+    "VDB"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "vdb-far-end-period",
+   "likely_cause": "One step for each period up to the end.",
+   "ours": "fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(300.25), argument: Some(4) }))",
+   "outcome": "no-answer",
+   "pattern": "An end_period or life of 2^31 or more in a schedule that never turns to straight-line depreciation.",
+   "readings": [
+    {
+     "date": "2026-12-14",
+     "excel": "16.0.20625.20206",
+     "how": "service, alone",
+     "limit_seconds": 120,
+     "note": "this call and VDB(0.000296,1E-135,1.2E+240,1.2E-11,1.2E+23)",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "an end period of 2^31 or more"
+  },
+  {
+   "answers_nearby": [
+    "ordinary periods and rates"
+   ],
+   "avoid": "Check that period is a count of real periods and that rate is not 0 by mistake.",
+   "bead": "dc-otqww",
+   "formula": "=AMORDEGRC(1.508E+306,1.78E-12,0.92389,6.095E-12,51781862282.3,3.53E-142,5.43E-69)",
+   "functions": [
+    "AMORDEGRC"
+   ],
+   "guard": "tools/xtask-harness/src/fuzz/known.rs",
+   "id": "amordegrc-far-period",
+   "likely_cause": "One step for each of 52 billion periods.",
+   "ours": "0x62371c239edce2ae",
+   "outcome": "no-answer",
+   "pattern": "A period in the billions with a rate near 0.",
+   "readings": [
+    {
+     "date": "2026-12-11",
+     "excel": "16.0.20625.20174",
+     "how": "service, alone",
+     "limit_seconds": 120,
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "a period in the billions"
+  },
+  {
+   "answers_nearby": [
+    "ordinary populations"
+   ],
+   "avoid": "For populations this large BINOM.DIST or NORM.DIST gives the same answer to many digits.",
+   "bead": "dc-51lkt",
+   "formula": "=HYPGEOM.DIST(500000000,1000000001,1000000001,2000000000,TRUE)",
+   "functions": [
+    "HYPGEOM.DIST"
+   ],
+   "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
+   "id": "hypgeom-dist-long-sum",
+   "likely_cause": "Probably one term for each of 500 million successes, which would end after some minutes. Not measured.",
+   "ours": "0x3fdfffb52b1cf476",
+   "outcome": "slow",
+   "pattern": "The cumulative form with a population of two billion and 500 million successes.",
+   "readings": [
+    {
+     "date": "2026-12-22",
+     "excel": "16.0.20625",
+     "how": "service",
+     "limit_seconds": 20,
+     "note": "twice",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "preliminary",
+   "title": "half a billion successes"
+  },
+  {
+   "answers_nearby": [
+    "MUNIT(1000) in 1.35 s",
+    "sizes past 1048576 are given up at once, see not-calculated"
+   ],
+   "avoid": "Keep it below 1000, or write what the identity matrix was for in another way.",
+   "bead": "dc-v1xmp",
+   "formula": "=ROWS(MUNIT(2000))",
+   "functions": [
+    "MUNIT"
+   ],
+   "guard": "tools/xtask-harness/src/cell_never.rs",
+   "id": "munit-large",
+   "likely_cause": "Every cell of the n by n matrix is made.",
+   "ours": "0x409f400000000000",
+   "outcome": "slow",
+   "pattern": "The time grows with the square of the size: 1.35 s for 1000, 3.75 s for 1500 and more than 5 s for 1750. The larger sizes take gigabytes of memory.",
+   "readings": [
+    {
+     "date": "2026-12-01",
+     "excel": "16.0.20625.20142",
+     "how": "service, alone",
+     "limit_seconds": 5,
+     "note": "1750, 2000 and, for one value, 8000",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "a size above 1,000 or so"
+  },
+  {
+   "answers_nearby": [
+    "ordinary matrices"
+   ],
+   "avoid": "Name the cells of the matrix.",
+   "bead": "dc-gev3i.2",
+   "formula": "=MINVERSE(1:1048576)",
+   "functions": [
+    "MINVERSE"
+   ],
+   "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
+   "id": "minverse-whole-sheet",
+   "ours": "error:Value",
+   "outcome": "slow",
+   "pattern": "The inverse of a whole sheet, 17 billion cells. The formula also lies in its own argument, as it was asked.",
+   "readings": [
+    {
+     "date": "2026-12-22",
+     "excel": "16.0.20625",
+     "how": "service",
+     "limit_seconds": 20,
+     "note": "twice",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "preliminary",
+   "title": "the inverse of a whole sheet"
+  },
+  {
+   "answers_nearby": [
+    "arrays that fit"
+   ],
+   "avoid": "Nothing to avoid for a person. A program that drives Excel and waits until the calculation state is done must have a time limit.",
+   "bead": "dc-9nued",
+   "formula": "=SEQUENCE(1048576,16385)",
+   "functions": [
+    "SEQUENCE",
+    "EXPAND",
+    "MUNIT"
+   ],
+   "id": "not-calculated",
+   "likely_cause": "A fault of our tooling, kept here because other programs that wait for Excel can fall into it.",
+   "ours": "fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(310.1), argument: None }))",
+   "outcome": "not-a-hang",
+   "pattern": "An array larger than Excel can make. Excel gives up within milliseconds and leaves the cell marked as not calculated, also after a full recalculation. Our own service waited for the mark to go away and listed these as hangs. Also =EXPAND(1,1048576,16384) and MUNIT with a number such as 1E+197.",
+   "readings": [
+    {
+     "date": "2026-12-18",
+     "excel": "16.0.20625",
+     "how": "session host",
+     "note": "about 2 ms",
+     "outcome": "not-calculated"
+    }
+   ],
+   "status": "repeated",
+   "title": "an array too large to make"
+  },
+  {
+   "answers_nearby": [
+    "the same with a result that just fits, 32,766 characters",
+    "some uses of a longer result: TEXTSPLIT alone gives #VALUE!"
+   ],
+   "avoid": "Keep the result of REGEXREPLACE within 32,767 characters: test LEN(text) first, and allow for how much the replacement adds.",
+   "bead": "dc-gev3i.2",
+   "formula": "=LEN(REGEXREPLACE(REPT(\"a\",16385),\"a\",\"aa\")&\"b\")",
+   "functions": [
+    "REGEXREPLACE"
+   ],
+   "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
+   "id": "regexreplace-text-past-a-cell",
+   "likely_cause": "Windows names an Office library and the same code each time, which looks like a check in Office that ends the program on purpose when it finds a text that is too long. Not proved.",
+   "ours": "0x40dfffc000000000",
+   "outcome": "excel-ended",
+   "pattern": "REGEXREPLACE makes a text longer than the 32,767 characters a cell can hold, and the same formula or another cell goes on with it, for example joins it, measures it with LEN, looks into it with FIND or cuts it with TEXTBEFORE.",
+   "readings": [
+    {
+     "date": "2026-12-17",
+     "excel": "16.0.20625.20206",
+     "how": "service, alone",
+     "note": "four times in all, with TEXTBEFORE; ten Windows records on the 16th and 17th with a fault raised in an Office library",
+     "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-22",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "note": "from 20 to 22 December with LEN, FIND and TEXTSPLIT; Windows recorded the same fault each time",
+     "outcome": "excel-ended"
+    }
+   ],
+   "status": "repeated",
+   "title": "a result longer than a cell can hold"
+  },
+  {
+   "answers_nearby": [
+    "the same with values given"
+   ],
+   "avoid": "Give PIVOTBY its values argument.",
+   "bead": "dc-eq4wc",
+   "formula": "=PIVOTBY({1;2},{3;4},,SUM,2)",
+   "functions": [
+    "PIVOTBY"
+   ],
+   "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
+   "id": "pivotby-no-values",
+   "likely_cause": "The code from Windows is a division by zero, and the number of values columns is 0 here. Not proved.",
+   "ours": "fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(321.2), argument: Some(4) }))",
+   "outcome": "excel-ended",
+   "pattern": "PIVOTBY with the values argument left empty and field_headers 2 or 3. It needs only two rows of ordinary numbers. The same happens with the row fields left empty.",
+   "readings": [
+    {
+     "date": "2026-12-22",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "note": "three such formulas, each alone; Windows recorded five integer divisions by zero (0xc0000094) in EXCEL.EXE in the same two minutes",
+     "outcome": "excel-ended"
+    }
+   ],
+   "status": "repeated",
+   "title": "no values argument, with field headers 2 or 3"
+  },
+  {
+   "answers_nearby": [
+    "targets a few years ahead, at once"
+   ],
+   "avoid": "Forecast only as far ahead as the history allows, and guard the target cell against a mistyped date.",
+   "bead": "dc-yvuw2",
+   "formula": "=FORECAST.ETS(2958465,{3;1;4;1;5;9},{45000;45031;45061;45092;45122;45153},1,1,1)",
+   "functions": [
+    "FORECAST.ETS",
+    "FORECAST.ETS.CONFINT"
+   ],
+   "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
+   "id": "forecast-ets-far-future",
+   "likely_cause": "One step for every month up to the target, about 95,000 of them for the year 9999. How long that takes has not been measured; for a target near 1E+308 it would not end.",
+   "ours": "0x40fed5124e1c0790",
+   "outcome": "slow",
+   "pattern": "A target thousands of years past the end of a timeline of months. Targets from 2958465 (31 December 9999) to 3500000 all ran past the limit, and so did a target cell that holds a result past the largest number, such as =ROUND(8E+307*2,-308).",
+   "readings": [
+    {
+     "date": "2026-12-19",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "ten questions over 12 months of other data; the formula shown has not itself been asked",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-22",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "the timeline shown, with targets past the largest number",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "a target thousands of years ahead, over months"
+  },
+  {
+   "answers_nearby": [
+    "min and max equal",
+    "bounds up to 1E+300"
+   ],
+   "avoid": "Take RANDARRAY(rows,columns) from 0 to 1 and scale it yourself.",
+   "bead": "dc-gev3i.2",
+   "formula": "=RANDARRAY(4,1,0,2^-1000)",
+   "functions": [
+    "RANDARRAY"
+   ],
+   "id": "randarray-tiny-range",
+   "likely_cause": "Perhaps it draws again until a number falls between the two, which never happens. The limit between ranges that answer and ranges that do not has not been measured.",
+   "ours": "0x014a100edbe64ebc",
+   "outcome": "no-answer",
+   "pattern": "Decimal random numbers with min and max closer together than about 1E-301, for example 0 and 2^-1000, or 0 and the smallest number a formula can calculate.",
+   "readings": [
+    {
+     "date": "2026-12-20",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "0 to 5E-324",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-21",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "0 to 2^-1000, 0 to 2^-1022 and -2^-1022 to 0",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "min and max almost equal"
+  },
+  {
+   "answers_nearby": [
+    "ordinary periods and rates"
+   ],
+   "avoid": "As for AMORDEGRC.",
+   "bead": "dc-gev3i.2",
+   "formula": "=AMORLINC(1E+25,40000,40000,9E+24,2^32,1E-20,0)",
+   "functions": [
+    "AMORLINC",
+    "AMORDEGRC"
+   ],
+   "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
+   "id": "amorlinc-tiny-rate",
+   "likely_cause": "One step for each period.",
+   "ours": "0x40f86a0000000000",
+   "outcome": "no-answer",
+   "pattern": "A period of 2^32 or more with a rate near 0. Also with periods of 2E+19 and 1E+20.",
+   "readings": [
+    {
+     "date": "2026-12-16",
+     "excel": "16.0.20625.20206",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-20",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "two formulas",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "a period of 2^32 or more with a rate near 0"
+  },
+  {
+   "answers_nearby": [
+    "ordinary counts"
+   ],
+   "avoid": "Test that the counts are ones a data set can have.",
+   "bead": "dc-gev3i.2",
+   "formula": "=NEGBINOM.DIST(1E+300,5,0.5,TRUE)",
+   "functions": [
+    "NEGBINOM.DIST"
+   ],
+   "guard": "tools/xtask-harness/src/cell_never.rs",
+   "id": "negbinom-dist-huge-count",
+   "ours": "error:Num",
+   "outcome": "no-answer",
+   "pattern": "The cumulative form with counts near 1E+300.",
+   "readings": [
+    {
+     "date": "2026-12-16",
+     "excel": "16.0.20625.20206",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "twice; also (6.87E+307,8.5E+307,0.2026,TRUE)",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "counts near 1E+300"
+  }
+ ],
+ "format": "dnacalc-excel-hangs/1"
+}
