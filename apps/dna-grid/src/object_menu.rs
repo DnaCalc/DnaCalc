@@ -3,7 +3,7 @@
 use calc_skin::{DrawingKind, SourceRef, WorkbookId};
 use dna_kit::charts::ActiveChart;
 use dna_kit::{paste_special, InputMode, Invocation, Session, ViewCommand, commands::CommandId};
-use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
+use leptos::{prelude::*, wasm_bindgen::JsCast};
 
 use super::object_draw::{ActiveDrawing, takes_text};
 
@@ -66,21 +66,14 @@ fn choose(session: Session, command: &'static str) {
     }
 }
 
-fn focused() -> Option<leptos::web_sys::Element> {
-    document().active_element().filter(|element| element.closest(&format!("[data-dnacalc={COMPONENT}]")).ok().flatten().is_some())
+/// The command whose row has the keys.
+fn marked() -> Option<String> {
+    let row = document().active_element()?.closest(&format!("[data-dnacalc={COMPONENT}] [data-command]")).ok()??;
+    row.get_attribute("data-command")
 }
 
 fn move_focus(next: bool) {
-    let step = |element: leptos::web_sys::Element| {
-        let beside = if next { element.next_element_sibling() } else { element.previous_element_sibling() };
-        beside.or_else(|| {
-            let menu = element.parent_element()?;
-            if next { menu.first_element_child() } else { menu.last_element_child() }
-        })
-    };
-    if let Some(item) = focused().and_then(step).and_then(|item| item.dyn_into::<leptos::web_sys::HtmlElement>().ok()) {
-        let _ = item.focus();
-    }
+    dna_kit::worksheet_menu::focus_beside(&format!("[data-dnacalc={COMPONENT}]"), next);
 }
 
 #[derive(Clone, PartialEq)]
@@ -264,7 +257,7 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
         .when("mode:object")
         .in_component(COMPONENT),
         ViewCommand::new(view, "grid.object-menu.choose", "Apply Object Menu Choice", &["Enter", "Space"], move |_| {
-            let marked = focused().and_then(|item| item.get_attribute("data-command"));
+            let marked = marked();
             if let Some((command, _)) = entries(session).into_iter().find(|(command, _)| marked.as_deref() == Some(*command)) {
                 choose(session, command);
             }
@@ -299,32 +292,16 @@ pub(super) fn view(session: Session) -> impl IntoView {
                 state.set(None);
                 return;
             }
-            request_animation_frame(move || {
-                if state.try_get_untracked().flatten().as_ref() == Some(&menu)
-                    && let Some(item) = document()
-                        .query_selector("[data-dnacalc=worksheet-object-menu] [role=menuitem]")
-                        .ok()
-                        .flatten()
-                        .and_then(|item| item.dyn_into::<leptos::web_sys::HtmlElement>().ok())
-                {
-                    let _ = item.focus();
-                }
+            dna_kit::worksheet_menu::focus_first(format!("[data-dnacalc={COMPONENT}]"), move || {
+                state.try_get_untracked().flatten().as_ref() == Some(&menu)
             });
         }
     });
+    let entries = Memo::new(move |_| state.with(Option::is_some).then(|| entries(session)));
     move || {
-        state.get().map(|menu| {
-        view! {
-            <div class="dna-worksheet-menu" role="menu" aria-label="Worksheet Object"
-                data-dnacalc=COMPONENT data-dna-key-component=COMPONENT
-                style:left=format!("clamp(0px, {}px, max(0px, calc(100vw - 13rem)))", menu.x)
-                style:top=format!("clamp(0px, {}px, max(0px, calc(100vh - 9rem)))", menu.y)>
-                {move || entries(session).into_iter().map(|(command, label)| view! {
-                    <button type="button" role="menuitem" data-command=command
-                        on:click=move |_| choose(session, command)>{label}</button>
-                }).collect_view()}
-            </div>
-        }
-    })
+        let menu = state.get()?;
+        Some(dna_kit::worksheet_menu::panel_with_handler(
+            COMPONENT, "Worksheet Object", menu.x, menu.y, entries.get()?, move |command| choose(session, command),
+        ))
     }
 }

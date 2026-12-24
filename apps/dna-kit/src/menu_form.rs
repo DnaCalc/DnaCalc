@@ -4,7 +4,8 @@
 
 use crate::command_bar::{Bar, is_unbuilt, menu_of};
 use crate::ribbon_form::{POINT, picture};
-use dna_forms::{Control, Event, Form, FormView, Handle, Kind, MenuItem, MenuRow, Place};
+use dna_forms::{Control, Form, FormView, Handle, Kind, Place};
+pub use dna_forms::{Event, MenuItem, MenuRow};
 use dna_skin_runtime::commands::Reading;
 use dna_skin_runtime::nodes::{CommandNode, NodeKind};
 use leptos::prelude::*;
@@ -49,7 +50,7 @@ fn row(bar: Bar, node: &CommandNode, open: bool) -> Option<MenuRow> {
 const MENU: &str = "menu";
 
 /// The form of a menu with these rows.
-pub(crate) fn form(title: &str, rows: Vec<MenuRow>) -> Form {
+pub fn form(title: &str, rows: Vec<MenuRow>) -> Form {
     let window_height = window().inner_height().ok().and_then(|height| height.as_f64()).unwrap_or(f64::INFINITY);
     let (width, height) = dna_forms::menu_size(&rows);
     // One that is higher than the window scrolls.
@@ -67,7 +68,7 @@ pub(crate) fn form(title: &str, rows: Vec<MenuRow>) -> Form {
 }
 
 /// Draws it, as soon as the forms library is there.
-pub(crate) fn drawn(form: Signal<Form>, on_event: Callback<Event>) -> impl IntoView {
+pub fn drawn(form: Signal<Form>, on_event: Callback<Event>) -> impl IntoView {
     crate::dialog::canvas::warm_after(std::time::Duration::ZERO, |_| {});
     let ready = Memo::new(|_| dna_forms::ready());
     view! {
