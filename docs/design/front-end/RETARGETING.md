@@ -97,8 +97,9 @@ All forms share one drawing surface, and a form that has not changed does not dr
 
 ### What still draws with page elements, in the order to move it
 
-1. The view editor.
-2. Menus with boxes to type in, outside the ribbon, and the icon in a message (the last `Kind::Hole`).
+1. The parts of dialogs that are a `Kind::Custom` in `dna-kit`, each a `Kind::Hole` of its form. Lists: Sort's levels, the Name Manager, the Scenario Manager, Error Checking, Find All, Add-ins, Apply Names, Remove Duplicates, Subtotal, Workbook Statistics and a settings file's notes. Texts and samples: the PivotTable filters' and sorts' field name, a filter's column, a value field's source, a link to copy, and Format Cells' samples and border picture. Symbol's table and the preview of Text to Columns.
+2. The view editor.
+3. Menus with boxes to type in, outside the ribbon.
 
 The formula bar and the Name Box stay the page's own text fields for now. A CalcForms field gets its keys through an unseen page field, and typing a formula, with input methods and dictation, is where a detour costs most and gains least.
 

@@ -19976,6 +19976,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 return /^Sheet1\|Sheet[0-9]+\|Sheet2$/.test(tabs.map(t => t.textContent.trim()).join('|'))
                     && tabs[1].textContent.trim() !== 'Sheet2' && tabs[1].getAttribute('aria-current') === 'true';
             })()"#)),
+            Action::Drag("[aria-label='Worksheets'] button:nth-of-type(1)", "new-sheet"),
+            Action::Wait(Check::Js("a tab dropped behind the last one moves there", r#"/^Sheet[0-9]+\|Sheet2\|Sheet1$/.test([...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|'))"#)),
+            Action::CtrlDrag("[aria-label='Worksheets'] button:nth-of-type(2)", "new-sheet"),
+            Action::Wait(Check::Js("with Ctrl a copy of it goes there", r#"/^Sheet[0-9]+\|Sheet2\|Sheet1\|Sheet2 \(2\)$/.test([...document.querySelectorAll('[aria-label=Worksheets] button[data-worksheet-slot]')].map(t => t.textContent.trim()).join('|'))"#)),
         ],
         checks: &[Check::Absent("worksheet-tab-menu")],
     },
