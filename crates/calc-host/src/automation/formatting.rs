@@ -464,7 +464,7 @@ impl WorkbookAutomation {
                 return Err(unavailable("the Normal font needs a different character width"));
             }
             let layouts = host.model().definitions().visible_axis_layouts_for(sheet);
-            let keys = crate::presentation_commands::autofit_samples(host, area, |at| {
+            let keys = crate::presentation_commands::autofit_samples(host, area, axis == Axis::Rows, |at| {
                 !layouts.get(sheet, Axis::Rows, at.row()).hidden()
                     && !layouts.get(sheet, Axis::Columns, at.column()).hidden()
             }).map_err(|reason| unavailable(&reason))?;

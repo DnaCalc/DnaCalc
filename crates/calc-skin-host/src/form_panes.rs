@@ -4,6 +4,9 @@
 //! reads. The page posts `{"ready": true}` when it can show a form, and then what the person did, numbered from 1.
 //! It gets the form with the number of the last thing that the add-in knew of when it made it, so that it can
 //! leave aside a form that is behind what the person has typed since.
+//!
+//! A form that begins with "html:" is a web page, which the pane shows in a sandboxed frame. One that begins with
+//! "message:" is JSON for the web page that the pane shows already, and is not kept.
 
 use crate::surfaces::SurfaceSpec;
 use crate::{SkinHost, State};
@@ -98,10 +101,14 @@ impl SkinHost {
     pub(crate) fn show_form_panes(&self, addin: &str, panes: &AddinPanes) {
         for request in panes.take_requests() {
             let mut state = self.state.borrow_mut();
+            let message = request.form.as_ref().is_some_and(|form| form.starts_with("message:"));
             let mut open = state.form_panes.open.iter_mut();
             let open = open.find(|(_, pane)| pane.addin == addin && pane.shown.name == request.name).map(|(id, pane)| {
                 let renamed = pane.shown.title != request.title;
-                pane.shown = request.clone();
+                let before = std::mem::replace(&mut pane.shown, request.clone());
+                if message {
+                    pane.shown.form = before.form;
+                }
                 (*id, renamed)
             });
             match (open, request.form.is_some()) {
@@ -119,6 +126,8 @@ impl SkinHost {
                     state.surfaces.withdraw(id);
                     state.forget_form_pane(id);
                 }
+                // The person has closed the web page that this was for.
+                (None, true) if message => {}
                 (None, true) => {
                     drop(state);
                     self.open_form_pane(addin, request);

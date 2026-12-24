@@ -169,12 +169,12 @@ impl Package {
             .collect();
         match manifests[..] {
             [] => Self::script(files.keys(), text),
-            [name] => Self::manifest(name, text),
+            [name] => Self::manifest(files, name, text),
             _ => Err("The .zip holds more than one manifest.".into()),
         }
     }
 
-    fn manifest(name: &str, text: impl Fn(&str) -> Result<String, String>) -> Result<Self, String> {
+    fn manifest(files: &BTreeMap<String, Vec<u8>>, name: &str, text: impl Fn(&str) -> Result<String, String>) -> Result<Self, String> {
         let manifest = manifest::load(&text(name)?)?;
         if !manifest.runs_in_excel() {
             return Err("This add-in is not made for Excel.".into());
@@ -187,10 +187,10 @@ impl Package {
             .custom_functions
             .iter()
             .map(|functions| {
-                let source = resource(folder, &functions.script_url)?;
+                let source = resource(files, folder, &functions.script_url)?;
                 Ok(Script {
                     namespace: functions.namespace.clone().ok_or("The add-in's functions need a namespace.")?,
-                    metadata: text(&resource(folder, &functions.metadata_url)?)?,
+                    metadata: text(&resource(files, folder, &functions.metadata_url)?)?,
                     source: text(&source)?,
                     name: source,
                 })
@@ -205,16 +205,19 @@ impl Package {
                     (url.as_ref().ok_or_else(|| format!("{} names no file with its function.", command.label))?, Some(name.clone()))
                 }
             };
-            open.push((command.label.clone(), resource(folder, page)?, function));
+            open.push((command.label.clone(), resource(files, folder, page)?, function));
         }
         if let Some(page) = &manifest.task_pane_url {
-            let page = resource(folder, page)?;
+            let page = resource(files, folder, page)?;
             if !open.iter().any(|(_, shown, function)| *shown == page && function.is_none()) {
-                open.push(("Show Task Pane".into(), page, None));
+                open.push((if manifest.on_sheet { "Show Add-in" } else { "Show Task Pane" }.into(), page, None));
             }
         }
         if manifest.shared_runtime && !manifest.custom_functions.is_empty() {
             notes.push("Its functions and its task pane run apart here, so they do not share what they keep in memory.".into());
+        }
+        if manifest.on_sheet {
+            notes.push("It is made to sit on the sheet, and is shown beside it here.".into());
         }
         let pages = (!open.is_empty()).then(|| Pages { title: manifest.name.clone(), files: Rc::default(), open });
         Ok(Self { scripts, pages, notes })
@@ -240,11 +243,18 @@ impl Package {
     }
 }
 
-/// The archive's name of a file the manifest names.
-fn resource(folder: &str, url: &str) -> Result<String, String> {
+/// The archive's name of a file the manifest names. A published add-in names its files by their web addresses. Such a
+/// file is taken from the .zip, by as much of the end of its address as the .zip has, and never from the web.
+fn resource(files: &BTreeMap<String, Vec<u8>>, folder: &str, url: &str) -> Result<String, String> {
+    let within = |path: &str| if folder.is_empty() { path.to_owned() } else { format!("{folder}/{path}") };
+    let web = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
+    if let Some((_, path)) = web.and_then(|web| web.split(['?', '#']).next()).and_then(|web| web.split_once('/')) {
+        let ends = std::iter::successors(Some(path), |path| path.split_once('/').map(|(_, rest)| rest));
+        return ends.map(within).find(|name| files.contains_key(name)).ok_or_else(|| format!("The .zip doesn't hold {url}."));
+    }
     let path = url.strip_prefix("./").unwrap_or(url);
     if path.is_empty() || path.contains([':', '\\', '?', '#']) || path.split('/').any(|part| matches!(part, "" | "." | "..")) {
         return Err(format!("The manifest must name files in the .zip, relative to itself, and it names {url:?}."));
     }
-    Ok(if folder.is_empty() { path.into() } else { format!("{folder}/{path}") })
+    Ok(within(path))
 }

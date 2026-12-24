@@ -4345,10 +4345,11 @@ fn disjoint_autofit_checks_only_selected_bands_and_keeps_one_sample_budget() {
             [(2, "left"), (5, "right")]);
         assert!(matches!(operator.ask(request.request(), Budget { cells: 1, ..BUDGET }),
             Err(Refusal::OverBudget { .. })));
-        // A selected edge of the merge still refuses, even without the anchor.
+        // The merged cells between them are passed over (dc-l3q7i).
         for bands in [vec![], vec![(2, 2), (4, 5)]] {
-            let refused = operator.ask(fit(bands).request(), BUDGET);
-            assert!(matches!(refused, Err(Refusal::NotModelled { what, .. }) if what.contains("merged")));
+            let result = operator.ask(fit(bands).request(), BUDGET).unwrap();
+            let samples = query::AutoFitContentsFor::decode(result).unwrap().body.samples;
+            assert_eq!(samples.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["left", "right"]);
         }
         for bands in [vec![(5, 5), (1, 2)], vec![(1, 2), (2, 2)], vec![(5, 6)], vec![(2, 1)]] {
             assert!(matches!(operator.ask(fit(bands).request(), BUDGET),
@@ -4356,6 +4357,15 @@ fn disjoint_autofit_checks_only_selected_bands_and_keeps_one_sample_budget() {
         }
     }
     assert_eq!(stamp(), before);
+    // A title merged across one row gives the row its height, and no column a width.
+    operator.commit(batch(3, vec![enter(at(8, 1), "title")])).unwrap();
+    operator.commit(format_cells(4, stamp(), vec![Area(at(8, 1), at(8, 3))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    for (rows, samples) in [(true, 1), (false, 0)] {
+        let fit = query::AutoFitContentsFor { area: Area(at(8, 1), at(8, 3)), rows, bands: vec![] };
+        let result = operator.ask(fit.request(), BUDGET).unwrap();
+        assert_eq!(query::AutoFitContentsFor::decode(result).unwrap().body.samples.len(), samples);
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

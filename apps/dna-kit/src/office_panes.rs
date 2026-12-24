@@ -86,7 +86,7 @@ fn post(port: &MessagePort, text: &str) {
     }
 }
 
-fn frame_address() -> Option<String> {
+pub(crate) fn frame_address() -> Option<String> {
     Reflect::get(&global(), &"__dnaOfficeFrame".into()).ok()?.as_string()
 }
 

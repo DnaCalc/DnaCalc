@@ -2770,10 +2770,8 @@ fn fit_contents(
                 || alignment.indent.as_deref().is_some_and(|indent| indent != "0")
                 || matches!(alignment.horizontal.as_deref(), Some("fill" | "justify" | "distributed"))
         });
-        let filter_header = geometry.auto_filter_areas.iter().any(|Area(first, last)| {
-            first.2 == at.row() && (first.3..=last.3).contains(&at.column())
-        });
-        if aligned || filter_header || (!wrap && cell.text.contains('\n'))
+        // A header's filter arrow gets no room of its own (dc-l3q7i asks Excel).
+        if aligned || (!wrap && cell.text.contains('\n'))
             || crate::cell_format::has_unmeasured_font(host, cell.style)
             || matches!(cell.shown.value, RawValue::Other { .. })
             || look.as_ref().is_some_and(|look| {
