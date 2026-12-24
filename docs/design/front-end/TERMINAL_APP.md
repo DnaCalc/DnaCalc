@@ -17,7 +17,7 @@ It is the second window over `calc-skin`, and the first without a page. So it al
 ## 2. What a person sees
 
 - Excel's keys, where a terminal can send them. `/`, F10 or Alt+Q open every command by name. F1 lists the keys.
-- The terminal's own 16 colors, so the sheet follows its theme. A filled cell is drawn reversed in the nearest of them, which a theme always keeps readable. `--colors workbook` uses the workbook's colors.
+- The terminal's own 16 colors, so the sheet follows its theme. A filled cell is drawn reversed in the nearest of them, which a theme keeps readable. Yellow, which light themes do not, gets black text. `--colors workbook` uses the workbook's colors.
 - A row is one line. A column is as many characters wide as it is digits wide in the Normal font. A number whose column ends off the screen moves into the part that shows, or gives `›`: half a number would be another number.
 - A command that needs a value asks for it on one line or in a short list: a font size, a color, a number format, icon sets, a table's name. The palette lists these commands too.
 - A setting that a terminal does not draw, such as zoom, gridlines or margins, is made in the workbook all the same, and the status line says where it shows.

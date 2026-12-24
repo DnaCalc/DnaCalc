@@ -1,0 +1,63 @@
+# What is new in DNA Calc if you know Excel
+
+DNA Calc opens your Excel workbooks, calculates them with its own engine and saves them as Excel files. The grid, the ribbon, the formulas
+and most keys are the ones you know. This page introduces the few things that Excel does not have, or that work differently. Each one
+has a sentence here and a page of its own where it needs one.
+
+## Before you open your own workbooks
+
+**Macro security.** DNA Calc does not run a workbook's macros until you allow it. There are three levels: Off, which is where you start;
+Guarded, where macros work on the workbook but cannot reach your files or other programs; and Unguarded, where they can do anything you
+can, as in Excel. [Macros in DNA Calc](macros.md)
+
+**Add-ins.** Add-ins written in VBA load everywhere. Other kinds depend on where you run DNA Calc, because many Excel add-ins are Windows
+programs. [Add-ins in DNA Calc](add-ins.md)
+
+**A formula that DNA Calc cannot calculate.** Some parts of Excel are still missing. Where a formula needs one, DNA Calc does not guess: it
+refuses the formula and says what is missing. We call that a refusal. It never appears as an ordinary number.
+
+**Saving in the browser.** The workbook stays on your computer. A web page cannot write to your folders, so Save As downloads a new copy, and
+you will find it with your other downloads.
+
+## Other ways to look at a workbook
+
+**Views.** The grid is one way to look at a workbook, and DNA Calc has others. The menu at the top right carries the name of the view you are
+in; choose another there. Every view shows the same workbook, and what you change in one is changed in all.
+
+| View | What it is for |
+|---|---|
+| **Grid** | Excel's grid, ribbon and keys. DNA Calc opens in it. |
+| **Retro Grid** | The same grid with menus and toolbars, as Excel had before the ribbon. |
+| **Board** | The rows of a table as cards in columns, for example one column for each status. |
+| **Notebook** | Formulas one below the other, each with its result under it, and room for notes. |
+| **Model map** | Sheets, tables and named cells as boxes, with lines that show which uses which. |
+
+**Apps.** An App is a page that belongs to one workbook: fields to fill in and the results, for people who use the model and don't need to see
+its cells. You make one with the **App builder** in the same menu.
+
+**Panels.** A panel stands beside the view you are in. **Inspector** follows a number back to the cells it came from. You find them all under
+**Panels** in the same menu.
+
+**Formula Explorer.** A page for one formula. It shows the answer, each step on the way and the functions it uses, and it needs no workbook.
+[Try it in the browser](https://dnacalc.com/onecalc/)
+
+**Your own agent.** DNA Calc calls no AI service. If you use an AI agent, you can let it into the workbook you have open. It proposes changes,
+and you accept or dismiss them. [Your own agent in a workbook](your-own-agent.md)
+
+## Small things you may meet
+
+**Find anything.** Alt+Q opens a search box for commands, cells and names.
+
+**Small form.** Ctrl+Shift+F1 hides the ribbon and the bars, so that only the cells and the formula bar are left. The same keys bring them back.
+
+**Processor.** Excel's last digits can differ between a computer with an Intel processor and one with an AMD processor. DNA Calc can calculate as
+either: **File**, **Options**, **Processor…**. You need this only when you compare results digit by digit.
+
+**`dnacalc`.** A program without a window, for scripts and for the terminal. It recalculates a workbook, compares the results with the values
+Excel saved, and reads or changes cells. `dnacalc tui book.xlsx` opens a workbook inside a terminal.
+
+## More help
+
+- [Macros in DNA Calc](macros.md)
+- [Add-ins in DNA Calc](add-ins.md)
+- [Your own agent in a workbook](your-own-agent.md)
