@@ -7,7 +7,7 @@
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query;
-use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, Stamp, ViewId, address};
+use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, ModelPropertyDiff, Operation, Origin, Reversibility, Selection, SheetSummary, SourceRef, Stamp, ViewId, address};
 use dna_kit::session::ViewCause;
 use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::session::key_input;
@@ -1316,7 +1316,7 @@ pub fn workbook(
             {move || {
                 let Live::Ready(history) = session.read(chrome.history) else { return None; };
                 let entry = history.body.undo.into_iter().next()
-                    .filter(|entry| matches!(entry.origin, Origin::Macro { .. }))?;
+                    .filter(|entry| matches!(entry.origin, Origin::Macro { .. }) && entry.reversibility != Reversibility::Reversible)?;
                 let name = entry.label;
                 let operation = Operation::RestoreCheckpoint {
                     workbook: history.stamp.workbook, entry: entry.id,

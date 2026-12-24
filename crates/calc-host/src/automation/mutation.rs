@@ -136,7 +136,9 @@ impl WorkbookAutomation {
                 .filter(|commit| commit.base() != commit.revision())
                 .map(|commit| commit.revision().get());
             if receipt.accepted() || committed.is_some() {
-                session.discard_undo_history();
+                if !session.macro_history_running() {
+                    session.discard_undo_history();
+                }
                 self.context_changed(session);
             }
             let result = match receipt.error {

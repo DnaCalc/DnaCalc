@@ -32,6 +32,17 @@ What must be different from a common WebView2 pane:
 A message of the page runs a command of the add-in, so the workbook can be read and changed in it. A long page or message
 goes in pieces of 32,767 characters, which HtmlPane.cs does.
 
+Undo:
+- DNA Calc undoes and redoes what a pane's message wrote as it does a person's edit, when it wrote contents and formats of
+  cells. What the person did before it stays in the list. This holds for an Office Add-in's pane too. After other
+  changes, such as a new sheet, "Restore workbook before" is there instead.
+- Excel empties its undo list when any add-in writes by the C API or the object model, and an add-in can't prevent that.
+  It can put one step of its own there: call `OfferUndo(text, command)` last, with a command that puts the old values back.
+
+What Excel does (16.0, 24 December 2026): while a cell is being edited, what the pane writes waits until the edit ends, so
+pane and sheet differ until then. The pane hears nothing of a cell that is changed in the sheet; the example has a button
+for that. A page that is opened again starts anew, so let the add-in keep what the page needs, as the example does.
+
 ## Office Add-ins
 
 DNA Calc has an Office.js of its own (`crates/calc-office-js`). An add-in is a .zip with its manifest and files. A file that
@@ -54,5 +65,18 @@ missing parts above are open (dc-tk14c). A member that isn't there is refused wi
 
 ## WinForms and WPF
 
-The WinForms and WPF of .NET run on Windows only. Other projects redraw them on other systems. They are third-party
-options and no part of DNA Calc.
+The WinForms and WPF of .NET run on Windows only. Other projects draw them again on other systems. They are third-party
+options and no part of DNA Calc: an add-in that uses one brings it along, and it works through the same web page pane.
+
+Tried: WinForms-NT of the Ice Tea Group (MIT, a preview in December 2026). An ordinary UserControl with a grid, a tree, a
+combo box and a date picker shows in a pane in Chrome after 1.5 s, a key is drawn after 10 to 20 ms, and its button
+writes to the sheet. The add-in is a file of 14 MB. How it is joined:
+- The library's own mode without blocking calls runs in the add-in's Worker, one turn for each message of the pane, so
+  that the add-in's code can use the workbook.
+- What the library would do to a web page (windows, pictures, cursor) goes to the pane's page as one message, the
+  pictures compressed, and the library's own script draws it there and sends back what the person did.
+- Excel-DNA's `linux` branch lets an add-in publish with a library's own project SDK (`ExcelDnaBrowserSdk`).
+
+An author changes little: questions and forms are awaited (`MessageBox.ShowAsync`, `ShowDialogAsync`), and ActiveX,
+Windows API calls and control libraries that use them stay behind. Without a message or a Timer of the pane nothing is
+drawn, so a download that ends shows at the next event. WPF-NT of the same group was only tried by itself, not in a pane.

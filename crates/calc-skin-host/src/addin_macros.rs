@@ -44,7 +44,7 @@ impl AddinMacros {
         let panes = addin.map(|addin| state.addin_panes(addin));
         let model = self.model(&state, before.workbook, level);
         let workbook = Rc::new(AddinWorkbook::new(model.clone(), self.objects.clone(), panes.clone()));
-        let ran = state.session_mut().with_macro_history(format!("add-in:{name}"), name, |session| {
+        let ran = state.session_mut().with_addin_history(name, |session| {
             model.with_event_session(session, false, || run(workbook))
         });
         state.record_macro_changes(before, name);
