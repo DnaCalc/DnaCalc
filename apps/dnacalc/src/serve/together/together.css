@@ -20,3 +20,5 @@
 .together-chat, .together-name { border: 1px solid #adb5bd; border-radius: 12px; padding: 4px 10px; font: inherit; width: 120px; background: #fff; color: #1f2933; order: 99; }
 .together-name { order: 0; }
 @media (prefers-reduced-motion: reduce) { .together-layer > * { transition: none; animation: none; } }
+.together-whisper { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 50; padding: 8px 14px; border-radius: 8px; color: #fff; background: #1f2933; font: 13px/1.3 "Segoe UI", system-ui, sans-serif; box-shadow: 0 3px 14px #0004; }
+.together-whisper[hidden] { display: none; }

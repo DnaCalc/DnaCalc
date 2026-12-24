@@ -225,6 +225,9 @@ impl Game {
                 // Somebody has it: the others get a last chance.
                 if exact > 0 {
                     self.left = self.left.min(LAST_SECONDS);
+                    if let Some(robot) = &mut self.robot {
+                        robot.starts = robot.starts.min(Instant::now() + Duration::from_secs(2));
+                    }
                 }
                 if self.left == 0 || exact > 0 && exact == self.names.iter().filter(|name| !name.is_empty()).count() {
                     self.close(room);

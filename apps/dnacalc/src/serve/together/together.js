@@ -4,8 +4,11 @@
   "use strict";
   var room = window.__dnacalcRoom;
   if (!room) { return; }
+  // The workbook lives in the server and outlasts this page, so the page's own journal of edits has nothing to bring
+  // back: replaying it after a reload would enter old work over everybody's.
+  try { ["current", "recovered"].forEach(function (slot) { localStorage.removeItem("dna.journal." + slot); }); } catch { /* no storage */ }
   var you = null, people = [], cards = new Map(), flashes = [];
-  var layer, bar, chat;
+  var layer, bar, chat, whisper, quiet;
 
   function make(kind, name, parent) {
     var element = document.createElement(kind);
@@ -202,6 +205,9 @@
     bar = make("div", "together-bar", document.body);
     bar.setAttribute("role", "group");
     bar.setAttribute("aria-label", "People in this workbook");
+    whisper = make("div", "together-whisper", document.body);
+    whisper.setAttribute("role", "status");
+    whisper.hidden = true;
     chat = make("input", "together-chat", bar);
     chat.placeholder = "Say something";
     chat.maxLength = 160;
@@ -233,6 +239,12 @@
         put(held.chip, person.name + (person.id === you ? " (you)" : ""));
         held.chip.title = person.id === you ? "Change your name" : person.name + " is at " + person.sheet + "!" + person.active + ". Click to go there.";
       });
+      if (news.whisper) {
+        put(whisper, news.whisper);
+        whisper.hidden = false;
+        clearTimeout(quiet);
+        quiet = setTimeout(function () { whisper.hidden = true; }, 3500);
+      }
       news.edits.forEach(function (edit) {
         if (edit.by === you) { return; }
         var who = people.find(function (person) { return person.id === edit.by; });

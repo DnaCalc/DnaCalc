@@ -75,6 +75,10 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             }
             "--game" => together.get_or_insert_default().game = true,
             "--robot" => together.get_or_insert_default().robot = true,
+            "--show" => {
+                let names = args.next().ok_or("--show needs names, such as Ada,Ben")?;
+                together.get_or_insert_default().show = names.split(',').map(str::to_owned).collect();
+            }
             "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
             SERVE_MACRO_LEVEL_FLAG => {
                 let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
@@ -99,6 +103,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         }
     };
     let deployment = calc_platform_desktop::deployment::read(deployment.map(Path::new))?;
+    let show = together.as_ref().map(|together| together.show.clone()).unwrap_or_default();
     let mut runner = Runner::bind_with_addins(page, port, addins, policy, regional, together)?;
     if let Some(source) = deployment {
         runner.deploy(&source)?;
@@ -110,6 +115,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     out.flush().map_err(|e| e.to_string())?;
+    together::show(&runner.url(), &show);
     runner.run()
 }
 
@@ -1467,6 +1473,84 @@ mod tests {
         for thread in threads {
             thread.join().unwrap();
         }
+    }
+
+    /// Native-only: `serve --together`: two pages edit one workbook, each with its own selection, an edit made on an older
+    /// picture still goes in, and Undo takes back a person's own entry although somebody else's came after it.
+    #[test]
+    fn together_two_pages_share_a_workbook_and_each_undoes_its_own() {
+        use calc_skin::grid::{Key, Sheet};
+        use calc_skin::{Batch, Change, ModelChange, Operation, Revision, WorkbookQuery, WorkbookRequest};
+        let runtime = american_runtime();
+        let addins = ApplicationAddins::load(&[], MacroSecurity::Off, &NO_DOCUMENT).unwrap();
+        let mut owner = Owner {
+            runtime,
+            conns: BTreeMap::new(),
+            desk: startup_desk(&VbaAddins::default(), &addins),
+            addins,
+            vba: VbaAddins::default(),
+            policy: MacroPolicy::default(),
+            active: None,
+            bound: None,
+            macros: Default::default(),
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            agents: String::new(),
+            invitation: Some(Default::default()),
+            room: None,
+            pace: Default::default(),
+        };
+        let mut outs = Vec::new();
+        for id in [1, 2] {
+            let (out, replies) = mpsc::channel();
+            outs.push(replies);
+            owner.handle(ToOwner::Join(id, out));
+            owner.handle(ToOwner::Text(id, calc_skin_host::SKIN_HANDSHAKE.into()));
+            let hello = serde_json::to_string(&calc_skin::Envelope::hello(1)).unwrap();
+            owner.handle(ToOwner::Text(id, hello));
+        }
+        let ask = |owner: &mut Owner, id: u64, request: WorkbookRequest| -> calc_skin::Message {
+            while outs[id as usize - 1].try_recv().is_ok() {}
+            let envelope = calc_skin::Envelope::new(7, calc_skin::Message::WorkbookRequest(request));
+            owner.handle(ToOwner::Text(id, serde_json::to_string(&envelope).unwrap()));
+            for out in outs[id as usize - 1].try_iter() {
+                match out {
+                    Out::Post(_, control, bytes) => {
+                        let packet = calc_skin::decode(control.as_bytes(), bytes).unwrap();
+                        if packet.envelope.request == 7 { return packet.envelope.message; }
+                    }
+                    Out::Fail(reason) => panic!("{reason}"),
+                    _ => {}
+                }
+            }
+            panic!("no reply")
+        };
+        let sheet = Sheet::of(owner.runtime.session_of(owner.runtime.active_workbook().unwrap()).unwrap().borrow().host().sheets()[0].id());
+        let at = |row| Key(sheet.0, sheet.1, row, 1);
+        let enter = |id: u64, base: u64, row, text: &str| WorkbookRequest::Commit(Batch {
+            id: id.to_string(), workbook: None, base: Some(Revision(base)), expects: Vec::new(), selection_seq: None, label: None,
+            changes: vec![Change::Model(ModelChange::Enter { at: at(row), text: text.into(), over: true })],
+        });
+        let held = |owner: &mut Owner, row| {
+            let budget = calc_skin::Budget { cells: 64, nodes: 64, edges: 64, bytes: 65_536, millis: 1_000 };
+            match ask(owner, 1, WorkbookRequest::Ask { query: WorkbookQuery::Formula { at: at(row) }, budget }) {
+                calc_skin::Message::WorkbookReply(calc_skin::WorkbookReply::Answer(answer)) => answer.body["input"].as_str().unwrap().to_owned(),
+                other => panic!("{other:?}"),
+            }
+        };
+        let done = |message: calc_skin::Message| assert!(!matches!(message, calc_skin::Message::Failure(_)), "{message:?}");
+        done(ask(&mut owner, 1, enter(1, 0, 1, "ada")));
+        done(ask(&mut owner, 2, enter(1, 0, 2, "ben")));
+        assert_eq!((held(&mut owner, 1), held(&mut owner, 2)), ("ada".into(), "ben".into()));
+        done(ask(&mut owner, 1, WorkbookRequest::Run(Operation::Undo)));
+        assert_eq!((held(&mut owner, 1), held(&mut owner, 2)), (String::new(), "ben".into()), "Ben's entry came later and stays");
+        done(ask(&mut owner, 1, WorkbookRequest::Run(Operation::Redo)));
+        done(ask(&mut owner, 2, enter(2, 0, 1, "mine now")));
+        let refused = ask(&mut owner, 1, WorkbookRequest::Run(Operation::Undo));
+        assert!(matches!(refused, calc_skin::Message::Failure(_)), "{refused:?}");
+        assert_eq!(held(&mut owner, 1), "mine now", "nobody undoes what somebody else wrote over it");
+        owner.handle(ToOwner::Leave(1));
+        owner.handle(ToOwner::Leave(2));
+        assert!(owner.runtime.active_workbook().is_some(), "the workbook stays when everybody has gone");
     }
 
     /// Native-only: a recompiled C add-in loaded at start computes in both workbook channels.

@@ -38,6 +38,25 @@ pub(super) struct Invitation {
     pub file: Option<(String, Vec<u8>)>,
     pub game: bool,
     pub robot: bool,
+    /// Open a browser window for each of these names.
+    pub show: Vec<String>,
+}
+
+/// Open the shared workbook in a window for each name: side by side in Edge on Windows, else in the usual browser.
+pub(super) fn show(url: &str, names: &[String]) {
+    for (at, name) in names.iter().enumerate() {
+        let url = format!("{url}?name={}", percent_encoding::utf8_percent_encode(name, percent_encoding::NON_ALPHANUMERIC));
+        let opened = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/C", "start", "", "msedge", &format!("--app={url}"), "--window-size=960,1000"])
+                .arg(format!("--window-position={},0", at * 960)).spawn()
+        } else {
+            std::process::Command::new("xdg-open").arg(&url).spawn()
+        };
+        if let Err(reason) = opened {
+            eprintln!("no browser started for {name} ({reason}); open the address yourself");
+        }
+    }
 }
 
 pub(super) type Seat = (u64, u32);
@@ -52,6 +71,8 @@ struct Person {
     said: Option<(String, Instant)>,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// What to tell this person alone: what their Undo did, since the page names the workbook's last step instead.
+    whisper: Option<String>,
 }
 
 /// One change a person made.
@@ -191,6 +212,16 @@ impl Room {
     }
 
     fn note(&mut self, number: u32, cells: &[Key], how: &str) {
+        if how != "changed"
+            && let Some(person) = self.people.values_mut().find(|person| person.number == number)
+        {
+            let done = if how == "undid" { "Took back" } else { "Made again:" };
+            person.whisper = Some(match cells {
+                [] => format!("{done} your last change."),
+                [at] => format!("{done} your {}.", a1(*at)),
+                [at, rest @ ..] => format!("{done} your {} and {} more.", a1(*at), rest.len()),
+            });
+        }
         let sheets = self.sheets();
         let sheet = cells.first().and_then(|at| sheets.iter().find(|(sheet, _)| *sheet == Sheet(at.0, at.1)));
         self.edits.push(json!({
@@ -276,7 +307,11 @@ impl Room {
             }
             Message::WorkbookRequest(WorkbookRequest::Run(operation @ (Operation::Undo | Operation::Redo))) => {
                 let back = matches!(operation, Operation::Undo);
-                return match self.step(seat, back, skin, control) {
+                let done = self.step(seat, back, skin, control);
+                if let (Err(Refusal::Excel { reason }), Some(person)) = (&done, self.people.get_mut(&seat)) {
+                    person.whisper = Some(reason.clone());
+                }
+                return match done {
                     Ok(Some(posts)) => posts,
                     Ok(None) => answer(Message::WorkbookReply(WorkbookReply::Stamp(self.stamp()))),
                     Err(reason) => answer(Message::Failure(reason)),
@@ -396,13 +431,14 @@ impl Room {
         }
         self.told_at = Instant::now();
         let people = Value::Array(self.people_now()).to_string();
-        if people == self.told && self.edits.is_empty() {
+        if people == self.told && self.edits.is_empty() && self.people.values().all(|person| person.whisper.is_none()) {
             return;
         }
         let edits = Value::Array(std::mem::take(&mut self.edits));
-        for (seat, person) in &self.people {
+        for (seat, person) in &mut self.people {
+            let whisper = Value::from(person.whisper.take());
             if let Some(conn) = conns.get(&seat.0) {
-                let _ = conn.out.send(Out::Room(format!("{{\"you\":{},\"people\":{people},\"edits\":{edits}}}", person.number)));
+                let _ = conn.out.send(Out::Room(format!("{{\"you\":{},\"people\":{people},\"edits\":{edits},\"whisper\":{whisper}}}", person.number)));
             }
         }
         self.told = people;
@@ -455,6 +491,7 @@ impl Owner {
             said: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            whisper: None,
         });
         room.told.clear();
         Ok(Entry::Skin(WireSession::from_host(host), room.book))
