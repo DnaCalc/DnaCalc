@@ -32,7 +32,7 @@ struct Level {
 struct ValueSort {
     measure: usize,
     descending: bool,
-    /// The column whose values decide, as its source items from the outermost; empty for the totals of the rows.
+    /// The line of the other axis whose values decide, as its source items from the outermost; empty for the totals.
     across: Vec<usize>,
 }
 
@@ -209,8 +209,10 @@ struct Walker<'a> {
     /// The source items that occur together, of every length.
     present: &'a BTreeSet<Vec<usize>>,
     captions: &'a [String],
-    /// The totals of the rows, for inner items in the order of a value.
-    totals: Option<&'a Totals>,
+    /// The levels are those of the columns.
+    columns: bool,
+    /// The totals, for items in the order of a value.
+    totals: &'a Totals,
     kinds: Vec<&'a str>,
     /// How many leading levels already show the labels of the current path.
     printed: usize,
@@ -232,30 +234,21 @@ impl Walker<'_> {
             .filter(|path| path.len() == source.len() + 1)
             .map(|path| path[source.len()])
             .collect();
-        if let (Some(ValueSort { measure, descending, across }), Some(totals)) = (&here.sort, self.totals) {
+        if let Some(ValueSort { measure, descending, across }) = &here.sort {
+            let totals = self.totals;
             let (measure, descending) = (*measure, *descending);
-            // An item without a value in the column counts as the least; such items are equal (Excel 16.0.20625,
-            // dc-2y7n7).
-            let mut empty = false;
             found.sort_by_key(|&child| (here.groups[child].old, here.groups[child].first));
             let mut scored = found.into_iter().map(|child| {
                 let path = [source, &[child]].concat();
-                match totals.get(&(path, across.clone(), measure)).map(|total| total.result(self.kinds[measure])).as_ref().map(CalcValue::core_ref) {
-                    None if !across.is_empty() => {
-                        empty = true;
-                        Ok((child, 0.0))
-                    }
+                let place = if self.columns { (across.clone(), path, measure) } else { (path, across.clone(), measure) };
+                match totals.get(&place).map(|total| total.result(self.kinds[measure])).as_ref().map(CalcValue::core_ref) {
+                    // An empty cell counts as zero (Excel 16.0.20625, dc-2y7n7).
+                    None if !across.is_empty() => Ok((child, 0.0)),
+                    Some(calc_value::CoreRef::Empty) if !across.is_empty() => Ok((child, 0.0)),
                     Some(calc_value::CoreRef::Number(number)) if number.is_finite() => Ok((child, number)),
                     _ => Err(refusal("pivot", "A nonnumeric value-sort total is not modelled")),
                 }
             }).collect::<Result<Vec<_>, _>>()?;
-            // How Excel orders an empty cell among zeros and negative totals is not measured.
-            let filled_low = scored.iter().any(|&(child, total)| {
-                total <= 0.0 && totals.contains_key(&([source, &[child]].concat(), across.clone(), measure))
-            });
-            if empty && filled_low {
-                return Err(refusal("pivot", "A value sort of empty cells among zeros or negative totals is not modelled"));
-            }
             super::records::by_value(&mut scored, |&(_, total)| total, descending);
             found = scored.into_iter().map(|(child, _)| child).collect();
         }
@@ -332,17 +325,32 @@ impl Walker<'_> {
     }
 }
 
+/// For each level, the source items of the line of the other axis that its value sort names (`PivotField::sort_at`), from
+/// the outermost field inwards.
+fn sorted_lines(table: &PivotTable, levels: &[Level], others: &[Level]) -> Result<Vec<Vec<usize>>, PivotIssue> {
+    levels.iter().map(|level| {
+        let Some(field) = level.field.filter(|_| level.sort.is_some()) else { return Ok(Vec::new()) };
+        let named = &table.fields[field].sort_at;
+        others.iter().filter_map(|other| Some((other.field?, other))).take(named.len()).map(|(field, other)| {
+            let item = named.iter().find(|(own, _)| *own as usize == field)?.1;
+            other.groups.iter().position(|group| group.shared == item && !group.hidden)
+        }).collect::<Option<Vec<_>>>().filter(|across| across.len() == named.len())
+            .ok_or_else(|| refusal(&table.part, "The row or column that a field is sorted by is not shown"))
+    }).collect()
+}
+
 /// The lines of one axis, with its grand totals.
 fn lines(
     levels: &[Level],
     present: &BTreeSet<Vec<usize>>,
-    totals: Option<&Totals>,
+    columns: bool,
+    totals: &Totals,
     table: &PivotTable,
     captions: &[String],
     grand: bool,
 ) -> Result<Vec<Line>, PivotIssue> {
     let mut walker = Walker {
-        levels, present, captions, totals, printed: 0, lines: Vec::new(),
+        levels, present, captions, columns, totals, printed: 0, lines: Vec::new(),
         kinds: table.data_fields.iter().map(|data| data.subtotal.as_str()).collect(),
     };
     if levels.is_empty() {
@@ -470,7 +478,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
                         .any(|item| item.collapsed && item.kind == "data" && item.index == Some(group.shared))).collect();
                     let one_column = !saved.sort_at.is_empty();
                     if (at > 0 || one_column) && let Some(measure) = saved.sort_measure {
-                        if !rows || (one_column && level.show_all) {
+                        if (!rows && !one_column) || (one_column && level.show_all) {
                             return Err(bad("This value sort layout is not modelled"));
                         }
                         level.sort = Some(ValueSort {
@@ -502,19 +510,14 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         Ok(found)
     };
     let mut rows = levels(&table.row_fields, true)?;
-    let columns = levels(&table.column_fields, false)?;
-    for level in &mut rows {
-        let (Some(field), Some(sort)) = (level.field, level.sort.as_mut()) else { continue };
-        let named = &table.fields[field].sort_at;
-        // The column is named by its items from the outermost field inwards.
-        sort.across = columns.iter().filter_map(|column| Some((column.field?, column))).take(named.len())
-            .map(|(field, column)| {
-                let item = named.iter().find(|(other, _)| *other as usize == field)?.1;
-                column.groups.iter().position(|group| group.shared == item && !group.hidden)
-            }).collect::<Option<Vec<_>>>().filter(|across| across.len() == named.len())
-            .ok_or_else(|| bad("The column that a field is sorted by is not shown"))?;
+    let mut columns = levels(&table.column_fields, false)?;
+    let (row_lines, column_lines) = (sorted_lines(table, &rows, &columns)?, sorted_lines(table, &columns, &rows)?);
+    for (level, across) in rows.iter_mut().zip(row_lines).chain(columns.iter_mut().zip(column_lines)) {
+        if let Some(sort) = &mut level.sort {
+            sort.across = across;
+        }
     }
-    let rows = rows;
+    let (rows, columns) = (rows, columns);
     let values_level = |levels: &[Level]| levels.iter().any(|level| level.field.is_none());
     if (captions.len() > 1) != (values_level(&rows) || values_level(&columns)) {
         return Err(bad("Invalid Values position"));
@@ -580,8 +583,8 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     if shows.iter().enumerate().any(|(measure, show)| show.is_some() && erroneous(measure)) {
         return Err(bad("Errors in values that are shown as a calculation are not modelled"));
     }
-    let row_lines = lines(&rows, &row_paths, Some(&totals), table, &captions, on("rowGrandTotals", true))?;
-    let column_lines = lines(&columns, &column_paths, None, table, &captions, on("colGrandTotals", true))?;
+    let row_lines = lines(&rows, &row_paths, false, &totals, table, &captions, on("rowGrandTotals", true))?;
+    let column_lines = lines(&columns, &column_paths, true, &totals, table, &captions, on("colGrandTotals", true))?;
 
     let source_columns = columns.iter().any(|level| level.field.is_some());
     let header = if source_columns { columns.len() as u32 + 1 } else { 1 };

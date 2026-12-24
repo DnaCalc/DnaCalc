@@ -3361,8 +3361,36 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!(held.options.len(), options.len() + 1);
     assert!(held.options.contains(&PivotOption::BandedRows) && options.iter().all(|option| held.options.contains(option)));
 
+    // From a value: what it shows, a sort from it, and Value Field Settings.
+    use calc_skin::{PivotBase, PivotCalculation, PivotCellSort, PivotShown};
+    let cell = |row, column| ask(&connection, query::PivotCellAt { at: at(row, column) });
+    let value = |row| at(row, held.area.1.3);
+    let first = (20..30).find(|&row| cell(row, held.area.1.3).is_some_and(|cell| cell.value.is_some())).unwrap();
+    change(31, ModelChange::SortPivotFrom { at: value(first), descending: true }).unwrap();
+    let sorted = cell(first, held.area.1.3).unwrap();
+    assert_eq!(sorted.sort, Some(PivotCellSort { field: 1, content: calc_skin::FilterContent::Number, sorted: Some(true) }));
+    assert_eq!([first, first + 1].map(|row| text(row, held.area.0.3).unwrap()), ["Milk", "Tea"]);
+    let settings = || ask(&connection, query::PivotValueAt { at: value(first), value: sorted.value.unwrap() }).unwrap();
+    assert_eq!((settings().shown, settings().bases.len()), (PivotShown::default(), 1));
+    let shown = PivotShown { calculation: PivotCalculation::Difference, field: Some(1), item: Some(PivotBase::Previous) };
+    let edit = PivotEdit::Value { value: sorted.value.unwrap(), summary: Some(PivotSummary::Max), caption: Some("Step".into()), shown: Some(shown) };
+    change(32, ModelChange::ChangePivot { at: top, change: edit }).unwrap();
+    assert_eq!(settings().shown, shown);
+    let step = facts(20, 2).unwrap().arrangement.values[sorted.value.unwrap() as usize].clone();
+    assert_eq!((step.summary, step.caption.as_str()), (PivotSummary::Max, "Step"));
+    // Change Data Source: without the last record.
+    change(33, ModelChange::ChangePivot { at: top, change: PivotEdit::Source(Area(at(1, 1), at(3, 3))) }).unwrap();
+    assert_eq!(facts(20, 2).unwrap().source.as_deref(), Some("Sheet1!A1:C3"));
+    assert_eq!(cell(1, 1), None);
+    // With a field in the columns no filter arrow stands in the first cell, which names the table all the same.
+    let values = facts(20, 2).unwrap().arrangement.values;
+    change(34, ModelChange::ArrangePivot { at: top, arrangement: PivotArrangement { rows: vec![Field(1)], columns: vec![Field(0)], filters: Vec::new(), values: vec![values[0].clone()] } }).unwrap();
+    let crossed = facts(20, 2).unwrap();
+    change(35, ModelChange::ChangePivot { at: crossed.area.0, change: PivotEdit::Option { option: PivotOption::BandedRows, on: false } }).unwrap();
+    assert!(!facts(20, 2).unwrap().options.contains(&PivotOption::BandedRows));
+
     // An empty PivotTable on a sheet of its own, which is the one shown.
-    change(11, ModelChange::InsertPivot { source: Area(at(1, 1), at(4, 3)), to: None }).unwrap();
+    change(36, ModelChange::InsertPivot { source: Area(at(1, 1), at(4, 3)), to: None }).unwrap();
     let summary = ask(&connection, query::Summary);
     assert_eq!(summary.sheets.len(), 2);
     let first = Key(summary.sheets[0].sheet.0, summary.sheets[0].sheet.1, 3, 1);
@@ -3377,7 +3405,7 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!(shown(&summary.sheets[0]), (vec![held.area], vec![name(&held.name, true)]));
     assert_eq!(shown(&summary.sheets[1]).1, [name("Totals", false)]);
     let arrangement = PivotArrangement { rows: vec![Field(0)], ..Default::default() };
-    change(12, ModelChange::ArrangePivot { at: first, arrangement }).unwrap();
+    change(37, ModelChange::ArrangePivot { at: first, arrangement }).unwrap();
     assert_eq!(shown(&summary.sheets[0]).1, [name(&held.name, false)]);
 }
 

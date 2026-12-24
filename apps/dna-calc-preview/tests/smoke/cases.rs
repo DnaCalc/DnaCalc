@@ -25984,6 +25984,65 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "18"), Check::Text("[data-cell=B4]", "running")],
     },
+    // dc-2y7n7: what a PivotTable's cells offer: rows B4 East and B5 West, the quarters in C and D, the totals in E and row 6.
+    Case {
+        name: "A PivotTable's own menu sorts by a column's values and opens Value Field Settings, and it takes another source",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "12")),
+            Action::ContextClick("[data-cell=C4]", false),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']", true)),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-descending']", "Sort Largest to Smallest")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-descending']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
+            Action::Wait(Check::Text("[data-cell=C4]", "20")),
+            // A label is sorted by its own text.
+            Action::ContextClick("[data-cell=B5]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-ascending']", "Sort A to Z")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-ascending']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "East")),
+            // Running Total In Region: the second row shows both.
+            Action::ContextClick("[data-cell=C4]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-value'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='pivot-value.name']", "Sum of Amount")),
+            Action::Click("[role=tab][value='show']"),
+            Action::Wait(Check::Rendered("[data-field='pivot-value.shown']", true)),
+            Action::Choose("[data-field='pivot-value.shown']", "running-total"),
+            Action::Wait(Check::Js("the dialog has the choice", "__dnaProbe().dialog.fields['pivot-value.shown'] === 'running-total'")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=C5]", "32")),
+            Action::ContextClick("[data-cell=C5]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-value'][data-dialog-ready='true']", true)),
+            Action::Click("[role=tab][value='show']"),
+            Action::Wait(Check::Value("[data-field='pivot-value.shown']", "running-total")),
+            Action::Wait(Check::Rendered("[data-field='pivot-value.shown']", true)),
+            Action::Choose("[data-field='pivot-value.shown']", "none"),
+            Action::Wait(Check::Js("the dialog has the choice", "__dnaProbe().dialog.fields['pivot-value.shown'] === 'none'")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
+            // Without the last record.
+            Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableData.PivotTableEditDataSource"]),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-source'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='insert-pivot.range']", "Src!A1:D5")),
+            Action::Into("[data-field='insert-pivot.range']", "Src!$A$1:$D$4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=E6]", "40")),
+        ],
+        checks: &[Check::Text("[data-cell=D5]", ""), Check::Absent("[data-dnacalc=refusal]")],
+    },
     // dc-a6y26: Alt was dropped before a cell had the keys, and while an entry was on its way.
     Case {
         name: "Classic takes Alt in its turn, as the first key of all and right after entries",
@@ -26024,7 +26083,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 681;
+const DIALOG_CASES: usize = 682;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30635,6 +30694,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("dotnet-add-in", 676),
     dialog_single_case("classic-pivot-fields", 677),
     dialog_single_case("classic-stop-macro", 678),
-    dialog_single_case("classic-alt-in-turn", 679),
-    dialog_single_case("classic-address-after-entries", 680),
+    dialog_single_case("classic-pivot-menu", 679),
+    dialog_single_case("classic-alt-in-turn", 680),
+    dialog_single_case("classic-address-after-entries", 681),
 ];
