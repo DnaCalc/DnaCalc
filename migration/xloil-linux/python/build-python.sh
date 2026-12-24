@@ -7,7 +7,10 @@ PY=$OUT/py; PO=$OUT/py-obj; HO=$OUT/host-obj; GEN=$OUT/hostgen; mkdir -p $PO $HO
 [ -f $PY/Main.cpp ] || "$HERE/python/prepare-python-sources.sh" "$R/libs/xlOil_Python" "$PY"
 NUMPY=$(python3 -c 'import numpy; print(numpy.get_include())')
 PYFLAGS="-I $PY -I $D/pybind11-xloil/include -I $NUMPY $(python3-config --includes)"
-PYLIB=${PYLIB:--lpython3.14}
+# Any CPython that has its shared library: `python3` on PATH decides, or PYLIB.
+PYVER=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+PYLIB=${PYLIB:--L$(python3 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))') -lpython$PYVER}
+PYSO="-DXLOIL_LIBPYTHON=\"libpython$PYVER.so.1.0\""
 fail=0
 # 1. the xlOil_Python objects (COM, ribbon, image and workbook-linked sources stay out)
 cd $PY
@@ -31,11 +34,11 @@ nm -D --defined-only $OUT/libxloil_core.so | awk '{print $3}' | sort -u > $GEN/c
 comm -23 $GEN/undef_all.txt $GEN/core_defs.txt > $GEN/missing.txt
 python3 $HERE/python/host/gen_unavailable.py $GEN/missing.txt > $GEN/unavailable.S
 g++ -c $GEN/unavailable.S -o $HO/unavailable.o.tmp && mv $HO/unavailable.o.tmp $GEN/unavailable.o
-g++ $LINKFLAGS -o $OUT/libxloil_host.so $OBJS $GEN/unavailable.o -L$OUT -lxloil_core $PYLIB -Wl,--no-undefined -Wl,-rpath,$OUT 2>&1 \
+g++ $LINKFLAGS -o $OUT/libxloil_host.so $OBJS $GEN/unavailable.o -L$OUT -lxloil_core $PYLIB -Wl,--no-undefined '-Wl,-rpath,$ORIGIN' 2>&1 \
   | grep "undefined reference" | sed 's/.*undefined reference to .//' | sort -u | head -20
 rm -f $OUT/x.so; echo "stubbed symbols: $(wc -l < $GEN/missing.txt)"
 # 4. the test XLL (xlAutoOpen starts xlOil_Python) and the Python module it imports
-g++ $COMMON $LINKFLAGS -o $OUT/xloil_py_test.xll $HERE/python/driver/xloil_py_test.cpp $OUT/wlibc16.o $OUT/wstring_inst.o \
+g++ $COMMON "$PYSO" $LINKFLAGS -o $OUT/xloil_py_test.xll $HERE/python/driver/xloil_py_test.cpp $OUT/wlibc16.o $OUT/wstring_inst.o \
   -L$OUT -lxloil_host -lxloil_core -Wl,-rpath,$OUT -Wl,--no-undefined 2>&1 | head -20
 cp $HERE/python/driver/xloil_py_test.py $OUT/
 # the plugin xlOil_Python is this library (it carries the host layer too): the plugin loader looks for lib<name>.so
@@ -43,3 +46,13 @@ ln -sf libxloil_host.so $OUT/libxloil_python.so
 # the XLL that loads it from its settings file (dc-vengg)
 g++ $COMMON $LINKFLAGS -o $OUT/xloil_plugin_test.xll $HERE/python/driver/xloil_plugin_test.cpp $OUT/wlibc16.o $OUT/wstring_inst.o \
   -L$OUT -lxloil_host -lxloil_core -Wl,-rpath,$OUT -Wl,--no-undefined 2>&1 | head -20
+# the folder to give to someone who writes add-ins in Python: xlOil.xll, to be copied and renamed, and lib with xlOil
+KIT=$OUT/kit; rm -rf $KIT; mkdir -p $KIT/lib/python
+g++ $COMMON $LINKFLAGS -s -o $KIT/xlOil.xll $HERE/python/driver/xloil_addin.cpp $OUT/wlibc16.o $OUT/wstring_inst.o \
+  -L$OUT -lxloil_host -lxloil_core '-Wl,-rpath,$ORIGIN/lib' -Wl,--no-undefined 2>&1 | head -20
+for lib in core host; do strip --strip-unneeded -o $KIT/lib/libxloil_$lib.so $OUT/libxloil_$lib.so; done
+ln -s libxloil_host.so $KIT/lib/libxloil_python.so
+cp -r $R/libs/xlOil_Python/Package/xloil $KIT/lib/python/
+cp $HERE/python/driver/MyFunctions.py $KIT/; cp $KIT/xlOil.xll $KIT/MyFunctions.xll
+cp $R/LICENSE* $KIT/lib/ 2>/dev/null
+echo "Built for Python $PYVER" > $KIT/lib/python-version

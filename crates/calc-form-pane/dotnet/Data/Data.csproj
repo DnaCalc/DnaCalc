@@ -8,15 +8,15 @@
     <LangVersion>latest</LangVersion>
     <ExcelDnaBrowserTrim>true</ExcelDnaBrowserTrim>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''">
     <ExcelDnaBrowserManaged>$(ExcelDna)/ExcelDna.Loader/bin/Release/net10.0</ExcelDnaBrowserManaged>
   </PropertyGroup>
-  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0'" />
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
   <ItemGroup>
     <Compile Include="../DnaPane.cs;../FormPane.cs" />
     <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" GeneratePathProperty="true" ExcludeAssets="build;buildTransitive" />
   </ItemGroup>
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''">
     <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaBrowserManaged)/ExcelDna.Integration.dll" />
     <ProjectReference Include="$(ExcelLibrary)" />
   </ItemGroup>
@@ -27,5 +27,11 @@
     <Content Include="$(PkgSQLitePCLRaw_lib_e_sqlite3)/runtimes/win-x64/native/e_sqlite3.dll" Link="x64/e_sqlite3.dll" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(PkgSQLitePCLRaw_lib_e_sqlite3)/runtimes/win-x86/native/e_sqlite3.dll" Link="x86/e_sqlite3.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.targets" Condition="'$(TargetFramework)' == 'net10.0'" />
+  <!-- Without ExcelDna: a Linux add-in, packed/*.xll, from the packages that migration/exceldna-linux/build.sh makes. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' == ''">
+    <PackageReference Include="ExcelDna.AddIn.Linux" Version="0.1.0-linux" />
+    <PackageReference Include="DnaCalc.Excel" Version="0.1.0-linux" />
+    <Content Include="$(PkgSQLitePCLRaw_lib_e_sqlite3)/runtimes/linux-x64/native/libe_sqlite3.so" Link="packed/libe_sqlite3.so" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.targets" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
 </Project>
