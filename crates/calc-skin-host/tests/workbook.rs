@@ -11736,6 +11736,44 @@ fn dc_7agsh__a_new_table_row_has_the_checkbox_and_formats_of_its_columns() {
     assert_eq!((look(&host, 13, 8).3, look(&host, 13, 8).4), (true, true));
 }
 
+/// Native-only: reads a part of the saved file through calc-doc. Excel refused files with checkboxes that DNA Calc saved on
+/// 24 December 2026, as this one, and opened them once both lists of complements had their `extRef`. Any save adds it.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_sdceu__a_saved_file_has_the_references_without_which_excel_refuses_its_checkboxes() {
+    let bags = |bytes: Vec<u8>| {
+        let package = calc_doc::open(Arc::new(calc_doc::MemorySource::new(bytes)), &calc_doc::OpenPolicy::default()).unwrap();
+        String::from_utf8(package.package().read_part("xl/featurePropertyBag/featurePropertyBag.xml").unwrap()).unwrap()
+    };
+    let refused = include_bytes!("fixtures/checkboxes-that-excel-refused.xlsx");
+    assert!(!bags(refused.to_vec()).contains("extRef"));
+    for (bytes, insert) in [(&refused[..], false), (&include_bytes!("fixtures/jobs-list.xlsx")[..], true)] {
+        let host = SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap());
+        let port = port(&host);
+        let summary = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let sheet = ask(&port, query::Summary).sheets[0].sheet;
+        let area = Area(Key(sheet.0, sheet.1, 5, 8), Key(sheet.0, sheet.1, 12, 8));
+        let change = if insert {
+            Change::Model(ModelChange::Checkboxes { areas: vec![area], change: calc_skin::CheckboxChange::Insert })
+        } else {
+            enter(Key(sheet.0, sheet.1, 30, 1), "1")
+        };
+        let mut request = batch(1, vec![change]);
+        (request.base, request.workbook) = (Some(summary.model), Some(summary.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let written = bags(saved);
+        for list in ["XFComplements", "DXFComplements"] {
+            assert!(written.contains(&format!("extRef=\"{list}MapperExtRef\"")), "{insert} {list}: {written}");
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
