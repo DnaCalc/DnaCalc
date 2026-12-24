@@ -125,6 +125,18 @@ impl Asked {
 
 /// The host's top modal question, drawn. The window mounts this once, over its views.
 pub fn mount_prompts(session: Session) -> impl IntoView {
+    // A job that holds nobody up, as the pane of an add-in asks for.
+    let begun = StoredValue::new(std::collections::BTreeSet::new());
+    Effect::new(move |_| {
+        for request in session.surfaces() {
+            if let SurfaceBody::Service(service) = request.body
+                && !request.modal
+                && begun.try_update_value(|begun| begun.insert(request.id)) == Some(true)
+            {
+                crate::services::run(session, request.id, service);
+            }
+        }
+    });
     let top = Memo::new(move |_| session.top_modal_surface());
     move || {
         let request = top.get()?;

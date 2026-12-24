@@ -91,7 +91,7 @@ use crate::json::Out;
 use crate::result::{CellResult, Provenance, ResultSet, RunIdentity};
 use crate::session::{CaptureSession, STAGE_ENVIRONMENT, STAGE_INVENTORY, STAGE_ISOLATION};
 use crate::typed::{MismatchClass, compare, value_out};
-use crate::value::{CalcValue, CoreValue, MAX_COLUMNS, MAX_ROWS, NumericMode, WorksheetErrorCode};
+use crate::value::{CalcValue, CoreValue, MAX_COLUMNS, MAX_ROWS, NumericMode, ProcessorModel, WorksheetErrorCode};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const REPORT_FORMAT: &str = "dnacalc-verdict-report";
@@ -1546,6 +1546,16 @@ impl VerdictReport {
         };
         let numeric_mode = match &self.numeric_mode {
             NumericMode::Fast => Out::Object(vec![("mode", Out::text("fast"))]),
+            NumericMode::Model(model) => Out::Object(vec![
+                ("mode", Out::text("model")),
+                (
+                    "processor",
+                    Out::text(match model {
+                        ProcessorModel::Intel => "intel",
+                        ProcessorModel::Amd => "amd",
+                    }),
+                ),
+            ]),
             NumericMode::Exact(target) => Out::Object(vec![
                 ("mode", Out::text("exact")),
                 ("excel_build", Out::text(target.excel_build())),

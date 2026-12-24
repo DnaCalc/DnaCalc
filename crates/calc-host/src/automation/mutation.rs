@@ -60,6 +60,24 @@ impl WorkbookAutomation {
             super::Access::Invocation(_) => Err(AutoError::not_modelled("xlCoerce of a macro in a formula", XL_SET_OWNER)),
         })
     }
+    /// The cells the person has selected, or the active cell, for the C API's `xlfSelection` and `xlfActiveCell`.
+    pub fn xl_selected(&self, whole: bool) -> Result<ReferenceLike, AutoError> {
+        let meta = self.metadata()?;
+        let window = self.selection_window(&self.application(), &meta);
+        let selection = self.runtime().windows.selection_cell(window).borrow().current.clone();
+        if whole && !selection.areas.is_empty() {
+            return ReferenceLike::from_areas(selection.areas).map_err(|why| AutoError::excel(1004, why.to_string()));
+        }
+        let active = selection.active.or_else(|| self.book_active(&meta));
+        active.map(ReferenceLike::cell).ok_or_else(|| AutoError::excel(1004, "no cell is active"))
+    }
+    /// Whether the cell holds a formula, for the C API's `GET.CELL(48)`.
+    pub fn xl_holds_formula(&self, at: calc_value::CellKey) -> Result<bool, AutoError> {
+        self.with_access(|access| match access {
+            super::Access::Session(session, _) => Ok(session.host().holds_formula(at)),
+            super::Access::Invocation(_) => Err(AutoError::not_modelled("GET.CELL of a macro in a formula", XL_SET_OWNER)),
+        })
+    }
     /// Writes constants into a C API reference through the workbook session.
     pub fn xl_set(
         &self,

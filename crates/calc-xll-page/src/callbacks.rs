@@ -419,6 +419,9 @@ impl<'a> Frame<'a> {
                 workbook.set(destination, values.get(1)).map_err(failed)?;
                 logical(true)
             }
+            XLF_ACTIVE_CELL | XLF_SELECTION | XLF_GET_CELL if self.workbook.is_some() => {
+                Ok(Write::Value(self.workbook.expect("it was just seen").look(function, values)?).into())
+            }
             XL_DNA_OBJECT => {
                 let workbook = self.workbook.ok_or_else(|| {
                     (INVALID_FUNCTION, "dc-4oxcr: an add-in's object model is there in its macros".into())
