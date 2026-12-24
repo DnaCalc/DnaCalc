@@ -31,6 +31,8 @@
     };
   }
   if (!host) { return; }
+  // The program runs the workbook and answers `characters` beside the page. A plain web server does neither.
+  window.__dnacalcNative = true;
   // The host may ask for print requests to be answered without the native print dialog (it blocks
   // the page until a person closes it). This script also runs in the print frame.
   if (window.__dnacalcNoPrintUi) {

@@ -94,10 +94,17 @@ mod browser {
         let script = js_sys::Reflect::get(&window, &JsValue::from_str("__dnaClassicWorker"))?
             .as_string()
             .ok_or("No workbook worker URL")?;
-        let options = WorkerOptions::new();
-        options.set_type(WorkerType::Module);
-        options.set_name("dnacalc-skin-v1");
-        let worker = Worker::new_with_options(&script, &options)?;
+        // web/boot.js starts it in a browser, before this program is here.
+        let early = js_sys::Reflect::get(&window, &"__dnaEarlyWorker".into())?.dyn_into::<Worker>().ok();
+        let worker = match early {
+            Some(worker) => worker,
+            None => {
+                let options = WorkerOptions::new();
+                options.set_type(WorkerType::Module);
+                options.set_name("dnacalc-skin-v1");
+                Worker::new_with_options(&script, &options)?
+            }
+        };
         // UserForms have a channel of their own to the worker (web/form-carrier.js).
         if let Ok(connect) = js_sys::Reflect::get(&window, &"__dnacalcConnectForms".into())?.dyn_into::<js_sys::Function>() {
             connect.call1(&JsValue::NULL, &worker)?;
@@ -163,6 +170,10 @@ mod browser {
             });
             worker.set_onerror(Some(fault.as_ref().unchecked_ref()));
             fault.forget();
+            if let Some(reason) = js_sys::Reflect::get(&worker, &"__dnaFault".into()).ok().and_then(|fault| fault.as_string()) {
+                state.refuse(Refusal::Transport(reason));
+                dna_kit::recovery::engine_stopped(state);
+            }
             let probe = Closure::<dyn FnMut() -> JsValue>::new(move || {
                 js_sys::JSON::parse(&dna_shell::workbook::probe(state).to_string()).unwrap_or(JsValue::NULL)
             });

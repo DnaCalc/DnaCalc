@@ -19797,6 +19797,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic starts an entry from text that arrives without a key in Ready mode",
         actions: &[
             Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Js("the caret is in the worksheet from the start", CARET_IN_SHEET)),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Value("name-box", "B2")),
             // The browser itself delivers such text at its caret only.
@@ -24244,6 +24245,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B3]", "East")),
             Action::Wait(Check::Text("[data-cell=B4]", "Q1")),
             Action::Wait(Check::Text("[data-cell=B6]", "West")),
+            // One arrow now filters two fields.
+            Action::ClickArrow("[data-cell=B2]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=column-entry-list][aria-label='Filter Region']", true)),
+            Action::Wait(Check::Rendered("[data-filter-entry=field]", true)),
+            Action::Choose("[data-filter-entry=field]", "1"),
+            Action::Wait(Check::Rendered("[data-dnacalc=column-entry-list][aria-label='Filter Quarter']", true)),
+            Action::Click("[data-dnacalc=column-entry-list] [data-filter-entry=cancel]"),
+            Action::Wait(Check::Absent("[data-dnacalc=column-entry-list]")),
             Action::DoubleClick("[data-cell=B3]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
         ],
@@ -26080,6 +26089,36 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Attr("[data-cell=D5]", "aria-selected", "true"),
         ],
     },
+    // The PC trial of 0.1.0.19083: the sheet went to row 26 when the rows came back.
+    Case {
+        name: "Undoing a filter leaves the start of the sheet below a frozen row",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Head\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}b\u{e007}b\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A13]", "b")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}wfr"),
+            Action::Wait(Check::Rendered("[data-cell=D1][class~=dna-frozen-row]", true)),
+            Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "data-filter-header", "true")),
+            Action::ClickArrow("[data-cell=A1]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=column-entry-list] [data-control=search]", true)),
+            Action::Wait(Check::Js("the list does not scroll sideways",
+                "getComputedStyle(document.querySelector('[data-dnacalc=column-entry-list]')).overflowX === 'hidden'")),
+            Action::Into("[data-dnacalc=column-entry-list] [data-control=search]", "b"),
+            Action::Click("[data-dnacalc=column-entry-list] [data-filter-entry=ok]"),
+            Action::WaitWorkbook(Check::Js("the first rows are hidden", "!document.querySelector('[data-cell=A5]')?.getBoundingClientRect().height")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A2]", "a")),
+        ],
+        checks: &[
+            Check::Js("row 2 stands below the frozen row", r#"(() => {
+                const at = cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect();
+                return Math.abs(at('A2').top - at('A1').bottom) <= 2;
+            })()"#),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     // The keys after F5 went into the cell while the dialog was opening, and those after its OK were lost.
     Case {
         name: "Classic keeps keys in order through Go To and into the cell it goes to",
@@ -26111,7 +26150,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 684;
+const DIALOG_CASES: usize = 685;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30725,6 +30764,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-pivot-menu", 679),
     dialog_single_case("classic-alt-in-turn", 680),
     dialog_single_case("classic-address-after-entries", 681),
-    dialog_single_case("classic-go-to-in-turn", 682),
-    dialog_single_case("classic-undo-in-turn", 683),
+    dialog_single_case("classic-filter-undo", 682),
+    dialog_single_case("classic-go-to-in-turn", 683),
+    dialog_single_case("classic-undo-in-turn", 684),
 ];

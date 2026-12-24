@@ -95,6 +95,10 @@ Two forms side by side (`file_page.rs` in `dna-shell`): what can be done with th
 
 Its controls are one form beside the pages (`printing/controls.rs` in `dna-grid`). What a person entered stays with the preview until the worksheet has it. After a change the last pages stay on the screen, and the controls wait, until the new pages are there. The pages themselves are still page elements.
 
+### Manage views
+
+One form in the panel at the side (`arranging.rs` in `dna-shell`). It shows the draft and keeps only what the draft doesn't have yet: a name until the keys leave its field, and a clicked box for one frame, since the draft may refuse it. A file comes in through the page's own file button, which is hidden.
+
 ### Side panels
 
 A panel is a form as wide as its place in the dock (`pane_form.rs` in `dna-kit`). Its owner gives a function that places the controls in the room there is, and it runs again when the size changes. One that needs more height scrolls. `FormView` has `beside` for it: the form opens without the focus and gives it up when the focus goes elsewhere. Navigation and the PivotTable Fields use a list whose rows open and close (`Kind::Tree`, CalcForms' `TreeList`). What can be dragged says so with a mark on its page element, and so does each place that takes it, so a drag needs nothing from the form.
@@ -103,7 +107,7 @@ All forms share one drawing surface, and a form that has not changed does not dr
 
 ### What still draws with page elements
 
-1. The view editor.
+The Studio, which writes views and skins as text.
 
 The formula bar and the Name Box stay the page's own text fields for now. A CalcForms field gets its keys through an unseen page field, and typing a formula, with input methods and dictation, is where a detour costs most and gains least.
 

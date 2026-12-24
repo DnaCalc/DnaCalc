@@ -2507,14 +2507,16 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::ContextClick(name, shift) => {
-            let element = session.element(&select(app, name))?;
-            let mut actions = vec![
-                json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},{"type":"pointerDown","button":2},{"type":"pointerUp","button":2}]}),
-            ];
-            if *shift {
-                actions.push(json!({"type":"key","id":"context-modifier","actions":[{"type":"keyDown","value":"\u{E008}"},{"type":"pause"},{"type":"pause"},{"type":"keyUp","value":"\u{E008}"}]}));
-            }
-            session.post("/actions", json!({"actions":actions}))?;
+            anew_if_stale(|| {
+                let element = session.element(&select(app, name))?;
+                let mut actions = vec![
+                    json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},{"type":"pointerDown","button":2},{"type":"pointerUp","button":2}]}),
+                ];
+                if *shift {
+                    actions.push(json!({"type":"key","id":"context-modifier","actions":[{"type":"keyDown","value":"\u{E008}"},{"type":"pause"},{"type":"pause"},{"type":"keyUp","value":"\u{E008}"}]}));
+                }
+                session.post("/actions", json!({"actions":actions}))
+            })?;
             Ok(())
         }
         Action::DoubleClick(name) | Action::HeldClick(name, _) => {
@@ -2526,18 +2528,12 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 clicks.push(json!({"type":"pointerDown","button":0}));
             }
             clicks.push(json!({"type":"pointerUp","button":0}));
-            let selector = select(app, name);
-            let press = |session: &Session| -> Result<Value, String> {
-                let mut actions = vec![json!({"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":session.element(&selector)?},"x":0,"y":0})];
+            anew_if_stale(|| {
+                let element = session.element(&select(app, name))?;
+                let mut actions = vec![json!({"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0})];
                 actions.extend(clicks.iter().cloned());
                 session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":actions}]}))
-            };
-            // The first step looks for the element, so a stale reference means that nothing was pressed: as in a click,
-            // the element that took its place is looked up once.
-            match press(session) {
-                Err(error) if error.contains("stale element reference") => press(session)?,
-                other => other?,
-            };
+            })?;
             Ok(())
         }
         Action::Drag(from, to) | Action::CtrlDrag(from, to)
@@ -3241,6 +3237,15 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Does a pointer action, and once more when an answer replaced its element between the lookup and the move to it:
+/// the browser then did nothing.
+fn anew_if_stale<T>(act: impl Fn() -> Result<T, String>) -> Result<T, String> {
+    match act() {
+        Err(error) if error.contains("stale element reference") => act(),
+        other => other,
+    }
 }
 
 /// The page setup's steps and their times. A setup over [`SLOW_SETUP`] is printed with the new
