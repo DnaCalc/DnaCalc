@@ -635,6 +635,10 @@ pub(crate) struct EvalLocal {
     week: Option<PassWeek>,
     quantum: usize,
     read_stamps: Vec<ReadSpan>,
+    /// The reads of `read_stamps`, and how many of `value_reads` have been stamped: a formula that
+    /// waits thousands of times goes on from there (dc-h25d7.6).
+    stamped: HashSet<(calc_fml::ReadRequest, GridArea)>,
+    stamped_reads: usize,
     name_reads: Vec<calc_fml::reference::NameBindingProof>,
     footprint: Footprint,
     fact_reads: Vec<calc_fml::FactRead>,
@@ -8162,6 +8166,8 @@ fn evaluate_with(
         local.fact_reads.clear();
         local.value_reads.clear();
         local.read_stamps.clear();
+        local.stamped = HashSet::new();
+        local.stamped_reads = 0;
         local.name_reads.clear();
         local.blank_reads.clear();
         local.footprint.clear();
@@ -8181,14 +8187,10 @@ fn evaluate_with(
     // an old operand against a newer staged value after the activation resumes.
     // Each distinct read is stamped once. A spill over its own anchor reads its area cell by cell,
     // so the reads already stamped are looked up in a set, not walked for each read (dc-mlhgn).
-    let mut stamped: HashSet<(calc_fml::ReadRequest, GridArea)> = local
-        .read_stamps
-        .iter()
-        .map(|read| (read.request, read.region))
-        .collect();
-    for &(request, region) in &local.value_reads {
+    let new_reads = std::mem::replace(&mut local.stamped_reads, local.value_reads.len());
+    for &(request, region) in &local.value_reads[new_reads..] {
         crate::work_count::add(|work| work.stamp_lookups += 1);
-        if stamped.insert((request, region)) {
+        if local.stamped.insert((request, region)) {
             let versions = shared_span_versions_at(
                 state,
                 shared.progress,
@@ -8819,6 +8821,13 @@ fn evaluate_unstamped(
                 .any(|entry| entry.id() == instance.anchor().cell().sheet() && entry.lotus_evaluation())
             {
                 services = services.with_lotus_evaluation();
+            }
+            match role {
+                ArrayRole::LegacyCell => services = services.filling(1, 1),
+                ArrayRole::LegacyFill(area) => {
+                    services = services.filling(area.row_count(), area.column_count());
+                }
+                ArrayRole::Cell | ArrayRole::Spill => {}
             }
             if let Some(week) = week.as_mut() {
                 services = services.with_week_state(week);
