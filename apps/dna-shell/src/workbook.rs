@@ -48,8 +48,9 @@ use studio::Studio;
 const REVIEWED: usize = 100;
 
 /// The one view key: back to the grid from wherever the window stands. The other views had digits too
-/// (decision D12) until 24 December 2026. They went because views are switched seldom, and Ctrl+Alt with a
-/// digit is AltGr with that digit, which types a character on many keyboards.
+/// (decision D12) until 24 December 2026. They went because views are switched seldom and the menu is plainer
+/// without them. AltGr was no reason: the keymap tells AltGr from Ctrl+Alt and leaves its text alone
+/// (`KeyInput::alt_graph`).
 const BACK_TO_GRID: &str = "view.back-to-grid";
 const BACK_TO_GRID_KEYS: [&str; 2] = ["Ctrl+Alt+1", "Alt+Shift+1"];
 
