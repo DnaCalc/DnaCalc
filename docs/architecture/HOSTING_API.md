@@ -58,10 +58,12 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   fault ends the module, because WebAssembly cannot unwind. The object model is by name only; Office.js's
   names come later. The `.wasm` files are built, not kept:
   `cargo build --profile web --target wasm32-unknown-unknown -p calc-ffi-functions` and copied to `js/`.
-- **Open:** a run on real Windows and with the Microsoft compiler, and a
-  macOS build; Excel's VBA with `DnaCalc.bas`; in the functions library, EDATE and its like refuse an array
-  beside a range; `Range.Value` refuses a cell with a currency number format, which `=PMT(…)` gives a cell by
-  itself, until Excel is measured (dc-1nbp.6; `Value2` works); `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
+- **On real Windows** (24 Dec 2026, 64-bit and 32-bit, en-ZA): the C examples, the COM client in C, `regsvr32`,
+  VBScript and Windows PowerShell pass. Of 31,020 calls one differs in its last bit from the list made on an Intel processor, and equals
+  the list of the `x87-amd` build: the x87 instructions differ by the processor's maker, for Excel too
+  (docs/design/x87-in-calc-func.md).
+- **Open:** a build with the Microsoft compiler, and a macOS build; Excel's VBA with `DnaCalc.bas`; in the functions library, EDATE and its like refuse an array
+  beside a range; `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
   on Linux has no option that names the folder of a `Declare` library (a compiled program does find it).
 - Publishing to PyPI, NuGet, npm, PowerShell Gallery or a GitHub release waits for the owner's yes.
 

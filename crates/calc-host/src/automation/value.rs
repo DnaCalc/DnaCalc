@@ -54,10 +54,21 @@ impl Formats {
             .cell_formats
             .get(style as usize)
             .ok_or_else(unknown)?;
-        let code = self
-            .code(styles, format.number_format_id.unwrap_or(0))
-            .ok_or_else(unknown)?;
-        let class = class(code, number)?;
+        let id = format.number_format_id.unwrap_or(0);
+        let code = self.code(styles, id).ok_or_else(unknown)?;
+        // The built-in currency formats are in the region's own currency (dc-xepkm); the codes known
+        // here for them are the American ones. A code the file declares is read like any other.
+        if matches!(id, 5..=8 | 42 | 44)
+            && !styles.number_formats.iter().any(|f| f.id == id)
+            && !self.builtin.contains_key(&id)
+        {
+            return currency(number);
+        }
+        let symbol = self.profile.as_ref().map(|profile| profile.currency_symbol);
+        let class = class(code, number, symbol)?;
+        if matches!(class, Class::Currency) {
+            return currency(number);
+        }
         if matches!(class, Class::Date) {
             // A 1904 serial of one or more is the OLE DATE 1462 days later; below one it is a time
             // of day, as the put treats it (Windows cases 13 and 50).
@@ -97,9 +108,6 @@ impl Formats {
                 }
                 return currency(number);
             }
-        }
-        if matches!(class, Class::Currency) {
-            return Err(unknown());
         }
         // A non-default XF with no named-style record could be the lost Currency
         // lineage. The number-format string alone cannot distinguish it from accounting.
@@ -167,7 +175,10 @@ enum Class {
     Currency,
 }
 
-fn class(code: &str, number: f64) -> Result<Class, AutoError> {
+/// What `Range.Value` makes of a number under this format code. It is a Currency where the code
+/// holds the region's currency symbol, bare or alone in quotes, and not in brackets, after a backslash or
+/// in a longer quoted text (Excel 16.0.20625, en-ZA and en-US, dc-xepkm).
+fn class(code: &str, number: f64, symbol: Option<&str>) -> Result<Class, AutoError> {
     // Split sections only outside literals/brackets. Conditional sections need their own
     // measured Automation classification and are intentionally refused below.
     let mut quoted = false;
@@ -221,40 +232,58 @@ fn class(code: &str, number: f64) -> Result<Class, AutoError> {
     } else {
         0
     };
-    let code = sections[selected].trim().to_ascii_lowercase();
-    if code == "general" || code == "@" || code.is_empty() {
-        return Ok(Class::Number);
+    // The first section decides on a Currency for every number: `R0;0` gives one for -1, `0;R0` does not.
+    let (first, currency) = section(sections[0], symbol)?;
+    if currency {
+        return Ok(Class::Currency);
     }
-    let code = code.replace("am/pm", "").replace("a/p", "");
-    let mut chars = code.chars();
+    if selected == 0 {
+        return Ok(first);
+    }
+    Ok(section(sections[selected], symbol)?.0)
+}
+
+/// One section's class, without regard to currency, and whether it holds the currency symbol.
+fn section(code: &str, symbol: Option<&str>) -> Result<(Class, bool), AutoError> {
+    let code = code.trim();
+    // The same length as `code`, so one position serves both.
+    let lower = code.to_ascii_lowercase();
+    if lower == "general" || lower == "@" || lower.is_empty() {
+        return Ok((Class::Number, false));
+    }
     let (mut date, mut month, mut time, mut currency) = (false, false, false, false);
-    while let Some(ch) = chars.next() {
-        match ch {
+    let mut at = 0;
+    while let Some(ch) = lower[at..].chars().next() {
+        let rest = &lower[at..];
+        if let Some(symbol) = symbol.filter(|symbol| code[at..].starts_with(*symbol)) {
+            currency = true;
+            at += symbol.len();
+            continue;
+        }
+        if let Some(mark) = ["am/pm", "a/p"].iter().find(|mark| rest.starts_with(**mark)) {
+            at += mark.len();
+            continue;
+        }
+        let next = at + ch.len_utf8();
+        at = match ch {
             '"' => {
-                if !chars.by_ref().any(|c| c == '"') {
-                    return Err(unknown());
-                }
+                let end = next + code[next..].find('"').ok_or_else(unknown)?;
+                currency |= symbol == Some(&code[next..end]);
+                end + 1
             }
-            '\\' | '_' | '*' => {
-                chars.next().ok_or_else(unknown)?;
-            }
+            // An escaped symbol is text like any other: `\R0` gives a Double.
+            '\\' | '_' | '*' => next + code[next..].chars().next().ok_or_else(unknown)?.len_utf8(),
             '[' => {
-                let mut token = String::new();
-                loop {
-                    match chars.next() {
-                        Some(']') => break,
-                        Some(c) => token.push(c),
-                        None => return Err(unknown()),
-                    }
-                }
+                let end = next + rest[1..].find(']').ok_or_else(unknown)?;
+                let token = &lower[next..end];
                 if token.contains("f800") || token.contains("f400") {
                     return Err(unknown());
                 }
-                if matches!(token.as_str(), "h" | "hh" | "m" | "mm" | "s" | "ss") {
+                if matches!(token, "h" | "hh" | "m" | "mm" | "s" | "ss") {
                     time = true;
                 } else if !(token.starts_with('$')
                     || matches!(
-                        token.as_str(),
+                        token,
                         "black"
                             | "blue"
                             | "cyan"
@@ -270,24 +299,34 @@ fn class(code: &str, number: f64) -> Result<Class, AutoError> {
                 {
                     return Err(unknown());
                 }
+                end + 1
             }
-            '$' => currency = true,
-            'y' | 'd' => date = true,
-            'm' => month = true,
-            'h' | 's' => time = true,
+            // Without a region nothing says whose currency this is.
+            '$' if symbol.is_none() => return Err(unknown()),
+            'y' | 'd' => {
+                date = true;
+                next
+            }
+            'm' => {
+                month = true;
+                next
+            }
+            'h' | 's' => {
+                time = true;
+                next
+            }
             // Scientific notation's E is numeric, never a date's era token.
-            'e' if chars.as_str().starts_with(['+', '-']) => (),
+            'e' if lower[next..].starts_with(['+', '-']) => next,
             c if c.is_ascii_alphabetic() => return Err(unknown()),
-            _ => (),
-        }
+            _ => next,
+        };
     }
-    Ok(if date || (month && !time) {
+    let class = if date || (month && !time) {
         Class::Date
     } else if time {
         Class::Time
-    } else if currency {
-        Class::Currency
     } else {
         Class::Number
-    })
+    };
+    Ok((class, currency))
 }

@@ -274,7 +274,7 @@ mod tests {
             show_outline_symbols: None,
             page_breaks: None, page_bodies: Vec::new(),
             view_mode: None,
-            auto_filter_areas: Vec::new(), filtered_headers: Vec::new(), pivot_arrows: Vec::new(), pivot_tables: Vec::new(),
+            auto_filter_areas: Vec::new(), filtered_headers: Vec::new(), pivot_arrows: Vec::new(), pivot_tables: Vec::new(), pivot_names: Vec::new(),
             table_bounds: Vec::new(), tables: Vec::new(),
             row_groups: Vec::new(),
             column_groups: Vec::new(),
