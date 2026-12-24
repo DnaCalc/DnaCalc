@@ -61,6 +61,44 @@ pub(crate) fn facts(
     })
 }
 
+/// The entry of a name whose whole definition is one constant: a number, TRUE or FALSE, or a text.
+pub(crate) fn constant_entry(formula: &str) -> Option<String> {
+    let written = formula.trim().trim_start_matches('=').trim();
+    if plain_number(written) {
+        return Some(written.to_owned());
+    }
+    if written.eq_ignore_ascii_case("TRUE") || written.eq_ignore_ascii_case("FALSE") {
+        return Some(written.to_ascii_uppercase());
+    }
+    let inner = written.strip_prefix('"')?.strip_suffix('"')?;
+    // Inside a text every quote is written twice.
+    (!inner.replace("\"\"", "").contains('"')).then(|| inner.replace("\"\"", "\""))
+}
+
+/// The definition an entry typed into a page gives a name: what reads as a plain number, TRUE or FALSE is
+/// that, and anything else is the text. An apostrophe in front makes a text of anything. A name has no
+/// cell format, so a date or a percentage is not read here.
+pub(crate) fn constant_formula(text: &str) -> Result<String, Refusal> {
+    if text.starts_with('=') {
+        return Err(invalid("A page input accepts literal values"));
+    }
+    let trimmed = text.trim();
+    if plain_number(trimmed) {
+        return Ok(format!("={trimmed}"));
+    }
+    if trimmed.eq_ignore_ascii_case("TRUE") || trimmed.eq_ignore_ascii_case("FALSE") {
+        return Ok(format!("={}", trimmed.to_ascii_uppercase()));
+    }
+    Ok(format!("=\"{}\"", text.strip_prefix('\'').unwrap_or(text).replace('"', "\"\"")))
+}
+
+/// A number as a formula writes it: digits with a point, a sign in front, an exponent.
+fn plain_number(text: &str) -> bool {
+    text.bytes().any(|byte| byte.is_ascii_digit())
+        && text.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'+' | b'e' | b'E'))
+        && text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
 /// What the name calculates to, read from `at` or from the first cell of its scope.
 pub(crate) fn value(
     host: &calc_host::HostState,

@@ -1673,6 +1673,11 @@ pub enum ModelChange {
         text: String,
     },
     /// An App input may change a scalar literal only while both binding identities agree.
+    ///
+    /// The binding is one cell, a defined name for one cell, or a defined name that stands for no cell
+    /// and whose whole definition is a constant. For such a name the entry becomes its definition: what
+    /// reads as a plain number, TRUE or FALSE is that, anything else is the text. A name has no cell
+    /// format, so a date or a percentage is not read. The batch must name the current revision.
     EnterBound {
         bound: Bound,
         text: String,

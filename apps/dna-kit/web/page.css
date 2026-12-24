@@ -294,3 +294,7 @@
 .dna-live-tree td + td { overflow-wrap: anywhere; }
 .dna-live-tree p { margin-block: var(--dna-gap-2) 0; color: var(--dna-ink-2); }
 
+
+/* The array a defined name calculates to, where no cell holds it. */
+.dna-page-name-values { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.dna-page-name-values td { padding: 2px 8px; border: 1px solid var(--dna-line); text-align: right; }
