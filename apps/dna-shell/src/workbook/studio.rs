@@ -16,6 +16,7 @@ pub(super) const OPEN: &str = "studio.open";
 pub(super) const NEW_VIEW: &str = "studio.new-view";
 const NAME_VIEW: &str = "studio.name-view";
 pub(super) const EDIT_VIEW: &str = "studio.edit-view";
+pub(super) const COPY_VIEW: &str = "studio.copy-view";
 pub(super) const RENEW_RIBBON: &str = "studio.renew-ribbon";
 const TRY: &str = "studio.try-on";
 const SUGGEST: &str = "studio.apply-accessible-colours";
@@ -245,6 +246,23 @@ impl Studio {
                 Ok(())
             })
             .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": ["null", "string"] }))),
+            ViewCommand::global(COPY_VIEW, "New view that starts as this view", &[], move |_| {
+                let view = untrack(|| session.view());
+                let Some(document) = untrack(|| session.view_document(&view)) else {
+                    // The grid with its ribbon is a starting point already. The other views that came with
+                    // DNA Calc have no document yet.
+                    if view.0 == calc_skin::Arrangement::CLASSIC {
+                        return session.run(&Invocation { command: CommandId::new(NEW_VIEW), args: Starter::ExcelRibbon.key().into() })
+                            .map_err(|_| session.notice().into());
+                    }
+                    return Err(format!("{} cannot be copied yet", untrack(|| session.view_name(&view))).into());
+                };
+                let mut copy = document.source.clone();
+                copy.name = format!("{} copy", copy.name);
+                copy.id = arrange::free_view_id(session, &starters::wanted_id(&copy.name).0)?;
+                self.open(write_view(&copy));
+                Ok(())
+            }),
             ViewCommand::global(RENEW_RIBBON, "Take the new Excel ribbon", &[], move |_| {
                 if !self.editor.get_untracked() {
                     session.command(EDIT_VIEW).map_err(|_| session.notice())?;

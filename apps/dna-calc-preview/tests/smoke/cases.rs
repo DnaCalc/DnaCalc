@@ -20791,7 +20791,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-cell=A1]", true)),
             Action::Wait(Check::Js("closed, it says which view is shown", "(() => {
                 const button = document.querySelector('[data-node=views]');
-                return button.textContent.startsWith('Classic') && button.getAttribute('aria-expanded') === 'false'
+                return button.textContent.startsWith('Grid') && button.getAttribute('aria-expanded') === 'false'
                     && !document.querySelector('.dna-view-menu [role=menu]'); })()")),
             Action::Click("[data-cell=B2]"),
             Action::Click("[data-node='views']"),
@@ -21245,6 +21245,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("file-page")),
             // The copy changes in any way: Home is turned round and a page takes the worksheet's place.
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.edit']"),
             Action::Wait(Check::Js("the view's text is changed by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
@@ -21274,6 +21275,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
             Action::Wait(Check::Js("Blank has nothing on it", "window.__dnaProbe().view === 'custom.blank' && !document.querySelector('.dna-ribbon, .dna-book-bars, [data-cell=A1]')")),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.edit']"),
             Action::Wait(Check::Js("a page is added by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');

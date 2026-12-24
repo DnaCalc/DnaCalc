@@ -912,6 +912,7 @@
     {"args":null,"does":"Removes the skin kept in the person's own settings.","enabled_when":"!editing","id":"studio.clear-personal-skin","label":"Clear my saved skin"},
     {"args":null,"does":"Closes the Customisation Studio.","id":"studio.close","label":"Close Customisation Studio"},
     {"args":null,"does":"Closes the workbook pages.","id":"studio.close-pages","label":"Close workbook pages"},
+    {"args":null,"does":"Opens a copy of the view on show in the Studio under a new name and id. For Classic it begins the excel-ribbon starting point; DNA Calc's other own views cannot be copied yet.","id":"studio.copy-view","label":"New view that starts as this view"},
     {"args":null,"does":"Ends the trial of a skin.","id":"studio.discard","label":"Discard the skin preview"},
     {"args":null,"does":"Drops what an agent proposed without trying it.","id":"studio.discard-agent","label":"Discard the agent proposal"},
     {"args":{"type":["null","string"]},"does":"Opens the document of the view on show, or of the view with the given id, in the Studio. DNA Calc's own views have none.","id":"studio.edit-view","label":"Edit this view"},
