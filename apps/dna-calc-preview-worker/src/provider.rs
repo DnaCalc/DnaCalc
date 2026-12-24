@@ -62,6 +62,7 @@ impl WorkerAddins<'_> {
         if script.is_none() && xll.is_none() {
             return None;
         }
+        self.macros.forget(&addin.id);
         self.host.unload_provider(&addin.id);
         let mut notes: Vec<String> = self.publish().err().into_iter().collect();
         notes.extend(xll.into_iter().flat_map(|xll| xll.close()));

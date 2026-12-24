@@ -36,6 +36,7 @@
 mod file_dialog;
 pub use file_dialog::{FileDialog, FileType, file_types};
 pub mod addin_calls;
+pub mod addin_events;
 pub mod classes;
 pub mod command_bars;
 pub mod descriptor;

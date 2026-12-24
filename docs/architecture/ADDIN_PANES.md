@@ -39,9 +39,30 @@ Undo:
 - Excel empties its undo list when any add-in writes by the C API or the object model, and an add-in can't prevent that.
   It can put one step of its own there: call `OfferUndo(text, command)` last, with a command that puts the old values back.
 
+Following the sheet: the example draws its chart again when anything changes the cells, be it a person, a macro, another
+add-in or Undo. It listens as any Excel-DNA add-in does, and the lines are the same for both programs:
+
+    var excel = (Application)ExcelDnaUtil.Application;
+    excel.SheetChange += (sheet, target) => Follow();
+    excel.SheetCalculate += sheet => Follow();
+
+- `SheetChange` tells of cells that were written, `SheetCalculate` of formulas that have new values. Most panes need both.
+- `Application` is that of the package `ExcelDna.Interop` in Excel. For DNA Calc it is that of the library that
+  `cargo xtask object-library` writes, and Excel-DNA's `linux` branch connects the two.
+- Excel calls the handler within the change, and allows no C API call in it: work inside `InCommand`. DNA Calc runs the handler
+  as a command of the add-in soon after the change. When it runs, a second change can already have been made, so read the cells
+  and don't count events. Calculations that wait to be told are told once.
+- There are `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `WindowActivate` and `WindowDeactivate` of the Application
+  and of a workbook, `AfterCalculate` of the Application, and `Change`, `Calculate` and `SelectionChange` of a worksheet.
+  Events with a `Cancel` can't be offered in this way, and don't compile.
+- What the pane writes comes back as an event too. The example posts a chart only when it differs from the last one.
+
+Escape in the pane gives the keys back to the sheet, unless the page's script has called `preventDefault` for it.
+
+A command whose name begins with an underscore is the add-in's own: DNA Calc doesn't offer it in the Add-ins window.
+
 What Excel does (16.0, 24 December 2026): while a cell is being edited, what the pane writes waits until the edit ends, so
-pane and sheet differ until then. The pane hears nothing of a cell that is changed in the sheet; the example has a button
-for that. A page that is opened again starts anew, so let the add-in keep what the page needs, as the example does.
+pane and sheet differ until then. A page that is opened again starts anew, so let the add-in keep what the page needs, as the example does.
 
 ## CalcForms panes
 

@@ -86,6 +86,7 @@ impl Hosted {
 
     /// Load or unload the add-in the page asked for last. Returns whether the page has news of it.
     pub fn serve_addins(&self) -> bool {
+        self.macros.tell_events(&self.host, &self.addins);
         // A macro that waits holds the workbook, and what is asked waits with it.
         if !self.addins.waits() || self.runtime.macro_waits() {
             return false;
