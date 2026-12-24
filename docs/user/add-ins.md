@@ -11,7 +11,7 @@ depends on how it was made and on where you run DNA Calc.
 | XLL add-in, as built for Windows (`.xll`) | Yes | No | No |
 | XLL add-in, built again for Linux or the browser | No | Yes | Yes |
 | COM add-in | Yes | No | No |
-| Office Add-in (JavaScript) | Not yet | Not yet | Yes |
+| Office Add-in (JavaScript) | Yes | Yes | Yes |
 
 If you don't know which kind you have, look at the file:
 
@@ -21,7 +21,7 @@ If you don't know which kind you have, look at the file:
 - **COM add-in.** A program that an installer registers with Windows, often with a tab of its own on the ribbon. There is no single
   file to choose.
 - **Office Add-in.** A small web application from the Office store or from your company. DNA Calc takes it as a `.zip` file with its
-  `manifest.xml`.
+  `manifest.xml`. In the Windows and Linux apps you can also choose the `manifest.xml` in the add-in's own folder.
 
 ## An XLL add-in on Linux or in the browser
 
@@ -40,7 +40,7 @@ not work after it is built again, and has to be changed.
 ## Load an add-in
 
 1. Check [macro security](macros.md), the setting that decides how much macros and add-ins may do. In the browser every add-in needs
-   **Guarded**. In the Windows and Linux apps, an XLL or COM add-in needs **Unguarded**, because it is a program that runs with all your
+   **Guarded**, and so does an Office Add-in everywhere. In the Windows and Linux apps, an XLL or COM add-in needs **Unguarded**, because it is a program that runs with all your
    rights. A VBA add-in loads there at any level: choosing it is your permission, and it runs as at Guarded unless the level is
    Unguarded.
 2. Choose **File**, **Options**, **Add-ins…**.
@@ -52,10 +52,8 @@ gives the reason.
 
 ## What does not work yet
 
-- Office Add-ins load only in the browser. Their functions, task panes and pane buttons work. Their dialogs, their own ribbon buttons
-  and signing in do not.
-- An XLL add-in that was built again for Linux gives the Linux app its worksheet functions. Its commands and task panes do not work
-  there yet.
+- Of an Office Add-in the functions and task panes work, and its ribbon buttons that open a pane or run a function are listed in
+  the Add-ins window, not on the ribbon. Its dialogs and signing in do not work. In the Windows app Office Add-ins are new and tried little.
 - Ribbon buttons of a VBA add-in do not appear. Its functions work.
 
 If you write add-ins, the [developer pages](https://dnacalc.com/developers/addins/) have the tests and what they cover.

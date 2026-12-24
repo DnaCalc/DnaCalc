@@ -58,13 +58,18 @@ command line or a refusal. A formula that DNA Calc cannot calculate is refused w
 
 ## 3. Macros and forms
 
-Macros are off until you choose a level, in the app under **Macros**, or with `--macros` for one run:
+DNA Calc runs the VBA macros of a workbook itself, without Excel. A macro is a program that somebody else may have written, so
+none runs until you choose how much macros may do. That setting is **macro security**. Excel has no such three levels:
 
-| Level | What runs |
+| Level | What macros may do |
 |---|---|
-| Off | nothing |
-| Guarded | the workbook's VBA, without your files, other programs and settings. Office Add-ins and VBA add-ins too |
-| Unguarded | as Guarded, and with all your rights: files, and add-ins that are Linux programs |
+| **Off** | Nothing. DNA Calc starts here |
+| **Guarded** | Read and change the workbook, show forms and messages. They don't reach your files, other programs, settings or the network |
+| **Unguarded** | All that you may do on this computer, as macros in Excel |
+
+Start with Guarded: most macros need no more. In the app choose **View**, **Macros** and press the level, then open the workbook again.
+The app remembers it. For one run only, name it on the command line, as `--macros guarded` above.
+[Macros in DNA Calc](../user/macros.md) says in full what each level allows.
 
 A UserForm opens over the sheet, drawn by DNA Calc's own library, CalcForms. The same library draws the program's dialogs.
 
@@ -80,12 +85,16 @@ says which folder here stands for which Windows path.
 
 ## 4. Add-ins
 
-| Kind | File | Level | In the app | `dnacalc` |
-|---|---|---|---|---|
-| VBA add-in | `.xlam`, `.xla` | Guarded | yes | `--addin` |
-| Office Add-in | its `.zip`, or its `manifest.xml` beside its files | Guarded | functions, task panes, buttons | functions; panes with `serve` |
-| C or C++ (the Excel C API), Excel-DNA, xlOil with Python | `.so` or `.xll` **built for Linux** | Unguarded | see [the add-in guide](../architecture/LINUX_ADDINS.md) | `--addin` |
-| A Windows `.xll`, a COM add-in | | | no: build the add-in again for Linux | no |
+An add-in brings a workbook more functions, buttons and panels. Whether yours loads depends on how it was made:
+
+| Your add-in | On Linux | Macro security |
+|---|---|---|
+| VBA add-in: `.xlam`, `.xla` | loads as it is | any: choosing it is your permission |
+| Office Add-in, in JavaScript: a `.zip`, or `manifest.xml` beside its files | loads as it is | Guarded |
+| `.xll` made for Windows, in C, C++, C# with Excel-DNA, or Python with xlOil | does not load. Build it again for Linux from its source, and it does: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) | Unguarded: it is a program with all your rights |
+| COM add-in | does not load, and will not: it needs Windows | |
+
+[Add-ins in DNA Calc](../user/add-ins.md) helps you find out which kind you have. `dnacalc` takes the same files with `--addin`.
 
 In the app: press Alt+Q, type `add-ins`, press Enter, then **Browse...**. An add-in stays on the list and loads again at the next start.
 For one run, or from a script: `dna-calc --addin Tools.xlam --macros guarded`.
@@ -141,7 +150,7 @@ first, which shows whether DNA Calc agrees with the values Excel stored, and wri
 | You see | Do |
 |---|---|
 | `error while loading shared libraries: libwebkit2gtk-4.1.so.0` | install WebKitGTK 4.1, see section 1 |
-| `#NAME?` in a cell that calls a macro or an add-in | choose a macro level under **Macros**: they are off at the start. Then look in the Add-ins window, which says why an add-in did not load |
+| `#NAME?` in a cell that calls a macro or an add-in | macros are off at the start: choose **View**, **Macros**, **Guarded** and open the workbook again. Then look in the Add-ins window, which says why an add-in did not load |
 | An empty or black window | start it as `WEBKIT_DISABLE_DMABUF_RENDERER=1 dna-calc`: some graphics drivers need it |
 | A formula is refused | `dnacalc get book.xlsx Sheet1!A1 --json` gives the reason |
 
