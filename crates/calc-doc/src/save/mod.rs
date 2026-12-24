@@ -1686,7 +1686,24 @@ fn check_copied(plan: &SavePlan) -> Result<(), WriteError> {
 /// record. Before the first byte, every entry the plan copies is read and checked against the
 /// CRC-32 its stored bytes had when the package was opened; each is checked again as it is
 /// copied.
+///
+/// A workbook that was opened with a password is written encrypted with the same password.
 pub fn write(plan: SavePlan, out: &mut dyn PackageWrite) -> Result<SaveReceipt, WriteError> {
+    let Some(encryption) = plan.package.encryption().cloned() else {
+        return write_package(plan, out);
+    };
+    let mut package = Vec::new();
+    let mut receipt = write_package(plan, &mut package)?;
+    let encrypted = encryption
+        .encrypt(&package)
+        .ok_or_else(|| SinkError::new("the workbook is too large to be saved with a password"))
+        .map_err(WriteError::Sink)?;
+    out.write_all(&encrypted).map_err(WriteError::Sink)?;
+    receipt.bytes_written = encrypted.len() as u64;
+    Ok(receipt)
+}
+
+fn write_package(plan: SavePlan, out: &mut dyn PackageWrite) -> Result<SaveReceipt, WriteError> {
     check_copied(&plan)?;
     let package = &plan.package;
     let source = package.source();

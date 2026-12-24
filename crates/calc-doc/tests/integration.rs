@@ -25,6 +25,9 @@ mod dc_4j0e_xls_sweep;
 #[path = "dc_5sr_xlsb.rs"]
 mod dc_5sr_xlsb;
 
+#[path = "encrypted_packages.rs"]
+mod encrypted_packages;
+
 #[path = "hostile_biff.rs"]
 mod hostile_biff;
 

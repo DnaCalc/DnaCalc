@@ -76,6 +76,11 @@ pub trait PackageRead: Send + Sync {
     fn name(&self) -> Option<&str> {
         None
     }
+
+    /// The password to open the workbook with, when the caller has one.
+    fn password(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// The sink a saved package is written to, front to back.
@@ -85,10 +90,11 @@ pub trait PackageWrite {
 }
 
 /// A package held in memory, as the browser receives a file.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct MemorySource {
     bytes: Arc<[u8]>,
     name: Option<Arc<str>>,
+    password: Option<Arc<str>>,
 }
 
 impl MemorySource {
@@ -97,13 +103,31 @@ impl MemorySource {
         MemorySource {
             bytes: bytes.into(),
             name: None,
+            password: None,
         }
+    }
+
+    /// This source with the password that opens it ([`PackageRead::password`]).
+    pub fn with_password(mut self, password: impl Into<Arc<str>>) -> Self {
+        self.password = Some(password.into());
+        self
     }
 
     /// This source known by the file name `name` ([`PackageRead::name`]).
     pub fn named(mut self, name: impl Into<Arc<str>>) -> Self {
         self.name = Some(name.into());
         self
+    }
+}
+
+/// The password isn't shown.
+impl std::fmt::Debug for MemorySource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MemorySource")
+            .field("bytes", &self.bytes.len())
+            .field("name", &self.name)
+            .field("password", &self.password.is_some())
+            .finish()
     }
 }
 
@@ -130,6 +154,10 @@ impl PackageRead for MemorySource {
 
     fn name(&self) -> Option<&str> {
         self.name.as_deref()
+    }
+
+    fn password(&self) -> Option<&str> {
+        self.password.as_deref()
     }
 }
 

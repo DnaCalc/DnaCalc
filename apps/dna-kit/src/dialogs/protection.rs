@@ -74,6 +74,8 @@ pub enum Step {
     /// The password typed a second time.
     Confirm(Password),
     Unprotect(ProtectionTarget, Password),
+    /// The password of the file that waits to open.
+    Open(Password),
 }
 
 /// A protection as its dialog holds it.
@@ -90,11 +92,13 @@ struct Held {
     plan: StoredValue<Option<Plan>, LocalStorage>,
     /// What was last allowed on each sheet: its next Protect Sheet starts from there.
     allowed: StoredValue<Vec<((WorkbookId, Sheet), SheetAllowance)>, LocalStorage>,
+    /// The file that needs a password to open: its name and bytes.
+    file: StoredValue<Option<(String, Vec<u8>)>, LocalStorage>,
 }
 
 impl Default for Held {
     fn default() -> Self {
-        Self { plan: StoredValue::new_local(None), allowed: StoredValue::new_local(Vec::new()) }
+        Self { plan: StoredValue::new_local(None), allowed: StoredValue::new_local(Vec::new()), file: StoredValue::new_local(None) }
     }
 }
 
@@ -299,6 +303,32 @@ static UNPROTECT_WORKBOOK: Family = family(
     },
 );
 
+static OPEN_FILE: Family = family(
+    "open-password",
+    "Password",
+    |_| Spec {
+        id: "open-password",
+        title: "Password",
+        accept: "OK",
+        tabs: vec![Tab {
+            id: "open-password",
+            label: "Password",
+            fields: vec![Field::new(NOTE, "This file is protected.", Kind::Note), password_field(PASSWORD, "&Password:")],
+        }],
+    },
+    Family::ready,
+    |state, _| Ok(Commit::Protection(Step::Open(Password(state.text(PASSWORD).to_owned())))),
+);
+
+/// Asks for the password of a file that needs one to open.
+pub(crate) fn ask_open_password(session: Session, name: String, bytes: Vec<u8>) {
+    Held::of(session).file.set_value(Some((name, bytes)));
+    if let Err(why) = open_with_target(session, &OPEN_FILE, || Target::sheet(session)) {
+        Held::of(session).file.set_value(None);
+        session.refuse(calc_skin::Refusal::Invalid { reason: why });
+    }
+}
+
 fn families(target: ProtectionTarget) -> (&'static Family, &'static Family, &'static Family) {
     match target {
         ProtectionTarget::Sheet(_) => (&PROTECT_SHEET, &CONFIRM_SHEET, &UNPROTECT_SHEET),
@@ -327,6 +357,11 @@ pub(crate) fn proceed(session: Session, target: Target, step: Step, confirmed: O
             open_with_target(session, dialog, || Ok(target))?;
         }
         (Step::Confirm(_), None) => return Err("Protect it again.".into()),
+        (Step::Open(password), _) => {
+            let file = Held::of(session).file.try_update_value(Option::take).flatten();
+            let (name, bytes) = file.ok_or("Choose the file again.")?;
+            session.open_with_password(name, bytes, Some(password.take()));
+        }
         (Step::Unprotect(of, Password(password)), _) => unprotect(session, target.workbook, of, Some(password)),
     }
     Ok(())

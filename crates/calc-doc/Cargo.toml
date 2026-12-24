@@ -12,6 +12,8 @@ description = "The package for the CalcDoc codec: reading, writing and preservin
 portability = "portable"
 
 [dependencies]
+# AES of workbooks saved with a password to open. MIT OR Apache-2.0, pure Rust.
+aes = "=0.8.4"
 sha2 = { version = "=0.10.9", features = ["compress"] }
 calc-catalogue = { path = "../calc-catalogue" }
 calc-doc-model = { path = "../calc-doc-model" }

@@ -37,6 +37,9 @@ pub enum WorkbookRequest {
         #[serde(default)]
         features: Vec<String>,
     },
+    /// Open the workbook in the packet's bytes. A workbook that needs a password to open is refused with
+    /// [`crate::Refusal::PasswordNeeded`]: hold the password ([`WorkbookRequest::HoldSecret`]) and ask again. An
+    /// Open uses up the held password, needed or not; a wrong one is [`crate::Refusal::WrongPassword`].
     Open {
         name: String,
     },
