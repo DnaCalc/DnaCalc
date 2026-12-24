@@ -109,7 +109,6 @@ pub static FAMILY: Family = Family {
         _ => {}
     },
     act: Family::no_act,
-    custom: Family::no_custom,
     commit: |state, _| {
         // OK also takes entries that were typed and not added yet, as in Excel.
         let mut state = state.clone();

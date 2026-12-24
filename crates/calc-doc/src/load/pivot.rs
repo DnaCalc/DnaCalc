@@ -864,62 +864,14 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
     let mut data_fields = Vec::new();
     let mut path = Vec::<String>::new();
     // The supported scope selects a single data field over the whole opposite axis.
-    let mut sort_scope: Option<(usize, bool, Option<u32>)> = None;
+    let mut sort_scope: Option<SortScope> = None;
     let mut data_extension: Option<(usize, bool, Option<String>)> = None;
     while let Some(event) = events.next()? {
         match event {
             XmlEvent::Start(e) => {
                 let filter_path: Vec<_> = path.iter().map(String::as_str).collect();
-                if let Some((step, invalid, selected)) = sort_scope.as_mut() {
-                    let expected = match (*step, filter_path.as_slice(), e.name.local.as_str()) {
-                        (0, ["pivotFields", "pivotField", "autoSortScope"], "pivotArea") => {
-                            e.attributes.len() == 3
-                                && e.attribute("dataOnly") == Some("0")
-                                && e.attribute("outline") == Some("0")
-                                && e.attribute("fieldPosition") == Some("0")
-                        }
-                        (
-                            1,
-                            ["pivotFields", "pivotField", "autoSortScope", "pivotArea"],
-                            "references",
-                        ) => e.attributes.len() == 1 && e.attribute("count") == Some("1"),
-                        (
-                            2,
-                            [
-                                "pivotFields",
-                                "pivotField",
-                                "autoSortScope",
-                                "pivotArea",
-                                "references",
-                            ],
-                            "reference",
-                        ) => {
-                            e.attributes.len() == 3
-                                && e.attribute("field") == Some("4294967294")
-                                && e.attribute("count") == Some("1")
-                                && e.attribute("selected") == Some("0")
-                        }
-                        (
-                            3,
-                            [
-                                "pivotFields",
-                                "pivotField",
-                                "autoSortScope",
-                                "pivotArea",
-                                "references",
-                                "reference",
-                            ],
-                            "x",
-                        ) => {
-                            *selected = e.attribute("v").and_then(|v| v.parse().ok());
-                            e.attributes.len() == 1 && selected.is_some()
-                        }
-                        _ => false,
-                    };
-                    *invalid |= !expected
-                        || e.name.namespace.as_deref() != Some(M)
-                        || e.attributes.iter().any(|a| a.name.namespace.is_some());
-                    *step += 1;
+                if let Some(scope) = sort_scope.as_mut() {
+                    scope.read(&filter_path, &e);
                 }
                 if let Some((step, invalid, show)) = data_extension.as_mut() {
                     let known = match (*step, filter_path.as_slice(), e.name.local.as_str()) {
@@ -1043,6 +995,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                             attributes: attrs(&e),
                             items: Vec::new(),
                             sort_measure: None,
+                            sort_at: Vec::new(),
                             date_texts: BTreeMap::new(),
                         }),
                         (["pivotFields", "pivotField", "items"], "item") => {
@@ -1147,7 +1100,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                             {
                                 unsupported.push("unsupported value sort".into());
                             }
-                            sort_scope = Some((0, false, None));
+                            sort_scope = Some(SortScope::default());
                         }
                         (["pivotFields", "pivotField"], "extLst") => {}
                         (["pivotFields", "pivotField", "extLst"], "ext") => {
@@ -1300,8 +1253,9 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                     == ["pivotFields", "pivotField", "autoSortScope"]
                 {
                     match (sort_scope.take(), fields.last_mut()) {
-                        (Some((4, false, Some(measure))), Some(field)) => {
-                            field.sort_measure = Some(measure)
+                        (Some(scope), Some(field)) if scope.complete() => {
+                            field.sort_measure = Some(scope.references[0].1);
+                            field.sort_at = scope.references[1..].to_vec();
                         }
                         _ => unsupported.push("unsupported value sort".into()),
                     }
@@ -1324,6 +1278,18 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
             .any(|f| matches!(f.kind, PivotFilterKind::Unsupported))
     {
         unsupported.push("unsupported pivot filter".into());
+    }
+    // A value sort names an item by its place in the field's list, which a refresh may change.
+    for at in 0..fields.len() {
+        let places = std::mem::take(&mut fields[at].sort_at);
+        let found: Option<Vec<_>> = places.into_iter().map(|(field, place)| {
+            let item = fields.get(field as usize)?.items.get(place as usize)?;
+            Some((field, item.index.filter(|_| item.kind == "data")?))
+        }).collect();
+        match found {
+            Some(found) => fields[at].sort_at = found,
+            None => unsupported.push("unsupported value sort".into()),
+        }
     }
     let area = location.ok_or_else(|| events.invalid("The pivot has no saved location"))?;
     // A pivot with fields whose location is one cell is the file Excel writes for a pivot that took its top-left
@@ -1351,6 +1317,67 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
         formats,
         unsupported,
     })
+}
+
+/// The `autoSortScope` of a field as it is read: a value field, then the items of the other axis whose totals it takes
+/// (Excel 16.0.20625, dc-2y7n7).
+#[derive(Default)]
+struct SortScope {
+    areas: usize,
+    /// How many references the file announces.
+    count: Option<usize>,
+    /// The field and the item of each reference, the value field first.
+    references: Vec<(u32, u32)>,
+    /// The field of a reference whose item has not come yet.
+    waiting: Option<u32>,
+    /// It holds something else that is not understood.
+    odd: bool,
+}
+
+impl SortScope {
+    /// The number that stands for the value fields in a reference.
+    const VALUES: u32 = 4_294_967_294;
+
+    fn read(&mut self, path: &[&str], e: &XmlElement) {
+        let known = match (path.get(3..), e.name.local.as_str()) {
+            (Some([]), "pivotArea") => {
+                self.areas += 1;
+                e.attributes.len() == 3
+                    && e.attribute("dataOnly") == Some("0")
+                    && e.attribute("outline") == Some("0")
+                    && e.attribute("fieldPosition") == Some("0")
+            }
+            (Some(["pivotArea"]), "references") => {
+                let first = self.count.is_none();
+                self.count = e.attribute("count").and_then(|count| count.parse().ok());
+                first && e.attributes.len() == 1 && self.count.is_some()
+            }
+            (Some(["pivotArea", "references"]), "reference") => {
+                let before = self.waiting.take();
+                self.waiting = e.attribute("field").and_then(|field| field.parse().ok());
+                before.is_none()
+                    && self.waiting.is_some_and(|field| (field == Self::VALUES) == self.references.is_empty())
+                    && e.attributes.len() == 3
+                    && e.attribute("count") == Some("1")
+                    && e.attribute("selected") == Some("0")
+            }
+            (Some(["pivotArea", "references", "reference"]), "x") => {
+                match (self.waiting.take(), e.attribute("v").and_then(|item| item.parse().ok())) {
+                    (Some(field), Some(item)) => {
+                        self.references.push((field, item));
+                        e.attributes.len() == 1
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        };
+        self.odd |= !known || e.name.namespace.as_deref() != Some(M) || e.attributes.iter().any(|a| a.name.namespace.is_some());
+    }
+
+    fn complete(&self) -> bool {
+        !self.odd && self.areas == 1 && self.waiting.is_none() && !self.references.is_empty() && self.count == Some(self.references.len())
+    }
 }
 
 /// A `filter` element of a PivotTable as it is read. What it filters by stands in its small autoFilter, and a label

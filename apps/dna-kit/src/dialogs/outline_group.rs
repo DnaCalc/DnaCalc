@@ -29,7 +29,6 @@ pub static GROUP_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| commit(state, target, "Group", |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true }),
     act: Family::no_act,
     done: Family::no_done,
@@ -51,7 +50,6 @@ pub static UNGROUP_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| commit(state, target, "Ungroup", |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: false }),
     act: Family::no_act,
     done: Family::no_done,
@@ -73,7 +71,6 @@ pub static SHOW_DETAIL_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| commit(state, target, "Show Detail", |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: true }),
     act: Family::no_act,
     done: Family::no_done,
@@ -95,7 +92,6 @@ pub static HIDE_DETAIL_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| commit(state, target, "Hide Detail", |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: false }),
     act: Family::no_act,
     done: Family::no_done,
@@ -144,7 +140,6 @@ pub static SETTINGS_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         if !state.changed(BELOW) && !state.changed(RIGHT) {
             return Ok(Commit::Nothing);

@@ -1,7 +1,7 @@
 //! Show Detail on a row or column label of a PivotTable: Excel's list of the fields that can go under it
 //! (docs/research/show-details-2026-12-23).
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, Tab, Target};
-use crate::{Live, Session, Watch};
+use crate::{Live, Watch};
 use calc_skin::{ModelChange, Refusal, query};
 use leptos::prelude::*;
 
@@ -61,7 +61,6 @@ pub(super) static FAMILY: Family = Family {
     shown: Family::always,
     changed: |state, _| state.accepts = state.choice(FIELD).is_some(),
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         let field = state.choice(FIELD).and_then(|field| field.parse().ok()).ok_or("Choose a field.")?;
         Ok(Commit::Edit(target.batch(LABEL, ModelChange::AddPivotInnerField { at: target.active, field })))

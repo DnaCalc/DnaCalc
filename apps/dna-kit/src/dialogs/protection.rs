@@ -143,7 +143,6 @@ const fn family(
         shown: Family::always,
         changed: follow,
         press: Family::unlinked,
-        custom: Family::no_custom,
         commit,
         act: Family::no_act,
         done: Family::no_done,

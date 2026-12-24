@@ -59,7 +59,7 @@ Since 24 December 2026 the dialogs of `dna-kit` are CalcForms forms, on the owne
 - **Out:** `Event`s, what the person did. The owner answers with the next `Form`. There are no other calls, except to move the focus.
 - `runtime.rs` holds the one compiled CalcForms library of the page and finds the differences between two `Form`s. It knows no page. `view.rs`, with `web/own-forms.js` in `dna-calc-preview`, is the page's part: a canvas, the unseen elements for screen readers and tests, and the keys. A native window would replace those two.
 - The rules of a dialog stay in `dialog/model.rs`, its layout in `dialog/layout.rs`.
-- A `Kind::Hole` leaves a place for page elements of the owner, for what CalcForms has no control for yet. Each one is work that a second platform would have to do again, so they are to go.
+- What a dialog shows beside its fields, such as Sort's levels, the Name Manager's list or the sample in Format Cells, is a `Kind::Own` of its spec: a function that gives a `Piece` (`dialog/piece.rs`), which is controls at their places in points. The layout keeps room for it, and it hears the events of its own controls. No page elements stand in a form.
 
 ### The ribbon
 
@@ -71,6 +71,8 @@ Two settings of `FormView` serve such a form. With `quiet` a click on a button l
 
 An open menu of rows is a form of its own (`menu_form.rs` in `dna-kit`, with CalcForms' `MenuList`). The owner keeps which menus are open and where the keys are. The keys go to the unseen element of a row, and the menu marks the row that has them. The pointer's part comes back as events: a row was chosen, a row wants its submenu, the submenu was left. The bars, the cell menu, the menus of the sheet tabs, of objects, of the status bar and of filter arrows use it. A menu that the mouse opened leaves the keys where they were; the first Up or Down brings them into it.
 
+In a narrow window a toolbar's More menu takes in boxes to type in, such as Font and Zoom. Each has a line of its own between the rows, and the same rules as in the ribbon (`Boxes` in `ribbon_form.rs`).
+
 A menu that offers colors, lines, shapes or styles has a gallery between its rows (`Kind::Gallery`, CalcForms' `Gallery`). `samples.rs` in `dna-kit` makes each picture as an SVG file. The arrow keys go to the nearest picture in their direction.
 
 The list of values of a filter arrow is a second form below the entries (`filter_list.rs` in `dna-grid`). Its rows are a `Kind::Tree`, of which only those near the view have page elements, because a filter can have 10,000 values. The arrow keys go from one form to the other.
@@ -78,6 +80,12 @@ The list of values of a filter arrow is a second form below the entries (`filter
 ### Toolbars
 
 The Quick Access Toolbar and the toolbars of views are forms of the ribbon's buttons (`toolbar` in `ribbon_form.rs`). `command_bar.rs` decides from their widths what goes under More. A form takes its colors from the CSS tokens of its place in the page, so a toolbar on the title bar has that bar's colors. Two forms on one page can have different ones: each `Board` of `runtime.rs` keeps its own.
+
+### Sheet tabs and status bar
+
+The tabs are one control of a form (`sheet_tabs.rs` in `dna-shell`, `Kind::SheetTabs`, CalcForms' `SheetTabs`). It draws them, scrolls them and shows where a dragged one goes. A click, a double click and the menu are the owner's, which listens to the page elements of the tabs, so that Ctrl and Shift, a formula that is being typed and the keyboard work as before.
+
+Each item of the status bar gives its texts, buttons or slider as data (`strip.rs`, `status_bar.rs`), and `strip_form.rs` places them: from the left, and from the figures on at the right end. A text that finds no room is cut off, and its tip has all of it.
 
 ### The File page
 
@@ -93,10 +101,10 @@ A panel is a form as wide as its place in the dock (`pane_form.rs` in `dna-kit`)
 
 All forms share one drawing surface, and a form that has not changed does not draw again. So a form that wants its drawing compares the number of its own last one with the surface's, and draws in full when another form drew since.
 
-### What still draws with page elements, in the order to move it
+### What still draws with page elements
 
-1. The formula bar, Name Box, sheet tabs and status bar.
-2. The view editor.
-3. Menus with boxes to type in, outside the ribbon, and the icon in a message (the last `Kind::Hole`).
+1. The view editor.
+
+The formula bar and the Name Box stay the page's own text fields for now. A CalcForms field gets its keys through an unseen page field, and typing a formula, with input methods and dictation, is where a detour costs most and gains least.
 
 The table under the painted grid goes when the painter's own layer answers the pointer, the keyboard, the cell editor and screen readers. The Notebook, Model map, Inspector and App views keep their page elements until one of them needs a second platform.

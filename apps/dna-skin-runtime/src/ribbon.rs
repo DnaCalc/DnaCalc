@@ -622,10 +622,10 @@ impl Resolved {
                 let path = control.path.clone()?;
                 let action = match (&control.command, &control.missing, control.kind) {
                     (_, _, ControlKind::QuickAccess) => TipAction::QuickAccess,
+                    // The keys of a split open what it holds; only a press runs its own command, if it has one.
+                    (_, _, ControlKind::Split) if control.has_children => TipAction::Group,
                     (_, Some(missing), _) => TipAction::Missing { owner: missing.owner.clone() },
                     (Some(_), _, ControlKind::Combo) => TipAction::Box(control.key.clone()),
-                    // The keys of a split open what it holds; only a press runs its own command.
-                    (_, _, ControlKind::Split) if control.has_children => TipAction::Group,
                     (Some(command), _, _) if control.has_children => TipAction::CommandGroup(command.clone()),
                     (Some(command), _, _) => TipAction::Command(command.clone()),
                     (None, None, _) => TipAction::Group,
@@ -865,6 +865,7 @@ pub fn view_key_tips(ribbon: &ViewRibbon) -> Arc<KeyTree> {
     let mut tips: Vec<Tip> = reached(&ribbon.tabs).into_iter().map(|Reached { path, tab, node, .. }| {
         let label = tab.map(|tab| &tab.label).or_else(|| node.map(|node| &node.label)).cloned().unwrap_or_default();
         let action = match node {
+            Some(node) if node.kind == NodeKind::Split && !node.children.is_empty() => TipAction::Group,
             Some(CommandNode { unavailable: Some(missing), .. }) => TipAction::Missing { owner: missing.owner.clone() },
             Some(node) if node.kind == NodeKind::Combo => TipAction::Box(node.id.clone()),
             Some(node) if !node.opens() => node.command.clone().map_or(TipAction::Group, TipAction::Command),
@@ -987,6 +988,8 @@ mod tests {
         // What is not built says who owes it.
         let justify = tips.iter().find(|tip| tip.path == "H F I J").unwrap();
         assert_eq!(justify.action, TipAction::Missing { owner: "dc-s2xup".into() });
+        // A split with no command of its own still opens.
+        assert!(tips.iter().any(|tip| tip.path == "M K" && tip.label.starts_with("Error Checking") && tip.action == TipAction::Group));
         assert_eq!((source("Bold"), source("dna:menu.edit"), source("contoso:Report")), (Source::BuiltIn, Source::Local, Source::Provider("contoso")));
         // The keymap's form is the same list.
         let tree = key_tips("excel-365-win-en-us").unwrap();

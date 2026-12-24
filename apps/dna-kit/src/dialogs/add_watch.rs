@@ -1,6 +1,6 @@
 //! Add Watch: the cells that Watch Window is to follow.
 
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, Tab, Target};
 use calc_skin::ModelChange;
 
 const CELLS: FieldId = "add-watch.cells";
@@ -37,7 +37,6 @@ pub(super) static FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         let add = state.text(CELLS).split(',')
             .map(|text| super::parse_range(text.trim(), target.sheet))

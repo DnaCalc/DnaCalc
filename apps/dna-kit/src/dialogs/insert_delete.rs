@@ -41,7 +41,6 @@ pub static INSERT_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         let shift = match state.choice(SHIFT) {
             Some("right") => InsertShift::Right,
@@ -77,7 +76,6 @@ pub static DELETE_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         let shift = match state.choice(SHIFT) {
             Some("left") => DeleteShift::Left,

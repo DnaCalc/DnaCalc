@@ -279,7 +279,6 @@ pub(super) static FAMILY: Family = Family {
         EXPORT_FILE => settings_file::run(session, settings_file::EXPORT),
         _ => {}
     },
-    custom: Family::no_custom,
     commit: |state, _| {
         if !state.changed(DRAFT) {
             return Ok(Commit::Nothing);

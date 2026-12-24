@@ -78,8 +78,9 @@ impl SheetTabMenu {
             return false;
         }
         let Some(tab) = event
-            .current_target()
+            .target()
             .and_then(|target| target.dyn_into::<Element>().ok())
+            .and_then(|element| element.closest("[data-sheet-tab]").ok().flatten())
         else {
             return false;
         };

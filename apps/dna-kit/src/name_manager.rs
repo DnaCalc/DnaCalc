@@ -1,13 +1,15 @@
 //! Defined names over the workbook's inventory and the shared preview seam.
 
 use crate::commands::CommandId;
-use crate::dialog::{self, Commit, Family, Field, Kind, Spec, Tab, Target};
-use crate::{Invocation, Live, Seam, Session, ViewCommand};
+use crate::dialog::piece::{BOX, BUTTON, GAP, Piece, known, picked, typed};
+use crate::dialog::{self, Commit, Family, Field, Kind, Own, Spec, Tab, Target};
+use crate::{Invocation, Live, Seam, Session, ViewCommand, Watch};
 use calc_skin::grid::Key;
 use calc_skin::{
     Batch, Change, InventoryItem, InventoryKind, ModelChange, ModelPropertyDiff, NameChange,
     NameScope, Revision, SourceRef, query,
 };
+use dna_forms::{Choose, Event, Kind as Drawn, Value as Shown};
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.name-manager";
@@ -45,6 +47,8 @@ impl Default for Draft {
 #[derive(Clone, Copy, Default)]
 struct NameManager {
     draft: RwSignal<Draft>,
+    filter: RwSignal<String>,
+    read: RwSignal<Option<Watch<query::Inventory>>>,
 }
 
 pub static FAMILY: Family = Family {
@@ -61,18 +65,26 @@ pub static FAMILY: Family = Family {
         tabs: vec![Tab {
             id: "names",
             label: "Names",
-            fields: vec![Field::new("name-manager.names", "", Kind::Custom)],
+            fields: vec![Field::new("name-manager.names", "", Kind::Own(&PARTS))],
         }],
     },
-    begin: |session, _| session.local::<NameManager>().draft.set(Draft::default()),
+    begin: |session, _| {
+        let manager = session.local::<NameManager>();
+        manager.draft.set(Draft::default());
+        manager.filter.set(String::new());
+        manager.read.set(Some(session.watch(query::Inventory { kinds: vec![InventoryKind::Names] })));
+    },
     poll: Family::ready,
-    end: Family::no_end,
+    end: |session| {
+        if let Some(watch) = session.local::<NameManager>().read.try_update(Option::take).flatten() {
+            session.unwatch(watch);
+        }
+    },
     enabled: Family::always,
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
     act: Family::no_act,
-    custom: |session, _| session.local::<NameManager>().contents(session).into_any(),
     commit: |_, _| Ok(Commit::Nothing),
     done: Family::no_done,
     modal: true,
@@ -198,181 +210,181 @@ impl NameManager {
         });
     }
 
-    fn contents(self, session: Session) -> impl IntoView {
-        let filter = RwSignal::new(String::new());
-        let inventory = session.watch(query::Inventory {
-            kinds: vec![InventoryKind::Names],
-        });
-        on_cleanup(move || session.unwatch(inventory));
-        let disabled = move || {
-            !matches!(session.seam(), Seam::Idle)
-                || session
-                    .summary()
-                    .is_some_and(|book| book.capabilities.read_only)
+    fn unavailable(session: Session) -> bool {
+        !matches!(session.seam(), Seam::Idle) || session.summary().is_some_and(|book| book.capabilities.read_only)
+    }
+
+    /// The names that the filter leaves, in the order of the alphabet.
+    fn listed(self, session: Session) -> Live<Vec<Draft>> {
+        let answer = match self.read.get().map(|watch| session.read(watch)) {
+            Some(Live::Ready(answer)) => answer,
+            Some(Live::Refused(reason)) => return Live::Refused(reason),
+            _ => return Live::Loading,
         };
-        let save_on_enter = move |event: leptos::ev::KeyboardEvent| {
-            if event.key() == "Enter"
-                && !event.ctrl_key()
-                && !event.alt_key()
-                && !event.meta_key()
-                && !event.is_composing()
-                && !disabled()
+        let (query, revision) = (self.filter.get().to_lowercase(), answer.stamp.model);
+        let mut names: Vec<_> = answer.body.into_iter().filter_map(|item| match item {
+            InventoryItem::Name { scope, name, formula, comment, hidden: false, .. } if name.to_lowercase().contains(&query) => {
+                let comment = comment.unwrap_or_default();
+                let existing = ExistingName { name: name.clone(), formula: formula.clone(), comment: comment.clone(), revision };
+                Some(Draft { name, formula, comment, scope, existing: Some(existing) })
+            }
+            _ => None,
+        }).collect();
+        names.sort_by_cached_key(|draft| draft.name.to_lowercase());
+        Live::Ready(names)
+    }
+}
+
+/// Where a name can be known: in the whole workbook, or on one worksheet.
+fn scopes(session: Session) -> Vec<(NameScope, String)> {
+    let sheets = session.summary().into_iter().flat_map(|book| book.sheets).filter(|sheet| sheet.worksheet);
+    std::iter::once((NameScope::Workbook, "Workbook".to_owned()))
+        .chain(sheets.map(|sheet| (NameScope::Sheet(sheet.sheet), sheet.name)))
+        .collect()
+}
+
+static PARTS: Own = Own {
+    hear: |session, event| {
+        let manager = session.local::<NameManager>();
+        if let Some((id, text)) = typed(event) {
+            match id {
+                "filter" => manager.filter.set(text.to_owned()),
+                "name" => manager.draft.update(|draft| draft.name = text.to_owned()),
+                "formula" => manager.draft.update(|draft| draft.formula = text.to_owned()),
+                "comment" => manager.draft.update(|draft| draft.comment = text.to_owned()),
+                _ => {}
+            }
+        } else if let Some((id, row)) = picked(event) {
+            if id == "scope" {
+                if let Some((scope, _)) = untrack(|| scopes(session)).into_iter().nth(row) {
+                    manager.draft.update(|draft| draft.scope = scope);
+                }
+            } else if let Live::Ready(names) = untrack(|| manager.listed(session))
+                && let Some(draft) = names.into_iter().nth(row)
             {
-                event.stop_propagation();
-                event.prevent_default();
-                self.change(session, false);
+                manager.draft.set(draft);
             }
-        };
-        let rows = move || {
-            let answer = match session.read(inventory) {
-                Live::Ready(answer) => answer,
-                Live::Refused(_) => {
-                    return view! { <tr><td colspan="4">"Names are unavailable."</td></tr> }
-                        .into_any();
-                }
-                _ => return view! { <tr><td colspan="4">"Loading names…"</td></tr> }.into_any(),
+        } else if let Event::Pressed { id } = event {
+            let command = match id.as_str() {
+                "new" => return manager.draft.set(Draft::default()),
+                "save" => return manager.change(session, false),
+                "delete" => return manager.change(session, true),
+                "undo" => "edit.undo",
+                "redo" => "edit.redo",
+                "apply" => "edit.apply-review",
+                _ => "edit.cancel",
             };
-            let query = filter.get().to_lowercase();
-            let revision = answer.stamp.model;
-            let mut items: Vec<_> = answer
-                .body
-                .into_iter()
-                .filter_map(|item| {
-                    let InventoryItem::Name {
-                        scope,
-                        name,
-                        formula,
-                        comment,
-                        hidden: false,
-                        ..
-                    } = item
-                    else {
-                        return None;
-                    };
-                    name.to_lowercase()
-                        .contains(&query)
-                        .then_some((scope, name, formula, comment.unwrap_or_default()))
-                })
-                .collect();
-            items.sort_by_cached_key(|(_, name, ..)| name.to_lowercase());
-            if items.is_empty() {
-                return view! { <tr><td colspan="4">"No matching names."</td></tr> }.into_any();
-            }
-            items.into_iter().map(|(scope, name, formula, comment)| {
-                let scope_label = match &scope {
-                    NameScope::Workbook => "Workbook".into(),
-                    NameScope::Sheet(sheet) => session.summary().into_iter().flat_map(|book| book.sheets)
-                        .find(|item| item.sheet == *sheet).map_or_else(|| "Worksheet".into(), |item| item.name),
-                };
-                let selected = Draft {
-                    name: name.clone(), formula: formula.clone(), scope: scope.clone(),
-                    comment: comment.clone(),
-                    existing: Some(ExistingName {
-                        comment: comment.clone(),
-                        name: name.clone(), formula: formula.clone(), revision,
-                    }),
-                };
-                view! {
-                    <tr>
-                        <td><button type="button"
-                            on:click=move |_| self.draft.set(selected.clone())>{name}</button></td>
-                        <td>{scope_label}</td>
-                        <td><code>{formula}</code></td>
-                        <td>{comment}</td>
-                    </tr>
-                }
-            }).collect_view().into_any()
-        };
-        view! {
-            <div class="dna-name-manager dna-dialog-fields"
-                on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                    if event.key() == "Enter" { event.stop_propagation(); }
-                }>
-                <div class="dna-name-manager-tools">
-                    <label>"Filter names" <input type="search"
-                        on:input=move |event| filter.set(event_target_value(&event))/></label>
-                    <button type="button" disabled=disabled
-                        on:click=move |_| self.draft.set(Draft::default())>"New"</button>
-                    <button type="button" disabled=disabled data-command="edit.undo"
-                        on:click=move |_| { let _ = session.command("edit.undo"); }>"Undo"</button>
-                    <button type="button" disabled=disabled data-command="edit.redo"
-                        on:click=move |_| { let _ = session.command("edit.redo"); }>"Redo"</button>
-                </div>
-                <div class="dna-name-manager-list">
-                    <table data-dnacalc="name-manager-list">
-                        <thead><tr><th scope="col">"Name"</th><th scope="col">"Scope"</th>
-                            <th scope="col">"Refers to"</th><th scope="col">"Comment"</th></tr></thead>
-                        <tbody>{rows}</tbody>
-                    </table>
-                </div>
-                    <fieldset disabled=disabled>
-                        <legend>{move || if self.draft.with(|draft| draft.existing.is_some()) {
-                            "Edit name"
-                        } else {
-                            "New name"
-                        }}</legend>
-                        <label>"Name" <input type="text" required data-dnacalc="name-manager-name"
-                            prop:value=move || self.draft.with(|draft| draft.name.clone())
-                            on:keydown=save_on_enter
-                            on:input=move |event| self.draft.update(|draft| draft.name = event_target_value(&event))/>
-                        </label>
-                        <label>"Scope" <select
-                            prop:value=move || serde_json::to_string(&self.draft.get().scope).unwrap()
-                            disabled=move || self.draft.with(|draft| draft.existing.is_some())
-                            on:change=move |event| {
-                                if let Ok(scope) = serde_json::from_str(&event_target_value(&event)) {
-                                    self.draft.update(|draft| draft.scope = scope);
-                                }
-                            }>
-                            <option value=serde_json::to_string(&NameScope::Workbook).unwrap()>"Workbook"</option>
-                            {move || session.summary().into_iter().flat_map(|book| book.sheets)
-                                .filter(|item| item.worksheet)
-                                .map(|item| view! {
-                                    <option value=serde_json::to_string(&NameScope::Sheet(item.sheet)).unwrap()>
-                                        {item.name}
-                                    </option>
-                                }).collect_view()}
-                        </select></label>
-                        <label>"Refers to" <input type="text" required data-dnacalc="name-manager-formula"
-                            prop:value=move || self.draft.with(|draft| draft.formula.clone())
-                            on:keydown=save_on_enter
-                            on:input=move |event| self.draft.update(|draft| draft.formula = event_target_value(&event))/>
-                        </label>
-                        <label>"Comment" <textarea maxlength="255" rows="2" data-dnacalc="name-manager-comment"
-                            prop:value=move || self.draft.with(|draft| draft.comment.clone())
-                            on:input=move |event| self.draft.update(|draft| draft.comment = event_target_value(&event))/>
-                        </label>
-                        <div class="dna-name-manager-tools">
-                            <button type="button" data-dnacalc="name-manager-save" data-command=CHANGE
-                                on:click=move |_| self.change(session, false)>"Save"</button>
-                            <button type="button" data-command=CHANGE
-                                disabled=move || self.draft.with(|draft| draft.existing.is_none())
-                                on:click=move |_| self.change(session, true)>"Delete"</button>
-                        </div>
-                    </fieldset>
-                {move || match session.seam() {
-                    Seam::Review(preview) => Some(view! {
-                        <section role="alert" aria-label="Review name change">
-                            {preview.properties.into_iter().filter_map(|property| match property {
-                                ModelPropertyDiff::DefinedName { before, after, .. } => {
-                                    let text = |name: Option<calc_skin::DefinedNameText>| {
-                                        name.map_or_else(|| "—".into(), |name| format!("{} {}", name.name, name.formula))
-                                    };
-                                    Some(view! { <p>{text(before)}" → "{text(after)}</p> })
-                                }
-                                _ => None,
-                            }).collect_view()}
-                            {preview.warnings.join(" · ")}
-                            <button type="button" data-command="edit.apply-review"
-                                on:click=move |_| { let _ = session.command("edit.apply-review"); }>"Apply"</button>
-                            <button type="button" data-command="edit.cancel"
-                                on:click=move |_| { let _ = session.command("edit.cancel"); }>"Cancel"</button>
-                        </section>
-                    }),
-                    _ => None,
-                }}
-                <p role="status">{move || session.notice()}</p>
-            </div>
+            let _ = session.command(command);
+        }
+    },
+    enter: |session, id| {
+        if matches!(id, "name" | "formula") && !untrack(|| NameManager::unavailable(session)) {
+            session.local::<NameManager>().change(session, false);
+        }
+        matches!(id, "name" | "formula" | "filter" | "scope" | "rows")
+    },
+    ..Own::drawn(draw)
+};
+
+fn draw(session: Session) -> Piece {
+    const WIDTHS: [f64; 4] = [110., 80., 160., 110.];
+    const FIELDS: f64 = 60.;
+    let width = WIDTHS.iter().sum::<f64>() + dna_forms::SCROLL_BAR + 6.;
+    let mut piece = Piece { width, ..Piece::default() };
+    let manager = session.local::<NameManager>();
+    let (draft, usable) = (manager.draft.get(), !NameManager::unavailable(session));
+    let scopes = scopes(session);
+    let text = Drawn::Text { lines: false, secret: false, locked: false, most: 0 };
+
+    piece.text("filter label", "Filter names", 0., 4., false, 80.);
+    let filter = piece.put("filter", text.clone(), FIELDS, 1., 150., BOX);
+    filter.value = Shown::Text(manager.filter.get());
+    filter.marks = known("name-manager-filter");
+    filter.marks.push(("aria-label".into(), "Filter names".into()));
+    let mut x = 230.;
+    for (id, caption, command) in [("new", "New", ""), ("undo", "Undo", "edit.undo"), ("redo", "Redo", "edit.redo")] {
+        let button = piece.button(id, caption, &mut x, 0.);
+        button.enabled = usable;
+        if !command.is_empty() {
+            button.marks = vec![("data-command".into(), command.into())];
         }
     }
+
+    let mut x = 3.;
+    for (name, width) in ["Name", "Scope", "Refers to", "Comment"].into_iter().zip(WIDTHS) {
+        piece.text(format!("heading {name}"), name, x, 26., true, width);
+        x += width;
+    }
+    let names = manager.listed(session);
+    let says = match &names {
+        Live::Ready(names) if names.is_empty() => "No matching names.",
+        Live::Ready(_) => "",
+        Live::Refused(_) => "Names are unavailable.",
+        _ => "Loading names…",
+    };
+    if let (Live::Ready(names), "") = (names, says) {
+        let known_as = |draft: &Draft| draft.existing.as_ref().map(|existing| (existing.name.clone(), draft.scope.clone()));
+        let chosen = known_as(&draft);
+        let kind = Drawn::List { columns: WIDTHS.to_vec(), choose: Choose::One, marks: false };
+        let list = piece.put("rows", kind, 0., 40., width, 126.);
+        list.value = Shown::Rows(names.iter().position(|one| chosen.is_some() && known_as(one) == chosen).into_iter().collect());
+        list.items = names.iter().map(|one| {
+            let scope = scopes.iter().find(|(scope, _)| *scope == one.scope).map_or("Worksheet", |(_, name)| name);
+            vec![one.name.clone(), scope.to_owned(), one.formula.clone(), one.comment.clone()]
+        }).collect();
+        list.row_marks = list.items.iter().map(|row| {
+            ["data-name", "data-scope", "data-formula", "data-comment"].into_iter().map(str::to_owned).zip(row.iter().cloned()).collect()
+        }).collect();
+        list.marks = known("name-manager-list");
+        list.marks.push(("aria-label".into(), "Names".into()));
+    } else {
+        piece.text("says", says, 3., 44., false, width).marks = known("name-manager-list");
+    }
+
+    let top = 172.;
+    let group = piece.put("edited", Drawn::Group, 0., top, width, 116.);
+    group.caption = if draft.existing.is_some() { "Edit name" } else { "New name" }.into();
+    let line = |id: &str, label: &str, y: f64, kind: Drawn, height: f64, value: Shown, piece: &mut Piece| {
+        piece.text(format!("{id} label"), label, 8., top + y + 3., false, 70.);
+        let field = piece.put(id, kind, 8. + FIELDS, top + y, 300., height);
+        field.value = value;
+        field.enabled = usable;
+        field.marks = known(&format!("name-manager-{id}"));
+        field.marks.push(("aria-label".into(), label.into()));
+    };
+    line("name", "Name", 12., text.clone(), BOX, Shown::Text(draft.name.clone()), &mut piece);
+    let scope = scopes.iter().position(|(scope, _)| *scope == draft.scope);
+    line("scope", "Scope", 32., Drawn::Drop, BOX, Shown::Rows(scope.into_iter().collect()), &mut piece);
+    let field = piece.controls.last_mut().expect("the scope was placed");
+    field.items = scopes.iter().map(|(_, name)| vec![name.clone()]).collect();
+    field.enabled = usable && draft.existing.is_none();
+    line("formula", "Refers to", 52., text, BOX, Shown::Text(draft.formula.clone()), &mut piece);
+    let comment = Drawn::Text { lines: true, secret: false, locked: false, most: 255 };
+    line("comment", "Comment", 72., comment, 36., Shown::Text(draft.comment.clone()), &mut piece);
+    for (id, caption, y) in [("save", "Save", 12.), ("delete", "Delete", 12. + BUTTON + GAP)] {
+        let button = piece.button(id, caption, &mut 380., top + y);
+        button.enabled = usable && (id == "save" || draft.existing.is_some());
+        button.marks = known(&format!("name-manager-{id}"));
+        button.marks.push(("data-command".into(), CHANGE.into()));
+    }
+
+    let mut y = top + 122.;
+    if let Seam::Review(preview) = session.seam() {
+        let says = |name: Option<calc_skin::DefinedNameText>| name.map_or_else(|| "—".into(), |name| format!("{} {}", name.name, name.formula));
+        let mut lines: Vec<_> = preview.properties.into_iter().filter_map(|property| match property {
+            ModelPropertyDiff::DefinedName { before, after, .. } => Some(format!("{} → {}", says(before), says(after))),
+            _ => None,
+        }).collect();
+        lines.extend((!preview.warnings.is_empty()).then(|| preview.warnings.join(" · ")));
+        let review = piece.text("review", &lines.join("\n"), 0., y, false, width);
+        review.marks = vec![("role".into(), "alert".into()), ("aria-label".into(), "Review name change".into())];
+        y += review.place.h + 4.;
+        let mut x = 0.;
+        for (id, caption, command) in [("apply", "Apply", "edit.apply-review"), ("cancel", "Cancel", "edit.cancel")] {
+            piece.button(id, caption, &mut x, y).marks = vec![("data-command".into(), command.into())];
+        }
+        y += BUTTON + GAP;
+    }
+    piece.text("notice", &session.notice(), 0., y, false, width).marks = vec![("role".into(), "status".into())];
+    piece
 }

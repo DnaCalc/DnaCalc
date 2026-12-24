@@ -4,12 +4,14 @@
 //! one `ModelChange::FormatCells`: one workbook edit and one Undo.
 
 use super::number_format::{self as number, Choices};
-use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
+use crate::dialog::piece::{Piece, known};
+use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target, Value};
 use crate::{Live, Session, ViewCommand};
 use calc_skin::{
     BorderLine, CellFormatFacts, CellFormatting, EdgeStroke, FillPattern, FormatColor, HorizontalAlignment,
     ModelChange, RangeBorders, TextDirection, TextOrientation, UnderlineStyle, VerticalAlignment, query,
 };
+use dna_forms::Kind as Drawn;
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.format-cells";
@@ -33,7 +35,6 @@ pub static FAMILY: Family = Family {
     shown,
     changed,
     press,
-    custom,
     commit,
     act: Family::no_act,
     done: Family::no_done,
@@ -165,7 +166,7 @@ fn spec(_: &Target) -> Spec {
                 label: "Number",
                 fields: vec![
                     Field::new("number.category", "&Category:", Kind::List(Choice::plain(&number::CATEGORIES), 12)),
-                    Field::new("number.sample", "Sample", Kind::Custom).beside(),
+                    Field::new("number.sample", "Sample", Kind::Own(&SAMPLE)).beside(),
                     Field::new("number.decimals", "&Decimal places:", Kind::Spin { min: 0, max: 30 }),
                     Field::new("number.separator", "&Use 1000 Separator (,)", Kind::Check),
                     Field::new("number.symbol", "&Symbol:", Kind::DropDown(vec![
@@ -209,7 +210,7 @@ fn spec(_: &Target) -> Spec {
                     Field::new("font.strikethrough", "Stri&kethrough", Kind::Check).in_group("Effects").beside(),
                     Field::new("font.superscript", "Sup&erscript", Kind::Check).in_group("Effects"),
                     Field::new("font.subscript", "Su&bscript", Kind::Check).in_group("Effects"),
-                    Field::new("font.preview", "Preview", Kind::Custom),
+                    Field::new("font.preview", "Preview", Kind::Own(&FONT)),
                 ],
             },
             Tab {
@@ -225,7 +226,7 @@ fn spec(_: &Target) -> Spec {
                         Field::new("border.preset-inside", "&Inside", Kind::Button).in_group("Presets"),
                     ];
                     fields.extend(EDGES.iter().map(|(id, label)| Field::new(id, label, Kind::Toggle).in_group("Border")));
-                    fields.push(Field::new("border.preview", "", Kind::Custom).in_group("Border"));
+                    fields.push(Field::new("border.preview", "", Kind::Own(&BORDER)).in_group("Border"));
                     fields
                 },
             },
@@ -239,7 +240,7 @@ fn spec(_: &Target) -> Spec {
                         PATTERNS.iter().map(|(pattern, label)| Choice::new(pattern.name(), *label)).collect(),
                     )),
                     Field::new("fill.effects", "F&ill Effects...", Kind::Button),
-                    Field::new("fill.sample", "Sample", Kind::Custom),
+                    Field::new("fill.sample", "Sample", Kind::Own(&FILL)),
                 ],
             },
             Tab {
@@ -738,103 +739,131 @@ fn css_color(value: Option<&str>, automatic: &'static str) -> String {
     }
 }
 
-fn custom(session: Session, id: FieldId) -> AnyView {
-    match id {
-        "number.sample" => {
-            // The dialog has a fixed target. A watch per keystroke can exhaust the
-            // workbook's watch limit before the worker has answered the first one.
-            let request = Memo::new(move |_| {
-                let code = dialog::read(session, |state| {
-                    state.changed("number.code").then(|| state.text("number.code").to_owned()).filter(|code| !code.is_empty())
-                })
-                .flatten()?;
-                Some(query::FormatSampleFor { at: dialog::target(session)?.active, number_format: code })
-            });
-            let sample = RwSignal::new(None);
-            Effect::new(move |_| {
-                sample.set(None);
-                if let Some(query) = request.get() {
-                    session.ask_once(query.clone(), move |answer| {
-                        // Ignore a late reply after another edit or closing the dialog.
-                        if request.try_get_untracked().flatten().as_ref() == Some(&query) {
-                            sample.try_set(Some(answer.map(|answer| answer.body.text).unwrap_or_default()));
-                        }
-                    });
-                }
-            });
-            let text = move || sample.get().unwrap_or_else(|| {
-                dialog::read(session, |state| state.text("meta.sample").to_owned()).unwrap_or_default()
-            });
-            view! { <output class="dna-dialog-sample" data-dnacalc="format-sample">{text}</output> }.into_any()
-        }
-        "font.preview" => {
-            // Each property is set through the style object: the page's policy allows no
-            // style attribute.
-            let read = move |pick: fn(&State) -> String| move || dialog::read(session, pick).unwrap_or_default();
-            view! {
-                <output class="dna-dialog-sample" data-dnacalc="format-font-preview">
-                    <span
-                        style:font-family=read(|state| format!("'{}'", state.text("font.name").replace(['\'', ';', '"'], "")))
-                        style:font-size=read(|state| {
-                            format!("{}pt", state.text("font.size").parse::<f64>().map_or(11.0, |size| size.clamp(1.0, 409.0)))
-                        })
-                        style:font-weight=read(|state| {
-                            if state.text("font.style").to_ascii_lowercase().contains("bold") { "bold".into() } else { "normal".into() }
-                        })
-                        style:font-style=read(|state| {
-                            if state.text("font.style").to_ascii_lowercase().contains("italic") { "italic".into() } else { "normal".into() }
-                        })
-                        style:text-decoration=read(|state| {
-                            let underline = !matches!(state.choice("font.underline"), None | Some("none"));
-                            match (underline, state.flag("font.strikethrough") == Some(true)) {
-                                (true, true) => "underline line-through",
-                                (true, false) => "underline",
-                                (false, true) => "line-through",
-                                (false, false) => "none",
-                            }
-                            .into()
-                        })
-                        style:color=read(|state| css_color(state.choice("font.color"), "currentColor"))
-                        style:vertical-align=read(|state| {
-                            match (state.flag("font.superscript"), state.flag("font.subscript")) {
-                                (Some(true), _) => "super",
-                                (_, Some(true)) => "sub",
-                                _ => "baseline",
-                            }
-                            .into()
-                        })>"AaBbCcYyZz"</span>
-                </output>
-            }.into_any()
-        }
-        "fill.sample" => {
-            let background = move || {
-                dialog::read(session, |state| css_color(state.choice("fill.color"), "transparent")).unwrap_or_default()
-            };
-            view! {
-                <output class="dna-dialog-sample dna-dialog-fill-sample" data-dnacalc="format-fill-sample"
-                    style:background-color=background></output>
-            }.into_any()
-        }
-        "border.preview" => {
-            // The diagram draws each of the eight borders the dialog now holds.
-            let edge = move |id: &'static str| dialog::read(session, |state| state.choice(id).map(str::to_owned)).flatten();
-            let drawn = move |id: &'static str| match edge(id) {
-                None => "mixed".to_owned(),
-                Some(value) => value,
-            };
-            view! {
-                <div class="dna-dialog-border-preview" data-dnacalc="format-border-preview" aria-hidden="true">
-                    {EDGES.iter().map(|(id, _)| {
-                        let id = *id;
-                        view! { <i data-edge=id.trim_start_matches("border.") data-line=move || drawn(id)></i> }
-                    }).collect_view()}
-                    <span>"Text"</span>
-                </div>
-            }.into_any()
-        }
-        _ => ().into_any(),
-    }
+/// The text of the active cell in the number format that is being written.
+#[derive(Clone, Copy, Default)]
+struct Sample(RwSignal<Option<String>>);
+
+static SAMPLE: Own = Own {
+    start: |session| {
+        // The dialog has a fixed target. A watch per keystroke can exhaust the
+        // workbook's watch limit before the worker has answered the first one.
+        let request = Memo::new(move |_| {
+            let code = dialog::read(session, |state| {
+                state.changed("number.code").then(|| state.text("number.code").to_owned()).filter(|code| !code.is_empty())
+            })
+            .flatten()?;
+            Some(query::FormatSampleFor { at: dialog::target(session)?.active, number_format: code })
+        });
+        let sample = session.local::<Sample>().0;
+        Effect::new(move |_| {
+            sample.set(None);
+            if let Some(query) = request.get() {
+                session.ask_once(query.clone(), move |answer| {
+                    // Ignore a late reply after another edit or closing the dialog.
+                    if request.try_get_untracked().flatten().as_ref() == Some(&query) {
+                        sample.set(Some(answer.map(|answer| answer.body.text).unwrap_or_default()));
+                    }
+                });
+            }
+        });
+    },
+    ..Own::drawn(|session| {
+        let mut piece = Piece::default();
+        let text = session.local::<Sample>().0.get()
+            .or_else(|| dialog::read(session, |state| state.text("meta.sample").to_owned())).unwrap_or_default();
+        let sample = piece.put("text", Drawn::Label { wrap: false }, 0., 0., 200., 14.);
+        sample.caption = text;
+        sample.marks = known("format-sample");
+        piece
+    })
+};
+
+/// A picture of the size of a sample, in points, with a line around it.
+fn picture(id: &str, (width, height): (f64, f64), inside: &str, name: &str) -> Piece {
+    let mut piece = Piece::default();
+    let sample = piece.put(id, Drawn::Label { wrap: false }, 0., 0., width, height);
+    sample.picture = Some(format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {width} {height}">{inside}</svg>"##,
+        width / 0.75, height / 0.75,
+    ).into());
+    sample.marks = known(name);
+    piece
 }
+
+const FRAME: &str = r##"<rect x="0.5" y="0.5" width="WIDTH" height="HEIGHT" fill="FILL" stroke="#808080" stroke-opacity=".6"/>"##;
+
+fn framed((width, height): (f64, f64), fill: &str) -> String {
+    FRAME.replace("WIDTH", &(width - 1.).to_string()).replace("HEIGHT", &(height - 1.).to_string()).replace("FILL", fill)
+}
+
+static FONT: Own = Own::drawn(|session| {
+    const SIZE: (f64, f64) = (220., 48.);
+    let inside = dialog::read(session, |state| {
+        let style = state.text("font.style").to_ascii_lowercase();
+        let size = state.text("font.size").parse::<f64>().map_or(11.0, |size| size.clamp(1.0, 409.0));
+        let name: String = state.text("font.name").chars().filter(|one| !matches!(one, '\'' | ';' | '"' | '<' | '>' | '&')).collect();
+        // Raised and lowered letters are smaller, and off the line by a third of the size.
+        let (size, off) = match (state.flag("font.superscript"), state.flag("font.subscript")) {
+            (Some(true), _) => (size * 0.65, -size / 3.),
+            (_, Some(true)) => (size * 0.65, size / 6.),
+            _ => (size, 0.),
+        };
+        let lines: Vec<_> = [
+            (!matches!(state.choice("font.underline"), None | Some("none")), "underline"),
+            (state.flag("font.strikethrough") == Some(true), "line-through"),
+        ].into_iter().filter(|(on, _)| *on).map(|(_, line)| line).collect();
+        format!(
+            r#"{}<text x="{}" y="{}" text-anchor="middle" font-family="'{name}', 'Segoe UI', sans-serif" font-size="{size}" font-weight="{}" font-style="{}" text-decoration="{}" fill="{}">AaBbCcYyZz</text>"#,
+            framed(SIZE, "none"), SIZE.0 / 2., SIZE.1 / 2. + size * 0.35 + off,
+            if style.contains("bold") { "bold" } else { "normal" },
+            if style.contains("italic") { "italic" } else { "normal" },
+            if lines.is_empty() { "none".to_owned() } else { lines.join(" ") },
+            css_color(state.choice("font.color"), "currentColor"),
+        )
+    });
+    let mut piece = picture("sample", SIZE, &inside.unwrap_or_default(), "format-font-preview");
+    piece.controls[0].marks.push(("aria-label".into(), "AaBbCcYyZz".into()));
+    piece
+});
+
+static FILL: Own = Own::drawn(|session| {
+    const SIZE: (f64, f64) = (120., 36.);
+    let fill = dialog::read(session, |state| css_color(state.choice("fill.color"), "none")).unwrap_or_default();
+    let mut piece = picture("sample", SIZE, &framed(SIZE, &fill), "format-fill-sample");
+    piece.controls[0].marks.push(("data-fill".into(), fill));
+    piece
+});
+
+/// The diagram draws each of the eight borders the dialog now holds. One that differs in the selection is paler.
+static BORDER: Own = Own::drawn(|session| {
+    const SIZE: (f64, f64) = (96., 64.);
+    let mut inside = r#"<text x="48" y="35" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-size="9" fill="currentColor">Text</text>"#.to_owned();
+    let mut marks = Vec::new();
+    for (id, _) in EDGES {
+        let line = dialog::read(session, |state| state.choice(id).map(str::to_owned)).flatten();
+        let edge = id.trim_start_matches("border.");
+        marks.push((format!("data-{edge}"), line.clone().unwrap_or_else(|| "mixed".into())));
+        if line.as_deref() == Some("none") {
+            continue;
+        }
+        let path = match edge {
+            "top" => "M4 4H92",
+            "bottom" => "M4 60H92",
+            "left" => "M4 4V60",
+            "right" => "M92 4V60",
+            "inside-horizontal" => "M4 32H92",
+            "inside-vertical" => "M48 4V60",
+            "diagonal-up" => "M4 60L92 4",
+            _ => "M4 4L92 60",
+        };
+        let opacity = if line.is_some() { "1" } else { ".4" };
+        inside.push_str(&format!(r#"<path d="{path}" fill="none" stroke="currentColor" stroke-width="1.5" opacity="{opacity}"/>"#));
+    }
+    let mut piece = picture("sample", SIZE, &inside, "format-border-preview");
+    piece.controls[0].marks.extend(marks);
+    piece.controls[0].marks.push(("aria-hidden".into(), "true".into()));
+    piece
+});
 
 /// Format Cells on a named tab, as the ribbon's dialog launchers and Ctrl+Shift+F open it.
 pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {

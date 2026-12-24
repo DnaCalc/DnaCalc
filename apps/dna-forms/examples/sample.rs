@@ -61,7 +61,6 @@ fn sample() -> Form {
                 value: Value::Rows(vec![0, 2]),
                 ..control("columns", marked, "", [200.0, 110.0, 120.0, 70.0])
             },
-            control("hole", Kind::Hole, "", [9.0, 190.0, 180.0, 40.0]),
             Control { value: Value::Text("Two\nlines".into()), ..control("note", Kind::Text { lines: true, secret: false, locked: false, most: 0 }, "", [200.0, 190.0, 120.0, 40.0]) },
             control("ok", Kind::Button { default: true }, "OK", [260.0, 268.0, 62.0, 21.0]),
             control("cancel", Kind::Button { default: false }, "Cancel", [328.0, 268.0, 62.0, 21.0]),
@@ -117,11 +116,9 @@ fn main() {
                         control.value = Value::Text((now + if up { 1 } else { -1 }).to_string());
                     }
                 }),
-                Event::EnteredHole { id, forwards } => handle.focus_beside(Some(&id), forwards),
                 _ => {}
             }
         });
-        let hole: dna_forms::Hole = std::sync::Arc::new(|id| view! { <p>{format!("the owner's own: {id}")}</p> }.into_any());
         let submenu = RwSignal::new(None::<f64>);
         let rows = Signal::derive(move || menu(menu_rows(submenu.get().is_some())));
         let submenu_rows = Signal::derive(|| menu(["Values", "Formulas", "Formats"].map(|id| MenuRow::Item(MenuItem::new(id, id))).to_vec()));
@@ -142,7 +139,7 @@ fn main() {
                     </div>
                 })}
             </div>
-            <FormView form=form handle=handle on_event=on_event hole=hole />
+            <FormView form=form handle=handle on_event=on_event />
             <pre id="log">{move || log.get().join("\n")}</pre>
         }
     });

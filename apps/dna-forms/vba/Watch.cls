@@ -14,6 +14,8 @@ Private WithEvents F As CalcFormsExtra.RibbonButton
 Private WithEvents M As CalcFormsExtra.MenuList
 Private WithEvents Y As CalcFormsExtra.Gallery
 Private WithEvents R As CalcFormsExtra.TreeList
+Private WithEvents H As CalcFormsExtra.SheetTabs
+Private WithEvents N As CalcFormsExtra.Slider
 
 Public Sub OnText(ByVal X As MSForms.TextBox)
     Set T = X
@@ -50,6 +52,12 @@ Public Sub OnGallery(ByVal X As CalcFormsExtra.Gallery)
 End Sub
 Public Sub OnTree(ByVal X As CalcFormsExtra.TreeList)
     Set R = X
+End Sub
+Public Sub OnSheets(ByVal X As CalcFormsExtra.SheetTabs)
+    Set H = X
+End Sub
+Public Sub OnSlider(ByVal X As CalcFormsExtra.Slider)
+    Set N = X
 End Sub
 Public Sub OnPalette(ByVal X As CalcFormsExtra.ColorPalette)
     Set K = X
@@ -141,4 +149,11 @@ Private Sub R_Expand(ByVal Index As Long, ByVal Opened As Boolean)
 End Sub
 Private Sub R_Check(ByVal Index As Long, ByVal Value As Boolean)
     Note R.Name, "check", CStr(Index) & IIf(Value, ",1", ",0")
+End Sub
+Private Sub H_Move(ByVal Index As Long, ByVal Before As Long, ByVal Copies As Boolean)
+    Note H.Name, "dropped", CStr(Index) & "," & CStr(Before) & IIf(Copies, ",1", ",0")
+End Sub
+' The owner hears of the value once the thumb is let go, or a key was used.
+Private Sub N_Accepted()
+    Note N.Name, "number", CStr(CLng(N.Value * 1000))
 End Sub

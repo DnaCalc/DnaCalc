@@ -19,11 +19,11 @@ use std::time::Instant;
 /// The cells one sheet may hold; the service takes 10,000.
 const CELLS: usize = 9_000;
 
-/// The cases of a sheet while a deadline has been missed within the hour: a sheet has five seconds, which a PC with
+/// The cases of a sheet once a deadline has been missed within the hour: a sheet has five seconds, which a PC with
 /// other work can use up on a full one.
 const FEWER: usize = 32;
 
-/// The cases of a sheet in the search for the one that kept Excel busy.
+/// The cases of a sheet after a second miss, and in the search for the one that kept Excel busy.
 const FEW: usize = 16;
 
 /// How much one visit may do.
@@ -164,7 +164,11 @@ impl Visitor<'_, '_> {
     fn ask_sheets(&mut self, mut left: &[Candidate], out: &mut Vec<Answered>) {
         while !left.is_empty() {
             let mut cells = 0;
-            let most = if self.excel.misses() > 0 { FEWER } else { MOST };
+            let most = match self.excel.misses(None) {
+                0 => MOST,
+                1 => FEWER,
+                _ => FEW,
+            };
             let room = left.iter().take(most).take_while(|c| {
                 cells += c.case.size();
                 cells <= CELLS
@@ -212,7 +216,7 @@ impl Visitor<'_, '_> {
     /// Whether the hour has room for the misses it takes to find which of `cases` cases keeps Excel busy: the question
     /// alone, twice, and before that a small sheet with it.
     fn room_to_search(&self, cases: usize) -> bool {
-        self.excel.misses() + if cases > FEW { 3 } else { 2 } <= super::MISSES
+        self.excel.room(&self.setting.spec.function, if cases > FEW { 3 } else { 2 })
     }
 
     /// One of these kept Excel busy or ended it, or the machine was slow and none did. An easy question shows whether
@@ -671,7 +675,7 @@ mod tests {
             !self.loaded
         }
 
-        fn misses(&self) -> usize {
+        fn misses(&self, _: Option<&str>) -> usize {
             self.misses
         }
 

@@ -60,7 +60,7 @@
     function element(control) {
       switch (control.kind) {
         case "text": return document.createElement(control.lines ? "textarea" : "input");
-        case "check": case "choice": case "combo": return document.createElement("input");
+        case "slider": case "check": case "choice": case "combo": return document.createElement("input");
         case "button": case "toggle": case "ribbon": return document.createElement("button");
         case "list": case "drop": case "palette": return document.createElement("select");
         default: return document.createElement("div");
@@ -72,7 +72,7 @@
       var writes = kind === "text" || kind === "combo";
       node.tabIndex = -1;
       node.setAttribute("data-control", control.name);
-      if (kind !== "group" && kind !== "ribbon-group") { node.style.opacity = "0"; }
+      if (kind !== "group" && kind !== "ribbon-group" && kind !== "sheets") { node.style.opacity = "0"; }
       if (kind === "ribbon-group") { node.setAttribute("role", "group"); node.style.pointerEvents = "none"; }
       if (kind === "group") { node.className = "dna-form-group"; node.setAttribute("role", "group"); node.style.pointerEvents = "none"; }
       if (kind === "text" && !control.lines) { node.type = control.secret ? "password" : "text"; }
@@ -89,6 +89,16 @@
         node.addEventListener("scroll", function () { node.scrollTop = 0; });
       }
       if (kind === "spin") { node.setAttribute("role", "presentation"); }
+      if (kind === "slider") {
+        node.type = "range";
+        node.step = "any";
+        // A test, or a reader's own way: the runtime gets the mouse and the keys.
+        node.addEventListener("change", function () { send("set\t" + control.name + "\t" + node.value); });
+      }
+      if (kind === "sheets") {
+        style(node, { overflow: "hidden", background: "none" });
+        node.addEventListener("scroll", function () { node.scrollLeft = 0; });
+      }
       if (writes) { node.autocomplete = "off"; node.spellcheck = false; }
       node.addEventListener("focus", function () {
         if (!placing && control.name !== focused && kind !== "group" && kind !== "ribbon-group" && kind !== "label") { send("enter\t" + control.name); }
@@ -182,6 +192,12 @@
         });
       } else if (kind === "menu" || kind === "gallery" || kind === "tree") {
         menu(node, control);
+      } else if (kind === "sheets") {
+        sheets(node, control);
+      } else if (kind === "slider") {
+        node.min = control.least;
+        node.max = control.most;
+        if (Number(node.value) !== control.value) { node.value = control.value; }
       } else if (kind === "spin") {
         parts(node, 2, "button").forEach(function (arrow, at) {
           arrow.type = "button";
@@ -194,6 +210,25 @@
       } else if (entry.writes) {
         write(entry);
       }
+    }
+
+    // The tabs of the sheets. What a click on one does is the owner's, which listens to these elements.
+    function sheets(node, control) {
+      parts(node, control.menu.length, "button").forEach(function (tab, at) {
+        var now = control.menu[at];
+        tab.type = "button";
+        style(tab, { position: "absolute", border: "0", padding: "0", background: "none", color: "transparent" });
+        box(tab, now.place[0], now.place[1], now.place[2], now.place[3]);
+        tab.disabled = !now.enabled;
+        tab.hidden = now.vacant;
+        // The keys can come to a tab that is scrolled away.
+        tab.onfocus = function () { if (now.at !== undefined) { send("mark\t" + control.name + "\t" + now.at); } };
+        words(tab, now.caption);
+        while (tab.children.length < now.notes.length) { tab.appendChild(document.createElement("span")); }
+        while (tab.children.length > now.notes.length) { tab.lastElementChild.remove(); }
+        now.notes.forEach(function (marks, which) { tab.children[which].told = attributes(tab.children[which], marks, tab.children[which].told); });
+        tab.told = attributes(tab, now.marks, tab.told);
+      });
     }
 
     function menu(node, control) {
@@ -246,7 +281,6 @@
       latest = controls;
       var holds = layer.contains(document.activeElement), names = new Set();
       controls.forEach(function (control) {
-        if (control.kind === "hole") { return; }
         names.add(control.name);
         var entry = shown.get(control.name);
         if (entry && entry.control.kind !== control.kind) { entry.node.remove(); entry = null; order = ""; }
@@ -266,7 +300,6 @@
         placing = true;
         var before = holds ? document.activeElement : null;
         controls.forEach(function (control) {
-          if (control.kind === "hole") { return; }
           var parent = shown.get(control.parent);
           var entry = shown.get(control.name);
           (parent ? parent.node : layer).appendChild(entry.node);
@@ -338,6 +371,8 @@
       letGo();
       move();
       mouse("mouseup", event);
+      // The keys stay where they were, so no control keeps the look of having them.
+      if (quiet && !layer.contains(document.activeElement)) { send("leave"); }
     }
     layer.addEventListener("mousedown", function (event) {
       event.preventDefault();
@@ -347,7 +382,7 @@
       if (event.button === 0) { held = at(event); }
       // As in Windows, the second press of a double click comes in place of a mousedown.
       mouse(event.detail && event.detail % 2 === 0 ? "dblclick" : "mousedown", event);
-      if (quiet && event.target.matches("input") && !event.target.disabled) { focus(); }
+      if (quiet && event.target.matches("input:not([type=range])") && !event.target.disabled) { focus(); }
       window.addEventListener("mouseup", up, true);
     });
     layer.addEventListener("click", function (event) {
