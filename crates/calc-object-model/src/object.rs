@@ -255,6 +255,10 @@ pub enum ReportItem {
     Shape(u32),
     /// A Forms control as a member of the worksheet drawing collection, by shape ID.
     FormControl(u32),
+    /// The worksheet's collection of ActiveX controls and embedded objects.
+    OleObjects,
+    /// An ActiveX control or embedded object of the worksheet, by its name.
+    OleObject(String),
     /// The text frame of the shape identified by its drawing ID.
     TextFrame2(u32),
     /// The text range of the shape identified by its drawing ID.

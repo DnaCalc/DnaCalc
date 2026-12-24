@@ -1250,7 +1250,7 @@ macro_rules! find_wildcard_case {
                     "Find All returns the matching addresses in row order",
                     concat!(
                         "[...document.querySelectorAll('[data-dnacalc=find-result]')]",
-                        ".map(row => row.dataset.found.replaceAll('$', '')).join(',') === '",
+                        ".map(row => row.dataset.found).join(',') === '",
                         $matches,
                         "'"
                     ),

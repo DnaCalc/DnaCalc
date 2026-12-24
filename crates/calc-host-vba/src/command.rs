@@ -4,7 +4,7 @@
 //! the run needed that is not modelled. The execution policy's denials of the call are recorded
 //! whether or not VBA caught the error. A procedure call is not an automatic event: events have
 //! their own delivery records (`HostSession::workbook_event_failures`).
-use super::{DialogAnswers, DialogCall, DialogQuestion, DialogReply, WorkbookEvents};
+use super::{DialogAnswers, DialogCall, DialogQuestion, DialogReply, SheetId, WorkbookEvents, calcforms};
 use calc_vba::events::{FinishedRun, PausedRun, RunProgress};
 use calc_host::automation::{BookTarget, WorkbookAutomation};
 use calc_host::HostSession;
@@ -202,12 +202,48 @@ impl WorkbookEvents {
     /// Let the project's modeless forms take the input their windows have. A form whose code waits for the page is
     /// kept for [`Self::take_prompt`]. The reason, when that code failed.
     pub fn serve_forms(self: &Rc<Self>, session: &mut HostSession) -> Result<(), String> {
+        self.take_input(session, "UserForm", || self.project.serve_forms(self.max_steps))
+    }
+
+    /// The sheets whose controls are live: they run on CalcForms.
+    pub fn control_sheets(&self) -> impl Iterator<Item = SheetId> + '_ {
+        self.sheet_controls.iter().map(|(sheet, _)| *sheet)
+    }
+
+    /// The controls on `sheet` as they are now, after `known`, their last drawing, and the text that a Ctrl+C in one
+    /// of them took. `None` while a macro runs.
+    pub fn draw_sheet_controls(
+        &self,
+        session: &mut HostSession,
+        sheet: SheetId,
+        known: Option<&calcforms::SheetDrawing>,
+    ) -> Option<(calcforms::SheetDrawing, Option<String>)> {
+        let (_, module) = self.sheet_controls.iter().find(|(own, _)| *own == sheet)?;
+        if self.automation.is_lent() {
+            return None;
+        }
+        self.automation.with_event_session(session, self.file_project, || self.project.draw_sheet_controls(module, known))
+    }
+
+    /// Give the controls on `sheet` one input of the person ([`calc_vba::events::EventProject::sheet_controls_input`]). Code
+    /// that waits for the page is kept for [`Self::take_prompt`]. The reason, when code failed.
+    pub fn sheet_controls_input(self: &Rc<Self>, session: &mut HostSession, sheet: SheetId, input: &str) -> Result<(), String> {
+        let Some((_, module)) = self.sheet_controls.iter().find(|(own, _)| *own == sheet) else { return Ok(()) };
+        self.take_input(session, module, || Some(self.project.sheet_controls_input(module, input, self.max_steps)))
+    }
+
+    fn take_input(
+        self: &Rc<Self>,
+        session: &mut HostSession,
+        module: &str,
+        serve: impl FnOnce() -> Option<RunProgress>,
+    ) -> Result<(), String> {
         if self.automation.is_lent() {
             return Ok(());
         }
-        let progress = self.automation.with_event_session(session, self.file_project, || self.project.serve_forms(self.max_steps));
+        let progress = self.automation.with_event_session(session, self.file_project, serve);
         let entry = ProcedureEntry {
-            module: "UserForm".into(),
+            module: module.into(),
             name: "Events".into(),
             kind: ProcedureKind::Sub,
             public: false,

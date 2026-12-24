@@ -169,6 +169,9 @@ impl Bench {
         workbook: &str,
         runtime: Rc<HostRuntime>,
     ) -> Self {
+        Self::with_file(carrier, package(module, sheet, workbook), runtime)
+    }
+    fn with_file(carrier: calc_skin_host::MacroCarrier, file: Vec<u8>, runtime: Rc<HostRuntime>) -> Self {
         let blank = HostSession::open(
             Arc::new(MemorySource::new(calc_host::blank_package())),
             &OpenPolicy::default(),
@@ -182,7 +185,7 @@ impl Bench {
         let page = connect(&host);
         let bench = Self { runtime, session, host, page, next: Cell::new(1) };
         let request = Message::WorkbookRequest(WorkbookRequest::Open { name: "Events.xlsm".into() });
-        let reply = bench.page.handle(Packet { envelope: Envelope::new(1, request), bytes: Some(package(module, sheet, workbook)) });
+        let reply = bench.page.handle(Packet { envelope: Envelope::new(1, request), bytes: Some(file) });
         assert!(matches!(reply.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{reply:?}");
         bench
     }
@@ -848,6 +851,65 @@ fn opening_code_waits(carrier: calc_skin_host::MacroCarrier) {
     assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
 }
 
+/// The page that connects while the opening code waits gets the sheet, also with screen updating off, and
+/// what the code changes after that is held back until it ends.
+#[test]
+fn a_page_that_connects_while_the_opening_code_waits_gets_the_sheet() {
+    let bench = Bench::carried(
+        calc_skin_host::MacroCarrier::Desktop,
+        "",
+        "",
+        "Private Sub Workbook_Open()\n Application.ScreenUpdating = False\n Range(\"A1\").Value2 = 1\n MsgBox \"One\"\n Range(\"A1\").Value2 = 2\n MsgBox \"Two\"\nEnd Sub\n",
+        HostRuntime::new(),
+    );
+    assert!(!bench.session.borrow().screen_updating());
+    let one = bench.prompt();
+    let late = connect(&bench.host);
+    let shown = || {
+        late.next_packets().unwrap().into_iter().map(|packet| match packet.envelope.message {
+            Message::Frame(frame) => frame.updates.len(),
+            _ => 0,
+        }).sum::<usize>()
+    };
+    assert_eq!(shown(), 0);
+    for query in [WorkbookQuery::Geometry { sheet: bench.sheet() }, WorkbookQuery::Formula { at: Key(bench.sheet().0, bench.sheet().1, 1, 1) }] {
+        late.watch(query, BUDGET).unwrap();
+        assert_eq!(shown(), 1);
+    }
+    bench.answer(&one, SurfaceAnswer::Button(1)).unwrap();
+    assert_eq!(shown(), 0, "screen updating is off");
+    bench.press("Two", 1);
+    assert!(bench.session.borrow().screen_updating());
+    assert_eq!(shown(), 1);
+}
+
+/// A part of the page whose answer takes longer than the page allowed gets it all the same, with no change of
+/// the workbook to bring it. Finding the runs of these formulas takes well over 1 ms.
+#[test]
+fn a_late_answer_still_comes() {
+    let bench = Bench::new();
+    bench.host.with_session(SelectionCause::Open, |session| {
+        let sheet = session.host().sheets()[0].id();
+        for row in 1..=400 {
+            let at = CellKey::new(sheet, row, 1).unwrap();
+            assert!(session.dispatch(calc_host::SkinIntent::EnterCell { at, text: format!("=ROW()+{row}") }).accepted());
+        }
+    });
+    bench.packets();
+    let query = WorkbookQuery::Structure { scope: SourceRef::Workbook };
+    let budget = Budget { cells: 65_536, nodes: 65_536, edges: 65_536, bytes: 4 << 20, millis: 1 };
+    let started = std::time::Instant::now();
+    let asked = bench.ask(WorkbookRequest::Ask { query: query.clone(), budget });
+    let slow = started.elapsed().as_millis() > 2;
+    assert!(!slow || matches!(asked, Err(Refusal::OverBudget { .. })), "a single question keeps to its time: {asked:?}");
+    bench.ask(WorkbookRequest::Watch { query, budget }).unwrap();
+    let updates: Vec<_> = bench.packets().into_iter().filter_map(|(_, message)| match message {
+        Message::Frame(frame) => Some(frame.updates),
+        _ => None,
+    }).flatten().collect();
+    assert!(matches!(updates[..], [Update::Ready { .. }]), "{updates:?}");
+}
+
 #[test]
 fn macros_the_application_starts_wait() {
     thread_local!(static NOW: Cell<f64> = const { Cell::new(45_000.25) });
@@ -1419,4 +1481,49 @@ fn a_long_handler_runs_to_its_end() {
     bench.settle();
     assert_eq!((bench.cell(1, 1), bench.failures()), ("8000001".into(), Vec::new()));
     assert!(!bench.runtime.macro_waits());
+}
+
+/// The ActiveX controls on a sheet come with their own picture, and take the person's input. A handler that asks waits
+/// for the answer.
+#[test]
+fn a_person_uses_the_controls_on_a_sheet() {
+    calc_host_vba::calcforms::use_for_all_projects();
+    let file = include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/sheet-controls.xlsm").to_vec();
+    let bench = Bench::with_file(calc_skin_host::MacroCarrier::Page, file, HostRuntime::new());
+    let sheet = bench.sheet();
+    let live = |name: &str| {
+        let query = query::Objects { sheet };
+        let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+        let drawing = answer.body.drawings.into_iter().find(|drawing| drawing.name == name).expect("the control");
+        *drawing.control.expect("a control that works")
+    };
+    let send = |control: &str, input: ControlInput| {
+        let workbook = bench.session.borrow().host().skin_stamp().workbook;
+        bench.send(WorkbookRequest::Run(Operation::ControlInput { workbook, sheet, control: control.into(), input })).1
+    };
+    let press = |control: &str| {
+        for action in [ControlMouse::Down, ControlMouse::Up] {
+            send(control, ControlInput::Mouse { action, x: 10.0, y: 6.0, button: 1, shift: 0 });
+            bench.settle();
+        }
+    };
+    let first = live("RunButton");
+    assert!(first.picture.starts_with("data:image/svg+xml;base64,") && !first.focused, "{first:?}");
+    press("RunButton");
+    assert_eq!(bench.cell(1, 1), "1");
+    let pressed = live("RunButton");
+    assert!(pressed.focused && pressed.picture != first.picture);
+
+    press("Words");
+    send("Words", ControlInput::Text("fig".into()));
+    assert_eq!(bench.cell(2, 1), "fig");
+    send("Words", ControlInput::Key { down: true, code: 65, shift: 2 });
+    send("Words", ControlInput::Key { down: true, code: 67, shift: 2 });
+    assert_eq!(live("Words").copied, Some((1, "fig".into())));
+    assert!(!live("RunButton").focused);
+
+    press("Ask");
+    bench.press("Go on?", 6);
+    assert_eq!(bench.cell(4, 1), "6");
+    assert_eq!(bench.failures(), Vec::<String>::new());
 }
