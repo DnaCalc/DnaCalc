@@ -141,6 +141,18 @@ fn element_naming(xml: &XmlPart, names: &[String], kept: impl Fn(&str) -> bool) 
     }
 }
 
+/// The records' description without the element that says where they come from.
+fn without_source(bytes: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(bytes);
+    match text.split_once("worksheetSource") {
+        Some((before, after)) => {
+            let after = after.split_once('>').map_or("", |(_, after)| after);
+            format!("{before}>{after}").into_bytes()
+        }
+        None => bytes.to_vec(),
+    }
+}
+
 /// What names one of `names` in the parts that `source` relates to, in words.
 fn related(
     package: &Package,
@@ -177,6 +189,8 @@ fn related(
         }
         if !FOLLOWED.contains(&kind) || kind == "chart" && charts_unread {
             match package.read_part(part) {
+                // The source of a PivotTable's records follows the sheet, or is a sheet of another file.
+                Ok(bytes) if kind == "pivotCacheDefinition" && !bytes_name(part, &without_source(&bytes), names) => {}
                 Ok(bytes) if !bytes_name(part, &bytes, names) => {}
                 _ => return Some(what),
             }

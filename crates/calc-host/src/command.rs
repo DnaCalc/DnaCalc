@@ -853,39 +853,6 @@ fn stage_slice<T>(
             .operations
             .push(WorkbookOp::SetPivots(std::sync::Arc::new(next)));
     }
-    let pivots = host.model.definitions().pivots();
-    for op in &batch.operations {
-        let sheet = match op {
-            // Row and column edits are placed (or refused with Excel's text) by the model: ModelRoot::pivots_after_axis_edit.
-            WorkbookOp::EditSheet(
-                calc_doc_model::SheetEdit::Rename { sheet, .. }
-                | calc_doc_model::SheetEdit::Move { sheet, .. }
-                | calc_doc_model::SheetEdit::Remove { sheet },
-            ) => Some(*sheet),
-            _ => None,
-        };
-        let Some(sheet) = sheet else {
-            continue;
-        };
-        if !pivots.caches.issues.is_empty()
-            || pivots.sheets.values().any(|s| !s.issues.is_empty())
-            || pivots.tables().any(|table| {
-                table.area.sheet() == sheet
-                    || pivots
-                        .caches
-                        .caches
-                        .get(&table.cache_id)
-                        .and_then(|cache| {
-                            crate::pivot::source_area(host, cache, table.area.first()).ok()
-                        })
-                        .is_none_or(|area| area.sheet() == sheet)
-            })
-        {
-            return Err(refuse(
-                "Structural edits on pivot output or source sheets need measured transforms",
-            ));
-        }
-    }
     for op in &batch.operations {
         if let WorkbookOp::SetDataModel(next) = op {
             let Some(current) = host.model.definitions().data_model() else {
@@ -927,7 +894,7 @@ fn stage_slice<T>(
         if let WorkbookOp::SetPivots(state) = op {
             for (id, cache) in &state.caches.caches {
                 if let Some(snapshot) = cache.snapshot.as_deref() {
-                    let previous = pivots
+                    let previous = host.model.definitions().pivots()
                         .caches
                         .caches
                         .get(id)
@@ -1154,29 +1121,6 @@ fn stage_slice<T>(
             }
         }
     }
-    if batch
-        .operations
-        .iter()
-        .filter_map(|op| {
-            if let WorkbookOp::EditAxis(e) = op {
-                Some(*e)
-            } else {
-                None
-            }
-        })
-        .any(|edit| {
-            host.model
-                .definitions()
-                .tables()
-                .iter()
-                .any(|t| !crate::tables::axis_compatible(host, t, edit))
-        })
-    {
-        return Err(CommandError::Document(EditError::SheetOperation(
-            "Axis edits with unsupported imported table metadata are not modelled (dc-971p); nothing changed"
-                .into(),
-        )));
-    }
     for op in &batch.operations {
         if let WorkbookOp::SetAxisFormat(edit) = op {
             if edit.axis() == calc_doc_model::Axis::Rows
@@ -1402,6 +1346,9 @@ fn stage_slice<T>(
         )));
     }
     batch.operations.extend(filling);
+    let filled = host.model.calculated_cells_of_new_rows(&axis_edits, &calc_engine::ReferenceRewriter);
+    batch.operations.splice(axis_edits.len()..axis_edits.len(), filled.into_iter()
+        .map(|(at, formula)| WorkbookOp::SetCell { at, input: CellInput::Formula(formula) }));
     let sheet_edit = batch.operations.iter().find_map(|op| match op {
         WorkbookOp::EditSheet(edit) => Some(edit),
         _ => None,
@@ -1924,6 +1871,9 @@ fn keeps_the_sheet_name(host: &HostState, sheet: calc_value::SheetId, removes: b
     }
     if removes && model.layout().blocks().iter().any(|block| block.anchor().is_some_and(|at| at.sheet() == sheet)) {
         return Some("The sheet can't be deleted: a layout block stands on it".to_owned());
+    }
+    if removes && let Some(table) = model.definitions().pivots().sheet(sheet).and_then(|held| held.tables.iter().find(|table| host.loaded.slicer_filters(&table.name))) {
+        return Some(format!("The sheet can't be deleted: a slicer or timeline filters its PivotTable {}", table.name));
     }
     for loaded in host.loaded.sheets() {
         let id = loaded.id();
