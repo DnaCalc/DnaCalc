@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DNA Calc — Classic preview</title>
 <link rel="stylesheet" href="app.css">
+<!-- What boot.js asks for one after the other, asked for at once. Not the program itself: a browser doesn't
+use its compiled copy from the last start for a program that a link asked for. -->
+<link rel="modulepreload" href="form-carrier.js">
+<link rel="modulepreload" href="calcforms.js">
+<link rel="modulepreload" href="own-forms.js">
+<link rel="modulepreload" href="userform.js">
+<link rel="modulepreload" href="dna-calc-preview-web.js">
 </head>
 <body>
 <div id="dna-classic"><div class="dna-loading"><p class="dna-loading-name">DNA Calc</p><p class="dna-loading-bar"></p><p id="dna-classic-loading" role="status">Loading…</p></div></div>

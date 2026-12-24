@@ -10,6 +10,7 @@ use crate::assets::{Assets, content_type, requested_name};
 use crate::bridge::{SEPARATOR, base64, proposed_name};
 use crate::{
     shell,
+    start_time::note,
     startup_paint::{self, Paint},
 };
 use std::result::Result;
@@ -126,7 +127,9 @@ impl WebView {
         .flat_map(str::split_ascii_whitespace)
         .any(|arg| arg.trim_matches('"') == "--disable-gpu");
         let web = Self::open(parent, options.user_data, args, software_requested)?;
-        if check(&web)? != Paint::Missing || software_requested {
+        let paint = check(&web)?;
+        note("test page seen on the screen");
+        if paint != Paint::Missing || software_requested {
             return Ok(web);
         }
 
@@ -172,7 +175,9 @@ impl WebView {
             return Err("WebView2 parent closed during startup".to_owned());
         }
         let environment = environment(user_data, args.trim().to_owned())?;
+        note("browser environment");
         let controller = controller(&environment, WinHwnd(parent.cast()))?;
+        note("browser view");
         let view = match unsafe { controller.CoreWebView2() } {
             Ok(view) => view,
             Err(error) => {
@@ -385,6 +390,7 @@ impl WebView {
                         request.Uri(&mut uri)?;
                         let uri = take_pwstr(uri);
                         let path = uri.strip_prefix(&prefix);
+                        note(&format!("the page asks for {}", path.unwrap_or(&uri).chars().take(60).collect::<String>()));
                         let drawn = path
                             .and_then(|path| path.strip_prefix("/characters?"))
                             .and_then(calc_glyphs::Wanted::parse)

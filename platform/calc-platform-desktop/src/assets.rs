@@ -8,7 +8,7 @@
 //!
 //! Plain `std`, so the packer (a native tool) and the reader (the executable) share it.
 
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 const MAGIC: &[u8; 8] = b"DNAPAGE1";
 
@@ -37,12 +37,14 @@ pub fn pack(files: &[(String, Vec<u8>)]) -> Vec<u8> {
 #[derive(Debug, Default)]
 pub struct Assets {
     files: BTreeMap<String, (usize, usize)>,
-    block: Vec<u8>,
+    block: Cow<'static, [u8]>,
 }
 
 impl Assets {
     /// Reads the block [`pack`] wrote. A block of any other shape is an error.
-    pub fn parse(block: &[u8]) -> Result<Self, String> {
+    /// The one an executable carries is read where it stands: a copy of 100 MB would lengthen each start.
+    pub fn parse(block: impl Into<Cow<'static, [u8]>>) -> Result<Self, String> {
+        let block = block.into();
         let bad = || "the embedded page is damaged".to_owned();
         let rest = block.strip_prefix(MAGIC.as_slice()).ok_or_else(bad)?;
         let count = u32::from_le_bytes(rest.get(..4).ok_or_else(bad)?.try_into().unwrap());
@@ -71,7 +73,7 @@ impl Assets {
         }
         Ok(Self {
             files,
-            block: block.to_vec(),
+            block,
         })
     }
 
@@ -133,18 +135,18 @@ mod tests {
             ("empty.txt".to_owned(), Vec::new()),
         ];
         let block = pack(&files);
-        let assets = Assets::parse(&block).unwrap();
+        let assets = Assets::parse(block.clone()).unwrap();
         for (name, bytes) in &files {
             assert_eq!(assets.get(name), Some(bytes.as_slice()), "{name}");
         }
         assert_eq!(assets.get("missing"), None);
         assert_eq!(assets.names().count(), 3);
-        assert!(Assets::parse(&block[..block.len() - 1]).is_err());
-        assert!(Assets::parse(b"nonsense").is_err());
+        assert!(Assets::parse(block[..block.len() - 1].to_vec()).is_err());
+        assert!(Assets::parse(b"nonsense".as_slice()).is_err());
         let mut extra = block.clone();
         extra.push(0);
-        assert!(Assets::parse(&extra).is_err());
-        assert!(Assets::parse(&[]).is_err());
+        assert!(Assets::parse(extra).is_err());
+        assert!(Assets::parse(Vec::new()).is_err());
     }
 
     /// Native-only: request paths map to flat names, and nothing climbs out of the block.
