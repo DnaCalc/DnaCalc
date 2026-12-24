@@ -30,8 +30,9 @@ script starts an Excel of its own and works in a new workbook, which it closes w
 
 If it stops with an error, close Excel, start Excel once by hand, and run it again. Nothing is lost.
 
-**Run it on an AMD PC first**, or have it run there: all 222 must then be as Excel's on AMD. If they aren't, the script or
-the Excel version makes the difference, not the processor.
+It was tried on an AMD PC on 24 December 2026, with Excel 16.0.20625 (`answers-amd.tsv`): all 222 answers were as Excel's on AMD
+before. All 336 ordinary answers were the same as DNA Calc's on Intel, so with numbers people type the processors rarely differ.
+If the Intel PC has a newer Excel, run it on an AMD PC with that version too, so that only the processor differs.
 
 ## What the result means
 
@@ -39,4 +40,4 @@ the Excel version makes the difference, not the processor.
 - Nearly all 222 as Excel on AMD: Excel doesn't use those instructions on Intel, and DNA Calc should always work as on AMD.
 - Something else: the answers of that function on Intel are the start of its own study.
 
-The ordinary questions show how often a person would meet it. Compare two answer files of an AMD and an Intel PC by `id`.
+The ordinary questions show how often a person would meet it. Compare the answer file with `answers-amd.tsv` by `id`.
