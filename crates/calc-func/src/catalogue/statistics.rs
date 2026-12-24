@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 
 use calc_catalogue::ported::statistics::{CODE, ENTRIES as DECLARATIONS};
 
+mod c_sort;
 mod ets;
 
 /// Every argument's numbers by the aggregate rule `held`.
