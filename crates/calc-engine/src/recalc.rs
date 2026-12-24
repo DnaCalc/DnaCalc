@@ -841,6 +841,12 @@ macro_rules! shared_of {
 }
 
 impl RecalcWork {
+    /// What its certificates are checked with.
+    #[cfg(test)]
+    pub(crate) fn reads_for_test(&self) -> (&Progress, &RequirementCut) {
+        (&self.progress, &self.requirements)
+    }
+
     /// The scheduler's tables after `step`.
     #[cfg(feature = "schedule-trace")]
     pub(crate) fn schedule_record(&self, step: ScheduleStep) -> crate::ScheduleRecord {
@@ -2049,6 +2055,7 @@ pub fn supersede_recalc_scoped(
 ) -> Result<RecalcWork, StartError> {
     let predecessor = previous.admission.command;
     let mut events = previous.take_events();
+    previous.progress.spans.clear();
     // A newly discovered dynamic read may not have been published into the graph yet.
     // Its certificate still invalidates that candidate and the graph's existing readers.
     let changed: BTreeSet<NodeId> = previous
@@ -2232,6 +2239,7 @@ pub fn step(
     if work.admission.destination != state.destination {
         work.failure = Some(RecalcFailure::WrongDestination);
     }
+    work.progress.spans.begin();
     if work.failure.is_none()
         && (state.revision() != work.revision
             || inputs.revision() != work.revision
@@ -3145,6 +3153,7 @@ pub fn publish_ready(
         work.failure = Some(RecalcFailure::WrongDestination);
         return None;
     }
+    work.progress.spans.clear();
     let flush = work.fence_flush;
     // While only waiting calls are left, everything that is finished shows.
     let waiting = work.publication_fences && work.overlapping && work.is_waiting_external();
@@ -3403,6 +3412,7 @@ pub fn finish(
     if let Some(failure) = work.failure {
         return Err(failure);
     }
+    work.progress.spans.clear();
     let remaining = work.remaining();
     if remaining > 0 {
         return Err(RecalcFailure::Incomplete { remaining });
@@ -7234,10 +7244,7 @@ fn stage(
         work.spills.insert(spill);
     }
     work.filled.insert(node, after);
-    work.progress.footprints.remove(&node);
-    if let Some(area) = after {
-        work.progress.footprints.insert(node, area);
-    }
+    work.progress.set_footprint(node, after);
     if work.iteration.enabled() {
         work.pass_start
             .entry(node)
@@ -7248,6 +7255,10 @@ fn stage(
         }
     }
     work.progress.stage(node, done.result);
+    #[cfg(test)]
+    work.progress
+        .spans
+        .check(state, &work.progress, Some(&work.requirements));
     if !inputs.definitions().data_tables().is_empty() {
         work.table_sets.read(node, &done.dynamic);
     }
@@ -7961,12 +7972,12 @@ fn evaluate_with(
     for &(request, region) in &local.value_reads {
         crate::work_count::add(|work| work.stamp_lookups += 1);
         if stamped.insert((request, region)) {
-            let versions = span_versions_at(
+            let versions = shared_span_versions_at(
                 state,
                 shared.progress,
                 region,
                 Some(shared.requirements),
-                Some(node),
+                node,
             );
             let mut boundary_caches = if versions.boundary_cache > 0 || versions.imported_cache > 0
             {
@@ -8105,7 +8116,12 @@ fn evaluate_with(
     }
     for dependency in &local.read_stamps {
         for observation in
-            crate::contract::observation_ancestry_at(state, shared.progress, dependency.region)
+            crate::contract::observation_ancestry_at(
+            state,
+            shared.progress,
+            dependency.region,
+            Some(shared.requirements),
+        )
         {
             if !reads.observations.contains(&observation) {
                 reads.observations.push(observation);

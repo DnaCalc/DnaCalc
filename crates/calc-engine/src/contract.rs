@@ -1,6 +1,7 @@
 //! SliceV1 identities and certificates used by the serial engine. A certificate describes the
 //! reads of one actual evaluation. File caches never receive a producing invocation or proof.
 
+use crate::span_memo::{SHARED_CELLS, SHARED_VISITS, SpanSummary, SpanView};
 use calc_doc_model::{AuthoredRevision, ModelRoot};
 use calc_fml::{FactRead, ReadRequest};
 use calc_value::{CellKey, GridArea, NodeId, SheetId};
@@ -842,6 +843,10 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct NodeCut<T>(crate::slots::SlotCut<(NodeId, T)>);
 pub(crate) type RequirementCut = NodeCut<RequirementState>;
 impl<T: Clone> NodeCut<T> {
+    /// What tells this cut from another held at the same time: where its first page lies.
+    pub fn identity(&self) -> usize {
+        self.0.identity()
+    }
     pub fn get(&self, node: &NodeId) -> Option<&T> {
         self.0
             .get(node.slot())
@@ -1065,10 +1070,78 @@ pub(crate) fn span_versions_at(
     cut: Option<&RequirementCut>,
     reader: Option<NodeId>,
 ) -> SpanVersions {
+    walk_span(state, progress, region, cut, reader).versions
+}
+
+/// [`span_versions_at`], from what an earlier walk of the same area found when that still stands
+/// ([`crate::span_memo`]). `progress` and `cut` belong together: one recalculation asks with its
+/// own requirements, one round of checks with the state's.
+pub(crate) fn shared_span_versions_at(
+    state: &EngineState,
+    progress: &Progress,
+    region: GridArea,
+    cut: Option<&RequirementCut>,
+    reader: NodeId,
+) -> SpanVersions {
+    if region.cell_count() < SHARED_CELLS || may_produce(state, progress, region, reader) {
+        return span_versions_at(state, progress, region, cut, Some(reader));
+    }
+    let view = SpanView::of(state, cut);
+    if let Some(held) = progress.spans.get(view, region) {
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
+        debug_assert_eq!(
+            held,
+            walk_span(state, progress, region, cut, Some(reader)),
+            "the versions held for {region:?} stand"
+        );
+        return held.versions;
+    }
+    let found = walk_span(state, progress, region, cut, Some(reader));
+    let visits = found.versions.formulas as usize
+        + state.spills.len()
+        + state.cached_arrays.len()
+        + progress.footprints().len();
+    if found.versions.pending == 0 && visits >= SHARED_VISITS {
+        progress.spans.keep(view, region, found);
+    }
+    found.versions
+}
+
+/// Whether `reader` may be among the formulas [`span_nodes_at`] gives for `region`: its anchor
+/// lies there, or an area its result fills reaches it.
+fn may_produce(
+    state: &EngineState,
+    progress: &Progress,
+    region: GridArea,
+    reader: NodeId,
+) -> bool {
+    let Some(at) = state.node(reader).map(|node| node.anchor()) else {
+        return true;
+    };
+    region.contains(at)
+        || [&state.spills, &state.cached_arrays]
+            .into_iter()
+            .filter_map(|spills| spills.get(at))
+            .any(|spill| meets(spill.area(), region))
+        || progress
+            .footprints()
+            .get(&reader)
+            .is_some_and(|area| meets(*area, region))
+}
+
+pub(crate) fn walk_span(
+    state: &EngineState,
+    progress: &Progress,
+    region: GridArea,
+    cut: Option<&RequirementCut>,
+    reader: Option<NodeId>,
+) -> SpanSummary {
     let mut versions = SpanVersions {
         authored: state.contract.authored(region),
         ..SpanVersions::default()
     };
+    let mut observed = false;
     for node in span_nodes_at(state, progress, region).filter(|node| Some(*node) != reader) {
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
@@ -1093,6 +1166,7 @@ pub(crate) fn span_versions_at(
             state.results.of(node)
         };
         if let Some(stamp) = result.and_then(FormulaResult::stamp) {
+            observed |= !stamp.reads.observations.is_empty();
             if stamp.certification.required == current.required {
                 current.satisfied = current.required;
                 current.value_version = Some(match &stamp.computed_by {
@@ -1129,7 +1203,7 @@ pub(crate) fn span_versions_at(
         versions.required = versions.required.max(current.required);
         versions.satisfied = versions.satisfied.max(current.satisfied);
     }
-    versions
+    SpanSummary { versions, observed }
 }
 
 fn span_nodes_at(
@@ -1143,7 +1217,7 @@ fn span_nodes_at(
     if region.first() == region.last()
         && state.spills.is_empty()
         && state.cached_arrays.is_empty()
-        && progress.footprints.is_empty()
+        && progress.footprints().is_empty()
     {
         return state
             .node_at(region.first())
@@ -1175,7 +1249,7 @@ fn span_nodes_at(
     );
     nodes.extend(
         progress
-            .footprints
+            .footprints()
             .iter()
             .filter(|(_, area)| meets(**area, region))
             .map(|(node, _)| *node),
@@ -1212,8 +1286,24 @@ pub(crate) fn observation_ancestry_at(
     state: &EngineState,
     progress: &Progress,
     region: GridArea,
+    cut: Option<&RequirementCut>,
 ) -> Vec<CachedObservation> {
     let mut observations = Vec::new();
+    // Most areas many formulas read hold no observation, which their first walk found.
+    if region.cell_count() >= SHARED_CELLS
+        && (progress.spans)
+            .get(SpanView::of(state, cut), region)
+            .is_some_and(|held| !held.observed)
+    {
+        debug_assert!(span_nodes_at(state, progress, region).all(|node| {
+            progress
+                .staged(node)
+                .or_else(|| state.results.of(node))
+                .and_then(FormulaResult::stamp)
+                .is_none_or(|stamp| stamp.reads.observations.is_empty())
+        }));
+        return observations;
+    }
     for node in span_nodes_at(state, progress, region) {
         let result = if progress.is_evaluated(node) {
             progress.staged(node)
@@ -1525,7 +1615,7 @@ pub(crate) fn certificate_valid_at(
         return false;
     }
     stamp.reads.dependencies.iter().all(|read| {
-        span_versions_at(state, progress, read.region, cut, Some(target.node)) == read.versions
+        shared_span_versions_at(state, progress, read.region, cut, target.node) == read.versions
     }) && stamp
         .reads
         .facts
@@ -1595,7 +1685,7 @@ fn blanks_still_absent(
             .any(|blank| blank.first_intersection(proof.region, area).is_some())
     };
     !progress
-        .footprints
+        .footprints()
         .iter()
         .any(|(&node, &area)| node != except && intersects(area))
         && !state.spills.iter().any(|spill| {

@@ -137,6 +137,11 @@ fn trim_page<T>(page: &mut Vec<Option<T>>) {
 }
 
 impl<T: Clone> SlotCut<T> {
+    /// Where the first page lies, which no other cut held at the same time shares unless it holds
+    /// the same values.
+    pub fn identity(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
     pub fn get(&self, slot: u32) -> Option<&T> {
         let [a, b, c, d] = slot.to_be_bytes();
         self.0

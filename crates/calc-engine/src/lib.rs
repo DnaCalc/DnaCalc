@@ -118,6 +118,7 @@ pub use results::ResultStorageStats;
 #[cfg(feature = "schedule-trace")]
 mod schedule_trace;
 mod slots;
+mod span_memo;
 mod spill;
 mod state;
 mod structural;

@@ -83,11 +83,33 @@ In the order the corpus count gives:
 | | What it saves | Evidence | Bead |
 |---|---|---|---|
 | 1. What-if tables ([landed](#what-if-tables-landed-dc-o2rgq)) | Working out the affected cells again for every scenario | Few workbooks, but the worst single case found | dc-o2rgq |
-| 2. Repeated lookups | Searching the same column from the top for each exact lookup | 68 workbooks search over a million cells | dc-69lqt |
+| 2. Repeated lookups (stopped, see below) | Searching the same column from the top for each exact lookup | 68 workbooks search over a million cells | dc-69lqt |
 | 3. Shared sum | The same range added up once, not once for each formula | Review: 499 ms against 16 ms at 1,024 rows. Corpus: 2 workbooks save over 100,000 cells | dc-flmmy |
 | 4. One number varies | Compiling each formula of a column that differs in one number | Review: start of 74 ms against 13 ms at 4,096 rows. Corpus: at most 561 formulas in one workbook | dc-gvr0l |
 
 The review would try the shared sum first, and so did this plan until the count. Repeated lookups are not in the review. The baseline (dc-zf3n3) can still change the order: these are counts, not times. In particular, profile SkyGen first, because dc-o2rgq saves only the working out of the affected cells and not their calculation.
+
+**Repeated lookups stopped by its stop rule (dc-69lqt, 23 December 2026).** The search is not where most of the time goes in either workbook that was profiled. Share of the time inside a recalculation, one thread, profile perf at 69bdf2edf, the same in two runs:
+
+| | customers.xlsx | AppalPay200112.xlsx |
+|---|---:|---:|
+| Search (`first_hit`) | 26% | 10% |
+| Checking that each result's reads are current (`certificate_valid_at`) | 34% | 3% |
+| Recording what each result read (`span_versions_at`) | 14% | 1% |
+| Ordering the formulas (`begin_recalc`) | 4 to 7% | 71 to 74% |
+| Rest | 20% | 14% |
+
+The two larger causes were repaired first, each under its own bead. Times are the medians of seven rounds with the old and the new version run in turn, one thread, on a machine that was busy with other work; in each row the slowest new run is faster than the fastest old one.
+
+| | Old | New |
+|---|---:|---:|
+| AppalPay200112.xlsx, full recalculation | 3.46 s | 1.04 s |
+| AppalPay200112.xlsx, one-cell edit | 0.59 s | 0.35 s |
+| customers.xlsx, full recalculation | 2.13 s | 1.01 s |
+| customers.xlsx, one-cell edit | 0.52 s | 0.25 s |
+
+- **Ordering a workbook with a cycle: landed (dc-h25d7.1).** AppalPay's cycle is real in the text of its formulas, and does not come from an out-of-date dynamic dependency: two sheets look each other up through whole named tables, and each table contains the column that does the looking up. With a cycle, the engine worked on every pair of a cell and a formula that reads it: 6.1 million pairs, for 487 shared ranges with 43,461 entries. It now handles each shared range once, and gives the same order and the same cycles. Ordering takes 0.05 s of a full recalculation, where it took 2.59 s.
+- **Checking what formulas read: landed (dc-h25d7.2).** For each area a formula reads, the engine walks the formulas in it, once to record their versions and again at each check. Formulas that read the same area now share the walk, for as long as none of the formulas in the area waits to be calculated and none of their results changes (`span_memo.rs`). The recorded versions are the same. In a debug build, each shared answer is compared with the walk. The `share` growth shape at 4,000 formulas takes 5.6 s of processor time for a full recalculation where it took 14.8 s, and 0.18 s to save where it took 1.74 s. No other shape changed by more than the clock's spread.
 
 Each bead says when to stop. The rules for all four:
 
@@ -145,8 +167,8 @@ each phase. The regular timing run retains the longer ladder for the smaller wor
 | volatile | 2,000 | 8,000 | 32,000 | linear |
 | sheets | 4,997 | 19,997 | 79,997 | linear |
 | distinct | 3,000 | 12,000 | 48,000 | linear |
-| share | 4,007,000 | 64,028,000 | 1,024,112,000 | quadratic |
-| share-helper | 15,001 | 60,001 | 240,001 | linear |
+| share | 1,010,999 | 16,043,999 | 256,175,999 | quadratic |
+| share-helper | 13,003 | 52,003 | 208,003 | linear |
 | prefix | 501,500 | 8,006,000 | 128,024,000 | quadratic |
 | window | 12,934 | 51,934 | 207,934 | linear |
 | literal | 2,000 | 8,000 | 32,000 | linear |
@@ -161,6 +183,9 @@ A read counts cells delivered in a run, including batched lookahead and compress
 logical work at those sites. They do not measure allocations or CPU instructions. Compilations count
 worksheet formulas passed to the compiler after template reuse. The growth child alone enables the
 counters and folds in each worker's totals after its work.
+
+`share` and `share-helper` were counted again on 24 December 2026, after dc-h25d7.2. Before it, their first
+evaluation at 16,000 visited 1,024,112,000 and 240,001. No other count changed.
 
 At 16,000 rows, `literal` compiled 16,000 formulas at start and `fixed` compiled 1.
 Checking freshness took 256,048,000 visits for `share` and 80,001 for `share-helper`.
