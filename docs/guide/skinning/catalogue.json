@@ -939,7 +939,7 @@
     {"args":null,"chords":[{"chord":"Ctrl+Alt+1","layer":"shell"},{"chord":"Alt+Shift+1","layer":"shell"}],"does":"Puts the Classic view on the stage.","id":"view.classic","label":"Show Grid"},
     {"args":null,"does":"Closes the view beside the one on the stage.","id":"view.close-companion","label":"Close the view beside this one"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Opens the view with the given id beside the one on the stage.","id":"view.companion","label":"Open a view beside this one"},
-    {"args":null,"does":"Puts the Forms maker on the stage.","id":"view.forms","label":"Show Forms maker"},
+    {"args":null,"does":"Puts the Forms maker on the stage.","id":"view.forms","label":"Show App builder"},
     {"args":null,"chords":[{"chord":"Ctrl+Alt+2","layer":"shell"},{"chord":"Alt+Shift+2","layer":"shell"}],"does":"Puts the Inspector on the stage.","id":"view.inspector","label":"Show Inspector"},
     {"args":null,"chords":[{"chord":"Alt+ArrowLeft","layer":"component","when":"!editing"}],"does":"Goes back to the view, panel or cell that was there before a macro changed it.","enabled_when":"!editing","id":"view.macro-back","label":"Previous view or cell"},
     {"args":null,"chords":[{"chord":"Ctrl+Alt+4","layer":"shell"},{"chord":"Alt+Shift+4","layer":"shell"}],"does":"Puts the Model map on the stage.","id":"view.map","label":"Show Model map"},
@@ -947,7 +947,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.65",
+  "contract": "1.66",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

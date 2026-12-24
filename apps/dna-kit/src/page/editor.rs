@@ -165,3 +165,38 @@ pub(super) fn mount(
         </form>
     }.into_any()
 }
+
+/// The field of an input bound to a defined name that stands for no cell. The name must be a constant: the
+/// entry becomes its definition.
+pub(super) fn mount_name(session: Session, label: String, bound: Bound, input: PageInput) -> AnyView {
+    let watch = session.following::<query::BoundInput>();
+    let asked = query::BoundInput { bound: bound.clone() };
+    let facts = Memo::new(move |_| match watch.at(Some(asked.clone())) {
+        Live::Ready(answer) if answer.coverage == Coverage::Complete => Some(answer.body),
+        _ => None,
+    });
+    let bound = StoredValue::new(bound);
+    let field = Field {
+        session, input, bound,
+        value: Memo::new(move |_| input.draft_text(session, &bound.get_value())
+            .or_else(|| facts.with(|facts| facts.as_ref().map(|facts| facts.input.clone()))).unwrap_or_default()),
+        enabled: Memo::new(move |_| facts.with(|facts| facts.as_ref().is_some_and(|facts| facts.writable))),
+        focused: RwSignal::new(false),
+    };
+    on_cleanup(move || {
+        if let Some(bound) = bound.try_get_value() {
+            input.leave(session, bound);
+        }
+    });
+    view! {
+        <form on:submit=move |event: leptos::ev::SubmitEvent| {
+            event.prevent_default();
+            field.apply();
+        }>
+            <label><strong>{label}</strong>{field.render(InputEditor::Field)}</label>
+            <small style:visibility=move || if field.focused.get() { "visible" } else { "hidden" }>
+                {move || format!("Model change · the name {}", bound.get_value().address)}
+            </small>
+        </form>
+    }.into_any()
+}

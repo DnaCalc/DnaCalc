@@ -409,6 +409,9 @@ query!(
     |q: &ConsistentBindings| WorkbookQuery::ConsistentBindings { reads: q.reads.clone() });
 query!(
     /// The authored entry and authority to edit a linked literal, at one workbook revision.
+    ///
+    /// For a defined name that stands for no cell: the constant it is defined as, writable; or its
+    /// formula, never writable.
     BoundInput { bound: crate::Bound } => BoundInputFacts,
     |q: &BoundInput| WorkbookQuery::BoundInput { bound: q.bound.clone() }
 );

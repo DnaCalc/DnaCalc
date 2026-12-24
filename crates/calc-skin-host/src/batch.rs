@@ -951,7 +951,7 @@ fn prepare_one(
                 }
                 ModelChange::Name { scope, change } => {
                     require_current_model(request, base.model)?;
-                    let (plan, prepared, used) = crate::names::prepare(state, scope.clone(), change)?;
+                    let (plan, prepared, used) = crate::names::prepare(state, scope.clone(), change, &request.changes)?;
                     if used {
                         warnings.push("Other formulas read the name being removed.".into());
                     }
@@ -1298,7 +1298,26 @@ fn prepare_one(
                     ranges_with_metadata.push(area);
                 }
                 ModelChange::EnterBound { bound, text } => {
-                    let at = crate::query::bound_cell(state, bound)?;
+                    let at = match crate::query::bound_slot(state, bound)? {
+                        crate::query::BoundSlot::Cell(at) => at,
+                        crate::query::BoundSlot::Name { scope, name } => {
+                            require_current_model(request, base.model)?;
+                            let held = state.session();
+                            let written = crate::names::facts(held.host(), &scope, &name)?.definition.formula;
+                            drop(held);
+                            // A page input changes a value somebody typed, never a formula.
+                            if crate::names::constant_entry(&written).is_none() {
+                                return Err(Refusal::Protected(SourceRef::Name { scope, name }));
+                            }
+                            let change = NameChange::SetFormula {
+                                name, formula: crate::names::constant_formula(text)?, comment: None,
+                            };
+                            let (plan, prepared, _) = crate::names::prepare(state, scope, &change)?;
+                            edits.extend(prepared);
+                            names.push(plan);
+                            continue;
+                        }
+                    };
                     // The apostrophe of a list's choice keeps it a text; it is not the person's.
                     let mut entry = prepare_literal(&state.session(), at, text)?;
                     if text.starts_with('\'') {
