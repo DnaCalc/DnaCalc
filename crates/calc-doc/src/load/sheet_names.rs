@@ -42,10 +42,19 @@ fn named(text: &str, name: &str) -> bool {
             return false;
         }
         // `Sheet1!A1`, `'Sheet 1'!A1`, `Sheet1:Sheet3!A1`, and the attribute of a pivot table's source.
-        after.starts_with(['!', '\'', ':'])
+        after.starts_with(['!', '\''])
+            || after.strip_prefix(':').is_some_and(starts_a_span)
             || after.starts_with(['"'])
                 && before.strip_suffix('"').is_some_and(|before| before.trim_end().ends_with("sheet="))
     })
+}
+
+/// Whether `after`, what follows the colon after a sheet's name, goes on as `Sheet3!A1` or `Sheet 3'!A1`: the `c:` of
+/// a file's path and an XML prefix are no sheets.
+fn starts_a_span(after: &str) -> bool {
+    after
+        .split_once('!')
+        .is_some_and(|(last, _)| !last.is_empty() && !last.contains(['\\', '/', '"', '<', '>', '=', '(', ',', ':']))
 }
 
 /// The characters XML and a relationship's target hide: entities and percent signs.
@@ -231,5 +240,18 @@ pub(crate) fn in_workbook(package: &Package, workbook: &str, names: &[String]) -
     match element_naming(&xml, names, |name| !matches!(name, "sheets" | "definedNames")) {
         Ok(None) => related(package, workbook, names, false, &mut BTreeSet::new()),
         _ => Some("a setting of the workbook"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_a_sheet;
+
+    #[test]
+    fn a_drive_and_a_prefix_are_no_sheets() {
+        let names = |name: &str, text: &str| names_a_sheet(text, &[name.to_owned()]);
+        assert!(names("C", "SUM(C:D!A1)") && names("C", "'C:D 2'!A1") && names("D", "C:D!A1") && names("C", "'C'!A1"));
+        assert!(!names("C", r#"<absPath url="C:\Work\Wow!\book"/>"#));
+        assert!(!names("x", r#"<x:Anchor macro="[0]!Go"/>"#));
     }
 }

@@ -15,5 +15,4 @@ undo | undo leaves a cell without its value | array calc-mode | =IF(R,N,SEQUENCE
 undo | redo leaves a cell without its value | array calc-mode | =IF(R,N,SEQUENCE(N))*	dc-v3ikr.55
 loaded | refused one way: AutoFilter cannot read unloaded data*	dc-v3ikr.53
 loaded | value nothing for n | calc-mode insert-rows*	dc-v3ikr.55
-settled | no value under manual calculation | calc-mode data-table*	dc-v3ikr.55
-undo | redo leaves a cell without its value | calc-mode data-table*	dc-v3ikr.55
+loaded | refused one way: Shifting cells with merged, array, table*	dc-v3ikr.53

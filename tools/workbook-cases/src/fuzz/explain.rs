@@ -316,7 +316,8 @@ impl Reader<'_> {
         };
         let first = side(self);
         // A name or function after the colon (`A1:INDEX(..)`) is not a plain range.
-        let last = if self.text.get(self.at) == Some(&b':') {
+        let range = self.text.get(self.at) == Some(&b':');
+        let last = if range {
             self.at += 1;
             side(self)
         } else {
@@ -333,8 +334,8 @@ impl Reader<'_> {
             _ => {
                 let column = |text: &str| parse_cell(&format!("{text}1")).map(|at| at.1);
                 match (first.parse::<u32>(), last.parse::<u32>()) {
+                    _ if !range => return None,
                     (Ok(a), Ok(b)) => ((a, 1), (b, COLUMNS)),
-                    _ if first == last => return None,
                     _ => ((1, column(&first)?), (ROWS, column(&last)?)),
                 }
             }

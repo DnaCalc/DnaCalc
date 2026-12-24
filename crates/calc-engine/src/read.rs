@@ -962,7 +962,9 @@ impl BoundarySnapshot {
             let at = node.anchor();
             let selected = scope.contains(at);
             if (selected && !selected_refused.contains(&node.id()))
+                // A data table's cell has a node and no formula of its own; a formula outside reads what it shows.
                 || !matches!(inputs.cell(at), Some(CellInput::Formula(_)))
+                    && (selected || inputs.definitions().data_table_containing(at).is_none())
             {
                 continue;
             }

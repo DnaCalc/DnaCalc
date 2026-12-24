@@ -1784,6 +1784,7 @@ impl EngineState {
         // them, and a save would find values beside a formula that fills one cell (dc-v3ikr.47).
         if let Some(spill) = self.spills.remove(at) {
             self.released_spills.insert(at, spill);
+            self.spill_epoch += 1;
         }
         self.cached_arrays.remove(at);
         true
@@ -1815,6 +1816,8 @@ impl EngineState {
         if index.meeting(spill.area()).is_empty() {
             index.insert(spill);
         }
+        // The readers of its cells are its anchor's readers now: those kept from before no longer hold (dc-v3ikr.52).
+        self.spill_epoch += 1;
     }
 
     /// Rebase a package extension while retaining unchanged live holdings as stale displays.
