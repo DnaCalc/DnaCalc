@@ -197,6 +197,11 @@ r = ActiveWorkbook.HasVBProject & "/" & ActiveWorkbook.ReadOnly
 ActiveWorkbook.Saved = True: r = ActiveWorkbook.Saved
 # wb_saved_dirty | False
 ActiveWorkbook.Saved = True: Range("A1").Value = 1: r = ActiveWorkbook.Saved
+# wb_builtin | Fred
+ActiveWorkbook.BuiltinDocumentProperties("Author").Value = "Fred": r = ActiveWorkbook.BuiltinDocumentProperties("Author").Value
+# wb_customprops | 1/42
+ActiveWorkbook.CustomDocumentProperties.Add Name:="Ver", LinkToContent:=False, Type:=msoPropertyTypeNumber, Value:=42
+r = ActiveWorkbook.CustomDocumentProperties.Count & "/" & ActiveWorkbook.CustomDocumentProperties("Ver").Value
 # wb_customprops_missing | 5
 On Error Resume Next
 Dim v: v = ActiveWorkbook.CustomDocumentProperties("Nope").Value: r = Err.Number
@@ -236,6 +241,8 @@ Sheets("Data").Copy After:=Sheets(Sheets.Count): r = ActiveSheet.Name
 Sheets("Data").Move After:=Sheets(Sheets.Count): r = Sheets(3).Name
 # sheet_veryhidden | 2
 Sheets("Spare").Visible = xlSheetVeryHidden: r = Sheets("Spare").Visible
+# sheet_array | 2
+Sheets(Array("Data", "Spare")).Select: r = ActiveWindow.SelectedSheets.Count
 # sheet_exists | False
 On Error Resume Next
 Dim s: Set s = Nothing: Set s = Worksheets("Nope"): r = Not s Is Nothing
@@ -293,3 +300,7 @@ r = TypeName(Application.Caller)
 Range("A1").Value = 1: Range("B1").Formula = "=A1*2": r = Range("B1").GoalSeek(10, Range("A1"))
 # speech | ok
 r = "ok": Application.Speech.Speak "", True
+# entirerow_unhide | False/1048576
+Call Seed: Rows("3:4").Hidden = True: Cells.EntireRow.Hidden = False: r = Rows(3).Hidden & "/" & Cells.EntireRow.Count
+# sheets_delete_two | 1/Data
+Application.DisplayAlerts = False: Sheets(Array("Results", "Spare")).Delete: r = Sheets.Count & "/" & Sheets(1).Name

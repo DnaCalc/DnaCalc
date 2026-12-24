@@ -48,5 +48,7 @@ With lo.Sort
 .Header = xlYes: .Apply
 End With
 r = Range("A2").Value
+# table_style | TableStyleLight1
+Call Seed: Dim lo: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes): lo.TableStyle = "TableStyleLight1": lo.ShowTableStyleRowStripes = False: r = lo.TableStyle.Name
 # table_insertRowRange | True
 Call Seed: Dim lo: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes): r = lo.InsertRowRange Is Nothing

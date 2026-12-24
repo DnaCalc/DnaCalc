@@ -453,6 +453,24 @@ impl WorkbookAutomation {
 
     fn sheets_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if let ObjectKey::SheetGroup { sheets, .. } = &target.key
+            && sheets.len() > 1
+            && !self.runtime().display_alerts()
+        {
+            // Excel deletes none when it cannot delete all: one visible sheet has to stay.
+            let left = self.with_target(target, |access, meta| {
+                let session = Self::session_of(access, call)?;
+                let stays = |tab: &&calc_doc_model::SheetEntry| !sheets.contains(&tab.id()) && Self::visible_sheet(session, tab.id());
+                Ok(AutoValue::I4(meta.model.sheets().iter().filter(stays).count() as i32))
+            })?;
+            if matches!(left, AutoValue::I4(0)) {
+                return Err(AutoError::excel(1004, "Delete method of Sheets class failed"));
+            }
+            for tab in self.tabs(target)? {
+                self.invoke_named(&tab, "Delete", InvokeKind::Method, &[])?;
+            }
+            return Ok(AutoValue::Bool(true));
+        }
         let ObjectKey::SheetGroup { sheets, selection_snapshot: true, .. } = &target.key else {
             return Err(AutoError::not_modelled("Sheets.Delete of a general sheet collection", OWNER));
         };

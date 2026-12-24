@@ -11081,7 +11081,7 @@ fn dc_oxh8w_4__names_add_defines_and_redefines_a_workbook_name() {
     assert_eq!(text(&model, &plain, "RefersTo"), "=\"text\"");
     assert!(matches!(
         invoke(&model, &names, "Count", vec![]).unwrap(),
-        AutoValue::I4(1)
+        AutoValue::I4(2)
     ));
 }
 

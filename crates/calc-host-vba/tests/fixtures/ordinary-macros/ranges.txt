@@ -1,5 +1,11 @@
 # currentregion | $A$1:$E$6
 Call Seed: r = Range("B3").CurrentRegion.Address
+# columns_autofit | ok
+Call Seed: Columns("A:E").AutoFit: r = "ok"
+# cells_autofit | ok
+Call Seed: ActiveSheet.Cells.EntireColumn.AutoFit: r = "ok"
+# usedrange_autofit | ok
+Call Seed: ActiveSheet.UsedRange.Columns.AutoFit: ActiveSheet.UsedRange.Rows.AutoFit: r = "ok"
 # rows_hidden | True
 Rows("2:3").Hidden = True: r = Rows(3).Hidden
 # rowheight | 30
