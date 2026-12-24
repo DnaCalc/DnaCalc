@@ -38,7 +38,7 @@ ways = [
     (f"={b}*{t}+{c}-{u}", f'={b}&"*"&{t}&"+"&{c}&"-"&{u}'),
     (f"=({b}+{c})*{s}-{t}*{u}", f'="("&{b}&"+"&{c}&")*"&{s}&"-"&{t}&"*"&{u}'),
     (f"={c}*{u}+{v}-{s}", f'={c}&"*"&{u}&"+"&{v}&"-"&{s}'),
-    (f"={b}+{c}+{s}*{t}+101", '="any way you like"'),
+    (f"={b}*{v}+{c}+{t}", f'={b}&"*"&{v}&"+"&{c}&"+"&{t}'),
 ]
 for row, (value, words) in enumerate(ways, 2):
     deal[f"C{row}"], deal[f"D{row}"], deal[f"E{row}"] = value, words, f"=A{row + 18}"
