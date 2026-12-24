@@ -70,9 +70,9 @@ impl Node {
             attrs: Vec::new(),
         }
     }
-    /// The `ext` element that makes a cell format a checkbox: the complement `index`.
-    fn checkbox(prefix: &str, index: u32) -> Self {
-        let raw = super::checkboxes::extension(prefix, index).into_bytes();
+    /// The `ext` element `source`, which makes a format a checkbox.
+    fn extension(source: String) -> Self {
+        let raw = source.into_bytes();
         let tag_end = raw.iter().position(|byte| *byte == b'>').map_or(0, |at| at + 1);
         let close_start = raw.windows(2).rposition(|pair| pair == b"</").unwrap_or(raw.len());
         Self {
@@ -403,6 +403,12 @@ fn alignment(mut node: Node, before: &Alignment, after: &Alignment) -> Node {
     }
     node
 }
+fn protection(mut node: Node, after: &calc_doc_model::Protection) -> Node {
+    for (k, v) in [("locked", after.locked), ("hidden", after.hidden)] {
+        node.attr(k, v.map(|on| if on { "1" } else { "0" }.to_owned()));
+    }
+    node
+}
 /// A cell style's format: what is not said there is what the style decides.
 fn style_xf(node: Node, before: &CellFormat, after: &CellFormat) -> Node {
     let mut node = xf(node, before, after);
@@ -477,13 +483,7 @@ fn xf(mut node: Node, before: &CellFormat, after: &CellFormat) -> Node {
             .unwrap_or_else(|| Node::new(&node.prefix(), "protection"));
         node.set_child(
             "protection",
-            after.protection.as_ref().map(|p| {
-                let mut child = child;
-                for (k, v) in [("locked", p.locked), ("hidden", p.hidden)] {
-                    child.attr(k, v.map(|on| if on { "1" } else { "0" }.to_owned()));
-                }
-                child
-            }),
+            after.protection.as_ref().map(|p| protection(child, p)),
         );
     }
     node
@@ -499,7 +499,7 @@ fn cell_xf(node: Node, before: &CellFormat, after: &CellFormat, complement: Opti
                 let mut list = list
                     .and_then(Node::without_complement)
                     .unwrap_or_else(|| Node::new(&node.prefix(), "extLst"));
-                list.added.push(Node::checkbox(&list.prefix(), index));
+                list.added.push(Node::extension(super::checkboxes::extension(&list.prefix(), index)));
                 Some(list)
             }
             None => list.and_then(Node::without_complement),
@@ -554,11 +554,18 @@ fn append<T: Default + PartialEq>(
     Ok(())
 }
 
+/// The complements of the workbook's feature property bags that new checkboxes name.
+#[derive(Clone, Copy, Default)]
+pub(super) struct NewCheckboxes {
+    pub cells: Option<u32>,
+    pub differential: Option<u32>,
+}
+
 pub(super) fn rewrite(
     xml: &XmlPart,
     before: &StyleTable,
     after: &StyleTable,
-    complement: Option<u32>,
+    checkboxes: NewCheckboxes,
 ) -> Result<Vec<u8>, SaveRefusal> {
     let mut reader = Reader::new(xml);
     let (element, span) = reader.root("styleSheet")?;
@@ -610,8 +617,6 @@ pub(super) fn rewrite(
             .border
             .as_ref()
             .is_some_and(|b| !b.other_children.is_empty())
-            || dxf.alignment.is_some()
-            || dxf.protection.is_some()
             || dxf
                 .font
                 .as_ref()
@@ -661,6 +666,12 @@ pub(super) fn rewrite(
                     )),
                 );
             }
+            if let Some(a) = &after.alignment {
+                node.set_child(
+                    "alignment",
+                    Some(alignment(Node::new(&node.prefix(), "alignment"), &before.alignment.clone().unwrap_or_default(), a)),
+                );
+            }
             if let Some(b) = &after.border {
                 node.set_child(
                     "border",
@@ -670,6 +681,14 @@ pub(super) fn rewrite(
                         b,
                     )),
                 );
+            }
+            if let Some(p) = &after.protection {
+                node.set_child("protection", Some(protection(Node::new(&node.prefix(), "protection"), p)));
+            }
+            if let Some(index) = checkboxes.differential.filter(|_| after.checkbox) {
+                let mut list = Node::new(&node.prefix(), "extLst");
+                list.added.push(Node::extension(super::checkboxes::differential_extension(&list.prefix(), index)));
+                node.set_child("extLst", Some(list));
             }
             node
         },
@@ -731,7 +750,7 @@ pub(super) fn rewrite(
                     node.set_child("alignment", Some(alignment.clone()));
                 }
             }
-            cell_xf(node, before, after, complement)
+            cell_xf(node, before, after, checkboxes.cells)
         },
     )
     .map_err(error)?;
@@ -853,7 +872,7 @@ mod tests {
             source.as_bytes().to_vec(),
             Default::default(),
         );
-        let bytes = rewrite(&xml, &before, &after, None).unwrap();
+        let bytes = rewrite(&xml, &before, &after, NewCheckboxes::default()).unwrap();
         let written = String::from_utf8(bytes.clone()).unwrap();
         assert!(written.contains(
             r#"<s:font v:keep="font"><s:name val="Example" v:keep="name"/><s:b val="0" v:keep="bold"/><s:color indexed="8" v:keep="color"/><s:vAlign val="superscript"/></s:font>"#
@@ -887,7 +906,7 @@ mod tests {
         while events.next_event().unwrap().is_some() {}
         let mut invalid = after;
         invalid.fonts[0].name = Some("Replaced".into());
-        assert!(rewrite(&xml, &before, &invalid, None).is_err());
+        assert!(rewrite(&xml, &before, &invalid, NewCheckboxes::default()).is_err());
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -917,7 +936,7 @@ mod tests {
             after.sources.cell_formats.insert(font_id, 0);
         }
         let xml = XmlPart::new("xl/styles.xml".into(), source.as_bytes().to_vec(), Default::default());
-        let written = String::from_utf8(rewrite(&xml, &before, &after, None).unwrap()).unwrap();
+        let written = String::from_utf8(rewrite(&xml, &before, &after, NewCheckboxes::default()).unwrap()).unwrap();
         // The source font is as stored; the derived ones state the new value (keeping the vendor attribute) or drop the child.
         assert!(written.contains(r#"<s:font><s:sz val="11"/><s:vertAlign val="superscript" v:keep="va"/></s:font>"#), "{written}");
         assert!(written.contains(r#"<s:vertAlign val="subscript" v:keep="va"/>"#), "{written}");
@@ -972,7 +991,7 @@ mod tests {
             source.into_bytes(),
             Default::default(),
         );
-        let bytes = rewrite(&xml, &before, &after, None).unwrap();
+        let bytes = rewrite(&xml, &before, &after, NewCheckboxes::default()).unwrap();
         let written = String::from_utf8(bytes.clone()).unwrap();
         assert!(written.contains(r#"<border><left style="double"/><top style="thick"/><diagonal style="thin"/><vertical/><horizontal/></border>"#),"{written}");
         assert!(written.contains(r#"<xf borderId="1"><alignment wrapText="1"/><protection locked="0" hidden="1" v:keep="yes"/><extLst><v:keep/></extLst></xf>"#),"{written}");

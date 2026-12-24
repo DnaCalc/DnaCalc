@@ -107,7 +107,9 @@ pub(crate) fn module_handle_by_path(path: &Path) -> *mut c_void {
 pub(crate) fn current_thread_id() -> u32 {
     #[cfg(target_os = "linux")]
     {
-        unsafe { libc::syscall(libc::SYS_gettid) as u32 }
+        // Asked several times by every add-in call, and a system call each time.
+        thread_local!(static ID: u32 = unsafe { libc::syscall(libc::SYS_gettid) as u32 });
+        ID.with(|id| *id)
     }
     #[cfg(not(target_os = "linux"))]
     {

@@ -123,6 +123,7 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
         let (_, span) = reader.root("tableColumn")?;
         let tag = RawTag::parse(&part.bytes()[span.0..span.1]);
         let function = table.totals_functions.get(index).and_then(|v| v.as_deref());
+        let format = table.column_formats.get(index).copied().flatten().map(|id| id.to_string());
         let tag = tag.rebuilt(
             &[
                 ("totalsRowFunction", function),
@@ -130,6 +131,7 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
                     "totalsRowLabel",
                     table.totals_labels.get(index).and_then(|v| v.as_deref()),
                 ),
+                ("dataDxfId", format.as_deref()),
             ],
             tag.is_empty(),
         );
@@ -304,6 +306,7 @@ pub(super) fn finish(
                 || t.totals_functions != table.totals_functions
                 || t.totals_labels != table.totals_labels
                 || t.column_formulas != table.column_formulas
+                || t.column_formats != table.column_formats
         }) {
             xml = xml.with_bytes(parts::root_child(
                 &xml,

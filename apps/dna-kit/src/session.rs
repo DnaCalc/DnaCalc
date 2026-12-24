@@ -1510,10 +1510,15 @@ impl Session {
 
     /// Runs a navigation or other follow-up only after the carrier confirms the edit.
     pub fn commit_edit_then(self, after: impl FnOnce() + 'static) {
+        self.commit_edit_then_with_stamp(move |_| after());
+    }
+
+    /// [`Self::commit_edit_then`], with the revision that has the entry, for a further change.
+    pub fn commit_edit_then_with_stamp(self, after: impl FnOnce(Stamp) + 'static) {
         if !matches!(self.seam(), Seam::Idle) || self.edit().is_none() {
             return;
         }
-        self.inner().after_commit.replace(Some(Box::new(move |_| after())));
+        self.inner().after_commit.replace(Some(Box::new(after)));
         self.commit_edit();
     }
 
