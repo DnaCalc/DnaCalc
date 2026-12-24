@@ -2490,7 +2490,7 @@ impl HostSession {
 
     /// Prepare a Name Manager change for inclusion in a workbook transaction.
     pub fn prepare_name_edit(&self, edit: crate::NameEdit) -> Result<Vec<CellEdit>, IntentError> {
-        self.prepare_name_edit_with_comment(edit, None)
+        self.prepare_name_edit_with_comment(edit, None, &[])
     }
 
     /// Prepare a definition and its optional comment as one history entry.
@@ -2499,8 +2499,9 @@ impl HostSession {
         &self,
         edit: crate::NameEdit,
         comment: Option<&str>,
+        together: &[crate::NameTogether<'_>],
     ) -> Result<Vec<CellEdit>, IntentError> {
-        crate::names::prepare_with_comment(&self.host, edit, comment).map_err(IntentError::Workbook)
+        crate::names::prepare_with_comment(&self.host, edit, comment, together).map_err(IntentError::Workbook)
     }
 
     /// Prepare the existing PivotTable refresh for a workbook transaction.
