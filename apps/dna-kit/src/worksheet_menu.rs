@@ -15,10 +15,10 @@ pub fn focus_item_in(component: &str, command: &str) {
 }
 
 fn focus_selector(selector: &str) {
-    focus_soon(selector.to_owned(), 30);
+    focus_soon(selector.to_owned(), 600);
 }
 
-/// The first form of a page takes some frames until its rows are there.
+/// Just after the start the rows wait for the forms library, for ten seconds at most.
 fn focus_soon(selector: String, frames: u32) {
     let button = document().query_selector(&selector).ok().flatten().and_then(|element| element.dyn_into::<HtmlElement>().ok());
     if let Some(button) = button {

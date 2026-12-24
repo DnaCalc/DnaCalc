@@ -14,7 +14,8 @@
   }
   function words(node, text) { if (node.textContent !== text) { node.textContent = text; } }
   function box(node, x, y, w, h) {
-    style(node, { left: x * ZOOM + "px", top: y * ZOOM + "px", width: w * ZOOM + "px", height: h * ZOOM + "px" });
+    // A page has its own least sizes for buttons.
+    style(node, { left: x * ZOOM + "px", top: y * ZOOM + "px", width: w * ZOOM + "px", height: h * ZOOM + "px", minWidth: "0", minHeight: "0" });
   }
   // AltGr types a character: it is not Ctrl and Alt, as which Windows reports it.
   function typing(event) { return Boolean(event.getModifierState && event.getModifierState("AltGraph")); }
