@@ -24905,7 +24905,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadsTo(&["Twice.xlam"], "add-in-file"),
             Action::Wait(Check::Rendered("[data-add-in=Twice][data-state=Failed]", true)),
             Action::Wait(Check::TextContains("[data-error]", "Macro security is Off")),
-            Action::Click("dialog-cancel"),
+            // Each pixel of a form is one of the screen, and its letters have the edges of the page's own text.
+            Action::Wait(Check::Js("the form stands on whole pixels", "(() => {
+                const canvas = document.querySelector('[data-dialog=add-ins] canvas'), at = canvas.getBoundingClientRect();
+                const whole = place => Math.abs(place * devicePixelRatio - Math.round(place * devicePixelRatio)) < 0.05;
+                return !canvas.getContext('2d').getContextAttributes().alpha && whole(at.left) && whole(at.top)
+                    && Math.abs(at.width * devicePixelRatio - canvas.width) < 0.05
+                    && Math.abs(at.height * devicePixelRatio - canvas.height) < 0.05;
+            })()")),
+            Action::KeyChord("", "\u{e00c}"),
             Action::Wait(Check::Absent("dialog")),
             Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
@@ -26190,6 +26198,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("dialog")),
             Action::WaitWorkbook(Check::Text("[data-cell=D7]", "40")),
             Action::Wait(Check::Text("[data-cell=A3]", "Sum of Amount")),
+            // Off the worksheet, and back.
+            Action::ContextClick("[data-cell=A3]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-delete']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=D7]", "")),
+            Action::Wait(Check::Text("[data-cell=A3]", "")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=D7]", "40")),
         ],
         checks: &[Check::Text("[data-cell=C6]", ""), Check::Value("name-box", "A3"), Check::Absent("[data-dnacalc=refusal]")],
     },

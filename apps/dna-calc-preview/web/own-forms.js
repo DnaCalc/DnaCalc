@@ -467,13 +467,8 @@
     });
 
     function draw(state) {
-      var scale = ZOOM * (window.devicePixelRatio || 1);
-      var width = Math.round(state.width * scale), height = Math.round(state.height * scale);
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width; canvas.height = height;
-        canvas.style.width = layer.style.width = state.width * ZOOM + "px";
-        canvas.style.height = layer.style.height = state.height * ZOOM + "px";
-      }
+      layer.style.width = state.width * ZOOM + "px";
+      layer.style.height = state.height * ZOOM + "px";
       // The pictures by their number. Each comes once, with the first drawing that has it.
       Object.keys(state.pictures || {}).forEach(function (id) {
         var image = new Image();
@@ -486,7 +481,7 @@
     }
     var pictures = new Map(), drawn = null;
     function paint() {
-      window.__dnacalcCalcForms.draw(canvas, drawn.steps, ZOOM * (window.devicePixelRatio || 1), pictures);
+      window.__dnacalcCalcForms.show(canvas, drawn, pictures, paint);
     }
     return { describe: describe, draw: draw, focus: focus, repeat: repeat, close: function () { receive = null; letGo(); } };
   }

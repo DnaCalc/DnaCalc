@@ -22,6 +22,8 @@ const SUBTOTAL: &str = "grid.pivot-subtotal-field";
 const ASCENDING: &str = "grid.pivot-sort-ascending";
 const DESCENDING: &str = "grid.pivot-sort-descending";
 pub(super) const REMOVE: &str = "grid.pivot-remove-field";
+pub(super) const REMOVE_VALUES: &str = "grid.pivot-remove-values";
+pub(super) const DELETE: &str = "grid.pivot-delete";
 
 /// The ways that Summarize Values By offers itself; More Options has the others.
 const SUMMARIES: [(&str, &str, PivotSummary); 6] = [
@@ -59,6 +61,13 @@ fn table(session: Session) -> Option<Arc<PivotFacts>> {
     session.local::<ActivePivot>().0.get().filter(|facts| contains_cell(&[facts.area], at))
 }
 
+/// Where `field` stands among the rows and the columns.
+fn slot(facts: &PivotFacts, field: PivotPlace) -> Option<Slot> {
+    let held = &facts.arrangement;
+    [(FieldArea::Rows, &held.rows), (FieldArea::Columns, &held.columns)].into_iter()
+        .find_map(|(area, places)| Some(Slot { area, at: places.iter().position(|place| *place == field)? }))
+}
+
 /// The entry of the PivotTable's areas that `cell` shows, with its name.
 fn shown(facts: &PivotFacts, cell: &PivotCell) -> Option<(Slot, String)> {
     let held = &facts.arrangement;
@@ -68,9 +77,7 @@ fn shown(facts: &PivotFacts, cell: &PivotCell) -> Option<(Slot, String)> {
         return Some((Slot { area: FieldArea::Values, at: at as usize }, name));
     }
     let field = cell.label?;
-    let (area, at) = [(FieldArea::Rows, &held.rows), (FieldArea::Columns, &held.columns)].into_iter()
-        .find_map(|(area, places)| Some((area, places.iter().position(|place| *place == PivotPlace::Field(field))?)))?;
-    Some((Slot { area, at }, facts.fields.get(field as usize)?.name.clone()))
+    Some((slot(facts, PivotPlace::Field(field))?, facts.fields.get(field as usize)?.name.clone()))
 }
 
 /// Whether the entry `command` has a tick for `cell`: how its value field sums up and what its totals are shown as, or
@@ -98,13 +105,16 @@ pub(super) fn items(session: Session, cell: &PivotCell, [copy, sort, summarize, 
     if cell.value.is_some() {
         items.push((NUMBER_FORMAT, "Number Format…".into()));
     }
-    items.extend([(REFRESH, "Refresh".into()), (sort, "Sort".into())]);
+    items.extend([(REFRESH, "Refresh".into()), (DELETE, "Delete PivotTable".into()), (sort, "Sort".into())]);
     if let Some((slot, name)) = table(session).filter(|facts| facts.fixed.is_none()).and_then(|facts| shown(&facts, cell)) {
         let label = slot.area != FieldArea::Values;
         if label {
             items.push((SUBTOTAL, format!("Subtotal \u{201c}{name}\u{201d}").into()));
         }
         items.push((REMOVE, format!("Remove \u{201c}{name}\u{201d}").into()));
+        if cell.heading && table(session).is_some_and(|facts| facts.arrangement.values.len() > 1) {
+            items.push((REMOVE_VALUES, "Remove Values".into()));
+        }
         if label {
             items.push((SETTINGS, "Field Settings…".into()));
         }
@@ -251,6 +261,23 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
                 let change = PivotEdit::Field { field, settings: PivotFieldSettings { subtotals, ..held.clone() } };
                 session.submit(model_batch(stamp, "Subtotal Field", ModelChange::ChangePivot { at: facts.area.0, change }));
             })
+        })
+        .when("mode:ready && writable")
+        .state(StateBinding::Pivot(PivotState::Any)),
+        ViewCommand::new(view, DELETE, "Delete PivotTable", &[], move |_| {
+            let facts = table(session).ok_or("Select a cell of a PivotTable.")?;
+            let stamp = session.stamp().ok_or("Open the workbook first.")?;
+            session.submit(model_batch(stamp, "Delete PivotTable", ModelChange::DeletePivot { at: facts.area.0 }));
+            Ok(())
+        })
+        .when("mode:ready && writable")
+        .state(StateBinding::Pivot(PivotState::Any)),
+        ViewCommand::new(view, REMOVE_VALUES, "Remove Values", &[], move |_| {
+            let facts = table(session).ok_or("Select a cell of a PivotTable.")?;
+            let arrangement = slot(&facts, PivotPlace::Values).and_then(|slot| removed(&facts, slot)).ok_or("The PivotTable has one value field at most.")?;
+            let stamp = session.stamp().ok_or("Open the workbook first.")?;
+            session.submit(model_batch(stamp, "Remove Field", ModelChange::ArrangePivot { at: facts.area.0, arrangement }));
+            Ok(())
         })
         .when("mode:ready && writable")
         .state(StateBinding::Pivot(PivotState::Any)),
