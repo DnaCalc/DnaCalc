@@ -49,6 +49,10 @@ impl Shell {
         gtk::Window::set_default_icon_name(APPLICATION);
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
         window.set_title(title);
+        // A tiling desktop draws the edges of its windows, and has no use for a title bar.
+        if super::desktop::tiles() {
+            window.set_decorated(false);
+        }
         let close = Rc::new(RefCell::<Option<CloseHandler>>::default());
         let asked = close.clone();
         // One question at a time: its own message loop lets the person press Close again.

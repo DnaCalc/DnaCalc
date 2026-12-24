@@ -41,6 +41,8 @@ calc-grid-draw = { path = "../../crates/calc-grid-draw", optional = true }
 calc-value = { path = "../../crates/calc-value", optional = true }
 calc-vba = { path = "../../crates/calc-vba", optional = true }
 calc-xll-abi = { path = "../../crates/calc-xll-abi", optional = true }
+# The page's colors made of the desktop's theme (desktop_look.rs).
+dna-strand = { path = "../dna-strand" }
 
 [target.'cfg(windows)'.dev-dependencies]
 calc-xll-fixture = { path = "../../crates/calc-xll-fixture" }

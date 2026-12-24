@@ -90,6 +90,7 @@ mod shared_commands;
 mod selection_layer;
 mod selection_pane;
 mod hyperlinks;
+mod ink;
 mod merged;
 mod scrollbars;
 mod sparkline;
@@ -3167,11 +3168,15 @@ fn worksheet(
                                 } else { landing.source.clone() };
                                 read.and_then(|source| alignment::incoming(&source, &landing, &merges, normal.as_ref(),
                                     layout.scale, height,
-                                    horizontal == H::Left, source.font_color.map(rgb_css), |column| layout.width(column) * column_scale))
+                                    horizontal == H::Left, ink::css(source.font_color, false), |column| layout.width(column) * column_scale))
                             }
                         });
                         let fill = cell.and_then(|cell| cell.display_fill()).map(rgb_css);
-                        let ink = cell.and_then(|cell| cell.font_color).map(rgb_css);
+                        let ink = cell.and_then(|cell| match cell.shown.value {
+                            // An error keeps the view's colour for errors.
+                            RawValue::Error(_) if cell.font_color.is_none() => None,
+                            _ => ink::css(cell.font_color, cell.display_fill().is_some()),
+                        });
                         let borders = decorated.then(|| borders::Sheet {
                             cells: &cells,
                             joined: &|a, b| merged::joined(merge_slots, sheet_merges, a, b),

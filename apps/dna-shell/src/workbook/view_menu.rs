@@ -10,13 +10,14 @@ use dna_kit::{Session, Slot, dock, session};
 use leptos::prelude::*;
 use std::rc::Rc;
 
-use super::{arrangement, arranging, studio};
+use super::{arrangement, arranging, host_desktop, studio};
 
 const MENU: &str = "views";
 const TOOL: &str = "views.tool.";
 const BESIDE: &str = "views.beside.";
 const PANEL: &str = "views.panel.";
 const PANELS: &str = "views.panels";
+const FOLLOW: &str = "views.follow-desktop";
 /// The App of the workbook and the builder that makes it. One place, so that either is easy to move.
 const WORKBOOKS_OWN: [&str; 2] = ["app", "forms"];
 
@@ -146,6 +147,11 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         change.extend([
             CommandNode::button("views.new", "New view…", studio::NEW_VIEW),
             CommandNode::button("views.look", "Colors and spacing…", studio::OPEN),
+        ]);
+        if host_desktop::offers_look() {
+            change.push(CommandNode::toggle(FOLLOW, "Use the desktop's colors", host_desktop::FOLLOW));
+        }
+        change.extend([
             CommandNode::button("views.arrange", "Manage views…", arranging::OPEN),
         ]);
         groups.push(vec![CommandNode::menu("views.customize", "Customize", change)]);
@@ -168,6 +174,9 @@ fn tree(session: Session) -> Option<CommandNode> {
 fn marked(session: Session, node: &CommandNode) -> Option<bool> {
     if node.kind != NodeKind::Toggle {
         return None;
+    }
+    if node.id == FOLLOW {
+        return Some(host_desktop::follows(session));
     }
     if let Some(id) = node.id.strip_prefix(TOOL).or_else(|| node.id.strip_prefix(PANEL)) {
         let docks = session.docks();

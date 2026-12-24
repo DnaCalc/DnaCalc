@@ -343,7 +343,12 @@ pub fn FormView(
         Ok(())
     };
 
+    // The page's colors changed (web/desktop-bridge.js), and nothing in the form did.
+    let looks = RwSignal::new(0_u32);
+    let listener = window_event_listener_untyped("dnacalc-look", move |_| looks.update(|looks| *looks += 1));
+    on_cleanup(move || listener.remove());
     Effect::new(move |_| {
+        looks.track();
         // Mounted: the elements are there.
         if client.get().is_none() || canvas.get().is_none() || layer.get().is_none() {
             return;
