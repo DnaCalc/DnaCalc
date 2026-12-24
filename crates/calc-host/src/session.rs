@@ -1875,11 +1875,34 @@ impl HostSession {
         self.grow_table(entered, Some(entry), typed)
     }
 
-    /// The cells of `entered` outside the table it starts in, when they hold nothing: only then can the table take in
-    /// what is typed or pasted there.
-    pub fn blank_outside_table(&self, entered: GridArea) -> Option<Vec<GridArea>> {
+    /// The cells of `entered` outside the table it starts in, which a table may take in once something stands there. A
+    /// cell typed over is none of them; a paste over filled cells is (Excel 16.0.20625, 25 December 2026).
+    pub fn joins_table(&self, entered: GridArea, typed: bool) -> Option<Vec<GridArea>> {
         let outside = crate::tables::outside(&self.host, entered);
-        (!outside.is_empty() && !self.any_filled(&outside)).then_some(outside)
+        (!outside.is_empty() && !(typed && self.any_filled(&outside))).then_some(outside)
+    }
+
+    /// Make room under the table that a paste or fill into `entered` starts in, when cells there are in its way. What was
+    /// done is part of that paste's step in the history: [`Self::join_room`] once it is made. Returns how many steps
+    /// that takes.
+    pub fn make_room_under_table(&mut self, entered: GridArea, entry: &calc_session_types::HistoryEntry) -> usize {
+        let mut made = 0;
+        for change in crate::tables::room_under(&self.host, entered).into_iter().flatten() {
+            let command = crate::WorkbookCommand::Table { revision: self.host.revision().get(), change };
+            let Ok(edits) = self.prepare_workbook_command(command) else { break };
+            if !self.dispatch_skin_edit(edits, entry.clone()).accepted() {
+                break;
+            }
+            made += 1;
+        }
+        made
+    }
+
+    /// Join the last `steps` steps, made for one paste, and the paste into one that goes back to `before`.
+    pub fn join_room(&mut self, steps: usize, before: &BeforePaste) {
+        for _ in 0..steps {
+            self.history.join_last(before.model.clone(), before.axis_edits.clone());
+        }
     }
 
     /// Whether one of the cells of `areas` holds something.
