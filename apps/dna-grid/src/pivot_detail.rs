@@ -15,7 +15,7 @@ pub(crate) fn covers(tables: &[Area], at: Key) -> bool {
 /// What a double-click on `at` does. The label of an item opens or closes it, and one of the innermost field asks for
 /// the field to show under it. A value gets a sheet with its rows. Any other cell does nothing.
 pub(crate) fn show(session: Session, at: Key) {
-    session.ask_once(query::PivotLabelAt { at }, move |result| {
+    session.ask_in_turn(query::PivotLabelAt { at }, move |result| {
         let answer = match result {
             Ok(answer) => answer,
             Err(reason) => return session.refuse(reason),
@@ -54,7 +54,7 @@ fn submit(session: Session, stamp: calc_skin::Stamp, change: ModelChange) {
 /// Make the sheet with the rows behind the value at `at`.
 fn show_rows(session: Session, at: Key) {
     let budget = calc_skin::Budget { cells: 1 << 20, millis: 500, ..dna_kit::PAGE_BUDGET };
-    session.ask_once_with_budget(query::PivotDetailAt { at }, budget, move |result| {
+    session.ask_in_turn_with_budget(query::PivotDetailAt { at }, budget, move |result| {
         let answer = match result {
             Ok(answer) => answer,
             Err(reason) => return session.refuse(reason),

@@ -79,6 +79,15 @@ pub enum TableChange {
         /// Excel totals function keyword. An empty string clears the function.
         function: String,
     },
+    /// Write a text into one cell of the totals row.
+    TotalLabel {
+        /// Package part name identifying the existing table.
+        part: String,
+        /// One-based worksheet column within the table.
+        column: u32,
+        /// The text.
+        label: String,
+    },
     /// Rename a table column.
     RenameColumn {
         /// Package part name identifying the existing table.
@@ -640,6 +649,7 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         totals_functions: vec![None; columns.len()],
         totals_labels: vec![None; columns.len()],
         column_formulas: vec![None; columns.len()],
+        column_formats: vec![None; columns.len()],
         columns,
         style: TableStyle {
             name: Some("TableStyleMedium2".into()),
@@ -707,7 +717,15 @@ pub(crate) fn prepare(
             } else {
                 header_names(host, area, &[])?
             };
-            let table = created(host, &tables, area, name, columns);
+            let mut table = created(host, &tables, area, name, columns);
+            let mut styles = calc_doc_model::StyleTable::clone(host.styles());
+            let (first, last) = (area.first().row() + 1, area.last().row());
+            // A header row that comes in moves the data down from where it stands now.
+            let up = u32::from(inserted);
+            crate::table_formats::keep_all(host, &mut table, first - up, last - up, &mut styles)?;
+            if styles != **host.styles() {
+                edits.push(CellEdit::Styles(std::sync::Arc::new(styles)));
+            }
             for (i, name) in table.columns.iter().enumerate() {
                 edits.push(CellEdit::Set {
                     at: CellKey::new(
@@ -765,6 +783,7 @@ pub(crate) fn prepare(
                 | TableChange::ShiftRow { part, .. }
                 | TableChange::Options { part, .. }
                 | TableChange::Total { part, .. }
+                | TableChange::TotalLabel { part, .. }
                 | TableChange::RenameColumn { part, .. }
                 | TableChange::Rename { part, .. }
                 | TableChange::CalculatedColumn { part, .. } => part,
@@ -837,6 +856,17 @@ pub(crate) fn prepare(
                             edits.push(CellEdit::Set { at, input: calculated_input(host, &old, index, row)? });
                         }
                     }
+                    // The new rows have the format of the row above them; a checkbox starts out as FALSE.
+                    let model = if cells.first().row() > first.row() + old.header_rows { cells.first().row() - 1 } else { cells.first().row() };
+                    for index in (0..old.columns.len()).filter(|index| insert && old.column_formulas[*index].is_none()) {
+                        let column = first.column() + index as u32;
+                        if host.style_checkbox(host.cell_style(CellKey::new(old.sheet, model, column).unwrap())) {
+                            edits.extend((cells.first().row()..=cells.last().row()).map(|row| CellEdit::Set {
+                                at: CellKey::new(old.sheet, row, column).unwrap(),
+                                input: CellInput::Logical(false),
+                            }));
+                        }
+                    }
                 }
                 TableChange::InsertColumn { cells, .. } | TableChange::DeleteColumn { cells, .. } => {
                     if old.axis_opaque || old.filter.as_ref().is_some_and(|f| f.unsupported) {
@@ -880,12 +910,14 @@ pub(crate) fn prepare(
                             }
                             table.columns.insert(index, name);
                             table.column_formulas.insert(index, None);
+                            table.column_formats.insert(index, None);
                             table.totals_functions.insert(index, None);
                             table.totals_labels.insert(index, None);
                         }
                     } else {
                         table.columns.drain(gone.clone());
                         table.column_formulas.drain(gone.clone());
+                        table.column_formats.drain(gone.clone());
                         table.totals_functions.drain(gone.clone());
                         table.totals_labels.drain(gone);
                         table.opaque = table.column_formulas.iter().any(Option::is_some);
@@ -951,6 +983,7 @@ pub(crate) fn prepare(
                             .collect()
                     };
                     table.column_formulas.resize(table.columns.len(), None);
+                    table.column_formats.resize(table.columns.len(), None);
                     table.totals_functions.resize(table.columns.len(), None);
                     table.totals_labels.resize(table.columns.len(), None);
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
@@ -984,7 +1017,11 @@ pub(crate) fn prepare(
                             column_writes(host, &table, i, first_new_row, &mut edits)?;
                         }
                     }
-                    edits.extend(column_rules(host, &old, table.area.last().row() - table.totals_rows)?);
+                    let bottom = table.area.last().row() - table.totals_rows;
+                    edits.extend(column_rules(host, &old, bottom)?);
+                    if bottom >= first_new_row {
+                        edits.extend(crate::table_formats::new_rows(host, &table, first_new_row, bottom)?);
+                    }
                 }
                 TableChange::Options {
                     headers,
@@ -1110,6 +1147,16 @@ pub(crate) fn prepare(
                     total_column = Some(i);
                     table.totals_functions[i] = (!function.is_empty()).then_some(function);
                     table.totals_labels[i] = None;
+                }
+                TableChange::TotalLabel { column, label, .. } => {
+                    if old.axis_opaque || old.totals_rows == 0 {
+                        return Err(refusal("Show an editable total row first"));
+                    }
+                    let i = column_index(&old, column)?;
+                    rewrite_totals = true;
+                    total_column = Some(i);
+                    table.totals_functions[i] = None;
+                    table.totals_labels[i] = Some(label);
                 }
                 TableChange::Rename { name, .. } => {
                     if name == old.name {
@@ -1493,6 +1540,65 @@ pub(crate) fn auto_expansion(host: &HostState, at: CellKey) -> Option<Vec<CellEd
     Some(edits)
 }
 
+/// What an entry in the header or the total row of a table changes in the table: a header renames its column, and the
+/// total row keeps a text or a calculation. `text` was typed and `input` is what a cell makes of it, or `None` when the
+/// cell is emptied. `None` where the entry is one like any other, or one this layer has no place for.
+pub fn prepare_edge_entry(
+    host: &HostState,
+    at: CellKey,
+    text: &str,
+    input: Option<&CellInput>,
+) -> Result<Option<Vec<CellEdit>>, String> {
+    let Some(table) = host.model().definitions().tables().iter().find(|table| table.area.contains(at)) else {
+        return Ok(None);
+    };
+    let (part, column) = (table.part.clone(), at.column());
+    let index = (column - table.area.first().column()) as usize;
+    let change = if table.header_rows > 0 && at.row() == table.area.first().row() {
+        let others: Vec<String> = table.columns.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, name)| name.clone()).collect();
+        let name = match input {
+            None => calc_doc_model::free_column_name(&others),
+            // A header holds a text, so a formula would have to be calculated first.
+            Some(CellInput::Formula(_)) => return Ok(None),
+            Some(CellInput::Text(typed)) => typed.text().to_string_lossy(),
+            Some(_) => text.trim().to_uppercase(),
+        };
+        let taken = others.iter().any(|other| calc_value::workbook_names_equal(other, &name));
+        let name = if taken { calc_doc_model::numbered_duplicate(&name, &others) } else { name };
+        if name == table.columns[index] {
+            return Ok(None);
+        }
+        TableChange::RenameColumn { part, column, name }
+    } else if table.totals_rows > 0 && at.row() == table.area.last().row() {
+        match input {
+            None => TableChange::Total { part, column, function: String::new() },
+            Some(CellInput::Text(typed)) => TableChange::TotalLabel { part, column, label: typed.text().to_string_lossy() },
+            Some(CellInput::Formula(formula)) => {
+                let Some(function) = total_function(table, index, &formula.text().to_string_lossy()) else { return Ok(None) };
+                TableChange::Total { part, column, function: function.into() }
+            }
+            Some(_) => return Ok(None),
+        }
+    } else {
+        return Ok(None);
+    };
+    prepare(host, host.revision().get(), change).map(Some)
+}
+
+/// The function of the total row that `formula` is in the column `index`, with or without the table's name.
+fn total_function(table: &Table, index: usize, formula: &str) -> Option<&'static str> {
+    let plain = |formula: &str| formula.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+    let typed = plain(formula);
+    ["average", "countNums", "count", "max", "min", "stdDev", "sum", "var"].into_iter().find(|function| {
+        let mut one = table.clone();
+        one.totals_functions[index] = Some((*function).into());
+        let Some(CellInput::Formula(own)) = total_input(&one, index) else { return false };
+        let own = plain(&own.text().to_string_lossy());
+        let name = plain(&table.display_name);
+        typed == own || typed == own.replacen(&format!(",{name}["), ",[", 1)
+    })
+}
+
 /// The merged areas that `operations` give each worksheet.
 pub(crate) fn proposed_merges(operations: &[calc_doc_model::WorkbookOp]) -> BTreeMap<crate::value::SheetId, &[GridArea]> {
     operations.iter().filter_map(|op| match op {
@@ -1523,6 +1629,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
             || !parts.insert(table.part.clone())
             || table.columns.len() != table.area.column_count() as usize
             || table.column_formulas.len() != table.columns.len()
+            || table.column_formats.len() != table.columns.len()
             || table.totals_functions.len() != table.columns.len()
             || table.totals_labels.len() != table.columns.len()
             || table.header_rows > 1
@@ -1553,7 +1660,8 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
             .chain(host.loaded().model().definitions().tables().iter())
             .find(|t| t.part == table.part)
         {
-            if old != table {
+            // The formats that the columns keep follow the cells' own, whatever protection says of the table.
+            if old != table && *table != (Table { column_formats: table.column_formats.clone(), ..old.clone() }) {
                 bounds_under(host, table.area, Some(&old.part), crate::ProtectedEdit::Sheet, Some(merges))?;
             }
             if old.filter.as_ref().is_some_and(|f| f.unsupported) && old.filter != table.filter {

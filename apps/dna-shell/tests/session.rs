@@ -2762,6 +2762,22 @@ fn classic_copy_value_above_preserves_number_bits_and_formula_like_text() {
     }
 }
 
+/// Native-only: holds back the workbook's packets while the keys are pressed.
+#[test]
+fn copy_from_above_right_after_an_entry_copies_that_entry() {
+    for keys in ["Ctrl+'", "Ctrl+Shift+\""] {
+        let page = Page::open();
+        let session = page.session;
+        let at = session.active().unwrap();
+        session.begin_edit(at, Some("12".into()));
+        assert!(page.send("Enter", Focus::Editor));
+        assert!(page.send(keys, Focus::Stage));
+        page.settle();
+        let draft = session.edit().expect("a copy of the entry above");
+        assert_eq!((draft.at, draft.text.as_str()), (page.at(at.2 + 1, at.3), "12"));
+    }
+}
+
 /// Native-only: drives Classic's Ctrl+Shift+Enter through the workbook carrier and authored model.
 #[test]
 fn classic_ctrl_shift_enter_authors_one_fixed_legacy_array() {

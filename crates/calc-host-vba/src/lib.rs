@@ -302,7 +302,7 @@ pub enum ModuleTarget {
     DetachedWorksheet,
     /// A saved workbook component that is no longer named by the workbook.
     DetachedWorkbook,
-    /// A UserForm (designer) module, hosted by `MSForms.UserForm` (dc-1jia7).
+    /// A UserForm (designer) module.
     Form,
     Workbook,
     Worksheet(SheetId),
@@ -361,8 +361,7 @@ fn read_file_project(
 
 /// Takes an edit the debugger's run took (dc-lgrtp) into the workbook's VBA project: `code` is the
 /// edited module's code as the VBE shows it, as the debug host hands it over (`calc-vba-debug`'s
-/// `Options::on_edit`, [`calc_vba::debug::DebugModule::code`]); for a form, the control
-/// declarations preparation added are taken out. The module keeps its kind, its stream and its
+/// `Options::on_edit`, [`calc_vba::debug::DebugModule::code`]). The module keeps its kind, its stream and its
 /// attributes. The project the host reads from now on is the edited one, and the workbook saved
 /// next carries it ([`calc_host::HostSession::set_vba_project`]). Nothing is compiled or run.
 /// Call it after the recalculation or macro the run belongs to returned, not from inside it.
@@ -371,7 +370,7 @@ pub fn take_debugger_edit(
     name: &str,
     code: &str,
 ) -> Result<(), FileProjectError> {
-    let Some((project, part)) = read_file_project(session.host(), calc_vba::read_office_project)? else {
+    let Some((project, _)) = read_file_project(session.host(), calc_vba::read_office_project)? else {
         return Err(FileProjectError::Project(
             "the workbook has no VBA project for the edit".to_owned(),
         ));
@@ -381,20 +380,8 @@ pub fn take_debugger_edit(
         .iter()
         .find(|module| module.name.eq_ignore_ascii_case(name))
         .ok_or_else(|| FileProjectError::Project(format!("the project has no module {name:?}")))?;
-    let code = if module.kind == calc_vba::OfficeModuleKind::Designer {
-        let controls = forms::controls_of(&part.bytes, &module.name, project.code_page());
-        match forms::design_of(&part.bytes, &module.name, project.code_page()) {
-            Ok(design) => {
-                let others = untyped_controls(&design, &controls);
-                forms::undeclare_form(code, &design, &others)
-            }
-            Err(_) => forms::undeclare_controls(code, &controls),
-        }
-    } else {
-        code.to_owned()
-    };
     let changed = project
-        .with_module(&module.name, module.kind, &code)
+        .with_module(&module.name, module.kind, code)
         .and_then(|changed| changed.to_blob())
         .map_err(FileProjectError::Project)?;
     session.set_vba_project(changed);
@@ -440,14 +427,8 @@ fn workbook_members(
     let mut members = calc_vba::office::WorkbookMembers::default();
     for module in project.modules() {
         if module.kind == calc_vba::OfficeModuleKind::Designer {
-            let controls = forms::controls_of(bytes, &module.name, project.code_page());
-            let source = match forms::design_of(bytes, &module.name, project.code_page()) {
-                Ok(design) => {
-                    let others = untyped_controls(&design, &controls);
-                    forms::declare_form(&module.source, &design, &others)
-                }
-                Err(_) => forms::declare_controls(&module.source, &controls),
-            };
+            let design = forms::design_of(bytes, &module.name, project.code_page());
+            let source = calcforms::declare_members(&module.source, &design);
             members.forms.insert(module.name.clone(), source);
         }
     }
@@ -672,30 +653,17 @@ fn prepare_file_project_selected(
                     ModuleTarget::Form
                 }
             };
-            // A form's controls are members of its class: declared ahead of its code.
-            let source = if target == ModuleTarget::Form {
-                let controls = forms::controls_of(&part.bytes, &module.name, project.code_page());
-                match forms::design_of(&part.bytes, &module.name, project.code_page()) {
-                    // The form's members are declared with the project (prepare_project).
-                    Ok(design) => {
-                        let others = untyped_controls(&design, &controls);
-                        form_designs.insert(module.name.clone(), (design, others));
-                        module.source.clone()
-                    }
-                    Err(_) => forms::declare_controls(&module.source, &controls),
-                }
+            if target == ModuleTarget::Form {
+                form_designs.insert(module.name.clone(), forms::design_of(&part.bytes, &module.name, project.code_page()));
             } else if let ModuleTarget::Worksheet(sheet) = target {
                 let controls = host.loaded().worksheet_active_x_controls(sheet);
                 if !controls.is_empty() {
                     sheet_designs.push(SheetDesign { module: module.name.clone(), sheet, controls });
                 }
-                module.source.clone()
-            } else {
-                module.source.clone()
-            };
+            }
             Ok(ModuleSource {
                 name: module.name.clone(),
-                source,
+                source: module.source.clone(),
                 target,
             })
         })
@@ -919,8 +887,8 @@ pub fn prepare(
     )
 }
 
-/// Saved forms by module name: the design and the designer members it does not type.
-type FormDesigns = BTreeMap<String, (calc_vba::forms::FormDesign, Vec<String>)>;
+/// Saved forms by module name.
+type FormDesigns = BTreeMap<String, calcforms::FormDesign>;
 
 /// The ActiveX controls that the file has on a worksheet, and the name of its module.
 struct SheetDesign {
@@ -949,15 +917,6 @@ fn calcforms_controls(host: &HostState, design: &SheetDesign) -> (calcforms::She
     (calcforms::SheetControls { module: design.module.clone(), controls }, others)
 }
 
-/// The designer members `design` leaves out (a control outside the cached MSForms classes).
-fn untyped_controls(design: &calc_vba::forms::FormDesign, names: &[String]) -> Vec<String> {
-    names
-        .iter()
-        .filter(|name| !design.controls.iter().any(|control| control.name.eq_ignore_ascii_case(name)))
-        .cloned()
-        .collect()
-}
-
 /// [`prepare`] with the saved design of each form module named in `designs` (its controls are
 /// members of the form class, as a workbook's designer storage makes them).
 pub fn prepare_with_forms(
@@ -965,20 +924,16 @@ pub fn prepare_with_forms(
     host: &HostState,
     name: &str,
     modules: &[ModuleSource],
-    designs: &BTreeMap<String, calc_vba::forms::FormDesign>,
+    designs: &BTreeMap<String, calcforms::FormDesign>,
     max_steps: u64,
     backend: Option<calc_vba::Backend>,
 ) -> Result<Rc<WorkbookEvents>, String> {
-    let designs = designs
-        .iter()
-        .map(|(name, design)| (name.clone(), (design.clone(), Vec::new())))
-        .collect();
     prepare_project(
         placement,
         host,
         name,
         modules,
-        &designs,
+        designs,
         &[],
         &calc_vba::events::ProjectReferences::of_source_libraries(&[("MSForms".into(), None)]),
         max_steps,
@@ -1027,32 +982,21 @@ fn prepare_project(
     automatic_events: bool,
 ) -> Result<Rc<WorkbookEvents>, String> {
     let file_project = grant.is_some();
-    // Every form of the project, or none: the two MSForms libraries do not mix.
-    let is_form = |module: &&ModuleSource| matches!(module.target, ModuleTarget::Form);
     let on_calcforms: Vec<_> = sheet_designs.iter().map(|design| calcforms_controls(host, design)).collect();
-    let calcforms = placement.context.calcforms()
-        && (modules.iter().any(|module| is_form(&module)) || on_calcforms.iter().any(|(own, _)| !own.controls.is_empty()))
-        && modules
-            .iter()
-            .filter(is_form)
-            .all(|module| form_designs.get(&module.name).is_some_and(|(design, others)| {
-                // The pages and tabs are part of their control's design, and so is the tab strip
-                // without a name that the designer saves inside a MultiPage.
-                let pages = design.controls.iter().flat_map(|control| &control.pages);
-                !matches!(design.saved, Some(Err(_))) && others.iter().all(|other| other.is_empty() || pages.clone().any(|page| page.name.eq_ignore_ascii_case(other)))
-            }));
+    let is_form = |module: &&ModuleSource| module.target == ModuleTarget::Form;
+    let calcforms = modules.iter().any(|module| is_form(&module))
+        || on_calcforms.iter().any(|(own, _)| !own.controls.is_empty());
     // The controls that stay with the MSForms type library, whose members are not modelled.
     let mut references = references.clone();
     let mut worksheet_controls = BTreeMap::new();
     let mut sheet_controls = Vec::new();
     for (design, (own, others)) in sheet_designs.iter().zip(on_calcforms) {
-        let old = if calcforms { others } else { design.controls.clone() };
         let names = references
-            .add_worksheet_controls(&design.module, old.into_iter().map(|control| (control.name, control.class_id)));
+            .add_worksheet_controls(&design.module, others.into_iter().map(|control| (control.name, control.class_id)));
         if !names.is_empty() {
             worksheet_controls.insert(design.sheet, names);
         }
-        if calcforms && !own.controls.is_empty() {
+        if !own.controls.is_empty() {
             sheet_controls.push((design.sheet, own));
         }
     }
@@ -1090,20 +1034,13 @@ fn prepare_project(
                     kind
                 }
             };
-            let source = match form_designs.get(&module.name).filter(|_| kind == ModuleKind::Form) {
-                Some((design, _)) if calcforms => {
-                    let module = ProjectModule {
-                        name: module.name.clone(),
-                        source: module.source.clone(),
-                        kind,
-                    };
-                    return calc_vba::calcforms::compose(&module, design);
-                }
-                Some((design, others)) => forms::declare_form(&module.source, design, others),
-                None => match sheet_controls.iter().find(|(sheet, _)| module.target == ModuleTarget::Worksheet(*sheet)) {
-                    Some((_, controls)) => calcforms::compose_sheet(&module.source, controls)?,
-                    None => module.source.clone(),
-                },
+            if kind == ModuleKind::Form {
+                let module = ProjectModule { name: module.name.clone(), source: module.source.clone(), kind };
+                return calcforms::compose(&module, &form_designs.get(&module.name).cloned().unwrap_or_default());
+            }
+            let source = match sheet_controls.iter().find(|(sheet, _)| module.target == ModuleTarget::Worksheet(*sheet)) {
+                Some((_, controls)) => calcforms::compose_sheet(&module.source, controls)?,
+                None => module.source.clone(),
             };
             Ok(ProjectModule {
                 name: module.name.clone(),
@@ -1113,7 +1050,7 @@ fn prepare_project(
         })
         .chain(
             calcforms
-                .then(|| calc_vba::calcforms::support_modules(form_designs.keys().map(String::as_str)))
+                .then(|| calcforms::support_modules(modules.iter().filter(is_form).map(|module| module.name.as_str())))
                 .into_iter()
                 .flatten()
                 .map(Ok),
@@ -1247,9 +1184,6 @@ fn prepare_project(
     }
     if calcforms {
         owner.project.attach_calcforms();
-    }
-    for module in modules.iter().filter(|m| m.kind == ModuleKind::Form) {
-        owner.project.attach_form(&module.name, form_designs.get(&module.name).map(|(design, _)| design.clone()))?;
     }
     let owner = Rc::new(owner);
     *application.owner.borrow_mut() = Rc::downgrade(&owner);

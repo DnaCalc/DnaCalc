@@ -2016,8 +2016,7 @@ impl HostSession {
                 let done = self
                     .prepare_typed(at, &text, &[GridArea::cell(at)])
                     .and_then(|mut typed| {
-                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
-                        typed.edits.extend(formats);
+                        self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
                     });
                 if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
@@ -2061,8 +2060,7 @@ impl HostSession {
                 Some(at) => self
                     .prepare_typed(at, &text, &self.selection().areas)
                     .and_then(|mut typed| {
-                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
-                        typed.edits.extend(formats);
+                        self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
                     }),
                 None => Err(IntentError::EmptySelection),
@@ -2835,6 +2833,20 @@ impl HostSession {
         self.prepare_entries_from(at, &[GridArea::cell(at)], entry)
     }
 
+    /// What an entry in one cell changes beside the cell: its format, or in the header or total row of a table the
+    /// table itself.
+    fn finish_entry(&self, at: CellKey, typed: &mut TypedEntry) -> Result<(), IntentError> {
+        let input = crate::entry_format::entered(&typed.edits, at);
+        match crate::tables::prepare_edge_entry(&self.host, at, &typed.text, input).map_err(IntentError::Workbook)? {
+            Some(edits) => typed.edits = edits,
+            None => {
+                let formats = self.prepare_entry_formats(std::slice::from_ref(typed))?;
+                typed.edits.extend(formats);
+            }
+        }
+        Ok(())
+    }
+
     /// The formats Excel gives the cells of `typed` ([`crate::entry_format`]).
     pub fn prepare_entry_formats(&self, typed: &[TypedEntry]) -> Result<Vec<CellEdit>, IntentError> {
         crate::entry_format::prepare(&self.host, typed).map_err(IntentError::Workbook)
@@ -3542,6 +3554,7 @@ impl HostSession {
     ) -> Result<(), IntentError> {
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
+        crate::table_formats::follow_formats(&self.host, &mut edits).map_err(IntentError::Workbook)?;
         let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);

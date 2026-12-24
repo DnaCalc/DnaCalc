@@ -330,14 +330,21 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
             }
         });
     }
+    // Keys that come before the menu has the keyboard are the menu's.
+    let menu_keys = move || session.menu_opens("[data-dnacalc=worksheet-cell-menu]", move || {
+        session.mounted::<CellMenu>().0.try_with_untracked(Option::is_some) == Some(true)
+    });
     let menu = Menu { threaded, link, clear, reapply, locked: false, pivot: None, target, x, y };
     if in_pivot {
-        session.ask_once(query::PivotCellAt { at: menu.target.active }, move |answer| {
+        session.ask_in_turn(query::PivotCellAt { at: menu.target.active }, move |answer| {
             if session.mode() != InputMode::Ready || Target::selection(session).as_ref() != Ok(&menu.target) {
                 return;
             }
             match answer {
-                Ok(answer) => session.mounted::<CellMenu>().0.set(Some(Menu { pivot: answer.body, ..menu })),
+                Ok(answer) => {
+                    session.mounted::<CellMenu>().0.set(Some(Menu { pivot: answer.body, ..menu }));
+                    menu_keys();
+                }
                 Err(reason) => session.refuse(reason),
             }
         });
@@ -345,16 +352,20 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
     }
     if !protection::sheet_protected(session) {
         session.mounted::<CellMenu>().0.set(Some(menu));
+        menu_keys();
         return Ok(());
     }
     // On a protected sheet the entries depend on the cell's lock, which the host knows.
     let permissions = query::EditPermissionsFor { areas: menu.target.areas.clone(), active: menu.target.active };
-    session.ask_once(permissions, move |answer| {
+    session.ask_in_turn(permissions, move |answer| {
         if session.mode() != InputMode::Ready || Target::selection(session).as_ref() != Ok(&menu.target) {
             return;
         }
         match answer {
-            Ok(answer) => session.mounted::<CellMenu>().0.set(Some(Menu { locked: !answer.body.entry, ..menu })),
+            Ok(answer) => {
+                session.mounted::<CellMenu>().0.set(Some(Menu { locked: !answer.body.entry, ..menu }));
+                menu_keys();
+            }
             Err(reason) => session.refuse(reason),
         }
     });
@@ -389,27 +400,35 @@ fn clicked_cell(session: Session, event: &MouseEvent) -> Option<Key> {
 }
 
 pub(super) fn on_context(session: Session, event: &MouseEvent) {
-    if event.default_prevented()
-        || event.shift_key()
-        || session.mode() != InputMode::Ready
-        || !matches!(session.seam(), Seam::Idle)
-    {
+    if event.default_prevented() || event.shift_key() {
         return;
     }
-    let Some(at) = clicked_cell(session, event) else {
-        heading_context(session, event);
-        return;
+    let (at, x, y) = (clicked_cell(session, event), event.client_x(), event.client_y());
+    let taken = match at {
+        // An entry is still on its way: the menu comes after it, as a click does.
+        Some(at) if session.awaiting_input() => {
+            session.after_input(move || { open_at(session, at, x, y); });
+            true
+        }
+        _ if session.mode() != InputMode::Ready || !matches!(session.seam(), Seam::Idle) => false,
+        Some(at) => open_at(session, at, x, y),
+        None => return heading_context(session, event),
     };
-    if !super::contains_cell(&super::selected_areas(session), at) {
-        let dna_kit::Live::Ready(geometry) = session.worksheet_geometry() else {
-            return;
-        };
-        super::select_cell_or_merge(session, at, &geometry.body.merges);
-    }
-    if open(session, event.client_x(), event.client_y()).is_ok() {
+    if taken {
         event.prevent_default();
         event.stop_propagation();
     }
+}
+
+fn open_at(session: Session, at: Key, x: i32, y: i32) -> bool {
+    if session.mode() != InputMode::Ready {
+        return false;
+    }
+    if !super::contains_cell(&super::selected_areas(session), at) {
+        let dna_kit::Live::Ready(geometry) = session.worksheet_geometry() else { return false };
+        super::select_cell_or_merge(session, at, &geometry.body.merges);
+    }
+    open(session, x, y).is_ok()
 }
 
 /// A right click on a row or column heading: the menu the view declares for it, where it declares one. The

@@ -6288,7 +6288,31 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
     let mut groups_done = vec![None; work.precedents.groups.len()];
     // Without priorities the choice is by rank alone, the order the index holds a segment in.
     let by_rank = work.preferred.is_empty() && parallel.is_none() && !completed_placement;
-    let index = segment_index(work);
+    let mut index = segment_index(work);
+    let len = index.nodes[segment].len();
+    index.passed.enter(segment, len);
+    // With every place for a call taken, a cell with a call cannot be chosen unless it has begun.
+    // Those cells are left out here, for each quantum chooses and a sheet can hold many thousands.
+    let full = work.preferred.is_empty()
+        && !work.overlapping
+        && parallel.as_ref().is_some_and(|(limit, held)| held.len() >= *limit);
+    if full && !index.without_calls.contains_key(&segment) {
+        let without = index.nodes[segment]
+            .iter()
+            .copied()
+            .filter(|node| {
+                !matches!(state.bindings.get(node), Some(Binding::Placed(instance, _)) if instance.plan().has_user_calls())
+            })
+            .collect();
+        index.without_calls.insert(segment, without);
+    }
+    let index = index;
+    let begun: Vec<_> = if full {
+        let begun = work.suspended.keys().copied().chain(work.local.current_node.get());
+        begun.filter(|node| work.segments.get(node) == Some(&segment)).collect()
+    } else {
+        Vec::new()
+    };
     let from = if segment == index.open {
         index.open_at
     } else {
@@ -6304,11 +6328,18 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
     // With a call waiting, the evaluated prefix of the index stops at it, so the queue is scanned instead.
     let queue = || work.ready.iter().chain(&work.order[work.next..]).copied();
     let queued = work.overlapping && by_rank;
+    let preferred_left = std::cell::OnceCell::new();
+    let any_preferred = || work.preferred.iter().any(|node| !work.progress.is_evaluated(*node));
     let mut release_arrays = false;
     loop {
-        let candidates = index.nodes[segment][if queued { index.nodes[segment].len() } else { from }..]
+        let nodes = &index.nodes[segment][..];
+        let from = if queued || full { nodes.len() } else { from };
+        let without_calls = index.without_calls.get(&segment).filter(|_| full);
+        let candidates = begun
             .iter()
+            .chain(without_calls.into_iter().flatten())
             .copied()
+            .chain(index.passed.open_nodes(nodes, from, |node| work.progress.is_evaluated(node)))
             .chain(queue().take(if queued { usize::MAX } else { 0 }))
             .filter(|node| !queued || work.segments.get(node) == Some(&segment))
             .filter(|node| !work.progress.is_evaluated(*node) && !work.waits_on.contains_key(node))
@@ -6382,6 +6413,13 @@ fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
                     break;
                 }
             }
+            // The cells come by rank, after those already begun, which have had a quantum. So
+            // after one that has had none, none is chosen before it. A sheet can hold many thousands, and each quantum chooses.
+            if other.is_some_and(|(age, ..)| age == 0)
+                && (preferred.is_some_and(|(age, ..)| age == 0) || !*preferred_left.get_or_init(any_preferred))
+            {
+                break;
+            }
         }
         let (node, quanta) = match (preferred, other) {
             (Some(_), Some((_, _, node))) if work.preferred_quanta >= 7 => (node, 0),
@@ -6443,10 +6481,61 @@ struct SegmentIndex {
     /// Every node of the segments before `open`, and the first `open_at` of `open`, is evaluated.
     open: usize,
     open_at: usize,
+    /// A segment's nodes that make no add-in call, by reference rank, once they are asked for.
+    without_calls: BTreeMap<usize, Vec<NodeId>>,
+    /// The evaluated nodes to step over in the segment being worked on.
+    passed: Passed,
     /// Every staged result of the segments before this one is published.
     unpublished: usize,
     /// How much of the journal is taken in.
     taken: usize,
+}
+
+/// Steps over the evaluated nodes of a segment. While a call is out, the nodes after it are
+/// evaluated and [`SegmentIndex::open_at`] stays at the call, so without this each choice walked
+/// every node evaluated since. For each place of the segment, the next place that may hold a node
+/// to evaluate, itself at first. A node opened again starts it anew.
+#[derive(Debug, Default)]
+struct Passed {
+    segment: usize,
+    next: Vec<Cell<usize>>,
+}
+
+impl Passed {
+    fn enter(&mut self, segment: usize, len: usize) {
+        if self.segment != segment || self.next.len() != len {
+            *self = Passed { segment, next: (0..len).map(Cell::new).collect() };
+        }
+    }
+
+    /// The nodes from `from` on that are not evaluated, in their order.
+    fn open_nodes<'a>(
+        &'a self,
+        nodes: &'a [NodeId],
+        from: usize,
+        evaluated: impl Fn(NodeId) -> bool + 'a,
+    ) -> impl Iterator<Item = NodeId> + 'a {
+        let mut at = from;
+        std::iter::from_fn(move || {
+            loop {
+                let mut open = at;
+                while let Some(next) = self.next.get(open).map(Cell::get).filter(|next| *next != open) {
+                    open = next;
+                }
+                // Shorten the way for the next walk.
+                while at < open {
+                    at = self.next[at].replace(open);
+                }
+                let node = *nodes.get(open)?;
+                at = open + 1;
+                if !evaluated(node) {
+                    return Some(node);
+                }
+                self.next[open].set(at);
+                at = open;
+            }
+        })
+    }
 }
 
 fn segment_index(work: &RecalcWork) -> std::cell::RefMut<'_, SegmentIndex> {
@@ -6480,8 +6569,12 @@ fn segment_index(work: &RecalcWork) -> std::cell::RefMut<'_, SegmentIndex> {
         };
         match standing {
             Standing::Staged => index.unpublished = index.unpublished.min(own),
-            Standing::Open if own <= index.open => (index.open, index.open_at) = (own, 0),
-            Standing::Open => {}
+            Standing::Open => {
+                index.passed = Passed::default();
+                if own <= index.open {
+                    (index.open, index.open_at) = (own, 0);
+                }
+            }
         }
     }
     index.taken = journal.len();
@@ -9889,6 +9982,40 @@ mod closure_tests {
         SheetName, SheetVisibility, WorkbookOp,
     };
     use calc_value::IdAllocator;
+
+    /// Choosing the next cell steps over the evaluated ones behind a cell whose call is out,
+    /// without walking them again each time.
+    #[test]
+    fn evaluated_nodes_are_stepped_over_once() {
+        let nodes: Vec<_> = (0..1000).map(|slot| NodeId::from_parts(slot, 0)).collect();
+        let asked = Cell::new(0);
+        let done = RefCell::new(BTreeSet::new());
+        let mut passed = Passed::default();
+        passed.enter(3, nodes.len());
+        let open = |passed: &Passed, take: usize| -> Vec<NodeId> {
+            passed
+                .open_nodes(&nodes, 0, |node| {
+                    asked.set(asked.get() + 1);
+                    done.borrow().contains(&node)
+                })
+                .take(take)
+                .collect()
+        };
+        // Node 0 waits for its call while the others are evaluated one by one.
+        for turn in 1..1000 {
+            assert_eq!(open(&passed, 2), [nodes[0], nodes[turn]]);
+            done.borrow_mut().insert(nodes[turn]);
+        }
+        assert_eq!(open(&passed, 2), [nodes[0]]);
+        assert!(asked.get() < 4000, "{} nodes asked about", asked.get());
+        done.borrow_mut().insert(nodes[0]);
+        assert!(open(&passed, 1).is_empty());
+        // Another segment, or the same one with nodes opened again, starts anew.
+        done.borrow_mut().remove(&nodes[500]);
+        passed = Passed::default();
+        passed.enter(3, nodes.len());
+        assert_eq!(open(&passed, 2), [nodes[500]]);
+    }
 
     fn sheet_entry(id: SheetId, key: u32, name: &str) -> SheetEntry {
         SheetEntry::new(

@@ -386,7 +386,7 @@ pub fn resolve(deployment: Option<&Deployment>, workspace: Option<&Workspace>, r
         }
         (Some((_, arrangement)), _) => (Source::Installation, arrangement.clone()),
         (None, Some((_, arrangement))) => (Source::Personal, arrangement.clone()),
-        (None, None) => (Source::Default, Arrangement::default_preset()),
+        (None, None) => (Source::Default, Arrangement::default_preset().with_tools(registered.tools)),
     };
     let mut resolved = resolve_arrangement(&arrangement, &Installation { stages: &stages, tools: registered.tools, locked });
     resolved.can_configure &= !locked;

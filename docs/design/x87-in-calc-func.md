@@ -39,20 +39,41 @@ instruction call.
 
 The models live in `soft87.rs` (`intel`, `amd`) and improve in place as the x87 atlas
 (`docs/x87-atlas/`) learns each instruction. Each is labelled by rows equal of rows run, per host
-class, never as exact before it is. State on 2026-12-06:
+class, never as exact before it is. State on 2026-12-24, on ordinary operands (special
+encodings, NaN payloads and flags are dc-r8tc9 and no Excel chain reaches them):
 
-| Model | Instruction | State |
-|---|---|---|
-| Intel | FYL2X | log2(x) cut to 67 bits, times y exactly, rounded once. On INTEL-6-60 (dna-koderbot): 19,990 of 20,000 mixed operands to nearest and 19,996 of 20,000 toward zero (the exact rounding: 18,727 and 18,769); 4,096 of 4,096 as LN calls it and 4,096 of 4,096 as LOG10 does (exact rounding: 3,848 and 3,846); on the 113 LN witnesses it differs from Excel on the AMD machine on exactly the 13 inputs where the Intel hardware does |
-| Intel | F2XM1, FPATAN, FPTAN | the exact value rounded once: 3,674, 3,993 and 3,883 of 4,096 random operands on INTEL-6-60 |
-| AMD | all four | the exact value rounded once. Not yet run by the atlas on an AMD host. Lane fsp1's probe (dc-as2q1) found AMD differing from it on 2.6% (F2XM1), 2.1% (FYL2X), 1.7% (FPATAN) and 2.2% (FPTAN) of random operands |
-| both | all four | precision control is ignored, as on the hardware (0 of 16,000 results change on INTEL-6-60 and on AMD-23-1 in the test `the_four_ignore_precision_control_on_this_processor`, and 0 of 20,000 per instruction in `x87-atlas settle`; documented by both vendors); rounding control is honoured |
+| Model | State |
+|---|---|
+| AMD, all four | no known difference from the hardware since 2026-12-15. The last fresh sets, zero misses each: F2XM1, FPATAN and FPTAN 75,497,472 results, FYL2X 12,582,912 ([CLAIMS.md](../x87-atlas/CLAIMS.md)) |
+| Intel, all four | close, not exact. `x87-atlas map --seed 20261224 --rows 1048576` on INTEL-6-207, to nearest, misses of 1,048,576 per call shape: FYL2X 43, 33, 31 (LN, LOG10, POWER); F2XM1 140, 130 (EXP, power of two); FPATAN 1, 8, 0 (ATAN, reduced, ATAN2); FPTAN 2 |
+| both | precision control is ignored, as on the hardware; rounding control is honoured |
 
-Under Excel's control word the AMD model returns what the software x87 returned before this
-change, on every operand, so the browser build's answers are unchanged. A session-level choice
-(one process answering as either vendor) needs a backend that dispatches on the calculation's
-numeric context; it costs a branch per operation on the hardware path and waits for dc-xado4's
-measurements.
+The 220 recorded Excel answers with scalar arguments that the default build misses on an Intel
+machine (stock take of 2026-12-24): the AMD model gives all 220, the Intel model gives the Intel
+processor's answer on 219 (the other is EXP(`3fe9beba0a17700e`)).
+
+## A choice at run time (proposed 2026-12-24, dc-vnkxi)
+
+Govert, 2026-12-06: the software version can run as Intel or as AMD, "for the calcfunc as library
+and incorporated into DNA Calc upwards as a hosted option"; the default on x86-64 stays the
+processor. So one build has to answer in all three ways, chosen by the caller and never by looking
+at the processor.
+
+Only the four instructions need the branch. The exactly specified operations have the same bits
+everywhere, so they stay on the hardware on x86 and in software elsewhere, whatever is chosen. A
+trial with that branch (a per-thread value read inside the four) showed no slowdown of the default
+that stands out from the noise between runs, over 21 functions. The earlier statement here, a
+branch per operation, was wrong, and the choice does not have to wait for dc-xado4.
+
+| Choice | The four |
+|---|---|
+| default | the processor on x86, the AMD model elsewhere |
+| this processor | the processor; refused where there is no x87 |
+| AMD, Intel | that maker's software model on every machine, also on a machine of that maker, so the answers are the same on every platform |
+
+The choice belongs to an engine or application, travels with the numeric mode that already reaches
+every calculation, and is in force for the length of one call. `excel_atan` and
+`excel_atan_reduced` go straight to the hardware in the default build and have to follow it too.
 
 ## Worksheet paths
 

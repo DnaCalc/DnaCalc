@@ -1106,7 +1106,7 @@ dependencies = [
 [[package]]
 name = "calcforms-calcvba-adapter"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=f09ce79860829228de2490a0e5cf4dd57186f2c5#f09ce79860829228de2490a0e5cf4dd57186f2c5"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=eef4ad99af9e5d026082e2471a07aa851781369d#eef4ad99af9e5d026082e2471a07aa851781369d"
 dependencies = [
  "calcforms-pal",
  "calcvba-com",
@@ -1122,7 +1122,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=f09ce79860829228de2490a0e5cf4dd57186f2c5#f09ce79860829228de2490a0e5cf4dd57186f2c5"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=eef4ad99af9e5d026082e2471a07aa851781369d#eef4ad99af9e5d026082e2471a07aa851781369d"
 dependencies = [
  "serde",
 ]
@@ -1130,7 +1130,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal-win"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=f09ce79860829228de2490a0e5cf4dd57186f2c5#f09ce79860829228de2490a0e5cf4dd57186f2c5"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=eef4ad99af9e5d026082e2471a07aa851781369d#eef4ad99af9e5d026082e2471a07aa851781369d"
 dependencies = [
  "ab_glyph",
  "calcforms-pal",
@@ -2290,6 +2290,7 @@ dependencies = [
  "dna-shell",
  "dna-skin-runtime",
  "dna-view-app",
+ "dna-view-board",
  "dna-view-classic",
  "dna-view-custom",
  "dna-view-explorer",
@@ -2477,6 +2478,7 @@ dependencies = [
  "dna-kit",
  "dna-skin-runtime",
  "dna-view-app",
+ "dna-view-board",
  "dna-view-classic",
  "dna-view-custom",
  "dna-view-explorer",
@@ -2519,6 +2521,17 @@ dependencies = [
  "leptos",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "dna-view-board"
+version = "0.1.0"
+dependencies = [
+ "calc-skin",
+ "dna-kit",
+ "leptos",
+ "serde_json",
+ "wasm-bindgen-test",
 ]
 
 [[package]]

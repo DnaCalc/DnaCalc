@@ -793,9 +793,7 @@ fn a_workbook_can_compile_a_vbide_event_variable() {
 }
 
 // A UserForm module compiles as a class with a default instance named after it, and answers the
-// members of MSForms.UserForm (Show, Hide, Caption) and the form events (dc-1jia7). Before, a
-// project with a form failed at compile on `UserForm1.Show` ("expected variable or procedure,
-// not module").
+// members of MSForms.UserForm (Show, Hide, Caption) and the form events (dc-1jia7).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_userform_module_compiles_with_its_default_instance_and_form_members() {
@@ -803,24 +801,27 @@ fn a_userform_module_compiles_with_its_default_instance_and_form_members() {
         "MSForms".into(),
         Some("{0D452EE1-E08F-101A-852E-02608C4D0BB4}".into()),
     )]);
+    let form = module(
+        "UserForm1",
+        ModuleKind::Form,
+        "Option Explicit\nPrivate Sub UserForm_Initialize()\n Me.Caption = \"a\"\nEnd Sub\n\
+         Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)\n Cancel = 1\nEnd Sub\n\
+         Public Sub Fill()\n Me.Caption = \"b\"\n Me.Move Left:=5, Height:=20\n Me.Height = Me.Width\n Me.Hide\nEnd Sub\n",
+    );
+    let mut modules = vec![
+        crate::calcforms::compose(&form, &Default::default()).unwrap(),
+        module(
+            "Api",
+            ModuleKind::Standard,
+            "Option Explicit\nPublic Function Open1() As Long\n UserForm1.Show\n UserForm1.Fill\n Unload UserForm1\n Open1 = 7\nEnd Function\n\
+             Public Function Open2() As Long\n Dim f As UserForm1\n Set f = New UserForm1\n f.Move 5, 8\n f.Width = f.Height\n f.Show vbModeless\n Open2 = 8\nEnd Function\n",
+        ),
+    ];
+    modules.extend(crate::calcforms::support_modules(["UserForm1"]));
     for backend in backends() {
         let loaded = load_file_project_with(
             &LoadContext::default(),
-            &[
-                module(
-                    "UserForm1",
-                    ModuleKind::Form,
-                    "Option Explicit\nPrivate Sub UserForm_Initialize()\n Me.Caption = \"a\"\nEnd Sub\n\
-                     Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)\n Cancel = 1\nEnd Sub\n\
-                     Public Sub Fill()\n Me.Caption = \"b\"\n Me.Move Left:=5, Height:=20\n Me.Height = Me.Width\n Me.Hide\nEnd Sub\n",
-                ),
-                module(
-                    "Api",
-                    ModuleKind::Standard,
-                    "Option Explicit\nPublic Function Open1() As Long\n UserForm1.Show\n UserForm1.Fill\n Unload UserForm1\n Open1 = 7\nEnd Function\n\
-                     Public Function Open2() As Long\n Dim f As UserForm1\n Set f = New UserForm1\n f.Move 5, 8\n f.Width = f.Height\n f.Show vbModeless\n Open2 = 8\nEnd Function\n",
-                ),
-            ],
+            &modules,
             &references,
             1000,
             Some(backend),
