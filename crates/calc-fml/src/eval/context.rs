@@ -144,6 +144,8 @@ pub struct FormulaEvaluationContext<'s> {
     /// The formula is placed in its anchor cell and spills from it (a worksheet cell's formula),
     /// so a range result holding that cell is checked for spill room before it is read.
     pub(super) placed: bool,
+    /// The rows and columns of the cells an array formula with a fixed area fills.
+    pub(super) fills: Option<(u32, u32)>,
     pub(super) reference_spill_blocked: Option<&'s dyn Fn(calc_func::value::GridArea) -> bool>,
     pub(super) workbookless: bool,
     pub(super) numeric: &'s NumericMode,
@@ -179,6 +181,7 @@ impl<'s> FormulaEvaluationContext<'s> {
         Self {
             reference_result: false,
             placed: false,
+            fills: None,
             reference_spill_blocked: None,
             workbookless: false,
             numeric,
@@ -218,6 +221,13 @@ impl<'s> FormulaEvaluationContext<'s> {
     /// inside the expression still use the same reader, services and evaluator.
     pub fn with_reference_result(mut self) -> Self {
         self.reference_result = true;
+        self
+    }
+
+    /// The result fills this many rows and columns and no more, so one that is a larger range is given
+    /// as only the values that fill them. The whole range is still read.
+    pub fn filling(mut self, rows: u32, columns: u32) -> Self {
+        self.fills = Some((rows, columns));
         self
     }
 
