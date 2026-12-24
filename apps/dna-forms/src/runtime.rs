@@ -232,7 +232,7 @@ pub(crate) struct Board {
     /// The form as CalcForms has it now.
     form: Form,
     /// The number of the drawing that was taken last.
-    taken: Option<u64>,
+    taken: Option<String>,
     /// The pictures that the page has.
     sent: BTreeSet<u64>,
 }
@@ -371,11 +371,10 @@ impl Board {
         Ok(())
     }
 
-    /// Makes this the form that the calls act on. The drawing on the surface may be another form's.
+    /// Makes this the form that the calls act on. The drawing on the surface can still be another form's.
     fn choose(&self) -> Result<()> {
         if self.runtime.current.replace(self.id) != self.id {
             self.runtime.call("Use", &[whole(self.id)])?;
-            self.runtime.call("Render", &[])?;
         }
         Ok(())
     }
@@ -863,10 +862,19 @@ impl Board {
     /// The drawing for the page, when it is not the one that was taken last.
     pub fn drawing(&mut self) -> Result<Option<serde_json::Value>> {
         self.choose()?;
-        let Some(scene) = self.runtime.surface.snapshot()?.scene else { return Ok(None) };
-        if self.taken.replace(scene.frame_hash) == Some(scene.frame_hash) {
+        let mut number = self.runtime.ask("Drawn")?;
+        if self.taken.as_ref() == Some(&number) {
             return Ok(None);
         }
+        let mut scene = self.runtime.surface.snapshot()?.scene;
+        if scene.as_ref().is_none_or(|scene| scene.frame_hash.to_string() != number) {
+            // A form that has not changed since its last drawing does not draw, so the surface still holds another one's.
+            self.runtime.call("Repaint", &[])?;
+            number = self.runtime.ask("Drawn")?;
+            scene = self.runtime.surface.snapshot()?.scene;
+        }
+        self.taken = Some(number);
+        let Some(scene) = scene else { return Ok(None) };
         // The page keeps the pictures, so each travels once.
         let mut pictures = serde_json::Map::new();
         for picture in calc_form_drawing::pictures(&scene) {
@@ -1306,6 +1314,22 @@ mod tests {
         assert_eq!(board.repeat_delay().unwrap(), None);
         let listed = board.described().unwrap();
         assert!(listed[0]["menu"][1]["top"].as_f64().unwrap() < 0.0, "{listed}");
+    }
+
+    #[test]
+    fn of_two_open_forms_each_keeps_its_own_drawing() {
+        let mut first = Board::open(&sample(), Look::default()).unwrap();
+        let drawn = first.drawing().unwrap().expect("a drawing");
+        let small = Form { width: 60.0, height: 30.0, ..Form::default() };
+        let mut second = Board::open(&small, Look::default()).unwrap();
+        second.drawing().unwrap().expect("a drawing");
+        // Nothing changed in the first one, so there is nothing to draw.
+        first.mouse("mouseup", 1, 1, 1, 0).unwrap();
+        assert_eq!(first.drawing().unwrap(), None);
+        // Asked for afresh, it is its own drawing again.
+        second.drawing().unwrap();
+        first.taken = None;
+        assert_eq!(first.drawing().unwrap().expect("a drawing")["steps"], drawn["steps"]);
     }
 
     /// `cargo test --release -p dna-forms -- --ignored --nocapture time_of`

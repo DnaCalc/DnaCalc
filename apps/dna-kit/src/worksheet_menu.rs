@@ -15,14 +15,36 @@ pub fn focus_item_in(component: &str, command: &str) {
 }
 
 fn focus_selector(selector: &str) {
-    if let Some(button) = document()
-        .query_selector(selector)
-        .ok()
-        .flatten()
-        .and_then(|element| element.dyn_into::<HtmlElement>().ok())
-    {
+    focus_soon(selector.to_owned(), 600);
+}
+
+/// Just after the start the rows wait for the forms library, for ten seconds at most.
+fn focus_soon(selector: String, frames: u32) {
+    let button = document().query_selector(&selector).ok().flatten().and_then(|element| element.dyn_into::<HtmlElement>().ok());
+    if let Some(button) = button {
         let _ = button.focus();
+    } else if frames > 0 {
+        request_animation_frame(move || focus_soon(selector, frames - 1));
     }
+}
+
+/// The arrow keys, Home and End in an open menu whose component has no key commands of its own.
+pub fn step_focus(component: &str, event: &leptos::ev::KeyboardEvent) {
+    let rows = format!("[data-dnacalc='{component}'] [role^=menuitem]:not([aria-disabled=true])");
+    let Ok(rows) = document().query_selector_all(&rows) else { return };
+    let rows: Vec<HtmlElement> = (0..rows.length()).filter_map(|at| rows.item(at)?.dyn_into().ok()).collect();
+    let (Some(last), focused) = (rows.len().checked_sub(1), document().active_element()) else { return };
+    let at = rows.iter().position(|row| focused.as_ref() == Some(row.as_ref()));
+    let to = match event.key().as_str() {
+        "ArrowDown" => at.map_or(0, |at| if at == last { 0 } else { at + 1 }),
+        "ArrowUp" => at.map_or(last, |at| if at == 0 { last } else { at - 1 }),
+        "Home" => 0,
+        "End" => last,
+        _ => return,
+    };
+    event.prevent_default();
+    event.stop_propagation();
+    let _ = rows[to].focus();
 }
 
 /// Render the fixed-position worksheet command menu.
@@ -34,24 +56,30 @@ pub fn panel_with_handler(
     choices: impl IntoIterator<Item = (&'static str, &'static str)>,
     run: impl Fn(&'static str) + Copy + 'static,
 ) -> impl IntoView {
-    panel_with_submenus(component, title, (x, y), choices.into_iter().map(|item| (item, None)), run, |_| None, |_| {})
+    let choices: Vec<Choice> = choices.into_iter().map(|item| (item, None)).collect();
+    panel_with_submenus(component, title, (x, y), move || choices.clone(), run, |_| None, |_| {})
 }
+
+/// Commands with their captions, and a reason for each that is off.
+pub type Choice = ((&'static str, &'static str), Option<&'static str>);
 
 /// Each command carries a reason when disabled.
 /// A submenu trigger reports its expanded state. Ordinary commands return None.
-pub fn panel_with_submenus(
+/// `choices` is read again when what it reads changes: the menu stays, and so does the focus in it.
+pub fn panel_with_submenus<Choices: IntoIterator<Item = Choice>>(
     component: &'static str,
     title: &'static str,
     (x, y): (i32, i32),
-    choices: impl IntoIterator<Item = ((&'static str, &'static str), Option<&'static str>)>,
+    choices: impl Fn() -> Choices + 'static,
     run: impl Fn(&'static str) + Copy + 'static,
     expanded: impl Fn(&'static str) -> Option<bool> + Copy + Send + Sync + 'static,
     hover: impl Fn(&'static str) + Copy + 'static,
 ) -> impl IntoView {
-    let choices = StoredValue::new(choices.into_iter().collect::<Vec<_>>());
+    let read = StoredValue::new_local(choices);
+    let choices = Memo::new(move |_| read.with_value(|choices| choices().into_iter().collect::<Vec<Choice>>()));
     let form = Memo::new(move |_| {
         let mut rows = Vec::new();
-        choices.with_value(|choices| for ((command, label), reason) in choices {
+        choices.with(|choices| for ((command, label), reason) in choices {
             if FIRST_OF_GROUP.contains(command) && !rows.is_empty() {
                 rows.push(MenuRow::Line);
             }
@@ -63,7 +91,7 @@ pub fn panel_with_submenus(
         });
         menu_form::form(title, rows)
     });
-    let command = move |row: &str| choices.with_value(|choices| choices.iter().map(|choice| choice.0.0).find(|command| *command == row));
+    let command = move |row: &str| choices.with_untracked(|choices| choices.iter().map(|choice| choice.0.0).find(|command| *command == row));
     let opened = StoredValue::new(None::<&'static str>);
     let (run, hover) = (StoredValue::new_local(run), StoredValue::new_local(hover));
     let run = move |command| run.with_value(|run| run(command));
