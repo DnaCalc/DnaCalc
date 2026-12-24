@@ -1581,6 +1581,10 @@ fn compare(request: &Request) -> Result<(), Failure> {
             ))
         })
         .transpose()?;
+    // The name CELL gives is the name INDIRECT must know, so the name the file had wins over the
+    // name it is stored under here.
+    let saved_file = saved_provenance.as_ref().and_then(|(origin, _)| crate::compare_saved::file(origin));
+    let name = saved_file.as_ref().map(|file| file.name.as_str()).or(name);
     let mut run = run_workbook_with_code(
         &fixture,
         name,

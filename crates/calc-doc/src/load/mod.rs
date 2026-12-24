@@ -1731,7 +1731,16 @@ impl LoadedWorkbook {
         };
         for operation in operations {
             match operation {
-                WorkbookOp::EditAxis(_) => {
+                WorkbookOp::EditAxis(edit) => {
+                    if let Some(sheet) = self.sheet(edit.sheet())
+                        && let Some(refusal) = crate::save::structural::axis_edit_refusal(
+                            &self.package,
+                            sheet.part().name(),
+                            edit.axis(),
+                        )
+                    {
+                        return Err(refusal);
+                    }
                     if let Some(sheet) = self.sheets.iter().find(|sheet| sheet.is_macro_sheet()) {
                         return Err(SaveRefusal::MacroSheetChanged {
                             part: sheet.part().name().to_owned(),
@@ -1751,6 +1760,8 @@ impl LoadedWorkbook {
                 WorkbookOp::SetArray { array, .. } => own_sheet(array.area().sheet())?,
                 WorkbookOp::SetDataTable(table) => own_sheet(table.area().sheet())?,
                 WorkbookOp::SetPageSetup { sheet, .. } => own_sheet(*sheet)?,
+                WorkbookOp::SetFormat { at, .. } => own_sheet(at.sheet())?,
+                WorkbookOp::SetAxisFormat(edit) => own_sheet(edit.sheet())?,
                 WorkbookOp::SetScenarios { sheet, .. } => own_sheet(*sheet)?,
                 WorkbookOp::SetTabColor { sheet, .. } => {
                     if let Some(sheet) = self.sheet(*sheet) {
