@@ -160,7 +160,7 @@ impl MacroCard {
                                     if let Err(why) = result { session.refuse(why); }
                                 });
                             }>"Enable macros for this file"</button>
-                        <span>"Only enable code you trust. It can run with your account’s permissions."</span>
+                        <span>"Only enable code you trust. It can do anything you can do on this computer."</span>
                     })}
                 </section>
             })
@@ -210,6 +210,9 @@ impl MacroCard {
                         let reach = review.reach.into_iter().map(|line| view! { <li>{line}</li> }).collect_view();
                         view! {
                             <div role="group" aria-label="Macro security">{levels}</div>
+                            <p data-dnacalc="macro-level-meaning">{review.mode.meaning()}" "
+                                <a href=calc_skin::site::SitePage::MacrosGuide.url() target="_blank" rel="noopener">"About macro security"</a>
+                            </p>
                             {review.procedure.map(|procedure| view! {
                                 <h2>{format!("{} · {procedure}", review.mode.label())}</h2>
                                 {review.blocked.map(|reason| view! { <p role="status">{reason}</p> })}

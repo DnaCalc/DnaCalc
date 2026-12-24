@@ -203,9 +203,16 @@ second copy is really needed, say why in the commit message.
 Write plainly about what the work does: say concretely what is done, what blocks what,
 and what is left.
 
+**Text for people who use DNA Calc** (pages, READMEs, release texts, messages in the program; owner, 2026-12-24). Assume a reader
+who knows Excel and has never seen DNA Calc. Where a text first mentions something that Excel does not have, or that works
+otherwise, say in full sentences what it is, what happens if the reader does nothing, and how to change that, and link to its page
+in `docs/user`. Keep separate things in separate sentences: macros and add-ins are two. `docs/user/README.md` lists these features with
+the one name each has; a new one gets its paragraph there first. A fact that the program knows, such as what a level allows or
+which add-ins load, stands in a table that a test compares with the code.
+
 ## Red master
 
-- **The nightly build** (`cargo xtask nightly`, tools/xtask/src/nightly.rs) runs at 22:00 on dna-koderbot in its own clone, `~/nightly-build/DnaCalc`. It builds all of master and runs every test. When something small broke, one Claude run repairs it, everything is checked again, and the repair is pushed only if that passes. After a pass it publishes dnacalc.com from that commit (owner, 2026-12-22). Last it tests CalcVBA's master in `~/nightly-build/CalcVBA`, natively and as WebAssembly in Node; that result has its own column and holds nothing back. One line a night goes to `~/nightly-build/nights.tsv`, which the project's Control Room page shows, and the output to `~/nightly-build/logs/`.
+- **The nightly build** (`cargo xtask nightly`, tools/xtask/src/nightly.rs) runs at 22:00 on dna-koderbot in its own clone, `~/nightly-build/DnaCalc`. It builds all of master and runs every test. When something small broke, one Claude run repairs it, everything is checked again, and the repair is pushed only if that passes. After a pass it publishes dnacalc.com from that commit (owner, 2026-12-22). Last it tests CalcVBA's master in `~/nightly-build/CalcVBA`, natively and as WebAssembly in Node; that result has its own column and holds nothing back. So has the last step, `cargo xtask libraries`, which makes the packages of the three C libraries and runs their samples. One line a night goes to `~/nightly-build/nights.tsv`, which the project's Control Room page shows, and the output to `~/nightly-build/logs/`.
 - When the line is red, the morning loose-ends run (`tools/housekeeping/housekeeping.py`) files one `master-red` P0 bead naming the last green commit, with a line `failing: linux <package> <target> <test>` for each failing test (the known-red rule below reads those lines), or updates the open one; when it is green again, it closes the bead.
 - The Handbook (handbook.dnacalc.com) and the function fuzzer on dna-firehorse (`cargo xtask fuzz smart`) run on the newest commit whose nightly line is green, not on master (owner, 2026-12-21). The morning loose-ends run moves them; `refresh-binary.sh` takes that commit as its argument.
 - Windows and the browsers have no scheduled check: run `cargo xtask sweep` on Windows at a milestone, between 01:00 and 07:00. `cargo xtask health` is run by hand with it; a count that grew goes into one P2 bead 'Code health drift', never a P0.

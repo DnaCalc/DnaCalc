@@ -172,24 +172,21 @@ winget needs a public HTTPS URL whose bytes never change. That is question 2.
 
 ## 5. Route (d): Linux
 
-**Today:** the runner only. `deploy/linux/package.sh` builds a static x86-64 musl executable and
+**Today:** two packages, the runner and the app with its own window (below). For the runner, `deploy/linux/package.sh` builds a static x86-64 musl executable and
 packs it as `dnacalc-<v>-linux-x64.tar.gz` and `dnacalc_<v>_amd64.deb` (`/usr/bin/dnacalc`, licence
 and notices under `/usr/share/doc/dnacalc`). `dnacalc serve` carries the workbook page and opens it
-in the user's browser on 127.0.0.1. XLL and COM add-ins do not exist on Linux.
+in the user's browser on 127.0.0.1. Add-ins built for Linux load; Windows ones do not
+([docs/guide/LINUX.md](../guide/LINUX.md)).
 
 **Next, small steps:**
 1. `SHA256SUMS` for the two files, and a detached signature of it made by the owner (GPG or
    minisign; the Sectigo certificate is for Authenticode and does not apply here). The key to use
    is the owner's choice when the first Linux preview is cut.
-2. A menu entry in the .deb: `dnacalc.desktop` and an icon, starting `dnacalc serve --open`, so
-   "DNA Calc" appears among the applications and opens in the browser. This is the Linux desktop
-   until a native shell exists. It needs a `--open` option on `serve` (a Rust change).
-3. The `~dev` version mapping for the .deb (RELEASES.md section 9).
+2. The `~dev` version mapping for the .deb (RELEASES.md section 9).
 
 **AppImage, an option:** for the runner it adds nothing, because the static executable already is
-one file that runs on any x86-64 distribution. An AppImage becomes useful with the menu entry of
-step 2 for users without `apt` (one downloadable file with icon and desktop integration); it can be
-built from the same staged files with `appimagetool`. Recommendation: offer it only if someone asks;
+one file that runs on any x86-64 distribution. An AppImage could carry the app with
+its window for users without `apt`, but would have to bring WebKitGTK with it. Recommendation: offer it only if someone asks;
 the tarball and the .deb cover the first preview.
 
 **With its own window** (dc-icq4.3, 2026-12-24): `deploy/linux/package-desktop.sh` makes

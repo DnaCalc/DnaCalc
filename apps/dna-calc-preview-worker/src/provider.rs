@@ -22,10 +22,6 @@ pub(crate) fn functions(office: &OfficeAddins, xll: &XllAddins) -> CallableTable
     table
 }
 
-pub(crate) fn join(functions: &mut CallableTable, own: &CallableTable) -> Result<(), String> {
-    functions.add_from(own).map_err(|why| format!("Another add-in already has a function of the same name ({why})"))
-}
-
 impl WorkerAddins<'_> {
     fn publish(&mut self) -> Result<(), String> {
         self.page.base = functions(self.office, self.xll);

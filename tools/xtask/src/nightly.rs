@@ -11,6 +11,7 @@
 //! ~/nightly-build/nights.tsv   one line a night
 //! ~/nightly-build/logs/        <date>.check.log, .repair.md, .repair.patch, .publish.log,
 //!                              .calcvba.log
+//! ~/nightly-build/libraries/   the packages of the libraries for other languages, from the last night
 //! ```
 //!
 //! 1. Pull master, build the workspace and run every test (`check --all`).
@@ -28,10 +29,14 @@
 //!    natively and as WebAssembly in Node (its GitHub checks are off). That result has a column
 //!    of its own and holds nothing back. No repair is tried.
 //!
+//! 6. Then the C libraries and their packages for Python, .NET, PowerShell and JavaScript are built, installed and
+//!    tried with every sample (libraries.rs). That has a column of its own too, and publishes nothing.
+//!
 //! A red night files nothing here: the morning loose-ends run reads the line (AGENTS.md, "Red
 //! master").
 use crate::cargo::{self, Workspace};
 use crate::check::{self, Failure, Options, Report};
+use crate::libraries;
 use crate::test_output;
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -39,10 +44,12 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
 pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --commit <commit> [--hold] | --publish | --calcvba\n       (--commit takes that commit of master instead of its tip and repairs nothing; --hold packs and\n       tries the site but leaves the publish to --publish; --calcvba only tests CalcVBA; both of these\n       put their result in the newest night)";
-const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba";
+const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba\tlibraries";
 const FREE_GB: u64 = 30;
 /// CalcVBA's build output was 18 GB with debug information, which this build leaves out.
 const CALCVBA_FREE_GB: u64 = 25;
+/// Release builds for Linux, two Windows targets and WebAssembly.
+const LIBRARIES_FREE_GB: u64 = 20;
 /// The tests that cannot pass as WebAssembly in Node, one name a line, in CalcVBA's repository.
 const CALCVBA_KNOWN: &str = "scripts/run-wasm-known-failures.txt";
 /// More failures than this is not small breakage.
@@ -64,6 +71,8 @@ pub struct Night {
     pub published: String,
     /// CalcVBA's own tests that night: `passed <commit>: ...`, `failed <commit>: ...` or `-`.
     pub calcvba: String,
+    /// The libraries' packages and samples: `passed: ...`, `failed: ...` or `-`.
+    pub libraries: String,
 }
 
 impl Night {
@@ -83,11 +92,12 @@ impl Night {
             clean(&self.repaired),
             clean(&self.published),
             clean(&self.calcvba),
+            clean(&self.libraries),
         ]
         .join("\t")
     }
 
-    /// Lines written before 22 December 2026 have seven columns, before the 24th nine.
+    /// Lines written before 22 December 2026 have seven columns, before the 24th nine, before the 25th ten.
     fn parse(line: &str) -> Option<Self> {
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() < 7 || !f[0].starts_with("20") {
@@ -105,6 +115,7 @@ impl Night {
             repaired: rest(7),
             published: rest(8),
             calcvba: rest(9),
+            libraries: rest(10),
         })
     }
 }
@@ -444,6 +455,21 @@ fn calcvba(dir: &Path, log: &Path) -> Result<String, String> {
     Ok(calcvba_result(short(&sha), &native, &wasm, &known))
 }
 
+/// Makes and tries the packages of the libraries, and keeps them in the folder `libraries`.
+fn libraries(root: &Path, dir: &Path) -> Result<String, String> {
+    let free = free_gb()?;
+    if free < LIBRARIES_FREE_GB {
+        return Ok(format!("did not run: only {free} GB free, {LIBRARIES_FREE_GB} needed"));
+    }
+    let outcome = libraries::execute(&Workspace::load(root)?, false)?;
+    if outcome.failed.is_empty() {
+        let kept = dir.join("libraries");
+        let _ = fs::remove_dir_all(&kept);
+        fs::rename(root.join("target/libraries/packages"), &kept).map_err(|e| e.to_string())?;
+    }
+    Ok(outcome.line())
+}
+
 type Ran = (Option<i32>, String);
 
 fn calcvba_result(commit: &str, native: &Ran, wasm: &[Ran], known: &str) -> String {
@@ -567,6 +593,7 @@ fn start(raw: &[String]) -> Result<(), String> {
             repaired: "-".into(),
             published: "-".into(),
             calcvba: "-".into(),
+            libraries: "-".into(),
             ..Default::default()
         },
         root,
@@ -591,6 +618,9 @@ fn start(raw: &[String]) -> Result<(), String> {
     run.night.calcvba = calcvba(&run.dir, &run.log("calcvba.log"))
         .unwrap_or_else(|e| format!("did not run: {e}"));
     record(&nights, &run.night, false)?;
+    run.night.libraries = libraries(&run.root, &run.dir).unwrap_or_else(|e| format!("failed: {e}"));
+    record(&nights, &run.night, false)?;
+    let _ = fs::remove_dir_all(run.root.join("target"));
     result
 }
 
@@ -633,11 +663,13 @@ mod tests {
             repaired: "-".into(),
             published: "20261222T210000Z-6972ab670000".into(),
             calcvba: "passed 47d356512: 5444 native and 1324 WebAssembly tests".into(),
+            libraries: "failed: C# guide; not run: PowerShell (no pwsh)".into(),
         };
         let read = Night::parse(&night.line()).unwrap();
         assert_eq!(read.note, "a tab and a newline");
         assert_eq!(read.published, night.published);
         assert_eq!(read.calcvba, night.calcvba);
+        assert_eq!(read.libraries, night.libraries);
         let old = Night::parse("2026-12-20\td1a8e99ee\tred\t1\t0\t14\t-").unwrap();
         assert_eq!((old.repaired.as_str(), old.published.as_str()), ("-", "-"));
         assert!(Night::parse(HEADER).is_none());

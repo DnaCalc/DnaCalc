@@ -1,21 +1,28 @@
 <article>
   <p class="site-kicker">The views</p>
-  <h1>One workbook, five views</h1>
-  <p class="site-lede">A spreadsheet grid shows every cell and hides the model. DNA Calc keeps the grid and adds four other ways to read the same workbook. All five open in the browser app, a preview, and all five are still being built.</p>
+  <h1>One workbook, several views</h1>
+  <p class="site-lede">A spreadsheet grid shows every cell and hides the model. DNA Calc keeps the grid and adds other ways to look at the same workbook. We call each of them a view. They open in the browser app, which is a preview, and all but the grid are still being built.</p>
   <div class="site-actions"><a class="site-button" href="/app/">Open the browser app</a></div>
   <h2>What each view is for</h2>
   <div class="site-table"><table>
     <thead><tr><th scope="col">View</th><th scope="col">Who it is for</th><th scope="col">Today</th></tr></thead>
     <tbody>
-      <tr id="classic"><th scope="row">Classic</th><td>Anyone who edits at speed. Excel's grid, formula bar and keyboard. See the <a href="/help/classic-grid/">Classic Grid guide</a>.</td><td>In the <a href="/app/">browser app</a>, which opens in it: draw, select, edit and undo. The menu that says Classic, at the top right, holds the four views below.</td></tr>
-      <tr id="inspector"><th scope="row">Inspector</th><td>A reviewer. Trace a result to its precedents, group errors by the cell that caused them, watch what a recalculation changed.</td><td>In the <a href="/app/">browser app</a>: Ctrl+Alt+2. Still being built.</td></tr>
-      <tr id="notebook"><th scope="row">Notebook</th><td>An analyst or teacher. Formulas in reading order, each with its value, table or chart beneath it, with Jupyter's keys. Every formula in the notebook is a real workbook cell.</td><td>In the <a href="/app/">browser app</a>: Ctrl+Alt+3. Still being built.</td></tr>
-      <tr id="map"><th scope="row">Model map</th><td>An engineer. Sheets, tables and named cells as boxes; references as counted wires; circular references shown as loops.</td><td>In the <a href="/app/">browser app</a>: Ctrl+Alt+4. Still being built.</td></tr>
-      <tr id="app"><th scope="row">App</th><td>The person who uses the model. Validated inputs and results as a form, declared as data in the file.</td><td>In the <a href="/app/">browser app</a>: Alt+Shift+5. Still being built.</td></tr>
-      <tr id="explorer"><th scope="row">Formula Explorer</th><td>Anyone with one formula to understand. A tool beside the views; it needs no workbook.</td><td><a href="/onecalc/">Live in the browser.</a></td></tr>
+      <tr id="classic"><th scope="row">Grid</th><td>Anyone who edits at speed. Excel's grid, ribbon, formula bar and keys. See the <a href="/help/classic-grid/">grid guide</a>. <b>Retro Grid</b> is the same grid with menus and toolbars, as Excel had before the ribbon.</td><td>In the <a href="/app/">browser app</a>, which opens in it. The menu at the top right carries the name of the view you are in and holds the others.</td></tr>
+      <tr id="board"><th scope="row">Board</th><td>Anyone with a list to work through. The rows of a table as cards, in columns by status or by any other field. Moving a card changes the cell.</td><td>In the same menu. Still being built.</td></tr>
+      <tr id="notebook"><th scope="row">Notebook</th><td>An analyst or teacher. Formulas in reading order, each with its value, table or chart beneath it, with Jupyter's keys. Every formula in the notebook belongs to the workbook.</td><td>In the same menu. Still being built.</td></tr>
+      <tr id="map"><th scope="row">Model map</th><td>An engineer. Sheets, tables and named cells as boxes; references as counted wires; circular references shown as loops.</td><td>In the same menu. Still being built.</td></tr>
     </tbody>
   </table></div>
-  <p class="site-note">These four views follow milestones M4 to M7 of the <a href="https://github.com/DnaCalc/DnaCalc/blob/master/docs/design/front-end/SKIN_ARCHITECTURE.md">skin architecture</a>.</p>
+  <h2>Beside the views</h2>
+  <div class="site-table"><table>
+    <thead><tr><th scope="col">What</th><th scope="col">Who it is for</th><th scope="col">Today</th></tr></thead>
+    <tbody>
+      <tr id="app"><th scope="row">App</th><td>The person who uses the model and does not need to see its cells. An App is a page with inputs and results. Unlike a view, it belongs to one workbook and is saved in it.</td><td>In the same menu when the workbook has one. You make one with the App builder there. Still being built.</td></tr>
+      <tr id="inspector"><th scope="row">Inspector</th><td>A reviewer. A panel beside the view: trace a result to the cells it came from, group errors by the cell that caused them, see what a recalculation changed.</td><td>Under Panels in the same menu. Still being built.</td></tr>
+      <tr id="explorer"><th scope="row">Formula Explorer</th><td>Anyone with one formula to understand. It needs no workbook.</td><td><a href="/onecalc/">Live in the browser.</a></td></tr>
+    </tbody>
+  </table></div>
+  <p class="site-note">How the views are built is in the <a href="https://github.com/DnaCalc/DnaCalc/blob/master/docs/design/front-end/SKIN_ARCHITECTURE.md">skin architecture</a>.</p>
   <h2>The rules every view follows</h2>
   <p>These are the design rules the views are built to.</p>
   <ul>

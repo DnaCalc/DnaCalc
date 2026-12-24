@@ -1,14 +1,21 @@
 {
   "name": "dnacalc",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Excel's functions, formulas and workbooks in JavaScript, by DNA Calc",
+  "version": "0.1.0",
+  "description": "Excel's functions, formulas and workbooks in JavaScript, without Excel",
+  "license": "MIT",
+  "author": "DNA Kode, Inc.",
+  "homepage": "https://dnacalc.com",
+  "repository": { "type": "git", "url": "git+https://github.com/DnaCalc/DnaCalc.git", "directory": "crates/calc-hosting-ffi/js" },
+  "keywords": ["excel", "spreadsheet", "formula", "xlsx", "wasm"],
   "type": "module",
   "engines": { "node": ">=20" },
   "sideEffects": false,
+  "types": "./index.d.ts",
   "exports": {
     ".": { "types": "./index.d.ts", "default": "./index.js" },
     "./formulas": { "types": "./formulas.d.ts", "default": "./formulas.js" },
-    "./functions": { "types": "./functions.d.ts", "default": "./functions.js" }
-  }
+    "./functions": { "types": "./functions.d.ts", "default": "./functions.js" },
+    "./*.wasm": "./*.wasm"
+  },
+  "files": ["*.js", "*.d.ts", "*.wasm", "THIRD-PARTY-NOTICES.txt"]
 }

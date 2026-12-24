@@ -301,7 +301,7 @@ Every `OfficeExtension.ClientObject` subclass carries 4 proxy/batching members (
 | `formulaArray` | prop(rw) | Desktop 1.1 | `Range.FormulaArray (Get/Put)` | `No` | — |
 | `formulas` | prop(rw) | 1.1 | `Range.Formula (Get/Put)` | `Partial` | `automation/formula.rs` (`Range.Formula` Get/Put; OJS always returns 2-D array) |
 | `formulasLocal` | prop(rw) | 1.1 | `Range.FormulaLocal (Get/Put)` | `No` | — |
-| `formulasR1C1` | prop(rw) | 1.2 | `Range.FormulaR1C1 (Get/Put)` | `No` | — |
+| `formulasR1C1` | prop(rw) | 1.2 | `Range.FormulaR1C1 (Get/Put)` | `Partial` | `automation/formula.rs` (`Range.FormulaR1C1` Get/Put; OJS always returns 2-D array) |
 | `hasSpill` | prop(ro) | 1.12 | `Range.HasSpill (Get)` | `No` | — |
 | `height` | prop(ro) | 1.10 | `Range.Height (Get)` | `No` | — |
 | `hidden` | prop(ro) | 1.2 | `Range.Hidden (Get)` | `No` | — |

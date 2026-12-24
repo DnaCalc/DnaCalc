@@ -52,6 +52,8 @@ struct Options {
     /// `dnacalc-deployment.json` stands beside the program.
     deployment: Option<PathBuf>,
     xlls: Vec<PathBuf>,
+    /// Add-ins of any kind to load for this run, as the Add-ins window loads them.
+    addins: Vec<PathBuf>,
     debug_port: Option<u16>,
     size: (i32, i32),
     /// Write the WebView2 and WebGPU measurement here and exit.
@@ -90,6 +92,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         assets: None,
         deployment: None,
         xlls: Vec::new(),
+        addins: Vec::new(),
         debug_port: None,
         size: (1280, 900),
         probe: None,
@@ -123,6 +126,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--assets" => o.assets = Some(PathBuf::from(value()?)),
             "--deployment" => o.deployment = Some(PathBuf::from(value()?)),
             "--xll" => o.xlls.push(PathBuf::from(value()?)),
+            "--addin" => o.addins.push(PathBuf::from(value()?)),
             "--debug-port" => {
                 o.debug_port = Some(value()?.parse().map_err(|_| "--debug-port needs a port")?)
             }
@@ -336,7 +340,7 @@ impl App {
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
         session.set_fetch_route(self.fetch.clone());
         session.set_import_route(Rc::new(LocalFiles));
-        session.set_rtd_connector(self.rtd.clone());
+        session.set_rtd_connector(crate::office::beside(&self.addin_list.office.borrow(), self.rtd.clone()));
         session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(self.macro_policy.get().level()));
         // The workbook joins the program's runtime, which COM clients and add-ins reach (dc-7e5b6).
         let runtime = calc_host::automation::HostRuntime::thread_default();
@@ -699,6 +703,11 @@ impl App {
                 self.post_primary_packets();
             }
         }
+        if let Ok(office) = self.addin_list.office.try_borrow()
+            && self.with_shown_host(|host| !host.busy() && crate::office::tend(&office, host)).unwrap_or(false)
+        {
+            self.post_primary_packets();
+        }
         // Classic's workbook calculates in the carrier's tick; the provisional one here.
         if let Ok(provisional) = self.provisional.try_borrow()
             && let Some(host) = provisional.as_ref()
@@ -895,6 +904,9 @@ Open the download page now?"
     // As in Excel, a start for a COM client brings no add-ins: the client loads what it needs.
     let addin_list =
         crate::addins::Addins::new(runtime.clone(), &addins, vba_addins, &settings, !o.embedding, macro_policy);
+    for path in &o.addins {
+        addin_list.load_for_this_run(path, macro_policy)?;
+    }
     // Declared after the shell so that it drops first: the add-ins close while their windows exist.
     let app = Rc::new(App {
         com,

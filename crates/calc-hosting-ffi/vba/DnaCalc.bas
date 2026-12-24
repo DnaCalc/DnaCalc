@@ -284,6 +284,7 @@ End Function
 
 Private Function One(value As DnaValue) As Variant
     Dim made As DnaWhole, place As DnaAddress
+    If value.Kind = 0 And value.State = 4 Then Err.Raise 5, "DnaCalc", "The cell's formula uses something DNA Calc cannot do yet."
     Select Case value.Kind
         Case 1
             One = value.Number

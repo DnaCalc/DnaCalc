@@ -7,7 +7,7 @@
   <ul>
     <li><b>Workbook corpus.</b> Each workbook was calculated and saved by Excel. The engine recalculates it and each formula cell is compared with Excel's saved value.</li>
     <li><b>Function bank.</b> Each row is one function call with its arguments and Excel's answer, compared as bits. {{bank_clean}}</li>
-    <li><b>A refusal is a failure.</b> What the engine does not model returns a typed refusal that names the missing piece. It counts against the pass rate.</li>
+    <li><b>A refusal is a failure.</b> When the engine cannot calculate a formula, it says so and names the missing piece. We call that a refusal, and it counts against the pass rate.</li>
     <li><b>A saved value is never a pass.</b> Only a value the engine calculated counts as calculated.</li>
   </ul>
   <p>The hard cases have their own write-ups: <a href="/articles/last-bit-pmt/">PMT</a>, <a href="/articles/last-bit-gamma/">the gamma family</a>, <a href="/articles/last-bit-normsinv/">NORM.S.INV</a>, <a href="/articles/last-bit-linest/">LINEST</a> and <a href="/articles/last-bit-number-text/">number to text</a>.</p>

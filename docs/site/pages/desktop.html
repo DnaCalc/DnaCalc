@@ -1,16 +1,19 @@
 <article>
   <p class="site-kicker">Windows x64 · Preview</p>
   <h1>DNA Calc for Windows</h1>
-  <p class="site-lede">Open Excel workbooks and recalculate their formulas in a desktop spreadsheet. The preview includes measured examples of VBA worksheet functions, XLL and XLAM add-ins.</p>
+  <p class="site-lede">Open Excel workbooks and recalculate their formulas in a desktop spreadsheet. It runs a workbook's macros and loads Excel add-ins, after you allow them.</p>
   <p><a class="site-button" href="/download/">See preview downloads</a></p>
   <p><a href="/help/classic-grid/">Read the Classic Grid guide</a> for keyboard shortcuts, Paste Special, Flash Fill and worksheet navigation.</p>
-  <h2>Desktop coverage</h2>
+  <h2>Macros and add-ins</h2>
+  <p>DNA Calc does not run macros or load add-ins that are programs until you allow it. You decide how much they may do with one setting, <a href="/help/macros/">macro security</a>. The Windows app loads VBA, XLL and COM add-ins. <a href="/help/add-ins/">Add-ins in DNA Calc</a></p>
+  <p>If you know Excel, <a href="/help/">this page</a> introduces what else is new.</p>
+  <h2>What works, and how it was tested</h2>
   <div class="site-table"><table>
     <thead><tr><th scope="col">Workflow</th><th scope="col">Preview evidence and limits</th></tr></thead>
     <tbody>
       <tr><td>Open and calculate Excel workbooks</td><td>The recorded DNA Calc page suite matched 729 of 732 Excel cases.</td></tr>
-      <tr><td>VBA worksheet functions in .xlsm and .xlam</td><td>Windows cross-build examples matched on both routes. See <a href="/developers/vba/">VBA coverage</a> for the tested projects.</td></tr>
-      <tr><td>Native XLL add-ins</td><td>Windows x64 hosting is exercised in the <a href="/developers/addins/">add-in tests</a>.</td></tr>
+      <tr><td>VBA worksheet functions in .xlsm and .xlam</td><td>The tested examples gave Excel's results in both kinds of file. See <a href="/developers/vba/">VBA coverage</a> for the tested projects.</td></tr>
+      <tr><td>XLL add-ins (<code>.xll</code>)</td><td>64-bit add-ins run in the <a href="/developers/addins/">add-in tests</a>.</td></tr>
       <tr><td>Workbooks with drawings</td><td>Drawing support is in progress (dc-zjsg).</td></tr>
       <tr><td>Print</td><td>Page Setup and printing are in progress (dc-971p.57).</td></tr>
     </tbody>

@@ -135,6 +135,9 @@ class Call {
     }
 }
 
+/** What a cell gives when its formula uses something DNA Calc cannot do yet: the one object of its kind. */
+export const Unsupported = Object.freeze({ toString: () => "unsupported" });
+
 /** On an object of Excel's object model: its number in the library. */
 export const NUMBER_OF = Symbol("number");
 
@@ -195,7 +198,7 @@ export class Library {
         const { view } = this, kind = view.getUint16(at, true), length = view.getUint32(at + 4, true);
         switch (kind) {
             case NUMBER: case DATE: return view.getFloat64(at + 8, true);
-            case EMPTY: return null;
+            case EMPTY: return view.getUint16(at + 2, true) === 4 ? Unsupported : null;
             case TEXT: return this.text(view.getUint32(at + 8, true), length);
             case BOOL: return view.getUint32(at + 8, true) !== 0;
             case ERROR: return CellError.of(view.getUint32(at + 8, true));

@@ -1,7 +1,7 @@
 // A workbook as the model, a function of ours in it, its formula looked into, and Excel's object model for the looks. The same as
 // loan.c, loan.py and Loan/Program.cs.
 import { writeFile } from "node:fs/promises";
-import { Engine } from "../js/index.js";
+import { Engine } from "dnacalc";
 
 const engine = new Engine();
 engine.define("RATE_FOR", (score) => (score >= 700 ? 0.0925 : 0.115));
