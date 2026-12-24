@@ -26281,6 +26281,35 @@ fn dc_xki2a__pivot_collection_refreshes_the_table_and_its_cache() {
     assert!(matches!(cell_text(&model, "H9"), AutoValue::R8(738.)));
 }
 
+/// Excel 16.0.20625, dc-2y7n7 (fixtures/pivot/move): a macro moves a PivotTable with its report filters.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_macro_moves_a_pivot_table_with_location_and_cut() {
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!("fixtures/pivot/move/dc-2y7n7-pivot-location.xlsx").to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let (_host, model) = setup_session(session);
+    let sheet = obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::text("read")]).unwrap());
+    let pivot = obj(invoke_kind(&model, &sheet, "PivotTables", InvokeKind::Method, vec![AutoValue::text("P_read")]).unwrap());
+    let part = |name| obj(invoke(&model, &pivot, name, vec![]).unwrap());
+    let ranges = || ["TableRange1", "TableRange2"].map(|name| text(&model, &part(name), "Address"));
+    let put = |to: &str| invoke_kind(&model, &pivot, "Location", InvokeKind::Put, vec![AutoValue::text(to)]);
+    assert_eq!(ranges(), ["$A$5:$B$9", "$A$2:$B$9"]);
+    assert_eq!(text(&model, &pivot, "Location"), "");
+    assert_eq!(excel_error(put("'read'!R10C4")).0, 1004);
+    assert_eq!(ranges(), ["$A$5:$B$9", "$A$2:$B$9"]);
+    put("$D$10").unwrap();
+    assert_eq!(ranges(), ["$D$10:$E$14", "$D$7:$E$14"]);
+    put("$D$1").unwrap();
+    assert_eq!(ranges(), ["$D$4:$E$8", "$D$1:$E$8"]);
+    let to = AutoValue::Object(range(&model, "read!A2"));
+    invoke_kind(&model, &part("TableRange2"), "Cut", InvokeKind::Method, vec![to]).unwrap();
+    assert_eq!(ranges(), ["$A$5:$B$9", "$A$2:$B$9"]);
+}
+
 /// mvr1 finding 4 (dc-0qe7i): Excel's last cell and UsedRange take in a cell that holds only formatting, as Ctrl+End
 /// does on a sheet with a formatted, empty block; so `Cells(r + 1, 1)` of the "last row" idiom lands below it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

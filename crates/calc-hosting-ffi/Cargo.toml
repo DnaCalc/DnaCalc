@@ -1,0 +1,28 @@
+[package]
+name = "calc-hosting-ffi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "DNA Calc as a C library (dnacalc.h): workbooks, calculation, host functions and Excel's object model"
+
+[package.metadata.dnacalc]
+portability = "native-only"
+
+[lib]
+name = "dnacalc"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+calc-ffi-formulas = { path = "../calc-ffi-formulas" }
+calc-ffi-functions = { path = "../calc-ffi-functions" }
+calc-fml = { path = "../calc-fml" }
+calc-doc-model = { path = "../calc-doc-model" }
+calc-func = { path = "../calc-func" }
+calc-host = { path = "../calc-host" }
+calc-host-vba = { path = "../calc-host-vba" }
+calc-macro-security = { path = "../calc-macro-security" }
+calc-object-model = { path = "../calc-object-model" }
+calc-value = { path = "../calc-value" }

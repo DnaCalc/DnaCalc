@@ -845,7 +845,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_default_backend_is_the_processor_on_x86_64_and_soft_amd_elsewhere() {
-        let hardware = cfg!(all(target_arch = "x86_64", not(feature = "soft-x87")));
+        let hardware = cfg!(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87")));
         let expected = match (
             hardware,
             cfg!(feature = "x87-amd"),
@@ -859,11 +859,11 @@ mod tests {
         };
         assert_eq!(backend_name(), expected);
         #[cfg(all(
-            target_arch = "x86_64",
+            any(target_arch = "x86", target_arch = "x86_64"),
             not(any(feature = "soft-x87", feature = "x87-amd", feature = "x87-intel"))
         ))]
         assert_eq!(backend_name(), "hard");
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
         assert!(backend_name().starts_with("soft-"));
     }
 
@@ -1087,7 +1087,7 @@ mod tests {
     /// gives the same result on the software x87 as on the hardware with the software model for
     /// the four.
     /// Native-only: the Hybrid backends run x87 hardware instructions and exist on x86_64 only.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[test]
     fn hybrid_backends_give_the_soft_backends_bits() {
         use super::super::{HybridAmd, HybridIntel};

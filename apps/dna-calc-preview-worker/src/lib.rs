@@ -384,6 +384,54 @@ mod tests {
         assert!(ended, "the page is told that the macro ended");
     }
 
+    /// As the Windows app opens a workbook whose `Workbook_Open` shows a form: the form comes, and opening goes on
+    /// when the person has closed it.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_form_shown_while_a_workbook_opens_waits_in_the_windows_app() {
+        for name in ["controls.xlsm", "pages.xlsm", "messages.xlsm"] {
+            let file = format!("{}/../dnacalc/tests/fixtures/userforms/{name}", env!("CARGO_MANIFEST_DIR"));
+            let runtime = HostRuntime::new();
+            let blank = HostSession::open(
+                Arc::new(MemorySource::new(blank_package())),
+                &OpenPolicy::default(),
+                HostOptions::default(),
+            )
+            .unwrap();
+            let workbook = runtime.adopt(Rc::new(RefCell::new(blank)));
+            let host = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local())).unwrap();
+            let policy = MacroPolicy::pinned_for_serve(MacroSecurity::Unguarded);
+            host.start_file_macros(MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
+            let sent = Rc::new(RefCell::new(Vec::<serde_json::Value>::new()));
+            let link = MessageLink::start({
+                let sent = sent.clone();
+                move |message| sent.borrow_mut().push(serde_json::from_str(&message).unwrap())
+            });
+            let page = host.connect(calc_skin::Origin::User { view: calc_skin::ViewId("classic".into()) }, calc_skin::WritePolicy::Commit);
+            page.welcome().unwrap();
+            let opened = ask(&page, R::Open { name: name.into() }, Some(std::fs::read(file).unwrap()));
+            assert!(matches!(opened, Some(Message::WorkbookReply(_))), "{name}: {opened:?}");
+            let failures = || runtime.session_of(workbook).unwrap().borrow().workbook_event_failures().failures.len();
+            assert!(runtime.macro_waits() && failures() == 0, "{name}: {:?}", sent.borrow());
+            let shown = || sent.borrow().iter().find_map(|message| message.get("open").map(|open| open["form"].clone()));
+            if name == "messages.xlsm" {
+                let packets = page.next_packets().unwrap();
+                let prompt = packets.iter().find_map(|packet| match &packet.envelope.message {
+                    Message::Surface(SurfaceMessage::Open(request)) => Some(request.clone()),
+                    _ => None,
+                });
+                let SurfaceRequest { id, incarnation, revision, .. } = prompt.expect("the form's code asks first");
+                let yes = SurfaceAnswer::Button(6);
+                ask(&page, R::AnswerSurface { id, incarnation, revision, answer: yes }, None);
+            }
+            let form = shown().expect(name);
+            assert!(link.take(serde_json::json!({ "form": form, "event": "close" }).to_string()).unwrap());
+            host.form_input_came().unwrap();
+            assert!(!runtime.macro_waits() && failures() == 0, "{name}: {:?}", page.next_packets());
+            assert!(sent.borrow().iter().any(|message| message.get("close") == Some(&form)), "{name}");
+        }
+    }
+
     /// Messages of the form's own code wait too, a run that fails leaves no window, and forms go on working after it.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

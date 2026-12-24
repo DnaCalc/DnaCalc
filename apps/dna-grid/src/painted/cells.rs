@@ -20,6 +20,8 @@ pub(crate) struct Theme {
     pub frozen: [u8; 3],
     /// `None` where the sheet shows no grid lines.
     pub grid: Option<[u8; 3]>,
+    /// Whether a value that waits for a calculation is struck through.
+    pub strikes_stale: bool,
 }
 
 /// The widths of the characters known by now. Asking for one that is not known makes it wanted.
@@ -132,7 +134,8 @@ impl Sheet<'_> {
     fn write(&self, list: &mut List, cell: &WorkbookCell, font: &Measured<'_>, text: String, x: i32, wide: i32, y: i32, clip: Bounds) -> Option<()> {
         let colour = self.colour(cell);
         let effects = cell.font_effects;
-        if effects.underline.is_some() || effects.strikethrough {
+        let strikes = effects.strikethrough || self.theme.strikes_stale && matches!(cell.shown.provenance, Provenance::Stale { .. });
+        if effects.underline.is_some() || strikes {
             let (under, strike) = self.widths.lines(&font.font)?;
             let (top, thick) = (i32::from(under.top), i32::from(under.thick));
             // A double underline has its lines on both sides of the single one's place.
@@ -141,7 +144,7 @@ impl Sheet<'_> {
                 Some(UnderlineStyle::Double) => vec![(top - thick, thick), (top + thick, thick)],
                 Some(_) => vec![(top, thick)],
             };
-            let strike = effects.strikethrough.then_some((i32::from(strike.top), i32::from(strike.thick)));
+            let strike = strikes.then_some((i32::from(strike.top), i32::from(strike.thick)));
             for (top, thick) in unders.into_iter().chain(strike) {
                 let top = y + top;
                 if let Some(at) = Bounds(x, top, x + wide, top + thick).within(clip) {
@@ -650,7 +653,7 @@ mod tests {
         let slots = merged::slots(merges, &numbers, &segments);
         let normal = CellFace { name: "Calibri".into(), size: 11. };
         let sheet = Sheet { id: SheetId(1, 1), layout: &layout, ratio: 1., segments: &segments, columns: &[1, 2, 3], band: 1, edges: (None, None), merges, normal: Some(&normal), digit: 7.,
-            theme: Theme { paper: [255; 3], ink: [0; 3], error: [200, 0, 0], frozen: [90; 3], grid: Some(GRID) }, widths: &Sevens, editing: None, arrow: &|_, _| false };
+            theme: Theme { paper: [255; 3], ink: [0; 3], error: [200, 0, 0], frozen: [90; 3], grid: Some(GRID), strikes_stale: true }, widths: &Sevens, editing: None, arrow: &|_, _| false };
         let all: Vec<_> = rows.iter().flatten().cloned().collect();
         let contents: Vec<_> = numbers.iter().map(|&(row, _)| RowContent { cells: all.clone(), slots: slots.clone(),
             decorated: true, above: row.checked_sub(1).filter(|&row| row > 0), below: Some(row + 1) }).collect();
@@ -727,6 +730,19 @@ mod tests {
         assert_eq!([(127, 5), (100, 19), (191, 5), (100, 39)].map(|(x, y)| seen(&list, x, y)),
             [Some([255; 3]), Some([255; 3]), Some(GRID), Some(GRID)]);
         assert_eq!(list.texts[0].y, 35);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_a_value_that_waits_for_a_calculation_is_struck_through() {
+        let stale = Provenance::Stale { since: Default::default(), cause: calc_skin::StaleCause::ManualMode };
+        let struck = |provenance| {
+            let cell = text(1, 1, "ab");
+            let cell = WorkbookCell { shown: calc_skin::Shown { provenance, ..cell.shown }, ..cell };
+            // The line stands four pixels over the baseline.
+            seen(&draw(&[vec![cell]], &[]), 5, 11) == Some([0; 3])
+        };
+        assert_eq!([struck(stale), struck(Provenance::Literal)], [true, false]);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1,5 +1,8 @@
 # CalcFunc bindings for Python, .NET and JavaScript
 
+> Since 2026-12-24 Python and .NET go through the C library `dnacalc_functions`
+> (docs/architecture/HOSTING_API.md, section 0). The JavaScript plan below stands.
+
 Expose Excel worksheet functions over values supplied by the caller. Generate all three
 APIs from CalcCatalogue, attach the handbook documentation by stable function ID, and run
 each call through the same Rust argument preparation, lifting and CalcFunc kernel route.

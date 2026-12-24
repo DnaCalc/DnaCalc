@@ -539,6 +539,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-ffi-formulas"
+version = "0.1.0"
+dependencies = [
+ "calc-ffi-functions",
+ "calc-fml",
+ "calc-formula-host",
+ "calc-formula-kernel",
+ "calc-func",
+ "calc-value",
+]
+
+[[package]]
+name = "calc-ffi-functions"
+version = "0.1.0"
+dependencies = [
+ "calc-catalogue",
+ "calc-func",
+ "calc-value",
+]
+
+[[package]]
 name = "calc-fml"
 version = "0.1.0"
 dependencies = [
@@ -670,6 +691,22 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "serde_json",
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "calc-hosting-ffi"
+version = "0.1.0"
+dependencies = [
+ "calc-doc-model",
+ "calc-ffi-formulas",
+ "calc-ffi-functions",
+ "calc-fml",
+ "calc-func",
+ "calc-host",
+ "calc-host-vba",
+ "calc-macro-security",
+ "calc-object-model",
+ "calc-value",
 ]
 
 [[package]]
@@ -971,7 +1008,7 @@ dependencies = [
 [[package]]
 name = "calcforms-calcvba-adapter"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=9d51beb44b37498584a8c36511f03dbf2ce5abb2#9d51beb44b37498584a8c36511f03dbf2ce5abb2"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=62eb5e6295d226909ea85b2dae328dc65f332e20#62eb5e6295d226909ea85b2dae328dc65f332e20"
 dependencies = [
  "calcforms-pal",
  "calcvba-com",
@@ -987,7 +1024,7 @@ dependencies = [
 [[package]]
 name = "calcforms-pal"
 version = "0.0.0"
-source = "git+https://github.com/DnaCalc/CalcForms.git?rev=9d51beb44b37498584a8c36511f03dbf2ce5abb2#9d51beb44b37498584a8c36511f03dbf2ce5abb2"
+source = "git+https://github.com/DnaCalc/CalcForms.git?rev=62eb5e6295d226909ea85b2dae328dc65f332e20#62eb5e6295d226909ea85b2dae328dc65f332e20"
 dependencies = [
  "serde",
 ]
