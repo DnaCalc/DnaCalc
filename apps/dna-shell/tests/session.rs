@@ -2913,8 +2913,8 @@ fn inspector_and_dock_switch_without_changing_the_workbook() {
     assert!(session.offers_command("inspector.dock") && session.command("inspector.enlarge").is_err());
     // Its key opens and closes the panel, and the grid stays the view.
     let open = || leptos::prelude::untrack(|| dna_kit::dock::placed(session, "inspector.trace").is_some());
-    assert!(page.press("Alt+Shift+2", Focus::Stage) && open() && session.view().0 == "classic");
-    assert!(page.press("Alt+Shift+2", Focus::Stage) && !open());
+    assert!(page.press("Alt+Shift+I", Focus::Stage) && open() && session.view().0 == "classic");
+    assert!(page.press("Alt+Shift+I", Focus::Stage) && !open());
     page.offer_inspector_view();
     let stamp = session.stamp();
     let selection = session.selection();
@@ -4478,8 +4478,19 @@ fn forms_and_app_share_the_page_and_history() {
         bind["value"].clone()
     }).collect();
 
-    assert!(page.press("Alt+Shift+5", Focus::Stage));
+    // Views have no keys: the digit that showed the App does nothing now.
+    page.press("Alt+Shift+5", Focus::Stage);
+    assert_ne!(session.view().0, "app");
+    session.command("view.app").unwrap();
     assert_eq!(session.view().0, "app");
+    // The menu names the App as its workbook does.
+    page.settle();
+    let dna_kit::Live::Ready(part) = session.view_part() else { panic!("the workbook's pages are read") };
+    let title = part.body.documents.iter().find(|held| held.view.0 == "app").unwrap().body["title"].as_str().unwrap().to_owned();
+    assert!(!title.is_empty() && title != "App", "{title}");
+    let menu = dna_shell::workbook::probe(session)["view_menu"].clone();
+    assert_eq!(menu["label"], title);
+    assert!(menu["entries"].as_array().unwrap().iter().any(|entry| entry["id"] == "views.app" && entry["label"] == title));
     assert!(!page.press("9", Focus::Stage));
     assert!(session.edit().is_none());
     change("app.draft-input", serde_json::json!([bindings[0], "42"]));
@@ -5774,7 +5785,8 @@ fn map_rewiring_previews_the_single_operand_and_keeps_one_undo_step() {
     enter(page.at(1, 2), "7");
     enter(caller, "=A1+A1");
     assert_eq!(page.shown(caller), "6");
-    assert!(page.press("Ctrl+Alt+4", Focus::Stage));
+    assert!(!page.press("Ctrl+Alt+4", Focus::Stage));
+    session.command("view.map").unwrap();
     assert_eq!(session.view().0, "map");
     assert_eq!(session.active(), Some(caller));
     assert!(page.press("w", Focus::Stage));

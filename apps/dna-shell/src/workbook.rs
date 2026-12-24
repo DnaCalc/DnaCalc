@@ -47,15 +47,11 @@ use studio::Studio;
 /// How many changed cells the review of an edit names.
 const REVIEWED: usize = 100;
 
-/// The digit of each view's switching chord (decision D12). App has only the Alt+Shift alias:
-/// Excel uses Ctrl+Alt+5.
-const VIEW_DIGITS: [(&str, &str, bool); 5] = [
-    ("classic", "1", true),
-    ("inspector", "2", true),
-    ("notebook", "3", true),
-    ("map", "4", true),
-    ("app", "5", false),
-];
+/// The one view key: back to the grid from wherever the window stands. The other views had digits too
+/// (decision D12) until 24 December 2026. They went because views are switched seldom, and Ctrl+Alt with a
+/// digit is AltGr with that digit, which types a character on many keyboards.
+const BACK_TO_GRID: &str = "view.back-to-grid";
+const BACK_TO_GRID_KEYS: [&str; 2] = ["Ctrl+Alt+1", "Alt+Shift+1"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SidePane {
@@ -634,17 +630,23 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
                 session.request_view(id.clone(), ViewCause::Person)
             },
         );
-        // A view that is a panel only keeps its digit: the chord opens and closes the panel.
-        let command = match view.dock().filter(|_| calc_skin::Arrangement::PANEL_ONLY.contains(&name.as_str())) {
-            Some(dock) => CommandId::from(dock.command.as_ref()),
-            None => command,
-        };
-        if let Some((_, digit, ctrl_alt)) = VIEW_DIGITS.iter().find(|(view, ..)| *view == name) {
-            if *ctrl_alt {
-                session.bind(Layer::Shell, When::ALWAYS, &format!("Ctrl+Alt+{digit}"), command.clone());
-            }
-            session.bind(Layer::Shell, When::ALWAYS, &format!("Alt+Shift+{digit}"), command);
-        }
+    }
+    // Views have no keys of their own: they are switched in the menu. One way back to the grid stays, from any
+    // view and any skin (`Keymap::SAFETY_KEYS`). It is a command of its own, so the menu shows no key beside
+    // one view only.
+    let grid = ViewId(calc_skin::Arrangement::CLASSIC.into());
+    session.register(
+        CommandSpec {
+            id: CommandId::new(BACK_TO_GRID),
+            label: "Back to the Grid".into(),
+            enabled: When::ALWAYS,
+            state: None,
+            about: Default::default(),
+        },
+        move |_| session.request_view(grid.clone(), ViewCause::Person),
+    );
+    for chord in BACK_TO_GRID_KEYS {
+        session.bind(Layer::Shell, When::ALWAYS, chord, CommandId::new(BACK_TO_GRID));
     }
 }
 
