@@ -63,14 +63,18 @@ Since 24 December 2026 the dialogs of `dna-kit` are CalcForms forms, on the owne
 
 ### The ribbon
 
-A ribbon tab is one form. `ribbon_form/layout.rs` in `dna-kit` places its groups and buttons and decides what a narrow or low window folds; it knows no page. `ribbon_form.rs` makes the `Form` from that and from the state of the commands. A press goes back to `command_bar.rs`, whose menus are still page elements and open under the button's place in the form.
+A ribbon tab is one form. `ribbon_form/layout.rs` in `dna-kit` places its groups and buttons and decides what a narrow or low window folds; it knows no page. `ribbon_form.rs` makes the `Form` from that and from the state of the commands. A press goes back to `command_bar.rs`, whose menus open under the button's place in the form.
 
 Two settings of `FormView` serve such a form. With `quiet` a click on a button leaves the focus where it was, on the sheet. With `keep` a form that comes and goes keeps its controls, so that a tab seen before returns at once.
+
+### Menus
+
+An open menu of rows is a form of its own (`menu_form.rs` in `dna-kit`, with CalcForms' `MenuList`). The owner keeps which menus are open and where the keys are. The keys go to the unseen element of a row, and the menu marks the row that has them. The pointer's part comes back as events: a row was chosen, a row wants its submenu, the submenu was left. The bars, the cell menu and the menu of the sheet tabs use it.
 
 ### What still draws with page elements, in the order to move it
 
 1. The holes left in the dialogs: borders and previews. Color palettes are a control since 24 December.
-2. The menus that open from the ribbon and from the sheet (`worksheet_menu.rs`, `cell_menu.rs`, `filter_menu.rs`, `object_menu.rs`): a menu is a list of rows with a picture, a caption and a key, so one control serves all.
+2. The menus that offer more than rows of captions: colors, styles, shapes and lines from the ribbon, the filter lists (`filter_menu.rs`, `pivot_rules.rs`), and the menus of objects and of the status bar.
 3. The Quick Access Toolbar (`command_bar.rs`). It can use the ribbon's buttons.
 4. The side panels (`dock.rs` and what stands in it), each a form that follows its panel's size.
 5. The formula bar, Name Box, sheet tabs and status bar.

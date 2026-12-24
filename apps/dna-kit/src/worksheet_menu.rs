@@ -64,11 +64,24 @@ pub fn panel_with_submenus(
         menu_form::form(title, rows)
     });
     let command = move |row: &str| choices.with_value(|choices| choices.iter().map(|choice| choice.0.0).find(|command| *command == row));
+    let opened = StoredValue::new(None::<&'static str>);
+    let (run, hover) = (StoredValue::new_local(run), StoredValue::new_local(hover));
+    let run = move |command| run.with_value(|run| run(command));
+    let hover = move |command| hover.with_value(|hover| hover(command));
     let on_event = Callback::new(move |event: Event| match event {
         Event::Chosen { row, .. } => drop(command(&row).map(run)),
-        Event::Submenu { row, by_pointer, .. } => drop(command(&row).map(|command| if by_pointer { hover(command) } else { run(command) })),
-        // No command: whatever submenu is open closes.
-        Event::SubmenuLeft { .. } => hover(""),
+        Event::Submenu { row, by_pointer, .. } => {
+            let Some(command) = command(&row) else { return };
+            opened.set_value(Some(command));
+            if by_pointer { hover(command) } else { run(command) }
+        }
+        Event::SubmenuLeft { .. } => {
+            // No command: whatever submenu is open closes. The keys that were in it come back to this menu.
+            hover("");
+            if let Some(command) = opened.try_update_value(Option::take).flatten() {
+                focus_item_in(component, command);
+            }
+        }
         _ => {}
     });
     // Percentages in translate resolve against the rendered menu itself.
