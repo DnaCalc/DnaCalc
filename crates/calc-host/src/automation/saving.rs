@@ -3,6 +3,7 @@
 //! ([`AutomationHost::workbook_files`]); a program's are the ones of its application.
 
 use super::*;
+use crate::text_file::{TextFormat, write_text_file};
 use crate::{SaveFormat, SavePolicy, SaveRelocation, SpreadsheetFormat};
 use InvokeKind::{Get, Method, Put};
 
@@ -66,6 +67,9 @@ pub(super) fn book_file(
         }
         ("FileFormat", _) => {
             no_args(call)?;
+            if let Some(text) = runtime.text_file(id) {
+                return Ok(AutoValue::I4(text.number()));
+            }
             let format = format_of(session);
             FORMATS.iter().find(|(.., known)| *known == format).map(|(number, ..)| AutoValue::I4(*number as i32))
                 .ok_or_else(|| AutoError::not_modelled("Workbook.FileFormat of this kind of file", "dc-nqe35"))
@@ -87,6 +91,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
     let on_disk = !book_path(&own).is_empty();
     let current = format_of(session);
     let read_only = runtime.is_read_only(id);
+    let mut text = runtime.text_file(id);
     let (path, format) = match how {
         "Save" => {
             no_args(call)?;
@@ -121,11 +126,22 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             }
             let format = match asked {
                 AutoValue::Missing | AutoValue::Empty => current,
-                number => file_format(geometry::integer(number)?)?,
+                number => {
+                    let number = geometry::integer(number)?;
+                    text = TextFormat::new(number);
+                    if text.is_some() { current } else { file_format(number)? }
+                }
             };
             match known_extension(&path) {
                 _ if how == "SaveCopyAs" => {}
-                Some((.., known)) if *known == format => {}
+                // A text file keeps the extension it is given, whatever it is.
+                None if text.is_some() => {
+                    if !book_name(&path).contains('.') {
+                        path.push('.');
+                        path.push_str(text.map_or("txt", TextFormat::extension));
+                    }
+                }
+                Some((.., known)) if *known == format && text.is_none() => {}
                 Some(_) => {
                     return Err(AutoError::excel(
                         1004,
@@ -155,8 +171,8 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
     }
     let policy = SavePolicy {
         format,
-        // Excel asks whether to leave the macros out. With nobody asked it does.
-        drop_macros: !runtime.display_alerts(),
+        // Excel asks whether to leave the macros out. With nobody asked it does. A text file has none anyway.
+        drop_macros: text.is_some() || !runtime.display_alerts(),
         relocation: std::path::Path::new(&own)
             .parent()
             .zip(std::path::Path::new(&path).parent())
@@ -176,6 +192,17 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
         }
         return Err(AutoError::excel(1004, format!("Workbook.{how}: {why}")));
     }
+    // The save above did what comes with every save: its events, and the calculation before it.
+    if let Some(format) = text {
+        let sheet = session.selected_sheet().unwrap_or_else(|| session.host().sheets()[0].id());
+        bytes = match write_text_file(session.host(), sheet, format) {
+            Ok(bytes) => bytes,
+            Err(why) => {
+                session.notify_after_save(false);
+                return Err(AutoError::excel(1004, format!("Workbook.{how}: {why}")));
+            }
+        };
+    }
     let written = files.write(&path, &bytes);
     if how == "SaveCopyAs" {
         return written.map(|()| AutoValue::Empty);
@@ -185,6 +212,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
             session.set_file_location(path);
             runtime.set_book_read_only(id, false);
         }
+        runtime.set_text_file(id, text);
         session.set_saved(true);
     }
     session.notify_after_save(written.is_ok());

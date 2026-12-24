@@ -31,3 +31,26 @@ Dim wb, p, d: Set wb = Workbooks.Add: p = ThisWorkbook.Path & "\p6.xlsx": Applic
 wb.BuiltinDocumentProperties("Title").Value = "Report": Set d = wb.CustomDocumentProperties: d.Add "Runs", False, 1, 3: d.Add Name:="Area", LinkToContent:=False, Type:=4, Value:="North": d.Add "Gone", False, 4, "x": d.Add "Done & ""dusted""", False, 2, False: d("Gone").Delete
 wb.SaveAs p: wb.Close False: Set wb = Workbooks.Open(p): Set d = wb.CustomDocumentProperties
 r = wb.BuiltinDocumentProperties("Title") & "/" & d("Runs") & "/" & d.Item("Area").Value & "/" & d("Done & ""dusted""").Value & "b/" & d(2).Type / 2: wb.Close False
+# b_savecsv | rep.csv/6/Part,Qty,Rate,Total,Region|Small bolt,3,2.5,7.5,West
+Dim wb As Workbook, p, a, b: Call Seed: p = ThisWorkbook.Path & "\rep.csv": Application.DisplayAlerts = False: ThisWorkbook.Worksheets("Data").Copy: Set wb = ActiveWorkbook: wb.SaveAs Filename:=p, FileFormat:=xlCSV, CreateBackup:=False: r = wb.Name & "/" & wb.FileFormat: wb.Close False
+Open p For Input As #1: Line Input #1, a: Line Input #1, b: Close #1: r = r & "/" & a & "|" & b
+# b_csvquotes | "a,b","say ""hi""",50%,2024-01-05
+Dim wb As Workbook, p, a: p = ThisWorkbook.Path & "\q.csv": Application.DisplayAlerts = False: Set wb = Workbooks.Add: With wb.Sheets(1): .Range("A1") = "a,b": .Range("B1") = "say ""hi""": .Range("C1") = 0.5: .Range("C1").NumberFormat = "0%": .Range("D1") = DateSerial(2024, 1, 5): .Range("D1").NumberFormat = "yyyy-mm-dd": End With
+wb.SaveAs p, xlCSV: wb.Close False: Open p For Input As #1: Line Input #1, a: Close #1: r = a
+# b_opencsv | in/a,b/12.5/0.5/3/True/'x/45296
+Dim wb As Workbook, p: p = ThisWorkbook.Path & "\in.csv": Open p For Output As #1: Print #1, "Name,Amount,Share,Sum,Flag,Odd,Day": Print #1, """a,b"",12.5,50%,=1+2,TRUE,'x,1/5/2024": Close #1
+Set wb = Workbooks.Open(p): With wb.Sheets(1): r = .Name & "/" & .Range("A2") & "/" & .Range("B2") & "/" & .Range("C2") & "/" & .Range("D2").Value & "/" & .Range("E2") & "/" & .Range("F2") & "/" & .Range("G2").Value2: End With: wb.Close False
+# b_csvagain | 6/2,9
+Dim wb As Workbook, p, a: p = ThisWorkbook.Path & "\ag.csv": Open p For Output As #1: Print #1, "1,9": Close #1: Set wb = Workbooks.Open(p): wb.Sheets(1).Range("A1").Value = 2: wb.Save: r = wb.FileFormat: wb.Close False: Open p For Input As #1: Line Input #1, a: Close #1: r = r & "/" & a
+# b_savetxt | 3
+Dim wb As Workbook, p, a: p = ThisWorkbook.Path & "\t.txt": Application.DisplayAlerts = False: Set wb = Workbooks.Add: wb.Sheets(1).Range("A1:C1").Value = Array("x", "y z", 3): wb.SaveAs p, xlText: wb.Close False: Open p For Input As #1: Line Input #1, a: Close #1: r = Split(a, vbTab)(2)
+# b_opentext | 2/b
+Dim p: p = ThisWorkbook.Path & "\ot.txt": Open p For Output As #1: Print #1, "a;b": Print #1, "c;d": Close #1: Workbooks.OpenText Filename:=p, Origin:=437, StartRow:=1, DataType:=xlDelimited, TextQualifier:=xlDoubleQuote, ConsecutiveDelimiter:=False, Tab:=False, Semicolon:=True, Comma:=False, Space:=False, Other:=False, FieldInfo:=Array(Array(1, 1), Array(2, 1)), TrailingMinusNumbers:=True
+r = ActiveSheet.UsedRange.Columns.Count & "/" & ActiveSheet.Range("B1").Value: ActiveWorkbook.Close False
+# b_opentextcols | 007/3/5/x y
+Dim p: p = ThisWorkbook.Path & "\oc.txt": Open p For Output As #1: Print #1, "head": Print #1, "007" & vbTab & "drop" & vbTab & "3  5" & vbTab & "'x y'": Close #1: Workbooks.OpenText p, xlWindows, 2, xlDelimited, xlTextQualifierSingleQuote, True, True, , , True, FieldInfo:=Array(Array(1, xlTextFormat), Array(2, xlSkipColumn))
+r = Range("A1").Value & "/" & Range("B1").Value & "/" & Range("C1").Value & "/" & Range("D1").Value: ActiveWorkbook.Close False
+# b_newbookentry | 0.5/45296
+Dim wb: Set wb = Workbooks.Add: Range("A1").Value = "50%": Range("A2").Value = "1/5/2024": r = Range("A1").Value & "/" & Range("A2").Value2: wb.Close False
+# b_csvunicode | True
+Dim wb, p: p = ThisWorkbook.Path & "\u.csv": Application.DisplayAlerts = False: Set wb = Workbooks.Add: Range("A1").Value = ChrW(937) & ChrW(960): wb.SaveAs p, 62: wb.Close False: Set wb = Workbooks.Open(p): r = (Range("A1").Value = ChrW(937) & ChrW(960) And wb.FileFormat = 62): wb.Close False

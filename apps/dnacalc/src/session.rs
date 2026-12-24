@@ -220,6 +220,8 @@ fn finish_open(
     if cli.run_open {
         runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
     }
+    // Workbooks that macros make and open read entries in the same region.
+    runtime.set_regional_options(session.host().options());
     let session = Rc::new(RefCell::new(session));
     let (macros, project, vba_addins) = {
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
