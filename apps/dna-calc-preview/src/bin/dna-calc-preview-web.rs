@@ -198,6 +198,7 @@ mod browser {
             dna_view_inspector::install(&mut registry);
             dna_view_notebook::install(&mut registry);
             dna_view_map::install(&mut registry);
+            dna_view_board::install(&mut registry);
             dna_view_app::install(&mut registry);
             dna_view_custom::install(&mut registry);
             dna_shell::workbook::install_blocks(&mut registry);

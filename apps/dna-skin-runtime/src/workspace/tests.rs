@@ -37,6 +37,16 @@ fn offered(now: &WindowArrangement) -> Vec<&str> {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_default_offers_every_installed_tool_and_a_persons_choice_only_its_own() {
+    let stages = [id("classic")];
+    let registered = Registered { stages: &stages, tools: &["explorer.dock", "table.row-panel"], custom: &|_| Ok(()) };
+    assert_eq!(resolve(None, None, &registered).resolved.tools, ["explorer.dock", "table.row-panel"]);
+    let mine = own(Arrangement { tools: vec!["explorer.dock".into()], ..chosen(&["classic"]) }, None);
+    assert_eq!(resolve(None, Some(&mine), &registered).resolved.tools, ["explorer.dock"]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_95izh__the_installation_comes_first_then_the_person_then_default() {
     let locked = deployment(Arrangement::app_only(), true);
     let open = deployment(chosen(&["map", "classic"]), false);
