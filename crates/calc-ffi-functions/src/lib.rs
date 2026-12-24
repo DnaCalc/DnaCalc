@@ -1,9 +1,10 @@
 //! Excel's worksheet functions as a C library, `include/dnacalc_functions.h`: the engine all three libraries share, and
 //! calls by name. It stands on CalcFunc alone, with no formulas and no cells but those given to a call ([`direct`]).
-#![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::missing_safety_doc)]
 
 mod direct;
+#[cfg(target_arch = "wasm32")]
+pub mod page;
 pub mod value;
 
 use calc_func::locale::{CalcEnvironment, DateSystem, FormatProfile};
@@ -79,9 +80,44 @@ impl RandomSource for Random {
     }
 }
 
+/// The local date and time, as Excel's NOW gives it.
+#[cfg(unix)]
 pub fn system_clock() -> f64 {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    since.map_or(0., |since| since.as_secs_f64()) / 86_400. + 25_569.
+    let since = since.unwrap_or_default();
+    let seconds = since.as_secs() as libc::time_t;
+    let mut local = std::mem::MaybeUninit::<libc::tm>::zeroed();
+    let ahead = if unsafe { libc::localtime_r(&seconds, local.as_mut_ptr()) }.is_null() {
+        0
+    } else {
+        unsafe { local.assume_init() }.tm_gmtoff
+    };
+    (since.as_secs_f64() + ahead as f64) / 86_400. + 25_569.
+}
+
+/// The local date and time, as Excel's NOW gives it.
+#[cfg(windows)]
+pub fn system_clock() -> f64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetSystemTimeAsFileTime(time: *mut u64);
+        fn FileTimeToLocalFileTime(time: *const u64, local: *mut u64) -> i32;
+    }
+    let (mut time, mut local) = (0, 0);
+    unsafe {
+        GetSystemTimeAsFileTime(&mut time);
+        if FileTimeToLocalFileTime(&time, &mut local) == 0 {
+            local = time;
+        }
+    }
+    // Tenths of microseconds since 1601.
+    local as f64 / 864e9 - 109_205.
+}
+
+/// The local date and time, as Excel's NOW gives it.
+#[cfg(target_arch = "wasm32")]
+pub fn system_clock() -> f64 {
+    unsafe { page::dna_clock() }
 }
 
 impl Engine {
@@ -283,6 +319,8 @@ pub unsafe extern "system" fn dna_engine_new(
     if engine.is_null() {
         return BAD_ARGUMENT;
     }
+    #[cfg(target_arch = "wasm32")]
+    page::tell_of_faults();
     let given = if settings.is_null() {
         None
     } else {
