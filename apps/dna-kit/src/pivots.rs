@@ -128,7 +128,7 @@ pub fn summary_name(summary: PivotSummary) -> &'static str {
 
 /// The caption Excel gives a value field.
 pub fn automatic_caption(facts: &PivotFacts, summary: PivotSummary, field: u32) -> String {
-    let name = facts.fields.get(field as usize).map(|field| field.name.as_str()).unwrap_or_default();
+    let name = facts.fields.get(field as usize).map(|field| field.source_name()).unwrap_or_default();
     format!("{} of {name}", summary_name(summary))
 }
 
@@ -252,7 +252,7 @@ mod tests {
 
     /// Region, Product and Amount, where Amount holds numbers.
     fn facts(arrangement: PivotArrangement) -> PivotFacts {
-        let fields = ["Region", "Product", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false });
+        let fields = ["Region", "Product", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false, source: None, settings: Default::default() });
         PivotFacts {
             name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 20, 3)), source: None, fields: fields.to_vec(), arrangement, style: None, options: Vec::new(), fixed: None,
         }

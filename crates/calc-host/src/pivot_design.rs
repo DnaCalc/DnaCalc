@@ -243,6 +243,14 @@ fn set(values: &mut BTreeMap<String, String>, name: &str, value: bool, default: 
     }
 }
 
+fn form(field: &BTreeMap<String, String>) -> PivotForm {
+    match (on(field, "compact", true), on(field, "outline", true)) {
+        (_, false) => PivotForm::Tabular,
+        (true, _) => PivotForm::Compact,
+        _ => PivotForm::Outline,
+    }
+}
+
 /// The state behind the Design tab for the PivotTable at `at`.
 pub fn pivot_look(host: &HostState, at: CellKey) -> Option<PivotLook> {
     let table = table_with(host, at)?;
@@ -253,11 +261,7 @@ pub fn pivot_look(host: &HostState, at: CellKey) -> Option<PivotLook> {
     let table_on = |name, default| on(&table.attributes, name, default);
     Some(PivotLook {
         name: table.name.clone(),
-        form: match (on(field, "compact", true), on(field, "outline", true)) {
-            (_, false) => PivotForm::Tabular,
-            (true, _) => PivotForm::Compact,
-            _ => PivotForm::Outline,
-        },
+        form: form(field),
         repeats_labels: on(field, "fillDownLabels", false),
         subtotals: match (on(field, "defaultSubtotal", true), on(field, "subtotalTop", true)) {
             (false, _) => PivotSubtotals::Off,
@@ -300,6 +304,10 @@ pub fn prepare_pivot_design(host: &HostState, at: CellKey, design: &PivotDesign)
             }
             PivotDesign::RepeatLabels(repeat) => every(changed, &|field| set(field, "fillDownLabels", *repeat, false)),
             PivotDesign::Subtotals(place) => every(changed, &|field| {
+                // Chosen subtotals of a field stay chosen unless there are to be none.
+                if *place == PivotSubtotals::Off {
+                    FUNCTIONS.iter().for_each(|(_, flag)| { field.remove(*flag); });
+                }
                 set(field, "defaultSubtotal", *place != PivotSubtotals::Off, true);
                 if *place != PivotSubtotals::Off {
                     set(field, "subtotalTop", *place == PivotSubtotals::Top, true);
@@ -388,6 +396,112 @@ pub fn pivot_value_look(host: &HostState, at: CellKey, measure: u32) -> Option<P
     })
 }
 
+/// The subtotals of a row or column field: Excel's own, none, or one line for each function (`sum`, `count`, `average`,
+/// `max`, `min`, `product`, `countNums`, `stdDev`, `stdDevp`, `var`, `varp`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PivotFieldSubtotals {
+    #[default]
+    Automatic,
+    Off,
+    Chosen(Vec<&'static str>),
+}
+
+/// What Field Settings shows of a row or column field, and changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PivotFieldLook {
+    /// The field's own name, where it has another one than its column in the source.
+    pub caption: Option<String>,
+    pub subtotals: PivotFieldSubtotals,
+    pub form: PivotForm,
+    /// The automatic subtotal stands on the line of its item, which a tabular field doesn't have.
+    pub subtotals_on_top: bool,
+    pub repeats_labels: bool,
+    pub blank_rows: bool,
+    /// Its items without a record show too.
+    pub shows_empty: bool,
+}
+
+/// Each function of a chosen subtotal with its flag in the file.
+const FUNCTIONS: [(&str, &str); 11] = [
+    ("sum", "sumSubtotal"), ("count", "countASubtotal"), ("average", "avgSubtotal"), ("max", "maxSubtotal"),
+    ("min", "minSubtotal"), ("product", "productSubtotal"), ("countNums", "countSubtotal"), ("stdDev", "stdDevSubtotal"),
+    ("stdDevp", "stdDevPSubtotal"), ("var", "varSubtotal"), ("varp", "varPSubtotal"),
+];
+
+/// Field Settings of the field `field` of `table`.
+pub fn pivot_field_look(table: &PivotTable, field: usize) -> Option<PivotFieldLook> {
+    let saved = &table.fields.get(field)?.attributes;
+    let chosen: Vec<_> = FUNCTIONS.iter().filter(|(_, flag)| on(saved, flag, false)).map(|(function, _)| *function).collect();
+    Some(PivotFieldLook {
+        caption: saved.get("name").cloned(),
+        subtotals: match (chosen.is_empty(), on(saved, "defaultSubtotal", true)) {
+            (false, _) => PivotFieldSubtotals::Chosen(chosen),
+            (_, true) => PivotFieldSubtotals::Automatic,
+            _ => PivotFieldSubtotals::Off,
+        },
+        form: form(saved),
+        subtotals_on_top: on(saved, "subtotalTop", true),
+        repeats_labels: on(saved, "fillDownLabels", false),
+        blank_rows: on(saved, "insertBlankRow", false),
+        shows_empty: on(saved, "showAll", true),
+    })
+}
+
+/// Plan what Field Settings changes of the row or column field `field` of the PivotTable at `at`.
+pub fn prepare_pivot_field(host: &HostState, at: CellKey, field: u32, look: &PivotFieldLook) -> Result<Vec<CellEdit>, String> {
+    let table = table_with(host, at).ok_or_else(not_here)?;
+    let pivots = host.model().definitions().pivots();
+    let cache = pivots.caches.caches.get(&table.cache_id).ok_or("The source cache is unavailable (dc-8wp)")?;
+    let own = cache.fields.get(field as usize).ok_or("The PivotTable has no such field")?;
+    if !table.row_fields.iter().chain(&table.column_fields).any(|&placed| placed == field as i32) {
+        return Err("Choose a field of the PivotTable's rows or columns".into());
+    }
+    let caption = look.caption.as_ref().filter(|caption| **caption != own.name);
+    if let Some(caption) = caption {
+        if caption.trim().is_empty() || caption.encode_utf16().count() > 255 {
+            return Err("The name of a field needs 1 to 255 characters".into());
+        }
+        let others = cache.fields.iter().enumerate().filter(|(other, _)| *other != field as usize)
+            .flat_map(|(other, source)| [Some(&source.name), table.fields.get(other).and_then(|other| other.attributes.get("name"))])
+            .chain(table.data_fields.iter().map(|data| data.name.as_ref())).flatten();
+        if others.into_iter().any(|other| text_equal(other, caption)) {
+            return Err("PivotTable field name already exists.".into());
+        }
+    }
+    if matches!(&look.subtotals, PivotFieldSubtotals::Chosen(chosen) if chosen.is_empty()) {
+        return Err("Choose at least one function for the subtotals".into());
+    }
+    relayout_one(host, pivots, table, None, None, |changed, _| {
+        let field = &mut changed.fields[field as usize];
+        let saved = &mut field.attributes;
+        match caption {
+            Some(caption) => saved.insert("name".into(), caption.clone()),
+            None => saved.remove("name"),
+        };
+        // Excel leaves the automatic subtotal's flag as it is beside chosen ones.
+        set(saved, "defaultSubtotal", look.subtotals != PivotFieldSubtotals::Off, true);
+        for (function, flag) in FUNCTIONS {
+            set(saved, flag, matches!(&look.subtotals, PivotFieldSubtotals::Chosen(chosen) if chosen.contains(&function)), false);
+        }
+        set(saved, "compact", look.form == PivotForm::Compact, true);
+        set(saved, "outline", look.form != PivotForm::Tabular, true);
+        set(saved, "subtotalTop", look.subtotals_on_top, true);
+        set(saved, "fillDownLabels", look.repeats_labels, false);
+        set(saved, "insertBlankRow", look.blank_rows, false);
+        set(saved, "showAll", look.shows_empty, true);
+        // The items that stand for the subtotals, which the measured layouts compare with the flags.
+        field.items.retain(|item| item.kind == "data" || item.hidden);
+        if let PivotFieldSubtotals::Chosen(chosen) = &look.subtotals {
+            let kinds = FUNCTIONS.iter().filter(|(function, _)| chosen.contains(function));
+            field.items.extend(kinds.map(|(_, flag)| calc_doc_model::pivot::PivotFieldItem {
+                index: None, kind: flag.trim_end_matches("Subtotal").into(), hidden: false, missing: false, calculated: false,
+                collapsed: false, caption: None,
+            }));
+        }
+        Ok(())
+    })
+}
+
 /// Plan what Value Field Settings changes of value field `measure` of the PivotTable at `at`.
 pub fn prepare_pivot_value(host: &HostState, at: CellKey, measure: u32, change: &PivotValueChange) -> Result<Vec<CellEdit>, String> {
     let table = table_with(host, at).ok_or_else(not_here)?;
@@ -396,7 +510,8 @@ pub fn prepare_pivot_value(host: &HostState, at: CellKey, measure: u32, change: 
     let data = table.data_fields.get(measure as usize).ok_or("The PivotTable has no such value field")?;
     let names: Vec<String> = cache.fields.iter().map(|field| field.name.clone()).collect();
     let taken: Vec<String> = table.data_fields.iter().enumerate().filter(|(place, _)| *place != measure as usize)
-        .filter_map(|(_, other)| other.name.clone()).collect();
+        .filter_map(|(_, other)| other.name.clone())
+        .chain(table.fields.iter().filter_map(|field| field.attributes.get("name").cloned())).collect();
     let source = names.get(data.field as usize).ok_or("The value field's source is unavailable")?;
     let mut next = data.clone();
     let caption_of = |subtotal: &str| operation_caption(subtotal).map(|operation| format!("{operation} of {source}"));
