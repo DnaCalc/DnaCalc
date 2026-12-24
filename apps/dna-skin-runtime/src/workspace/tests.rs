@@ -54,7 +54,8 @@ fn dc_95izh__the_installation_comes_first_then_the_person_then_default() {
     let mine = own(chosen(&["notebook", "inspector"]), None);
     let amended = own(chosen(&["notebook", "inspector"]), Some("7"));
     let stale = own(chosen(&["notebook", "inspector"]), Some("6"));
-    let default = Arrangement::BUILT_IN.to_vec();
+    // Inspector is a panel only: the default list of views leaves it out.
+    let default = vec!["classic", "notebook", "map", "app", "forms"];
     let theirs = vec!["notebook", "inspector"];
     let given = vec!["map", "classic"];
     for (deployment, workspace, source, views) in [

@@ -71,6 +71,19 @@ impl Page {
     }
 
     /// A page with the views and the panels `install` registers, and no others.
+    /// Inspector is a panel only. A test of Inspector as a view names it in the window's arrangement, as an
+    /// installation or a person can.
+    #[allow(dead_code)]
+    pub fn offer_inspector_view(&self) {
+        let now = self.session.arrangement().unwrap();
+        let mut views: Vec<ViewId> = now.resolved.stages().cloned().collect();
+        views.insert(1, ViewId("inspector".into()));
+        let first = views[0].clone();
+        let all = calc_skin::Arrangement { tools: now.resolved.tools.clone(), ..calc_skin::Arrangement::chosen(views, first) };
+        dna_kit::arrange::choose(self.session, Some(all)).unwrap();
+        self.settle();
+    }
+
     pub fn with_registry(workbook: HostSession, install: impl FnOnce(&mut Registry)) -> Self {
         Self::started(workbook, install, dna_kit::arrange::Startup::default())
     }

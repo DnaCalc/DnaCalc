@@ -150,8 +150,10 @@ fn dc_95izh__a_choice_is_kept_and_removed_views_leave_the_stage() {
     let page = start(Ok(None), &store);
     let session = page.session;
     // Retro comes with DNA Calc and stands directly after the grid.
-    assert_eq!(offered(session), ["classic", "custom.retro", "inspector", "notebook", "map", "app", "forms"]);
-    session.command("view.inspector").unwrap();
+    assert_eq!(offered(session), ["classic", "custom.retro", "notebook", "map", "app", "forms"]);
+    // Inspector is a panel only: no view of that name is offered, and its panel is, beside any view.
+    assert!(session.command("view.inspector").is_err());
+    session.command("view.notebook").unwrap();
     assert!(session.offers_command("explorer.dock") && session.offers_command("inspector.dock"));
     arrange::choose(session, Some(chosen(&["map", "classic"]))).unwrap();
     assert_eq!(session.view().0, "map", "the view on stage is gone, so the first one opens");
@@ -169,7 +171,7 @@ fn dc_95izh__a_choice_is_kept_and_removed_views_leave_the_stage() {
     assert_eq!((session.view().0, offered(session)), ("classic".into(), vec!["classic".to_owned(), "app".into()]));
     // And back to Default.
     arrange::choose(session, None).unwrap();
-    assert_eq!(offered(session), ["classic", "custom.retro", "inspector", "notebook", "map", "app", "forms"]);
+    assert_eq!(offered(session), ["classic", "custom.retro", "notebook", "map", "app", "forms"]);
 }
 
 /// Native-only: mounts the shell on the real workbook service.
@@ -204,7 +206,7 @@ fn dc_95izh__a_window_with_nothing_to_open_says_so() {
 fn dc_95izh__settings_that_cannot_be_read_open_default_and_can_be_reset() {
     let store = Store(Rc::new(RefCell::new(Some("{".into()))));
     let page = start(Ok(None), &store);
-    assert_eq!((page.session.view().0, offered(page.session).len()), ("classic".into(), 7));
+    assert_eq!((page.session.view().0, offered(page.session).len()), ("classic".into(), 6));
     assert!(matches!(arrange::condition(page.session), (Condition::Unreadable(_), false)));
     assert!(page.session.command("arrange.repair-settings").is_err());
     page.session.command("arrange.reset-settings").unwrap();

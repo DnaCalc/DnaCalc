@@ -265,6 +265,7 @@ fn dc_ci23s__escape_away_from_a_field_keeps_its_draft_and_an_open_review_comes_f
 #[test]
 fn dc_ci23s__a_dialog_cancels_without_a_change_and_does_not_outlive_its_view_or_workbook() {
     let page = open();
+    page.offer_inspector_view();
     let session = page.session;
     let before = (session.stamp(), history(&page), session.open_watches());
     let open = || {

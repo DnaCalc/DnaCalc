@@ -175,7 +175,12 @@ Where this stands on 24 December 2026:
   names the Excel profile, and only the code's view names `jupyter` (`view::COMMAND_PROFILE`). A second
   Notebook block in one window would share the one chain: the block is one per document, and the state is
   the window's.
-- Not done: Inspector (its work area is not a block yet), Classic (its ribbon is changed in
+- Inspector is a panel only (the coordinator's choice on 24 December; Govert has not answered the question).
+  `Arrangement::PANEL_ONLY` names it: the Default arrangement leaves it out of the views, Manage views does
+  not offer it, and its panel is a tool of the window, listed under Panels next to Explore formula and opened
+  by Alt+Shift+2. The panel draws the same five tabs and tools as the view did. To turn back, take the name
+  out of `PANEL_ONLY`: the view is still installed, and an arrangement that names `inspector` gets it today.
+- Not done: Inspector as a document (it is no view by default, so nothing is planned), Classic (its ribbon is changed in
   Customize Ribbon; point 5 of section 3), skins (point 4), and removing `Composition` (it is now the way a
   built-in view says what it is, so step 5 below needs another look).
 

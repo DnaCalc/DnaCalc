@@ -50,6 +50,8 @@ struct Held {
 enum Owner {
     View(ViewId),
     Tool(String),
+    /// The panel of a view that is a panel only: offered as a tool, and also wherever the view is offered.
+    Panel(ViewId, String),
 }
 
 #[derive(Clone, Copy)]
@@ -69,16 +71,26 @@ impl Held {
     fn new(registry: &Registry, startup: Startup) -> Self {
         let views = registry.views();
         let mut commands = Vec::new();
+        let mut panels = Vec::new();
         for spec in &views {
             commands.push((Owner::View(spec.id.clone()), format!("view.{}", spec.id.0)));
-            // A panel that belongs to a view goes with it.
+            // A panel that belongs to a view goes with it. The panel of a view that is a panel only is a tool
+            // of the window, offered beside any view.
             if let Some(dock) = registry.find(&spec.id).and_then(|view| view.dock()) {
-                commands.extend(dock.panel.map(|panel| (Owner::View(spec.id.clone()), panel.visibility_command.to_owned())));
-                commands.push((Owner::View(spec.id.clone()), dock.command));
+                let owner = || match Arrangement::PANEL_ONLY.contains(&spec.id.0.as_str()) {
+                    true => Owner::Panel(spec.id.clone(), dock.command.clone()),
+                    false => Owner::View(spec.id.clone()),
+                };
+                commands.extend(dock.panel.as_ref().map(|panel| (owner(), panel.visibility_command.to_owned())));
+                commands.push((owner(), dock.command.clone()));
+                if Arrangement::PANEL_ONLY.contains(&spec.id.0.as_str()) {
+                    panels.push(dock.command);
+                }
             }
         }
-        let tools: Vec<String> = registry.tool_docks().map(|dock| dock.command.clone()).collect();
+        let mut tools: Vec<String> = registry.tool_docks().map(|dock| dock.command.clone()).collect();
         commands.extend(tools.iter().map(|tool| (Owner::Tool(tool.clone()), tool.clone())));
+        tools.extend(panels);
         // The views that are nothing but blocks, each as the document a person's version starts from.
         let built_in: Vec<ViewManifest> = registry.compositions.iter().filter_map(|own| own.document()).collect();
         Self {
@@ -138,6 +150,7 @@ impl Held {
             .filter(|(owner, _)| match owner {
                 Owner::View(view) => !arrangement.offers(view),
                 Owner::Tool(tool) => !arrangement.resolved.tools.contains(tool),
+                Owner::Panel(view, tool) => !arrangement.offers(view) && !arrangement.resolved.tools.contains(tool),
             })
             .map(|(_, command)| (command.clone(), "This window does not offer it.".to_owned()))
             .collect()

@@ -106,6 +106,9 @@ pub enum PivotEdit {
         caption: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shown: Option<PivotShown>,
+        /// The format code of its totals.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        number_format: Option<String>,
     },
     /// Change Data Source: the cells of the records, with their header row. New in 1.64.
     Source(Area),
@@ -181,6 +184,9 @@ pub struct PivotBaseField {
 pub struct PivotValueFacts {
     pub shown: PivotShown,
     pub bases: Vec<PivotBaseField>,
+    /// The format code of its totals.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub number_format: String,
 }
 
 /// What a cell of a PivotTable says for its menu. New in 1.64.
@@ -189,6 +195,9 @@ pub struct PivotCell {
     /// The value field whose total it shows, by its place among them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<u32>,
+    /// The field of a row or a column whose label it shows, by its place in [`PivotFacts::fields`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<u32>,
     /// What Sort orders from here, or nothing where it cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<PivotCellSort>,
