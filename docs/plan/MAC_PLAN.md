@@ -3,7 +3,14 @@
 Written 2026-12-24, for a person or an agent who sits at a Mac and knows nothing of this project's history.
 Nobody has run DNA Calc on a Mac yet. The code for it was written and checked on Linux.
 
-Read this page from the top. Do the steps in their order, and write what you find under "Results" at the end.
+The work has two halves that do not wait for each other:
+
+- **The program** (section 3): build it, open its window, make it a proper Mac program.
+- **The numbers** (section 4): show that an M processor gives the same bits as Intel and AMD do elsewhere, see what Excel for Mac
+  gives, and run the smart fuzzer there. A terminal is enough for most of it, and its first day has a plan of its own.
+
+If you have a day and a Mac with Excel, do section 2, step 1 of section 3, and then "The first day" in section 4. Write what
+you find under "Results" at the end.
 
 ## 1. In short
 
@@ -99,11 +106,8 @@ cargo test -p calc-func -p calc-engine -p calc-fml -p calc-doc
 cargo test -p dnacalc
 ```
 
-- **The numbers must match to the last bit.** Excel calculates with Intel's old 80-bit x87 unit. On other processors
-  `crates/calc-func/src/ported/excel_numeric/soft87` does this in software, as the browser build already does, so the
-  answers should be right. No one has run it on ARM. A difference in the last bit is a real error: look first for a
-  function of the system's mathematics library (`f64::sin`, `powf`, `exp`), which Apple computes differently, in place
-  of our own.
+- **The numbers must match to the last bit.** A difference in the last bit is a real error. [Section 4](#4-the-numbers-on-an-m-processor)
+  is about this and has the order to go in.
 - A test that asserts what only Linux does fails here for that reason. Give it the Mac's branch
   (`#[cfg(target_os = "macos")]`) with what is right for the Mac. Never switch a test off to get past it.
 - `cargo xtask check` must pass at the end. It is written for Windows and Linux; repair what it assumes.
@@ -225,16 +229,229 @@ without a Mac.
 Done when the `.dmg` from a download opens on a Mac that has never seen DNA Calc, installs by dragging, and opens a
 workbook with a double-click.
 
-## 4. What the owner must decide or supply
+## 4. The numbers on an M processor
+
+This is the other half of the Mac work, and as large as the window. It needs only a terminal, except where Excel is
+opened. DNA Calc claims Excel's answers to the last bit. On an M processor nobody has yet shown that they are the same.
+
+### Why an M processor is a special case
+
+Excel for Windows calculates with the **x87** unit of Intel and AMD processors: it works with 80-bit numbers and rounds
+to 64 bits when it stores one. So most arithmetic is rounded twice. Four x87 instructions (2^x - 1, logarithm,
+arctangent, tangent) also give different last bits on Intel and on AMD. An M processor has no x87 at all, and no 80-bit
+numbers. Whoever wants those bits there has to calculate them in software.
+
+DNA Calc does, in `crates/calc-func/src/ported/excel_numeric/soft87.rs`, with a model of AMD's four instructions and one
+of Intel's ([design](../design/x87-in-calc-func.md)). On an M processor:
+
+| The setting `processor` | Calculates as | On an M processor |
+|---|---|---|
+| Default | AMD, because the Excel we compare with runs on AMD | the software AMD model |
+| AMD, Intel | that maker's processor | the software model, as on every other machine |
+| This | the machine's own x87 | refused: there is none |
+
+So Default, AMD and Intel must each give **the same bits on the Mac as on Linux and Windows**. That is question 1.
+Questions 2 and 3 use the Mac to learn something new:
+
+| | Question | Needs Excel for Mac |
+|---|---|---|
+| 1 | Do our own calculation and its AMD and Intel models give the same bits on an M processor? | no |
+| 2 | What are the last bits of Excel for Mac, which runs there without x87? | yes |
+| 3 | What does the smart fuzzer find on the Mac? | first part no, second part yes |
+
+### What is known already
+
+Measured on 2026-12-24 on an **emulated** ARM processor (Linux, `qemu-aarch64`), against x86-64 Linux on an Intel processor:
+
+| | Result |
+|---|---|
+| The tests of `calc-func`, with Excel's recorded answers | all pass: 936 and 1,323, one left out on every machine |
+| 52,409 questions the fuzzer chose on 480 functions, each as Default, AMD and Intel | the same bits in all three |
+| The 222 questions where Intel and AMD differ | ARM gives AMD's answer to 222 as Default and as AMD; as Intel it gives Intel's to 221, as x86-64 does |
+| The type check of all this for `aarch64-apple-darwin`, the fuzzer and its tools included | passes |
+
+So the rules of ARM arithmetic are not the problem. An emulator is not an M processor, though, and Linux is not macOS: Apple's compiler
+settings, linker and libraries, and the speed, are what the Mac has to show.
+
+Untried: everything on a real M processor, Rosetta, and Excel for Mac. Nobody here has seen a last bit of Excel for Mac.
+
+### One Mac holds several witnesses
+
+Apple's **Rosetta** runs programs made for Intel Macs, and it does the x87 unit in software, with all 80 bits
+([an analysis](https://dougallj.wordpress.com/2022/11/09/why-is-rosetta-2-fast/)). It is there up to macOS 27
+([Apple](https://support.apple.com/en-us/102527)), so use it while it lasts. Install it with
+`softwareupdate --install-rosetta`. That gives four witnesses on one desk:
+
+| Witness | How to get it | What it tells |
+|---|---|---|
+| DNA Calc for ARM | the ordinary build | question 1 |
+| DNA Calc for Intel, under Rosetta | `rustup target add x86_64-apple-darwin`, `--target x86_64-apple-darwin` | a second machine to compare with, without a second machine. Its Default uses Rosetta's x87 |
+| Excel for Mac | [native since 16.55](https://support.microsoft.com/en-us/office/use-office-for-mac-powered-by-apple-silicon-18db14f2-4abc-4d93-96a4-72a01f6e9721) | question 2 |
+| The same Excel under Rosetta | Finder, Get Info, "Open using Rosetta". Only while Microsoft ships both halves: `lipo -archs "/Applications/Microsoft Excel.app/Contents/MacOS/Microsoft Excel"` must name `x86_64` | whether a difference comes from the processor or from Excel for Mac being another program |
+
+Rosetta's answer to the four open instructions is Apple's own. It need not be Intel's or AMD's, so call it "Rosetta" and never "Intel".
+
+### The first day
+
+Each row gives a result by itself. Steps 1 to 3 need no Excel. The times are guesses.
+
+| | Do | Time | You then know |
+|---|---|---|---|
+| 1 | The function tests, below | half an hour, mostly compiling | whether the recorded Excel answers come out on an M processor |
+| 2 | The same questions to two builds | an hour | whether all three settings give the same bits, on more than 50,000 questions |
+| 3 | The speed | ten minutes | whether software x87 is fast enough there |
+| 4 | The arithmetic workbook in Excel for Mac | ten minutes | **whether Excel for Mac rounds once or twice.** Nobody here knows, and everything after it depends on it |
+| 5 | The Intel workbook in Excel for Mac | ten minutes | whether its functions follow AMD, Intel or neither |
+| 6 | Steps 4 and 5 with Excel under Rosetta | twenty minutes | which part of a difference is the processor's |
+
+**1. The function tests.**
+
+```sh
+cargo test -p calc-func --profile fuzz
+```
+
+They hold Excel's recorded answers for every function and compare bits. All must pass, as they do on an emulated ARM
+processor. A test that fails here and passes there points at Apple: its mathematics library, its linker, or the processor.
+
+**2. The same questions to two builds.** The fuzzer picks the questions, a file carries them, and no Excel is asked:
+
+```sh
+cargo xtask fuzz smart questions --out /tmp/q.jsonl
+cargo xtask fuzz smart answer < /tmp/q.jsonl > /tmp/arm.jsonl
+# the same source built for Intel, run by Rosetta (or on a Linux or Windows machine at the same commit):
+cargo build --release -p xtask-harness --target x86_64-apple-darwin
+target/x86_64-apple-darwin/release/xtask-harness fuzz smart answer < /tmp/q.jsonl > /tmp/x86.jsonl
+cargo xtask fuzz smart same /tmp/q.jsonl /tmp/arm.jsonl /tmp/x86.jsonl
+```
+
+Every question is asked three times: Default, Amd and Intel. `same` ends with an error if Amd or Intel differ anywhere:
+that is a fault of ours. Lines under Default may differ in the last bit against a machine that has an x87, or Rosetta's.
+
+**3. The speed.** On x86 the AMD model costs 1.7 to 3.2 times the processor's own instructions and the Intel model
+3.8 to 10 times. An M processor also does the ordinary additions and products of these chains in software. Measure
+`cargo xtask bench` on the Mac for ARM and under Rosetta, and note seconds and Mac model. Do not make it faster on that day: any
+change to arithmetic needs the counts of AGENTS.md.
+
+**4 to 6. Asking Excel for Mac.** No service or script of ours reaches Excel on a Mac: `tools/excel-service`,
+`tools/excel-session` and `ask.ps1` use COM, which only Windows has. A workbook needs none of that:
+
+```sh
+cargo xtask cells book write tools/arm-batch/questions.tsv /tmp/arm.xlsx
+cargo xtask cells book write tools/intel-batch/questions.tsv /tmp/intel.xlsx
+osascript -e 'quit app "Microsoft Excel"'       # a new Excel calculates by itself, see below
+open -a "Microsoft Excel" /tmp/arm.xlsx        # wait a few seconds, then File, Save As: arm-saved.xlsx
+cargo xtask cells book read arm-saved.xlsx tools/arm-batch/questions.tsv answers-mac.tsv
+```
+
+The files hold formulas without values, so Excel calculates each one when it opens the file, and saves the answers with all digits
+(a saved number reads back as the same 64 bits). Start with no workbook open: Excel takes the
+calculation mode from the first one, and with "manual" these files get no values, without a message (this happened on a PC). `read` refuses a file without
+values, and one in which Excel read a given number as another. It prints how many answers are as each column of the list
+says, and which Excel answered. On a Windows PC with an AMD processor
+both workbooks went through Excel on 2026-12-24, and every answer was as expected: 224 of 224 twice rounded, 222 of 222 as AMD. On a Mac this is untried. It works the same for Excel on an Intel PC, on a Windows PC with an ARM processor and in a browser.
+
+- `tools/arm-batch`: 224 calculations with + - * /, SQRT, SUM and SUMPRODUCT whose last bit shows the way of rounding.
+  They were searched for: about one calculation in 3,000 to 7,000 with such numbers shows it.
+- `tools/intel-batch`: 222 questions where an Intel processor answers otherwise than AMD, and 336 ordinary ones.
+
+Read the first one so:
+
+| Excel for Mac answers | It means |
+|---|---|
+| all as `extended_then_double` | It imitates the x87 on ARM. Then DNA Calc is right on a Mac as it is |
+| all as `double_only` | It calculates with plain 64-bit numbers. This is the likely one, because on Apple's ARM a C program's `long double` [has only 64 bits](https://gcc.gnu.org/pipermail/gcc-bugs/2022-October/800546.html). It would also explain 6 of 40 web workbooks whose saved values are rounded once |
+| + and * one way, SUM or SUMPRODUCT neither | It adds in another order, several numbers at once, or with fused multiply-add. Ask more: two, three, four numbers |
+
+If the functions of the second one are neither AMD's nor Intel's, compare them with Apple's own mathematics library: Rust's
+`f64::ln`, `exp`, `tan` call it on a Mac. A function that agrees there on all questions is explained.
+
+### The days after
+
+**7. All recorded answers (no Excel).** `CalcFunc-Evidence` holds many more than the tests do. Clone it beside this
+repository and compare the table with the one Linux writes at the same commit; about 15 minutes on Linux:
+
+```sh
+git clone --depth 1 https://github.com/DnaCalc/CalcFunc-Evidence.git ../CalcFunc-Evidence
+cargo xtask witness judge --bank full --report /tmp/mac-witness.json      # always with --report
+cargo xtask corpus --oracle                                               # whole workbooks
+```
+
+**8. The smart fuzzer without Excel.** Its [design](../design/function-fuzzer.md) builds CalcFunc with a counter for each
+place in the code, which was a Linux build only. `tools/xtask/src/covered.rs` now does the same on a Mac: for
+`aarch64-apple-darwin` the compiler writes the same counters and hands them over in the same way (seen on Linux). **Nobody has linked it**.
+If the linker fails there, take `macos` out of `covered::run`; the fuzzer then runs without counters and says so.
+
+```sh
+cargo xtask fuzz smart explore PMT LN                 # must say that about 110,000 places are counted
+cargo xtask fuzz smart run --against target/x86_64-apple-darwin/release/xtask-harness \
+  --folder ~/fuzz-mac-x86 --minutes 60 --excel-seconds 3600
+```
+
+`--against` puts another build in Excel's place, here the one under Rosetta: the fuzzer hunts for calls where the two
+differ and makes each as simple as it can. That searches where step 2 only samples. Differences of the four
+instructions are expected; anything else is ours. `PROGRAM` can also be a small script that runs `ssh linux-box .../xtask-harness "$@"`.
+
+**9. The smart fuzzer with Excel for Mac (needs Excel and new code).** The fuzzer asks through the trait `Excel` in
+`tools/xtask-harness/src/fuzz/smart/excel.rs`: a sheet of up to 128 cases in, answers out. Write a second implementation
+beside `Live` that makes a workbook (`Case::place` lays a case out, `cell_book.rs` shows how to write and read one), has
+Excel open, calculate and save it, and reads it. To drive Excel try AppleScript first (`osascript`; Script Editor shows the
+commands Excel offers). macOS asks once whether the terminal may control Excel. Excel for Mac is sandboxed and may ask before it opens a file outside its
+own folders, so keep the files in one folder and allow that once. Before the first run:
+
+- Decide what is compared. If step 4 says "rounds once", long calculations (interest, distributions) will often differ from ours
+  in the last bit, and those findings would bury the others. Count last bits apart then, and hunt for answers that are really different.
+- Keep the answers in a store of their own, with `Excel for Mac`, its version and the Mac's processor in the settings. **Never** put them among
+  Excel's recorded answers: those are Excel for Windows, which stays the reference.
+- One Excel at a time, and never the formulas in `crates/calc-func/excel-hangs.json`.
+
+### What to watch for
+
+Checked in the source on 2026-12-24. Look here first when bits differ.
+
+| On ARM | In our code |
+|---|---|
+| **Fused multiply-add.** C compilers may join `a*b+c` into one step on ARM, with one rounding | Rust never does so by itself. `mul_add` is written out only where Excel's own runtime uses it (`crt_libm.rs`, `crt_pow.rs`, `double_double.rs`) and gives the same bits everywhere |
+| **The system's mathematics library.** Apple's `sin`, `exp`, `log`, `pow` have other last bits than Linux' or Windows' | No worksheet function returns one. `f64::sin` places new moons and the like in `format/calendars.rs`, `exp` and `ln_1p` serve a limit with a wide margin in `depreciation_family.rs`. Outside functions: the Fill command's growth series (`crates/calc-host/src/copy.rs`) and the axes of charts (`chart.rs`) use them, so a filled growth series can differ in the last bit |
+| **NaN.** ARM makes a NaN with a positive sign, x86 a negative one | No cell holds a NaN. It matters only to code that looks at a NaN's bits |
+| **Very small numbers.** Some systems flush them to 0 | macOS does not by default. The tests hold recorded answers down there |
+| **A number too large for an integer** | Rust gives the largest integer on both |
+| **Order of threads** | The same results on all, but a Mac has fast and slow cores. Compare one thread with many when a workbook, not a function, differs |
+
+VBA's own `Exp`, `Sin` and `Log` have their own code in the CalcVBA repository. Its tests have not been run on ARM.
+
+
+## 5. What the owner must decide or supply
 
 1. Who has the Mac, and whether an agent may use its screen.
 2. The Apple Developer Program membership (a yearly fee) and the name on it. Only for giving the program to others.
-3. Publishing. Nothing goes on a website, a release page or Homebrew without the owner's yes.
+3. **An Excel for Mac, signed in to Microsoft 365**, on that Mac, for steps 4 to 6 and 9 of section 4. The other steps do without it.
+4. **Whether DNA Calc should also offer Excel for Mac's own last bits**, as a third setting beside AMD and Intel. Decide it after step 4 of section 4,
+   which shows whether there is a difference at all. For it: a Mac user sees the same digits in both programs. Against it: the reference is
+   Excel for Windows, with no Mac flavour for now (policy, rule 6), and it means a second set of recorded answers for every
+   function. Until then the Mac calculates as AMD, as the browser does.
+5. Publishing. Nothing goes on a website, a release page or Homebrew without the owner's yes.
 
 Already decided ([MACOS_POLICY.md](../design/MACOS_POLICY.md), section 7): the Mac behaves as Excel for Windows; Apple
 silicon only; a download and not the App Store; code allowed on Linux is allowed on the Mac.
 
-## 5. If you have no Mac
+## 6. If you have no Mac
+
+### The numbers, on an emulated ARM processor
+
+On Debian or Ubuntu. The tests take about 7 minutes this way, the fuzzer's questions about 20:
+
+```sh
+sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user libc6-dev-arm64-cross
+rustup target add aarch64-unknown-linux-gnu
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu"
+cargo test --target aarch64-unknown-linux-gnu --profile fuzz -p calc-func
+```
+
+`cargo build --target aarch64-unknown-linux-gnu --profile fuzz -p xtask-harness` makes the program for `fuzz smart answer`. Use the profile
+`fuzz`: an unoptimised build is too slow in an emulator.
+
+### The window, by type check
 
 The Mac code can be type-checked on Linux. No Apple SDK is needed, since nothing is linked. C code has to
 be skipped, so a stand-in takes the place of the C compiler:
@@ -256,12 +473,13 @@ CC_aarch64_apple_darwin=/tmp/fakecc CXX_aarch64_apple_darwin=/tmp/fakecc AR_aarc
 Run it after each change in `platform/calc-platform-desktop`. It finds wrong types and missing functions. It cannot find
 what goes wrong at run time, and Objective-C has much of that.
 
-## 6. Results
+## 7. Results
 
 Add a line for each step you did: date, macOS version, Mac model, commit, what you saw.
 
 | Date | Step | Machine | Commit | Result |
 |---|---|---|---|---|
-| 2026-12-24 | type check (section 5) | Linux | see history | `dna-calc-desktop` with its window and `dnacalc` with its tests pass |
+| 2026-12-24 | section 4, steps 1 and 2 | Linux, emulated ARM | see history | all tests pass; 52,409 questions, no bit differs |
+| 2026-12-24 | type check (section 6) | Linux | see history | `dna-calc-desktop` with its window and `dnacalc` with its tests pass |
 
 The tracker's work item is dc-17spk.23; begin commit messages with it.

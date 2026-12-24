@@ -79,7 +79,8 @@ that gap is most of the Mac work too.
 Facts about ARM:
 
 - **Numbers should match to the last bit.** Excel's x87 arithmetic is emulated in software on ARM, as it is in the
-  browser. Nothing has been run on ARM yet to prove it.
+  browser. On an emulated ARM processor CalcFunc's tests, which hold Excel's recorded answers, all pass (2026-12-24). An M
+  processor is still to be tried: [MAC_PLAN.md](../plan/MAC_PLAN.md), section 4.
 - **No code names ARM.** Nothing in either repository is written for `aarch64`.
 - **A known trap.** The VBA JIT uses "the calling convention is System V" to mean "not Windows"
   (CalcVBA `calcvba-jit/src/native.rs`, three places). Apple silicon's convention is neither, so a Mac
@@ -92,7 +93,7 @@ Each milestone ends on something observed. Milestone 1 is the work now; the rest
 | | Milestone | Done when | Needs a Mac |
 |---|---|---|---|
 | 1 | **Linux runs what we allow** | In `dnacalc serve`, a person loads a recompiled C add-in, an Excel-DNA add-in and an Office.js function and gets their values in cells; opens a pane; and at Off and Guarded the native ones are refused with a message | no |
-| 2 | **ARM is proven** | `calc-func`'s recorded Excel answers and CalcVBA's suite give the same bits on ARM Linux as on x86-64 (an emulated ARM machine is enough); the JIT traps above are fixed | no |
+| 2 | **ARM is proven** | `calc-func`'s recorded Excel answers and CalcVBA's suite give the same bits on ARM Linux as on x86-64 (an emulated ARM machine is enough); the JIT traps above are fixed. CalcFunc's half is done (2026-12-24) | no |
 | 3 | **A Mac runs `dnacalc`** | The runner and `serve` start on an Apple silicon Mac, and the corpus comparison gives the same cells as Linux | yes |
 | 4 | **Add-ins on the Mac** | Milestone 1's list, on the Mac; the JIT runs | yes |
 | 5 | **A Mac app** | A signed, notarised `.dmg` that installs on a clean Mac and opens a workbook | yes, and an Apple Developer ID |

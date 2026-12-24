@@ -40,7 +40,8 @@
 //! tools/excel-session/cell-context-limited.ps1, and one whose calculation Excel left pending
 //! (`{"outcome": "not-calculated", ...}`, tools/excel-session/cell-context-job.ps1), and one whose
 //! spill the Excel service did not read back (`"spill": {"unread": ...}`). `cargo xtask cells ask BATCH` puts
-//! a list of formulas to Excel and to this build at once ([`crate::cell_ask`]), and `cargo xtask cells
+//! a list of formulas to Excel and to this build at once ([`crate::cell_ask`]), `cargo xtask cells book` puts one to
+//! an Excel only a person can reach ([`crate::cell_book`]), and `cargo xtask cells
 //! work` takes one function from questions to a landed repair ([`crate::cell_work`]).
 use crate::cargo::Workspace;
 use crate::legacy::legacy_root;
@@ -231,6 +232,24 @@ impl LaidOut {
         Ok(receipt.error.is_none())
     }
 
+    /// Enters all `formulas`, each an address and its text, as `Range.Formula` does: an ordinary formula of one
+    /// cell, which a file holds as such and not as an array.
+    pub(crate) fn enter_all(&mut self, formulas: &[(String, String)]) -> Result<(), String> {
+        let entries = formulas
+            .iter()
+            .map(|(at, formula)| Ok((GridArea::cell(self.key(at)?), formula.clone())))
+            .collect::<Result<_, String>>()?;
+        self.dispatch("enter", SkinIntent::EnterEntries { entries, form: calc_host::FormulaForm::Legacy, regional: false })
+    }
+
+    /// The workbook as a package whose formulas have no values: Excel calculates them when it opens it.
+    pub(crate) fn save_uncalculated(&self, out: &mut Vec<u8>) -> Result<(), String> {
+        let host = self.session.host();
+        let plan = calc_doc::prepare_save(&host.loaded().snapshot(host.model()), &calc_doc::SavePolicy::default())
+            .map_err(|e| format!("save: {e:?}"))?;
+        calc_doc::write(plan, out).map(|_| ()).map_err(|e| format!("save: {e:?}"))
+    }
+
     /// The probe's value and, when it spilled beyond one cell, the whole spill range.
     pub fn read(&self, at: &str) -> Result<Value, String> {
         let at = self.key(at)?;
@@ -290,6 +309,14 @@ fn layout_cells(sheet: &Value) -> Result<Vec<(&str, &Value)>, String> {
         .collect()
 }
 
+/// Whose last bits a case is calculated with, where it says so.
+fn processor(name: &Value) -> Result<calc_func::Processor, String> {
+    use calc_func::Processor::{Amd, Default, Intel, This};
+    let Some(name) = name.as_str() else { return Ok(Default) };
+    let known = [Default, This, Amd, Intel];
+    known.into_iter().find(|p| format!("{p:?}") == name).ok_or_else(|| format!("{name}: not a processor"))
+}
+
 /// Lay out a case's sheets, constants, names, formula cells and hidden axes in a new workbook, as
 /// Touchstone's worker does for a sheet case (`_CASE`).
 pub fn lay_out(
@@ -306,6 +333,7 @@ pub fn lay_out(
             // cell read as 0, and the others at the recalculation after the probe's entry.
             calc_mode: Some(CalcMode::Manual),
             locale,
+            numeric: processor(&case["processor"])?.numeric_mode().map_err(|e| e.to_string())?,
             ..HostOptions::default()
         },
     )
@@ -1043,6 +1071,15 @@ fn run_on_this_thread(args: &[String]) -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("xtask cells ask: {e}\n{}", crate::cell_ask::USAGE);
+                ExitCode::from(2)
+            }
+        };
+    }
+    if args.first().is_some_and(|verb| verb == "book") {
+        return match crate::cell_book::run(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("xtask cells book: {e}\n{}", crate::cell_book::USAGE);
                 ExitCode::from(2)
             }
         };
