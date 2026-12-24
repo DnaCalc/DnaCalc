@@ -260,7 +260,7 @@ fn dc_vvu5q__what_cannot_be_followed_says_why_and_a_lock_says_nothing() {
 
     let held = Deployment {
         schema: DeploymentSchema::V1, revision: "1".into(), arrangement: Some(Arrangement::classic_only()), locked: true,
-        bundled_views: Vec::new(),
+        bundled_views: Vec::new(), built_in: Vec::new(),
     };
     let kiosk = start(Some(held), &Store::default());
     open(&kiosk, book(Some("app"), &[("app", 1, APP.into())]));

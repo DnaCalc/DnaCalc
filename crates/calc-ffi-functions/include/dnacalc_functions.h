@@ -83,7 +83,9 @@ typedef struct dna_table { /* row by row */
 
 /* Zero in a field means the default. */
 typedef struct dna_settings {
-    uint32_t size;         /* sizeof(dna_settings), so that later versions can add fields */
+    uint32_t size;         /* sizeof(dna_settings). Later versions add fields at the end. A library takes an older,
+                            * shorter struct, and a longer one if the fields it does not know are zero; otherwise
+                            * the answer is DNA_REFUSED. */
     uint32_t date_1904;    /* dates count from 1904; a workbook has a setting of its own */
     const dna_char *locale; /* u"en-US" */
     double now;            /* a fixed date and time for NOW and TODAY, as an Excel serial number */

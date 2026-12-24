@@ -79,6 +79,15 @@ pub enum TableChange {
         /// Excel totals function keyword. An empty string clears the function.
         function: String,
     },
+    /// Write a text into one cell of the totals row.
+    TotalLabel {
+        /// Package part name identifying the existing table.
+        part: String,
+        /// One-based worksheet column within the table.
+        column: u32,
+        /// The text.
+        label: String,
+    },
     /// Rename a table column.
     RenameColumn {
         /// Package part name identifying the existing table.
@@ -774,6 +783,7 @@ pub(crate) fn prepare(
                 | TableChange::ShiftRow { part, .. }
                 | TableChange::Options { part, .. }
                 | TableChange::Total { part, .. }
+                | TableChange::TotalLabel { part, .. }
                 | TableChange::RenameColumn { part, .. }
                 | TableChange::Rename { part, .. }
                 | TableChange::CalculatedColumn { part, .. } => part,
@@ -1137,6 +1147,16 @@ pub(crate) fn prepare(
                     total_column = Some(i);
                     table.totals_functions[i] = (!function.is_empty()).then_some(function);
                     table.totals_labels[i] = None;
+                }
+                TableChange::TotalLabel { column, label, .. } => {
+                    if old.axis_opaque || old.totals_rows == 0 {
+                        return Err(refusal("Show an editable total row first"));
+                    }
+                    let i = column_index(&old, column)?;
+                    rewrite_totals = true;
+                    total_column = Some(i);
+                    table.totals_functions[i] = None;
+                    table.totals_labels[i] = Some(label);
                 }
                 TableChange::Rename { name, .. } => {
                     if name == old.name {
@@ -1518,6 +1538,65 @@ pub(crate) fn auto_expansion(host: &HostState, at: CellKey) -> Option<Vec<CellEd
         }
     }
     Some(edits)
+}
+
+/// What an entry in the header or the total row of a table changes in the table: a header renames its column, and the
+/// total row keeps a text or a calculation. `text` was typed and `input` is what a cell makes of it, or `None` when the
+/// cell is emptied. `None` where the entry is one like any other, or one this layer has no place for.
+pub fn prepare_edge_entry(
+    host: &HostState,
+    at: CellKey,
+    text: &str,
+    input: Option<&CellInput>,
+) -> Result<Option<Vec<CellEdit>>, String> {
+    let Some(table) = host.model().definitions().tables().iter().find(|table| table.area.contains(at)) else {
+        return Ok(None);
+    };
+    let (part, column) = (table.part.clone(), at.column());
+    let index = (column - table.area.first().column()) as usize;
+    let change = if table.header_rows > 0 && at.row() == table.area.first().row() {
+        let others: Vec<String> = table.columns.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, name)| name.clone()).collect();
+        let name = match input {
+            None => calc_doc_model::free_column_name(&others),
+            // A header holds a text, so a formula would have to be calculated first.
+            Some(CellInput::Formula(_)) => return Ok(None),
+            Some(CellInput::Text(typed)) => typed.text().to_string_lossy(),
+            Some(_) => text.trim().to_uppercase(),
+        };
+        let taken = others.iter().any(|other| calc_value::workbook_names_equal(other, &name));
+        let name = if taken { calc_doc_model::numbered_duplicate(&name, &others) } else { name };
+        if name == table.columns[index] {
+            return Ok(None);
+        }
+        TableChange::RenameColumn { part, column, name }
+    } else if table.totals_rows > 0 && at.row() == table.area.last().row() {
+        match input {
+            None => TableChange::Total { part, column, function: String::new() },
+            Some(CellInput::Text(typed)) => TableChange::TotalLabel { part, column, label: typed.text().to_string_lossy() },
+            Some(CellInput::Formula(formula)) => {
+                let Some(function) = total_function(table, index, &formula.text().to_string_lossy()) else { return Ok(None) };
+                TableChange::Total { part, column, function: function.into() }
+            }
+            Some(_) => return Ok(None),
+        }
+    } else {
+        return Ok(None);
+    };
+    prepare(host, host.revision().get(), change).map(Some)
+}
+
+/// The function of the total row that `formula` is in the column `index`, with or without the table's name.
+fn total_function(table: &Table, index: usize, formula: &str) -> Option<&'static str> {
+    let plain = |formula: &str| formula.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+    let typed = plain(formula);
+    ["average", "countNums", "count", "max", "min", "stdDev", "sum", "var"].into_iter().find(|function| {
+        let mut one = table.clone();
+        one.totals_functions[index] = Some((*function).into());
+        let Some(CellInput::Formula(own)) = total_input(&one, index) else { return false };
+        let own = plain(&own.text().to_string_lossy());
+        let name = plain(&table.display_name);
+        typed == own || typed == own.replacen(&format!(",{name}["), ",[", 1)
+    })
 }
 
 /// The merged areas that `operations` give each worksheet.

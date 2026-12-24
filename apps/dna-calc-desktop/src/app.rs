@@ -29,24 +29,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-struct UserFormPresenter(isize);
-struct UserFormView(calc_platform_desktop::form_window::FormWindow);
-
-impl calc_vba::forms::FormPresenter for UserFormPresenter {
-    fn present(&self, form: &calc_vba::forms::FormWindow) -> Result<Rc<dyn calc_vba::forms::FormView>, String> {
-        let view = calc_platform_desktop::form_window::FormWindow::open(self.0, &form.caption, form.geometry, form.start_up_position)?;
-        Ok(Rc::new(UserFormView(view)))
-    }
-}
-
-impl calc_vba::forms::FormView for UserFormView {
-    fn visible(&self) -> bool { self.0.visible() }
-    fn close(&self) { self.0.close(); }
-    fn corner(&self) -> Option<[f32; 2]> { self.0.corner() }
-    fn set_caption(&self, caption: &str) -> Result<(), String> { self.0.set_caption(caption) }
-    fn wait_until_closed(&self) -> Result<(), String> { self.0.wait_until_closed() }
-}
-
 /// What the command line asks of app mode.
 struct Options {
     /// Navigate here (the harness's bundle server), instead of mapping `assets`.
@@ -84,9 +66,6 @@ struct Options {
     /// `--macros off|guarded|unguarded`: pins the macro security level for this run (`safe` is
     /// accepted as an alias for `guarded`).
     macros: Option<calc_macro_security::MacroSecurity>,
-    /// UserForms run on the CalcForms library and the page draws them; `--forms dnacalc` brings the
-    /// older windows back until those have gone.
-    calcforms: bool,
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
     debug_vba: bool,
@@ -111,7 +90,6 @@ fn options(args: &[String]) -> Result<Options, String> {
         headless: false,
         trust_macros: false,
         macros: None,
-        calcforms: true,
         debug_vba: false,
     };
     let mut args = args.iter().enumerate();
@@ -143,13 +121,6 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
             "--debug-vba" => o.debug_vba = true,
-            "--forms" => {
-                o.calcforms = match value()?.as_str() {
-                    "dnacalc" => false,
-                    "calcforms" => true,
-                    text => return Err(format!("--forms is dnacalc or calcforms, not {text}")),
-                }
-            }
             "--macros" => {
                 let text = value()?;
                 o.macros = Some(
@@ -922,7 +893,6 @@ Open the download page now?"
         } else {
             shell.show(o.size.0, o.size.1);
         }
-        calc_vba::forms::set_form_presenter(Some(Rc::new(UserFormPresenter(frame as isize))));
     }
     let user_data = std::env::var_os("DNACALC_WEBVIEW2_DATA")
         .map(PathBuf::from)
@@ -1104,7 +1074,7 @@ Open the download page now?"
         replaying: Cell::new(false),
         forms: RefCell::default(),
     });
-    if o.calcforms && app.web.is_some() {
+    if app.web.is_some() {
         let weak = Rc::downgrade(&app);
         *app.forms.borrow_mut() = Some(calc_vba::calcforms::MessageLink::start(move |message| {
             if let Some(app) = weak.upgrade() {

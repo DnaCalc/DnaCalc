@@ -243,7 +243,7 @@ pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch,
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks};
 pub use shown::{shown_formula, shown_formula_text};
-pub use entry_format::{shows_percent, EntryRoute, TypedEntry};
+pub use entry_format::{entered, shows_percent, EntryRoute, TypedEntry};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};
 pub use runtime::window_table::WindowView;
@@ -349,7 +349,7 @@ pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, Re
 
 mod table_formats;
 mod tables;
-pub use tables::TableChange;
+pub use tables::{TableChange, prepare_edge_entry};
 /// DrawingML colour modifiers.
 pub mod shape_colour;
 mod shapes;

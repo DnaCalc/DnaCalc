@@ -5635,12 +5635,10 @@ End Function
     ).unwrap().unwrap();
     let debugger = project.debugger().unwrap();
     let document = debugger.modules().iter().find(|module| module.name == "Sheet1").unwrap();
-    assert!(document.text.contains("Property Get RunButton() As Variant"));
-    assert!(document.text.contains("Dim target As MSForms.CommandButton"));
-    assert!(document.text.contains("Dim target As MSForms.CheckBox"));
+    assert!(document.text.contains("RunButton As MSForms.CommandButton"), "{}", document.text);
     let edited = document.code(&document.text.replace("= 99", "= 101"));
     assert!(edited.contains("= 101"));
-    assert!(!edited.contains("Property Get RunButton"));
+    assert!(!edited.contains("RunButton As"), "{edited}");
 
     for backend in backends() {
         let mut session = opened(&bytes, name);
@@ -5653,19 +5651,13 @@ End Function
             project.run_procedure(&mut session, "Api.Independent", &[]).outcome,
             Outcome::Success(ProcedureResult::Number(17.)),
         );
-        for (entry, control) in [
-            ("Api.BareName", "RunButton"),
-            ("Api.MeName", "RunButton"),
-            ("Api.QualifiedName", "RunButton"),
-            ("Api.EmbeddedProperty", "RunButton"),
-            ("Api.LateName", "RunButton"),
-            ("Api.DefaultValue", "Flag"),
-            ("Api.QualifiedDefault", "Flag"),
-        ] {
-            let outcome = project.run_procedure(&mut session, entry, &[]).outcome;
-            assert!(matches!(&outcome, Outcome::Refused { reason, .. }
-                if reason.contains(control) && reason.contains("dc-9zeyv")), "{backend:?}: {entry}: {outcome:?}");
+        for entry in ["BareName", "MeName", "QualifiedName", "LateName", "DefaultValue", "QualifiedDefault"] {
+            let outcome = project.run_procedure(&mut session, &format!("Api.{entry}"), &[]).outcome;
+            assert!(matches!(outcome, Outcome::Success(_)), "{backend:?}: {entry}: {outcome:?}");
         }
+        // What Excel adds to a control on a sheet is only on its OLEObject.
+        let place = project.run_procedure(&mut session, "Api.EmbeddedProperty", &[]).outcome;
+        assert!(matches!(&place, Outcome::Failed(reason) if reason.contains("TopLeftCell")), "{place:?}");
         let wrong_sheet = project.run_procedure(&mut session, "Api.WrongSheet", &[]).outcome;
         assert!(matches!(&wrong_sheet, Outcome::Failed(reason) if reason.contains("RunButton"))
             || matches!(wrong_sheet, Outcome::RuntimeError { number: 438, .. }), "{wrong_sheet:?}");
@@ -5839,7 +5831,7 @@ End Sub
         let mut session = opened(&bytes, name);
         let runtime = calc_host::automation::HostRuntime::new();
         let placement = calc_host_vba::Placement::new_book_in(&runtime)
-            .with_context(calc_vba::LoadContext::default().with_calcforms());
+            .with_context(calc_vba::LoadContext::default());
         let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, Some(backend))
             .unwrap()
             .unwrap();
@@ -5911,7 +5903,7 @@ End Sub
         let mut session = opened(&bytes, name);
         let runtime = calc_host::automation::HostRuntime::new();
         let placement = calc_host_vba::Placement::new_book_in(&runtime)
-            .with_context(calc_vba::LoadContext::default().with_calcforms());
+            .with_context(calc_vba::LoadContext::default());
         let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, Some(backend))
             .unwrap()
             .unwrap();
@@ -6303,9 +6295,12 @@ fn dc_3ir9d_multipage_tabstrip_and_spin_button_from_a_saved_form() {
     let script = std::rc::Rc::new(crate::userforms::Script::default());
     script.inputs.borrow_mut().extend(
         [
-            r#"{"event":"change","control":"MultiPage1","value":"1"}"#,
-            r#"{"event":"spin","control":"SpinButton1","key":"up"}"#,
-            r#"{"event":"close"}"#,
+            // The second tab of the MultiPage, then the upper arrow of the SpinButton.
+            "mouse\tmousedown\t56\t164\t1\t0",
+            "mouse\tmouseup\t56\t164\t1\t0",
+            "mouse\tmousedown\t307\t78\t1\t0",
+            "mouse\tmouseup\t307\t78\t1\t0",
+            "close",
         ]
         .map(String::from),
     );
@@ -6327,15 +6322,6 @@ fn dc_3ir9d_multipage_tabstrip_and_spin_button_from_a_saved_form() {
         }
     };
     assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {}", record.outcome, text(1));
-    let model: serde_json::Value = serde_json::from_str(&script.models.borrow()[0]).unwrap();
-    let control = |name: &str| model["controls"].as_array().unwrap().iter().find(|c| c["name"] == name).cloned().unwrap();
-    let pages: Vec<_> = control("MultiPage1")["pages"].as_array().unwrap().iter().map(|p| (p["name"].clone(), p["caption"].clone())).collect();
-    assert_eq!(pages, [(serde_json::json!("Page1"), serde_json::json!("Page1")), (serde_json::json!("Page2"), serde_json::json!("Page2"))]);
-    assert_eq!((control("TextBox4")["parent"].clone(), control("TextBox4")["page"].clone()), (serde_json::json!("MultiPage1"), serde_json::json!(0)));
-    assert_eq!(control("CheckBox3")["page"], serde_json::json!(1));
-    assert_eq!(control("TabStrip1")["pages"].as_array().unwrap().len(), 2);
-    // The MultiPage's own tab strip is not a control of the form.
-    assert!(model["controls"].as_array().unwrap().iter().all(|c| c["name"] != ""), "{model}");
     assert_eq!(text(1), "2:Page2:0:2:Tab1:100");
     assert_eq!(text(2), "page 1 Page2");
     assert_eq!(text(3), "up 1");
