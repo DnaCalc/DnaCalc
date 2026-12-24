@@ -7,8 +7,13 @@
 
 mod form;
 pub mod runtime;
+#[cfg(feature = "page")]
 mod view;
+pub mod wire;
 
 pub use form::{Arrow, Captions, Choose, Control, Event, FONT_SIZE, Face, Form, Kind, Look, MenuItem, MenuRow, Pick, Place, SheetTab, TreeRow, Value};
-pub use runtime::{SCROLL_BAR, TREE_ROW, gallery_size, menu_row_top, menu_size, ready, text_size, warm, warm_soon};
+pub use runtime::{SCROLL_BAR, TREE_ROW, Board, gallery_size, menu_row_top, menu_size, text_size, warm};
+#[cfg(feature = "page")]
+pub use runtime::{ready, warm_soon};
+#[cfg(feature = "page")]
 pub use view::{FormView, Handle, KeyFilter};
