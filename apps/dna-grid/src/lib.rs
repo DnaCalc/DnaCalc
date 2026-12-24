@@ -52,6 +52,7 @@ mod headings;
 mod fitting;
 mod focus_cell;
 mod invalid_circles;
+mod form_controls;
 mod live_controls;
 mod object_arrange;
 mod object_drag;
@@ -4334,6 +4335,7 @@ fn worksheet(
             {editable.then(|| column_entries::view(session))}
             {editable.then(|| object_menu::view(session))}
             {editable.then(|| live_controls::keys(session, focus))}
+            {editable.then(|| form_controls::follow(session))}
             {editable.then(|| object_draw::chooser(session))}
             {editable.then(|| cell_menu::view(session, worksheet_window))}
             {move || move_preview.get().map(|preview| view! {

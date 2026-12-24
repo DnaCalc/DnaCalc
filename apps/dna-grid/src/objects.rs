@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) use super::object_drag::Drawn;
+use super::form_controls::{self, Bars};
 use super::live_controls::{self, Controls, Face};
 use super::object_drag::{self, Grip, HANDLES, Placed};
 
@@ -165,6 +166,8 @@ struct PaintedObject {
     description: String,
     title: String,
     visual: Visual,
+    /// The drawing whose macro a click runs.
+    runs: Option<u32>,
 }
 
 enum Visual {
@@ -308,11 +311,13 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             description: chart.description.filter(|text| !text.is_empty()).unwrap_or(chart.image.label),
             title,
             visual: Visual::Image { url: chart.image.data_url, picture: None },
+            runs: None,
         })
     }).chain(objects.drawings.into_iter().filter_map(|shape| {
         if shape.hidden || control_ids.contains(&shape.id) {
             return None;
         }
+        let runs = shape.has_macro.then_some(shape.id);
         if let Some(control) = shape.control {
             return Some((shape.layer, PaintedObject {
                 source: SourceRef::Object { sheet, name: shape.name.clone() },
@@ -320,6 +325,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 description: shape.description.filter(|text| !text.is_empty()).unwrap_or_else(|| shape.name.clone()),
                 title: shape.name,
                 visual: Visual::Live(control),
+                runs: None,
             }));
         }
         if shape.kind != DrawingKind::Picture {
@@ -330,6 +336,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 description: shape.description.filter(|text| !text.is_empty()).unwrap_or_else(|| shape.name.clone()),
                 title: shape.name,
                 visual: Visual::Shape { drawn: shape.appearance?, images },
+                runs,
             }));
         }
         let style = PictureStyle::of(&shape)?;
@@ -345,6 +352,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 url: data.data_url?,
                 picture: Some(style),
             },
+            runs,
         }))
     })).collect();
     drawn.sort_by_key(|&(layer, _)| layer);
@@ -356,6 +364,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 .unwrap_or_else(|| control.name.clone()),
             title: control.name.clone(),
             visual: Visual::Control(Box::new(control)),
+            runs: None,
         })
     })).collect()
 }
@@ -549,10 +558,10 @@ pub(super) fn layer(
                 let title = object.title.clone();
                 let picture = object.visual.picture();
                 let control = object.visual.control();
-                // Only the linked logical checkbox has an operation in Classic.
-                // All other faces select the object without changing its link.
-                let checkbox = control.filter(|c| c.kind == "CheckBox" && matches!(c.linked_value, Some(RawValue::Logical(_))));
-                let toggle = checkbox.map(|c| c.id);
+                let checkbox = control.filter(|c| c.kind == "CheckBox");
+                let option = control.filter(|c| c.kind == "Radio");
+                // A check box that only turns its linked cell over is an edit of that cell.
+                let toggle = checkbox.filter(|c| !c.has_macro && matches!(c.linked_value, Some(RawValue::Logical(_)))).map(|c| c.id);
                 let is_chart = matches!(object.visual, Visual::Image { picture: None, .. });
                 let shape = matches!(object.visual, Visual::Shape { .. });
                 let selected_now = move || session.selection().is_some_and(|selection| {
@@ -585,6 +594,13 @@ pub(super) fn layer(
                     }))
                 });
                 let press_target = object.source.clone();
+                // A drawing with a macro is moved once Ctrl+click has selected it, as in Excel.
+                let runs = object.runs;
+                let held = name.clone();
+                let runs_now = move || runs.filter(|_| !session.selection().is_some_and(|selection| selection.target.object_names()
+                    .is_some_and(|(owner, names)| owner == sheet && names.contains(&held))));
+                let runs_click = runs_now.clone();
+                let used = control.cloned();
                 let transform = picture.map(PictureStyle::transform)
                     .or_else(|| (shape && object.visual.degrees() != 0.0).then(|| format!("rotate({}deg)", object.visual.degrees())));
                 let inside = match &object.visual {
@@ -602,12 +618,32 @@ pub(super) fn layer(
                     Visual::Live(_) => return None,
                     Visual::Control(c) => {
                         let markup = control_face(c, width, height, layout.scale);
-                        view! { <span aria-hidden="true" style:pointer-events="none" use:styled=markup/> }.into_any()
+                        let pressed = c.clone();
+                        let bars = session.mounted::<Bars>();
+                        view! {
+                            <span aria-hidden="true" class="dna-control-face" use:styled=markup
+                                on:pointerdown=move |event| bars.press(session, sheet, &pressed, &event)/>
+                        }.into_any()
                     }
                 };
+                let choices = control.filter(|control| control.kind == "Drop").map(|control| {
+                    let (target, menu_target) = (object.source.clone(), object.source.clone());
+                    form_controls::choices(
+                        session, sheet, control, &object.description, [left, top, width, height].map(pixels),
+                        move || {
+                            let _ = session.run(&Invocation {
+                                command: CommandId::new("grid.select-object"),
+                                args: serde_json::json!((&target, true)),
+                            });
+                        },
+                        move |event| super::object_menu::on_context(session, &menu_target, event),
+                        move || if let Some(grid) = focus.get_untracked() { let _ = grid.focus(); },
+                    )
+                });
+                let marked = checkbox.or(option).is_some();
                 let class = [
                     Some("dna-sheet-object"), picture.map(|_| "dna-sheet-picture"), checkbox.map(|_| "dna-sheet-checkbox"),
-                    shape.then_some("dna-sheet-shape"), control.map(|_| "dna-sheet-control"),
+                    shape.then_some("dna-sheet-shape"), runs.map(|_| "dna-sheet-runs"), control.map(|_| "dna-sheet-control"),
                 ].into_iter().flatten().collect::<Vec<_>>().join(" ");
                 Some(view! {
                     // No more than 26 attributes and listeners: leptos panics while it draws one more.
@@ -618,10 +654,10 @@ pub(super) fn layer(
                         data-worksheet-control=control.is_some().then_some(name.clone()) title=title
                         aria-label=(shape || control.is_some()).then(|| object.description.clone())
                         aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")
-                        role=checkbox.map(|_| "checkbox")
-                        aria-checked=checkbox.map(|c| (c.checked == "Checked").to_string())
+                        role=checkbox.map(|_| "checkbox").or(option.map(|_| "radio"))
+                        aria-checked=checkbox.or(option).map(|c| (c.checked == "Checked").to_string())
                         data-object-selected=move || selected_now().to_string()
-                        aria-pressed=move || toggle.is_none().then(|| {
+                        aria-pressed=move || (!marked).then(|| {
                             session.selection().is_some_and(|selection| selection.target.object_names()
                                 .is_some_and(|(owner, names)| owner == sheet && names.contains(&pressed)))
                                 .to_string()
@@ -629,12 +665,28 @@ pub(super) fn layer(
                         style:left=move || pixels(across().map_or(left, |rect| if rect.width == width && rect.height == height { rect.x } else { left }))
                         style:top=move || pixels(down().map_or(top, |rect| if rect.width == width && rect.height == height { rect.y } else { top }))
                         style:width=pixels(width) style:height=pixels(height) style:transform=transform
-                        on:pointerdown=move |event| if movable { object_drag::press(session, &press_target, Grip::Move, locked, &event) }
+                        on:pointerdown=move |event| if movable && (event.ctrl_key() || runs_now().is_none()) { object_drag::press(session, &press_target, Grip::Move, locked, &event) }
                         on:contextmenu=move |event| super::object_menu::on_context(session, &context_target, event)
                         on:dblclick=move |_| super::object_draw::double_click(session, &double_target)
                         on:click=move |event: leptos::ev::MouseEvent| {
                             if object_drag::ends(session) {
                                 return;
+                            }
+                            if !event.ctrl_key() && toggle.is_none() {
+                                let how = match (&used, runs_click()) {
+                                    (Some(control), _) => form_controls::click(control, &event).map(|how| (control.id, how)),
+                                    (None, Some(id)) => Some((id, Some(calc_skin::ObjectUse::Press))),
+                                    (None, None) => None,
+                                };
+                                if let Some((id, how)) = how {
+                                    if let Some(how) = how {
+                                        form_controls::send(session, sheet, id, how);
+                                    }
+                                    if let Some(grid) = focus.get_untracked() {
+                                        let _ = grid.focus();
+                                    }
+                                    return;
+                                }
                             }
                             let invocation = match toggle.filter(|_| !event.ctrl_key()) {
                                 Some(id) => Invocation {
@@ -657,6 +709,7 @@ pub(super) fn layer(
                             style:width=pixels(rect.width) style:height=pixels(rect.height)></span>
                     })}
                     {handles}
+                    {choices}
                 }.into_any())
             }).collect();
             if fragments.is_empty() {

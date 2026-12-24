@@ -27,9 +27,6 @@
 /* It stands at the end of the title bar, so it opens towards the middle. */
 .dna-view-menu .dna-bar-menu { inset-inline-start: auto; inset-inline-end: 0; }
 .dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: auto 100%; }
-.dna-view-menu .dna-bar-menu .dna-bar-item { border-color: transparent; background: none; color: var(--dna-ink); }
-.dna-view-menu .dna-bar-menu .dna-bar-item:is(:hover, :focus-visible), .dna-view-menu [data-open=true] > .dna-bar-item { background: var(--dna-paper-2); }
-.dna-view-menu .dna-bar-menu .dna-bar-item::before { content: ""; display: inline-block; inline-size: 1.2rem; }
 .dna-view-menu [aria-checked="true"]::before { content: "✓"; }
 .dna-book-found { display: contents; list-style: none; }
 .dna-book-found li { display: contents; }
@@ -56,8 +53,6 @@
 /* The title bar's own buttons are part of the bar. What opens from it is paper again. */
 .dna-workbook .dna-book-mast button { border-color: transparent; background: none; color: inherit; }
 .dna-workbook .dna-book-mast button:is(:hover, :focus-visible), .dna-workbook .dna-view-menu .dna-bar > .dna-bar-entry[data-open=true] > .dna-bar-item { background: color-mix(in srgb, var(--dna-chrome-ink) 16%, transparent); }
-.dna-workbook .dna-book-mast .dna-bar-menu button { color: var(--dna-ink); }
-.dna-workbook .dna-book-mast .dna-bar-menu button:is(:hover, :focus-visible), .dna-workbook .dna-book-mast .dna-bar-menu [data-open=true] > button { background: var(--dna-paper-2); }
 .dna-book-own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); }
 .dna-book-view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); padding-inline-start: var(--dna-gap-1); border-inline-start: 1px solid var(--dna-line); }
 .dna-workbook .dna-book-own button { border-color: transparent; background: none; }
@@ -320,6 +315,9 @@
     touch-action: none;
 }
 .dna-sheet-object.dna-sheet-control { background: transparent; }
+.dna-sheet-object.dna-sheet-runs { cursor: pointer; }
+/* The browser's own list opens from the face of a combo box, which stays in sight under it. */
+.dna-sheet-choices { position: absolute; opacity: 0; pointer-events: auto; cursor: pointer; font: 11px "Segoe UI", Tahoma, sans-serif; }
 /* An ActiveX control draws itself; its open list lies over the objects after it. */
 .dna-workbook .dna-sheet-object.dna-live-control { background: transparent; overflow: hidden; }
 .dna-sheet-object.dna-live-control img { inset: 0; }
@@ -1132,8 +1130,7 @@
 .dna-workbook .dna-book-bars .dna-bar-item, .dna-workbook .dna-book-bars .dna-bar-arrow { border-color: transparent; background: none; }
 .dna-workbook .dna-book-bars :is(.dna-bar-item, .dna-bar-arrow):is(:hover, :focus-visible):not([aria-disabled=true]),
 .dna-workbook .dna-book-bars :is([aria-pressed=true], [data-open=true] > .dna-bar-item) { border-color: var(--dna-line); background: var(--dna-paper); }
-.dna-workbook .dna-book-bars .dna-bar-menu { padding: 0.2rem; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
-.dna-workbook .dna-book-bars .dna-bar-menu .dna-bar-item:is(:hover, :focus-visible), .dna-workbook .dna-book-bars .dna-bar-menu [data-open=true] > .dna-bar-item { background: var(--dna-paper-2); }
+.dna-workbook .dna-book-bars .dna-bar-menu { box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
 .dna-ribbon-tabs { display: flex; flex-wrap: wrap; }
 .dna-ribbon-tabs > [role=tablist] { display: contents; }
 .dna-workbook .dna-ribbon-tabs button { padding: 0.3rem 0.7rem; border-color: transparent; border-block-end-width: 2px; border-radius: 0; background: none; }
@@ -1142,11 +1139,6 @@
 .dna-workbook .dna-ribbon-tabs .dna-ribbon-fold { margin-inline-start: auto; padding: 0.3rem 0.5rem; }
 /* A light line between the groups. */
 .dna-workbook .dna-book-bars .dna-bar-separator { border-color: var(--dna-line); }
-/* Room at the start of a menu for its marks and pictures. */
-.dna-book-bars .dna-bar-menu:not([data-palette]) > .dna-bar-entry > .dna-bar-item { position: relative; padding-inline-start: 1.9rem; }
-.dna-book-bars .dna-bar-menu > .dna-bar-entry > .dna-bar-item > :is(.dna-bar-icon, .dna-bar-sample) { position: absolute; inset-inline-start: 0.45rem; inset-block-start: calc(50% - 0.5rem); }
-.dna-book-bars .dna-bar-menu .dna-bar-item[aria-checked=true]::before { content: "✓"; position: absolute; inset-inline-start: 0.6rem; }
-.dna-book-bars .dna-bar-menu .dna-bar-label { margin-inline-start: 0; }
 .dna-book-deck[hidden] { display: none; }
 @media (max-width: 48rem) {
     .dna-book-work:has(> [data-slot=companion]) { flex-direction: column; }
@@ -1513,28 +1505,14 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-bar-item[aria-disabled="true"] { opacity: 0.55; }
 .dna-bar-item[aria-pressed="true"], .dna-bar-item[aria-checked="true"],
 .dna-bar-entry[data-open="true"] > .dna-bar-item { background: var(--dna-ink-3); }
-.dna-bar-item kbd { margin-inline-start: 1.5rem; float: right; font: inherit; opacity: 0.7; }
 .dna-bar-separator { flex: none; align-self: stretch; border-inline-start: 1px solid var(--dna-ink-3); margin-inline: 0.2rem; }
-.dna-bar-field { display: inline-flex; flex: none; align-items: center; gap: 0.3rem; }
-.dna-ribbon .dna-bar-caption { min-inline-size: 2.7rem; }
-/* A box to type in, with its choices under the arrow. */
-.dna-bar-box { position: relative; display: inline-flex; inline-size: 4.2rem; block-size: 1.6rem; margin-inline-end: 0.15rem; }
-.dna-bar-box[data-wide=true] { inline-size: 9.5rem; }
-.dna-workbook .dna-bar-box > input { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; padding-inline: 0.3rem 1.3rem; }
-.dna-bar-box > select { position: absolute; inset-block: 1px; inset-inline-end: 1px; inline-size: 1.2rem; border: 0; background: transparent; color: var(--dna-ink); }
 .dna-bar-menu {
     position: absolute;
     inset-block-start: 100%;
     inset-inline-start: 0;
     z-index: 40;
-    display: grid;
-    grid-auto-rows: min-content;
     inline-size: max-content;
-    min-inline-size: 11rem;
-    padding: 0.25rem;
-    border: 1px solid var(--dna-ink-3);
     background: var(--dna-paper);
-    color: var(--dna-ink);
 }
 /* A view's own menu at the point of a right click: one open menu, without the bar and the button that hold it. */
 .dna-context-menu { position: fixed; z-index: 60; }
@@ -1542,24 +1520,14 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-context-menu > .dna-bar > .dna-bar-entry { display: block; }
 .dna-workbook .dna-context-menu > .dna-bar > .dna-bar-entry > .dna-bar-item { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .dna-context-menu > .dna-bar > .dna-bar-entry > .dna-bar-menu { inset-block-start: 0; }
-.dna-workbook .dna-context-menu .dna-bar-menu { padding: 0.2rem; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
-.dna-workbook .dna-context-menu .dna-bar-menu .dna-bar-item { border-color: transparent; background: none; color: var(--dna-ink); }
-.dna-workbook .dna-context-menu .dna-bar-menu .dna-bar-item:is(:hover, :focus-visible), .dna-workbook .dna-context-menu .dna-bar-menu [data-open=true] > .dna-bar-item { background: var(--dna-paper-2); }
-/* A menu of colors: what applies none of them, then the colors eight to a row. */
-/* A menu of many entries, as the functions of a category, scrolls. */
-.dna-bar-menu[data-long] { max-block-size: min(34rem, 70vh); overflow-y: auto; }
-.dna-bar-menu .dna-bar-entry { display: flex; }
-.dna-bar-menu .dna-bar-entry[hidden] { display: none; }
-.dna-bar-menu .dna-bar-item { flex: 1; }
-.dna-bar-menu .dna-bar-separator { border-inline-start: 0; border-block-start: 1px solid var(--dna-ink-3); margin: 0.2rem 0; }
+.dna-workbook .dna-context-menu .dna-bar-menu { box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
 .dna-bar-menu .dna-bar-menu { inset-block-start: 0; inset-inline-start: 100%; }
 /* A menu without room towards the end of the window opens the other way. */
 .dna-bar-menu[data-side=end] { inset-inline: auto 0; }
 .dna-bar-menu .dna-bar-menu[data-side=end] { inset-inline: auto 100%; }
-.dna-bar-menu [data-kind="menu"] > .dna-bar-item::after { content: "▸"; margin-inline-start: 1rem; }
 
 /* A menu whose rows CalcForms draws (dna-kit's menu_form.rs). */
-.dna-workbook .dna-bar-menu[data-form] { display: block; padding: 0; border: 0; min-inline-size: 0; max-block-size: none; overflow: visible; }
+.dna-menu-form { position: relative; }
 .dna-bar-menu .dna-menu-anchor { position: absolute; inset-inline: 0; display: block; block-size: 0; }
 
 /* A ribbon tab is one CalcForms form (dna-kit's ribbon_form.rs). Over it the page draws what opens from it. */

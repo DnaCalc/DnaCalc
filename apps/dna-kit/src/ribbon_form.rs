@@ -351,42 +351,148 @@ pub(crate) fn toolbar_widths(nodes: &[CommandNode]) -> Option<Vec<i32>> {
     }).collect())
 }
 
+/// The boxes to type in of a form of a bar: what is typed and not entered yet, and what their keys do.
+#[derive(Clone, Copy)]
+pub(crate) struct Boxes {
+    bar: Bar,
+    typed: RwSignal<BTreeMap<String, String>>,
+    /// The bar's node of that name.
+    node: Callback<String, Option<CommandNode>>,
+}
+
+impl Boxes {
+    pub fn new(bar: Bar, node: Callback<String, Option<CommandNode>>) -> Self {
+        Self { bar, typed: RwSignal::new(BTreeMap::new()), node }
+    }
+
+    /// The box of one node, without its place.
+    pub fn control(self, node: &CommandNode) -> Control {
+        self.typed.with(|typed| control(self.bar, node, &self.bar.look(node), None, typed))
+    }
+
+    fn put(self, id: String, text: String) {
+        self.typed.try_update(|typed| drop(typed.insert(id, text)));
+    }
+
+    /// Does nothing once the form is gone: the page tells of the focus that a closed menu lost afterwards.
+    fn take_back(self, id: &str) {
+        if self.typed.try_with_untracked(|typed| typed.contains_key(id)) == Some(true) {
+            self.typed.try_update(|typed| drop(typed.remove(id)));
+        }
+    }
+
+    /// Runs a box's command with the choice of that name, or with the text as it is.
+    fn enter(self, id: &str, text: &str) {
+        let Some(node) = self.node.run(id.to_owned()) else { return };
+        let wanted = text.trim();
+        let value = node.choices.iter().find(|choice| choice.label.eq_ignore_ascii_case(wanted)).map(|choice| choice.value.clone());
+        self.take_back(id);
+        let free = (node.kind == NodeKind::Combo).then(|| Value::String(text.to_owned()));
+        if let Some(value) = value.or(free) {
+            self.bar.choose.run((id.to_owned(), value));
+        }
+    }
+
+    /// Keeps what was typed. Gives whether the event was that.
+    pub fn hear(self, event: &Event) -> bool {
+        let Event::Changed { id, value: Shown::Text(text) } = event else { return false };
+        self.put(id.clone(), text.clone());
+        true
+    }
+
+    /// The keys in a box: Enter applies what is in it, the arrows walk its choices, Escape leaves it.
+    pub fn key(self, input: &KeyInput, id: Option<String>, form: Signal<Form>) -> bool {
+        if input.composing || input.alt || input.ctrl || input.meta {
+            return false;
+        }
+        let Some(id) = id else { return false };
+        let Some(node) = self.node.run(id.clone()).filter(|node| matches!(node.kind, NodeKind::Combo | NodeKind::List)) else { return false };
+        let now = form.with_untracked(|form| match &form.controls.iter().find(|control| control.id == id)?.value {
+            Shown::Text(text) => Some(text.clone()),
+            _ => None,
+        }).unwrap_or_default();
+        match input.key.as_str() {
+            "Enter" => self.enter(&id, &now),
+            "Escape" => {
+                self.take_back(&id);
+                self.bar.leave.run(());
+            }
+            key @ ("ArrowDown" | "ArrowUp") => {
+                let at = node.choices.iter().position(|choice| choice.label == now);
+                let to = match (at, key) {
+                    (Some(at), "ArrowDown") => at + 1,
+                    (Some(at), _) => at.wrapping_sub(1),
+                    (None, _) => 0,
+                };
+                if let Some(choice) = node.choices.get(to) {
+                    self.put(id, choice.label.clone());
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// A box that is left shows what the selection has.
+    pub fn left(self, event: &leptos::ev::FocusEvent) {
+        use leptos::wasm_bindgen::JsCast;
+        let target = event.target().and_then(|target| target.dyn_into::<web_sys::Element>().ok());
+        if let Some(id) = target.and_then(|target| target.get_attribute("data-node")) {
+            self.take_back(&id);
+        }
+    }
+
+    /// The lists of the boxes of a form, over their arrows. `place` says where a control stands, in CSS pixels.
+    pub fn lists(self, form: Signal<Form>, place: impl Fn(&str) -> Option<[f64; 4]> + Copy + Send + Sync + 'static) -> impl IntoView {
+        let shown = Memo::new(move |_| form.with(|form| form.controls.iter()
+            .filter(|control| control.kind == Kind::Combo && control.shown && control.enabled)
+            .map(|control| control.id.clone()).collect::<Vec<_>>()));
+        let side = move |id: String, at: usize| move || place(&id).map(|place| format!("{}px", place[at]));
+        let list = move |id: String| {
+            let node = self.node.run(id.clone()).filter(|node| !node.choices.is_empty())?;
+            let picked = id.clone();
+            let labels = StoredValue::new(node.choices.iter().map(|choice| choice.label.clone()).collect::<Vec<_>>());
+            Some(view! {
+                <select class="dna-ribbon-choices" data-node-choices=id.clone() tabindex="-1" aria-label=format!("{} choices", node.label)
+                    style:left={let id = id.clone(); move || place(&id).map(|[x, _, w, _]| format!("{}px", x + w - 16.))}
+                    style:top=side(id.clone(), 1) style:height=side(id, 3)
+                    on:change=move |event| {
+                        let field: web_sys::HtmlSelectElement = event_target(&event);
+                        let label = field.value();
+                        // The same choice can be made again.
+                        field.set_selected_index(-1);
+                        if !label.is_empty() {
+                            self.enter(&picked, &label);
+                        }
+                    }>
+                    <option value="" selected=true hidden=true></option>
+                    {labels.get_value().into_iter().map(|label| view! { <option value=label.clone()>{label.clone()}</option> }).collect_view()}
+                </select>
+            })
+        };
+        view! { <For each=move || shown.get() key=|id| id.clone() children=list /> }
+    }
+}
+
 /// Draws the groups of a bar's nodes. `kept` is the name under which the form waits while another tab is shown.
 pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept: String, full: impl Fn(usize) -> AnyView + Send + Sync + 'static) -> AnyView {
-    let typed = RwSignal::new(BTreeMap::<String, String>::new());
+    let node = move |id: &str| bar.shown.with_untracked(|tree| tree.iter().find(|node| node.id == id).cloned());
+    let boxes = Boxes::new(bar, Callback::new(move |id: String| node(&id)));
     let groups = StoredValue::new(groups);
     let made = Memo::new(move |_| {
         if !dna_forms::ready() {
             return (Form::default(), Vec::new());
         }
-        groups.with_value(|groups| typed.with(|typed| form(bar, &title, groups, room, typed)))
+        groups.with_value(|groups| boxes.typed.with(|typed| form(bar, &title, groups, room, typed)))
     });
     let broken = RwSignal::new(None::<String>);
     crate::dialog::canvas::warm_after(std::time::Duration::from_millis(20), move |reason| {
         let _ = broken.try_set(Some(reason));
     });
-    let node = move |id: &str| bar.shown.with_untracked(|tree| tree.iter().find(|node| node.id == id).cloned());
-    let current = move |id: &str| {
-        made.with_untracked(|(form, _)| match &form.controls.iter().find(|control| control.id == id)?.value {
-            Shown::Text(text) => Some(text.clone()),
-            _ => None,
-        })
-    };
-    // Runs a box's command with the choice of that name, or with the text as it is.
-    let enter = move |id: &str, text: &str| {
-        let Some(node) = node(id) else { return };
-        let wanted = text.trim();
-        let value = node.choices.iter().find(|choice| choice.label.eq_ignore_ascii_case(wanted)).map(|choice| choice.value.clone());
-        typed.update(|typed| drop(typed.remove(id)));
-        let free = (node.kind == NodeKind::Combo).then(|| Value::String(text.to_owned()));
-        if let Some(value) = value.or(free) {
-            bar.choose.run((id.to_owned(), value));
-        }
-    };
     // How often the pointer has clicked in a row: some commands stay on after the second click.
     let clicks = StoredValue::new(0);
     let on_event = Callback::new(move |event: Event| match event {
-        Event::Changed { id, value: Shown::Text(text) } => typed.update(|typed| drop(typed.insert(id, text))),
+        event if boxes.hear(&event) => {}
         Event::Pressed { id } if node(&id).is_some_and(|node| layout::is_arrow(&node)) => bar.flip(&id),
         Event::Pressed { id } => {
             let clicks = clicks.try_update_value(std::mem::take).unwrap_or_default();
@@ -400,35 +506,8 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
         },
         _ => {}
     });
-    // The keys in a box: Enter applies what is in it, the arrows walk its choices, Escape leaves it.
-    let on_key = Callback::new(move |(input, id): (KeyInput, Option<String>)| {
-        if input.composing || input.alt || input.ctrl || input.meta {
-            return false;
-        }
-        let Some(id) = id else { return false };
-        let Some(node) = node(&id).filter(|node| matches!(node.kind, NodeKind::Combo | NodeKind::List)) else { return false };
-        let now = current(&id).unwrap_or_default();
-        match input.key.as_str() {
-            "Enter" => enter(&id, &now),
-            "Escape" => {
-                typed.update(|typed| drop(typed.remove(&id)));
-                bar.leave.run(());
-            }
-            key @ ("ArrowDown" | "ArrowUp") => {
-                let at = node.choices.iter().position(|choice| choice.label == now);
-                let to = match (at, key) {
-                    (Some(at), "ArrowDown") => at + 1,
-                    (Some(at), _) => at.wrapping_sub(1),
-                    (None, _) => 0,
-                };
-                if let Some(choice) = node.choices.get(to) {
-                    typed.update(|typed| drop(typed.insert(id, choice.label.clone())));
-                }
-            }
-            _ => return false,
-        }
-        true
-    });
+    let shown = Memo::new(move |_| made.with(|(form, _)| form.clone()));
+    let on_key = Callback::new(move |(input, id): (KeyInput, Option<String>)| boxes.key(&input, id, shown.into()));
     // Where a control stands, for what the page draws over the form: menus, open groups and the lists of boxes.
     let place = move |id: &str| {
         made.with(|(form, _)| {
@@ -444,52 +523,17 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
     };
     // The whole node: the workbook fills some menus while they stand open.
     let open = Memo::new(move |_| bar.shown.with(|tree| tree.iter().find(|node| node.opens() && menu_open(bar, &node.id)).cloned()));
-    let lists = Memo::new(move |_| made.with(|(form, _)| form.controls.iter()
-        .filter(|control| control.kind == Kind::Combo && control.shown && control.enabled)
-        .map(|control| control.id.clone()).collect::<Vec<_>>()));
-    let list = move |id: String| {
-        let node = node(&id).filter(|node| !node.choices.is_empty())?;
-        let picked = id.clone();
-        let labels = StoredValue::new(node.choices.iter().map(|choice| choice.label.clone()).collect::<Vec<_>>());
-        Some(view! {
-            <select class="dna-ribbon-choices" data-node-choices=id.clone() tabindex="-1" aria-label=format!("{} choices", node.label)
-                style:left={let id = id.clone(); move || place(&id).map(|[x, _, w, _]| format!("{}px", x + w - 16.))}
-                style:top=side(id.clone(), 1) style:height=side(id, 3)
-                on:change=move |event| {
-                    let field: web_sys::HtmlSelectElement = event_target(&event);
-                    let label = field.value();
-                    // The same choice can be made again.
-                    field.set_selected_index(-1);
-                    if !label.is_empty() {
-                        enter(&picked, &label);
-                    }
-                }>
-                <option value="" selected=true hidden=true></option>
-                {labels.get_value().into_iter().map(|label| view! { <option value=label.clone()>{label.clone()}</option> }).collect_view()}
-            </select>
-        })
-    };
     let full = StoredValue::new(full);
     // A group that has room again needs its flyout no more.
     let flyout = Memo::new(move |_| room.flyout.get().filter(|at| place(&format!("{GROUP_BUTTON}{at}")).is_some()));
     let ready = Memo::new(move |_| made.with(|(form, _)| !form.controls.is_empty()));
-    let form = Memo::new(move |_| made.with(|(form, _)| form.clone()));
     view! {
         <div on:mousedown=move |event| clicks.set_value(event.detail()) class="dna-ribbon-form"
-            on:focusout=move |event: leptos::ev::FocusEvent| {
-                // A box that is left shows what the selection has.
-                let id = event.target().and_then(|target| {
-                    use leptos::wasm_bindgen::JsCast;
-                    target.dyn_into::<web_sys::Element>().ok()?.get_attribute("data-node")
-                });
-                if let Some(id) = id.filter(|id| typed.with_untracked(|typed| typed.contains_key(id))) {
-                    typed.update(|typed| drop(typed.remove(&id)));
-                }
-            }>
+            on:focusout=move |event| boxes.left(&event)>
             <Show when=move || ready.get()>
-                <FormView form=form handle=Handle::default() on_event=on_event on_key=on_key quiet=true keep=kept.clone()/>
+                <FormView form=shown handle=Handle::default() on_event=on_event on_key=on_key quiet=true keep=kept.clone()/>
             </Show>
-            <For each=move || lists.get() key=|id| id.clone() children=list />
+            {boxes.lists(shown.into(), move |id| place(id))}
             {move || open.get().map(|node| anchored(node.id.clone(), "dna-bar-entry dna-ribbon-anchor", menu_of(bar, &node)))}
             {move || flyout.get().map(|at| {
                 let middle = room.width.get_untracked() / 2.;
