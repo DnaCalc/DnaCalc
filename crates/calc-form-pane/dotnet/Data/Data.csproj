@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- net10.0 gives DataPane-browser.zip for DNA Calc's page. ExcelDna is the Source folder of the Excel-DNA repository's
+       `linux` branch, whose ExcelDna.Loader has been built for net10.0 first; ExcelLibrary is the project that
+       `cargo xtask object-library` writes. net472 gives the library for Excel on Windows. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net472</TargetFrameworks>
+    <AssemblyName>DataPane</AssemblyName>
+    <LangVersion>latest</LangVersion>
+    <ExcelDnaBrowserTrim>true</ExcelDnaBrowserTrim>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <ExcelDnaBrowserManaged>$(ExcelDna)/ExcelDna.Loader/bin/Release/net10.0</ExcelDnaBrowserManaged>
+  </PropertyGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0'" />
+  <ItemGroup>
+    <Compile Include="../FormPane.cs" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" GeneratePathProperty="true" ExcludeAssets="build;buildTransitive" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaBrowserManaged)/ExcelDna.Integration.dll" />
+    <ProjectReference Include="$(ExcelLibrary)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="ExcelDna.Integration" Version="1.9.0" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Microsoft.CSharp" />
+    <Content Include="$(PkgSQLitePCLRaw_lib_e_sqlite3)/runtimes/win-x64/native/e_sqlite3.dll" Link="x64/e_sqlite3.dll" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(PkgSQLitePCLRaw_lib_e_sqlite3)/runtimes/win-x86/native/e_sqlite3.dll" Link="x86/e_sqlite3.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.targets" Condition="'$(TargetFramework)' == 'net10.0'" />
+</Project>
