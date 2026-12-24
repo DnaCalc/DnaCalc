@@ -34,6 +34,9 @@ It was tried on an AMD PC on 24 December 2026, with Excel 16.0.20625 (`answers-a
 before. All 336 ordinary answers were the same as DNA Calc's on Intel, so with numbers people type the processors rarely differ.
 If the Intel PC has a newer Excel, run it on an AMD PC with that version too, so that only the processor differs.
 
+On a Mac, or where no script may run, ask with a workbook instead: `cargo xtask cells book`, see
+[the ARM batch](../arm-batch/README.md).
+
 ## What the result means
 
 - Nearly all 222 as DNA Calc on Intel: Excel follows the processor, as DNA Calc does. Nothing is to be done.

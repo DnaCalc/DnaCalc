@@ -772,6 +772,65 @@ fn first_hit(
     Ok(found)
 }
 
+/// The first text cell of `line` that is `units`, or meets it as a pattern (`wildcards`), capitals and small
+/// letters apart: the lookups' search for a text on a sheet with the Lotus evaluation option (Excel
+/// 16.0.20625.20232, 2026-12-24, over "b.x", "*" and a blank: `=MATCH("B.X",A4:A6,0)` and
+/// `=MATCH("B*",A4:A6,0)` are #N/A there and 1 elsewhere, `=MATCH("b*",A4:A6,0)` is 1 in both).
+fn lotus_exact(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    line: Line<'_>,
+    units: &[u16],
+    wildcards: bool,
+) -> Step<Option<u64>> {
+    let mut found = None;
+    line.scan(site, services, &mut |at, value| {
+        let hit = match item(site, 1, value)? {
+            Item::Text(held) if wildcards => held.len() <= 255 && wildcard::matches_units(units, held),
+            Item::Text(held) => held == units,
+            _ => false,
+        };
+        if hit {
+            found = Some(at);
+            return Ok(ControlFlow::Break(()));
+        }
+        Ok(ControlFlow::Continue(()))
+    })?;
+    Ok(found)
+}
+
+/// The approximate search of LOOKUP, and of VLOOKUP and HLOOKUP for a number, on a sheet with the Lotus
+/// evaluation option: the cells of the key's kind in turn, the first equal one, else the last before the first
+/// larger one. Excel 16.0.20625.20232, 2026-12-24, over "b.x", "*" and a blank: `LOOKUP("b.x",..)` and
+/// `LOOKUP("B.X",..)` are row 1, "c" row 2, "a" and "*" #N/A, where the bisection gives row 2 for all; over 1, 2, 2,
+/// 3 the three find 2 in the first 2's place (elsewhere the last's) and 2.5 in the last's. MATCH bisects as ever.
+fn lotus_walk(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    line: Line<'_>,
+    key: Item<'_>,
+) -> Step<Option<u64>> {
+    let mut found = None;
+    line.scan(site, services, &mut |at, value| {
+        let held = item(site, 1, value)?;
+        if held.rank() != key.rank() {
+            return Ok(ControlFlow::Continue(()));
+        }
+        Ok(match order(site, held, key)? {
+            Ordering::Greater => ControlFlow::Break(()),
+            Ordering::Equal => {
+                found = Some(at);
+                ControlFlow::Break(())
+            }
+            Ordering::Less => {
+                found = Some(at);
+                ControlFlow::Continue(())
+            }
+        })
+    })?;
+    Ok(found)
+}
+
 /// Whether a sorted search passes over a cell as it does over one of another kind: a text of more
 /// than 255 UTF-16 code units (Excel 16.0.20625, sweep280 longtext.txt: `=LOOKUP("b",VSTACK(
 /// REPT("a",256),"c"))` is #N/A, as are VLOOKUP, HLOOKUP and MATCH with type 1 and -1, where 255
@@ -1334,7 +1393,10 @@ fn matched(
     } else if sign < 0.0 {
         walk_descending(site, services, line, key)?
     } else {
-        first_hit(site, services, line, &Target::match_family(key))?
+        match key {
+            Item::Text(units) if services.lotus_evaluation() => lotus_exact(site, services, line, units, true)?,
+            _ => first_hit(site, services, line, &Target::match_family(key))?,
+        }
     };
     match found {
         Some(at) => position(site, at),
@@ -1702,13 +1764,24 @@ fn table_lookup(
     } else {
         grid.row_line(0)
     };
-    let found = if approximate {
+    let lotus = services.lotus_evaluation();
+    let found = if let (true, Item::Text(units)) = (lotus, key) {
+        // As in Lotus 1-2-3, a text is only found where it stands, whatever the fourth argument: over the
+        // cells of [`lotus_exact`] `=VLOOKUP("b.x",A4:B6,2)` is row 1 and `=VLOOKUP("c",A4:B6,2,TRUE)`,
+        // `=VLOOKUP("B.X",A4:B6,2)`, `=VLOOKUP("B.X",A4:B6,2,FALSE)` and `=VLOOKUP("b*",A4:B6,2,FALSE)` are
+        // #VALUE!, HLOOKUP the same.
+        lotus_exact(site, services, line, units, false)?
+    } else if lotus && approximate {
+        lotus_walk(site, services, line, key)?
+    } else if approximate {
         bisect_line(site, services, line, key)?
     } else {
         first_hit(site, services, line, &Target::match_family(key))?
     };
     let Some(at) = found else {
-        return Err(Exit::Error(WorksheetErrorCode::NA));
+        // A number that is not there is #VALUE! under the option too: over 1, 2, 2, 3 `=VLOOKUP(9,J1:K4,2,FALSE)`
+        // and `=VLOOKUP(0,J1:K4,2)`.
+        return Err(Exit::Error(if lotus { WorksheetErrorCode::Value } else { WorksheetErrorCode::NA }));
     };
     let width = if vertical {
         grid.columns()
@@ -1860,7 +1933,12 @@ fn looked_up(
     } else {
         grid.column_line(0)
     };
-    let Some(at) = bisect_line(site, services, line, key)? else {
+    let found = if services.lotus_evaluation() {
+        lotus_walk(site, services, line, key)?
+    } else {
+        bisect_line(site, services, line, key)?
+    };
+    let Some(at) = found else {
         return Err(Exit::Error(WorksheetErrorCode::NA));
     };
     let Some(result) = result else {
@@ -1944,7 +2022,16 @@ fn index(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(INDEX, services);
+    if lotus_text_index(&arguments[1..], services) {
+        return Ok(CalcValue::error(WorksheetErrorCode::Value));
+    }
     Site::finish(indexed(&site, arguments, services.whole_arrays()))
+}
+
+/// Whether an index is a text on a sheet with the Lotus evaluation option, numeric text included: #VALUE!
+/// (Excel 16.0.20625.20232, 2026-12-24: `=CHOOSE("2",7,8,9)` and `=INDEX(A4:A6,"2")`).
+fn lotus_text_index(indexes: &[CalcValue], services: &EvalServices<'_>) -> bool {
+    services.lotus_evaluation() && indexes.iter().any(|value| matches!(value.core_ref(), CoreRef::Text(_)))
 }
 
 /// An index argument: the number it gives, 0 when omitted or blank.
@@ -2161,6 +2248,9 @@ fn choose(
             id: CHOOSE,
             argument: Some(0),
         });
+    }
+    if lotus_text_index(std::slice::from_ref(&selector), services) {
+        return Ok(CalcValue::error(WorksheetErrorCode::Value));
     }
     let n = match index_number(&site, 0, &selector) {
         Ok(n) => n.trunc(),

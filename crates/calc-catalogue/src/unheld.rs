@@ -278,6 +278,7 @@ const fn deferred_list(
         },
     );
     result.availability = Availability::ListsInCellsBeta;
+    result.context_facilities = Some(&[crate::ContextFacility::Environment]);
     result
 }
 
@@ -295,6 +296,7 @@ const fn rtd() -> UnheldEntry {
         RTD_ARGS,
         Implementation::Held,
     );
+    result.context_facilities = Some(&[crate::ContextFacility::Cells]);
     result.kind = UnheldKind::Rtd {
         provider: RTD_PROVIDER,
     };

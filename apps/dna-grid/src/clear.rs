@@ -5,7 +5,7 @@ use calc_skin::{ClearWhat, ModelChange, SourceRef};
 use dna_kit::dialogs::advanced_filter::FilteredLists;
 use dna_kit::{Session, ViewCommand};
 
-use super::{model_batch, selected_areas};
+use super::{edit_command, model_batch, selected_areas};
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
     let clear = |id, label: &'static str, what| {
@@ -18,12 +18,12 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .when("mode:ready && writable")
     };
     vec![
-        clear("grid.clear-all", "Clear All", ClearWhat::All),
-        clear("grid.clear-formats", "Clear Formats", ClearWhat::Formats),
+        edit_command(view, session, "grid.clear-all", "Clear All", &[]),
+        edit_command(view, session, "grid.clear-formats", "Clear Formats", &[]),
         clear("grid.clear-notes", "Clear Comments and Notes", ClearWhat::Notes),
         clear("grid.clear-hyperlinks", "Clear Hyperlinks", ClearWhat::Links),
         clear("grid.remove-hyperlinks", "Remove Hyperlinks", ClearWhat::LinksAndFormats),
-        clear("grid.clear-rules", "Clear Rules from Selected Cells", ClearWhat::ConditionalRules),
+        edit_command(view, session, "grid.clear-rules", "Clear Rules from Selected Cells", &[]),
         ViewCommand::new(view, "grid.clear-filter", "Clear Filter", &[], move |_| {
             let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a worksheet cell.")?;
             // The rows that Advanced Filter hid on the sheet are shown first.

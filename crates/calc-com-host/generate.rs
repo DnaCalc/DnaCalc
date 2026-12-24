@@ -159,6 +159,11 @@ pub fn write() {
             .collect();
         // Rule 4: a missing inherited layout is never replaced by an ABI-incorrect stub.
         let Some(members) = members else { continue };
+        // Office's DocumentProperties and DocumentProperty return their results directly, not an HRESULT. The thunks
+        // have no such form, so these are reached through IDispatch alone.
+        if members.iter().any(|member| !matches!(member.ret.as_str(), "HRESULT" | "VOID")) {
+            continue;
+        }
         let mut entries = vec![
             "query".to_string(),
             "add_ref".into(),

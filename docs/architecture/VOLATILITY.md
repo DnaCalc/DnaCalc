@@ -64,7 +64,12 @@ The token covers the whole formula text, executed or not (`p1b`, 34 formulas): `
 `IF(FALSE,RAND(),1)`, `CHOOSE(1,1,NOW())`, `IFERROR(1,RAND())`, `IFNA`, `IFS`, `SWITCH`, `AND(FALSE,RAND()>.5)`,
 `LET(x,RAND(),1)` with `x` unused, `LET(f,LAMBDA(RAND()),1)` (lambda defined, never called),
 `(LAMBDA(x,1))(RAND())`, `MAP(.., LAMBDA(x,x*RAND()))`, `IF(C1=2,TODAY(),0)*0` with a false condition. A LAMBDA
-body without a volatile function is not volatile. The token is not written for `!`/`#` registered functions,
+body without a volatile function is not volatile. A volatile function handed on by name counts as one called:
+`LET(f,RAND,f())`, `LET(f,NOW,f())`, `LET(f,RANDBETWEEN,f(1,1000000000))`, `LET(f,RANDARRAY,f())` and
+`LAMBDA(g,g())(RAND)` recalculate at every Calculate, on an unrelated edit and as the file opens in Automatic
+mode, and are saved with `ca="1"` (Excel 16.0.20625.20232, 2026-12-24). One that is never called counts
+too, in a branch not taken as well: `LET(f,RAND,1)` and `IF(TRUE,1,LET(f,RAND,f()))` are saved with `ca="1"`. One inside
+a defined name's body follows section 5. The token is not written for `!`/`#` registered functions,
 for the run-time decisions below, or through defined names (section 5).
 
 Run-time decisions, no token, `ca` set while the condition holds (`p1d`, `p1e`, `p1f`):
@@ -118,6 +123,13 @@ is never called**: binding the name evaluates it. Redefining the names without t
 (`NmRand` to `=1`, back to `=RAND()`) changed the cells' volatility at the next Calculate, and the dependents
 recalculated once on the redefinition: names are late bound, the fact belongs to the body, joined at each
 executed use.
+
+A volatile function handed on by name in a name's body is no different (Excel 16.0.20625.20232, 2026-12-24, with
+`NmEta` `=RAND`, `NmLet` `=LET(f,RAND,f())`, `NmLam` `=LAMBDA(RAND())`): `NmEta()`, `LET(f,NmEta,f())`,
+`MAP(..,LAMBDA(x,NmEta()))`, `NmLet`, `NmLam()` and `LET(f,NmEta,1)` are volatile; `IF(TRUE,1,NmLet)`,
+`IF(TRUE,1,NmEta())` and `IF(TRUE,1,NmLam())` are not. When a cell switches the branch (`IF(Z1,1,NmLet)`,
+`CHOOSE(IF(Z1,1,2),1,NmLet)`), the change of `Z1` alone sets or clears the volatility and the saved `ca`, also after
+the file is opened again; `IF(Z1,1,RAND())` and `IF(Z1,1,LET(f,RAND,f()))` keep `ca` throughout.
 
 ## 6. Persistence, commands, order, lifting, files
 
