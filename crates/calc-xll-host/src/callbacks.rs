@@ -1353,6 +1353,7 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
                 origin: frame.module.clone(),
                 cif,
                 rtd_on_owner: std::cell::Cell::new(false),
+                short: Default::default(),
             }),
         );
         id
@@ -1672,6 +1673,7 @@ mod tests {
                 uses: std::cell::Cell::new(1),
                 cif: None,
                 rtd_on_owner: std::cell::Cell::new(false),
+                short: Default::default(),
             });
             host.state
                 .borrow_mut()
@@ -1708,6 +1710,7 @@ mod tests {
             uses: std::cell::Cell::new(1),
             cif: None,
             rtd_on_owner: std::cell::Cell::new(false),
+            short: Default::default(),
         });
         host.state
             .borrow_mut()
@@ -1962,6 +1965,7 @@ mod tests {
             uses: std::cell::Cell::new(1),
             cif: None,
             rtd_on_owner: std::cell::Cell::new(false),
+            short: Default::default(),
         });
         let lease = Rc::downgrade(&registration);
         let mut pending = owned_pending(&host.state, &registration).unwrap();

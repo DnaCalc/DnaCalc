@@ -1587,7 +1587,6 @@ fn a_click_runs_the_macro_of_an_object() {
 /// Code that sets a control's `Left` or `Width` moves it on the sheet.
 #[test]
 fn code_moves_a_control_on_a_sheet() {
-    calc_host_vba::calcforms::use_for_all_projects();
     let file = include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/sheet-controls.xlsm");
     let source = "Private Sub RunButton_Click()\n Words.Left = 30\n OLEObjects(\"Words\").Width = 150\nEnd Sub\n";
     let file = vba_project::replace_sources(file, &[("Sheet1", source)]);
@@ -1614,7 +1613,6 @@ fn code_moves_a_control_on_a_sheet() {
 /// for the answer.
 #[test]
 fn a_person_uses_the_controls_on_a_sheet() {
-    calc_host_vba::calcforms::use_for_all_projects();
     let file = include_bytes!("../../../apps/dnacalc/tests/fixtures/userforms/sheet-controls.xlsm").to_vec();
     let bench = Bench::with_file(calc_skin_host::MacroCarrier::Page, file, HostRuntime::new());
     let sheet = bench.sheet();

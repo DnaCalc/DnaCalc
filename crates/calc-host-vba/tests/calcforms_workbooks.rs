@@ -31,7 +31,7 @@ struct View(Rc<Window>);
 
 impl FormPresenter for Presenter {
     fn present(&self, form: &FormWindow) -> Result<Rc<dyn FormView>, String> {
-        assert!(form.drawn && !form.modal);
+        assert!(!form.modal);
         self.0.open.set(true);
         self.0.caption.replace(form.caption.clone());
         Ok(Rc::new(View(self.0.clone())))
@@ -49,9 +49,6 @@ impl FormView for View {
     }
     fn set_caption(&self, _caption: &str) -> Result<(), String> {
         Ok(())
-    }
-    fn wait_until_closed(&self) -> Result<(), String> {
-        Err("no macro waits for a modeless form".into())
     }
     fn repeat(&self, delay: i32) -> Result<(), String> {
         self.0.repeat.set(Some(delay));
@@ -86,7 +83,7 @@ impl Book {
         let window = Rc::new(Window::default());
         calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(window.clone()))));
         let placement = Placement::new_book_in(&calc_host::automation::HostRuntime::new())
-            .with_context(LoadContext::default().with_policy(PolicyMode::Safe).with_calcforms());
+            .with_context(LoadContext::default().with_policy(PolicyMode::Safe));
         let grant = ProjectGrant::trust_all("test", VbaPolicy::Guarded);
         let project =
             prepare_file_project(&placement, &grant, session.host(), "Book.xlsm", 10_000_000, Some(backend))
@@ -115,7 +112,7 @@ impl Book {
     fn input(&mut self, turns: &[&str]) {
         let was = turns.join(" | ");
         self.window.turns.borrow_mut().extend(turns.iter().map(|turn| turn.to_string()));
-        calc_vba::forms::pump_modeless().unwrap();
+        calc_vba::calcforms::serve_modeless().unwrap();
         assert!(self.window.turns.borrow().is_empty(), "{was} left {:?}", self.window.turns.borrow());
     }
 

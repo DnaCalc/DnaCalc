@@ -1,8 +1,8 @@
 //! UserForms on CalcForms, the MSForms library that is itself VBA.
 //!
-//! A project that is loaded with [`crate::LoadContext::with_calcforms`] refers to the CalcForms
-//! library where other projects refer to the MSForms type library, and each form module is a class
-//! that builds its controls from the saved design ([`compose`]). Showing, focus, events and
+//! A project with forms refers to the CalcForms library where other projects refer to the MSForms
+//! type library, and each form module is a class that builds its controls from the saved design
+//! ([`compose`]). Showing, focus, events and
 //! drawing are VBA. The host gives that code two objects by `CreateObject`: `CalcForms.Surface`,
 //! which measures text and keeps the drawing, and `CalcForms.Pump`, which opens the windows of
 //! the application's [`FormPresenter`](crate::forms::FormPresenter) and brings their input.
@@ -11,8 +11,8 @@ mod message_link;
 
 use crate::dialog::{self, DialogQuestion, DialogReply, Served};
 use crate::events::{ModuleKind, ProjectModule};
-use crate::forms::{ControlDesign, ControlKind, DECLARED_LINE, FormDesign, FormView, FormWindow, PictureFit};
-use calcforms_calcvba_adapter::office::{self, PersistedControl, PersistedPage, SavedForm, WorkbookForm};
+use crate::forms::{FormView, FormWindow};
+use calcforms_calcvba_adapter::office::{self, WorkbookForm};
 use calcforms_calcvba_adapter::sheet;
 use calcforms_calcvba_adapter::surface::{SURFACE_PROG_ID, SurfaceFactory};
 use calcvba_com::platform::portable::{PortableDispatch, PortableObjectFactory};
@@ -27,6 +27,7 @@ use std::{
     sync::Arc,
 };
 
+pub use calcforms_calcvba_adapter::office::{ControlKind, PersistedControl, PersistedPage, SavedForm};
 pub use calcforms_calcvba_adapter::session::FormInput;
 pub use sheet::{SheetControls, read_control as read_sheet_control};
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
@@ -35,6 +36,10 @@ use calc_form_drawing as drawing;
 pub use message_link::{LETTERS_MARK, MessageLink};
 
 pub(crate) use sheet::{SHEET_CONTROLS_MODULE, TURN_SHEET_CONTROLS};
+
+/// Ends each line that a compile puts among a module's own lines. The VBA editor does not show these
+/// lines, so line numbers leave them out.
+pub const DECLARED_LINE: &str = " ' DNA Calc: a control of the form";
 
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
@@ -51,22 +56,11 @@ thread_local! {
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
     /// Modeless forms wait for the host to serve them ([`take_due`]).
     static DUE: Cell<bool> = const { Cell::new(false) };
-    static FOR_ALL: Cell<bool> = const { Cell::new(false) };
     static ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
     static NEXT_WINDOW: Cell<i32> = const { Cell::new(1) };
     /// The sheets whose controls run on CalcForms.
     static SHEETS: RefCell<Vec<ControlSheet>> = const { RefCell::new(Vec::new()) };
     static PROJECTS: RefCell<Vec<Weak<calcvba_host::OwnedSession>>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Run the UserForms of every project that this thread loads from now on on CalcForms, as
-/// [`crate::LoadContext::with_calcforms`] does for one.
-pub fn use_for_all_projects() {
-    FOR_ALL.with(|all| all.set(true));
-}
-
-pub(crate) fn for_all_projects() -> bool {
-    FOR_ALL.with(Cell::get)
 }
 
 /// Set the thread's text measure: the one of the canvas that will draw the forms.
@@ -99,38 +93,102 @@ struct ControlSheet {
 struct Window {
     id: i32,
     view: Rc<dyn FormView>,
+    /// An [`AnsweredWindow`].
+    answered: bool,
     caption: String,
     frame: Option<u64>,
     /// The pictures that its page has.
     pictures: BTreeSet<u64>,
 }
 
-/// The form that the storage of `module` holds in a VBA project's compound file.
-pub fn read_saved(project: &[u8], module: &str) -> Result<Arc<SavedForm>, String> {
-    office::read_saved_form(project, std::path::Path::new(&format!("/{module}"))).map(Arc::new)
+/// The window of a form in a run that nobody watches, whose caller said to close it
+/// ([`crate::dialog::DialogAnswers::userform_close`]).
+struct AnsweredWindow(Cell<bool>);
+
+impl FormView for AnsweredWindow {
+    fn visible(&self) -> bool {
+        self.0.get()
+    }
+    fn close(&self) {
+        self.0.set(false);
+    }
+    fn set_caption(&self, _caption: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn next_input(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn try_input(&self) -> Result<Option<String>, String> {
+        Ok(Some(FormInput::Close.turn()))
+    }
+}
+
+/// A form as the designer saved it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FormDesign {
+    /// The window's title: the form's name when empty.
+    pub caption: String,
+    /// The client area (the form's InsideWidth and InsideHeight), points.
+    pub inside_width: f64,
+    pub inside_height: f64,
+    /// Where Show puts the form: 0 Manual, 1 CenterOwner, 2 CenterScreen, 3 Windows Default.
+    pub start_up_position: i16,
+    pub saved: SavedForm,
+}
+
+impl Default for FormDesign {
+    /// A new form's (Excel 20625).
+    fn default() -> Self {
+        Self {
+            caption: String::new(),
+            inside_width: 228.0,
+            inside_height: 150.75,
+            start_up_position: 1,
+            saved: SavedForm::default(),
+        }
+    }
+}
+
+impl FormDesign {
+    /// The form that the storage of `module` holds in a VBA project's compound file. Of a form that
+    /// can't be read only the names of its controls are kept: it opens empty, and its code compiles.
+    pub fn read(project: &[u8], module: &str) -> Self {
+        let at = format!("/{module}");
+        let at = std::path::Path::new(&at);
+        let saved = office::read_saved_form(project, at)
+            .unwrap_or_else(|_| SavedForm { missing: office::saved_names(project, at), ..Default::default() });
+        let mut design = Self { caption: saved.caption.clone(), saved, ..Default::default() };
+        if let Some(size) = design.saved.size {
+            (design.inside_width, design.inside_height) = size;
+        }
+        design
+    }
+
+    /// The names that the form's controls and pages give its class.
+    pub fn members(&self) -> impl Iterator<Item = &str> {
+        let own = self.saved.controls.iter().flat_map(|control| {
+            let pages = if control.kind == ControlKind::MultiPage { &control.pages[..] } else { &[] };
+            std::iter::once(&control.name).chain(pages.iter().map(|page| &page.name))
+        });
+        let is_name = |name: &&String| {
+            name.starts_with(char::is_alphabetic) && name.chars().all(|letter| letter.is_alphanumeric() || letter == '_')
+        };
+        own.chain(self.saved.missing.iter().filter(is_name)).map(String::as_str)
+    }
 }
 
 /// A form module on CalcForms, or why its design cannot run there.
 pub fn compose(module: &ProjectModule, design: &FormDesign) -> Result<ProjectModule, String> {
     let caption = if design.caption.is_empty() { &module.name } else { &design.caption };
-    let mut form = WorkbookForm::new(&module.name, design.inside_width.into(), design.inside_height.into());
+    let mut form = WorkbookForm::new(&module.name, design.inside_width, design.inside_height);
     form.caption = caption.clone();
     form.start_up_position = design.start_up_position;
-    match &design.saved {
-        Some(saved) => {
-            let saved = SavedForm::clone(saved.as_ref().map_err(String::clone)?);
-            form.back_color = saved.back_color;
-            form.picture = saved.picture;
-            form.properties = saved.properties;
-            form.controls = saved.controls;
-        }
-        None => {
-            form.back_color = (design.back_color != FormDesign::default().back_color).then_some(design.back_color);
-            form.picture = design.picture.clone();
-            form.properties = picture_fit(design.picture_fit);
-            form.controls = design.controls.iter().map(control).collect();
-        }
-    }
+    let saved = design.saved.clone();
+    form.back_color = saved.back_color;
+    form.picture = saved.picture;
+    form.properties = saved.properties;
+    form.controls = saved.controls;
+    form.missing = saved.missing;
     form.cells = true;
     form.original_source = module.source.clone();
     // The place in the tab order of its container: the saved numbers, and the site order where they
@@ -146,16 +204,18 @@ pub fn compose(module: &ProjectModule, design: &FormDesign) -> Result<ProjectMod
             .count() as i16;
     }
     let (unit, generated) = form.module_and_generated_lines()?;
+    // The module's own lines keep their ends, for the editor that takes them back.
+    let end = if module.source.contains("\r\n") { "\r\n" } else { "\n" };
     let mut source = String::with_capacity(unit.source.len() * 2);
     for (at, line) in unit.source.lines().enumerate() {
         if generated.contains(&at) {
             push_own_line(&mut source, line);
         } else {
             source.push_str(line);
-            source.push('\n');
+            source.push_str(end);
         }
     }
-    Ok(ProjectModule { name: module.name.clone(), source, kind: ModuleKind::CalcForm })
+    Ok(ProjectModule { name: module.name.clone(), source, kind: ModuleKind::Form })
 }
 
 /// Add a line that the VBA editor does not show. The mark at its end is a comment, which can't
@@ -174,18 +234,37 @@ fn push_own_line(source: &mut String, line: &str) {
     }
 }
 
-/// A worksheet's module with the controls on the sheet as its members.
-pub fn compose_sheet(source: &str, controls: &SheetControls) -> Result<String, String> {
-    let (declarations, procedures) = controls.members()?;
-    // `Option` statements and `Attribute` lines come before any declaration.
-    let at: usize = source
+/// The code of a form with a variable for each of its controls: what a compile that runs nothing needs
+/// to know of the form.
+pub fn declare_members(source: &str, design: &FormDesign) -> String {
+    let mut seen = BTreeSet::new();
+    let mut out = source[..declarations_start(source)].to_owned();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    for name in design.members().filter(|name| seen.insert(name.to_lowercase())) {
+        push_own_line(&mut out, &format!("Public {name} As Object"));
+    }
+    out.push_str(&source[declarations_start(source)..]);
+    out
+}
+
+/// Where a module's declarations can begin: after its `Option` statements and `Attribute` lines.
+fn declarations_start(source: &str) -> usize {
+    source
         .split_inclusive('\n')
         .take_while(|line| {
             let line = line.trim_start().to_ascii_lowercase();
             line.is_empty() || ["'", "option ", "attribute "].iter().any(|start| line.starts_with(start))
         })
         .map(str::len)
-        .sum();
+        .sum()
+}
+
+/// A worksheet's module with the controls on the sheet as its members.
+pub fn compose_sheet(source: &str, controls: &SheetControls) -> Result<String, String> {
+    let (declarations, procedures) = controls.members()?;
+    let at = declarations_start(source);
     let mut out = String::with_capacity(source.len() + 2 * (declarations.len() + procedures.len()));
     out.push_str(&source[..at]);
     if at > 0 && !out.ends_with('\n') {
@@ -263,122 +342,6 @@ pub fn support_modules<'f>(forms: impl IntoIterator<Item = &'f str>) -> impl Ite
     })
 }
 
-/// A control of a form that no file holds.
-fn control(design: &ControlDesign) -> PersistedControl {
-    use office::ControlKind as K;
-    let kind = match design.kind {
-        ControlKind::Label => K::Label,
-        ControlKind::TextBox => K::TextBox,
-        ControlKind::CommandButton => K::CommandButton,
-        ControlKind::CheckBox => K::CheckBox,
-        ControlKind::OptionButton => K::OptionButton,
-        ControlKind::ToggleButton => K::ToggleButton,
-        ControlKind::ComboBox => K::ComboBox,
-        ControlKind::ListBox => K::ListBox,
-        ControlKind::Frame => K::Frame,
-        ControlKind::MultiPage => K::MultiPage,
-        ControlKind::TabStrip => K::TabStrip,
-        ControlKind::ScrollBar => K::ScrollBar,
-        ControlKind::SpinButton => K::SpinButton,
-        ControlKind::Image => K::Image,
-    };
-    let default = ControlDesign::new("", design.kind);
-    let mut control = PersistedControl::new(design.name.clone(), kind);
-    control.parent = design.parent;
-    control.page = design.page;
-    control.left = design.left.into();
-    control.top = design.top.into();
-    control.width = design.width.into();
-    control.height = design.height.into();
-    control.caption = design.caption.clone();
-    control.value = design.value.clone();
-    if design.kind.is_check() && control.value.is_empty() {
-        control.value = "0".into();
-    }
-    control.tab_index = design.tab_index;
-    control.visible = design.visible;
-    control.enabled = design.enabled;
-    control.tab_stop = design.tab_stop;
-    control.default_button = design.default;
-    control.cancel_button = design.cancel;
-    control.word_wrap = design.word_wrap;
-    control.multi_line = design.multi_line;
-    control.font_name = design.font.name.clone();
-    control.font_size = design.font.size.into();
-    control.bold = design.font.bold;
-    control.italic = design.font.italic;
-    control.underline = design.font.underline;
-    control.strikethrough = design.font.strikeout;
-    control.accelerator = design.accelerator;
-    control.tag = design.tag.clone();
-    control.tip = design.tip.clone();
-    control.group_name = design.group_name.clone();
-    control.control_source = design.control_source.clone();
-    control.row_source = design.row_source.clone();
-    fn changed<T: PartialEq>(value: T, default: T) -> Option<T> {
-        (value != default).then_some(value)
-    }
-    control.orientation = changed(design.orientation, default.orientation);
-    control.back_color = changed(design.back_color, default.back_color);
-    control.fore_color = changed(design.fore_color, default.fore_color);
-    control.border_style = changed(design.border_style, default.border_style);
-    control.special_effect = changed(design.special_effect, default.special_effect);
-    control.column_count = changed(design.column_count, default.column_count);
-    control.bound_column = changed(design.bound_column, default.bound_column);
-    control.text_column = changed(design.text_column, default.text_column);
-    control.multi_select = changed(design.multi_select, default.multi_select);
-    control.min = changed(design.min, default.min);
-    control.max = changed(design.max, default.max);
-    control.small_change = changed(design.small_change, default.small_change);
-    control.large_change = changed(design.large_change, default.large_change);
-    control.pages = design
-        .pages
-        .iter()
-        .map(|page| PersistedPage { name: page.name.clone(), caption: page.caption.clone(), ..Default::default() })
-        .collect();
-    if design.text_align != default.text_align {
-        control.set_text_align(design.text_align);
-    }
-    if let Some(bits) = design.various {
-        control.set_various(bits);
-    }
-    control.set_column_widths(&design.column_widths);
-    if let Some(saved) = design.picture_position {
-        control.set_picture_position(saved);
-    }
-    let is_combo = design.kind == ControlKind::ComboBox;
-    if design.kind == ControlKind::TextBox
-        && let Some(letter) = design.password_char
-    {
-        control.set_letter("PasswordChar", letter);
-    }
-    for (differs, property, value) in [
-        (design.max_length != 0 && (is_combo || design.kind == ControlKind::TextBox), "MaxLength", design.max_length.to_string()),
-        (is_combo && design.list_rows != default.list_rows, "ListRows", design.list_rows.to_string()),
-        (is_combo && design.list_width > 0.0, "ListWidth", format!("{:.2}", design.list_width)),
-        (is_combo && design.drop_list, "Style", "2".into()),
-        (design.kind == ControlKind::CommandButton && !design.take_focus_on_click, "TakeFocusOnClick", "False".into()),
-    ] {
-        if differs {
-            control.properties.push((property, value));
-        }
-    }
-    if matches!(design.kind, ControlKind::Image | ControlKind::Frame) {
-        control.properties.extend(picture_fit(design.picture_fit));
-    }
-    // The library shows these two kinds without their picture, as it does a MultiPage.
-    if matches!(design.kind, ControlKind::CheckBox | ControlKind::OptionButton) {
-        control.omitted.extend(design.picture.as_ref().map(|_| "Picture"));
-    } else {
-        control.picture = design.picture.clone();
-    }
-    control
-}
-
-fn picture_fit(fit: PictureFit) -> Vec<(&'static str, String)> {
-    office::picture_fit(fit.size_mode, fit.alignment, fit.tiled)
-}
-
 /// Whether `prog_id` is one of the two objects that [`create`] makes.
 pub(crate) fn is_own_class(prog_id: &str) -> bool {
     [SURFACE_PROG_ID, PUMP_PROG_ID].iter().any(|own| own.eq_ignore_ascii_case(prog_id))
@@ -452,8 +415,11 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
     let nothing = || Ok(Variant::from_string(""));
     match member.to_ascii_lowercase().as_str() {
         "opened" => {
-            let presenter = crate::forms::presenter()
-                .ok_or("UserForm.Show requires a window")?;
+            let presenter = crate::forms::presenter();
+            let answered = presenter.is_none() && dialog::userform_close(&text(0));
+            if presenter.is_none() && !answered {
+                return Err("UserForm.Show requires a window or an explicit close answer (dc-0ayrx)".into());
+            }
             let modal = args.get(4).and_then(Variant::as_bool).unwrap_or(true);
             let place = whole(5) as i16;
             let corner = |at| (!matches!(place, 1 | 2)).then(|| number(at) as f32);
@@ -462,15 +428,17 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
                 modal,
                 geometry: [corner(6), corner(7), Some(number(2) as f32), Some(number(3) as f32)],
                 start_up_position: place,
-                model: None,
-                drawn: true,
             };
-            let view = presenter.present(&window)?;
+            let view = match presenter {
+                Some(presenter) => presenter.present(&window)?,
+                None => Rc::new(AnsweredWindow(Cell::new(true))),
+            };
             let id = NEXT_WINDOW.with(|next| next.replace(next.get() + 1));
             WINDOWS.with(|windows| {
                 windows.borrow_mut().push(Window {
                     id,
                     view,
+                    answered,
                     caption: text(1),
                     frame: None,
                     pictures: BTreeSet::new(),
@@ -810,7 +778,13 @@ pub(crate) fn settle(take_input: bool) -> Result<(), TypedFault> {
         DUE.set(true);
         return Ok(());
     }
-    call_projects("CalcFormsHostSettle", &[Variant::from_bool(take_input)])
+    let answered = WINDOWS.with(|windows| windows.borrow().iter().any(|window| window.answered));
+    call_projects("CalcFormsHostSettle", &[Variant::from_bool(take_input || answered)])
+}
+
+/// Let the modeless forms take the input that came while no macro ran.
+pub fn serve_modeless() -> Result<(), String> {
+    settle(true).map_err(|fault| fault.description.to_string())
 }
 
 /// Whether forms wait to be served since the last call.

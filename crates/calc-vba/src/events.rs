@@ -38,12 +38,9 @@ pub enum ModuleKind {
     DetachedWorksheet,
     /// A workbook component with workbook type metadata and no attached workbook instance.
     DetachedWorkbook,
-    /// A UserForm (designer) module: a class whose default instance is named after it, hosted by
-    /// `MSForms.UserForm` (dc-1jia7).
-    Form,
     /// A UserForm on CalcForms: a class with a default instance, written by
     /// [`crate::calcforms::compose`].
-    CalcForm,
+    Form,
     Worksheet,
     /// A chart sheet document bound by its persisted code name.
     Chart,
@@ -74,7 +71,7 @@ pub(crate) fn hidden_lines<'a>(
                 line.trim_start()
                     .get(..10)
                     .is_some_and(|start| start.eq_ignore_ascii_case("attribute "))
-                    || line.ends_with(crate::forms::DECLARED_LINE)
+                    || line.ends_with(crate::calcforms::DECLARED_LINE)
             });
             (calcvba_symbol::model::fold_identifier(name), hidden.map(|(_, at)| at).collect())
         })
@@ -108,14 +105,6 @@ impl LoadedProject {
     /// Enable Application.WithEvents on the owning spreadsheet projection.
     pub fn application_events(&self) -> Result<EventSource, String> {
         self.session.application_events()
-    }
-    /// Attach the UserForm container to its predeclared document instance.
-    pub fn attach_form(
-        &self,
-        module: &str,
-        design: Option<crate::forms::FormDesign>,
-    ) -> Result<(), String> {
-        crate::forms::attach(self.session.form_session(), module, design)
     }
     /// The project has forms on CalcForms: settle its modeless forms at the end of each macro.
     pub fn attach_calcforms(&self) {
