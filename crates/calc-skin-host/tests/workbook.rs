@@ -11716,6 +11716,113 @@ fn dc_p1ef1__a_table_follows_what_is_typed_in_its_header_and_total_rows() {
     assert_eq!((text(&host, 9, 8), text(&host, 10, 8), text(&host, 6, 8)), ("36".into(), "30".into(), "x".into()));
 }
 
+/// Several headers or total cells changed at once, by Delete or a paste. Excel 16.0.20625 (24 December 2026): `x, y`
+/// copied to two headers renames both columns; copied downwards it renames one, and the cell under it holds `y`.
+#[test]
+/// Native-only: opens a workbook file.
+fn dc_p1ef1__a_table_follows_a_paste_or_delete_over_several_of_its_edge_cells() {
+    let open = |bytes: Vec<u8>| {
+        let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options).unwrap())
+    };
+    let jobs = || open(include_bytes!("fixtures/jobs-list.xlsx").to_vec());
+    let send = |host: &SkinHost, id: u64, changes: Vec<ModelChange>| {
+        let port = port(host);
+        let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, changes.into_iter().map(Change::Model).collect());
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+    };
+    let sheet = ask(&port(&jobs()), query::Summary).sheets[0].sheet;
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |top, left, bottom, right| Area(key(top, left), key(bottom, right));
+    let text = |host: &SkinHost, row, column| {
+        let cells = ask(&port(host), query::Cells { interest: Interest::Area(area(row, column, row, column)) }).cells;
+        cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    let table = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].clone());
+    let columns = |host: &SkinHost| table(host).columns.clone();
+    let headers = |host: &SkinHost| (1..=8).map(|column| text(host, 4, column)).collect::<Vec<_>>();
+    let formula = |host: &SkinHost, row, column| host.with_session(SelectionCause::Open, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+        match session.host().model().cell(at) {
+            Some(calc_host::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+            other => panic!("{other:?}"),
+        }
+    });
+    let undo = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    let reopened = |host: &SkinHost| open(host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    }));
+    let pasted = |row, column, text: &str| ModelChange::PasteText { at: key(row, column), text: text.into() };
+    let copied = |host: &SkinHost, id, from: Area, to: Area, part| {
+        let port = port(host);
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: id, from }).unwrap();
+        let contents = PasteContents::Special { part, transpose: false, skip_blanks: false, arithmetic: None };
+        send(host, id, vec![ModelChange::PasteCopied { copy: id, to, contents }]);
+    };
+    let original = columns(&jobs());
+
+    // From another program, one text a cell; from the sheet itself; and downwards.
+    for inside in [false, true] {
+        let host = jobs();
+        if inside {
+            send(&host, 1, vec![pasted(20, 11, "x"), pasted(20, 12, "y"), pasted(21, 11, "x"), pasted(22, 11, "y")]);
+            copied(&host, 2, area(20, 11, 20, 12), area(4, 3, 4, 3), PastePart::All);
+        } else {
+            send(&host, 2, vec![pasted(4, 3, "x"), pasted(4, 4, "y")]);
+        }
+        assert_eq!((columns(&host)[2..4].to_vec(), headers(&host)), (vec!["x".to_owned(), "y".to_owned()], columns(&host)));
+        assert_eq!(formula(&host, 5, 6), "Jobs[[#This Row],[y]]*Jobs[[#This Row],[Chance]]");
+        assert_eq!(table(&host).column_formulas[5].as_deref(), Some("Jobs[[#This Row],[y]]*Jobs[[#This Row],[Chance]]"));
+        assert_eq!(columns(&reopened(&host)), columns(&host));
+        undo(&host);
+        assert_eq!((columns(&host), headers(&host)), (original.clone(), original.clone()));
+        if inside {
+            copied(&host, 3, area(21, 11, 22, 11), area(4, 3, 4, 3), PastePart::Values);
+        } else {
+            send(&host, 3, vec![pasted(4, 3, "x"), pasted(5, 3, "y")]);
+        }
+        assert_eq!((columns(&host)[2].as_str(), text(&host, 5, 3).as_str(), columns(&host)[3].as_str()), ("x", "y", "Value"));
+    }
+
+    // Two names that change places take their formulas with them, and what repeats gets a number.
+    let host = jobs();
+    send(&host, 1, vec![pasted(4, 4, "Chance"), pasted(4, 5, "Value"), pasted(6, 5, "0.5")]);
+    assert_eq!(columns(&host)[3..5], ["Chance".to_owned(), "Value".to_owned()]);
+    assert_eq!(formula(&host, 6, 6), "Jobs[[#This Row],[Chance]]*Jobs[[#This Row],[Value]]");
+    send(&host, 2, vec![pasted(4, 1, "Job"), pasted(4, 2, "job"), pasted(4, 3, "5%")]);
+    assert_eq!(columns(&host)[..3], ["Job".to_owned(), "job2".to_owned(), "5%".to_owned()]);
+
+    // Delete over headers and cells: the columns get names of their own, and the formulas that remain follow.
+    let host = jobs();
+    send(&host, 1, vec![ModelChange::ClearContents { areas: vec![area(3, 3, 5, 4)] }]);
+    assert_eq!(columns(&host)[2..4], ["Column1".to_owned(), "Column2".to_owned()]);
+    assert_eq!((headers(&host), text(&host, 5, 3)), (columns(&host), String::new()));
+    assert_eq!(formula(&host, 6, 6), "Jobs[[#This Row],[Column2]]*Jobs[[#This Row],[Chance]]");
+    undo(&host);
+    assert_eq!(headers(&host), original);
+
+    // The total row: texts, numbers and calculations pasted together, and all emptied together.
+    send(&host, 2, vec![ModelChange::ChangeTable { at: key(5, 1), change: calc_skin::TableEdit::Set { option: calc_skin::TableOption::TotalRow, on: true } }]);
+    send(&host, 3, vec![pasted(13, 2, "All"), pasted(13, 3, "5"), pasted(13, 4, "=SUBTOTAL(109,[Value])"), pasted(13, 5, "=MAX([Chance])/2")]);
+    let totals = |host: &SkinHost| { let table = table(host); (table.totals_functions[1..5].to_vec(), table.totals_labels[1..5].to_vec()) };
+    let some = |text: &str| Some(text.to_owned());
+    let expected = (vec![None, None, some("sum"), some("custom")], vec![some("All"), some("5"), None, None]);
+    assert_eq!((totals(&host), totals(&reopened(&host))), (expected.clone(), expected));
+    assert_eq!(formula(&host, 13, 5), "MAX(Jobs[Chance])/2");
+    // A header and the total that names it, in one paste.
+    send(&host, 4, vec![pasted(4, 4, "Worth"), pasted(13, 2, "Everyone")]);
+    assert_eq!((formula(&host, 13, 4).as_str(), totals(&host).1[0].clone()), ("SUBTOTAL(109,Jobs[Worth])", some("Everyone")));
+    send(&host, 5, vec![ModelChange::ClearContents { areas: vec![area(13, 1, 13, 8)] }]);
+    assert_eq!(totals(&host), (vec![None; 4], vec![None; 4]));
+    assert_eq!(text(&host, 13, 4), "");
+}
+
 /// What a new row of the jobs list has of its columns' formats, as in Excel 16.0.20625 (24 December 2026): the format
 /// given to a whole column, and none that the file only shows in the cells.
 #[test]
