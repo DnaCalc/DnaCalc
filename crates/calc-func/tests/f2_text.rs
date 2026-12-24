@@ -416,6 +416,9 @@ fn text_is_written_as_the_region_writes_it() {
         (DeDe, "TEXT", 46000.75, Some("T.M.JJJJ"), "9.12.2025"),
         (DeDe, "TEXT", 46000.75, Some("d mmmm yyyy"), "d 00 yyyy"),
         (DeDe, "TEXT", 46000.75, Some("m/d/yyyy"), "0/d/yyyy"),
+        // The minute beside the hour, in a public workbook saved under de-CH.
+        (DeCh, "TEXT", 0.378472222222222, Some("HH:MM"), "09:05"),
+        (DeDe, "TEXT", 46000.75, Some("TT.MM.JJJJ hh:mm"), "09.12.2025 18:00"),
         (DeDe, "TEXT", 46000.75, Some("dd/mm/yyyy"), "#VALUE!"),
         (DeDe, "TEXT", 1234.5, Some("Standard"), "1234,5"),
         (DeDe, "TEXT", 1234.5, Some("General"), "#VALUE!"),

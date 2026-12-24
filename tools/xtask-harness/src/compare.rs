@@ -969,11 +969,11 @@ fn run_workbook_with_code(
     host.set_clock(capture_clock(capture).or_else(|| {
         saved_origin
             .filter(|origin| !origin.is_null())
-            .and_then(|_| crate::compare_saved::clock(fixture))
+            .and_then(|origin| crate::compare_saved::clock(fixture).or_else(|| origin["clock"].as_f64()))
     }));
     // dc-uar: the file Excel opened and Excel's own facts, which CELL and INFO read; a capture
     // without them leaves those refused.
-    host.set_file(capture_file(capture));
+    host.set_file(capture_file(capture).or_else(|| crate::compare_saved::file(saved_origin?)));
     host.set_application(capture_application(capture));
     let applied = host.recalc_context();
     let context = run_context(&applied);

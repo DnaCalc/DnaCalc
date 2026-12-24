@@ -44,10 +44,14 @@ impl Letters {
 /// "set/25" in Brazil, `dd/mm/aaaa` "06/11/2026" in Portugal and "19/09/2026" in Mexico, `gg/mm/aaaa` "00/01/1900"
 /// in Italy, `d.mm.rrrr` "23.06.2025" in Poland and `ÅÅÅÅ` "2016" in Sweden. The Swedish and Finnish pages write the hour
 /// as `T` in one place and `H` in another; both are read.
+///
+/// The German page writes the minute as `MM` beside the hour or the second (`H:MM AM/PM`), and a workbook saved under
+/// de-CH shows "09:05" for `HH:MM`: a German `M` is the month or the minute as the invariant letter is. `m` is the
+/// minute alone.
 fn letters(id: LocaleId) -> Option<Letters> {
     let (general, fields): (&[&str], &[(char, char)]) = match id {
         LocaleId::DeDe | LocaleId::DeCh => {
-            (&["Standard"], &[('t', 'd'), ('M', MONTH), ('m', MINUTE), ('j', 'y'), ('h', 'h'), ('s', 's')])
+            (&["Standard"], &[('t', 'd'), ('M', 'm'), ('m', MINUTE), ('j', 'y'), ('h', 'h'), ('s', 's')])
         }
         LocaleId::FrFr => (&["Standard"], &[('j', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')]),
         LocaleId::TrTr => {
@@ -57,7 +61,9 @@ fn letters(id: LocaleId) -> Option<Letters> {
         LocaleId::PtBr | LocaleId::PtPt => {
             (&["Geral", "General"], &[('d', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')])
         }
-        LocaleId::EsEs | LocaleId::EsMx => (&["Estándar", "General"], &[('d', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')]),
+        LocaleId::EsEs | LocaleId::EsMx | LocaleId::EsCo | LocaleId::EsCl | LocaleId::EsAr => {
+            (&["Estándar", "General"], &[('d', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')])
+        }
         LocaleId::ItIt => (&["Standard", "General"], &[('g', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')]),
         LocaleId::PlPl => (&["Standardowy", "General"], &[('d', 'd'), ('m', 'm'), ('r', 'y'), ('g', 'h'), ('s', 's')]),
         LocaleId::NlNl => (&["Standaard", "General"], &[('d', 'd'), ('m', 'm'), ('j', 'y'), ('u', 'h'), ('s', 's')]),

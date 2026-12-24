@@ -1143,7 +1143,7 @@ fn width_conversion(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// PHONETIC are not measured (ja-JP, ko-KR, zh-CN). A call without a locale profile is refused.
 fn double_byte_language(site: &Site<'_>) -> bool {
     !matches!(site.environment().and_then(|e| e.profile.as_ref()),
-        Some(profile) if !matches!(profile.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn))
+        Some(profile) if !matches!(profile.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn | LocaleId::ZhTw))
 }
 
 /// PHONETIC under a language with no phonetic guide is #N/A, for a text cell and a blank one

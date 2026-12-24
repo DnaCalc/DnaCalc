@@ -118,7 +118,8 @@ pub(crate) fn reference(
             json!("Excel application/version metadata does not agree with the attested save");
         return Ok((record, info));
     }
-    let clock = clock(bytes);
+    // Without a saved NOW() or TODAY(), the time that the manifest gives, such as the file's own time of saving.
+    let clock = clock(bytes).or_else(|| origin["clock"].as_f64());
     info["clock"] = json!(clock);
     info["culture"] = origin["culture"].clone();
     let mut caches = BTreeMap::new();
@@ -126,6 +127,10 @@ pub(crate) fn reference(
     let mut opaque = BTreeSet::new();
     let mut formulas = BTreeMap::new();
     for sheet in host.loaded().sheets() {
+        // A workbook can list a sheet that it has no part for: a module of Excel 95 after a conversion.
+        if package.part(sheet.part().name()).is_none() {
+            continue;
+        }
         let xml = package
             .read_xml(sheet.part().name())
             .map_err(|e| e.to_string())?;
@@ -178,7 +183,7 @@ pub(crate) fn reference(
                         }
                     }
                     if let Some(cell) = cell {
-                        if dirty && !saved_volatile_is_comparable(&own, clock.is_some()) {
+                        if dirty && !saved_volatile_is_comparable(&own, clock.is_some(), file(origin).is_some()) {
                             excluded.insert(cell);
                         }
                         formulas.insert(cell, own);
@@ -221,7 +226,7 @@ pub(crate) fn reference(
     excluded.extend(host.volatile_formula_cells().into_iter().filter(|at| {
         !formulas
             .get(at)
-            .is_some_and(|text| saved_volatile_is_comparable(text, clock.is_some()))
+            .is_some_and(|text| saved_volatile_is_comparable(text, clock.is_some(), file(origin).is_some()))
     }));
     excluded.extend(opaque.iter().copied());
     let mut pending: VecDeque<_> = excluded.iter().copied().collect();
@@ -290,6 +295,15 @@ pub(crate) fn reference(
     Ok((record, info))
 }
 
+/// The file that the manifest says Excel had open, for CELL: `{"folder":"C:\\Files\\","name":"Book.xlsx"}`.
+pub(crate) fn file(origin: &Value) -> Option<calc_fml::WorkbookFile> {
+    let file = &origin["file"];
+    Some(calc_fml::WorkbookFile {
+        folder: file["folder"].as_str().map(str::to_owned),
+        name: file["name"].as_str()?.to_owned(),
+    })
+}
+
 /// The serial date and time the calculation that filled the saved values read, from the values saved
 /// for cells whose whole formula is `NOW()` or, without one, `TODAY()`. Excel recalculates every
 /// volatile formula in every automatic calculation, so they all hold one instant; `None` where there
@@ -354,7 +368,7 @@ pub(crate) fn clock(bytes: &[u8]) -> Option<f64> {
 /// Whether the saved value of a volatile formula can be compared: OFFSET and INDIRECT depend on the
 /// workbook alone, NOW and TODAY on the clock the workbook shows. RAND and its kin, CELL and INFO
 /// depend on what the file does not hold, and so may a formula volatile through a name or an add-in.
-fn saved_volatile_is_comparable(formula: &str, clock: bool) -> bool {
+fn saved_volatile_is_comparable(formula: &str, clock: bool, file: bool) -> bool {
     let mut known = false;
     let upper = formula.to_ascii_uppercase();
     let mut word = String::new();
@@ -367,6 +381,7 @@ fn saved_volatile_is_comparable(formula: &str, clock: bool) -> bool {
             match word.as_str() {
                 "OFFSET" | "INDIRECT" => known = true,
                 "NOW" | "TODAY" if clock => known = true,
+                "CELL" if file => known = true,
                 "NOW" | "TODAY" | "RAND" | "RANDBETWEEN" | "RANDARRAY" | "_XLFN.RANDARRAY"
                 | "CELL" | "INFO" => return false,
                 _ => {}

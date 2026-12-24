@@ -3295,6 +3295,18 @@ fn host_facts() {
     );
     exact(call("CELL", vec![t("row"), b2.clone()]), 2.0);
     exact(call("CELL", vec![t("col"), b2.clone()]), 2.0);
+    // The names of the types in the region's language: "Zeile" in Germany, "ligne" in France, neither in the United
+    // States. The letters that "Typ" gives there are Excel's own and are not known here.
+    use calc_func::locale::LocaleId;
+    for (id, name, row) in [(LocaleId::DeDe, "Zeile", true), (LocaleId::FrFr, "LIGNE", true), (LocaleId::EnUs, "Zeile", false)] {
+        let mut region = host();
+        region.profile = Some(calc_func::locale::format_profile(id));
+        let value = call_in(&region, None, Some(&mut facts), "CELL", vec![t(name), b2.clone()]);
+        if row { exact(value, 2.0) } else { error(value, WorksheetErrorCode::Value) }
+    }
+    let mut region = host();
+    region.profile = Some(calc_func::locale::format_profile(LocaleId::DeDe));
+    refused(call_in(&region, None, Some(&mut facts), "CELL", vec![t("Typ"), b2.clone()]));
     text(
         call_on(&mut sheet, "CELL", vec![t("type"), b1.clone()]),
         "l",

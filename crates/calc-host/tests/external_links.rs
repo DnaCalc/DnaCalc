@@ -30,9 +30,8 @@ const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relations
 /// Sheet1: A1 `[1]Sheet1!$A$1` (cached 111), B1 `A1+1`, C1 `SUM([1]Sheet1!A1:A2)` (111 and 5),
 /// D1 `[2]Sheet1!A1` (a link whose cache was not refreshed), E1 `[1]Sheet1!B9` (a cell the cache
 /// does not hold: blank), F1 `'[1]Other'!A1` (text "x" cached on the first link's second sheet), G1
-/// `[3]Sheet1!A1` (no third link), H1 `SUM([2]Sheet1!A2)` (a cell cached as blank by the link that was
-/// not refreshed).
-const SHEET: &str = r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><f>[1]Sheet1!$A$1</f></c><c r="B1"><f>A1+1</f></c><c r="C1"><f>SUM([1]Sheet1!A1:A2)</f></c><c r="D1"><f>[2]Sheet1!A1</f></c><c r="E1"><f>[1]Sheet1!B9</f></c><c r="F1"><f>'[1]Other'!A1</f></c><c r="G1"><f>[3]Sheet1!A1</f></c><c r="H1"><f>SUM([2]Sheet1!A2)</f></c></row></sheetData></worksheet>"#;
+/// `[3]Sheet1!A1` (no third link).
+const SHEET: &str = r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><f>[1]Sheet1!$A$1</f></c><c r="B1"><f>A1+1</f></c><c r="C1"><f>SUM([1]Sheet1!A1:A2)</f></c><c r="D1"><f>[2]Sheet1!A1</f></c><c r="E1"><f>[1]Sheet1!B9</f></c><c r="F1"><f>'[1]Other'!A1</f></c><c r="G1"><f>[3]Sheet1!A1</f></c></row></sheetData></worksheet>"#;
 
 const LINK1: &str = r#"<?xml version="1.0" encoding="UTF-8"?><externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><externalBook r:id="rId1"><sheetNames><sheetName val="Sheet1"/><sheetName val="Other"/></sheetNames><sheetDataSet><sheetData sheetId="0"><row r="1"><cell r="A1"><v>111</v></cell></row><row r="2"><cell r="A2"><v>5</v></cell></row></sheetData><sheetData sheetId="1"><row r="1"><cell r="A1" t="str"><v>x</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>"#;
 
@@ -85,7 +84,9 @@ fn package_with_links(sheet: &str, link1: &str, link2: &str) -> Vec<u8> {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_ylr__external_references_read_the_links_cached_values() {
-    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package()));
+    // H1 reads a cell that the second link, which was not refreshed, holds as blank.
+    let sheet = SHEET.replace("</row>", "<c r=\"H1\"><f>SUM([2]Sheet1!A2)</f></c></row>");
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package_with_sheet(&sheet)));
     let mut host = HostState::open(
         source,
         &OpenPolicy::default(),
