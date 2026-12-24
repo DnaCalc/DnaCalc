@@ -127,7 +127,9 @@ executed use.
 A volatile function handed on by name in a name's body is no different (Excel 16.0.20625.20232, 2026-12-24, with
 `NmEta` `=RAND`, `NmLet` `=LET(f,RAND,f())`, `NmLam` `=LAMBDA(RAND())`): `NmEta()`, `LET(f,NmEta,f())`,
 `MAP(..,LAMBDA(x,NmEta()))`, `NmLet`, `NmLam()` and `LET(f,NmEta,1)` are volatile; `IF(TRUE,1,NmLet)`,
-`IF(TRUE,1,NmEta())` and `IF(TRUE,1,NmLam())` are not.
+`IF(TRUE,1,NmEta())` and `IF(TRUE,1,NmLam())` are not. When a cell switches the branch (`IF(Z1,1,NmLet)`,
+`CHOOSE(IF(Z1,1,2),1,NmLet)`), the change of `Z1` alone sets or clears the volatility and the saved `ca`, also after
+the file is opened again; `IF(Z1,1,RAND())` and `IF(Z1,1,LET(f,RAND,f()))` keep `ca` throughout.
 
 ## 6. Persistence, commands, order, lifting, files
 
@@ -181,8 +183,6 @@ accepts; `#` volatility needs a reference passed; a name use is an event.
 
 ## 8. Not measured, still open
 
-- A name use whose branch changes with a cell (`IF(Z1,1,NmLet)`): DNA Calc decides at each evaluation, as measured for
-  SUMIF (section 3).
 - WEBSERVICE and other service functions; CUBE and RTD functions.
 - Volatility of spill-blocked cells against later requests (only SUMIF and names were ordered against requests);
   dependents of a spill; formulas with array-entered (CSE) storage; whole-column forms of the SUMIF rule.
