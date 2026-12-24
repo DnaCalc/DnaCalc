@@ -34,6 +34,8 @@ pub use calc_form_drawing::{LetterWidths, PageLetters};
 use calc_form_drawing as drawing;
 pub use message_link::{LETTERS_MARK, MessageLink};
 
+pub(crate) use sheet::{SHEET_CONTROLS_MODULE, TURN_SHEET_CONTROLS};
+
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
 pub(crate) const LIFETIME_MODULE: &str = "CalcFormsWorkbookLifetime";
@@ -611,6 +613,90 @@ pub(crate) fn sheet_control(space: usize, sheet: &ObjectKey, name: &str) -> Opti
     let args = [Variant::from_string(module.as_str()), Variant::from_string(name)];
     let control = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::FIND_SHEET_CONTROL, &args)?.ok()?;
     control.as_object_ref().is_some_and(|object| !object.is_nothing_placeholder()).then_some(control)
+}
+
+/// A control on a sheet as it is now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlDrawing {
+    pub name: String,
+    /// Its place, in points from the sheet's corner.
+    pub place: [f32; 4],
+    pub visible: bool,
+    /// An SVG picture of that size.
+    pub picture: String,
+}
+
+/// The controls of a sheet as they are now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SheetDrawing {
+    /// Tells this drawing from the ones before.
+    scene: u64,
+    pub controls: Vec<ControlDrawing>,
+    /// The list that the control with the focus holds open: its place, in points from the sheet's corner,
+    /// and its picture.
+    pub list: Option<([f32; 4], String)>,
+    /// The control that takes the keys, or nothing.
+    pub focus: String,
+    /// The mouse pointer over them, as MousePointer numbers them.
+    pub pointer: i32,
+    /// After how many ms the arrow that the mouse holds goes a step further.
+    pub repeat: Option<u32>,
+}
+
+/// Draw the controls on the sheet of `module`, after `known`, their last drawing. Also gives the text that a
+/// Ctrl+C in one of them took. `None` when they can't be made, or a macro of the project runs.
+pub(crate) fn draw_sheet(
+    session: Weak<calcvba_host::OwnedSession>,
+    module: &str,
+    known: Option<&SheetDrawing>,
+) -> Option<(SheetDrawing, Option<String>)> {
+    let session = session.upgrade()?;
+    let call = |procedure: &str, args: &[Variant]| {
+        let answer = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, procedure, args)?.ok()?;
+        answer.as_bstr().map(|text| text.to_string())
+    };
+    let module = Variant::from_string(module);
+    let turn = |input: &str| sheet::SheetTurn::read(&call(sheet::TURN_SHEET_CONTROLS, &[module.clone(), Variant::from_string(input)])?);
+    let mut now = turn("")?;
+    let scene = if known.is_some_and(|known| known.scene == now.scene) {
+        None
+    } else {
+        let mut scene = surface().snapshot().ok()?.scene;
+        if scene.as_ref().is_none_or(|scene| scene.frame_hash != now.scene) {
+            // Another form drew since.
+            now = turn("repaint")?;
+            scene = surface().snapshot().ok()?.scene;
+        }
+        scene
+    };
+    DRAWN.set(false);
+    let mut drawing =
+        SheetDrawing { scene: now.scene, focus: now.focus, pointer: now.pointer, repeat: now.repeat, ..SheetDrawing::default() };
+    match (scene, known) {
+        (Some(scene), _) => {
+            let places = sheet::SheetPlace::read(&call(sheet::PLACE_SHEET_CONTROLS, &[module.clone()])?)?;
+            let picture = |node, [x, y, w, h]: [f32; 4]| drawing::svg(&scene, node, x, y, w, h);
+            drawing.controls = places
+                .into_iter()
+                .filter_map(|own| {
+                    let place = [own.left, own.top, own.width, own.height];
+                    // A hidden control has no node.
+                    let picture = if own.visible { picture(own.node, place)? } else { String::new() };
+                    Some(ControlDrawing { name: own.name, place, visible: own.visible, picture })
+                })
+                .collect();
+            drawing.list = now.list.and_then(|node| {
+                let place = drawing::place_of(&scene, node)?;
+                Some((place, picture(node, place)?))
+            });
+        }
+        (None, Some(known)) => {
+            drawing.controls.clone_from(&known.controls);
+            drawing.list.clone_from(&known.list);
+        }
+        (None, None) => return None,
+    }
+    Some((drawing, now.copied))
 }
 
 /// Call a procedure of a project whose own macro may be running. `None` without such a procedure.

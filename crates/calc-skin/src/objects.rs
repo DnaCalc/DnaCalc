@@ -224,6 +224,64 @@ pub struct DrawingObject {
     /// The place of a top-level object among the sheet's charts and drawings, from the bottom to the top.
     #[serde(default)]
     pub layer: u32,
+    /// An ActiveX control that works: the file's macros are on. New in 1.61.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<Box<LiveControl>>,
+}
+
+/// An ActiveX control on a sheet as it is now. It takes input by [`crate::Operation::ControlInput`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LiveControl {
+    /// Its picture, which fills the object's frame, as a `data:` address.
+    pub picture: String,
+    /// Its size in points as its own code has it, in thousandths.
+    pub size: [i64; 2],
+    /// The list that it holds open.
+    pub list: Option<OpenList>,
+    /// Whether it takes the keys.
+    pub focused: bool,
+    /// The mouse pointer over it, as VBA's MousePointer numbers it.
+    pub pointer: i32,
+    /// After how many ms the arrow that the mouse holds goes a step further: the skin then sends
+    /// [`ControlMouse::Repeat`].
+    pub repeat: Option<u32>,
+    /// The text that a Ctrl+C or Ctrl+X in it took last, for the clipboard, and how many it took so far.
+    pub copied: Option<(u64, String)>,
+}
+
+/// A list over the sheet, with its place from the control's corner in thousandths of a point.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenList {
+    pub picture: String,
+    pub left: i64,
+    pub top: i64,
+    pub width: i64,
+    pub height: i64,
+}
+
+/// What a person does with an ActiveX control on a sheet. `shift` adds 1 for Shift, 2 for Ctrl and 4 for Alt.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ControlInput {
+    /// `x` and `y` are in points from the control's corner. `button`: 1 left, 2 right, 4 middle.
+    Mouse { action: ControlMouse, x: f64, y: f64, button: u8, shift: u8 },
+    /// `code` is a VBA KeyCode.
+    Key { down: bool, code: u16, shift: u8 },
+    /// Typed text.
+    Text(String),
+    /// What the clipboard holds, just before the Ctrl+V.
+    Clipboard(String),
+    /// The keys go to the sheet again.
+    Leave,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ControlMouse {
+    Down,
+    DoubleClick,
+    Move,
+    /// The button is still held on an arrow.
+    Repeat,
+    Up,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

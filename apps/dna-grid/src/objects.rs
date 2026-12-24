@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) use super::object_drag::Drawn;
+use super::live_controls::{self, Controls, Face};
 use super::object_drag::{self, Grip, HANDLES, Placed};
 
 pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), String> {
@@ -171,6 +172,8 @@ enum Visual {
     Control(Box<calc_skin::FormControlObject>),
     /// A shape, text box, connector or group as the host resolved it, with the images of the pictures in it.
     Shape { drawn: Box<calc_skin::DrawnShape>, images: BTreeMap<u32, String> },
+    /// An ActiveX control that works.
+    Live(Box<calc_skin::LiveControl>),
 }
 
 impl Visual {
@@ -309,6 +312,15 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
     }).chain(objects.drawings.into_iter().filter_map(|shape| {
         if shape.hidden || control_ids.contains(&shape.id) {
             return None;
+        }
+        if let Some(control) = shape.control {
+            return Some((shape.layer, PaintedObject {
+                source: SourceRef::Object { sheet, name: shape.name.clone() },
+                bounds: shape.frame?,
+                description: shape.description.filter(|text| !text.is_empty()).unwrap_or_else(|| shape.name.clone()),
+                title: shape.name,
+                visual: Visual::Live(control),
+            }));
         }
         if shape.kind != DrawingKind::Picture {
             let images = images(&shape);
@@ -478,6 +490,7 @@ pub(super) fn layer(
     objects: WorksheetObjects,
 ) -> AnyView {
     let Viewport { page: Area(first, last), layout, column_scale, frozen_rows, frozen_columns, scroll, range } = viewport;
+    session.mounted::<Controls>().drawn(session, Sheet(first.0, first.1), &objects);
     let columns = pane_axes(first.3, last.3, frozen_columns, layout.header_w,
         |index| layout.col_start(index) * column_scale);
     let rows = pane_axes(first.2, last.2, frozen_rows, layout.header_h, |index| layout.row_start(index));
@@ -523,6 +536,13 @@ pub(super) fn layer(
                 }
                 // An object remains one keyboard and screen reader target across clipped panes.
                 let primary = named.insert(name.clone());
+                if let Visual::Live(control) = &object.visual {
+                    let face = Face {
+                        left: placed.x - column.origin, top: placed.y - row.origin,
+                        width: placed.width, height: placed.height, primary,
+                    };
+                    return Some(live_controls::face(session, sheet, name, &object.description, control, face));
+                }
                 let target = object.source.clone();
                 let context_target = target.clone();
                 let double_target = target.clone();
@@ -579,6 +599,7 @@ pub(super) fn layer(
                         let markup = shape_markup(drawn, images, width, height, layout.scale).unwrap_or_default();
                         view! { <span use:styled=markup/> }.into_any()
                     }
+                    Visual::Live(_) => return None,
                     Visual::Control(c) => {
                         let markup = control_face(c, width, height, layout.scale);
                         view! { <span aria-hidden="true" style:pointer-events="none" use:styled=markup/> }.into_any()
@@ -636,7 +657,7 @@ pub(super) fn layer(
                             style:width=pixels(rect.width) style:height=pixels(rect.height)></span>
                     })}
                     {handles}
-                })
+                }.into_any())
             }).collect();
             if fragments.is_empty() {
                 continue;

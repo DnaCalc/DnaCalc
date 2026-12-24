@@ -1067,6 +1067,13 @@ impl super::LoadedProject {
         Some(self.run_waiting(module, "CalcFormsHostSettle", &[ProcedureArg::Bool(true)], max_steps, true))
     }
 
+    /// Give the controls on the sheet of `module` one input of the person: its kind and arguments, separated by
+    /// tabs, with places in points from the sheet's corner. Their code may wait as a macro does.
+    pub fn sheet_controls_input(&self, module: &str, input: &str, max_steps: u64) -> RunProgress {
+        let arguments = [ProcedureArg::Text(module.into()), ProcedureArg::Text(input.into())];
+        self.run_waiting(crate::calcforms::SHEET_CONTROLS_MODULE, crate::calcforms::TURN_SHEET_CONTROLS, &arguments, max_steps, false)
+    }
+
     fn run_waiting(
         &self,
         module: &str,

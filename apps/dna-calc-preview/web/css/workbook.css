@@ -303,6 +303,11 @@
     touch-action: none;
 }
 .dna-sheet-object.dna-sheet-control { background: transparent; }
+/* An ActiveX control draws itself; its open list lies over the objects after it. */
+.dna-workbook .dna-sheet-object.dna-live-control { background: transparent; overflow: hidden; }
+.dna-sheet-object.dna-live-control img { inset: 0; }
+.dna-live-control-list { position: absolute; z-index: 3; max-inline-size: none; pointer-events: auto; }
+.dna-control-keys { position: fixed; inset: 0 auto auto 0; inline-size: 1px; block-size: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; resize: none; }
 /* What takes the pointer while a shape is drawn, and the text of a shape while it is written. */
 .dna-pick-surface { position: absolute; inset: 0; pointer-events: auto; cursor: default; touch-action: none; }
 .dna-draw-surface { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; touch-action: none; }

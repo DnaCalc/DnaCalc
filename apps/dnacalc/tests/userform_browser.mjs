@@ -8,6 +8,7 @@
 // while the box is empty (Cancel), its Exit writes B2, and a double click on a ListBox1 row writes B3.
 // With pages.xlsm (Excel's saved form with one of every control) it turns a MultiPage page, a TabStrip tab and a
 // SpinButton, whose handlers write A1:A3, holds the SpinButton's arrow down, and closes with CommandButton1.
+// With sheet-controls.xlsm (not with --dnacalc) it uses the ActiveX controls on a sheet, whose code writes A1:A4 and E1.
 // With messages.xlsm (not with --dnacalc) the form's code asks with a MsgBox while it is created and in a click.
 import { spawn } from "node:child_process";
 import { resolve, join, basename } from "node:path";
@@ -68,9 +69,12 @@ try {
   if (!nodeId) throw new Error("no workbook file input in the page");
   await page.send("DOM.setFileInputFiles", { nodeId, files: [resolve(workbook)] });
   if (basename(workbook) === "messages.xlsm") await message("Before the form", "Yes");
-  await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-window"))`));
+  const sheet = basename(workbook) === "sheet-controls.xlsm";
+  if (!sheet) await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-window"))`));
   await page.sleep(400);
-  if (basename(workbook) === "messages.xlsm") {
+  if (sheet) {
+    await sheetControls();
+  } else if (basename(workbook) === "messages.xlsm") {
     await press(318, 18);
     await message("On the form", "OK");
     await closedWith(["A1", "A2"], "A1=6 3 A2=1");
@@ -212,6 +216,90 @@ async function drawnPages() {
   await shot("02-drawn-pages-used.png");
   await press(318, 18);
   await closedWith(["A1", "A2", "A3", "B1"], /^A1=page Page2 A2=tab 1 A3=spin ([4-9]|1[0-6]) B1=after$/);
+}
+
+// A point of a control on the sheet, in points from its corner.
+async function onSheet(name, x, y) {
+  const box = JSON.parse(await until(name, () => js(`(() => {
+    const node = document.querySelector('[data-live-control="${name}"]');
+    if (!node) return "";
+    const { left, top, width, height } = node.getBoundingClientRect();
+    return JSON.stringify({ left, top, width, height });
+  })()`)));
+  const at = (offset, size) => offset < 0 ? size + offset * 96 / 72 : offset * 96 / 72;
+  return { x: box.left + at(x, box.width), y: box.top + at(y, box.height) };
+}
+
+async function mouse(type, at) {
+  await page.send("Input.dispatchMouseEvent", { type, ...at, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+}
+
+async function pressAt(at) {
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await mouse(type, at);
+}
+
+async function holds(address, expected) {
+  let last;
+  const good = async () => {
+    last = await cell(address);
+    return expected instanceof RegExp ? expected.test(last ?? "") : last === expected;
+  };
+  await until(`${address} = ${expected}`, good, 50).catch(error => { throw new Error(`${error.message}, but it holds ${last}`); });
+}
+
+async function sheetControls() {
+  const picture = (name) => js(`document.querySelector('[data-live-control="${name}"] img')?.src ?? ""`);
+  const box = await onSheet("RunButton", 10, 7);
+  await shot("01-sheet-controls.png");
+  const before = await picture("RunButton");
+  await pressAt(box);
+  await holds("A1", "1");
+  await until("the new caption", async () => (await picture("RunButton")) !== before, 50);
+  // Typed text, a letter rubbed out, and a copy to the browser's clipboard.
+  await pressAt(await onSheet("Words", 40, 7));
+  await page.type("figs");
+  await page.key("Backspace");
+  await holds("A2", "fig");
+  await page.send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  for (const [key, code] of [["a", 65], ["c", 67]]) {
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await page.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, modifiers: 2 });
+    }
+  }
+  await until("fig on the clipboard", async () => (await js("navigator.clipboard.readText()")) === "fig", 30);
+  await shot("02-sheet-words.png");
+  // The list's third row.
+  await pressAt(await onSheet("Pick", -6, 7));
+  const list = JSON.parse(await until("the open list", () => js(`(() => {
+    const node = document.querySelector("[data-live-control-list]");
+    if (!node) return "";
+    const { left, top, width, height } = node.getBoundingClientRect();
+    return JSON.stringify({ left, top, width, height });
+  })()`)));
+  await shot("03-sheet-list.png");
+  await pressAt({ x: list.left + 20, y: list.top + list.height * 5 / 6 });
+  await holds("E1", "fig");
+  await until("the list to close", () => js(`!document.querySelector("[data-live-control-list]")`), 50);
+  // Held, the arrow repeats; a release ends it.
+  const arrow = await onSheet("Steps", -10, 7);
+  await mouse("mouseMoved", arrow);
+  await mouse("mousePressed", arrow);
+  await page.sleep(900);
+  await mouse("mouseReleased", arrow);
+  await holds("A3", /^([4-9]|1[0-6])$/);
+  const steps = await cell("A3");
+  await page.sleep(400);
+  if ((await cell("A3")) !== steps) throw new Error("the arrow goes on after its release");
+  await pressAt(await onSheet("Ask", 10, 7));
+  await message("Go on?", "Yes");
+  await holds("A4", "6");
+  // A click on a cell takes the keys back.
+  await click('[data-cell="C9"]');
+  await page.type("7");
+  await page.key("Enter");
+  await holds("C9", "7");
+  await holds("A2", "fig");
+  await shot("04-sheet-used.png");
 }
 
 async function shown(name) {

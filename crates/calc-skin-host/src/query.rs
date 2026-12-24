@@ -1676,7 +1676,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::CalculationScopeOf::encode(&crate::calculation::scope(state, inputs, outputs, &mut meter)?)?
         }
         WorkbookQuery::Objects { sheet } => {
-            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, None, &mut meter)?)?
+            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, None, &state.controls, &mut meter)?)?
         }
         WorkbookQuery::ChartImage { object, comparison } => {
             if let Some(bound) = comparison && &bound_source(state, bound)? != object {
@@ -2351,7 +2351,7 @@ fn print_preview(
         (Vec::new(), Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
-        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), meter)?;
+        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), &state.controls, meter)?;
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }

@@ -50,6 +50,7 @@ mod structure;
 mod style_gallery;
 mod surfaces;
 mod references;
+mod sheet_controls;
 mod sparklines;
 mod statistics;
 mod survey;
@@ -165,6 +166,7 @@ struct State {
     /// The add-ins of the program, when it offers them.
     addins: Option<Rc<AddinDesk>>,
     macros: macros::MacroSession,
+    controls: sheet_controls::SheetControls,
     selection_seq: u64,
     selection: HostSelection,
     grouped: Vec<Sheet>,
@@ -755,6 +757,7 @@ impl SkinHost {
                 rtd_connector: None,
                 addins: None,
                 macros: Default::default(),
+                controls: Default::default(),
                 selection_seq: 1,
                 selection_cause: SelectionCause::Open,
                 selection_sender: None,
@@ -819,6 +822,7 @@ impl SkinHost {
                 last_status: state.status.is_none().then_some(state.status_seq),
                 last_copy_mark: state.copy_mark.is_none().then_some(state.copy_mark_seq),
                 last_rtd: 0,
+                last_controls: 0,
                 last_baseline: 0,
                 last_save: 0,
                 last_look: state.look_revision,
@@ -1064,6 +1068,7 @@ struct Local {
     last_status: Option<u64>,
     last_copy_mark: Option<u64>,
     last_rtd: u64,
+    last_controls: u64,
     last_baseline: u64,
     last_save: u64,
     last_look: u64,
@@ -1303,6 +1308,9 @@ impl WorkbookPort for Connection {
     }
 
     fn ask(&self, query: WorkbookQuery, budget: Budget) -> AnswerResult {
+        if matches!(query, WorkbookQuery::Objects { .. } | WorkbookQuery::PrintPreview { .. }) {
+            self.host.borrow_mut().draw_sheet_controls();
+        }
         query::answer(&self.host.borrow(), &query, budget)
     }
 
@@ -1705,6 +1713,17 @@ impl WorkbookPort for Connection {
                 let receipt = self.run_macro(&mut state, approval, None)?.expect("a run nobody can answer later ends");
                 return receipt.error.map_or(Ok(receipt.stamp), Err);
             }
+            Operation::ControlInput { workbook, sheet, control, input } => {
+                self.check_write(&state)?;
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                if workbook != before.workbook {
+                    return Err(invalid("This control belongs to another workbook."));
+                }
+                state.sheet_control_input(sheet, &control, input)?;
+                return Ok(state.stamp());
+            }
             Operation::RestoreCheckpoint { workbook, entry } => {
                 self.check_write(&state)?;
                 if !matches!(self.origin, Origin::User { .. }) {
@@ -2048,7 +2067,11 @@ impl WorkbookPort for Connection {
     }
 
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {
-        self.host.borrow_mut().follow_runtime();
+        {
+            let mut state = self.host.borrow_mut();
+            state.follow_runtime();
+            state.draw_sheet_controls();
+        }
         let state = self.host.borrow();
         let mut local = self.local.borrow_mut();
         let stamp = state.stamp();
@@ -2063,6 +2086,7 @@ impl WorkbookPort for Connection {
         let chart_changed = local.last_chart_sheet != state.chart_sheet;
         let rtd = state.session().host().rtd_revision();
         let rtd_changed = local.last_rtd != rtd;
+        let controls_changed = local.last_controls != state.controls.revision;
         let baseline_changed = local.last_baseline != state.baseline_revision;
         let saved = local.last_save != state.save_revision;
         let macro_changed = local.last_macro != state.macros.epoch;
@@ -2086,6 +2110,7 @@ impl WorkbookPort for Connection {
                 && !((chart_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Summary))
                 && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
+                && !(controls_changed && matches!(slot.query, WorkbookQuery::Objects { .. }))
                 && !(addins_changed && matches!(slot.query, WorkbookQuery::Addins))
                 && !(baseline_changed && matches!(
                     slot.query,
@@ -2181,6 +2206,7 @@ impl WorkbookPort for Connection {
         local.last_selection = state.selection_seq;
         local.last_chart_sheet = state.chart_sheet;
         local.last_rtd = rtd;
+        local.last_controls = state.controls.revision;
         local.last_baseline = state.baseline_revision;
         local.last_save = state.save_revision;
         local.last_proposal = state.proposal_revision;
@@ -2486,6 +2512,8 @@ impl Connection {
             || local.last_selection != state.selection_seq
             || local.last_status != Some(state.status_seq)
             || local.last_copy_mark != Some(state.copy_mark_seq)
+            || state.controls.due
+            || local.last_controls != state.controls.revision
             || local.last_rtd != session.host().rtd_revision()
             || local.last_baseline != state.baseline_revision
             || local.last_save != state.save_revision
