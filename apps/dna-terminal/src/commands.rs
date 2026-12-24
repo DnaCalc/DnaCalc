@@ -8,7 +8,7 @@ use calc_skin::grid::{Area, Direction, Key, Sheet, expand_for_merges};
 use calc_skin::{
     CalculationMode, CellFormatting, Coverage, DeleteShift, FindLookIn, FindOptions, FindOrder, FindScope, FindWithin,
     InsertShift, Interest, LimitedKey, ModelChange, Operation, PastePart, Provenance, RawValue, RowSort, Selection,
-    SheetBoundary, SourceRef, SpecialCells, Stamp, Target, ValueKinds, query,
+    SheetBoundary, SourceRef, SpecialCells, Target, ValueKinds, query,
 };
 use dna_skin_runtime::client::{Changes, Client, Seam};
 use dna_skin_runtime::commands::{About, CommandId, CommandSpec, CommandTable, Keymap, Layer, When};
@@ -369,10 +369,6 @@ impl Window {
     fn command_result(&self, id: &str) -> Done {
         self.command(id);
         Ok(())
-    }
-
-    fn here(&self) -> Result<(Key, Stamp), String> {
-        Ok((self.active().ok_or(NO_CELL)?, self.stamp().ok_or("The workbook is unavailable.")?))
     }
 
     fn some_areas(&self) -> Result<Vec<Area>, String> {

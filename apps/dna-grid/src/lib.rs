@@ -9,8 +9,7 @@ use calc_skin::grid::{Area, Direction, Key, Sheet};
 use css_text::CssText;
 use calc_skin::{metrics::GridMetrics, worksheet_metrics};
 use calc_skin::{
-    Batch, CellFormatting, CellWindow, Change, LimitedKey,
-    FreezeBand, Interest,
+    Batch, CellFormatting, CellWindow, Change, Interest, LimitedKey,
     InventoryItem, InventoryKind, ModelChange, Operation, Provenance, RawValue, Refusal, Selection,
     SheetBoundary, SourceRef, SpillExtent, Stamp, TableInfo, Target, UnderlineStyle, WorkbookId, WorksheetGeometry,
     address, query,
