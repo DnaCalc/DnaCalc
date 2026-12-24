@@ -18,13 +18,13 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-const FONT: &str = "font-family:'Segoe UI',Tahoma,sans-serif;color:#000;white-space:nowrap;overflow:hidden";
+const FONT: &str = "font-family:'Segoe UI',Tahoma,sans-serif;color:#000;text-align:left;white-space:nowrap;overflow:hidden";
 /// Excel 16's raised control face (dw1 Windows run, 2026-11-20): flat (240, 240, 240) with a black bottom and right
 /// edge and a white top and left.
 const FACE: &str = "background:#F0F0F0;border-style:solid;border-width:1px;border-color:#FFFFFF #000000 #000000 #FFFFFF";
 
 /// The markup of `c` in a box `w` by `h` pixels at `zoom`. The parts a click acts on carry `data-act`: `toggle`, `item`
-/// (with `data-index`), `dec`, `inc`, `select` (a combo box's list), `run`.
+/// (with `data-index`), `dec`, `inc`, `select` (a combo box's list), `run`, and a scroll bar's `track` and `thumb`.
 pub fn control_markup(c: ControlFace<'_>, w: f64, h: f64, zoom: f64) -> String {
     let font = 11.0 * zoom;
     let caption = escape(c.caption.unwrap_or(""));
@@ -66,7 +66,7 @@ pub fn control_markup(c: ControlFace<'_>, w: f64, h: f64, zoom: f64) -> String {
             let part = |act: &str, glyph: &str, style: &str| {
                 format!("<div data-act=\"{act}\" style=\"position:absolute;{style};box-sizing:border-box;{FACE};display:flex;align-items:center;justify-content:center;font-size:{}px;color:#000;cursor:pointer\">{glyph}</div>", 8.0 * zoom)
             };
-            let _ = write!(out, "<div style=\"position:absolute;inset:0;background:#F0F0F0\"></div>");
+            let _ = write!(out, "<div data-act=\"track\" style=\"position:absolute;inset:0;background:#F0F0F0\"></div>");
             // A spinner's up arrow raises its value; a scroll bar's first arrow lowers it.
             let (first, second) = if c.kind == "Spin" { ("inc", "dec") } else { ("dec", "inc") };
             if horizontal {
@@ -87,7 +87,7 @@ pub fn control_markup(c: ControlFace<'_>, w: f64, h: f64, zoom: f64) -> String {
                 } else {
                     format!("top:{offset}px;left:1px;height:{thumb}px;right:1px")
                 };
-                let _ = write!(out, "<div style=\"position:absolute;{style};background:#C2C3C9\"></div>");
+                let _ = write!(out, "<div data-act=\"thumb\" style=\"position:absolute;{style};background:#C2C3C9\"></div>");
             }
         }
         "GBox" => {

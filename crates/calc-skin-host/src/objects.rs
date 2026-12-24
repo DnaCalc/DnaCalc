@@ -290,6 +290,7 @@ fn drawing(
         children,
         appearance: None,
         layer: 0,
+        has_macro: shape.macro_name.is_some(),
         control: None,
     })
 }

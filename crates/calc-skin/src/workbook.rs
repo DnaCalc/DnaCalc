@@ -2936,6 +2936,8 @@ pub enum Operation {
     RunMacro { approval: u64 },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
+    /// Use the Forms control or the drawing with the id `object`: change its value, then run its macro. New in 1.62.
+    UseObject { workbook: WorkbookId, sheet: Sheet, object: u32, how: crate::ObjectUse },
     RestoreCheckpoint { workbook: WorkbookId, entry: EntryId },
     /// Stage model changes from an agent without changing the workbook.
     Propose(Proposal),

@@ -5,9 +5,10 @@
 use super::{Refusal, Sheet, Stamp, State, invalid};
 use base64::Engine as _;
 use calc_host::value::SheetId;
+use calc_host::{CellEdit, ControlUse, SkinIntent};
 use calc_host_vba::WorkbookEvents;
 use calc_host_vba::calcforms::SheetDrawing;
-use calc_skin::{ControlInput, ControlMouse, LiveControl, OpenList};
+use calc_skin::{ControlInput, ControlMouse, LiveControl, ObjectUse, OpenList};
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 
@@ -66,6 +67,52 @@ impl SheetControls {
 }
 
 impl State {
+    /// The person uses a Forms control, or clicks a drawing that has a macro. The macro runs after the control's change.
+    pub(crate) fn use_object(&mut self, sheet: Sheet, id: u32, how: ObjectUse) -> Result<Vec<calc_skin::ViewRequest>, Refusal> {
+        let (sheet, edits, button, assigned) = {
+            let session = self.session();
+            let host = session.host();
+            let sheet = crate::query::checked_sheet(host, sheet)?;
+            let used = match how {
+                ObjectUse::Press => ControlUse::Press,
+                ObjectUse::Choose(item) => ControlUse::Choose(item),
+                ObjectUse::Step(by) => ControlUse::Step(by),
+                ObjectUse::Page(by) => ControlUse::Page(by),
+                ObjectUse::Value(value) => ControlUse::Value(value),
+            };
+            let edits = host.use_form_control(sheet, id, used);
+            let control = host.model().definitions().controls(sheet).iter().find(|control| control.id == id);
+            let shape = host.shapes(sheet).iter().find(|shape| shape.id == id);
+            let assigned = match control {
+                Some(control) => control.macro_name.is_some(),
+                None => shape.is_some_and(|shape| shape.macro_name.is_some()),
+            };
+            if edits.is_none() && !assigned {
+                return Err(invalid("This object is no longer on the sheet."));
+            }
+            for edit in edits.iter().flatten() {
+                if let CellEdit::Set { at, .. } = edit {
+                    crate::batch::rules(&session, *at)?;
+                }
+            }
+            (sheet, edits.unwrap_or_default(), control.is_none_or(|control| control.kind == "Button"), assigned)
+        };
+        if !edits.is_empty() {
+            super::dispatch(self, SkinIntent::Edit { edits })?;
+        }
+        if !assigned {
+            return Ok(Vec::new());
+        }
+        let Some(project) = self.macros.project.clone() else {
+            // Its value has changed all the same.
+            return if button { Err(invalid("Its macro runs when the file's macros are on.")) } else { Ok(Vec::new()) };
+        };
+        let before = self.stamp();
+        let pressed = project.press_object(&mut self.session.borrow_mut(), sheet, id);
+        self.record_macro_changes(before, "Macro");
+        pressed.map_err(|reason| Refusal::Excel { reason })
+    }
+
     /// Draw the controls again where the workbook or their code changed since. While a macro runs or holds the
     /// screen they stay as they were.
     pub(crate) fn draw_sheet_controls(&mut self) {

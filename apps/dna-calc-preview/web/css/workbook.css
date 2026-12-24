@@ -305,6 +305,9 @@
     touch-action: none;
 }
 .dna-sheet-object.dna-sheet-control { background: transparent; }
+.dna-sheet-object.dna-sheet-runs { cursor: pointer; }
+/* The browser's own list opens from the face of a combo box, which stays in sight under it. */
+.dna-sheet-choices { position: absolute; opacity: 0; pointer-events: auto; cursor: pointer; font: 11px "Segoe UI", Tahoma, sans-serif; }
 /* An ActiveX control draws itself; its open list lies over the objects after it. */
 .dna-workbook .dna-sheet-object.dna-live-control { background: transparent; overflow: hidden; }
 .dna-sheet-object.dna-live-control img { inset: 0; }

@@ -280,6 +280,22 @@ impl Bench {
     fn cells(&self) -> [String; 6] {
         [(1, 1), (2, 1), (3, 1), (1, 2), (2, 2), (3, 2)].map(|(row, column)| self.cell(row, column))
     }
+    fn form_controls(&self) -> Vec<FormControlObject> {
+        let query = query::Objects { sheet: self.sheet() };
+        query::Objects::decode(WorkbookPort::ask(&self.page, query.request(), BUDGET).unwrap()).unwrap().body.controls
+    }
+    /// What the Forms control `name` shows: its mark, its chosen item and its value.
+    fn form_control(&self, name: &str) -> String {
+        let control = self.form_controls().into_iter().find(|control| control.name == name).expect("the control");
+        format!("{} {:?} {}", control.checked, control.selected, control.value)
+    }
+    fn use_object(&self, name: &str, how: ObjectUse) -> Result<WorkbookReply, Refusal> {
+        let object = self.form_controls().into_iter().find(|control| control.name == name).expect("the control").id;
+        let workbook = self.session.borrow().host().skin_stamp().workbook;
+        let reply = self.ask(WorkbookRequest::Run(Operation::UseObject { workbook, sheet: self.sheet(), object, how }));
+        self.settle();
+        reply
+    }
     fn summary(&self) -> Result<WorkbookReply, Refusal> {
         self.ask(WorkbookRequest::Ask { query: WorkbookQuery::Summary, budget: BUDGET })
     }
@@ -1481,6 +1497,91 @@ fn a_long_handler_runs_to_its_end() {
     bench.settle();
     assert_eq!((bench.cell(1, 1), bench.failures()), ("8000001".into(), Vec::new()));
     assert!(!bench.runtime.macro_waits());
+}
+
+/// A person's choice in a Forms control goes to its linked cell, or stays in the control.
+#[test]
+fn a_person_uses_the_form_controls_on_a_sheet() {
+    let file = include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").to_vec();
+    let bench = Bench::with_file(calc_skin_host::MacroCarrier::Page, file, HostRuntime::new());
+    let mut told = Vec::new();
+    for (name, how) in [
+        ("Check Box 2", ObjectUse::Press),
+        ("Option Button 3", ObjectUse::Press),
+        ("Option Button 4", ObjectUse::Press),
+        ("List Box 5", ObjectUse::Choose(1)),
+        ("List Box 5", ObjectUse::Choose(99)),
+        ("Scroll Bar 6", ObjectUse::Step(1)),
+        ("Scroll Bar 6", ObjectUse::Page(-1)),
+        ("Scroll Bar 6", ObjectUse::Value(1_000_000)),
+        ("Spinner 7", ObjectUse::Step(-1)),
+        ("Drop Down 8", ObjectUse::Choose(2)),
+        ("Option Button 12", ObjectUse::Press),
+    ] {
+        bench.use_object(name, how).unwrap();
+        told.push(format!("{name}: {}", bench.form_control(name)));
+    }
+    assert_eq!(told, [
+        "Check Box 2: Unchecked None 0",
+        "Option Button 3: Checked None 1",
+        "Option Button 4: Checked None 0",
+        "List Box 5: Unchecked Some(0) 1",
+        "List Box 5: Unchecked Some(0) 1",
+        "Scroll Bar 6: Unchecked None 31",
+        "Scroll Bar 6: Unchecked None 21",
+        "Scroll Bar 6: Unchecked None 100",
+        "Spinner 7: Unchecked None 4",
+        "Drop Down 8: Unchecked Some(1) 2",
+        "Option Button 12: Checked None 0",
+    ]);
+    // The option buttons of a group share the cell that one of them names.
+    let linked: Vec<_> = (2..=8).map(|row| bench.cell(row, 2)).collect();
+    assert_eq!(linked, ["FALSE", "2", "1", "100", "4", "2", "2"]);
+}
+
+/// A click on a button, or on a drawing, runs its macro, which knows what was clicked and may ask something first.
+#[test]
+fn a_click_runs_the_macro_of_an_object() {
+    let source = "Sub Clicked()\n Dim Answer As Long\n Answer = MsgBox(\"Go on?\", vbYesNo)\n Range(\"A1\").Value2 = Application.Caller\n Range(\"A2\").Value2 = Answer\nEnd Sub\n\
+        Sub Quick()\n Range(\"A3\").Value2 = Application.Caller\nEnd Sub\n";
+    let bench = Bench::trusted(source, "", "");
+    let sheet = bench.sheet().id();
+    let at = |column, row| calc_doc_model::DrawingPoint { column, column_offset: 0, row, row_offset: 0 };
+    let control = |row, name: &str, kind: &str, assigned: &str| calc_doc_model::FormControl {
+        id: 1025 + row,
+        name: name.into(),
+        anchor: calc_doc_model::ChartAnchor::TwoCell { from: at(2, row), to: at(4, row + 1) },
+        kind: kind.into(),
+        caption: Some(name.into()),
+        hidden: false,
+        checked: None,
+        link: None,
+        range: None,
+        value: None,
+        min: None,
+        max: None,
+        increment: None,
+        page: None,
+        selected: None,
+        drop_lines: None,
+        horizontal: false,
+        flat: false,
+        macro_name: Some(assigned.into()),
+        prints: true,
+    };
+    let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone")];
+    let edit = calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Controls { sheet, controls }] };
+    assert!(bench.session.borrow_mut().dispatch(edit).accepted());
+
+    bench.use_object("Go", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(1, 1), "");
+    bench.press("Go on?", 6);
+    assert_eq!([bench.cell(1, 1), bench.cell(2, 1)], ["Go", "6"]);
+    bench.use_object("Tick", ObjectUse::Press).unwrap();
+    assert_eq!(bench.cell(3, 1), "Tick");
+    assert!(bench.form_control("Tick").starts_with("Checked"));
+    assert!(matches!(bench.use_object("Lost", ObjectUse::Press), Err(Refusal::Excel { .. })));
+    assert_eq!(bench.failures(), Vec::<String>::new());
 }
 
 /// Code that sets a control's `Left` or `Width` moves it on the sheet.
