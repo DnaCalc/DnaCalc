@@ -6,7 +6,9 @@ use calc_skin::{
     query,
 };
 use super::filter_menu::Entry;
+use dna_forms::{Control, Event, Form, FormView, Handle, Kind, Place, Value};
 use dna_kit::dialogs::pivot_sort;
+use dna_kit::pane_form::KeyInput;
 use dna_kit::{InputMode, Invocation, Seam, Session, ViewCommand, commands::CommandId};
 use leptos::{
     ev::PointerEvent,
@@ -494,6 +496,54 @@ pub(super) fn view(session: Session) -> impl IntoView {
     }
 }
 
+/// The choice of field above a PivotTable's filter, as a form as wide as the list of values.
+fn field_choice(session: Session, picker: Picker, request: Request, x: i32, y: i32, choices: &query::PivotFilterChoices) -> impl IntoView + use<> {
+    const SIDE: f64 = 6.;
+    const CAPTION: &str = "Select field:";
+    let width = super::filter_list::WIDTH;
+    let left = SIDE + dna_forms::text_size(CAPTION, false, None).0 + 4.;
+    let label = Control {
+        caption: CAPTION.into(),
+        marks: vec![("aria-hidden".into(), "true".into())],
+        ..Control::new("label", Kind::Label { wrap: false }, Place { x: SIDE, y: 7., w: left - SIDE, h: 12. })
+    };
+    let positions: Vec<_> = choices.fields.iter().map(|(position, _)| *position).collect();
+    let now = positions.iter().position(|position| *position == choices.field);
+    let field = Control {
+        items: choices.fields.iter().map(|(_, name)| vec![name.clone()]).collect(),
+        names: positions.iter().map(ToString::to_string).collect(),
+        value: Value::Rows(now.into_iter().collect()),
+        marks: vec![("data-filter-entry".into(), "field".into()), ("aria-label".into(), "Select field".into())],
+        ..Control::new("field", Kind::Drop, Place { x: left, y: 4., w: width - left - SIDE, h: 18. })
+    };
+    let form = Form { title: "Field".into(), width, height: 25., controls: vec![label, field] };
+    let ready = dna_kit::pane_form::ready();
+    let on_event = Callback::new(move |event: Event| {
+        if let Event::Changed { value: Value::Rows(rows), .. } = event
+            && let Some(field) = rows.first().and_then(|row| positions.get(*row))
+        {
+            picker.pending.set(Some(request));
+            ask_pivot(session, request, Some(*field), x, y);
+        }
+    });
+    let leave = super::filter_menu::leave_list();
+    let on_key = Callback::new(move |(key, _): (KeyInput, Option<String>)| {
+        match key.key.as_str() {
+            "Escape" => close(session),
+            "Tab" => leave.run(!key.shift),
+            _ => return false,
+        }
+        true
+    });
+    view! {
+        <div>
+            <Show when=move || ready.get()>
+                <FormView form=Signal::stored(form.clone()) handle=Handle::default() on_event=on_event on_key=on_key beside=true/>
+            </Show>
+        </div>
+    }
+}
+
 /// A PivotTable field's items to tick, under a choice of field where the arrow filters several.
 fn pivot_list(
     session: Session,
@@ -506,21 +556,7 @@ fn pivot_list(
     let field = initial.field;
     let shown = initial.clone();
     let name = initial.fields.iter().find(|(position, _)| *position == field).map(|(_, name)| name.clone()).unwrap_or_default();
-    let fields = (initial.fields.len() > 1).then(|| {
-        let options = initial.fields.into_iter()
-            .map(|(position, name)| view! { <option value=position.to_string() selected=position == field>{name}</option> })
-            .collect_view();
-        view! {
-            <label>"Select field:"
-                <select on:change=move |event| {
-                    if let Ok(field) = event_target_value(&event).parse() {
-                        picker.pending.set(Some(request));
-                        ask_pivot(session, request, Some(field), x, y);
-                    }
-                }>{options}</select>
-            </label>
-        }
-    });
+    let fields = (initial.fields.len() > 1).then(|| field_choice(session, picker, request, x, y, &initial));
     let submenus = super::pivot_rules::submenus(session, request, shown.clone());
     let filtered = !shown.rules.is_empty() || shown.items.iter().any(|(_, _, shown)| !shown);
     let rules = super::pivot_rules::branches(&shown);
@@ -560,7 +596,7 @@ fn pivot_list(
             on:keydown=move |event| super::filter_menu::on_key(session, &event)
             style:left=format!("{}px", x.max(0)) style:top=format!("{}px", y.max(0))
             style:translate=super::filter_menu::inside(x.max(0), y.max(0))>
-            {fields.map(|fields| view! { <div class="dna-filter-choices">{fields}</div> })}
+            {fields}
             {super::filter_menu::draw(session, "Filter", 0, entries)}
             <div on:pointerenter=close_submenu>
                 {super::filter_list::view(session, draft, super::filter_menu::leave_list())}

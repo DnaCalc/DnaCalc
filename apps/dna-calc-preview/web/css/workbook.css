@@ -874,7 +874,6 @@
 .dna-filter-menu > .dna-form { margin: -1px; }
 /* The list below them has the ground of the entries. */
 .dna-filter-menu > div > .dna-form { --dna-bg: var(--dna-paper); }
-.dna-filter-choices { display: grid; gap: 0.25rem; padding: 0.25rem 0.55rem; }
 
 /* The draft's one in-cell editor waits here while its cell is not drawn; its cell's slot adopts it. */
 .dna-editor-park { position: absolute; inset: 0 auto auto 0; inline-size: 0; block-size: 0; overflow: hidden; }
