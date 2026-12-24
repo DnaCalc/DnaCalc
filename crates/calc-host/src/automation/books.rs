@@ -513,6 +513,17 @@ impl HostRuntime {
         self.app.macro_waits.get()
     }
 
+    /// What Esc does to the running macro, as its `Application.EnableCancelKey` says: raise error 18 (`true`) or
+    /// stop it. `None` when it does nothing.
+    pub fn stop_raises_error(&self) -> Option<bool> {
+        use crate::runtime::app_state::CancelKey;
+        match self.app.cancel_key() {
+            CancelKey::Disabled => None,
+            CancelKey::Interrupt => Some(false),
+            CancelKey::ErrorHandler => Some(true),
+        }
+    }
+
     /// Run one due VBA callback when the application's owner is idle.
     pub fn run_due_scheduled_macro(&self, ready: bool) -> Option<Result<(), AutoError>> {
         if self.macro_waits() {

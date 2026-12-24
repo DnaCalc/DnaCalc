@@ -506,6 +506,7 @@ impl Connection {
                 application,
                 application_input: false,
                 asked_at: before,
+                turns: Default::default(),
             };
             match state.advance_macro(start, progress, before) {
                 Some(finished) => finished,

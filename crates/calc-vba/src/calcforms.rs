@@ -159,9 +159,9 @@ fn push_own_line(source: &mut String, line: &str) {
     }
 }
 
-/// The modules a project with CalcForms forms has beside them.
-pub fn support_modules() -> impl Iterator<Item = ProjectModule> {
-    office::support_modules().into_iter().map(|unit| ProjectModule {
+/// The modules a project with CalcForms forms has beside them. `forms` are the names of its forms.
+pub fn support_modules<'f>(forms: impl IntoIterator<Item = &'f str>) -> impl Iterator<Item = ProjectModule> {
+    office::support_modules(forms).into_iter().map(|unit| ProjectModule {
         name: unit.module_name,
         source: unit.source.lines().fold(String::new(), |mut source, line| {
             push_own_line(&mut source, line);
@@ -435,6 +435,12 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
         "pointer" => {
             if let Some(view) = view(whole(0)) {
                 view.show_pointer(whole(1))?;
+            }
+            Ok(Variant::empty())
+        }
+        "repeat" => {
+            if let Some(view) = view(whole(0)) {
+                view.repeat(whole(1))?;
             }
             Ok(Variant::empty())
         }
