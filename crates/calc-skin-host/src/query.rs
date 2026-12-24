@@ -595,7 +595,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
         WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. }
-        | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
+        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1643,6 +1643,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::PivotItemsAt::encode(&pivot_items(host, at, *field, &mut meter)?)?
         }
+        WorkbookQuery::Pivot { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            query::PivotAt::encode(&crate::pivot_facts::facts(host, at))?
+        }
         WorkbookQuery::PivotDetail { at } => {
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
@@ -2032,7 +2037,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 query::CalcActivity::Pending
             },
             circular: host.circular_reported().map(Key::of),
-            running: host.calculation_percent(),
+            running: host.calculation_percent().or_else(|| host.has_pending_calculation().then_some(0)),
         })?,
         WorkbookQuery::CalcChanges => {
             let evidence = match &state.calculation_changes {

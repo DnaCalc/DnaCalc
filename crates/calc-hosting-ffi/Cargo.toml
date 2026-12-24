@@ -26,3 +26,8 @@ calc-host-vba = { path = "../calc-host-vba" }
 calc-macro-security = { path = "../calc-macro-security" }
 calc-object-model = { path = "../calc-object-model" }
 calc-value = { path = "../calc-value" }
+
+# DnaCalc.Application, the COM class this library serves on Windows.
+[target.'cfg(windows)'.dependencies]
+calc-com-host = { path = "../calc-com-host", default-features = false }
+windows = { version = "=0.61.3", features = ["Win32_Globalization"] }

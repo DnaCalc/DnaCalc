@@ -1,21 +1,27 @@
-//! Generate complete x64 interface layouts; ABI facts come only from the shared descriptor.
+//! Generate complete interface layouts for 64-bit and 32-bit Windows; ABI facts come only from the shared descriptor.
 use crate::descriptor::{Descriptor, InterfaceId, TypeRef};
 use std::{collections::BTreeSet, fmt::Write, path::PathBuf};
 
+/// How a parameter is passed. The compiler knows each Windows ABI: a by-value VARIANT, for one, is a hidden
+/// pointer on x64 and 16 bytes of the stack on x86.
 fn class(ty: &TypeRef) -> &'static str {
     match ty.underlying() {
-        TypeRef::Base(base) if base == "R4" => "f32",
-        TypeRef::Base(base) if base == "R8" || base == "DATE" => "f64",
+        TypeRef::Base(base) => match base.as_str() {
+            "R4" => "f32",
+            "R8" | "DATE" => "f64",
+            "CY" => "i64",
+            "VARIANT" => "Variant",
+            _ => "usize",
+        },
         _ => "usize",
     }
 }
 
-/// SysV x86_64 argument classes: a by-value VARIANT is 24 bytes and so passed in memory (the
-/// stack), unlike Win64's hidden pointer. Every other parameter keeps the Win64 class.
+/// The SysV x86_64 classes: there a Currency is a word like any other.
 fn class_sysv(ty: &TypeRef) -> &'static str {
-    match ty.underlying() {
-        TypeRef::Base(base) if base == "VARIANT" => "Variant",
-        _ => class(ty),
+    match class(ty) {
+        "i64" => "usize",
+        class => class,
     }
 }
 
@@ -177,7 +183,7 @@ pub fn write() {
                 .iter()
                 .map(|param| class(&param.type_ref()))
                 .collect();
-            let key = shape.join("_");
+            let key = shape.join("_").to_lowercase();
             shapes.insert(shape);
             entries.push(format!("thunk_{key}::<{}, {}>", id.0, member.slot.unwrap()));
         }
@@ -252,8 +258,9 @@ pub fn write() {
     }
     sysv.push_str("_ => None } }\n");
     std::fs::write(PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("sysv_vtables.rs"), sysv).unwrap();
+    code.push_str("type Variant = ManuallyDrop<VARIANT>;\n");
     for shape in shapes {
-        let key = shape.join("_");
+        let key = shape.join("_").to_lowercase();
         let params = shape
             .iter()
             .enumerate()
@@ -263,12 +270,10 @@ pub fn write() {
         let args = shape
             .iter()
             .enumerate()
-            .map(|(n, ty)| {
-                if *ty == "usize" {
-                    format!("a{n}")
-                } else {
-                    format!("a{n}.to_bits() as usize")
-                }
+            .map(|(n, ty)| match *ty {
+                "usize" | "i64" => format!("a{n} as u64"),
+                "Variant" => format!("&raw const a{n} as usize as u64"),
+                _ => format!("u64::from(a{n}.to_bits())"),
             })
             .collect::<Vec<_>>()
             .join(",");

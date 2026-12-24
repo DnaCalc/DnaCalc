@@ -66,6 +66,8 @@ mod mutation;
 mod navigation;
 mod pivot_tables;
 mod print;
+mod program;
+pub use program::{ProgramAutomation, ProgramFiles};
 pub use print::{WorksheetPrint, with_worksheet_print_output};
 mod range_end;
 mod report;
@@ -2272,6 +2274,21 @@ pub struct AutomationObserver {
     events: Rc<dyn EventSource>,
 }
 impl AutomationObserver {
+    fn before_close(&self, session: &mut HostSession, cancel: &mut bool) -> Result<(), String> {
+        let events_enabled = session.workbook_events_switch();
+        self.model
+            .with_event_session(session, false, || {
+                let workbook = self.model.workbook_object()?;
+                let document = self.events.raise_with_cancel(&workbook, "WorkbookEvents", "BeforeClose", &[], cancel);
+                if !events_enabled.get() {
+                    return document;
+                }
+                let args = [AutoValue::Object(workbook)];
+                let application = self.model.application();
+                document.and(self.events.raise_with_cancel(&application, "AppEvents", "WorkbookBeforeClose", &args, cancel))
+            })
+            .map_err(|error: AutoError| error.description())
+    }
     fn sheet_target_event(
         &self,
         session: &mut HostSession,
@@ -2364,9 +2381,11 @@ impl WorkbookEventObserver for AutomationObserver {
         .map_err(|error| error.description())
     }
 
-    fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, _cancel: &mut bool) -> Result<(), String> {
-        let crate::DocumentEvent::WindowActivation { window, active } = *event else {
-            return Ok(());
+    fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, cancel: &mut bool) -> Result<(), String> {
+        let (window, active) = match *event {
+            crate::DocumentEvent::WindowActivation { window, active } => (window, active),
+            crate::DocumentEvent::BeforeClose => return self.before_close(session, cancel),
+            _ => return Ok(()),
         };
         let name = if active { "WindowActivate" } else { "WindowDeactivate" };
         let events_enabled = session.workbook_events_switch();

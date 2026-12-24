@@ -1,0 +1,245 @@
+//! The application a program drives from outside (`ProgramAutomation`): it starts with no workbook, and opens,
+//! saves and closes them. The COM server of `dnacalc.dll` serves this model.
+use calc_func::UserFunctionContext;
+use calc_host::HostSession;
+use calc_host::automation::{
+    Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, ProgramAutomation, ProgramFiles,
+};
+use calc_host_vba::{ApplicationOptions, ProjectGrant, install_application_in};
+use calc_macro_security::MacroSecurity;
+use calc_object_model::addin_calls::AddinObjects;
+use calc_object_model::profile::ApplicationHost;
+use calc_object_model::{AutoError, AutoValue, EventSource, ObjectModel, ObjectRef};
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+type Reply = Result<AutoValue, AutoError>;
+
+#[derive(Default, Clone)]
+struct Disk(Rc<RefCell<BTreeMap<String, Vec<u8>>>>);
+
+impl ProgramFiles for Disk {
+    fn full_path(&self, path: &str) -> String {
+        if path.starts_with('/') { path.into() } else { format!("/books/{path}") }
+    }
+    fn exists(&self, path: &str) -> bool {
+        self.0.borrow().contains_key(path)
+    }
+}
+
+struct Program {
+    disk: Disk,
+    events: Cell<bool>,
+}
+
+impl ApplicationHost for Program {
+    fn hwnd(&self) -> isize {
+        0
+    }
+    fn run(&self, _: &str, _: &[AutoValue]) -> Reply {
+        Err(AutoError::Disconnected)
+    }
+    fn events_enabled(&self) -> bool {
+        self.events.get()
+    }
+    fn set_events_enabled(&self, enabled: bool) {
+        self.events.set(enabled);
+    }
+    fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
+        self.disk.0.borrow_mut().insert(path.into(), bytes.into());
+        Ok(())
+    }
+}
+
+impl AutomationHost for Program {
+    fn with_invocation(&self, _: &mut dyn FnMut(&mut dyn UserFunctionContext) -> Reply) -> Option<Reply> {
+        None
+    }
+    fn with_session(&self, _: &mut dyn FnMut(&HostSession) -> Reply) -> Reply {
+        Err(AutoError::Disconnected)
+    }
+    fn local_time(&self) -> Option<f64> {
+        Some(46_000.5)
+    }
+}
+
+#[derive(Default)]
+struct Heard(RefCell<Vec<String>>);
+
+impl EventSource for Heard {
+    fn raise(&self, _: &ObjectRef, _: &str, event: &str, _: &[AutoValue]) -> Result<(), AutoError> {
+        self.0.borrow_mut().push(event.into());
+        Ok(())
+    }
+}
+
+struct Client {
+    model: ProgramAutomation,
+    runtime: Rc<HostRuntime>,
+    disk: Disk,
+    heard: Rc<Heard>,
+}
+
+fn client() -> Client {
+    let disk = Disk::default();
+    let runtime = HostRuntime::new();
+    let (read, write) = (disk.clone(), disk.clone());
+    let policy = MacroSecurity::Guarded.vba_policy().expect("Guarded runs macros");
+    install_application_in(
+        &runtime,
+        ApplicationOptions {
+            max_steps: 1_000_000,
+            backend: None,
+            loader: Some(Rc::new(move |path| read.0.borrow().get(path).cloned().ok_or_else(|| "no file".into()))),
+            saver: Some(Rc::new(move |path, bytes| {
+                write.0.borrow_mut().insert(path.into(), bytes.into());
+                Ok(())
+            })),
+            grant: Some(ProjectGrant::trust_all("test", policy)),
+            context: Default::default(),
+        },
+    );
+    let heard = Rc::new(Heard::default());
+    let model = ProgramAutomation::new(
+        &runtime,
+        Rc::new(Program { disk: disk.clone(), events: Cell::new(true) }),
+        Box::new(disk.clone()),
+        CallerContext::new(Actor::Face, Grant::new(MacroSecurity::Unguarded, FileOrigin::Local)),
+        heard.clone(),
+    );
+    Client { model, runtime, disk, heard }
+}
+
+impl Client {
+    fn call(&self, target: &ObjectRef, member: &str, how: &str, args: Vec<AutoValue>) -> Reply {
+        AddinObjects::member(&self.model, target, member, how, args)
+    }
+    fn app(&self, member: &str, how: &str, args: Vec<AutoValue>) -> Reply {
+        self.call(&self.model.application(), member, how, args)
+    }
+    /// The object at the end of `path`, `get` by `get` from the application.
+    fn at(&self, path: &[(&str, &[AutoValue])]) -> ObjectRef {
+        path.iter().fold(self.model.application(), |target, (member, args)| {
+            match self.call(&target, member, "get", args.to_vec()) {
+                Ok(AutoValue::Object(object)) => object,
+                other => panic!("{member}: {other:?}"),
+            }
+        })
+    }
+    fn count(&self) -> i32 {
+        let AutoValue::I4(count) = self.call(&self.at(&[("Workbooks", &[])]), "Count", "get", vec![]).unwrap() else {
+            panic!("Count is a Long")
+        };
+        count
+    }
+    fn add(&self) -> ObjectRef {
+        self.at(&[("Workbooks", &[]), ("Add", &[])])
+    }
+    fn cell(&self, book: &ObjectRef, address: &str) -> ObjectRef {
+        let AutoValue::Object(sheet) = self.call(book, "ActiveSheet", "get", vec![]).unwrap() else { panic!() };
+        let AutoValue::Object(range) = self.call(&sheet, "Range", "get", vec![AutoValue::text(address)]).unwrap() else {
+            panic!()
+        };
+        range
+    }
+    fn put(&self, book: &ObjectRef, address: &str, value: AutoValue) {
+        self.call(&self.cell(book, address), "Value", "put", vec![value]).unwrap();
+    }
+    fn value(&self, book: &ObjectRef, address: &str) -> AutoValue {
+        self.call(&self.cell(book, address), "Value2", "get", vec![]).unwrap()
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_application_starts_with_no_workbook() {
+    let client = client();
+    assert_eq!(client.count(), 0);
+    for member in ["ActiveWorkbook", "ActiveSheet", "ActiveCell", "Selection"] {
+        assert!(matches!(client.app(member, "get", vec![]), Ok(AutoValue::Empty)), "{member}");
+    }
+    assert!(matches!(client.app("Range", "get", vec![AutoValue::text("A1")]), Err(AutoError::Excel { number: 1004, .. })));
+    // The application's own settings need no workbook.
+    client.app("DisplayAlerts", "put", vec![AutoValue::Bool(false)]).unwrap();
+    assert!(matches!(client.app("DisplayAlerts", "get", vec![]), Ok(AutoValue::Bool(false))));
+    assert!(matches!(client.app("Name", "get", vec![]), Ok(AutoValue::Text(_))));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn workbooks_are_added_calculated_and_closed() {
+    let client = client();
+    let first = client.add();
+    let second = client.add();
+    assert_eq!(client.count(), 2);
+    client.put(&first, "A1", AutoValue::R8(20.));
+    client.put(&first, "A2", AutoValue::text("=A1*2+2"));
+    client.put(&second, "A1", AutoValue::text("=NOW()"));
+    assert!(matches!(client.value(&first, "A2"), AutoValue::R8(n) if n == 42.));
+    assert!(matches!(client.value(&second, "A1"), AutoValue::R8(n) if n == 46_000.5));
+    // An unqualified call is about the active workbook, the last one added.
+    let active = client.at(&[("Range", &[AutoValue::text("A1")])]);
+    assert!(matches!(client.call(&active, "Formula", "get", vec![]), Ok(AutoValue::Text(t)) if t.to_string_lossy() == "=NOW()"));
+    client.model.released(&active);
+    client.call(&second, "Close", "call", vec![AutoValue::Bool(false)]).unwrap();
+    assert_eq!(client.count(), 1);
+    assert!(client.call(&second, "Name", "get", vec![]).is_err(), "a closed workbook answers nothing");
+    assert!(matches!(client.value(&first, "A2"), AutoValue::R8(n) if n == 42.));
+    client.app("Quit", "call", vec![]).unwrap();
+    assert_eq!(client.count(), 0);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_workbook_is_saved_and_opened_again() {
+    let client = client();
+    let book = client.add();
+    let saved = |book: &ObjectRef| client.call(book, "Saved", "get", vec![]).unwrap();
+    assert!(client.call(&book, "Save", "call", vec![]).is_err(), "it has no file yet");
+    client.put(&book, "B2", AutoValue::text("=1/4"));
+    assert!(matches!(saved(&book), AutoValue::Bool(false)));
+    client.call(&book, "SaveAs", "call", vec![AutoValue::text("Loan")]).unwrap();
+    assert!(client.disk.exists("/books/Loan.xlsx"));
+    assert!(matches!(saved(&book), AutoValue::Bool(true)));
+    let name = |book: &ObjectRef, member: &str| client.call(book, member, "get", vec![]).unwrap().as_text().unwrap();
+    assert_eq!((name(&book, "Name"), name(&book, "FullName")), ("Loan.xlsx".into(), "/books/Loan.xlsx".into()));
+    client.put(&book, "B3", AutoValue::R8(7.));
+    client.call(&book, "Save", "call", vec![]).unwrap();
+    client.call(&book, "Close", "call", vec![]).unwrap();
+
+    let opened = client.at(&[("Workbooks", &[]), ("Open", &[AutoValue::text("Loan.xlsx")])]);
+    assert!(matches!(client.value(&opened, "B2"), AutoValue::R8(n) if n == 0.25));
+    assert!(matches!(client.value(&opened, "B3"), AutoValue::R8(n) if n == 7.));
+    assert!(matches!(saved(&opened), AutoValue::Bool(true)));
+
+    // No one is there to say whether a file may be replaced.
+    let other = client.add();
+    let over = || client.call(&other, "SaveAs", "call", vec![AutoValue::text("Loan.xlsx")]);
+    assert!(over().is_err());
+    client.app("DisplayAlerts", "put", vec![AutoValue::Bool(false)]).unwrap();
+    over().unwrap();
+    // The extension says the format; a different one is refused, as in Excel.
+    let wrong = vec![AutoValue::text("Loan.xlsx"), AutoValue::I4(52)];
+    assert!(client.call(&other, "SaveAs", "call", wrong).is_err());
+    assert!(client.at(&[("Workbooks", &[])]).key != opened.key);
+    assert!(client.app("Workbooks", "get", vec![AutoValue::text("None.xlsx")]).is_err());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn events_reach_the_program_and_nothing_is_left_behind() {
+    let client = client();
+    let book = client.add();
+    client.put(&book, "A1", AutoValue::R8(1.));
+    client.call(&book, "SaveAs", "call", vec![AutoValue::text("/a.xlsx")]).unwrap();
+    client.call(&client.at(&[("Workbooks", &[])]), "Close", "call", vec![]).unwrap();
+    client.at(&[("Workbooks", &[]), ("Open", &[AutoValue::text("/a.xlsx")])]);
+    let heard = client.heard.0.borrow().clone();
+    for event in ["NewWorkbook", "SheetChange", "WorkbookBeforeSave", "WorkbookBeforeClose", "WorkbookOpen"] {
+        assert!(heard.iter().any(|it| it == event), "{event} is not in {heard:?}");
+    }
+    let runtime = Rc::downgrade(&client.runtime);
+    drop(client);
+    assert!(runtime.upgrade().is_none(), "the application ends with its model");
+}
