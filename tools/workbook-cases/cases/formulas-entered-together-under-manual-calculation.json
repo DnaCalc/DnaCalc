@@ -1,0 +1,31 @@
+{
+  "case": "formulas-entered-together-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "formulas-entered-together-under-manual-calculation",
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "enter",
+      "S!B1:B3",
+      "=SUM('S:S'!B3:B5)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "S"
+      }
+    ]
+  }
+}

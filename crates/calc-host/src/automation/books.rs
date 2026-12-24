@@ -72,6 +72,10 @@ pub trait BookFactory {
     ) -> Result<u64, AutoError> {
         self.open(path)
     }
+    /// The text file at `path` as a workbook (`Workbooks.OpenText`).
+    fn open_text(&self, _path: &str, _layout: &crate::text_file::TextLayout) -> Result<u64, AutoError> {
+        Err(AutoError::not_modelled("Workbooks.OpenText in this host", "dc-oxh8w.75"))
+    }
     /// A new workbook from the template file at `path` (`Workbooks.Add Template:=path`).
     fn add_from(&self, path: &str) -> Result<u64, AutoError>;
     /// A new workbook (named `BookN`, no macros) from package bytes: `Worksheet.Copy` to a new workbook.
@@ -111,6 +115,8 @@ struct Books {
     history: Vec<u64>,
     /// Workbooks opened with `Workbooks.Open ReadOnly:=True`.
     read_only: Vec<u64>,
+    /// Workbooks whose file is a text file, and its format.
+    text_files: Vec<(u64, crate::text_file::TextFormat)>,
     factory: Option<Rc<dyn BookFactory>>,
 }
 
@@ -188,6 +194,7 @@ impl HostRuntime {
                 active: 0,
                 history: Vec::new(),
                 read_only: Vec::new(),
+                text_files: Vec::new(),
                 factory: None,
             }),
             app: Default::default(),
@@ -230,6 +237,15 @@ impl HostRuntime {
         if read_only {
             books.read_only.push(id);
         }
+    }
+    /// Record that the file of open workbook `id` is a text file, or no longer one.
+    pub fn set_text_file(&self, id: u64, format: Option<crate::text_file::TextFormat>) {
+        let mut books = self.books.borrow_mut();
+        books.text_files.retain(|(other, _)| *other != id);
+        books.text_files.extend(format.map(|format| (id, format)));
+    }
+    pub(crate) fn text_file(&self, id: u64) -> Option<crate::text_file::TextFormat> {
+        self.books.borrow().text_files.iter().find(|(other, _)| *other == id).map(|(_, format)| *format)
     }
     /// Whether the call that is opening a workbook in this runtime runs with `Application.EnableEvents` on.
     pub fn opener_events_enabled(&self) -> bool {
@@ -391,6 +407,7 @@ impl HostRuntime {
         books.entries = kept;
         books.history.retain(|other| *other != id);
         books.read_only.retain(|other| *other != id);
+        books.text_files.retain(|(other, _)| *other != id);
         if books.active == id {
             books.active = books.history.first().copied().unwrap_or(0);
         }
@@ -826,6 +843,7 @@ impl WorkbookAutomation {
         handlers.on("Workbooks", "_Default", InvokeKind::Get, Self::books_item);
         handlers.on("Workbooks", "Add", InvokeKind::Method, Self::books_add);
         handlers.on("Workbooks", "Open", InvokeKind::Method, Self::books_open);
+        handlers.on("Workbooks", "OpenText", InvokeKind::Method, Self::books_open_text);
         handlers.on(
             "Workbook",
             "Activate",
@@ -1057,6 +1075,17 @@ impl WorkbookAutomation {
             })?;
             set_book_read_only(id, read_only);
             Ok(Self::book_object(id))
+        })
+    }
+    /// `Workbooks.OpenText` of a delimited file.
+    fn books_open_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_app_target(target, |_| {
+            let AutoValue::Text(path) = call.arg(0) else { return Err(geometry::type_mismatch()) };
+            let layout = text_layout(call)?;
+            let factory = self.factory()?;
+            let id = with_opener_events(&self.runtime(), || factory.open_text(&path.to_string_lossy(), &layout))?;
+            set_book_read_only(id, false);
+            Ok(AutoValue::Empty)
         })
     }
     fn make_active(&self, id: u64) {
@@ -1435,6 +1464,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::SheetGroup { workbook: id, .. }
         | ObjectKey::PivotCache { workbook: id, .. }
         | ObjectKey::SheetNames { workbook: id, .. }
+        | ObjectKey::BookPart { workbook: id, .. }
         | ObjectKey::Style { workbook: id, .. }
         | ObjectKey::Name { workbook: id, .. }
         | ObjectKey::Worksheet { workbook: id, .. }
@@ -1443,6 +1473,7 @@ pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
         | ObjectKey::RangeFormat(reference)
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
+        | ObjectKey::Characters { reference, .. }
         | ObjectKey::Areas(reference) => BookOf::Range(reference),
         _ => BookOf::Application,
     }
@@ -1470,6 +1501,77 @@ fn template_kind(value: &AutoValue) -> Option<i32> {
 /// AddToMru, Local, CorruptLoad. A wrong type is run-time error 1004. The options that only matter
 /// to a text file, a link prompt, a read-only recommendation or the recent-file list change nothing
 /// for a workbook opened here; ReadOnly is kept (`Workbook.ReadOnly`); the others are refused (dc-oxh8w.75).
+/// The arguments of `Workbooks.OpenText` after the file name.
+fn text_layout(call: &Call<'_>) -> Result<crate::text_file::TextLayout, AutoError> {
+    let unmodelled = |what: &str| AutoError::not_modelled(format!("Workbooks.OpenText {what}"), "dc-oxh8w.75");
+    let given = |at: usize| Some(call.arg(at)).filter(|value| !matches!(value, AutoValue::Missing | AutoValue::Empty));
+    let number = |at: usize| given(at).map(geometry::integer).transpose();
+    let flag = |at: usize| given(at).map_or(Ok(false), geometry::boolean);
+    if number(3)?.is_some_and(|kind| kind != 1) {
+        return Err(unmodelled("DataType:=xlFixedWidth"));
+    }
+    // A layout, a decimal or a thousands separator of its own, and the user's regional settings.
+    if (13..=15).any(|at| given(at).is_some()) || flag(17)? {
+        return Err(unmodelled("with its own separators or Local:=True"));
+    }
+    let mut delimiters: Vec<char> = Vec::new();
+    for (at, delimiter) in [(6, '\t'), (7, ';'), (8, ','), (9, ' ')] {
+        if flag(at)? {
+            delimiters.push(delimiter);
+        }
+    }
+    if flag(10)? {
+        // Only the first character of OtherChar counts.
+        let Some(AutoValue::Text(other)) = given(11) else { return Err(geometry::type_mismatch()) };
+        delimiters.extend(other.to_string_lossy().chars().next());
+    }
+    let qualifier = match number(4)? {
+        None | Some(1) => Some('"'),
+        Some(2) => Some('\''),
+        Some(-4142) => None,
+        Some(_) => return Err(geometry::type_mismatch()),
+    };
+    let page = match number(1)? {
+        None | Some(2) => None,
+        Some(1 | 3) => return Err(unmodelled("Origin:=xlMacintosh or xlMSDOS")),
+        page => page,
+    };
+    let start_row = number(2)?.unwrap_or(1);
+    let (mut text_columns, mut skipped_columns) = (Vec::new(), Vec::new());
+    for (column, kind) in given(12).map(field_info).transpose()?.unwrap_or_default() {
+        match kind {
+            1 => {}
+            2 => text_columns.push(column),
+            9 => skipped_columns.push(column),
+            _ => return Err(unmodelled("FieldInfo with a date order")),
+        }
+    }
+    Ok(crate::text_file::TextLayout {
+        fields: calc_func::TextFields { delimiters, consecutive: flag(5)?, qualifier },
+        page,
+        start_row: usize::try_from(start_row).ok().filter(|row| *row > 0)
+            .ok_or_else(|| AutoError::excel(1004, "Method 'OpenText' of object 'Workbooks' failed"))?,
+        text_columns,
+        skipped_columns,
+    })
+}
+
+/// `FieldInfo`: an array of pairs of a column, from 1, and its `XlColumnDataType`.
+fn field_info(value: &AutoValue) -> Result<Vec<(usize, i64)>, AutoError> {
+    fn numbers_of(value: &AutoValue, into: &mut Vec<i64>) -> Result<(), AutoError> {
+        match value {
+            AutoValue::Array(array) => array.values.iter().try_for_each(|value| numbers_of(value, into)),
+            value => geometry::integer(value).map(|number| into.push(number)),
+        }
+    }
+    let mut numbers = Vec::new();
+    numbers_of(value, &mut numbers)?;
+    numbers.chunks(2).map(|pair| match pair {
+        [column, kind] => Ok((usize::try_from(*column).map_err(|_| geometry::type_mismatch())?, *kind)),
+        _ => Err(geometry::type_mismatch()),
+    }).collect()
+}
+
 fn open_options(call: &Call<'_>) -> Result<(bool, Option<String>), AutoError> {
     let wrong = |name: &str| {
         AutoError::excel(

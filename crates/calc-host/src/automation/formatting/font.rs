@@ -26,6 +26,12 @@ impl WorkbookAutomation {
             "ColorIndex",
             "ThemeColor",
             "TintAndShade",
+            "Superscript",
+            "Subscript",
+            "FontStyle",
+            "OutlineFont",
+            "Shadow",
+            "ThemeFont",
         ] {
             handlers.on("Font", member, InvokeKind::Get, Self::get_font_property);
             handlers.on("Font", member, InvokeKind::Put, Self::put_font_property);
@@ -46,6 +52,9 @@ impl WorkbookAutomation {
     fn get_font_property(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if super::conditions::is_condition_part(target) {
             return self.condition_font_get(target, call);
+        }
+        if Self::of_drawing(target) {
+            return self.drawing_font_get(target, call);
         }
         if let ObjectKey::Style { index, .. } = target.key {
             return self.style_font_get(target, call, index);
@@ -103,6 +112,11 @@ impl WorkbookAutomation {
             "TintAndShade" => self.read_format(target, call, AutoValue::R4, |host, style| {
                 read_style_tint(cell_font(host, style)?.and_then(|f| f.color.as_ref()))
             }),
+            "Superscript" | "Subscript" | "OutlineFont" | "Shadow" => {
+                self.read_format(target, call, AutoValue::Bool, |host, style| Ok(font_flag(cell_font(host, style)?, member)))
+            }
+            "FontStyle" => self.read_format(target, call, AutoValue::text, |host, style| Ok(font_style(cell_font(host, style)?))),
+            "ThemeFont" => self.read_format(target, call, AutoValue::I4, |host, style| Ok(theme_font(cell_font(host, style)?))),
             _ => unreachable!("registered font property"),
         }
     }
@@ -110,6 +124,9 @@ impl WorkbookAutomation {
     fn put_font_property(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if super::conditions::is_condition_part(target) {
             return self.condition_font_put(target, call);
+        }
+        if Self::of_drawing(target) {
+            return self.drawing_font_put(target, call);
         }
         if let ObjectKey::Style { index, .. } = target.key {
             return self.style_font_put(target, call, index);
@@ -172,9 +189,58 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
             patch.font_color_theme = Some(theme_color_arg(call)?);
         }
         "TintAndShade" => patch.font_tint = Some(tint_arg(call)?),
+        "Superscript" => patch.superscript = Some(geometry::boolean(call.arg(0)).map_err(|_| format_error())?),
+        "Subscript" => patch.subscript = Some(geometry::boolean(call.arg(0)).map_err(|_| format_error())?),
+        // Windows shows neither, and the recorder writes both as False.
+        "OutlineFont" | "Shadow" => {
+            if geometry::boolean(call.arg(0)).map_err(|_| format_error())? {
+                return Err(AutoError::not_modelled(format!("{} = True", call.label()), OWNER));
+            }
+        }
+        "FontStyle" => {
+            let text = call.arg(0).as_text().ok_or_else(format_error)?.to_lowercase();
+            // In English, as the property's own Help has it; "Regular" is what is neither.
+            patch.bold = Some(text.contains("bold"));
+            patch.italic = Some(text.contains("italic") || text.contains("oblique"));
+        }
+        "ThemeFont" => {
+            patch.font_scheme = Some(match integral_format_arg(call)? {
+                0 => "none",
+                1 => "major",
+                2 => "minor",
+                _ => return Err(format_error()),
+            });
+        }
         _ => unreachable!("registered font property"),
     }
     Ok(patch)
+}
+
+fn font_flag(font: Option<&Font>, member: &str) -> bool {
+    font.is_some_and(|font| match member {
+        "Superscript" => font.vert_align.as_deref() == Some("superscript"),
+        "Subscript" => font.vert_align.as_deref() == Some("subscript"),
+        "OutlineFont" => font.outline,
+        _ => font.shadow,
+    })
+}
+
+fn font_style(font: Option<&Font>) -> &'static str {
+    match font.map_or((false, false), |font| (font.bold, font.italic)) {
+        (false, false) => "Regular",
+        (true, false) => "Bold",
+        (false, true) => "Italic",
+        (true, true) => "Bold Italic",
+    }
+}
+
+/// XlThemeFont.
+fn theme_font(font: Option<&Font>) -> i32 {
+    match font.and_then(|font| font.scheme.as_deref()) {
+        Some("major") => 1,
+        Some("minor") => 2,
+        _ => 0,
+    }
 }
 
 pub(super) fn read_font_member(host: &HostState, font: Option<&Font>, call: &Call<'_>) -> Reply {
@@ -214,6 +280,9 @@ pub(super) fn read_font_member(host: &HostState, font: Option<&Font>, call: &Cal
             host,
             font.and_then(|f| f.color.as_ref()),
         )?)),
+        "Superscript" | "Subscript" | "OutlineFont" | "Shadow" => Ok(AutoValue::Bool(font_flag(font, &call.member.name))),
+        "FontStyle" => Ok(AutoValue::text(font_style(font))),
+        "ThemeFont" => Ok(AutoValue::I4(theme_font(font))),
         "ThemeColor" => Ok(AutoValue::I4(font_theme_color(
             font.and_then(|f| f.color.as_ref()),
         )?)),

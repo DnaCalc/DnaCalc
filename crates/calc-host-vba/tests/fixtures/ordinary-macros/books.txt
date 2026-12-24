@@ -1,0 +1,59 @@
+# b_save | True/False/True
+Range("A1").Value = 5: r = Not ThisWorkbook.Saved: ThisWorkbook.Save: r = r & "/" & Not ThisWorkbook.Saved: ThisWorkbook.Saved = False: r = r & "/" & Not ThisWorkbook.Saved
+# b_saveas | d1.xlsx/51
+ActiveWorkbook.SaveCopyAs "c1.xlsm": Application.DisplayAlerts = False: ActiveWorkbook.SaveAs Filename:="d1.xlsx", FileFormat:=xlOpenXMLWorkbook, CreateBackup:=False: r = ActiveWorkbook.Name & "/" & ActiveWorkbook.FileFormat
+# b_dir | True
+ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\c2.xlsm": r = (Dir(ThisWorkbook.Path & "\c2.xlsm") = "c2.xlsm")
+# b_newbook | 7/2/book7.xlsx/7
+Dim wb As Workbook, p: p = ThisWorkbook.Path & "\book7.xlsx": Set wb = Workbooks.Add: wb.Worksheets(1).Range("A1").Value = 7: r = wb.Worksheets(1).Range("A1").Value & "/" & Workbooks.Count
+Application.DisplayAlerts = False: wb.SaveAs p, xlOpenXMLWorkbook: r = r & "/" & wb.Name: wb.Close False: Set wb = Workbooks.Open(p): r = r & "/" & wb.Sheets(1).Range("A1").Value: wb.Close SaveChanges:=False
+# b_sheetcopy | 1/Small bolt
+Call Seed: ThisWorkbook.Worksheets("Data").Copy: r = ActiveWorkbook.Sheets.Count & "/" & ActiveSheet.Range("A2").Value: ActiveWorkbook.Close False
+# b_copyacross | Small bolt/2.5
+Dim wb As Workbook: Call Seed: Set wb = Workbooks.Add: ThisWorkbook.Worksheets("Data").Range("A1:E6").Copy wb.Worksheets(1).Range("A1"): r = wb.Worksheets(1).Range("A2").Value & "/" & wb.Worksheets(1).Range("C2").Value: wb.Close False
+# b_closesave | 9
+Dim wb As Workbook, p: p = ThisWorkbook.Path & "\book9.xlsx": Application.DisplayAlerts = False: Set wb = Workbooks.Add: wb.SaveAs p: wb.Sheets(1).Range("A1") = 9: wb.Close True: Set wb = Workbooks.Open(Filename:=p, ReadOnly:=True): r = wb.Sheets(1).Range("A1").Value: wb.Close False
+# b_openmissing | 1004
+On Error Resume Next: Workbooks.Open "nothere.xlsx": r = Err.Number
+# b_loopbooks | 2/ParityCases
+Dim wb As Workbook, n: Workbooks.Add: For Each wb In Workbooks: n = n + 1: Next: r = n & "/ParityCases": ActiveWorkbook.Close False
+# b_colcopy | Small bolt/3/4
+Call Seed: Columns("A:B").Copy Destination:=Columns("H:I"): Range("K10").Value = 1: Columns(1).Copy: Columns("K").PasteSpecial xlPasteValues: Application.CutCopyMode = False: r = Range("H2").Value & "/" & Range("I2").Value & "/" & (4 + Len(Range("K10").Value))
+# b_dropmacros | d5.xlsx/51/False
+Dim p, wb: Call Seed: p = ThisWorkbook.Path & "\d5.xlsx": Application.DisplayAlerts = False: ThisWorkbook.SaveAs p, 51: r = ThisWorkbook.Name & "/" & ThisWorkbook.FileFormat: ThisWorkbook.Sheets(1).Copy: r = r & "/" & ActiveWorkbook.HasVBProject: ActiveWorkbook.Close False
+# b_copyformats | True/255/0.00%/Table/10
+Dim wb As Workbook, s, t, x: Call Seed: Set s = ThisWorkbook.Worksheets("Data"): s.Range("A1:E1").Font.Bold = True: s.Range("A1:E1").Interior.Color = 255: s.Range("C2:C6").NumberFormat = "0.00%": s.Range("B2:B6").Validation.Add 1, 1, 1, "1", "10": s.Range("H1:I1").Merge: s.Range("D2").AddComment "Table"
+Set wb = Workbooks.Add: Set t = wb.Worksheets(1): s.Range("A1:I6").Copy t.Range("A1"): r = t.Range("B1").Font.Bold & "/" & t.Range("B1").Interior.Color & "/" & t.Range("C3").NumberFormat & "/" & t.Range("D2").Comment.Text & "/" & t.Range("B3").Validation.Formula2: wb.Close False
+# b_copysheetref | copied
+Dim wb As Workbook: Call Seed: Range("G1").Formula = "=SUM(A1:B2)&""!""": Set wb = Workbooks.Add: ThisWorkbook.Worksheets("Data").Range("G1").Copy wb.Worksheets(1).Range("G1"): r = "copied": wb.Close False
+# b_properties | Report/3/North/Falseb/2
+Dim wb, p, d: Set wb = Workbooks.Add: p = ThisWorkbook.Path & "\p6.xlsx": Application.DisplayAlerts = False
+wb.BuiltinDocumentProperties("Title").Value = "Report": Set d = wb.CustomDocumentProperties: d.Add "Runs", False, 1, 3: d.Add Name:="Area", LinkToContent:=False, Type:=4, Value:="North": d.Add "Gone", False, 4, "x": d.Add "Done & ""dusted""", False, 2, False: d("Gone").Delete
+wb.SaveAs p: wb.Close False: Set wb = Workbooks.Open(p): Set d = wb.CustomDocumentProperties
+r = wb.BuiltinDocumentProperties("Title") & "/" & d("Runs") & "/" & d.Item("Area").Value & "/" & d("Done & ""dusted""").Value & "b/" & d(2).Type / 2: wb.Close False
+# b_savecsv | rep.csv/6/Part,Qty,Rate,Total,Region|Small bolt,3,2.5,7.5,West
+Dim wb As Workbook, p, a, b: Call Seed: p = ThisWorkbook.Path & "\rep.csv": Application.DisplayAlerts = False: ThisWorkbook.Worksheets("Data").Copy: Set wb = ActiveWorkbook: wb.SaveAs Filename:=p, FileFormat:=xlCSV, CreateBackup:=False: r = wb.Name & "/" & wb.FileFormat: wb.Close False
+Open p For Input As #1: Line Input #1, a: Line Input #1, b: Close #1: r = r & "/" & a & "|" & b
+# b_csvquotes | "a,b","say ""hi""",50%,2024-01-05
+Dim wb As Workbook, p, a: p = ThisWorkbook.Path & "\q.csv": Application.DisplayAlerts = False: Set wb = Workbooks.Add: With wb.Sheets(1): .Range("A1") = "a,b": .Range("B1") = "say ""hi""": .Range("C1") = 0.5: .Range("C1").NumberFormat = "0%": .Range("D1") = DateSerial(2024, 1, 5): .Range("D1").NumberFormat = "yyyy-mm-dd": End With
+wb.SaveAs p, xlCSV: wb.Close False: Open p For Input As #1: Line Input #1, a: Close #1: r = a
+# b_opencsv | in/a,b/12.5/0.5/3/True/'x/45296
+Dim wb As Workbook, p: p = ThisWorkbook.Path & "\in.csv": Open p For Output As #1: Print #1, "Name,Amount,Share,Sum,Flag,Odd,Day": Print #1, """a,b"",12.5,50%,=1+2,TRUE,'x,1/5/2024": Close #1
+Set wb = Workbooks.Open(p): With wb.Sheets(1): r = .Name & "/" & .Range("A2") & "/" & .Range("B2") & "/" & .Range("C2") & "/" & .Range("D2").Value & "/" & .Range("E2") & "/" & .Range("F2") & "/" & .Range("G2").Value2: End With: wb.Close False
+# b_csvagain | 6/2,9
+Dim wb As Workbook, p, a: p = ThisWorkbook.Path & "\ag.csv": Open p For Output As #1: Print #1, "1,9": Close #1: Set wb = Workbooks.Open(p): wb.Sheets(1).Range("A1").Value = 2: wb.Save: r = wb.FileFormat: wb.Close False: Open p For Input As #1: Line Input #1, a: Close #1: r = r & "/" & a
+# b_savetxt | 3
+Dim wb As Workbook, p, a: p = ThisWorkbook.Path & "\t.txt": Application.DisplayAlerts = False: Set wb = Workbooks.Add: wb.Sheets(1).Range("A1:C1").Value = Array("x", "y z", 3): wb.SaveAs p, xlText: wb.Close False: Open p For Input As #1: Line Input #1, a: Close #1: r = Split(a, vbTab)(2)
+# b_opentext | 2/b
+Dim p: p = ThisWorkbook.Path & "\ot.txt": Open p For Output As #1: Print #1, "a;b": Print #1, "c;d": Close #1: Workbooks.OpenText Filename:=p, Origin:=437, StartRow:=1, DataType:=xlDelimited, TextQualifier:=xlDoubleQuote, ConsecutiveDelimiter:=False, Tab:=False, Semicolon:=True, Comma:=False, Space:=False, Other:=False, FieldInfo:=Array(Array(1, 1), Array(2, 1)), TrailingMinusNumbers:=True
+r = ActiveSheet.UsedRange.Columns.Count & "/" & ActiveSheet.Range("B1").Value: ActiveWorkbook.Close False
+# b_opentextcols | 007/3/5/x y
+Dim p: p = ThisWorkbook.Path & "\oc.txt": Open p For Output As #1: Print #1, "head": Print #1, "007" & vbTab & "drop" & vbTab & "3  5" & vbTab & "'x y'": Close #1: Workbooks.OpenText p, xlWindows, 2, xlDelimited, xlTextQualifierSingleQuote, True, True, , , True, FieldInfo:=Array(Array(1, xlTextFormat), Array(2, xlSkipColumn))
+r = Range("A1").Value & "/" & Range("B1").Value & "/" & Range("C1").Value & "/" & Range("D1").Value: ActiveWorkbook.Close False
+# b_newbookentry | 0.5/45296
+Dim wb: Set wb = Workbooks.Add: Range("A1").Value = "50%": Range("A2").Value = "1/5/2024": r = Range("A1").Value & "/" & Range("A2").Value2: wb.Close False
+# b_csvunicode | True
+Dim wb, p: p = ThisWorkbook.Path & "\u.csv": Application.DisplayAlerts = False: Set wb = Workbooks.Add: Range("A1").Value = ChrW(937) & ChrW(960): wb.SaveAs p, 62: wb.Close False: Set wb = Workbooks.Open(p): r = (Range("A1").Value = ChrW(937) & ChrW(960) And wb.FileFormat = 62): wb.Close False
+# b_csvformats | 0%/m/d/yyyy/=bad(/3
+Dim wb As Workbook, p: p = ThisWorkbook.Path & "\fm.csv": Open p For Output As #1: Print #1, "50%,1/5/2024,=bad(,=1+2": Close #1: Set wb = Workbooks.Open(p)
+r = Range("A1").NumberFormat & "/" & Range("B1").NumberFormat & "/" & Range("C1").Value & "/" & Range("D1").Value: wb.Close False

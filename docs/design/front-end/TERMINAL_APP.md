@@ -1,0 +1,54 @@
+# DNA Calc in a terminal
+
+First version, 24 December 2026. Govert asked for it that day: a terminal spreadsheet as DNA VisiCalc was, but over the skin contract and not over the engine library.
+
+    dnacalc tui [book.xlsx] [--locale <culture>] [--colors terminal|workbook] [--no-mouse]
+
+It is the second window over `calc-skin`, and the first without a page. So it also shows what the contract still leaves to the page. That list is section 3.
+
+## 1. How it is made
+
+- **`apps/dna-terminal`** is the window. It uses `calc-skin`, `dna-skin-runtime` and `calc-formula-kernel`, and nothing of the engine, the host or Leptos. A rule in `tools/xtask/architecture.json` checks that.
+- **`apps/dnacalc/src/tui.rs`** implements its `Host`: the workbook in the same process (`calc_skin_host::WireSession`), and the files. Messages go over the same JSON contract as to a page.
+- The commands, their names, conditions and keys come from `apps/dnacalc/data/installation.json`, which the page exports. The terminal gives a handler to about a hundred of them. The others are known and answer "… is not in the terminal yet."
+- Rules that the page's drawing code held moved out when this second user came (rule 5 of [RETARGETING](RETARGETING.md)): moving in the grid to `dna_skin_runtime::movement`, references in a formula being typed to `calc_formula_kernel::references`, reading pasted text to `calc_skin::clipboard`.
+- `Window::press`, `type_keys` and `screen` drive the window without a terminal. The tests in `apps/dnacalc/src/tui/tests.rs` use them at 80 by 24, with the real host.
+
+## 2. What a person sees
+
+- Excel's keys, where a terminal can send them. `/`, F10 or Alt+Q open every command by name. F1 lists the keys.
+- The terminal's own 16 colors, so the sheet follows its theme. A filled cell is drawn reversed in the nearest of them, which a theme always keeps readable. `--colors workbook` uses the workbook's colors.
+- A row is one line. A column is as many characters wide as it is digits wide in the Normal font. A number whose column ends off the screen moves into the part that shows, or gives `›`: half a number would be another number.
+- Dialogs are one line to fill in or a short list of choices, for the few commands that need them.
+- Copied cells also go to the terminal's clipboard as text (OSC 52), and the terminal's own paste brings text in. Copying and pasting inside the workbook takes the cells whole.
+- Macros do not run.
+
+## 3. Where the contract leaves a window without a page on its own
+
+The order is by how much a second window has to write again.
+
+1. **What a command does.** The catalogue exports a command's name, condition and keys. Its handler is Rust in `dna-grid`, `dna-kit` or `dna-shell`, which need a page. The terminal writes about a hundred handlers again. Many are one typed edit, such as Fill Down, or an edit after one question, such as Bold. *Proposal:* a table in `dna-skin-runtime` for the commands that are a typed edit or operation on the selection, used by the page and the terminal. This is the largest gain, and it needs no change of the wire.
+2. **The number formats of the format keys.** Ctrl+Shift+$ and its neighbours are format codes in `dna-grid`, and in `commands.rs` here. They belong in that table.
+3. **AutoSum.** Which cells the total covers is worked out in `dna-grid` from the cells beside the active one. The terminal has the case of one cell. *Proposal:* a query that gives the ranges for a selection.
+4. **Dialogs.** The contract carries the edits a dialog makes, but not the dialog: its fields, choices and conditions are CalcForms descriptions in `dna-kit`. A window in characters can't show them. So Format Cells, Page Setup, Data Validation and the others are missing. *Proposal:* `dna-forms::Form` is already plain data. A character painter for it would bring many dialogs at once. Try it on one before deciding.
+5. **Widths and heights are pixels.** Column widths come in pixels and row heights in points, for a screen. The terminal divides by `default_digit_px`. It works, but AutoFit measures with a page's fonts, so a column that fits there can be a character short here. The terminal then lets a number take the space between columns before it shows `####`.
+6. **Fitting General numbers.** A General number is shortened to its column by the window (`calc_skin::narrow_general`, with the window's own measure). That is right for a page and works here. A window that does not know it shows too many digits. It should stand in the contract's guide.
+7. **Wrapped text and tall rows.** The contract gives a cell's text and the row's height. Where lines break is the page's. The terminal shows the first part on one line.
+8. **Text that runs over from the left.** A long text that starts left of the screen is not among the asked cells. The page asks for more columns. The terminal does not, and leaves the place empty. *Proposal:* let the answer to `Cells` name the text that enters from the left of its area.
+9. **What is not a cell.** Charts, pictures, shapes, controls, data bars and icon sets come as drawing data for a page. The terminal shows none of them, and does not say where one lies. Sparklines and checkboxes come as values, so it draws them.
+10. **The ribbon.** Its profile is plain data, but it is of no use at this size. The palette stands in for it. The palette lists the commands in the order of their names, because the catalogue doesn't say which are used most.
+11. **Where the file is.** The contract saves by handing over bytes with a "(copy)" name. The place on disk, saving in place and "unsaved" belong to `SkinHost`, outside the contract. The desktop app and the terminal each write that part.
+12. **`installation.json` is the page's.** A test in `dna-shell` writes it, and it is data of `dnacalc`. A window that isn't started by `dnacalc` has no other way to the catalogue.
+13. **The commands name views.** A condition such as `view:classic` holds for a view, so the terminal says that it is Classic. It has none of Classic's lists and menus. The keys of those (`component:` conditions, which `When::parse` refuses) are left out.
+
+## 4. What a terminal can't do
+
+Some terminals have the Kitty keyboard protocol: Alacritty, Ghostty, Kitty, Foot, and WezTerm when it is switched on. On Linux and Mac, in one without it, these do not arrive as they are: Ctrl with Shift and a letter, Ctrl with a digit, Ctrl+Enter and Shift+Enter. Ctrl+I is Tab and Ctrl+[ is Esc. The palette reaches those commands. On Windows the console tells all of them apart. The window asks the terminal for the protocol and uses it where it can.
+
+## 5. Not there yet
+
+- Vim-style keys, as a choice.
+- Pointing at cells of another sheet in a formula, and completing function names.
+- Adding separate areas to a selection.
+- A choice of dialogs, by point 4 above.
+- More than one workbook at a time.

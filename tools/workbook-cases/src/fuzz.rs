@@ -14,6 +14,7 @@
 
 mod case;
 mod cuts;
+mod explain;
 mod make;
 mod properties;
 mod run;

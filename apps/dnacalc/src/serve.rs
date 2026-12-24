@@ -482,7 +482,7 @@ type Packets = Vec<(String, Option<Vec<u8>>)>;
 
 /// The regional settings of every workbook of this process: `--locale`'s, or else this computer's. The page is open
 /// only to this computer, and the add-ins and the pages' workbooks share one runtime, so the browser is not asked.
-fn regional_options(locale: Option<&str>) -> Result<calc_host::HostOptions, String> {
+pub(crate) fn regional_options(locale: Option<&str>) -> Result<calc_host::HostOptions, String> {
     if let Some(name) = locale {
         let known = calc_host::FormatProfile::for_culture(name)
             .ok_or_else(|| format!("--locale {name:?} is not a culture this build knows"))?;

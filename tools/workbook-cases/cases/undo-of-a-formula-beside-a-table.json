@@ -1,0 +1,33 @@
+{
+  "case": "undo-of-a-formula-beside-a-table",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "undo-of-a-formula-beside-a-table",
+    "property": "undo"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "formula",
+      "S!H4",
+      "=[@Qty]"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "S",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "case": "spill-shown-again-by-undo-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "spill-shown-again-by-undo-under-manual-calculation",
+    "property": "sound"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "Data!D3",
+      1
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "undo"
+    ],
+    [
+      "calculate"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C2": "='My Sheet'!C3:D6",
+          "F12": "=Data!D3:D5"
+        },
+        "name": "Data"
+      },
+      {
+        "arrays": [
+          [
+            "D7:D9",
+            "=$H$4:I$4*2"
+          ]
+        ],
+        "cells": {},
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

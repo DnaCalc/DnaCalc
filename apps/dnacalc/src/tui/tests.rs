@@ -1,0 +1,308 @@
+//! The terminal window over a real workbook, on a screen of 80 by 24 characters.
+
+use super::{full, open};
+use dna_terminal::Window;
+use std::path::PathBuf;
+
+fn window() -> Window {
+    open(None, Some("en-US")).unwrap()
+}
+
+fn press(window: &Window, chords: &str) {
+    for chord in chords.split_whitespace() {
+        window.press(chord).unwrap();
+    }
+    settle(window);
+}
+
+/// Types an entry and Enter.
+fn enter(window: &Window, entries: &[&str]) {
+    for entry in entries {
+        window.type_keys(entry);
+        press(window, "Enter");
+    }
+}
+
+/// Lets the calculation finish.
+fn settle(window: &Window) {
+    window.tick(std::time::Duration::ZERO);
+    while window.calculating() {
+        window.tick(std::time::Duration::ZERO);
+    }
+}
+
+fn line(window: &Window, y: usize) -> String {
+    window.screen().lines().nth(y).unwrap_or_default().to_owned()
+}
+
+/// The words of worksheet row `row` on an unscrolled sheet.
+fn row(window: &Window, row: usize) -> Vec<String> {
+    line(window, row + 1).split_whitespace().skip(1).map(str::to_owned).collect()
+}
+
+fn status(window: &Window) -> String {
+    line(window, 23)
+}
+
+/// The active cell's address and entry, from the formula bar.
+fn at(window: &Window) -> (String, String) {
+    let bar = line(window, 0);
+    let (name, entry) = bar.split_once('│').unwrap();
+    (name.trim().to_owned(), entry.trim().to_owned())
+}
+
+/// A folder of this test's own.
+fn folder(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("dnacalc-tui-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+#[test]
+fn a_new_file_is_filled_saved_and_opened_again() {
+    let folder = folder("save");
+    let path = folder.join("sums.xlsx").to_string_lossy().into_owned();
+    let window = open(Some(&path), Some("en-US")).unwrap();
+    enter(&window, &["12", "30.5", "=SUM(A1:A2)*2"]);
+    assert_eq!((row(&window, 1), row(&window, 2), row(&window, 3)), (vec!["12".into()], vec!["30.5".into()], vec!["85".into()]));
+    press(&window, "Ctrl+S");
+    assert!(window.screen().contains("sums.xlsx"), "{}", window.screen());
+    press(&window, "Enter");
+    assert!(status(&window).contains("Saved"), "{}", status(&window));
+
+    // Saved is unchanged: closing asks nothing. A change asks.
+    let again = open(Some(&path), Some("en-US")).unwrap();
+    press(&again, "ArrowDown ArrowDown");
+    assert_eq!(at(&again), ("A3".into(), "=SUM(A1:A2)*2".into()));
+    assert_eq!(row(&again, 3), ["85"]);
+    press(&again, "ArrowUp");
+    enter(&again, &["1"]);
+    assert_eq!(row(&again, 3), ["26"]);
+    press(&again, "Ctrl+Q");
+    assert!(again.screen().contains("Save the changes") && !again.quits());
+    press(&again, "Enter");
+    assert!(again.quits(), "{}", again.screen());
+    let third = open(Some(&path), Some("en-US")).unwrap();
+    assert_eq!(row(&third, 3), ["26"]);
+    press(&third, "Ctrl+W");
+    assert!(third.quits());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn saving_over_another_file_asks_and_a_refusal_is_told() {
+    let folder = folder("over");
+    std::fs::write(folder.join("other.xlsx"), "kept").unwrap();
+    let window = window();
+    enter(&window, &["1"]);
+    let save = |name: &str| {
+        press(&window, "F12");
+        for _ in 0..40 {
+            window.press("Backspace").unwrap();
+        }
+        window.type_keys(&folder.join(name).to_string_lossy());
+        press(&window, "Enter");
+    };
+    save("other.xlsx");
+    assert!(window.screen().contains("Replace it?"), "{}", window.screen());
+    press(&window, "Enter");
+    assert_eq!(std::fs::read(folder.join("other.xlsx")).unwrap(), b"kept");
+    save("report.pdf");
+    assert!(status(&window).contains("DNA Calc saves .xlsx"), "{}", status(&window));
+    save("other.xlsx");
+    press(&window, "R");
+    assert!(std::fs::read(folder.join("other.xlsx")).unwrap().starts_with(b"PK"));
+    assert!(open(Some(&folder.to_string_lossy()), None).is_err(), "a folder is no workbook");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn arrow_keys_point_at_cells_in_a_formula() {
+    let window = window();
+    enter(&window, &["5", "6", "7"]);
+    window.type_keys("=SUM(");
+    press(&window, "ArrowUp Shift+ArrowUp Shift+ArrowUp");
+    assert_eq!(at(&window), ("A4".into(), "=SUM(A1:A3".into()));
+    assert!(status(&window).contains("Point"));
+    window.type_keys(")*");
+    press(&window, "ArrowUp F4");
+    assert_eq!(at(&window).1, "=SUM(A1:A3)*$A$3");
+    press(&window, "Enter");
+    assert_eq!(row(&window, 4), ["126"]);
+
+    // In an entry that takes no reference an arrow key ends it, and in Edit mode it moves the caret.
+    window.type_keys("ab");
+    press(&window, "ArrowRight");
+    assert_eq!((at(&window).0.as_str(), row(&window, 5)), ("B5", vec!["ab".into()]));
+    press(&window, "ArrowLeft F2 ArrowLeft");
+    window.type_keys("X");
+    press(&window, "Home");
+    window.type_keys("Y");
+    press(&window, "Delete End Backspace");
+    assert_eq!(at(&window), ("A5".into(), "YX".into()));
+    press(&window, "Escape");
+    assert_eq!(at(&window).1, "ab");
+}
+
+#[test]
+fn a_selection_grows_fills_sums_and_undoes() {
+    let window = window();
+    enter(&window, &["1", "2", "3"]);
+    press(&window, "Ctrl+Home Shift+ArrowDown Shift+ArrowDown");
+    assert!(status(&window).ends_with("Average: 2  Count: 3  Sum: 6"), "{}", status(&window));
+    press(&window, "ArrowRight");
+    window.type_keys("=A1*10");
+    press(&window, "Enter ArrowUp Shift+ArrowDown Shift+ArrowDown Ctrl+D");
+    assert_eq!((row(&window, 1), row(&window, 3)), (vec!["1".into(), "10".into()], vec!["3".into(), "30".into()]));
+    press(&window, "Ctrl+Z");
+    assert_eq!(row(&window, 3), ["3"]);
+    press(&window, "Ctrl+Y");
+    assert_eq!(row(&window, 3), ["3", "30"]);
+    press(&window, "Ctrl+Home Ctrl+ArrowDown ArrowDown Alt+=");
+    assert_eq!(at(&window), ("A4".into(), "=SUM(A1:A3)".into()));
+    press(&window, "Tab");
+    assert_eq!((row(&window, 4), at(&window).0), (vec!["6".into()], "B4".into()));
+    // Enter after Tab goes back under the column the run began in.
+    window.type_keys("9");
+    press(&window, "Tab");
+    window.type_keys("8");
+    press(&window, "Enter");
+    assert_eq!(at(&window).0, "A5");
+    press(&window, "Ctrl+Home Ctrl+Shift+End Delete");
+    assert_eq!(row(&window, 1), Vec::<String>::new());
+}
+
+#[test]
+fn cells_are_copied_cut_and_pasted() {
+    let window = window();
+    enter(&window, &["4", "=A1+1"]);
+    press(&window, "ArrowUp Ctrl+C ArrowRight Enter");
+    assert_eq!((at(&window), row(&window, 2)), (("B2".into(), "=B1+1".into()), vec!["5".into(), "1".into()]));
+    press(&window, "Ctrl+C ArrowDown Ctrl+Shift+V");
+    assert_eq!(at(&window), ("B3".into(), "1".into()));
+    press(&window, "Ctrl+X ArrowDown Ctrl+V");
+    assert_eq!((row(&window, 3), row(&window, 4)), (vec![], vec!["1".into()]));
+    // The terminal's own paste brings text from other programs.
+    press(&window, "Ctrl+Home Escape");
+    window.paste("7\t=A1*2\nnine\t2027-03-04\n");
+    settle(&window);
+    assert_eq!((row(&window, 1), row(&window, 2)), (vec!["7".into(), "14".into()], vec!["nine".into(), "3/4/2027".into()]));
+}
+
+#[test]
+fn sheets_are_added_renamed_changed_and_deleted() {
+    let window = window();
+    enter(&window, &["1"]);
+    press(&window, "ArrowUp Shift+F11");
+    assert!(line(&window, 22).contains("Sheet2"), "{}", line(&window, 22));
+    palette(&window, "rename sheet");
+    for _ in 0..8 {
+        window.press("Backspace").unwrap();
+    }
+    window.type_keys("Plan");
+    press(&window, "Enter Ctrl+PageDown");
+    assert!(line(&window, 22).contains("Plan   Sheet1"), "{}", line(&window, 22));
+    assert_eq!(at(&window).1, "1");
+    press(&window, "Ctrl+PageUp");
+    palette(&window, "delete sheet");
+    press(&window, "D");
+    assert!(!line(&window, 22).contains("Plan"), "{}", line(&window, 22));
+}
+
+/// Runs the first command the palette finds for `words`.
+fn palette(window: &Window, words: &str) {
+    press(window, "/");
+    window.type_keys(words);
+    press(window, "Enter");
+}
+
+#[test]
+fn rows_and_columns_are_selected_inserted_and_deleted() {
+    let window = window();
+    enter(&window, &["1", "2"]);
+    press(&window, "ArrowUp Shift+Space Ctrl+Shift+=");
+    assert_eq!((row(&window, 2), row(&window, 3)), (vec![], vec!["2".into()]));
+    press(&window, "Ctrl+-");
+    assert_eq!(row(&window, 2), ["2"]);
+    // A cell asks which way to shift.
+    press(&window, "Ctrl+Home Ctrl+-");
+    assert!(window.screen().contains("Shift cells up"));
+    press(&window, "Enter");
+    assert_eq!(row(&window, 1), ["2"]);
+}
+
+#[test]
+fn formats_come_from_the_workbook() {
+    let window = window();
+    enter(&window, &["1234.5", "0.25", "4 Mar 2027", "=1/0", "TRUE"]);
+    press(&window, "Ctrl+Home Ctrl+Shift+!");
+    assert_eq!(row(&window, 1), ["1,234.50"]);
+    press(&window, "ArrowDown Ctrl+Shift+%");
+    assert_eq!((row(&window, 2), row(&window, 3), row(&window, 4)), (vec!["25%".into()], vec!["4-Mar-27".into()], vec!["#DIV/0!".into()]));
+    press(&window, "Ctrl+Home");
+    enter(&window, &["12345678901"]);
+    // As in Excel, a column widens for a number typed into it. One that a person made narrow shows number signs.
+    assert_eq!(row(&window, 1), ["12,345,678,901.00"]);
+    palette(&window, "column width");
+    press(&window, "Backspace Backspace");
+    window.type_keys("6");
+    press(&window, "Enter");
+    assert_eq!(row(&window, 1), ["######"]);
+    enter(&window, &["A sentence that is longer than its column"]);
+    assert!(line(&window, 3).contains("A sentence that is longer than its column"));
+}
+
+#[test]
+fn a_small_or_scrolled_screen_keeps_the_active_cell_on_it() {
+    let window = window();
+    press(&window, "PageDown PageDown ArrowDown");
+    let (name, _) = at(&window);
+    assert_eq!(name, "A42");
+    assert!(window.screen().lines().any(|line| line.trim_start().starts_with("42")), "{}", window.screen());
+    window.resize(30, 8);
+    assert!(window.screen().lines().any(|line| line.trim_start().starts_with("42")), "{}", window.screen());
+    window.resize(10, 3);
+    assert!(window.screen().contains("Make this"));
+    window.resize(80, 24);
+    press(&window, "Ctrl+ArrowRight Ctrl+ArrowDown");
+    assert_eq!(at(&window).0, "XFD1048576");
+    assert!(line(&window, 1).contains("XFD"), "{}", window.screen());
+}
+
+#[test]
+fn go_to_and_find_reach_a_cell() {
+    let window = window();
+    press(&window, "F5");
+    window.type_keys("d200");
+    press(&window, "Enter");
+    assert_eq!(at(&window).0, "D200");
+    enter(&window, &["needle"]);
+    press(&window, "Ctrl+Home Ctrl+F");
+    window.type_keys("needle");
+    press(&window, "Enter");
+    assert_eq!(at(&window), ("D200".into(), "needle".into()));
+    press(&window, "Ctrl+F");
+    for _ in 0..6 {
+        window.press("Backspace").unwrap();
+    }
+    window.type_keys("hay");
+    press(&window, "Enter");
+    assert!(status(&window).contains("is not on this sheet"), "{}", status(&window));
+}
+
+#[test]
+fn a_command_of_the_page_says_that_it_is_not_here() {
+    let window = window();
+    press(&window, "Ctrl+1");
+    assert!(status(&window).contains("is not in the terminal yet"), "{}", status(&window));
+    press(&window, "F1");
+    assert!(window.screen().contains("Every command, by name"));
+    press(&window, "Escape");
+    assert!(!window.screen().contains("Every command"));
+}
+
+#[test]
+fn a_path_from_the_home_folder_is_whole() {
+    assert!(full("~/a.xlsx").is_absolute() && !full("~/a.xlsx").to_string_lossy().contains('~'));
+    assert!(full("a.xlsx").is_absolute());
+}

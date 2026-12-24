@@ -68,12 +68,25 @@ mod pivot_tables;
 mod print;
 mod program;
 pub use program::{ProgramAutomation, ProgramFiles};
+pub use saving::WorkbookFiles;
 pub use print::{WorksheetPrint, with_worksheet_print_output};
+mod book_facts;
+pub(crate) mod kept;
 mod range_end;
+mod range_edits;
+mod range_facts;
+mod range_rules;
+mod chart_parts;
+mod drawing_facts;
+pub(crate) use drawing_facts::auto_shape_name;
+pub(crate) mod small_objects;
+pub(crate) mod sort_object;
+mod table_facts;
 mod report;
 mod report_draw;
 mod select;
 mod shortcut;
+mod saving;
 mod sheet_copy;
 mod structure;
 pub(crate) use chart_sheets::OBJECT_PLACE;
@@ -110,6 +123,11 @@ pub enum InputBoxAnswer {
 pub trait AutomationHost: ApplicationHost {
     /// Get a control by its VBA code name on a worksheet owned by this scope.
     fn worksheet_control(&self, _sheet: SheetId, _name: &str) -> Option<Reply> {
+        None
+    }
+
+    /// The files that `Workbook.Save` and its kin write. `None` where the macro's host has none.
+    fn workbook_files(&self) -> Option<&dyn WorkbookFiles> {
         None
     }
 
@@ -536,6 +554,17 @@ impl WorkbookAutomation {
         Self::register_list_rows(&mut handlers);
         Self::register_autofilter(&mut handlers);
         Self::register_range_end(&mut handlers);
+        Self::register_range_facts(&mut handlers);
+        Self::register_range_edits(&mut handlers);
+        Self::register_range_rules(&mut handlers);
+        Self::register_small_objects(&mut handlers);
+        Self::register_drawing_facts(&mut handlers);
+        Self::register_chart_parts(&mut handlers);
+        Self::register_saving(&mut handlers);
+        Self::register_sort_object(&mut handlers);
+        Self::register_table_facts(&mut handlers);
+        Self::register_kept(&mut handlers);
+        Self::register_book_facts(&mut handlers);
         Self::register_clipboard(&mut handlers);
         Self::register_application(&mut handlers);
         Self::register_books(&mut handlers);
@@ -593,7 +622,18 @@ impl WorkbookAutomation {
                 }
             }
             let access = RefCell::new(access);
-            worksheet_function::dispatch(
+            // Index, Offset and the like give a Range, not its values. (dc-jiaqa)
+            let given = RefCell::new(None);
+            let keep = |result: Result<CalcValue, AutoError>| {
+                result.map(|value| match value.as_reference() {
+                    Some(reference) => {
+                        *given.borrow_mut() = Some(reference.clone());
+                        CalcValue::empty()
+                    }
+                    None => value,
+                })
+            };
+            let reply = worksheet_function::dispatch(
                 call,
                 |value| match value {
                     AutoValue::Object(ObjectRef {
@@ -608,7 +648,7 @@ impl WorkbookAutomation {
                         .map(CalcValue::reference),
                     _ => worksheet_function::to_calc(value),
                 },
-                |name, args| match &mut *access.borrow_mut() {
+                |name, args| keep(match &mut *access.borrow_mut() {
                     Access::Invocation(context) => {
                         context.worksheet_function(name, args).map_err(|why| {
                             AutoError::not_modelled(
@@ -655,8 +695,12 @@ impl WorkbookAutomation {
                         }
                         worksheet_function::catalogue_call(name, &args, &mut services)
                     }
-                },
-            )
+                }),
+            );
+            match given.into_inner() {
+                Some(reference) if reply.is_ok() => self.acquire(&mut access.into_inner(), &reference, RangeAxis::Cells),
+                _ => reply,
+            }
         })
     }
     /// Create a session observer that forwards workbook events to `events`.
@@ -912,6 +956,13 @@ impl WorkbookAutomation {
         status?;
         value.expect("command callback called once")
     }
+    /// Call a member of an object by its name, as a macro would.
+    pub(super) fn invoke_named(&self, target: &ObjectRef, name: &str, kind: InvokeKind, args: &[AutoValue]) -> Reply {
+        let interface = target.interface;
+        let member = Descriptor::get().member(interface, name, kind).ok_or_else(|| AutoError::excel(438, "Object doesn't support this property or method"))?;
+        self.invoke(target, &Call { interface, member, args: args.to_vec(), lcid: 0 })
+    }
+
     fn validate(&self, target: &ObjectRef, meta: &BookView) -> Result<(), AutoError> {
         let workbook = match target.key {
             ObjectKey::Windows(0) => None,
@@ -927,6 +978,7 @@ impl WorkbookAutomation {
             | ObjectKey::SheetGroup { workbook: id, .. }
             | ObjectKey::PivotCache { workbook: id, .. }
             | ObjectKey::Style { workbook: id, .. }
+            | ObjectKey::BookPart { workbook: id, .. }
             | ObjectKey::Name { workbook: id, .. } => Some(id),
             ObjectKey::Worksheet { workbook, sheet } => {
                 if meta.model.sheet_by_id(sheet).is_none() {
@@ -1036,11 +1088,14 @@ impl WorkbookAutomation {
                 let text = value.as_text().unwrap();
                 // `Range("A1,C1:C2")`: a comma outside quotes separates the areas of a union.
                 let mut parts = Vec::new();
-                let (mut quoted, mut start) = (false, 0);
+                // Within brackets it is part of a table reference: `Range("Parts[[#Data],[Qty]]")`.
+                let (mut quoted, mut depth, mut start) = (false, 0, 0);
                 for (i, c) in text.char_indices() {
                     match c {
                         '\'' => quoted = !quoted,
-                        ',' if !quoted => {
+                        '[' if !quoted => depth += 1,
+                        ']' if !quoted => depth -= 1,
+                        ',' if !quoted && depth == 0 => {
                             parts.push(&text[start..i]);
                             start = i + 1;
                         }
@@ -1079,8 +1134,18 @@ impl WorkbookAutomation {
                     Access::Session(session, _) => session.host().resolve_reference_text(at, &text),
                     _ => crate::resolve_reference_text(&meta.model, at, &text),
                 };
+                if let ReferenceTarget::Area(area) = target {
+                    return Ok(ReferenceLike::area(area));
+                }
+                // Any formula that gives a reference names a range: a table's column, a name defined with OFFSET, an
+                // intersection. (dc-jiaqa)
+                if let Access::Session(session, _) = access
+                    && let Ok(open) = session.host().inspect_formula(at)
+                    && let Ok(value) = open.evaluate_reference(&format!("={}", text.trim().trim_start_matches('=')))
+                {
+                    return value.as_reference().cloned().ok_or_else(|| AutoError::excel(1004, ""));
+                }
                 match target {
-                    ReferenceTarget::Area(area) => Ok(ReferenceLike::area(area)),
                     ReferenceTarget::Invalid => Err(AutoError::excel(1004, "")),
                     _ => Err(AutoError::not_modelled(
                         "Application.Range address form",
@@ -1494,6 +1559,11 @@ impl WorkbookAutomation {
                 return Ok(AutoValue::Empty);
             }
             if let Access::Session(session, _) = access
+                && let Some(drawing) = self.selected_drawing(session, meta.workbook)
+            {
+                return Ok(AutoValue::Object(drawing));
+            }
+            if let Access::Session(session, _) = access
                 && let Some((active, part)) = session.selected_chart()
             {
                 return Ok(report::report(
@@ -1718,6 +1788,7 @@ impl WorkbookAutomation {
             let (held, axis) = match &target.key {
                 ObjectKey::Range(held)
                 | ObjectKey::RangeFormat(held)
+                | ObjectKey::Characters { reference: held, .. }
                 | ObjectKey::RangeEdge {
                     reference: held, ..
                 }
@@ -2135,6 +2206,7 @@ impl ObjectModel for WorkbookAutomation {
         }
         if let ObjectKey::Range(reference)
         | ObjectKey::RangeFormat(reference)
+        | ObjectKey::Characters { reference, .. }
         | ObjectKey::RangeEdge { reference, .. }
         | ObjectKey::RangeView { reference, .. }
         | ObjectKey::Areas(reference) = &target.key
@@ -2699,8 +2771,20 @@ impl calc_func::CellReader for SessionCells<'_> {
         }
         Ok(())
     }
-    fn subtotal_exclusions(&mut self, _: GridArea) -> Option<calc_func::SubtotalExclusions> {
-        None
+    fn subtotal_exclusions(&mut self, area: GridArea) -> Option<calc_func::SubtotalExclusions> {
+        let host = self.0.host();
+        let mut left_out = calc_func::SubtotalExclusions {
+            nested_subtotals: host.engine.subtotal_cells_in(area),
+            ..Default::default()
+        };
+        let rows = (area.first().row(), area.last().row());
+        for (row, why) in host.model().definitions().hidden_rows(area.sheet(), rows.0, rows.1) {
+            match why {
+                crate::RowHidden::Manual => left_out.hidden_rows.push(row),
+                crate::RowHidden::Filtered => left_out.filtered_rows.push(row),
+            }
+        }
+        Some(left_out)
     }
 }
 

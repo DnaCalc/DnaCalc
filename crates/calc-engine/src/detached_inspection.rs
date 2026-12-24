@@ -62,7 +62,12 @@ impl<'a> FormulaInspection<'a> {
 
     /// The value of formula text as it is typed, with its `=`.
     pub fn evaluate(&self, formula: &str) -> Result<CalcValue, InspectionRefusal> {
-        self.run(formula, FormulaForm::Dynamic, None)
+        self.run(formula, FormulaForm::Dynamic, None, false)
+    }
+
+    /// As [`Self::evaluate`], with the reference itself where the formula gives one: `=OFFSET(A1,1,0)`, `=Parts[Qty]`.
+    pub fn evaluate_reference(&self, formula: &str) -> Result<CalcValue, InspectionRefusal> {
+        self.run(formula, FormulaForm::Dynamic, None, true)
     }
 
     /// The cell's own formula run once, `formula` being its text as the cell shows it: its value and
@@ -80,7 +85,7 @@ impl<'a> FormulaInspection<'a> {
             _ => FormulaForm::Dynamic,
         };
         let mut nodes = RecordedNodes::default();
-        let value = self.run(formula, form, Some(&mut nodes))?;
+        let value = self.run(formula, form, Some(&mut nodes), false)?;
         Ok((value, nodes))
     }
 
@@ -89,6 +94,7 @@ impl<'a> FormulaInspection<'a> {
         formula: &str,
         form: FormulaForm,
         trace: Option<&mut RecordedNodes>,
+        reference_result: bool,
     ) -> Result<CalcValue, InspectionRefusal> {
         let (state, inputs) = (self.context.state, self.context.inputs);
         let plan = calc_fml::compile_traced_with_bindings(
@@ -102,7 +108,7 @@ impl<'a> FormulaInspection<'a> {
         .map_err(|error| InspectionRefusal::NotModeled(NotModeled::Compile(error)))?;
         let formula = DetachedFormula {
             plan,
-            reference_result: false,
+            reference_result,
             compiled_inputs: inputs.pin(),
             caller_sheet: self.at.sheet(),
             selected_name: None,

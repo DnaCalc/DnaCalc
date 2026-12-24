@@ -24,3 +24,25 @@ FillFormat
 LineFormat
 ColorFormat
 ConnectorFormat
+
+# Application.FileDialog and the workbook's document properties (dc-jiaqa).
+FileDialog
+FileDialogFilter
+FileDialogFilters
+FileDialogSelectedItems
+DocumentProperties
+DocumentProperty
+LanguageSettings
+
+# Workbook.Theme (dc-jiaqa).
+OfficeTheme
+ThemeColorScheme
+ThemeColor
+ThemeFontScheme
+ThemeFonts
+ThemeFont
+ThemeEffectScheme
+
+# The text of a shape (dc-zjsg).
+Font2
+ParagraphFormat2

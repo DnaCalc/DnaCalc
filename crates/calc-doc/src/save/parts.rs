@@ -802,6 +802,15 @@ pub(super) fn ensure_relationship(
     ensure_relationship_target(package, out, from, kind, &target, TargetMode::Internal)
 }
 
+/// A relationship of the package itself with the part `to`.
+pub(super) fn ensure_relationship_from_package(
+    package: &crate::opc::Package,
+    out: &mut super::author::Changes,
+    kind: &str,
+    to: &str,
+) -> Result<String, SaveRefusal> {
+    ensure_relationship_target(package, out, "", kind, to, TargetMode::Internal)
+}
 pub(super) fn ensure_external_relationship(
     package: &crate::opc::Package,
     out: &mut super::author::Changes,

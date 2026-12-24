@@ -46,14 +46,18 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | there-and-back | Inserting and deleting a row, or renaming a sheet and back, changes nothing | Structural edits, formula text |
 | reentry | The formula text a cell shows, entered again, gives the same formula and value | The formula bar, parser and printer |
 | modelled | Each step the recalculation's scheduler takes is one the TLA+ model of the scheduler allows | Scheduling the model rules out |
+| explained | A value is what a second, small evaluator reads from the formula's text and the cells shown (`fuzz/explain.rs`, some fifty functions; it says nothing where it is unsure) | A wrong value every other run agrees on |
+| kept | Where a step only moves cells, renames or hides, a formula whose precedents kept their values keeps its own | References that do not follow |
 
 What Excel itself leaves open is not compared: arrays that contend for the same cells, circular references, and
 arrays that feed themselves. These are counted as `left_out`.
 
 ## How it searches
 
-- **Making.** Sixteen kinds of formula and thirty-one kinds of step (undo and redo among them), with few cells, few sheets and small numbers, so that
-  things meet: ranges overlap, spills hit constants, a deleted row holds a precedent.
+- **Making.** Nineteen kinds of formula and fifty-six kinds of step (undo and redo among them), with few cells, few sheets and small numbers, so that
+  things meet: ranges overlap, spills hit constants, a deleted row holds a precedent. A new case draws from some 30% of the
+  kinds of step, so that those it has meet each other. Some columns are 17 to 44 rows long, where lookups keep an index
+  and sums share a walk.
 - **Manual calculation.** A quarter of the cases run some of their steps under manual calculation, so that values stay
   out of date through many edits.
 - **Learning.** Each kind of formula, step or change is an arm. The share of the next cases an arm gets

@@ -121,14 +121,8 @@ fn prepare_shift(
             host.loaded().sheet_reference_metadata_supported()
         })
         || host.loaded().sheets().iter().any(|s| {
-            !(if table.is_some() {
-                host.loaded().table_cell_shift_metadata_supported(s.id(), pivots_checked)
-            } else if pivots_checked {
-                host.loaded()
-                    .cell_shift_metadata_supported_beside_pivots(s.id())
-            } else {
-                host.loaded().cell_shift_metadata_supported(s.id())
-            })
+            // A table that the shifted cells do not meet stays as the file has it (dc-v3ikr.53).
+            !host.loaded().cell_shift_metadata_supported(s.id(), pivots_checked)
         })
         || host
             .merged_areas(area.sheet())

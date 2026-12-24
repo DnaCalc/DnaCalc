@@ -1,0 +1,34 @@
+{
+  "case": "opened-cut-keeps-what-stands-in-a-spill",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "opened-cut-keeps-what-stands-in-a-spill",
+    "property": "loaded"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "set",
+      "S!E4",
+      1
+    ],
+    [
+      "cut",
+      "S!F2:G3",
+      "S!C2"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "E3": "=IF(D3,1,SEQUENCE(3))"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

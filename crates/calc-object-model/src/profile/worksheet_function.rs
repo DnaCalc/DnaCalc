@@ -103,7 +103,7 @@ pub fn dispatch(
         .collect::<Result<Vec<_>, _>>()?;
     let result = invoke(&name, &args)?;
     if result.as_error().is_some() && through_application {
-        return from_calc(&result);
+        return function_result(&result);
     }
     if result.as_error().is_some() {
         // E7 has not yet measured the exact description. This provisional text is explicitly
@@ -116,7 +116,19 @@ pub fn dispatch(
             ),
         ));
     }
-    from_calc(&result)
+    function_result(&result)
+}
+
+/// The value a worksheet function or `Evaluate` gives VBA: an array of one row has one dimension, so
+/// `Application.Transpose(Range("A2:A6").Value)` is a list of five.
+pub fn function_result(value: &CalcValue) -> Result<AutoValue, AutoError> {
+    Ok(match from_calc(value)? {
+        AutoValue::Array(array) => match array.shape {
+            crate::AutoArrayShape::Matrix { rows: 1, lower, .. } => AutoValue::Array(Box::new(AutoArray::vector(lower.1, array.values))),
+            _ => AutoValue::Array(array),
+        },
+        value => value,
+    })
 }
 
 struct Arguments<'a>(&'a [CalcValue]);

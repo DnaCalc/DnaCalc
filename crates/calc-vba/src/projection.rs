@@ -837,20 +837,21 @@ impl ModelObject {
         }
         // VBA forwards Let through a read-only object getter to the returned object's default
         // setter (`lo.Range = 9`). Set with no indices targets the named property itself.
-        // Indexed assignments such as `ws.Cells(2, 2) = 9` pass their indices to the setter.
-        if name.is_some()
+        // Indexed assignments such as `ws.Cells(2, 2) = 9` pass their indices to the setter, and those to a
+        // collection reach the item's (`wb.BuiltinDocumentProperties("Title") = "Report"`).
+        if (name.is_some() || values.len() > 1)
             && !values.is_empty()
             && (kind == InvokeKind::Put || (kind == InvokeKind::Putref && values.len() > 1))
             && let Some(getter) =
                 lookup_member_by_name(self.object.interface, name, InvokeKind::Get)
         {
             let params = getter.arguments().count();
-            if params == 0 {
+            if params == 0 && name.is_some() {
                 let inner = self.invoke_member(getter, &[], &[])?;
                 if let Some(target) = inner.as_object_ref().and_then(|r| unwrap_model_object(&r)) {
                     return target.invoke_late(None, kind, values, names);
                 }
-            } else if values.len() > 1 {
+            } else if params > 0 && values.len() > 1 {
                 // `ws.Range("A1") = 3`: the getter takes the leading arguments (its own
                 // parameters), the returned object's default member takes the assigned value
                 // (dc-z34rd).

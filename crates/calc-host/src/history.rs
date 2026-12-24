@@ -267,9 +267,41 @@ pub(crate) struct Step {
     pub(crate) taken: calc_engine::DeletedResults,
 }
 
-/// What the formulas in the cells `edits` write show in `engine`.
+/// What the formulas in the cells `edits` write show in `engine`, and those whose spill reaches one of them.
 pub(crate) fn shown_where(engine: &calc_engine::EngineState, edits: &[CellEdit]) -> calc_engine::DeletedResults {
-    engine.results_in(&touched(edits))
+    let mut areas = touched(edits);
+    let spilling: BTreeSet<CellKey> = areas.iter().flat_map(|area| engine.spill_anchors_meeting(*area)).collect();
+    areas.extend(spilling.into_iter().map(GridArea::cell));
+    engine.results_in(&areas)
+}
+
+/// Whether the cells and tables `edits` change can only be brought back together with the rest of the revision before
+/// them: an array formula entered over other content, whose cells are then no longer cells of their own, and a table that
+/// goes, holds an array in the way of its columns, or has calculated columns, which the checks of an ordinary edit let
+/// nobody make in one step (dc-v3ikr.52).
+fn only_whole(definitions: &calc_doc_model::Definitions, model: &ModelRoot, edits: &[CellEdit]) -> bool {
+    let tables = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Tables(tables) => Some(tables),
+        _ => None,
+    });
+    let areas = touched(edits);
+    let formulas_change = tables.is_some_and(|tables| {
+        definitions.tables().iter().any(|old| match tables.iter().find(|new| new.part == old.part) {
+            None => true,
+            Some(new) => {
+                *new != *old
+                    && [old, new].iter().any(|table| table.column_formulas.iter().any(Option::is_some))
+            }
+        }) || areas.iter().any(|area| definitions.arrays_meeting(*area).next().is_some())
+    });
+    formulas_change
+        || edits.iter().any(|edit| {
+            let CellEdit::SetArray { array, .. } = edit else { return false };
+            let area = array.area();
+            array.kind() == calc_doc_model::ArrayKind::Legacy
+                && area.cell_count() > 1
+                && model.cells(area).into_iter().flatten().next().is_some()
+        })
 }
 
 /// Undo follows the surviving locations back; it never restores a deleted scope.
@@ -367,7 +399,8 @@ pub(crate) fn inverse(
 ) -> Result<Inverse, Irreversible> {
     // A structural edit drops what it deletes and the references to it: the revision before it
     // is brought back whole.
-    if (!model.definitions().text_sources().is_empty() && !touched(edits).is_empty())
+    if only_whole(model.definitions(), model, edits)
+        || (!model.definitions().text_sources().is_empty() && !touched(edits).is_empty())
         || edits.iter().any(|edit| {
             matches!(
                 edit,

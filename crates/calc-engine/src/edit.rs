@@ -5,7 +5,7 @@
 
 use crate::state::{EngineState, issue_node_id};
 use calc_doc_model::{DataTable, 
-    AuthoredRevision, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_cell,
+    AuthoredRevision, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_area, moved_cell,
 };
 use calc_value::{CellKey, GridArea, NameKey, NodeId, SheetId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -892,11 +892,7 @@ fn rounded_again(
     let redefined = styles_after.is_some()
         && (0..old.cell_formats.len() as u32)
             .any(|style| old.number_format_code(style) != new.number_format_code(style));
-    state
-        .nodes()
-        .filter(|node| !leaving.contains(&node.id()))
-        .filter(|node| {
-            let at = node.anchor();
+    let shows_another = |at: CellKey| {
             let given = definitions.cell_format(at);
             let before = given.or_else(|| old.runs.get(at));
             let after = formats_after
@@ -912,6 +908,19 @@ fn rounded_again(
                 }
                 _ => true,
             }
+        };
+    state
+        .nodes()
+        .filter(|node| !leaving.contains(&node.id()))
+        .filter(|node| {
+            let area = state.spills.get(node.anchor()).map_or(GridArea::cell(node.anchor()), crate::Spill::area);
+            if styles_after.is_none() {
+                return formats_after.keys().any(|at| area.contains(*at) && shows_another(*at));
+            }
+            (area.first().row()..=area.last().row()).any(|row| {
+                (area.first().column()..=area.last().column())
+                    .any(|column| CellKey::new(area.sheet(), row, column).is_ok_and(shows_another))
+            })
         })
         .map(|node| node.id())
         .collect()
@@ -996,6 +1005,7 @@ fn structural_moves(
         .iter()
         .map(|(at, node)| (*node, Some(*at)))
         .collect();
+    let mut tables = inputs.definitions().data_tables().to_vec();
     for (operation, op) in change.operations.iter().enumerate() {
         match op {
             WorkbookOp::SetCell { .. }
@@ -1036,6 +1046,19 @@ fn structural_moves(
             | WorkbookOp::SetFrozenPanes { .. } => unreachable!("refused above"),
             WorkbookOp::EditAxis(edit) => {
                 require_sheet(inputs, operation, edit.sheet())?;
+                // A data table that loses an input cell goes, and its cells are left without one (dc-v3ikr.52).
+                tables.retain_mut(|table| {
+                    let moved = table.moved(|area| moved_area(*edit, area), |at| moved_cell(*edit, at));
+                    match moved {
+                        Some(moved) => *table = moved,
+                        None => {
+                            for (_, anchor) in &mut moves {
+                                *anchor = anchor.filter(|at| !table.area().contains(*at));
+                            }
+                        }
+                    }
+                    moved.is_some()
+                });
                 for (_, anchor) in &mut moves {
                     *anchor = anchor.and_then(|at| moved_cell(*edit, at));
                 }

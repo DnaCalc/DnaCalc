@@ -14,10 +14,23 @@ pub use menu::{
 
 /// The block of non-empty cells around `at`, grown through every neighbouring non-empty cell (Excel's CurrentRegion).
 pub fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridArea {
+    region_around(at, |key| model.cell(key).is_some())
+}
+
+/// [`current_region`] that also counts the cells arrays, data tables and spilled results fill.
+pub(crate) fn current_region_of(host: &HostState, at: CellKey) -> GridArea {
+    let definitions = host.model().definitions();
+    region_around(at, |key| {
+        host.model().cell(key).is_some()
+            || definitions.arrays_meeting(GridArea::cell(key)).next().is_some()
+            || definitions.data_table_containing(key).is_some()
+            || host.spill_owner(key).is_some()
+    })
+}
+
+fn region_around(at: CellKey, filled: impl Fn(CellKey) -> bool) -> GridArea {
     let sheet = at.sheet();
-    let occupied = |row: u32, column: u32| {
-        CellKey::new(sheet, row, column).is_ok_and(|key| model.cell(key).is_some())
-    };
+    let occupied = |row: u32, column: u32| CellKey::new(sheet, row, column).is_ok_and(&filled);
     let (mut top, mut left, mut bottom, mut right) = (at.row(), at.column(), at.row(), at.column());
     loop {
         let (t, l, b, r) = (
@@ -967,7 +980,7 @@ pub(crate) fn apply(
     for row in first..=filter.area.last().row() {
         for (col, texts, groups, blank) in &listed {
             let at = CellKey::new(filter.area.sheet(), row, *col).unwrap();
-            if host.model().definitions().not_available(at, host.model().cell(at).is_some()) {
+            if unreadable(host, at) {
                 return Err(refusal("cannot read unloaded data"));
             }
             let value = context.read_cell(at).map_err(refusal)?;
@@ -987,11 +1000,7 @@ pub(crate) fn apply(
                 break;
             }
             let at = CellKey::new(filter.area.sheet(), row, *col).unwrap();
-            if host
-                .model()
-                .definitions()
-                .not_available(at, host.model().cell(at).is_some())
-            {
+            if unreadable(host, at) {
                 return Err(refusal("cannot read unloaded data"));
             }
             let result = plan
@@ -1019,6 +1028,14 @@ pub(crate) fn apply(
     }
     hidden.extend(unlike_icon);
     Ok(hidden)
+}
+/// Whether nothing is known of what the cell shows: the value a file holds for a spilled cell is known (dc-v3ikr.53).
+fn unreadable(host: &HostState, at: CellKey) -> bool {
+    host.model().definitions().not_available(at, host.model().cell(at).is_some())
+        && crate::project(host, &crate::ProjectionRequest { cells: vec![at] })
+            .ok()
+            .and_then(|page| page.cells().first().map(|cell| cell.value().shown().is_none()))
+            .unwrap_or(true)
 }
 fn filter_on_header(host: &HostState, at: CellKey) -> Option<(&AutoFilter, Option<&str>)> {
     let definitions = host.model().definitions();

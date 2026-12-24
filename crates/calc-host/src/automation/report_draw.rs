@@ -621,15 +621,27 @@ impl WorkbookAutomation {
         let kind = self
             .real_chart(target, |c| {
                 let plot = c.plots.first()?;
+                let marks = plot.markers
+                    && plot.series.iter().any(|series| series.marker.as_ref().is_none_or(|marker| marker.symbol.as_deref() != Some("none")));
                 let stacked =
                     matches!(plot.grouping.as_deref(), Some("stacked" | "percentStacked"));
+                if plot.grouping.as_deref() == Some("percentStacked") {
+                    return Some(match (plot.kind.as_str(), plot.bar_direction.as_deref()) {
+                        ("barChart", Some("bar")) => 59,
+                        ("barChart", _) => 53,
+                        ("lineChart", _) => if marks { 67 } else { 64 },
+                        ("areaChart", _) => 77,
+                        _ => 0,
+                    });
+                }
                 Some(
                     match (plot.kind.as_str(), plot.bar_direction.as_deref(), stacked) {
                         ("barChart", Some("bar"), false) => 57,
                         ("barChart", Some("bar"), true) => 58,
                         ("barChart", _, false) => 51,
                         ("barChart", _, true) => 52,
-                        ("lineChart", _, _) => 4,
+                        ("lineChart", _, false) => if marks { 65 } else { 4 },
+                        ("lineChart", _, true) => if marks { 66 } else { 63 },
                         ("areaChart", _, false) => 1,
                         ("areaChart", _, true) => 76,
                         ("pieChart", _, _) => 5,
@@ -652,6 +664,30 @@ impl WorkbookAutomation {
                 "Method 'ChartType' of object '_Chart' failed",
             ));
         }
+        let kinds = [(53, "column-percent"), (59, "bar-percent"), (63, "line-stacked"), (64, "line-percent"), (77, "area-percent"),
+            (15, "bubble"), (-4151, "radar"), (81, "radar-markers"), (82, "radar-filled")];
+        if let Some((_, kind)) = kinds.iter().find(|(known, _)| *known == xl) {
+            return self.design_chart(target, call, &[crate::ChartDesign::Kind((*kind).into())]);
+        }
+        // Line charts with a mark at each point: the plain kind, then the marks.
+        let marked = match xl {
+            65 => Some((4, true)),
+            66 => Some((63, true)),
+            67 => Some((64, true)),
+            4 if self.real_chart(target, |c| c.plots.first().is_some_and(|plot| plot.kind == "lineChart"))? => Some((4, false)),
+            _ => None,
+        };
+        let xl = match marked {
+            Some((plain, true)) => {
+                self.invoke_named(target, "ChartType", InvokeKind::Put, &[AutoValue::I4(plain)])?;
+                return self.design_chart(target, call, &[crate::ChartDesign::Markers(true)]);
+            }
+            Some((plain, false)) => {
+                self.design_chart(target, call, &[crate::ChartDesign::Markers(false)])?;
+                i64::from(plain)
+            }
+            None => xl,
+        };
         let (kind, stacked) = chart_kind(xl)?;
         let (_, sheet, _) = Self::report_key(target)?;
         let part = Self::chart_token(target)?;
@@ -1275,7 +1311,7 @@ impl WorkbookAutomation {
 
     // --- shapes ---------------------------------------------------------------------------------
 
-    fn shape_id_of(target: &ObjectRef) -> Result<u32, AutoError> {
+    pub(super) fn shape_id_of(target: &ObjectRef) -> Result<u32, AutoError> {
         match &target.key {
             ObjectKey::Report {
                 item:
@@ -1291,7 +1327,7 @@ impl WorkbookAutomation {
             _ => Err(geometry::type_mismatch()),
         }
     }
-    fn shape_of(session: &HostSession, sheet: SheetId, id: u32) -> Result<Shape, AutoError> {
+    pub(super) fn shape_of(session: &HostSession, sheet: SheetId, id: u32) -> Result<Shape, AutoError> {
         session
             .host()
             .shapes(sheet)
@@ -1300,7 +1336,7 @@ impl WorkbookAutomation {
             .cloned()
             .ok_or_else(|| AutoError::excel(424, "Object required"))
     }
-    fn shape_command(&self, target: &ObjectRef, call: &Call<'_>, change: ShapeChange) -> Reply {
+    pub(super) fn shape_command(&self, target: &ObjectRef, call: &Call<'_>, change: ShapeChange) -> Reply {
         let (_, sheet, _) = Self::report_key(target)?;
         self.command(call, |s| {
             Ok(WorkbookCommand::Shape {
@@ -1310,7 +1346,7 @@ impl WorkbookAutomation {
             })
         })
     }
-    fn control_of(session: &HostSession, sheet: SheetId, id: u32) -> Result<&FormControl, AutoError> {
+    pub(super) fn control_of(session: &HostSession, sheet: SheetId, id: u32) -> Result<&FormControl, AutoError> {
         session.host().model().definitions().controls(sheet).iter()
             .find(|control| control.id == id)
             .ok_or_else(|| AutoError::excel(424, "Object required"))
@@ -1324,7 +1360,7 @@ impl WorkbookAutomation {
     }
 
     /// The default Forms button name uses its ID within its drawing's 1024-ID block.
-    fn control_matches(control: &FormControl, name: &str) -> bool {
+    pub(super) fn control_matches(control: &FormControl, name: &str) -> bool {
         if control.name.eq_ignore_ascii_case(name) {
             return true;
         }
@@ -1539,16 +1575,9 @@ impl WorkbookAutomation {
     /// (the presets whose connection sites are modelled); other `MsoAutoShapeType`s refuse.
     pub(super) fn shapes_add_shape(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let rect = Self::rect_args(call, 1)?;
-        let geometry_name = match geometry::integer(call.arg(0))? {
-            1 => "rect",
-            5 => "roundRect",
-            9 => "ellipse",
-            other => {
-                return Err(AutoError::not_modelled(
-                    format!("Shapes.AddShape MsoAutoShapeType {other}"),
-                    SHAPES,
-                ));
-            }
+        let asked = geometry::integer(call.arg(0))?;
+        let Some((_, geometry_name, _)) = super::drawing_facts::AUTO_SHAPES.iter().find(|(number, _, _)| *number == asked) else {
+            return Err(AutoError::not_modelled(format!("Shapes.AddShape MsoAutoShapeType {asked}"), SHAPES));
         };
         self.add_shape(
             target,
@@ -1637,6 +1666,13 @@ impl WorkbookAutomation {
         if Self::chart_shape_part(target).is_some() {
             return self.chart_object_put_name(target, call);
         }
+        if let Some(id) = Self::control_id(target) {
+            let name = text_arg(call.args.last().ok_or_else(geometry::bad_count)?)?;
+            return self.change_control(target, call, id, |control| {
+                control.name.clone_from(&name);
+                Ok(())
+            });
+        }
         let id = Self::shape_id_of(target)?;
         let name = text_arg(call.args.last().ok_or_else(geometry::bad_count)?)?;
         // Excel: an empty name is out of range; a name another shape has is accepted (Q3).
@@ -1721,7 +1757,10 @@ impl WorkbookAutomation {
     pub(super) fn shape_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         if Self::chart_shape_part(target).is_some() {
-            return Err(AutoError::not_modelled("Shape.Delete of a chart", CHARTS));
+            return self.delete_drawing(target, call, &self.shape_name(target, &call.with(Vec::new()))?);
+        }
+        if let Some(id) = Self::control_id(target) {
+            return self.drop_control(target, call, id);
         }
         let id = Self::shape_id_of(target)?;
         // A shape that is gone is Excel's "Object required" (424), also when deleted twice (Q3).
@@ -1738,7 +1777,7 @@ impl WorkbookAutomation {
         })
     }
 
-    fn shape_rectangle(
+    pub(super) fn shape_rectangle(
         session: &HostSession,
         sheet: SheetId,
         target: &ObjectRef,
@@ -1776,6 +1815,9 @@ impl WorkbookAutomation {
     fn shape_put_side(&self, target: &ObjectRef, call: &Call<'_>, side: Side) -> Reply {
         if Self::chart_shape_part(target).is_some() {
             return self.chart_put_side(target, call, side);
+        }
+        if Self::control_id(target).is_some() {
+            return self.control_put_side(target, call, side);
         }
         let id = Self::shape_id_of(target)?;
         let value = number(call.args.last().ok_or_else(geometry::bad_count)?)?;
@@ -1863,7 +1905,10 @@ impl WorkbookAutomation {
     }
     fn colour_child(&self, target: &ObjectRef, call: &Call<'_>, line: bool) -> Reply {
         no_args(call)?;
-        let (workbook, sheet, _) = Self::report_key(target)?;
+        let (workbook, sheet, item) = Self::report_key(target)?;
+        if let ReportItem::ShapeTextColour(_) = item {
+            return Ok(report(workbook, sheet, "ColorFormat", item));
+        }
         let id = Self::shape_id_of(target)?;
         Ok(report(
             workbook,
@@ -1881,6 +1926,9 @@ impl WorkbookAutomation {
     pub(super) fn colour_rgb(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if let Some(paint) = Self::paint_of(target) {
             return self.paint_color(target, call, paint);
+        }
+        if let Some(reply) = self.text_colour_member(target, call) {
+            return reply;
         }
         no_args(call)?;
         let ObjectKey::Report {
@@ -1914,6 +1962,9 @@ impl WorkbookAutomation {
     pub(super) fn colour_put_rgb(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if let Some(paint) = Self::paint_of(target) {
             return self.paint_put_color(target, call, paint);
+        }
+        if let Some(reply) = self.text_colour_member(target, call) {
+            return reply;
         }
         let ObjectKey::Report {
             item: ReportItem::ColorFormat(id, line),
@@ -2037,6 +2088,8 @@ impl WorkbookAutomation {
             Ok(AutoValue::I4(
                 match (shape.kind, shape.geometry.as_deref()) {
                     (ShapeKind::TextBox, _) => 17,
+                    (ShapeKind::Picture, _) => 13,
+                    (ShapeKind::Group, _) => 6,
                     (ShapeKind::Connector, Some("line")) => 9,
                     _ => 1,
                 },
@@ -2078,10 +2131,11 @@ impl WorkbookAutomation {
             Ok(AutoValue::I4(
                 match (shape.kind, shape.geometry.as_deref()) {
                     (ShapeKind::Connector, _) => -2,
-                    (_, Some("roundRect")) => 5,
-                    (_, Some("ellipse")) => 9,
-                    (_, Some("rect") | None) => 1,
+                    (_, None) => 1,
                     (_, Some(other)) => {
+                        if let Some((number, _, _)) = super::drawing_facts::AUTO_SHAPES.iter().find(|(_, preset, _)| *preset == other) {
+                            return Ok(AutoValue::I4(*number as i32));
+                        }
                         return Err(AutoError::not_modelled(
                             format!("Shape.AutoShapeType of the preset {other}"),
                             SHAPES,

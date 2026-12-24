@@ -19,6 +19,13 @@ pub struct Call<'a> {
     pub lcid: u32,
 }
 
+impl<'a> Call<'a> {
+    /// The same call with other arguments, for a member that does part of its work through another.
+    pub fn with(&self, args: Vec<AutoValue>) -> Call<'a> {
+        Call { interface: self.interface, member: self.member, args, lcid: self.lcid }
+    }
+}
+
 impl Call<'_> {
     /// Return an argument by zero-based call position, or Missing when the caller omitted it.
     pub fn arg(&self, index: usize) -> &AutoValue {

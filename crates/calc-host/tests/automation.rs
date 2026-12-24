@@ -2420,7 +2420,7 @@ fn profiles_leave_refusal_recording_to_the_projection_once_per_call() {
     INVOCATION.set(&refusals, || {
         let app = model.application();
         let member = Descriptor::get()
-            .member(app.interface, "Interactive", InvokeKind::Get)
+            .member(app.interface, "DDEAppReturnCode", InvokeKind::Get)
             .unwrap();
         let error = model
             .invoke(
@@ -4058,7 +4058,7 @@ fn dc_piw0__a_macro_builds_a_report_through_object_model_members() {
         "AddShape",
         InvokeKind::Method,
         vec![
-            AutoValue::I4(52),
+            AutoValue::I4(-2),
             AutoValue::R8(0.0),
             AutoValue::R8(0.0),
             AutoValue::R8(10.0),
@@ -4447,7 +4447,8 @@ fn dc_piw0__excel_answers_q0_the_report_macro_reads_and_saves_as_excel_did() {
     let table = obj(tables_add(&model, &sheet, &source, Some(1)).unwrap());
     // Q0: `table Table1 $A$1:$C$3 TableStyleMedium2 False`.
     assert_eq!(text(&model, &table, "Name"), "Table1");
-    assert_eq!(text(&model, &table, "TableStyle"), "TableStyleMedium2");
+    let style = obj(invoke(&model, &table, "TableStyle", vec![]).unwrap());
+    assert_eq!(text(&model, &style, "Name"), "TableStyleMedium2");
     assert!(matches!(
         invoke(&model, &table, "ShowTotals", vec![]).unwrap(),
         AutoValue::Bool(false)
@@ -5532,7 +5533,7 @@ fn report_listing(model: &WorkbookAutomation) -> String {
             "TABLE".into(),
             text(model, &table, "Name"),
             text(model, &table_range, "Address"),
-            text(model, &table, "TableStyle"),
+            text(model, &obj(invoke(model, &table, "TableStyle", vec![]).unwrap()), "Name"),
             names.join("|"),
             count(model, &rows).to_string(),
         ]);
@@ -10269,7 +10270,6 @@ mod xlc {
     fn commands_call_the_members_and_pass_refusals_through() {
         let (host, model) = setup();
         let text = AutoValue::text;
-        let unmodelled = |what| AutoError::not_modelled(what, "dc-oxh8w");
         let metadata_shift = |member| {
             AutoError::not_modelled(
                 format!(
@@ -10298,7 +10298,7 @@ mod xlc {
                     "_Application.Selection Get()",
                     "Range.ClearFormats Method()",
                 ],
-                Some(unmodelled("Range.ClearFormats")),
+                None,
             ),
             (
                 "xlcClear",
@@ -10479,7 +10479,10 @@ mod xlc {
                     "_Application.ActiveWorkbook Get()",
                     "_Workbook.Save Method()",
                 ],
-                Some(unmodelled("_Workbook.Save")),
+                Some(AutoError::excel(
+                    1004,
+                    "Workbook.Save: this workbook has no file yet. Give it one with Workbook.SaveAs",
+                )),
             ),
         ];
         for (symbol, operands, calls, error) in cases {
@@ -10861,7 +10864,7 @@ fn dc_oxh8w_4__worksheet_move_and_the_last_sheet_stays() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_2g5fn_worksheet_delete_refuses_with_the_vba_project_owner() {
+fn dc_2g5fn_worksheet_delete_removes_a_sheet_of_a_macro_workbook() {
     let package = calc_doc::source_vba_package_for_sheets(
         &["Keep", "Remove"],
         &[calc_doc::SourceModule {
@@ -10880,22 +10883,14 @@ fn dc_2g5fn_worksheet_delete_refuses_with_the_vba_project_owner() {
     let (host, model) = setup_session(session);
     let sheets = worksheets(&model);
     let target = obj(invoke(&model, &sheets, "Item", vec![AutoValue::text("Remove")]).unwrap());
-    let before = host.session.borrow().host().revision();
+    invoke_kind(&model, &target, "Delete", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(sheet_names(&host), ["Keep"]);
 
-    let result = invoke_kind(&model, &target, "Delete", InvokeKind::Method, vec![]);
-
-    assert_eq!(host.session.borrow().host().revision(), before);
-    assert_eq!(sheet_names(&host), ["Keep", "Remove"]);
-    assert!(
-        matches!(
-            &result,
-            Err(AutoError::NotModelled {
-                owner: "dc-2g5fn",
-                ..
-            })
-        ),
-        "{result:?}"
-    );
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    let reopened =
+        HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    assert_eq!(reopened.host().sheets().len(), 1);
 }
 
 fn cell_text(model: &WorkbookAutomation, address: &str) -> AutoValue {
@@ -11077,19 +11072,17 @@ fn dc_oxh8w_4__names_add_defines_and_redefines_a_workbook_name() {
         invoke(&model, &names, "Count", vec![]).unwrap(),
         AutoValue::I4(1)
     ));
-    // An invalid name is Excel's 1004; non-formula RefersTo is a typed refusal.
+    // An invalid name is Excel's 1004; text that is no formula is the name's value.
     let error = add("1bad name", "=1").unwrap_err();
     assert!(
         matches!(error, AutoError::Excel { number: 1004, .. }),
         "{error:?}"
     );
-    assert!(matches!(
-        add("Plain", "text"),
-        Err(AutoError::NotModelled { .. })
-    ));
+    let plain = obj(add("Plain", "text").unwrap());
+    assert_eq!(text(&model, &plain, "RefersTo"), "=\"text\"");
     assert!(matches!(
         invoke(&model, &names, "Count", vec![]).unwrap(),
-        AutoValue::I4(1)
+        AutoValue::I4(2)
     ));
 }
 
@@ -15093,10 +15086,11 @@ fn dc_oxh8w_33_border_edge_of_a_range_marks_only_that_side_and_the_neighbour() {
         excel_error(put_font(&model, &bottom, "Weight", AutoValue::I4(3))).0,
         1004
     );
-    assert_eq!(
-        excel_error(put_font(&model, &bottom, "ColorIndex", AutoValue::I4(0))).0,
-        1004
-    );
+    // The macro recorder writes ColorIndex 0 for the automatic color.
+    let plain = border(&model, "E8", 9);
+    put_font(&model, &plain, "LineStyle", AutoValue::I4(1)).unwrap();
+    put_font(&model, &plain, "ColorIndex", AutoValue::I4(0)).unwrap();
+    assert_eq!(i4(&model, &plain, "Color"), 0);
     let reopened = reopen_formatting(&host);
     let edge = border(&reopened, "C3", 9);
     assert_eq!(i4(&reopened, &edge, "LineStyle"), 1);
@@ -23508,7 +23502,7 @@ fn dc_p7gpy_remaining_host_and_automation_refusals_cite_open_beads() {
     // 2. automation.rs fallback unmodelled member -> dc-oxh8w (was closed dc-1nbp.5)
     let (_host, model, _) = blank_report();
     let app = model.application();
-    let unknown = invoke(&model, &app, "Interactive", vec![]);
+    let unknown = invoke(&model, &app, "DDEAppReturnCode", vec![]);
     assert!(
         matches!(&unknown, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w"),
         "unmodelled fallback member must cite open dc-oxh8w: {unknown:?}"
@@ -25061,6 +25055,7 @@ fn dc_y7tqj_chart_location_rolls_back_when_chart_sheet_removal_fails() {
     )
     .unwrap());
     let sheet1_name = text(&model, &sheet1, "Name");
+    invoke_kind(&model, &book, "Protect", InvokeKind::Method, vec![AutoValue::Missing, AutoValue::Bool(true)]).unwrap();
     let moved = invoke_kind(
         &model,
         &chart,
@@ -25070,7 +25065,7 @@ fn dc_y7tqj_chart_location_rolls_back_when_chart_sheet_removal_fails() {
     );
     assert!(
         moved.is_err(),
-        "removing a chart sheet in an .xlsm workbook must fail"
+        "removing a chart sheet of a protected workbook must fail"
     );
     let sheet1_charts =
         obj(invoke_kind(&model, &sheet1, "ChartObjects", InvokeKind::Method, vec![]).unwrap());

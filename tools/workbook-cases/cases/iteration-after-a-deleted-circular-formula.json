@@ -1,0 +1,39 @@
+{
+  "case": "iteration-after-a-deleted-circular-formula",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "iteration-after-a-deleted-circular-formula",
+    "property": "sound"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "delete-cols",
+      "Data",
+      1,
+      1
+    ],
+    [
+      "iteration",
+      true
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A8": "=$4:$2",
+          "B4": "=B:B"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

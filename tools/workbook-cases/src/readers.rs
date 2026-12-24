@@ -1418,7 +1418,7 @@ fn lazy_routes(out: &mut CaseOutcome, loaded: &calc_doc::LoadedWorkbook, bytes: 
         for sheet in loaded.sheets().iter().take(4) {
             let id = sheet.id();
             let _ = loaded.unread_sheet_reference(id, &["Sheet1".to_owned()]);
-            let _ = loaded.cell_shift_metadata_supported(id);
+            let _ = loaded.cell_shift_metadata_supported(id, false);
             let _ = loaded.cell_sort_metadata_supported(id);
             let _ = loaded.review_drawing_shared(id);
         }

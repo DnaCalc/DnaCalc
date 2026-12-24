@@ -531,9 +531,15 @@ pub struct MacroHistory {
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
+    /// The content that is in the workbook's file (`Workbook.Saved`). `None` after `Saved = False`.
+    saved: Option<calc_doc_model::AuthoredRevision>,
     recalc_budget: WorkBudget,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
+    /// Formulas that the running command entered under Manual calculation ([`Self::show_entered`]).
+    unshown: Vec<CellKey>,
+    /// The arrays among them that took the place of another formula, whose value their cell may still show.
+    replacing: BTreeSet<CellKey>,
     history: History,
     /// The selection and each sheet's remembered one: the window record's once a runtime adopts the session (dc-gfac4).
     view: RefCell<crate::runtime::window_table::SelectionCell>,
@@ -628,6 +634,12 @@ impl HostSession {
     /// Sets `Workbook.DisplayDrawingObjects`, saved as `workbookPr showObjects`.
     pub fn set_display_objects(&mut self, display: calc_doc::DisplayObjects) {
         self.host.set_display_objects(display);
+    }
+
+    /// Sets the document properties. The next save writes them; Undo does not take them back.
+    pub fn set_document_properties(&mut self, properties: calc_doc::DocumentProperties) {
+        self.host.document_properties = Some(Arc::new(properties));
+        self.set_saved(false);
     }
 
     /// Sets the worksheet view's mode (Normal, Page Layout, Page Break Preview).
@@ -825,6 +837,14 @@ impl HostSession {
     pub fn file_location(&self) -> Option<&str> {
         self.file_location.as_deref()
     }
+    /// Whether the workbook has no changes that its file does not have (`Workbook.Saved`).
+    pub fn is_saved(&self) -> bool {
+        self.saved == Some(self.host.revision())
+    }
+    /// Take the workbook as it is now as saved, or as having changes.
+    pub fn set_saved(&mut self, saved: bool) {
+        self.saved = saved.then(|| self.host.revision());
+    }
     /// Returns the supplied native location, or the workbook name when no location was supplied.
     pub fn file_full_name(&self) -> &str {
         self.file_location.as_deref().unwrap_or_else(|| {
@@ -842,8 +862,11 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
+            saved: Some(host.loaded().model().revision()),
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
+            unshown: Vec::new(),
+            replacing: BTreeSet::new(),
             host,
             history: History::new(UNDO_LIMIT),
             view: RefCell::default(),
@@ -1968,6 +1991,7 @@ impl HostSession {
             deltas: 0,
         };
         let previous_source = self.host.calculation_source;
+        let plain = matches!(intent, SkinIntent::Edit { .. }) && history.is_none();
         if !matches!(
             intent,
             SkinIntent::Select(_) | SkinIntent::SetInterest { .. }
@@ -2317,6 +2341,7 @@ impl HostSession {
         if receipt.error.is_some() {
             self.host.calculation_source = previous_source;
         }
+        self.show_entered(plain, parent.is_some(), &mut receipt);
         receipt.revision = self.host.revision();
         self.log.push(IntentRecord {
             scope: self.host.command_scope,
@@ -2940,6 +2965,24 @@ impl HostSession {
         crate::entry_format::prepare(&self.host, typed).map_err(IntentError::Workbook)
     }
 
+    /// One field of a text file read as an entry, without the format it gives its cell
+    /// ([`Self::prepare_entry_formats`] gives those of all fields at once).
+    pub(crate) fn prepare_text_field(&self, at: CellKey, text: &str) -> Result<TypedEntry, IntentError> {
+        self.prepare_entries_from(at, &[GridArea::cell(at)], CellEntry::Pasted(text))
+    }
+
+    /// The edits that put a program's `text` in the areas, with the formats it gives them.
+    pub(crate) fn prepare_program_entries(&self, areas: &[GridArea], text: &str) -> Result<Vec<CellEdit>, IntentError> {
+        let mut edits = Vec::new();
+        for area in areas {
+            let entry = CellEntry::Program { text, form: FormulaForm::Dynamic, regional: false };
+            let typed = self.prepare_entries_from(area.first(), &[*area], entry)?;
+            let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
+            edits.extend(typed.edits.into_iter().chain(formats));
+        }
+        Ok(edits)
+    }
+
     /// Prepare an exact literal for the same validated worksheet entry route.
     pub fn prepare_literal_entries(
         &self,
@@ -3342,8 +3385,49 @@ impl HostSession {
         anchors.difference(&set).copied().collect()
     }
 
+    /// However a formula comes into the workbook, Excel shows a value in it at once, under Manual calculation too:
+    /// calculates those that a command entered and that neither moved with their value nor were calculated yet
+    /// (dc-v3ikr.52). One that reads another of them has a value only after it, so those left without one go again.
+    /// A `plain` edit, no one's entry on the screen, leaves the calculation to whoever sent it; what it entered within
+    /// another command is that command's.
+    fn show_entered(&mut self, plain: bool, within: bool, receipt: &mut IntentReceipt) {
+        if plain && within {
+            return;
+        }
+        if plain {
+            self.unshown.clear();
+            self.replacing.clear();
+            return;
+        }
+        let mut entered = std::mem::take(&mut self.unshown);
+        let replacing = std::mem::take(&mut self.replacing);
+        if self.host.calc_mode() != CalcMode::Manual {
+            return;
+        }
+        entered.sort();
+        entered.dedup();
+        self.collapse_spills(replacing.into_iter().collect(), receipt);
+        let mut left = usize::MAX;
+        loop {
+            entered.retain(|at| {
+                !matches!(
+                    self.host.engine.result(*at),
+                    Some(calc_engine::FormulaResult::Calculated { .. } | calc_engine::FormulaResult::FileCached(_))
+                )
+            });
+            if entered.is_empty() || entered.len() >= left {
+                break;
+            }
+            left = entered.len();
+            self.collapse_spills(entered.clone(), receipt);
+        }
+        self.unshown.clear();
+    }
+
     /// Calculates each spill anchor alone, as an entry; what depends on it stays as it was.
     fn collapse_spills(&mut self, anchors: Vec<CellKey>, receipt: &mut IntentReceipt) {
+        self.unshown.extend(&anchors);
+        anchors.iter().for_each(|at| drop(self.replacing.remove(at)));
         for anchor in anchors {
             let budget = self.recalc_budget;
             self.recalc_budget = WorkBudget::UNLIMITED;
@@ -3435,6 +3519,7 @@ impl HostSession {
             return;
         }
         for (at, result) in held {
+            self.replacing.remove(&at);
             self.host.engine.hold_result(at, result);
         }
         for spill in spills {
@@ -3647,8 +3732,27 @@ impl HostSession {
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);
         }
+        let mut over_a_result = Vec::new();
+        if coordinates.is_empty() {
+            over_a_result.extend(edits.iter().filter_map(|edit| match edit {
+                CellEdit::SetArray { array, .. } => self.host.engine.result(array.anchor()).map(|_| array.anchor()),
+                _ => None,
+            }));
+        }
         let taken = crate::history::shown_where(&self.host.engine, &edits);
         self.commit_moves(&edits, &coordinates, None, receipt)?;
+        if self.host.calc_mode() == CalcMode::Manual {
+            // Without a move, a formula in a cell that had one is another formula.
+            let moved = !coordinates.is_empty()
+                && self.host.engine.hold_moved(&taken, &|at| {
+                    coordinates.iter().try_fold(at, |at, change| change.cell(at))
+                });
+            if moved {
+                receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
+            }
+            self.unshown.extend(self.formulas_entered(&edits));
+            self.replacing.extend(over_a_result);
+        }
         // Keep the inverse with this entry's Change even when recalculation defers delivery.
         let undo_entry = self
             .active_command

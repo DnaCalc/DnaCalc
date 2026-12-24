@@ -2,8 +2,11 @@
 //! with itself, so none needs an Excel answer, and each names a kind of fault it is there to catch.
 
 use super::case::Case;
+use super::explain::{Moves, settled, unexplained, unkept};
 use super::run::{Difference, Except, Run, State, Way, difference, open, run, state_of, take};
-use crate::scenario::{DnaCell, Drive, Standing, cell_name, key_at, sheet_id};
+use crate::scenario::{
+    At, DnaCell, Drive, Standing, cell_name, key_at, parse_cell_ref, parse_range_ref, sheet_id,
+};
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
     ArrayKind, DeltaMirror, HostDelta, HostSession, Interest, ProjectedCell, ProjectedValue,
@@ -48,10 +51,14 @@ pub(crate) enum Property {
     Reentry,
     /// The recalculations took only steps that the TLA+ model of the scheduler allows.
     Modelled,
+    /// A formula shows what its text says of the values the cells it reads show, worked out apart from the engine.
+    Explained,
+    /// A step that only moves cells, or renames or hides something, leaves a formula its value.
+    Kept,
 }
 
 impl Property {
-    pub const ALL: [Property; 14] = [
+    pub const ALL: [Property; 16] = [
         Property::Sound,
         Property::Settled,
         Property::Refusal,
@@ -66,6 +73,8 @@ impl Property {
         Property::Followed,
         Property::Reentry,
         Property::Modelled,
+        Property::Explained,
+        Property::Kept,
     ];
 
     pub fn name(self) -> &'static str {
@@ -84,6 +93,8 @@ impl Property {
             Property::Followed => "followed",
             Property::Reentry => "reentry",
             Property::Modelled => "modelled",
+            Property::Explained => "explained",
+            Property::Kept => "kept",
         }
     }
 
@@ -220,13 +231,138 @@ const SHEET_FUNCTIONS: [&str; 7] = [
     "LEN",
 ];
 
+/// Judges the formulas a step can only have moved ([`unkept`]). Nothing is judged after a step that does more.
+fn kept_by(step: &[Value], before: &State, after: &State) -> (usize, Option<(String, String)>) {
+    let calm = |state: &State| settled(state) && !state.book.manual;
+    match moves_of(step, before, after).filter(|_| calm(before) && calm(after)) {
+        Some((moves, rigid)) => unkept(before, after, &*moves, rigid),
+        None => (0, None),
+    }
+}
+
+/// Where a step puts each cell, and whether a range that grows or shrinks by it is left out of what is judged.
+fn moves_of<'a>(
+    step: &[Value],
+    before: &'a State,
+    after: &'a State,
+) -> Option<(Box<Moves<'a>>, bool)> {
+    let text = |place: usize| step.get(place).and_then(Value::as_str).unwrap_or_default();
+    let number = |place: usize| step.get(place).and_then(Value::as_u64).unwrap_or(0) as u32;
+    let place = |name: &str| {
+        let sheets = &before.book.sheets;
+        sheets
+            .iter()
+            .position(|sheet| sheet.name.eq_ignore_ascii_case(name))
+    };
+    let op = text(0);
+    match op {
+        "rename-name"
+        | "table-rename"
+        | "table-column-rename"
+        | "hide-rows"
+        | "show-rows"
+        | "filter"
+        | "filter-off"
+        | "filter-again"
+        | "number-format"
+        | "table-unlist"
+        | "calculate"
+        | "rename-sheet" => Some((Box::new(|sheet, at| Some((sheet, at))), false)),
+        "add-sheet" | "delete-sheet" | "move-sheet" => {
+            let to = move |sheet: usize| {
+                let name = &before.book.sheets.get(sheet)?.name;
+                (after.book.sheets.iter()).position(|other| other.name == *name)
+            };
+            Some((Box::new(move |sheet, at| Some((to(sheet)?, at))), false))
+        }
+        "insert-rows" | "delete-rows" | "insert-cols" | "delete-cols" => {
+            let (on, first, count) = (place(text(1))?, number(2), number(3));
+            let (insert, rows) = (op.starts_with("insert"), op.ends_with("rows"));
+            let along = move |line: u32| match (insert, line >= first) {
+                (_, false) => Some(line),
+                (true, _) => Some(line + count),
+                (false, _) => (line >= first + count).then(|| line - count),
+            };
+            let moves = move |sheet, at: At| {
+                Some(match (sheet == on, rows) {
+                    (false, _) => (sheet, at),
+                    (_, true) => (sheet, (along(at.0)?, at.1)),
+                    (_, false) => (sheet, (at.0, along(at.1)?)),
+                })
+            };
+            Some((Box::new(moves), false))
+        }
+        "insert-cells" | "delete-cells" => {
+            let range = parse_range_ref(text(1)).ok()?;
+            let (on, first, last) = (place(&range.sheet)?, range.first, range.last);
+            let (insert, down) = (op.starts_with("insert"), text(2) == "rows");
+            let moves = move |sheet, at: At| {
+                let (band, line, from, to) = if down {
+                    ((first.1..=last.1).contains(&at.1), at.0, first.0, last.0)
+                } else {
+                    ((first.0..=last.0).contains(&at.0), at.1, first.1, last.1)
+                };
+                let count = to - from + 1;
+                let line = match line >= from {
+                    _ if sheet != on || !band => return Some((sheet, at)),
+                    false => return Some((sheet, at)),
+                    true if insert => line + count,
+                    true if line <= to => return None,
+                    true => line - count,
+                };
+                Some((sheet, if down { (line, at.1) } else { (at.0, line) }))
+            };
+            Some((Box::new(moves), true))
+        }
+        "cut" => {
+            let from = parse_range_ref(text(1)).ok()?;
+            let to = parse_cell_ref(text(2)).ok()?;
+            let (source, target) = (place(&from.sheet)?, place(&to.sheet)?);
+            let size = (from.last.0 - from.first.0, from.last.1 - from.first.1);
+            let moves = move |sheet, at: At| {
+                let within = |first: At| {
+                    (first.0..=first.0 + size.0).contains(&at.0)
+                        && (first.1..=first.1 + size.1).contains(&at.1)
+                };
+                if sheet == source && within(from.first) {
+                    let at = (at.0 - from.first.0 + to.at.0, at.1 - from.first.1 + to.at.1);
+                    return Some((target, at));
+                }
+                (sheet != target || !within(to.at)).then_some((sheet, at))
+            };
+            Some((Box::new(moves), true))
+        }
+        _ => None,
+    }
+}
+
 struct Checker<'a> {
     case: &'a Case,
     out: Checked,
 }
 
+/// The case without its steps from the first that adds a sheet some formula names already: Excel takes no such formula
+/// before the sheet is there, it asks for a file.
+fn without_late_sheets(case: &Case) -> Case {
+    let late = |step: &Vec<Value>| {
+        let name = (step[0] == "add-sheet")
+            .then(|| step.get(1)?.as_str())
+            .flatten();
+        name.is_some_and(|name| {
+            case.formulas().any(|text| text.contains(name))
+                && !case.sheets.iter().any(|sheet| sheet.name.as_str() == name)
+        })
+    };
+    let mut case = case.clone();
+    if let Some(end) = case.steps.iter().position(late) {
+        case.steps.truncate(end);
+    }
+    case
+}
+
 /// Checks `properties` of `case`. The plain run comes first; when it does not finish, nothing else is asked.
 pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
+    let case = &without_late_sheets(case);
     let mut checker = Checker {
         case,
         out: Checked::default(),
@@ -261,7 +397,12 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
         if checker.out.slow
             && !matches!(
                 property,
-                Property::Sound | Property::Settled | Property::Refusal | Property::Modelled
+                Property::Sound
+                    | Property::Settled
+                    | Property::Refusal
+                    | Property::Modelled
+                    | Property::Explained
+                    | Property::Kept
             )
         {
             continue;
@@ -278,6 +419,8 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
             Property::Refusal => checker.refusal(&states),
             Property::Followed => checker.followed(&states),
             Property::Modelled => checker.modelled(&schedule),
+            Property::Explained => checker.explained(&states),
+            Property::Kept => checker.kept(&states),
             Property::Fresh => checker.other_way(
                 *property,
                 &states,
@@ -468,10 +611,50 @@ impl Checker<'_> {
         })
     }
 
+    fn explained(&mut self, states: &[State]) -> Result<(), Failure> {
+        for (k, state) in states.iter().enumerate() {
+            // Under manual calculation only what was just calculated follows from what the cells show.
+            let calculate = k > 0 && self.case.steps[k - 1][0] == "calculate";
+            if !settled(state) || state.book.manual && !(calculate && state.refused.is_none()) {
+                continue;
+            }
+            let (judged, wrong) = unexplained(state);
+            self.out.compared += judged;
+            if let Some((kind, detail)) = wrong {
+                return Err(Failure {
+                    property: Property::Explained,
+                    kind: format!("wrong value of {kind}"),
+                    detail: format!("{}: {detail}", step_text(self.case, k)),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn kept(&mut self, states: &[State]) -> Result<(), Failure> {
+        for k in 1..states.len() {
+            let (before, after) = (&states[k - 1], &states[k]);
+            let step = &self.case.steps[k - 1];
+            if after.refused.is_some() {
+                continue;
+            }
+            let judged = kept_by(step, before, after);
+            self.out.compared += judged.0;
+            if let Some((kind, detail)) = judged.1 {
+                return Err(Failure {
+                    property: Property::Kept,
+                    kind: format!("changed value of {kind}"),
+                    detail: format!("{}: {detail}", step_text(self.case, k)),
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Compares, counting; a skipped comparison agrees.
     fn alike(&mut self, a: &State, b: &State, except: Except) -> Result<(), Difference> {
         // While a circular reference stands, a cell keeps what it had before, so the way there shows.
-        if (a.circular || b.circular) && !except.values {
+        if (a.circular || b.circular) && !except.values && !except.same_way {
             self.out.skipped += 1;
             return Ok(());
         }
@@ -623,8 +806,8 @@ impl Checker<'_> {
                     detail: format!("{}: {trouble}", step_text(case, k)),
                 });
             }
-            // From here on the way there may show in every value that reads another's.
-            if state.circular || again.circular {
+            // From here on the way there may show in every value that reads another's. Threads take the same way.
+            if (state.circular || again.circular) && way.threads == 0 {
                 self.out.skipped += states.len() - k;
                 return Ok(());
             }
@@ -654,6 +837,7 @@ impl Checker<'_> {
                 values: state.book.manual
                     && (way.rebuild || way.loaded && states[..=k].iter().any(State::unvalued)),
                 uncalculated: way.loaded,
+                same_way: way.threads > 0,
                 ..Except::default()
             };
             self.alike(state, again, except)
@@ -869,8 +1053,18 @@ impl Checker<'_> {
             if take(&mut session, &step(&there), &mut drive).is_err() {
                 continue;
             }
+            let away = state_of(&session, drive, None)?;
+            let judged = kept_by(&step(&there), last, &away);
+            self.out.compared += judged.0;
+            if let Some((kind, detail)) = judged.1 {
+                self.out.failures.push(Failure {
+                    property: Property::ThereAndBack,
+                    kind: format!("changed value of {kind}"),
+                    detail: format!("after {there}: {detail}"),
+                });
+                return Ok(());
+            }
             if renames && !by_name {
-                let away = state_of(&session, drive, None)?;
                 let except = Except {
                     sheet_names: true,
                     ..Except::default()
@@ -936,6 +1130,12 @@ impl Checker<'_> {
                 let stored = |session: &HostSession| {
                     calc_host::search::entry_text(session.host().model().cell(key))
                 };
+                // Typed in a table's column a formula fills the column when nothing else is in it.
+                if (session.host().model().definitions().tables().iter())
+                    .any(|table| table.area.contains(key))
+                {
+                    continue;
+                }
                 let function_value = |text: &str| text.contains("_xleta.");
                 let before = stored(&session);
                 let mut drive = Drive::default();

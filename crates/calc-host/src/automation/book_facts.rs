@@ -1,0 +1,336 @@
+//! What a program asks about the application, a workbook and a worksheet beside their cells (dc-jiaqa): `Evaluate`,
+//! the regional settings, code names, the sheet beside this one, the tab's color, the outline, what protection allows.
+use super::formatting::{color_bgr, color_index};
+use super::range_facts::{RANGES, cannot_get};
+use super::*;
+use crate::{Allow, CellEdit, OutlineChange, SessionCommand, WorkbookCommand};
+use calc_object_model::ReportItem;
+
+fn refused() -> AutoError {
+    AutoError::excel(1004, "Application-defined or object-defined error")
+}
+
+/// The regional settings of the workbook's session: US English where it has none.
+fn profile_of(meta: &BookView) -> calc_func::locale::FormatProfile {
+    meta.formats.profile.clone().unwrap_or_else(|| calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs))
+}
+
+/// The Allow* properties of `Protection`, which are the arguments of `Worksheet.Protect`.
+const ALLOWED: [(&str, Allow); 11] = [
+    ("AllowFormattingCells", Allow::FormattingCells),
+    ("AllowFormattingColumns", Allow::FormattingColumns),
+    ("AllowFormattingRows", Allow::FormattingRows),
+    ("AllowInsertingColumns", Allow::InsertingColumns),
+    ("AllowInsertingRows", Allow::InsertingRows),
+    ("AllowInsertingHyperlinks", Allow::InsertingHyperlinks),
+    ("AllowDeletingColumns", Allow::DeletingColumns),
+    ("AllowDeletingRows", Allow::DeletingRows),
+    ("AllowSorting", Allow::Sorting),
+    ("AllowFiltering", Allow::Filtering),
+    ("AllowUsingPivotTables", Allow::UsingPivotTables),
+];
+
+impl WorkbookAutomation {
+    pub(super) fn register_book_facts(handlers: &mut Handlers<Self>) {
+        use InvokeKind::{Get, Method, Put};
+        for interface in ["Application", "Worksheet"] {
+            handlers.on(interface, "Evaluate", Method, Self::evaluate);
+            handlers.on(interface, "_Evaluate", Method, Self::evaluate);
+        }
+        handlers.on("Application", "CentimetersToPoints", Method, |_, _, c| {
+            Ok(AutoValue::R8(super::report_draw::number(c.arg(0))? * 72.0 / 2.54))
+        });
+        handlers.on("Application", "Ready", Get, |_, _, c| no_args(c).map(|()| AutoValue::Bool(true)));
+        handlers.on("Application", "UserName", Get, |m, _, c| {
+            no_args(c)?;
+            Ok(AutoValue::text(&m.runtime().app.user_name.borrow()))
+        });
+        handlers.on("Application", "UserName", Put, |m, _, c| {
+            *m.runtime().app.user_name.borrow_mut() = c.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+            Ok(AutoValue::Empty)
+        });
+        handlers.on("Application", "OrganizationName", Get, |_, _, c| no_args(c).map(|()| AutoValue::text("")));
+        handlers.on("Application", "UseSystemSeparators", Get, |_, _, c| no_args(c).map(|()| AutoValue::Bool(true)));
+        handlers.on("Application", "DecimalSeparator", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_target(t, |_, meta| Ok(AutoValue::text(profile_of(meta).decimal_separator)))
+        });
+        handlers.on("Application", "ThousandsSeparator", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_target(t, |_, meta| Ok(AutoValue::text(profile_of(meta).thousands_separator)))
+        });
+        handlers.on("Application", "International", Get, Self::international);
+        handlers.on("Application", "Charts", Get, Self::active_charts);
+
+        handlers.on("Workbook", "CodeName", Get, |m, t, c| m.code_name(t, c, None));
+        handlers.on("Worksheet", "CodeName", Get, |m, t, c| {
+            let ObjectKey::Worksheet { sheet, .. } = t.key else { return Err(geometry::type_mismatch()) };
+            m.code_name(t, c, Some(sheet))
+        });
+        handlers.on("Workbook", "HasVBProject", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_target(t, |_, meta| Ok(AutoValue::Bool(meta.model.definitions().macro_enabled())))
+        });
+
+        handlers.on("Worksheet", "Type", Get, |m, t, c| {
+            no_args(c)?;
+            // xlWorksheet.
+            m.with_target(t, |_, _| Ok(AutoValue::I4(-4167)))
+        });
+        handlers.on("Worksheet", "Next", Get, |m, t, c| m.sheet_beside(t, c, 1));
+        handlers.on("Worksheet", "Previous", Get, |m, t, c| m.sheet_beside(t, c, -1));
+        handlers.on("Worksheet", "EnableCalculation", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_target(t, |_, _| Ok(AutoValue::Bool(true)))
+        });
+        handlers.on("Worksheet", "EnableCalculation", Put, |m, t, c| {
+            if !geometry::boolean(c.arg(0))? {
+                return Err(AutoError::not_modelled("Worksheet.EnableCalculation = False", RANGES));
+            }
+            m.with_target(t, |_, _| Ok(AutoValue::Empty))
+        });
+        handlers.on("Worksheet", "StandardWidth", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_target(t, |access, _| {
+                let ObjectKey::Worksheet { sheet, .. } = t.key else { return Err(geometry::type_mismatch()) };
+                let host = Self::session_of(access, c)?.host();
+                host.standard_column_characters(sheet).map(AutoValue::R8).ok_or_else(refused)
+            })
+        });
+        handlers.on("Worksheet", "Tab", Get, |m, t, c| m.sheet_part(t, c, "Tab", ReportItem::Tab));
+        handlers.on("Tab", "Color", Get, |m, t, c| m.tab_color(t, c));
+        handlers.on("Tab", "ColorIndex", Get, |m, t, c| m.tab_color(t, c));
+        handlers.on("Tab", "Color", Put, |m, t, c| m.put_tab_color(t, c));
+        handlers.on("Tab", "ColorIndex", Put, |m, t, c| m.put_tab_color(t, c));
+        handlers.on("Tab", "ThemeColor", Put, |m, t, c| m.put_tab_color(t, c));
+        handlers.on("Tab", "TintAndShade", Put, |m, t, c| m.put_tab_color(t, c));
+
+        handlers.on("Worksheet", "Outline", Get, |m, t, c| m.sheet_part(t, c, "Outline", ReportItem::Outline));
+        for (member, rows) in [("SummaryRow", true), ("SummaryColumn", false)] {
+            let (get, put): (calc_object_model::Handler<Self>, calc_object_model::Handler<Self>) = if rows {
+                (|m, t, c| m.summary_side(t, c, true), |m, t, c| m.put_summary_side(t, c, true))
+            } else {
+                (|m, t, c| m.summary_side(t, c, false), |m, t, c| m.put_summary_side(t, c, false))
+            };
+            handlers.on("Outline", member, Get, get);
+            handlers.on("Outline", member, Put, put);
+        }
+        handlers.on("Outline", "ShowLevels", Method, |m, t, c| {
+            for (index, rows) in [(0, true), (1, false)] {
+                if let Some(level) = super::range_edits::optional_number(c.arg(index), 0).ok().filter(|level| *level != 0) {
+                    let level = u8::try_from(level).ok().filter(|level| *level <= 8).ok_or_else(refused)?;
+                    m.change_outline(t, c, rows, OutlineChange::ShowLevel(level))?;
+                }
+            }
+            Ok(AutoValue::Empty)
+        });
+
+        handlers.on("Worksheet", "Protection", Get, |m, t, c| m.sheet_part(t, c, "Protection", ReportItem::Protection));
+        for (member, _) in ALLOWED {
+            handlers.on("Protection", member, Get, |m, t, c| {
+                no_args(c)?;
+                let (_, flag) = ALLOWED.iter().find(|(name, _)| *name == c.member.name).ok_or_else(geometry::type_mismatch)?;
+                m.read_host(t, |session, sheet, _| {
+                    Ok(AutoValue::Bool(session.host().sheet_protection(sheet).is_some_and(|held| held.allows(*flag))))
+                })
+            });
+        }
+    }
+
+    /// `Evaluate("A1:B2")` and `[A1:B2]` are the range; any other formula is its value. The application's reads names
+    /// and references as the active sheet does, a worksheet's as that sheet does.
+    fn evaluate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let AutoValue::Text(text) = call.arg(0) else { return Ok(call.arg(0).clone()) };
+        if matches!(target.key, ObjectKey::Application)
+            && let Some(reply) = self.active_book_call(target, call)
+        {
+            return reply;
+        }
+        let text = text.to_string_lossy();
+        let text = text.strip_prefix('=').unwrap_or(&text).trim().to_owned();
+        if text.is_empty() || text.encode_utf16().count() > 255 {
+            // CVErr(xlErrValue): Evaluate takes 255 characters.
+            return Ok(AutoValue::Error(2015));
+        }
+        self.with_target(target, |access, _| {
+            let session = Self::session_of(access, call)?;
+            let sheet = match target.key {
+                ObjectKey::Worksheet { sheet, .. } => sheet,
+                _ => Self::session_active_sheet(session).ok_or_else(refused)?,
+            };
+            let anchor = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+            if let calc_fml::reference::TextReference::Area(area) = session.host().resolve_reference_text(anchor, &text) {
+                return self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells);
+            }
+            use calc_engine::{InspectionRefusal, NotModeled};
+            let open = session.host().inspect_formula(anchor).map_err(|why| AutoError::not_modelled(format!("Evaluate: {why}"), RANGES))?;
+            match open.evaluate_reference(&format!("={text}")) {
+                Ok(value) => match value.as_reference().cloned() {
+                    Some(reference) => self.acquire(access, &reference, RangeAxis::Cells),
+                    None => worksheet_function::function_result(&value),
+                },
+                // Text that is no formula is CVErr(xlErrValue).
+                Err(InspectionRefusal::NotModeled(NotModeled::Compile(calc_fml::CompileError::Rejected { .. }))) => Ok(AutoValue::Error(2015)),
+                Err(why) => Err(AutoError::not_modelled(format!("Evaluate: {}", crate::inspection_reason(&why)), RANGES)),
+            }
+        })
+    }
+
+    /// `Application.International(XlApplicationInternational)`.
+    fn international(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        use calc_func::locale::{CurrencyPlacement, DateComponentOrder};
+        let index = geometry::integer(call.arg(0))?;
+        self.with_target(target, |_, meta| {
+            let profile = profile_of(meta);
+            let text = |text: &str| Ok(AutoValue::text(text));
+            match index {
+                3 => text(profile.decimal_separator),
+                4 => text(profile.thousands_separator),
+                5 => text(profile.list_separator),
+                6 => text("R"),
+                7 => text("C"),
+                8 => text("r"),
+                9 => text("c"),
+                10 => text("["),
+                11 => text("]"),
+                12 => text("{"),
+                13 => text("}"),
+                15 => text(";"),
+                17 => text(profile.date_separator),
+                18 => text(profile.time_separator),
+                19 => text("y"),
+                20 | 23 => text("m"),
+                21 => text("d"),
+                22 => text("h"),
+                24 => text("s"),
+                25 => text(profile.currency_symbol),
+                26 => text("General"),
+                27 => Ok(AutoValue::I4(profile.currency_decimals)),
+                32 => Ok(AutoValue::I4(match profile.short_date_order {
+                    DateComponentOrder::Mdy => 0,
+                    DateComponentOrder::Dmy => 1,
+                    DateComponentOrder::Ymd => 2,
+                })),
+                37 => Ok(AutoValue::Bool(matches!(profile.currency_placement, CurrencyPlacement::Before))),
+                1..=45 => Err(AutoError::not_modelled(format!("Application.International({index})"), RANGES)),
+                _ => Err(cannot_get("Application", "International")),
+            }
+        })
+    }
+
+    fn active_charts(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.with_target(target, |_, meta| {
+            Ok(AutoValue::Object(object("Sheets", ObjectKey::Charts(self.active_book_id(meta.workbook)?))))
+        })
+    }
+
+    /// The name of the module of the workbook or sheet: "" where the file has none, as for a sheet a macro added.
+    fn code_name(&self, target: &ObjectRef, call: &Call<'_>, of: Option<SheetId>) -> Reply {
+        no_args(call)?;
+        self.with_target(target, |access, _| {
+            let names = Self::session_of(access, call)?.host().loaded().vba_document_names()
+                .map_err(|why| AutoError::not_modelled(format!("{}: {why}", call.label()), RANGES))?;
+            Ok(AutoValue::text(names.iter().find(|(_, sheet)| *sheet == of).map_or("", |(name, _)| name.as_str())))
+        })
+    }
+
+    fn sheet_beside(&self, target: &ObjectRef, call: &Call<'_>, step: isize) -> Reply {
+        no_args(call)?;
+        self.with_target(target, |_, meta| {
+            let ObjectKey::Worksheet { sheet, .. } = target.key else { return Err(geometry::type_mismatch()) };
+            let sheets = meta.model.sheets();
+            let beside = sheets.iter().position(|tab| tab.id() == sheet)
+                .and_then(|index| index.checked_add_signed(step)).and_then(|index| sheets.get(index));
+            beside.map_or(Ok(AutoValue::Empty), |tab| Self::project_sheet(meta, tab.id()))
+        })
+    }
+
+    fn tab_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.read_host(target, |session, sheet, _| {
+            let host = session.host();
+            let color = host.model().definitions().tab_color(sheet);
+            // A tab without a color: Color is False, ColorIndex is xlColorIndexNone.
+            Ok(match (color, call.member.name.as_str()) {
+                (None, "Color") => AutoValue::Bool(false),
+                (None, _) => AutoValue::I4(-4142),
+                (color, "Color") => AutoValue::I4(color_bgr(host, color, 0)?),
+                (color, _) => AutoValue::I4(color_index(host, color)?),
+            })
+        })
+    }
+
+    fn put_tab_color(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let color = match call.member.name.as_str() {
+            "Color" if matches!(call.arg(0), AutoValue::Bool(false)) => None,
+            "Color" => {
+                let rgb = u32::try_from(geometry::integer(call.arg(0))?).ok().filter(|rgb| *rgb <= 0xFF_FFFF).ok_or_else(refused)?;
+                let text = format!("{:06X}", (rgb & 0xFF) << 16 | rgb & 0xFF00 | rgb >> 16);
+                crate::format::color(&text).map_err(|_| refused())?
+            }
+            "ColorIndex" => match geometry::integer(call.arg(0))? {
+                -4142 => None,
+                index @ 1..=56 => Some(calc_doc_model::StyleColor { indexed: Some((index + 7).to_string()), ..Default::default() }),
+                _ => return Err(refused()),
+            },
+            // A tint of 0 leaves the color as it is, which is what the recorder writes.
+            "TintAndShade" if super::report_draw::number(call.arg(0))? == 0.0 => {
+                return self.read_host(target, |_, _, _| Ok(AutoValue::Empty));
+            }
+            _ => return Err(AutoError::not_modelled(format!("Tab.{}", call.member.name), RANGES)),
+        };
+        self.change_sheet(target, call, |sheet| CellEdit::TabColor { sheet, color: color.clone() })
+    }
+
+    fn change_sheet(&self, target: &ObjectRef, call: &Call<'_>, edit: impl Fn(SheetId) -> CellEdit) -> Reply {
+        let ObjectKey::Report { sheet, .. } = target.key else { return Err(geometry::type_mismatch()) };
+        self.mutate_with_owner(target, call, RANGES, |session, _| {
+            self.guard_edit_as(session, sheet, crate::ProtectedEdit::Sheet, refused)?;
+            Ok(SessionCommand::Edit { edits: vec![edit(sheet)] })
+        })
+    }
+
+    fn change_outline(&self, target: &ObjectRef, call: &Call<'_>, rows: bool, change: OutlineChange) -> Reply {
+        let ObjectKey::Report { sheet, .. } = target.key else { return Err(geometry::type_mismatch()) };
+        self.mutate_with_owner(target, call, RANGES, |session, _| {
+            self.guard_edit_as(session, sheet, crate::ProtectedEdit::Sheet, refused)?;
+            let revision = session.host().revision().get();
+            Ok(SessionCommand::Command(WorkbookCommand::Outline { sheet, rows, revision, change: change.clone() }))
+        })
+    }
+
+    /// xlSummaryAbove 0 and xlSummaryBelow 1; xlSummaryOnLeft -4131 and xlSummaryOnRight -4152.
+    fn summary_side(&self, target: &ObjectRef, call: &Call<'_>, rows: bool) -> Reply {
+        no_args(call)?;
+        self.read_host(target, |session, sheet, _| {
+            let axis = if rows { crate::Axis::Rows } else { crate::Axis::Columns };
+            let after = session.host().model().definitions().axis_layouts().summary_after(sheet, axis);
+            Ok(AutoValue::I4(match (rows, after) {
+                (true, true) => 1,
+                (true, false) => 0,
+                (false, true) => -4152,
+                (false, false) => -4131,
+            }))
+        })
+    }
+
+    fn put_summary_side(&self, target: &ObjectRef, call: &Call<'_>, rows: bool) -> Reply {
+        let after = match (rows, geometry::integer(call.arg(0))?) {
+            (true, 1) | (false, -4152) => true,
+            (true, 0) | (false, -4131) => false,
+            _ => return Err(refused()),
+        };
+        let held = self.read_host(target, |session, sheet, _| {
+            let axis = if rows { crate::Axis::Rows } else { crate::Axis::Columns };
+            Ok(session.host().model().definitions().axis_layouts().summary_after(sheet, axis))
+        })?;
+        if held == after {
+            return Ok(AutoValue::Empty);
+        }
+        self.change_outline(target, call, rows, OutlineChange::SummaryAfter(after))
+    }
+}
