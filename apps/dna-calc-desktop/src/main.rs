@@ -1,6 +1,7 @@
-//! DNA Calc on the Windows desktop: the workbook composition over CalcHost, with the add-ins
+//! DNA Calc on the desktop: the workbook composition over CalcHost, with the add-ins
 //! loaded through `calc-addin-host` and the window chain and WebView2 host from
-//! `calc-platform-desktop`. Two modes:
+//! `calc-platform-desktop`. On Linux it is the program with its window (`app.rs`, feature `window`), and nothing
+//! below that needs COM. On Windows it has two modes:
 //! - `--app`: the DNA Calc page in WebView2 over the native workbook worker (`app.rs`);
 //! - `--engine`: the command-line harness through CalcHost's checked route (`engine.rs`), whose
 //!   case files are the same ones the OneCalc harness runs (`dna-onecalc-desktop`).
@@ -12,23 +13,23 @@
 //! Each exports its own `MdCallBack12` and carries its own version resource.
 #[cfg(target_arch = "wasm32")]
 compile_error!("dna-calc-desktop is native-only");
-#[cfg(any(windows, test))]
+#[cfg(any(windows, feature = "window", test))]
 mod addins;
-#[cfg(windows)]
+#[cfg(any(windows, feature = "window"))]
 mod app;
 #[cfg(windows)]
 mod automation;
 #[cfg(windows)]
 mod com_cli;
-#[cfg(windows)]
+#[cfg(any(windows, feature = "window"))]
 mod embedded;
 #[cfg(windows)]
 mod engine;
-#[cfg(windows)]
+#[cfg(any(windows, feature = "window"))]
 mod fetch;
 mod agent_door;
 mod carrier;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, feature = "window", test))]
 mod journal;
 mod file_import;
 mod origin;
@@ -337,9 +338,29 @@ fn main() -> std::process::ExitCode {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), feature = "window"))]
     {
-        eprintln!("dna-calc-desktop XLL hosting requires Windows x64");
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().map(String::as_str) == Some("--version") {
+            println!("DNA Calc {}", env!("CARGO_PKG_VERSION"));
+            return std::process::ExitCode::SUCCESS;
+        }
+        match app::run(&args) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(why) => {
+                eprintln!("dna-calc-desktop: {why}");
+                // Started from the desktop's menu, the program has no terminal to say it in.
+                if embedded::has_page() && !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+                    use calc_platform_desktop::dialogs::{Buttons, message};
+                    message(std::ptr::null_mut(), "DNA Calc", &why, Buttons::Ok, true);
+                }
+                std::process::ExitCode::FAILURE
+            }
+        }
+    }
+    #[cfg(all(not(windows), not(feature = "window")))]
+    {
+        eprintln!("dna-calc-desktop: this build has no window; build it with --features window");
         std::process::ExitCode::FAILURE
     }
 }

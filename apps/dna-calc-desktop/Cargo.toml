@@ -4,10 +4,18 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "DNA Calc on the Windows desktop: the page in WebView2 over the native workbook worker (--app), and the CalcHost harness for native add-ins (--engine)."
+description = "DNA Calc on the desktop: the page in the program's own window over the native workbook, on Windows (WebView2) and Linux (WebKitGTK, feature `window`), and on Windows the CalcHost harness for native add-ins (--engine)."
 
 [package.metadata.dnacalc]
 portability = "native-only"
+
+[features]
+# The window on Linux. It needs WebKitGTK 4.1 and its headers (calc-platform-desktop's feature of the same name); without
+# it this package still builds and tests its portable parts there. Windows builds have their window always.
+window = [
+    "calc-platform-desktop/window", "dep:calc-addin-host", "dep:calc-chart-render", "dep:calc-glyphs", "dep:calc-grid-draw",
+    "dep:calc-value", "dep:calc-vba", "dep:calc-xll-abi",
+]
 
 [dependencies]
 calc-func = { path = "../../crates/calc-func" }
@@ -24,6 +32,15 @@ calc-xll-abi = { path = "../../crates/calc-xll-abi" }
 calc-value = { path = "../../crates/calc-value" }
 calc-chart-render = { path = "../../crates/calc-chart-render" }
 calc-vba = { path = "../../crates/calc-vba" }
+
+[target.'cfg(unix)'.dependencies]
+calc-addin-host = { path = "../../crates/calc-addin-host", optional = true }
+calc-chart-render = { path = "../../crates/calc-chart-render", optional = true }
+calc-glyphs = { path = "../../crates/calc-glyphs", optional = true }
+calc-grid-draw = { path = "../../crates/calc-grid-draw", optional = true }
+calc-value = { path = "../../crates/calc-value", optional = true }
+calc-vba = { path = "../../crates/calc-vba", optional = true }
+calc-xll-abi = { path = "../../crates/calc-xll-abi", optional = true }
 
 [target.'cfg(windows)'.dev-dependencies]
 calc-xll-fixture = { path = "../../crates/calc-xll-fixture" }

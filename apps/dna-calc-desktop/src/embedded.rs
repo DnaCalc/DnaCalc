@@ -28,6 +28,7 @@ pub fn page() -> Result<Assets, String> {
 
 /// What the person is told when WebView2 is not installed: what it is, why it is needed and where
 /// to get it.
+#[cfg(windows)]
 pub fn missing_runtime_message() -> String {
     format!(
         "DNA Calc shows its window with Microsoft Edge WebView2, and the WebView2 Runtime is not installed on this computer.\n\nInstall the Evergreen runtime from\n{}\nand start DNA Calc again.",
@@ -43,6 +44,7 @@ mod tests {
     /// it back (an everyday build has none).
     #[test]
     fn the_message_has_the_link_and_an_embedded_page_reads() {
+        #[cfg(windows)]
         assert!(
             missing_runtime_message()
                 .contains("https://developer.microsoft.com/microsoft-edge/webview2")
