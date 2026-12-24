@@ -951,6 +951,18 @@ impl WorkbookAutomation {
         })
         .map(|_| ())
     }
+    /// Calculate this workbook as `processor` to the end.
+    pub(super) fn settle_processor(&self, processor: calc_func::Processor) -> Result<(), AutoError> {
+        let label = "Application.DnaCalcProcessor";
+        let mode = processor.numeric_mode().map_err(|why| AutoError::excel(1004, why.to_string()))?;
+        self.with_write(|session| {
+            let receipt = session.execute(SessionCommand::SetNumericMode(mode.clone()));
+            Self::settle_as(session, receipt.recalc, label)?;
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
+        })
+        .map(|_| ())
+    }
     fn calculate(&self, _target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.calculate_all(AppCalculate::Dirty, call)
     }
