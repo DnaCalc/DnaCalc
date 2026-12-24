@@ -19,7 +19,7 @@ use calcvba_com::platform::portable::{PortableDispatch, PortableObjectFactory};
 use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, HostObjectServices};
 use calcvba_host_api::{HostObject, InterfaceId, TypedContext, TypedFault};
 use calcvba_runtime::{ObjectRefExt, Variant};
-use calc_object_model::ObjectKey;
+use calc_object_model::{InvokeKind, Member, ObjectKey, ReportItem};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeSet,
@@ -224,11 +224,27 @@ fn focus_events(source: &str, controls: &SheetControls) -> String {
     own
 }
 
+const OLE_MEMBER: &str = "CalcFormsHostOleMember";
+/// Reads or sets a property of a sheet's control. `Member` "" gives the class.
+const OLE_MEMBER_SOURCE: &str = "\
+Public Function CalcFormsHostOleMember(ByVal Sheet As String, ByVal Name As String, ByVal Member As String, ByVal Puts As Boolean, ByVal Value As Variant) As Variant
+    Dim Control As Object
+    Set Control = CalcFormsHostSheetControl(Sheet, Name)
+    If Member = \"\" Then
+        CalcFormsHostOleMember = TypeName(Control)
+    ElseIf Puts Then
+        VBA.CallByName Control, Member, VBA.vbLet, Value
+    Else
+        CalcFormsHostOleMember = VBA.CallByName(Control, Member, VBA.vbGet)
+    End If
+End Function
+";
+
 /// The module that a project with controls on its sheets has beside them.
 pub fn sheet_controls_module(sheets: &[SheetControls]) -> ProjectModule {
     let unit = sheet::sheet_controls_module(sheets);
     let mut source = String::new();
-    unit.source.lines().for_each(|line| push_own_line(&mut source, line));
+    unit.source.lines().chain(OLE_MEMBER_SOURCE.lines()).for_each(|line| push_own_line(&mut source, line));
     ProjectModule { name: unit.module_name, source, kind: ModuleKind::Standard }
 }
 
@@ -627,13 +643,59 @@ pub(crate) fn build_sheet_controls(session: Weak<calcvba_host::OwnedSession>) {
     let _ = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::BUILD_SHEET_CONTROLS, &[]);
 }
 
-/// The control `name` of a sheet, for code that has the sheet as an Object.
-pub(crate) fn sheet_control(space: usize, sheet: &ObjectKey, name: &str) -> Option<Variant> {
-    let (session, module) = SHEETS.with(|sheets| {
+/// The project whose controls are on `sheet`, and the sheet's module.
+fn control_sheet(space: usize, sheet: &ObjectKey) -> Option<(Rc<calcvba_host::OwnedSession>, String)> {
+    SHEETS.with(|sheets| {
         let sheets = sheets.borrow();
         let own = sheets.iter().rev().find(|own| own.space == space && own.sheet == *sheet)?;
         Some((own.session.upgrade()?, own.module.clone()))
-    })?;
+    })
+}
+
+/// The member of an `OLEObject` that its running control answers for, or the error's number and text. `None` for any
+/// other object and for the members that the workbook's model knows.
+pub(crate) fn ole_member(space: usize, object: &ObjectKey, member: &Member, values: &[Variant]) -> Option<Result<Variant, (i32, String)>> {
+    let ObjectKey::Report { workbook, sheet, item: ReportItem::OleObject(name) } = object else { return None };
+    let own = match member.name.as_str() {
+        "Object" | "progID" | "OLEType" | "Left" | "Top" | "Width" | "Height" | "Visible" | "Enabled" => member.name.as_str(),
+        "LinkedCell" => "ControlSource",
+        "ListFillRange" => "RowSource",
+        _ => return None,
+    };
+    let sheet = ObjectKey::Worksheet { workbook: *workbook, sheet: *sheet };
+    let control = sheet_control(space, &sheet, name)?;
+    match own {
+        "Object" => return Some(Ok(control)),
+        // xlOLEControl
+        "OLEType" => return Some(Ok(Variant::from_i32(2))),
+        _ => {}
+    }
+    let (session, module) = control_sheet(space, &sheet)?;
+    let call = |member: &str, puts: bool, value: Variant| {
+        let args = [
+            Variant::from_string(module.as_str()),
+            Variant::from_string(name.as_str()),
+            Variant::from_string(member),
+            Variant::from_bool(puts),
+            value,
+        ];
+        call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, OLE_MEMBER, &args)
+    };
+    let puts = matches!(member.invoke, InvokeKind::Put | InvokeKind::Putref);
+    let answer = match (own, puts) {
+        ("progID", _) => {
+            let class = call("", false, Variant::empty())?.ok()?.as_bstr()?.to_string();
+            Ok(Variant::from_string(format!("Forms.{class}.1").as_str()))
+        }
+        (_, true) => call(own, true, values.last()?.clone())?.map(|_| Variant::empty()),
+        (_, false) => call(own, false, Variant::empty())?,
+    };
+    Some(answer.map_err(|_| (1004, format!("Unable to {} the {} property of the OLEObject class", if puts { "set" } else { "get" }, member.name))))
+}
+
+/// The control `name` of a sheet, for code that has the sheet as an Object.
+pub(crate) fn sheet_control(space: usize, sheet: &ObjectKey, name: &str) -> Option<Variant> {
+    let (session, module) = control_sheet(space, sheet)?;
     let args = [Variant::from_string(module.as_str()), Variant::from_string(name)];
     let control = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::FIND_SHEET_CONTROL, &args)?.ok()?;
     control.as_object_ref().is_some_and(|object| !object.is_nothing_placeholder()).then_some(control)

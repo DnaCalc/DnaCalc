@@ -5783,6 +5783,29 @@ Public Function Linked() As String
     Sheet1.Range("D3").Value2 = "plum"
     Linked = Linked & Sheet1.Pick.List(2)
 End Function
+Public Function AsObjects() As String
+    Dim Item As OLEObject, Own As OLEObjects, Box As MSForms.CheckBox
+    Set Own = Sheet1.OLEObjects
+    AsObjects = Own.Count & "|"
+    For Each Item In Own
+        AsObjects = AsObjects & Item.Index & Item.Name & " "
+    Next
+    Set Item = Sheet1.OLEObjects("flag")
+    Set Box = Item.Object
+    Box.Caption = "Found"
+    AsObjects = AsObjects & "|" & Sheet1.Flag.Caption & "|" & Item.progID & "|" & Item.LinkedCell & "|" & Item.OLEType
+    Item.Visible = False
+    Item.Enabled = False
+    AsObjects = AsObjects & "|" & Sheet1.Flag.Visible & "|" & Sheet1.Flag.Enabled & "|" & (Item.Width = Sheet1.Flag.Width)
+    Item.Visible = True
+    Item.Enabled = True
+    AsObjects = AsObjects & "|" & Item.TopLeftCell.Address & "|" & Own.Item("Pick").ListFillRange
+    Sheet1.OLEObjects("Flag").Object.Value = True
+    AsObjects = AsObjects & "|" & Sheet1.Flag.Value & "|" & Own.Item(1).Name
+    On Error Resume Next
+    Set Item = Own.Item("None")
+    AsObjects = AsObjects & "|" & Err.Number
+End Function
 Public Sub Stops()
     End
 End Sub
@@ -5821,7 +5844,7 @@ End Sub
             .unwrap()
             .unwrap();
         let mut told = Vec::new();
-        for entry in ["Saved", "LateBound", "Pressed", "Linked", "Stops", "Saved"] {
+        for entry in ["Saved", "LateBound", "Pressed", "Linked", "AsObjects", "Stops", "Saved"] {
             told.push(match project.run_procedure(&mut session, &format!("Api.{entry}"), &[]).outcome {
                 Outcome::Success(ProcedureResult::Text(text)) => format!("{entry}: {text}"),
                 other => format!("{entry}: {other:?}"),
@@ -5834,6 +5857,7 @@ End Sub
                 "LateBound: Late|Late|True|True",
                 "Pressed: Go|True|1|2",
                 "Linked: False|True|3|fig|plum",
+                "AsObjects: 4|1RunButton 2Flag 3Pick 4Odd |Found|Forms.CheckBox.1|C1|2|False|False|True|$A$1|Controls!D1:D3|True|RunButton|1004",
                 "Stops: Failed(\"backend: the run ended with End or the debugger's Reset\")",
                 "Saved: CheckBox|Ready|True|True|3|pear|fig",
             ],
