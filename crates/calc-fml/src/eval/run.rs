@@ -6742,7 +6742,7 @@ mod tests {
             ("=IF(FALSE,Plain(),TurnOn())", 1, true, false),
             ("=IFERROR(VolFailure(),7)", 1, true, false),
             ("=IF(TRUE,Plain(),RAND())", 1, false, true),
-            ("=Plain()+LET(f,RAND,f())", 1, false, true),
+            ("=Plain()+IF(TRUE,1,LET(f,RAND,f()))", 1, false, true),
             ("=Plain()+LET(f,ABS,f(1))", 1, false, false),
             ("=1", 0, false, false),
         ] {
@@ -6788,7 +6788,7 @@ mod tests {
                 "=Plain()"
                 | "=IF(TRUE,Plain(),TurnOn())"
                 | "=IF(TRUE,Plain(),RAND())"
-                | "=Plain()+LET(f,RAND,f())"
+                | "=Plain()+IF(TRUE,1,LET(f,RAND,f()))"
                 | "=Plain()+LET(f,ABS,f(1))"
                 | "=1" => NoRequest,
                 other => panic!("{other}: no expected request"),
