@@ -1792,6 +1792,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
     --dna-paper: var(--dna-chrome);
     --dna-ink: var(--dna-chrome-ink);
     --dna-ink-2: var(--dna-chrome-ink-2);
+    --dna-line: var(--dna-chrome-2);
 }
 .dna-quick-access[data-position=below] { flex: 1 0 100%; }
 /* The picture of the toolbar's own menu is an arrow already. */

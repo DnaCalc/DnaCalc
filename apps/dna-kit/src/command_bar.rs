@@ -78,11 +78,6 @@ impl BarKind {
         matches!(self, Self::Menu | Self::ViewMenu | Self::Context)
     }
 
-    /// Drawn as the controls of a ribbon group.
-    fn grouped(self) -> bool {
-        matches!(self, Self::Group | Self::Quick)
-    }
-
     /// Moves what does not fit under More.
     fn folds(self) -> bool {
         matches!(self, Self::Toolbar | Self::Quick)
@@ -1199,7 +1194,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 pictured => pictured,
             };
             // A toolbar shows only the picture, except where the node asks for its label, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(is_sample));
+            let bare = pictured.is_some() && (!in_menu || node.icon.as_deref().is_some_and(is_sample));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {

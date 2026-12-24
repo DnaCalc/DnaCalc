@@ -215,6 +215,8 @@ fn control(bar: Bar, node: &CommandNode, look: &Appearance, part: Option<&Part>,
 fn face_kind(node: &CommandNode, part: Option<&Part>) -> Kind {
     let arrow = match node.kind {
         NodeKind::Split => Arrow::Split,
+        // The picture is an arrow already.
+        _ if layout::is_arrow(node) => Arrow::None,
         _ if node.opens() => Arrow::Whole,
         _ => Arrow::None,
     };
@@ -337,8 +339,13 @@ pub(crate) fn toolbar(bar: Bar, title: String, kept: String) -> AnyView {
 
 /// How wide each of a toolbar's nodes is, in CSS pixels, once texts can be measured.
 pub(crate) fn toolbar_widths(nodes: &[CommandNode]) -> Option<Vec<i32>> {
-    dna_forms::ready().then(|| nodes.iter().map(|node| {
-        (layout::group("", std::slice::from_ref(node), "", true, &text_width).width / POINT).ceil() as i32
+    // The first and the last have the bar's edges beside them.
+    let edges = layout::group("", &[], "", true, &text_width).width;
+    let last = nodes.len().saturating_sub(1);
+    dna_forms::ready().then(|| nodes.iter().enumerate().map(|(at, node)| {
+        let own = layout::group("", std::slice::from_ref(node), "", true, &text_width).width - edges;
+        let beside = [0, last].iter().filter(|edge| **edge == at).count() as f64 * edges / 2.;
+        ((own + beside) / POINT).ceil() as i32
     }).collect())
 }
 
@@ -376,6 +383,7 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
     };
     let on_event = Callback::new(move |event: Event| match event {
         Event::Changed { id, value: Shown::Text(text) } => typed.update(|typed| drop(typed.insert(id, text))),
+        Event::Pressed { id } if node(&id).is_some_and(|node| layout::is_arrow(&node)) => bar.flip(&id),
         Event::Pressed { id } => bar.invoke.run(id),
         Event::Unfolded { id } => match id.strip_prefix(GROUP_BUTTON).and_then(|at| at.parse().ok()) {
             Some(at) => room.flyout.update(|now| *now = if *now == Some(at) { None } else { Some(at) }),
