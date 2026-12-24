@@ -183,6 +183,20 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
             None => handle.focus_beside(None, true),
         }
     });
+    let answer = move |asked: Asked| match asked {
+        Asked::Change(id, value) => host.change(id, value),
+        Asked::Switch(id) => host.switch(id),
+        Asked::Press(id) => host.press(session, id),
+        Asked::Show(tab) => host.state.update(|state| {
+            if let Some(state) = state {
+                state.show(tab);
+            }
+        }),
+        Asked::Accept => {
+            let _ = super::accept(session);
+        }
+        Asked::Cancel => cancel(session),
+    };
     let on_event = Callback::new(move |event: Event| {
         if let Event::EnteredHole { id, forwards } = &event {
             enter(host, handle, id, *forwards);
@@ -191,26 +205,21 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         if !untrack(ready) && !matches!(&event, Event::Pressed { id } if id == controls::CLOSE) {
             return;
         }
-        match host.state.with_untracked(|state| state.as_ref().and_then(|state| controls::asked(state, &event))) {
-            Some(Asked::Change(id, value)) => host.change(id, value),
-            Some(Asked::Switch(id)) => host.switch(id),
-            Some(Asked::Press(id)) => host.press(session, id),
-            Some(Asked::Show(tab)) => host.state.update(|state| {
-                if let Some(state) = state {
-                    state.show(tab);
-                }
-            }),
-            Some(Asked::Accept) => {
-                let _ = super::accept(session);
-            }
-            Some(Asked::Cancel) => cancel(session),
-            None => {}
+        if let Some(asked) = host.state.with_untracked(|state| state.as_ref().and_then(|state| controls::asked(state, &event))) {
+            answer(asked);
         }
     });
     let on_key = Callback::new(move |(input, control): (dna_skin_runtime::commands::KeyInput, Option<String>)| {
         // Enter on Cancel is Cancel's own.
         if input.key == "Enter" && control.as_deref() == Some(controls::CLOSE) {
             return false;
+        }
+        let up = input.key == "ArrowUp";
+        if (up || input.key == "ArrowDown") && !input.shift && !input.ctrl && !input.alt && untrack(ready)
+            && let Some(asked) = host.state.with_untracked(|state| controls::stepped(state.as_ref()?, control.as_deref()?, up))
+        {
+            answer(asked);
+            return true;
         }
         let Some(at) = host.state.with_untracked(|state| state.as_ref().map(|state| controls::focus(state, control.as_deref()))) else {
             return false;
