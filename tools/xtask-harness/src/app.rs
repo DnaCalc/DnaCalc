@@ -2507,14 +2507,21 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::ContextClick(name, shift) => {
-            let element = session.element(&select(app, name))?;
-            let mut actions = vec![
-                json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},{"type":"pointerDown","button":2},{"type":"pointerUp","button":2}]}),
-            ];
-            if *shift {
-                actions.push(json!({"type":"key","id":"context-modifier","actions":[{"type":"keyDown","value":"\u{E008}"},{"type":"pause"},{"type":"pause"},{"type":"keyUp","value":"\u{E008}"}]}));
-            }
-            session.post("/actions", json!({"actions":actions}))?;
+            let press = || {
+                let element = session.element(&select(app, name))?;
+                let mut actions = vec![
+                    json!({"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},{"type":"pointerDown","button":2},{"type":"pointerUp","button":2}]}),
+                ];
+                if *shift {
+                    actions.push(json!({"type":"key","id":"context-modifier","actions":[{"type":"keyDown","value":"\u{E008}"},{"type":"pause"},{"type":"pause"},{"type":"keyUp","value":"\u{E008}"}]}));
+                }
+                session.post("/actions", json!({"actions":actions}))
+            };
+            // As for a click: an answer can replace the cell between the lookup and the move to it.
+            match press() {
+                Err(error) if error.contains("stale element reference") => press()?,
+                other => other?,
+            };
             Ok(())
         }
         Action::DoubleClick(name) | Action::HeldClick(name, _) => {
