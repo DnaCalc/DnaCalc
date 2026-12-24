@@ -25,6 +25,7 @@ fn defined(engine: &Engine) -> Rc<Defined> {
 pub fn session(engine: &Engine) -> Session {
     let mut session = Session::new("Sheet1").expect("the name is a sheet name");
     session.leave_other_cells_empty();
+    session.set_processor(engine.processor).expect("the engine checked it");
     session.set_random_source(Some(Box::new(engine.random())));
     session.set_user_functions(functions(engine));
     wind(engine, &mut session);

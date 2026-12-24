@@ -3372,12 +3372,13 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     let sorted = cell(first, held.area.1.3).unwrap();
     assert_eq!(sorted.sort, Some(PivotCellSort { field: 1, content: calc_skin::FilterContent::Number, sorted: Some(true) }));
     assert_eq!([first, first + 1].map(|row| text(row, held.area.0.3).unwrap()), ["Milk", "Tea"]);
+    assert_eq!((sorted.label, cell(first, held.area.0.3).map(|cell| (cell.value, cell.label))), (None, Some((None, Some(1)))));
     let settings = || ask(&connection, query::PivotValueAt { at: value(first), value: sorted.value.unwrap() }).unwrap();
     assert_eq!((settings().shown, settings().bases.len()), (PivotShown::default(), 1));
     let shown = PivotShown { calculation: PivotCalculation::Difference, field: Some(1), item: Some(PivotBase::Previous) };
-    let edit = PivotEdit::Value { value: sorted.value.unwrap(), summary: Some(PivotSummary::Max), caption: Some("Step".into()), shown: Some(shown) };
+    let edit = PivotEdit::Value { value: sorted.value.unwrap(), summary: Some(PivotSummary::Max), caption: Some("Step".into()), shown: Some(shown), number_format: Some("0.0".into()) };
     change(32, ModelChange::ChangePivot { at: top, change: edit }).unwrap();
-    assert_eq!(settings().shown, shown);
+    assert_eq!((settings().shown, settings().number_format.as_str()), (shown, "0.0"));
     let step = facts(20, 2).unwrap().arrangement.values[sorted.value.unwrap() as usize].clone();
     assert_eq!((step.summary, step.caption.as_str()), (PivotSummary::Max, "Step"));
     // Change Data Source: without the last record.
@@ -4365,6 +4366,23 @@ fn disjoint_autofit_checks_only_selected_bands_and_keeps_one_sample_budget() {
         let fit = query::AutoFitContentsFor { area: Area(at(8, 1), at(8, 3)), rows, bands: vec![] };
         let result = operator.ask(fit.request(), BUDGET).unwrap();
         assert_eq!(query::AutoFitContentsFor::decode(result).unwrap().body.samples.len(), samples);
+    }
+    // It is one line, also when it wraps and holds several (Excel 16.0.20625, dc-l3q7i).
+    operator.commit(batch(5, vec![enter(at(8, 1), "two\nlines")])).unwrap();
+    operator.commit(format_cells(6, stamp(), vec![Area(at(8, 1), at(8, 1))],
+        CellFormatting { wrap: Some(true), ..Default::default() })).unwrap();
+    let fit = |area, rows| {
+        let result = operator.ask(query::AutoFitContentsFor { area, rows, bands: vec![] }.request(), BUDGET).unwrap();
+        query::AutoFitContentsFor::decode(result).unwrap().body.samples
+    };
+    let samples = fit(Area(at(8, 1), at(8, 3)), true);
+    assert_eq!(samples.iter().map(|s| (s.text.as_str(), s.wrap_width)).collect::<Vec<_>>(), [("two lines", None)]);
+    // Merged down one column, a text gives the column its width, and no row a height.
+    operator.commit(batch(7, vec![enter(at(10, 1), "down")])).unwrap();
+    operator.commit(format_cells(8, stamp(), vec![Area(at(10, 1), at(12, 1))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    for (rows, count) in [(true, 0), (false, 1)] {
+        assert_eq!(fit(Area(at(10, 1), at(12, 1)), rows).len(), count);
     }
 }
 
@@ -11734,6 +11752,44 @@ fn dc_7agsh__a_new_table_row_has_the_checkbox_and_formats_of_its_columns() {
     send(&host, 3, ModelChange::ShiftTable { selected, shift: TableShift::RowBelow });
     assert_eq!((look(&host, 13, 1).0.as_deref(), look(&host, 13, 4).2), (Some("FFFF0000"), look(&host, 12, 4).2));
     assert_eq!((look(&host, 13, 8).3, look(&host, 13, 8).4), (true, true));
+}
+
+/// Native-only: reads a part of the saved file through calc-doc. Excel refused files with checkboxes that DNA Calc saved on
+/// 24 December 2026, as this one, and opened them once both lists of complements had their `extRef`. Any save adds it.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_sdceu__a_saved_file_has_the_references_without_which_excel_refuses_its_checkboxes() {
+    let bags = |bytes: Vec<u8>| {
+        let package = calc_doc::open(Arc::new(calc_doc::MemorySource::new(bytes)), &calc_doc::OpenPolicy::default()).unwrap();
+        String::from_utf8(package.package().read_part("xl/featurePropertyBag/featurePropertyBag.xml").unwrap()).unwrap()
+    };
+    let refused = include_bytes!("fixtures/checkboxes-that-excel-refused.xlsx");
+    assert!(!bags(refused.to_vec()).contains("extRef"));
+    for (bytes, insert) in [(&refused[..], false), (&include_bytes!("fixtures/jobs-list.xlsx")[..], true)] {
+        let host = SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap());
+        let port = port(&host);
+        let summary = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let sheet = ask(&port, query::Summary).sheets[0].sheet;
+        let area = Area(Key(sheet.0, sheet.1, 5, 8), Key(sheet.0, sheet.1, 12, 8));
+        let change = if insert {
+            Change::Model(ModelChange::Checkboxes { areas: vec![area], change: calc_skin::CheckboxChange::Insert })
+        } else {
+            enter(Key(sheet.0, sheet.1, 30, 1), "1")
+        };
+        let mut request = batch(1, vec![change]);
+        (request.base, request.workbook) = (Some(summary.model), Some(summary.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let written = bags(saved);
+        for list in ["XFComplements", "DXFComplements"] {
+            assert!(written.contains(&format!("extRef=\"{list}MapperExtRef\"")), "{insert} {list}: {written}");
+        }
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

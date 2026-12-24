@@ -3,6 +3,7 @@
 use crate::menu_form;
 use dna_forms::{Event, MenuItem, MenuRow};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
+use std::borrow::Cow;
 
 /// Focus a worksheet command by its registered identifier.
 pub fn focus_item(command: &str) {
@@ -98,10 +99,26 @@ pub fn panel_with_handler(
 /// Commands with their captions, and a reason for each that is off.
 pub type Choice = ((&'static str, &'static str), Option<&'static str>);
 
+/// An entry of a menu, where a [`Choice`] says too little.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub command: &'static str,
+    pub label: Cow<'static, str>,
+    /// Why it is off.
+    pub off: Option<&'static str>,
+    pub checked: bool,
+}
+
+impl From<Choice> for Row {
+    fn from(((command, label), off): Choice) -> Self {
+        Self { command, label: label.into(), off, checked: false }
+    }
+}
+
 /// Each command carries a reason when disabled.
 /// A submenu trigger reports its expanded state. Ordinary commands return None.
 /// `choices` is read again when what it reads changes: the menu stays, and so does the focus in it.
-pub fn panel_with_submenus<Choices: IntoIterator<Item = Choice>>(
+pub fn panel_with_submenus<Choices: IntoIterator<Item: Into<Row>>>(
     component: &'static str,
     title: &'static str,
     (x, y): (i32, i32),
@@ -111,10 +128,10 @@ pub fn panel_with_submenus<Choices: IntoIterator<Item = Choice>>(
     hover: impl Fn(&'static str) + Copy + 'static,
 ) -> impl IntoView {
     let read = StoredValue::new_local(choices);
-    let choices = Memo::new(move |_| read.with_value(|choices| choices().into_iter().collect::<Vec<Choice>>()));
+    let choices = Memo::new(move |_| read.with_value(|choices| choices().into_iter().map(Into::into).collect::<Vec<Row>>()));
     let form = Memo::new(move |_| {
         let mut rows = Vec::new();
-        choices.with(|choices| for ((command, label), reason) in choices {
+        choices.with(|choices| for Row { command, label, off: reason, checked } in choices {
             if FIRST_OF_GROUP.contains(command) && !rows.is_empty() {
                 rows.push(MenuRow::Line);
             }
@@ -122,11 +139,11 @@ pub fn panel_with_submenus<Choices: IntoIterator<Item = Choice>>(
             if let Some(reason) = reason {
                 marks.extend(["disabled", "title", "aria-description"].map(|name| (name.to_owned(), (*reason).to_owned())));
             }
-            rows.push(MenuRow::Item(MenuItem { enabled: reason.is_none(), submenu: expanded(command), marks, ..MenuItem::new(*command, *label) }));
+            rows.push(MenuRow::Item(MenuItem { enabled: reason.is_none(), checked: *checked, submenu: expanded(command), marks, ..MenuItem::new(*command, label.as_ref()) }));
         });
         menu_form::form(title, rows)
     });
-    let command = move |row: &str| choices.with_untracked(|choices| choices.iter().map(|choice| choice.0.0).find(|command| *command == row));
+    let command = move |row: &str| choices.with_untracked(|choices| choices.iter().map(|choice| choice.command).find(|command| *command == row));
     let opened = StoredValue::new(None::<&'static str>);
     let (run, hover) = (StoredValue::new_local(run), StoredValue::new_local(hover));
     let run = move |command| run.with_value(|run| run(command));

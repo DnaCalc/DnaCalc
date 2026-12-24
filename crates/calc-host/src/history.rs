@@ -109,6 +109,8 @@ pub(crate) struct MacroWrites {
     cells: BTreeSet<CellKey>,
     ranges: Vec<GridArea>,
     structure: bool,
+    /// The edits themselves, for the step of an add-in ([`Self::take_cell_edits`]).
+    commits: Vec<Vec<CellEdit>>,
     /// What every formula showed before the macro's first edit that takes one away.
     shown: Option<calc_engine::DeletedResults>,
 }
@@ -168,6 +170,33 @@ impl MacroWrites {
                 self.ranges.extend(uncovered);
             }
         }
+    }
+
+    /// The writes as one edit, when all they did is give single cells their content or format, or when there was
+    /// one edit of cells alone.
+    pub(crate) fn take_cell_edits(&mut self) -> Option<Vec<CellEdit>> {
+        let mut commits = std::mem::take(&mut self.commits);
+        if self.structure || commits.is_empty() {
+            return None;
+        }
+        if commits.len() == 1 {
+            return commits.pop();
+        }
+        // The last content and the last format of each cell stand, in the order they were given.
+        let mut later = BTreeSet::new();
+        let mut edits = Vec::new();
+        for edit in commits.into_iter().flatten().rev() {
+            let what = match &edit {
+                CellEdit::Set { at, .. } => (*at, false),
+                CellEdit::SetFormat { at, .. } => (*at, true),
+                _ => return None,
+            };
+            if later.insert(what) {
+                edits.push(edit);
+            }
+        }
+        edits.reverse();
+        Some(edits)
     }
 
     pub(crate) fn finish(self) -> (u64, Vec<calc_session_types::Target>) {
@@ -762,6 +791,10 @@ impl History {
     pub(crate) fn record(&mut self, mut step: Step) {
         if let Some(writes) = &mut self.macro_writes {
             writes.record(&step.forward);
+            writes.structure |= !step.coordinates.is_empty() || step.imported.is_some();
+            if !writes.structure {
+                writes.commits.push(step.forward);
+            }
             return;
         }
         if let Some(entry) = &mut step.skin {

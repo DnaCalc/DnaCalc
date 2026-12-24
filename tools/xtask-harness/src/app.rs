@@ -1417,7 +1417,7 @@ pub enum Action {
     /// with this many milliseconds between keys (33 is 30 keys a second).
     Typed(&'static str, u64),
     /// Text that arrives without a key press (an IME's commit, dictation, the emoji panel): the
-    /// element is focused and gets a cancelable `beforeinput` of type `insertText`. A text field the
+    /// element ("": the one with the focus now) is focused and gets a cancelable `beforeinput` of type `insertText`. A text field the
     /// page leaves it to receives the text as the browser would insert it. Synthetic; not a device
     /// IME test.
     InsertText(&'static str, &'static str),
@@ -2372,9 +2372,12 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             }],
         })).map(|_| ()),
         Action::InsertText(name, text) => {
-            let selector = serde_json::to_string(&select(app, name)).unwrap();
+            let element = match *name {
+                "" => "document.activeElement".to_owned(),
+                name => format!("document.querySelector({})", serde_json::to_string(&select(app, name)).unwrap()),
+            };
             let text = serde_json::to_string(text).unwrap();
-            session.script(&format!("var e = document.querySelector({selector}); e.focus(); var b = new InputEvent('beforeinput', {{bubbles:true,cancelable:true,inputType:'insertText',data:{text}}}); if (e.dispatchEvent(b) && 'setRangeText' in e) {{ e.setRangeText({text}, e.selectionStart, e.selectionEnd, 'end'); e.dispatchEvent(new InputEvent('input', {{bubbles:true,inputType:'insertText',data:{text}}})); }} return null;"))?;
+            session.script(&format!("var e = {element}; e.focus(); var b = new InputEvent('beforeinput', {{bubbles:true,cancelable:true,inputType:'insertText',data:{text}}}); if (e.dispatchEvent(b) && 'setRangeText' in e) {{ e.setRangeText({text}, e.selectionStart, e.selectionEnd, 'end'); e.dispatchEvent(new InputEvent('input', {{bubbles:true,inputType:'insertText',data:{text}}})); }} return null;"))?;
             Ok(())
         }
         Action::ComposeText(name, text) => {
@@ -2505,9 +2508,9 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         }
         Action::ClickArrow(name) => {
             let selector = serde_json::to_string(&select(app, name)).unwrap();
-            let xy = session.script(&format!(
+            let xy = anew_if_stale(|| session.script(&format!(
                 "var r=document.querySelector({selector}).getBoundingClientRect();return [Math.round(r.right-8),Math.round(r.bottom-8)];"
-            ))?;
+            )))?;
             session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
                 {"type":"pointerMove","duration":0,"origin":"viewport","x":xy[0],"y":xy[1]},
                 {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}
@@ -2647,12 +2650,12 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 _ => unreachable!("only range drags enter this arm"),
             };
             let xy = if app.key == "classic-preview" {
-                session.script(&format!(concat!(
+                anew_if_stale(|| session.script(&format!(concat!(
                     "const origin = document.querySelector('td.dna-active').getBoundingClientRect();",
                     "const target = document.querySelector('[data-cell={col}{row}]').getBoundingClientRect();",
                     "return [Math.ceil(origin.left)+1, Math.round(origin.top+origin.height/2),",
                     "Math.round(target.left+target.width/2), Math.round(target.top+target.height/2)];",
-                ), col = col, row = row))?
+                ), col = col, row = row)))?
             } else {
                 session.script(&format!("var s=document.querySelector('[data-dnacalc=selection]').getBoundingClientRect();var c=document.querySelector('[data-dnacalc=column-header][data-column=\"{col}\"]').getBoundingClientRect();var r=document.querySelector('[data-dnacalc=row-header][data-row=\"{row}\"]').getBoundingClientRect();return [Math.round(s.left+4),Math.round(s.top+3),Math.round(c.left+c.width/2),Math.round(r.top+r.height/2)];"))?
             };
@@ -3248,10 +3251,14 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
 }
 
 /// Does a pointer action, and once more when an answer replaced its element between the lookup and the move to it:
-/// the browser then did nothing.
+/// the browser then did nothing. The same where the place to go to was not on the page at that moment.
 fn anew_if_stale<T>(act: impl Fn() -> Result<T, String>) -> Result<T, String> {
     match act() {
         Err(error) if error.contains("stale element reference") => act(),
+        Err(error) if error.contains("of null (reading 'getBoundingClientRect')") => {
+            thread::sleep(Duration::from_millis(200));
+            act()
+        }
         other => other,
     }
 }

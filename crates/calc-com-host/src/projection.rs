@@ -195,6 +195,10 @@ impl State {
             model.invoke(target, call)
         }
     }
+    pub fn own_members(&self, target: &ObjectRef) -> &'static [calc_object_model::Member] {
+        let model = self.model.borrow().clone();
+        model.own_members(target)
+    }
     pub fn record(&self, error: &AutoError) {
         let model = self.model.borrow().clone();
         model.record_refusal(error);

@@ -9,7 +9,7 @@ use calc_host_vba::{ApplicationOptions, ProjectGrant, install_application_in};
 use calc_macro_security::MacroSecurity;
 use calc_object_model::addin_calls::AddinObjects;
 use calc_object_model::profile::ApplicationHost;
-use calc_object_model::{AutoError, AutoValue, EventSource, ObjectModel, ObjectRef};
+use calc_object_model::{AutoError, AutoValue, Call, Descriptor, EventSource, InvokeKind, ObjectModel, ObjectRef};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -242,4 +242,54 @@ fn events_reach_the_program_and_nothing_is_left_behind() {
     let runtime = Rc::downgrade(&client.runtime);
     drop(client);
     assert!(runtime.upgrade().is_none(), "the application ends with its model");
+}
+
+/// `Application.DnaCalcProcessor` is ours, so the type library has no such member and a client asks for it by name.
+/// LN of this number has another last bit on AMD's processors than on Intel's (dc-vnkxi).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_application_calculates_as_the_processor_a_program_chooses() {
+    const NAME: &str = "DnaCalcProcessor";
+    const X: f64 = f64::from_bits(0x420b_e30a_078f_ed72);
+    let client = client();
+    let app = client.model.application();
+    let own = |invoke, args| {
+        let member = client.model.own_members(&app).iter().find(|own| own.name == NAME && own.invoke == invoke).unwrap();
+        client.model.invoke(&app, &Call { interface: app.interface, member, args, lcid: 0 })
+    };
+    let chosen = || match own(InvokeKind::Get, vec![]) {
+        Ok(AutoValue::I4(now)) => now,
+        other => panic!("{other:?}"),
+    };
+    let choose = |number| own(InvokeKind::Put, vec![AutoValue::I4(number)]);
+    let bits = |book: &ObjectRef| match client.value(book, "B1") {
+        AutoValue::R8(value) => value.to_bits(),
+        other => panic!("{other:?}"),
+    };
+    let ln = |book: &ObjectRef| {
+        client.put(book, "A1", AutoValue::R8(X));
+        client.put(book, "B1", AutoValue::text("=LN(A1)"));
+    };
+    let descriptor = Descriptor::get();
+    let taken = |member: &&calc_object_model::Member| member.name == NAME || client.model.own_members(&app).iter().any(|own| own.dispid == member.dispid);
+    assert!(descriptor.members(app.interface).iter().find(|member| taken(member)).is_none());
+
+    let by_default = chosen();
+    // Before there is a workbook, then with two open, one of them calculated by hand only.
+    choose(2).unwrap();
+    let (first, second) = (client.add(), client.add());
+    ln(&first);
+    ln(&second);
+    assert_eq!((chosen(), bits(&first), bits(&second)), (2, 0x4037_6dee_bfb7_f46d, 0x4037_6dee_bfb7_f46d));
+    client.app("Calculation", "put", vec![AutoValue::I4(-4135)]).unwrap();
+    choose(3).unwrap();
+    assert_eq!((chosen(), bits(&first), bits(&second)), (3, 0x4037_6dee_bfb7_f46e, 0x4037_6dee_bfb7_f46e));
+    for refused in [-1, 4] {
+        assert!(matches!(choose(refused), Err(AutoError::Excel { number: 1004, .. })));
+    }
+    assert_eq!(chosen(), 3);
+    let own_x87 = calc_func::Processor::This.numeric_mode().is_ok();
+    assert_eq!(choose(1).is_ok(), own_x87);
+    choose(0).unwrap();
+    assert_eq!(chosen(), by_default);
 }

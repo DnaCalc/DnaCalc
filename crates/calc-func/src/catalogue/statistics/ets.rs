@@ -1653,7 +1653,6 @@ fn detect_period(y: &[f64]) -> usize {
     let squares = power[1..].iter().map(|p| p * p).sum::<f64>();
     let deviation = (squares / (bins - 1) as f64 - mean_power * mean_power).max(0.0).sqrt();
     let outlier = (SHORT + 1..=last_lag).contains(&top_period) && power[top] - mean_power > 2.5 * deviation;
-    let dominant_period = if dominant { top_period } else { 0 };
     let spectral_period = if dominant || outlier { top_period } else { 0 };
 
     // The mean product of points a lag apart, over the mean square.
@@ -1672,8 +1671,6 @@ fn detect_period(y: &[f64]) -> usize {
         let distance = |k: usize| (1.0 / lag as f64 - k as f64 / n as f64).abs();
         power[if below < bins && distance(below + 1) < distance(below) { below + 1 } else { below }]
     };
-    // The frequency of two cycles a lag.
-    let harmonic_of = |lag: usize| (4 * n + lag) / (2 * lag);
 
     // The frequencies of at least the mean power, with their periods.
     let suggested: Vec<(usize, usize)> = (2..=bins)
@@ -1699,8 +1696,8 @@ fn detect_period(y: &[f64]) -> usize {
         let core_crest = crest_in(first, core_end.max(period).min(n - 1));
         let crest = crest_in(first, last);
         let hill = if !window.holds_two_lines() {
-            // Too few lags: the five around the crest are tested instead.
-            let crest = if period == 3 { 3 } else if period <= SHORT { core_crest } else { crest };
+            // Too few lags: the five around the crest are tested instead, for a short one.
+            let crest = if period == 3 { 3 } else { core_crest };
             let around = Window { first: crest.saturating_sub(2), core_end: crest + 2, last: crest + 2 };
             (crest <= SHORT && crest + 2 < n && around.is_hill(&correlation)).then_some(crest)
         } else if window.is_hill(&correlation) {
@@ -1757,47 +1754,46 @@ fn detect_period(y: &[f64]) -> usize {
                 continue;
             }
             let half = crest_in(twice.first, twice.last) / 2;
-            if (SHORT + 1..=last_lag).contains(&half) && half != last && correlation[half] > LEAST_CORRELATION && is_crest(half) {
+            if (SHORT + 1..=last_lag).contains(&half) && half != last && correlation[half] > LEAST_CORRELATION {
                 push_unique(&mut seasons, half);
             }
         }
     }
 
-    if let &[a, b] = seasons.as_slice()
-        && a.max(b) > SHORT
-    {
-        // Two periods, one of them long: the higher crest, unless the other has twice its power.
-        let (higher, lower) = if correlation[a] >= correlation[b] { (a, b) } else { (b, a) };
-        let (power_higher, power_lower) = (own_power(higher), own_power(lower));
-        let rival = if a.min(b) <= SHORT { spectral_period } else { dominant_period };
-        let competing = if lower == rival { power_higher } else if higher == rival { power_lower } else { power_higher.max(power_lower) };
-        // A cycle of 5.5 points has its hills at 5 and 11 and the spectrum's period at 6: a short pair
-        // keeps the higher crest against a third period that does not stand out, unless the other has twice its power.
-        let kept = a.min(b) <= SHORT && dominant_period == 0 && rival != a && rival != b && power_lower <= 2.0 * power_higher;
-        if rival != 0 && power[top] > 2.0 * competing && !kept {
-            return rival;
+    // Of the long periods, from the shortest up, the better correlated of two is kept unless the
+    // other has more than twice its power.
+    let mut long: Vec<usize> = seasons.iter().copied().filter(|&season| season > SHORT).collect();
+    long.sort_unstable();
+    let long_season = long.into_iter().reduce(|kept, next| {
+        let (power, next_power) = (own_power(kept), own_power(next));
+        let stays = if correlation[next] > correlation[kept] { power > 2.0 * next_power } else { next_power <= 2.0 * power };
+        if stays { kept } else { next }
+    });
+    if let Some(season) = long_season {
+        // It gives way to a short period with more than twice its power, if it is not the only hill
+        // or if it is two cycles of the spectrum's period, whose half falls between two lags.
+        let halves = [season / 2, season.div_ceil(2)];
+        let is_double = season % 2 == 1
+            && halves.contains(&top_period)
+            && halves.iter().all(|&half| correlation[half] >= LEAST_CORRELATION);
+        let gives_way = |power: f64| (seasons.len() > 1 || is_double) && power > 2.0 * own_power(season);
+        if dominant && gives_way(power[top]) {
+            return top_period;
         }
-        return if power_lower <= 2.0 * power_higher { higher } else if rival != 0 && lower < higher { rival } else { lower };
+        if !seasons.iter().any(|&short| short <= SHORT && gives_way(own_power(short))) {
+            return season;
+        }
     }
-    if spectral_period != 0 && seasons.iter().all(|&season| season <= SHORT) {
+    // The short periods and the spectrum's own compete by the size of their swing.
+    seasons.retain(|&season| season <= SHORT);
+    if spectral_period != 0 {
         push_unique(&mut seasons, spectral_period);
     }
-    let Some(season) = seasons
+    seasons
         .into_iter()
         .map(|season| (season, fundamental_amplitude(y, season)))
         .reduce(|best, next| if next.1 > best.1 { next } else { best })
-        .map(|(season, _)| season)
-    else {
-        return 0;
-    };
-    // A period whose half falls between two lags: the short period next to it has the spectrum.
-    let halves = [season / 2, season.div_ceil(2)];
-    let is_double = season > SHORT
-        && season % 2 == 1
-        && halves.contains(&dominant_period)
-        && top == harmonic_of(season)
-        && halves.iter().all(|&half| correlation[half] >= LEAST_CORRELATION);
-    if is_double { dominant_period } else { season }
+        .map_or(0, |(season, _)| season)
 }
 
 /// The five candidates Excel 20527 selects among for period two on five

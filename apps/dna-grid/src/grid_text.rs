@@ -24,10 +24,18 @@ fn on_grid(event: &web_sys::Event) -> bool {
         .is_some_and(|element| element.matches("[data-dnacalc=grid], .dna-sheet-ime").unwrap_or(false))
 }
 
+fn in_cell_editor(event: &web_sys::Event) -> bool {
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|element| element.closest("[data-dna-editor]").is_ok_and(|editor| editor.is_some()))
+}
+
 /// `beforeinput` on the grid: text starts or continues the entry; nothing else edits the grid.
 /// A composition's own steps cannot be refused; [`composed`] takes their result.
 pub(super) fn before_input(session: Session, event: &web_sys::InputEvent) {
-    if !on_grid(event) {
+    // After Enter the cell's editor stays until the workbook has answered: what comes meanwhile is for the next cell.
+    if !on_grid(event) && !(session.awaiting_input() && in_cell_editor(event)) {
         return;
     }
     let kind = event.input_type();
