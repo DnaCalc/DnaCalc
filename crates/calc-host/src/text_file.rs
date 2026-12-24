@@ -3,7 +3,9 @@
 //! displayed in cells of the active worksheet", rows end in a carriage return, and a comma-delimited field
 //! that holds a comma is quoted, with its quotes doubled.
 
-use crate::{HostOptions, HostSession, HostState, MemorySource, OpenPolicy, SavePolicy, SkinIntent};
+use crate::{
+    CellEdit, CellInput, HostOptions, HostSession, HostState, MemorySource, OpenPolicy, SavePolicy, SkinIntent, TypedEntry,
+};
 use calc_value::{CellKey, GridArea, SheetId};
 use std::sync::Arc;
 
@@ -125,7 +127,9 @@ pub fn text_file_package(path: &str, bytes: &[u8], layout: &TextLayout) -> Resul
     )
     .map_err(|why| format!("{why:?}"))?;
     let sheet = session.host().sheets()[0].id();
-    let mut edits = Vec::new();
+    // A field that looks like a formula and is none that Excel accepts stays the text it is. Only the workbook
+    // itself can say so, and one bad field refuses a whole edit, so formulas go in after the values.
+    let (mut values, mut formulas) = (Vec::new(), Vec::new());
     for (row, fields) in rows.iter().skip(layout.start_row.max(1) - 1).enumerate() {
         let kept = fields.iter().enumerate().filter(|(at, _)| !layout.skipped_columns.contains(&(at + 1)));
         for (column, (source, field)) in kept.enumerate().filter(|(_, (_, field))| !field.is_empty()) {
@@ -133,25 +137,39 @@ pub fn text_file_package(path: &str, bytes: &[u8], layout: &TextLayout) -> Resul
                 .and_then(|(row, column)| CellKey::new(sheet, row.checked_add(1)?, column.checked_add(1)?).ok())
                 .ok_or("The file has more rows or columns than a worksheet")?;
             // An apostrophe is part of the text; one more keeps it.
+            let quoted = format!("'{field}");
             let text = field.starts_with('\'') || layout.text_columns.contains(&(source + 1));
-            let field = if text { format!("'{field}") } else { field.clone() };
-            let area = [GridArea::cell(at)];
-            // A field that is no formula Excel accepts stays the text it is.
-            let entry = session.prepare_program_entries(&area, &field)
-                .or_else(|_| session.prepare_program_entries(&area, &format!("'{field}")))
-                .map_err(|why| why.to_string())?;
-            edits.extend(entry);
+            let typed = session.prepare_text_field(at, if text { &quoted } else { field })
+                .or_else(|_| session.prepare_text_field(at, &quoted)).map_err(|why| why.to_string())?;
+            let formula = typed.edits.iter()
+                .any(|edit| matches!(edit, CellEdit::Set { input: CellInput::Formula(_), .. }));
+            if formula { formulas.push((at, quoted, typed)) } else { values.push(typed) }
         }
     }
-    if !edits.is_empty() {
-        let receipt = session.dispatch(SkinIntent::Edit { edits });
-        if !receipt.accepted() {
-            return Err(format!("{:?}", receipt.error));
+    enter(&mut session, &values)?;
+    let all: Vec<_> = formulas.iter().map(|(.., typed)| typed.clone()).collect();
+    if enter(&mut session, &all).is_err() {
+        for (at, quoted, typed) in formulas {
+            if enter(&mut session, &[typed]).is_err() {
+                let text = session.prepare_text_field(at, &quoted).map_err(|why| why.to_string())?;
+                enter(&mut session, &[text])?;
+            }
         }
     }
     let mut package = Vec::new();
     session.save_copy(&SavePolicy::default(), &mut package).map_err(|why| why.to_string())?;
     Ok(package)
+}
+
+/// Put the fields in their cells, with the formats they give them.
+fn enter(session: &mut HostSession, fields: &[TypedEntry]) -> Result<(), String> {
+    if fields.is_empty() {
+        return Ok(());
+    }
+    let formats = session.prepare_entry_formats(fields).map_err(|why| why.to_string())?;
+    let edits = fields.iter().flat_map(|field| field.edits.clone()).chain(formats).collect();
+    let receipt = session.dispatch(SkinIntent::Edit { edits });
+    if receipt.accepted() { Ok(()) } else { Err(format!("{:?}", receipt.error)) }
 }
 
 /// The file's name without its extension, as far as a sheet can be named so.

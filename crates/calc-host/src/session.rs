@@ -2947,6 +2947,12 @@ impl HostSession {
         crate::entry_format::prepare(&self.host, typed).map_err(IntentError::Workbook)
     }
 
+    /// One field of a text file read as an entry, without the format it gives its cell
+    /// ([`Self::prepare_entry_formats`] gives those of all fields at once).
+    pub(crate) fn prepare_text_field(&self, at: CellKey, text: &str) -> Result<TypedEntry, IntentError> {
+        self.prepare_entries_from(at, &[GridArea::cell(at)], CellEntry::Pasted(text))
+    }
+
     /// The edits that put a program's `text` in the areas, with the formats it gives them.
     pub(crate) fn prepare_program_entries(&self, areas: &[GridArea], text: &str) -> Result<Vec<CellEdit>, IntentError> {
         let mut edits = Vec::new();

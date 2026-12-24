@@ -38,7 +38,9 @@ fn run(body: &str, backend: calc_vba::Backend) -> String {
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
     files.write(name, &bytes).unwrap();
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
+    let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
+    runtime.set_regional_options(&options);
     let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
     let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Full);
     let store = files.clone();
@@ -51,7 +53,7 @@ fn run(body: &str, backend: calc_vba::Backend) -> String {
         context: placement.context().clone(),
     });
     let source = MemorySource::new(bytes).named(name);
-    let mut session = HostSession::open(Arc::new(source), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let mut session = HostSession::open(Arc::new(source), &OpenPolicy::default(), options).unwrap();
     let owner = calc_host_vba::prepare_file_project_with_events(
         &placement, &grant, session.host(), name, 2_000_000, Some(backend), true,
     )

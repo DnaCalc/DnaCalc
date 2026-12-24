@@ -72,7 +72,7 @@ pub(super) fn book_file(
             }
             let format = format_of(session);
             FORMATS.iter().find(|(.., known)| *known == format).map(|(number, ..)| AutoValue::I4(*number as i32))
-                .ok_or_else(|| AutoError::not_modelled("Workbook.FileFormat of this kind of file", "dc-nqe35"))
+                .ok_or_else(|| AutoError::not_modelled("Workbook.FileFormat of this kind of file", "dc-oxh8w.75"))
         }
         _ => save(runtime, files, session, id, call),
     }
@@ -122,7 +122,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
                 return Err(geometry::bad_count());
             }
             if !(2..7).all(plain) {
-                return Err(AutoError::not_modelled("Workbook.SaveAs with a password, a backup or sharing", "dc-nqe35"));
+                return Err(AutoError::not_modelled("Workbook.SaveAs with a password, a backup or sharing", "dc-oxh8w.75"));
             }
             let format = match asked {
                 AutoValue::Missing | AutoValue::Empty => current,
@@ -240,7 +240,7 @@ fn file_format(number: i64) -> Result<SaveFormat, AutoError> {
         .iter()
         .find(|(known, ..)| *known == number)
         .map(|(.., format)| *format)
-        .ok_or_else(|| AutoError::not_modelled(format!("Workbook.SaveAs FileFormat {number}"), "dc-nqe35"))
+        .ok_or_else(|| AutoError::not_modelled(format!("Workbook.SaveAs FileFormat {number}"), "dc-oxh8w.75"))
 }
 
 fn extension_of(format: SaveFormat) -> &'static str {

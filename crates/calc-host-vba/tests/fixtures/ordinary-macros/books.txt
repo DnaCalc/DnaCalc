@@ -54,3 +54,6 @@ r = Range("A1").Value & "/" & Range("B1").Value & "/" & Range("C1").Value & "/" 
 Dim wb: Set wb = Workbooks.Add: Range("A1").Value = "50%": Range("A2").Value = "1/5/2024": r = Range("A1").Value & "/" & Range("A2").Value2: wb.Close False
 # b_csvunicode | True
 Dim wb, p: p = ThisWorkbook.Path & "\u.csv": Application.DisplayAlerts = False: Set wb = Workbooks.Add: Range("A1").Value = ChrW(937) & ChrW(960): wb.SaveAs p, 62: wb.Close False: Set wb = Workbooks.Open(p): r = (Range("A1").Value = ChrW(937) & ChrW(960) And wb.FileFormat = 62): wb.Close False
+# b_csvformats | 0%/m/d/yyyy/=bad(/3
+Dim wb As Workbook, p: p = ThisWorkbook.Path & "\fm.csv": Open p For Output As #1: Print #1, "50%,1/5/2024,=bad(,=1+2": Close #1: Set wb = Workbooks.Open(p)
+r = Range("A1").NumberFormat & "/" & Range("B1").NumberFormat & "/" & Range("C1").Value & "/" & Range("D1").Value: wb.Close False
