@@ -493,7 +493,9 @@
 .dna-pivot-areas li { position: relative; }
 .dna-pivot-areas li > button { display: flex; justify-content: space-between; gap: 0.25rem; }
 .dna-pivot-areas li > button > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dna-pivot-menu { position: absolute; inset-block-end: 100%; inset-inline-end: 0; z-index: 5; min-width: 11rem; }
+.dna-worksheet-menu.dna-pivot-menu { position: absolute; inset-block-end: 100%; inset-inline-end: 0; z-index: 5; min-width: 11rem; }
+/* The areas on the left have theirs over the pane too. */
+:is([data-pivot-area=filters], [data-pivot-area=rows]) .dna-worksheet-menu.dna-pivot-menu { inset-inline: 0 auto; }
 .dna-pivot-pane footer { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; padding: 0.4rem 0.55rem; }
 .dna-watch-pane { width: min(26rem, 45vw); }
 .dna-watch-pane .dna-watch-tools { display: flex; gap: 0.4rem; padding: 0.4rem 0.55rem; }

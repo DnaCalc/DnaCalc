@@ -3326,7 +3326,7 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     let top = held.area.0.2;
     assert_eq!([text(top, 8), text(top + 1, 6), text(top + 1, 7), text(top + 1, 8)].map(Option::unwrap_or_default), ["Highest", "Milk", "7", "7"]);
 
-    // Move PivotTable gives it another first cell; the host does not move one with report filters.
+    // Move PivotTable gives it another first cell. Its report filters go along.
     let mut change = |id, change| {
         let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
         let mut request = batch(id, vec![Change::Model(change)]);
@@ -3334,7 +3334,11 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
         connection.commit(request).map(|_| while host.advance() {})
     };
     let top = held.area.0;
-    assert!(change(3, ModelChange::MovePivot { at: top, to: at(20, 2) }).is_err());
+    change(3, ModelChange::MovePivot { at: top, to: at(30, 2) }).unwrap();
+    let moved = facts(30, 2).unwrap();
+    assert_eq!((moved.area.0, moved.arrangement.filters.as_slice()), (at(30, 2), &[0][..]));
+    assert_eq!((facts(28, 2).map(|facts| facts.name), facts(top.2, top.3)), (Some(moved.name), None));
+    let top = moved.area.0;
     change(4, ModelChange::ArrangePivot { at: top, arrangement: PivotArrangement { filters: Vec::new(), ..held.arrangement } }).unwrap();
     change(5, ModelChange::MovePivot { at: top, to: at(20, 2) }).unwrap();
     assert_eq!(facts(20, 2).map(|facts| facts.area.0), Some(at(20, 2)));

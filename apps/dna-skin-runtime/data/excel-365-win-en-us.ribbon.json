@@ -3008,8 +3008,7 @@
   },
   "PivotTableMove": {
    "kind": "button",
-   "command": "classic.move-pivot",
-   "state": "pivot"
+   "command": "classic.move-pivot"
   },
   "PivotClearAll": {
    "kind": "button",
@@ -7912,6 +7911,11 @@
        ]
       }
      ]
+    },
+    {
+     "key": "TabSetPivotTableTools.TabPivotTableToolsDesignDeprecated",
+     "ref": "TabPivotTableToolsDesignDeprecated",
+     "hidden": true
     }
    ]
   },
