@@ -15736,7 +15736,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("print-area-error", "Enter ranges")),
             Action::Click("print-use-selection"),
             Action::Wait(Check::Value("print-area", "$A$1:$B$2")),
-            Action::Wait(Check::Text("print-area-error", "")),
+            Action::Wait(Check::Absent("[data-dnacalc=print-area-error]")),
             Action::Wait(Check::Js("the selection is a draft", "__dnaProbe().stamp.model === 3")),
             Action::Click("print-apply-area"),
             Action::Wait(Check::Count("[data-print-page] td", 4)),

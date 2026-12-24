@@ -210,6 +210,16 @@ fn inside(session: Session, leave: impl Fn() + Copy + Send + Sync + 'static) -> 
         let new = items.with_untracked(|form| form.controls.iter().any(|control| control.id == files::NEW && control.enabled));
         left.focus(if new { files::NEW } else { BACK });
     };
+    // The keys that come before the forms are there, as in Alt F T typed in one go.
+    let early = window_event_listener(leptos::ev::keydown, move |event| {
+        use leptos::wasm_bindgen::JsCast;
+        let on_form = event.target().and_then(|at| at.dyn_into::<leptos::web_sys::Element>().ok())
+            .is_some_and(|at| at.closest(".dna-form").ok().flatten().is_some());
+        if !on_form && !event.default_prevented() && on_key.run((super::key_input(&event), None)) {
+            event.prevent_default();
+        }
+    });
+    on_cleanup(move || early.remove());
     view! {
         <nav node_ref=nav aria-label="File">
             <Show when=sized(nav_size)>

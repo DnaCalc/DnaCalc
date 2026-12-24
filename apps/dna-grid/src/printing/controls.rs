@@ -8,7 +8,7 @@ use dna_forms::{Arrow, Face, Form, FormView, Handle};
 use dna_kit::dialogs::page_setup;
 
 const LINE: f64 = 19.;
-const FIELD: f64 = 16.;
+const FIELD: f64 = 17.;
 const GAP: f64 = 4.;
 
 const CLOSE: &str = "print-close";
@@ -52,11 +52,11 @@ fn submits(id: &str) -> Option<&'static str> {
 fn error_of(button: &str) -> &'static str {
     match button {
         "print-apply-percent" | "print-apply-fit" => "print-scaling-error",
-        "print-apply-margins" => "print-margin-error",
+        "print-apply-margins" | "print-normal-margins" => "print-margin-error",
         "print-apply-numbering" => "print-numbering-error",
         "print-apply-headers" => "print-headers-error",
-        "print-apply-area" => "print-area-error",
-        "print-apply-titles" => "print-titles-error",
+        "print-apply-area" | "print-use-selection" => "print-area-error",
+        "print-apply-titles" | "print-use-rows" | "print-use-columns" => "print-titles-error",
         _ => "print-breaks-error",
     }
 }
@@ -153,6 +153,10 @@ struct Pen<'a> {
     doc: &'a WorksheetPrint,
     /// Whether the worksheet takes a change now.
     writable: bool,
+    /// What a button takes from the next line of fields.
+    taken: f64,
+    /// The least room for the name of a field, so that fields below each other line up.
+    names: f64,
 }
 
 impl Pen<'_> {
@@ -194,6 +198,18 @@ impl Pen<'_> {
         self.below(LINE);
     }
 
+    /// A button at the right end of the line of fields that comes next.
+    fn beside(&mut self, id: &str, caption: &str, enabled: bool) {
+        const WIDTH: f64 = 40.;
+        let x = self.column.width - self.column.edge - WIDTH;
+        self.column.top -= 1.;
+        let button = self.put(id, Kind::Button { default: false }, x, WIDTH, LINE);
+        button.caption = caption.into();
+        button.enabled = enabled;
+        self.column.top += 1.;
+        self.taken = WIDTH + GAP;
+    }
+
     fn drop(&mut self, id: &str, label: &str, choices: Vec<(String, String)>, now: Option<&str>, enabled: bool) {
         let (left, width) = (self.column.edge, self.room());
         let at = now.and_then(|now| choices.iter().position(|(id, _)| id == now));
@@ -213,11 +229,11 @@ impl Pen<'_> {
 
     /// Fields beside each other, each with its name at the left.
     fn fields(&mut self, all: &[(&str, &str)], tip: &str, enabled: bool) {
-        let share = (self.room() + GAP) / all.len() as f64;
+        let share = (self.room() - std::mem::take(&mut self.taken) + GAP) / all.len() as f64;
         let edge = self.column.edge;
-        let names = all.iter().map(|(_, label)| dna_forms::text_size(label, false, None).0 + GAP).fold(0., f64::max);
         for (at, (id, label)) in all.iter().enumerate() {
             let x = edge + at as f64 * share;
+            let names = (dna_forms::text_size(label, false, None).0 + GAP).max(self.names);
             self.column.top += 2.;
             let name = self.put(&format!("{id} name"), Kind::Label { wrap: false }, x, names, 12.);
             name.caption = (*label).into();
@@ -236,11 +252,11 @@ impl Pen<'_> {
     fn check(&mut self, id: &str, label: &str, on: bool, enabled: bool) {
         let on = self.entered.get(id).map_or(on, |now| now == "true");
         let (left, width) = (self.column.edge, self.room());
-        let check = self.put(id, Kind::Check, left, width, 14.);
+        let check = self.put(id, Kind::Check, left, width, 15.5);
         check.caption = label.into();
         check.value = Value::Flag(Some(on));
         check.enabled = enabled;
-        self.below(12.);
+        self.below(13.);
     }
 
     /// The head of a part that opens and closes.
@@ -270,10 +286,11 @@ fn form(session: Session, preview: Preview, doc: &WorksheetPrint, scope: Scope, 
     let own = preview.job.get().is_none();
     let open = |id: &str| preview.sections.with(|open| open.contains(id));
     let error = |button: &str| errors.get(error_of(button)).map(String::as_str);
-    let mut pen = Pen { column: Column::new(size.0, 9.), entered: &entered, doc, writable };
+    let mut pen = Pen { column: Column::new(size.0, 9.), entered: &entered, doc, writable, taken: 0., names: 0. };
 
     pen.buttons(&[(CLOSE, "Close preview", true), (PRINT, "Print…", preview.is_ready(session, count))]);
-    pen.words("print-summary", &format!("{} · {count} pages · Print scale {:.0}%", doc.sheet, doc.plan.scale * 100.), false, Vec::new());
+    let pages = if count == 1 { "page" } else { "pages" };
+    pen.words("print-summary", &format!("{} · {count} {pages} · Print scale {:.0}%", doc.sheet, doc.plan.scale * 100.), false, Vec::new());
     pen.fields(&[("print-from", "Pages"), ("print-to", "to")], &format!("From 1 to {count}. Empty for all."), true);
     let wrong = range.is_none().then(|| format!("Choose pages from 1 to {count} in ascending order."));
     pen.message("print-pages-error", wrong.as_deref(), "status");
@@ -346,10 +363,10 @@ fn worksheet_settings<'e>(
     pen.drop("print-paper", "Paper size", papers, paper.as_deref(), writable);
     let scaling = now("print-scaling", current_scaling(settings).map(Into::into));
     pen.drop("print-scaling", "Change sheet scaling", named(&SCALING.map(|(id, label, _)| (id, label))), scaling.as_deref(), writable);
+    pen.beside("print-apply-percent", "Adjust", writable);
     pen.field("print-percent", "Adjust to %", "From 10 to 400. Empty while the sheet is fitted to pages.", writable);
-    pen.buttons(&[("print-apply-percent", "Adjust", writable)]);
-    pen.fields(&[("print-wide", "Pages wide"), ("print-tall", "tall")], "Empty for as many as it takes.", writable);
-    pen.buttons(&[("print-apply-fit", "Fit", writable)]);
+    pen.beside("print-apply-fit", "Fit", writable);
+    pen.fields(&[("print-wide", "Fit to wide"), ("print-tall", "tall")], "Pages. Empty for as many as it takes.", writable);
     pen.message("print-scaling-error", error("print-apply-fit"), "alert");
     let order = now("print-order", Some(current_page_order(settings).into()));
     pen.drop("print-order", "Page order", named(&PAGE_ORDERS.map(|(id, label, _)| (id, label))), order.as_deref(), writable);
@@ -366,6 +383,11 @@ fn worksheet_settings<'e>(
         }
         pen.section(id, open(id));
         if open(id) {
+            pen.names = match id {
+                "print-edit-margins" => 38.,
+                "print-edit-titles" | "print-edit-breaks" => 72.,
+                _ => 0.,
+            };
             match id {
                 "print-edit-margins" => {
                     for pair in MARGINS.chunks(2) {
@@ -422,6 +444,7 @@ fn worksheet_settings<'e>(
             }
         }
     }
+    pen.names = 0.;
     pen.buttons(&[("print-setup", "Page Setup…", reachable), ("print-titles", "Print Titles…", reachable)]);
 }
 
@@ -594,6 +617,11 @@ pub(super) fn view(session: Session, preview: Preview, print: Callback<()>) -> i
         _ => {}
     });
     let on_key = Callback::new(move |(key, from): (KeyInput, Option<String>)| {
+        // Of an open list it closes the list only: the form keeps that key then.
+        if key.key == "Escape" && !key.composing {
+            cancel(session);
+            return true;
+        }
         let button = from.as_deref().and_then(submits).filter(|_| key.key == "Enter" && !key.composing);
         if let Some(button) = button {
             act(button);
@@ -604,7 +632,7 @@ pub(super) fn view(session: Session, preview: Preview, print: Callback<()>) -> i
         <aside class="dna-print-actions" node_ref=element>
             <Show when=move || ready.get() && size.with(|size| size.0 > 0.)>
                 <FormView form=shown handle=handle on_event=on_event on_key=on_key />
-                {handle.focus(CLOSE)}
+                {handle.focus(PRINT)}
             </Show>
         </aside>
     }
