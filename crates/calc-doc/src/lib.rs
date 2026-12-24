@@ -94,6 +94,7 @@
 
 #![warn(missing_docs)]
 
+mod alternate_styles;
 mod blank;
 mod custom_xml;
 pub use custom_xml::CustomXmlItem;
@@ -276,15 +277,20 @@ pub fn open_with_password(
         Err(other) => return Err(other),
     };
     // A strict workbook is read, and saved, as the transitional package it stands for.
+    let rebuilt = |bytes: Vec<u8>| {
+        let bytes = MemorySource::new(bytes);
+        let bytes = match source.name() {
+            Some(name) => bytes.named(name),
+            None => bytes,
+        };
+        opc::Package::open(Arc::new(bytes), policy)
+    };
     let package = match strict::convert(&package)? {
-        Some(converted) => {
-            let converted = MemorySource::new(converted);
-            let converted = match source.name() {
-                Some(name) => converted.named(name),
-                None => converted,
-            };
-            opc::Package::open(Arc::new(converted), policy)?
-        }
+        Some(converted) => rebuilt(converted)?,
+        None => package,
+    };
+    let package = match alternate_styles::resolve(&package)? {
+        Some(resolved) => rebuilt(resolved)?,
         None => package,
     };
     // An Excel binary workbook is read as the SpreadsheetML package it stands for.

@@ -5533,6 +5533,35 @@ fn dc_7z17s__protect_workbook_greys_what_changes_the_sheets() {
     }
 }
 
+/// Native-only: links the workbook service to open a file over the shell's packet carrier (U0.11).
+#[test]
+fn a_file_saved_with_a_password_asks_for_it_and_opens_with_the_answer() {
+    let file = include_bytes!("../../../crates/calc-doc/tests/fixtures/encrypted/agile.xlsx").to_vec();
+    let page = Page::open();
+    let session = page.session;
+    let name = || session.summary().unwrap().name;
+    let before = name();
+    let answer = |password: &str| {
+        session.open("Locked.xlsx".into(), file.clone());
+        page.settle();
+        assert_eq!(dialog::open(session), Some("open-password"));
+        assert_eq!(dialog::state(session).unwrap().text("protection.password"), "", "nothing is kept from before");
+        assert_eq!(name(), before, "the open workbook stays until the file opens");
+        set(&page, "protection.password", Value::Text(password.into()));
+        let told = dna_shell::workbook::probe(session)["dialog"].to_string();
+        assert!(password.is_empty() || !told.contains(password), "{told}");
+        dialog::accept(session).unwrap();
+        page.settle();
+        dialog::poll(session);
+        assert_eq!(dialog::open(session), None);
+    };
+    answer("wrong");
+    assert_eq!((name(), session.last_refusal()), (before.clone(), Some(calc_skin::Refusal::WrongPassword)));
+    answer("p\u{e4}ssw\u{f6}rd");
+    assert_eq!(name(), "Locked.xlsx");
+    assert_eq!(page.shown(page.at(1, 1)), "42.5");
+}
+
 fn state_of(page: &Page, command: &str) -> dna_kit::commands::CommandState {
     page.session.command_state(&dna_kit::commands::CommandId::from(command)).unwrap()
 }

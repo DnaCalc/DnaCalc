@@ -2729,6 +2729,7 @@ pub fn load_preserving_sheet_ids(
         }
     }
     let context = sheet::Context {
+        date1904: date_system == DateSystem::Date1904,
         shared_strings: &shared_strings,
         cell_formats,
         metadata: &metadata,

@@ -24,6 +24,8 @@ pub struct SpillWork {
     pub cell_reads: u64,
     /// Exact lookups answered from the index of a line searched before.
     pub indexed_searches: u64,
+    /// Sums taken from an earlier SUM of the same range.
+    pub shared_sums: u64,
     /// Lookups of an evaluation's reads among the reads already stamped.
     pub stamp_lookups: u64,
 }
