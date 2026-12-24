@@ -407,7 +407,8 @@ impl Session {
                 let Some(shown) = self.peek(Client::stamp) else { break };
                 if shown.workbook != expected.workbook {
                     input.pending.borrow_mut().clear();
-                } else if shown.model < expected.model {
+                } else if shown.model < expected.model || shown.view < expected.view {
+                    // A range that a password opened changes no cell, only what may be done.
                     break;
                 }
                 input.edit_frame.set(None);
@@ -1470,10 +1471,14 @@ impl Session {
 
     /// Undo and Redo choose cells of their own, so the next keys wait for what they show.
     pub fn operate_in_turn(self, operation: Operation, notice: Option<String>) {
-        let shown = self.before_next_input(move |result: Result<Stamp, Refusal>| if let Ok(stamp) = result {
+        self.operate_then(operation, notice, self.shown_before_next_input());
+    }
+
+    /// For the end of an operation: the keys pressed from now on wait until the page shows its outcome.
+    fn shown_before_next_input(self) -> impl FnOnce(Result<Stamp, Refusal>) + 'static {
+        self.before_next_input(move |result: Result<Stamp, Refusal>| if let Ok(stamp) = result {
             self.inner().type_ahead.edit_frame.set(Some(stamp));
-        });
-        self.operate_then(operation, notice, shown);
+        })
     }
 
     /// The page has just opened and its first workbook is not there yet.
@@ -1570,12 +1575,13 @@ impl Session {
     }
 
     /// Runs the operation `make` builds from the handle of `password`, which goes to the host once and beside it.
+    /// The keys pressed meanwhile wait for its outcome: a range that a password opens takes the next entry.
     pub(crate) fn operate_with_secret(
         self,
         password: Option<String>,
         make: impl FnOnce(Option<calc_skin::SecretHandle>) -> Operation + 'static,
     ) {
-        self.operate_with_secret_then(password, make, |_| {});
+        self.operate_with_secret_then(password, make, self.shown_before_next_input());
     }
 
     /// The same, and `complete` learns how the operation went.
@@ -1589,7 +1595,10 @@ impl Session {
         self.update(|client| {
             client.hold_secret(password, move |held| match held {
                 Ok(handle) => self.operate_then(make(Some(handle)), None, complete),
-                Err(reason) => self.refuse(reason),
+                Err(reason) => {
+                    self.refuse(reason.clone());
+                    complete(Err(reason));
+                }
             });
             Changes::default()
         });

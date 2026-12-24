@@ -23,15 +23,35 @@
   }
 
   // The width of each letter: the runtime lays text out with them. Numbers are ten-thousandths of
-  // the font size. Faces and styles that this computer draws alike share a table.
+  // the font size. Faces and styles that this computer draws alike share a table. Measuring every letter
+  // takes long, so the browser keeps the tables for as long as one text measures the same in every font.
+  var KEPT = "dnacalc.letter-widths.1";
+  var widths = null;
   function letterWidths() {
+    if (widths) { return widths; }
     var canvas = document.createElement("canvas").getContext("2d");
     canvas.fontKerning = "none";
     var ranges = [[0x20, 0x7e], [0xa0, 0x17f], [0x384, 0x3ce], [0x400, 0x45f], [0x2010, 0x2026], [0x20a0, 0x20bf], [0x2190, 0x2193], [0x2460, 0x2473]];
-    var tables = [], known = new Map();
+    var sample = "Hg\u0160\u00e9\u03c0\u0416\u20ac";
+    for (var letter = 0x20; letter < 0x7f; letter++) { sample += String.fromCharCode(letter); }
     function part(number) { return Math.round(number * 10); }
-    function table(face, style) {
-      canvas.font = fontOf(face, style, 1000);
+    var fonts = Object.keys(FACES).map(function (face) {
+      return [face, [0, 1, 2, 3].map(function (style) { return fontOf(face, style, 1000); })];
+    });
+    var mark = navigator.userAgent + JSON.stringify(fonts.map(function (face) {
+      return face[1].map(function (font) {
+        canvas.font = font;
+        var line = canvas.measureText(sample);
+        return [part(line.width), part(line.fontBoundingBoxAscent), part(line.fontBoundingBoxDescent)];
+      });
+    }));
+    try {
+      var kept = JSON.parse(localStorage.getItem(KEPT));
+      if (kept && kept.mark === mark) { return widths = kept.widths; }
+    } catch {}
+    var tables = [], known = new Map();
+    function table(font) {
+      canvas.font = font;
       var line = canvas.measureText("Hg");
       var numbers = [part(line.fontBoundingBoxAscent), part(line.fontBoundingBoxDescent), part(canvas.measureText("\u4e00").width)];
       ranges.forEach(function (range) {
@@ -41,10 +61,9 @@
       if (!known.has(words)) { known.set(words, tables.push(numbers) - 1); }
       return known.get(words);
     }
-    var faces = Object.keys(FACES).map(function (face) {
-      return [face, [0, 1, 2, 3].map(function (style) { return table(face, style); })];
-    });
-    return { ranges: ranges, tables: tables, faces: faces };
+    widths = { ranges: ranges, tables: tables, faces: fonts.map(function (face) { return [face[0], face[1].map(table)]; }) };
+    try { localStorage.setItem(KEPT, JSON.stringify({ mark: mark, widths: widths })); } catch {}
+    return widths;
   }
 
   function draw(canvas, steps, scale, pictures) {
