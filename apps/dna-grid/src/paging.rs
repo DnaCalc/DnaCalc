@@ -58,6 +58,8 @@ struct Paging {
     used: RwSignal<Option<(WorkbookId, Sheet, (u32, u32))>>,
     /// The workbook revision whose cells in use were asked for.
     used_asked: RwSignal<Option<(WorkbookId, Sheet, calc_skin::Revision)>>,
+    /// Whether a window may have more cells than the table can hold.
+    large: RwSignal<bool>,
     /// A scroll bar is held: its reach does not shrink under the pointer.
     held: RwSignal<bool>,
     /// The cells Zoom to Selection shows once the sheet is drawn at the zoom it chose.
@@ -249,7 +251,7 @@ pub(super) fn draw(session: Session, at: Key) -> Area {
 fn fill_viewport(session: Session, area: Area) -> Area {
     let size = session.mounted::<super::GridViewport>().0.get();
     match session.worksheet_geometry() {
-        Live::Ready(answer) => fill(area, &answer.body, size),
+        Live::Ready(answer) => fill(area, &answer.body, size, session.mounted::<Paging>().large.get()),
         _ => area,
     }
 }
@@ -260,7 +262,8 @@ fn read(first: u32, last: u32, frozen: u32) -> u64 {
 }
 
 /// [`fill_viewport`] for a grid of this client size.
-pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i32, i32)) -> Area {
+/// `large` when it may have more cells than the table can hold.
+pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i32, i32), large: bool) -> Area {
     let Area(first, last) = area;
     let measures = super::display_metrics(geometry);
     let scale = super::column_display_scale(geometry.show_formulas);
@@ -270,10 +273,21 @@ pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i
     let rows = measures.row_at(measures.row_start(first.2) + 2.0 * f64::from(height.max(0)), super::LAST_ROW);
     let columns = measures.col_at(measures.col_start(first.3) + 1.5 * f64::from(width.max(0)) / scale, super::LAST_COLUMN);
     let (mut last_row, mut last_column) = (last.2.max(rows), last.3.max(columns));
-    let budget = super::GRID_BUDGET.cells;
     let frozen = (geometry.frozen_rows.min(super::PAGE_ROWS), geometry.frozen_columns.min(super::PAGE_COLUMNS));
     let rows = |last: u32| read(first.2, last, frozen.0);
     let columns = |last: u32| read(first.3, last, frozen.1);
+    let mut budget = super::TABLE_CELLS;
+    if large {
+        // All in view, also when that is more than the table can hold.
+        let view = (
+            measures.row_at(measures.row_start(first.2) + f64::from(height.max(0)), super::LAST_ROW).max(last.2),
+            measures.col_at(measures.col_start(first.3) + f64::from(width.max(0)) / scale, super::LAST_COLUMN).max(last.3),
+        );
+        if rows(view.0) * columns(view.1) > budget {
+            (last_row, last_column) = view;
+            budget = super::GRID_BUDGET.cells;
+        }
+    }
     if rows(last_row) * columns(last_column) > budget {
         let over = rows(last_row).saturating_sub((budget / columns(last_column)).max(1)) as u32;
         last_row = last_row.saturating_sub(over).max(last.2);
@@ -632,6 +646,8 @@ struct Position {
     shown: Area,
     rows: Span,
     columns: Span,
+    /// Whether a window may have more cells than the table can hold.
+    large: bool,
 }
 
 impl Position {
@@ -681,7 +697,7 @@ impl Position {
             &|row| measures.row_start(row));
         let columns = span(first.3, last.3, frozen_columns, left, grid.client_width(), heading_width,
             &|column| measures.col_start(column) * column_scale);
-        Some(Self { at, workbook, measures, column_scale, shown, rows, columns })
+        Some(Self { at, workbook, measures, column_scale, shown, rows, columns, large: session.mounted::<Paging>().large.get_untracked() })
     }
 
     fn row_start(&self, row: u32) -> f64 {
@@ -782,10 +798,11 @@ impl Position {
             area
         }));
         kept.chain(parts())
-            .find(|&area| cells(area) <= super::GRID_BUDGET.cells)
+            .find(|&area| cells(area) <= super::TABLE_CELLS)
             .unwrap_or_else(|| {
                 let mut area = within((0.0, 0.0));
-                let rows = (super::GRID_BUDGET.cells / columns(area)).saturating_sub(u64::from(frozen.0)).max(1) as u32;
+                let most = if self.large { super::GRID_BUDGET.cells } else { super::TABLE_CELLS };
+                let rows = (most / columns(area)).saturating_sub(u64::from(frozen.0)).max(1) as u32;
                 area.1.2 = area.1.2.min(area.0.2 + rows - 1);
                 area
             })
@@ -888,6 +905,15 @@ const JUMP_MS: f64 = 100.0;
 
 pub(super) fn now() -> f64 {
     leptos::web_sys::window().and_then(|window| window.performance()).map_or(0.0, |clock| clock.now())
+}
+
+/// Whether a picture shows the cells, which can be more then than the table can hold.
+pub(super) fn draws_large(session: Session, large: bool) {
+    let held = session.mounted::<Paging>().large;
+    if held.get_untracked() != large {
+        held.set(large);
+        follow(session);
+    }
 }
 
 /// Whether the wheel still moves the view, or a window for it is still to come.
@@ -1190,6 +1216,7 @@ mod tests {
             shown,
             rows: span(shown.0.2, shown.1.2, offset.1, 20.0 * measures.row_height),
             columns: span(shown.0.3, shown.1.3, offset.0, 10.0 * measures.width(1)),
+            large: true,
             measures,
         }
     }
@@ -1223,10 +1250,25 @@ mod tests {
             for row in [80, 400] {
                 let Area(first, last) = at.window((0.0, at.row_start(row)), AROUND, Some((1, 84)));
                 assert_eq!((first.3, last.3), (1, 84));
-                assert!(read(first.2, last.2, frozen) * 84 <= super::super::GRID_BUDGET.cells, "{first:?} {last:?}");
+                assert!(read(first.2, last.2, frozen) * 84 <= super::super::TABLE_CELLS, "{first:?} {last:?}");
                 assert!(first.2 <= row && last.2 >= row + 89, "{first:?} {last:?}");
             }
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_a_picture_shows_all_in_view_at_the_smallest_zoom() {
+        // 10% on a screen of 1920 x 1080: 318 columns and 400 rows in view.
+        let mut at = position(Area(Key(1, 1, 1, 1), Key(1, 1, 400, 318)), (0.0, 0.0));
+        at.rows.available = 400.0 * at.measures.row_height;
+        at.columns.available = 318.0 * at.measures.width(1);
+        let Area(first, last) = at.window((0.0, at.row_start(1000)), AROUND, None);
+        assert!(first.2 <= 1000 && last.2 >= 1399 && last.3 >= 318, "{first:?} {last:?}");
+        // Without a picture the table must hold the window.
+        at.large = false;
+        let Area(first, last) = at.window((0.0, at.row_start(1000)), AROUND, None);
+        assert!(read(first.2, last.2, 0) * read(first.3, last.3, 0) <= super::super::TABLE_CELLS, "{first:?} {last:?}");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

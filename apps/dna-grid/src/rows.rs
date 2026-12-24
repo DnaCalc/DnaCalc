@@ -196,10 +196,11 @@ impl Waiting {
     const AT_ONCE: usize = 8;
 
     /// Marks those of `rows` that wait. `None` for `pace` when no row may; `Some(false)` while a scroll goes on.
-    /// `needed` are rows that something uses at once. The answer says whether any waits.
-    pub fn mark(&mut self, rows: &mut [Row], pace: Option<bool>, needed: impl Fn(&Row) -> bool) -> bool {
+    /// `needed` are rows that something uses at once. Without `all` only those are ever made: there are too many cells for
+    /// the table. The answer says whether any waits.
+    pub fn mark(&mut self, rows: &mut [Row], pace: Option<bool>, all: bool, needed: impl Fn(&Row) -> bool) -> bool {
         let before = std::mem::take(&mut self.whole);
-        let mut left = if pace == Some(true) { Self::AT_ONCE } else { 0 };
+        let mut left = if all && pace == Some(true) { Self::AT_ONCE } else { 0 };
         let middle = rows.get(rows.len() / 2).map_or(0, |row| row.row);
         let made = std::mem::take(&mut self.made);
         self.frame += 1;
@@ -223,7 +224,7 @@ impl Waiting {
                 self.whole.insert(row.row, row.version);
             }
         }
-        waits
+        waits && (all || pace == Some(false))
     }
 }
 
@@ -670,17 +671,21 @@ mod tests {
         let bare = |rows: &[Row]| rows.iter().filter(|row| row.bare).map(|row| row.row).collect::<Vec<_>>();
         let mut waiting = Waiting::default();
         let mut rows = drawn((1, 20), Vec::new(), &[]);
-        assert!(!waiting.mark(&mut rows, None, |_| false));
+        assert!(!waiting.mark(&mut rows, None, true, |_| false));
         assert_eq!(bare(&rows), Vec::<u32>::new());
         // Four new rows come into view: one is needed, and those drawn before stay.
         let mut rows = drawn((5, 24), Vec::new(), &rows);
-        assert!(waiting.mark(&mut rows, Some(false), |row| row.row == 22));
+        assert!(waiting.mark(&mut rows, Some(false), true, |row| row.row == 22));
         assert_eq!(bare(&rows), [21, 23, 24]);
-        assert!(!waiting.mark(&mut rows, Some(true), |_| false));
+        assert!(!waiting.mark(&mut rows, Some(true), true, |_| false));
         // Another place on the sheet: at rest the middle comes first.
         let mut rows = drawn((101, 120), Vec::new(), &rows);
-        assert!(waiting.mark(&mut rows, Some(true), |_| false));
+        assert!(waiting.mark(&mut rows, Some(true), true, |_| false));
         assert_eq!(bare(&rows), [101, 102, 103, 104, 105, 106, 115, 116, 117, 118, 119, 120]);
+        // With too many cells for the table only the row that is needed is made, and nothing is awaited.
+        let mut rows = drawn((201, 220), Vec::new(), &rows);
+        assert!(!waiting.mark(&mut rows, Some(true), false, |row| row.row == 210));
+        assert_eq!(bare(&rows).len(), 19);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -691,7 +696,7 @@ mod tests {
         let mut made = std::collections::BTreeSet::new();
         for _ in 0..3 {
             rows.iter_mut().for_each(|row| row.version += 100);
-            waiting.mark(&mut rows, Some(true), |_| false);
+            waiting.mark(&mut rows, Some(true), true, |_| false);
             made.extend(rows.iter().filter(|row| !row.bare).map(|row| row.row));
         }
         assert_eq!(made.len(), 20);
