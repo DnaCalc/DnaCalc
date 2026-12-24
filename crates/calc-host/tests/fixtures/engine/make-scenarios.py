@@ -777,6 +777,24 @@ def iteration_dynamic_readers():
          "branch of an IF, before and after it, with their own readers.", [{"name": "D", "cells": cells}], steps, iteration=[True, 1, 1e-9])
 
 
+def iteration_state_text():
+    """A cell that keeps a tick and a balance in one text, with its readers above it and below it (the StockTicked sample)."""
+    def balance(state, tick):
+        first = f'FIND("|",{state})'; second = f'FIND("|",{state},{first}+1)'
+        stamp = f'IFERROR(LEFT({state},{first}-1),"")'
+        current = f'--MID({state},{first}+1,{second}-{first}-1)'; previous = f'--MID({state},{second}+1,32767)'
+        return [f'=IF({stamp}=B7&":"&{tick},{state},IF({tick}=0,B7&":0|"&B2&"|"&B2,IF({stamp}=B7&":"&({tick}-1),'
+                f'B7&":"&{tick}&"|"&MAX(0,{current}-B3)&"|"&{current},{state})))', "=" + current, "=" + previous]
+    above, below = balance("B11", "B8"), balance("D9", "D8")
+    cells = {"B2": 400, "B3": 100, "B6": 0, "B7": 0, "B8": "=B6", "D8": "=B6",
+             "B9": above[1], "B10": above[2], "B11": above[0], "D9": below[0], "D10": below[1], "D11": below[2]}
+    steps = [["set", "S!Z9", 1], ["calculate"], ["calculate-full"], ["calculate-rebuild"], ["set", "S!B6", 1], ["calculate"], ["set", "S!B3", 40],
+             ["calculate-full"], ["set", "S!B6", 2], ["calculate-rebuild"], ["set", "S!B7", 1], ["set", "S!B6", 0], ["calculate"],
+             ["formula", "S!B11", above[0]], ["calculate-full"], ["formula", "S!D9", below[0]], ["calculate-full"]]
+    case("iteration-state-text", ["circular", "iteration"], "A cell that keeps a tick and a balance in one text, with its readers above it "
+         "and below it.", [{"name": "S", "cells": cells}], steps, iteration=[True, 1, 0.001])
+
+
 def async_xll():
     cells = {"A1": 3, "A2": 7, "B1": "=AsyncUI(A1,300)", "C1": "=B1*2", "D1": "=XBefore(A1)+AsyncUI(A1+1,300)", "E1": "=XAfter(D1+1)", "F1": "=A1*10",
              "B2": "=AsyncUI(A2,300)+B1", "C2": "=SUM(B1:B2)", "A4": "=AsyncUI(AsyncUI(A1,200)+1,200)", "B4": "=IF(A1>4,AsyncUI(A2,300),-1)"}
@@ -1049,7 +1067,7 @@ def functions_compat():
                    "byte and regular-expression text functions over inputs that change one at a time.", inputs, items, domains, 3, extra)
 
 
-ALL = [missing_sheet, manual_sheets, manual_names, manual_spills, manual_iteration, manual_range_ops, countblank_blocks, legacy_arrays, async_xll, rtd, manual_entry, ref3d_cases, sheet_quotes, iteration_reader, iteration_two_circles, iteration_two_circles_sheets, iteration_accumulate, iteration_generated, iteration_dynamic_readers, functions_compat, chain_long, diamond_fan, cross_sheet, names, tables, spills, dynamic_refs, conditional, whole_column, manual_calc, iteration,
+ALL = [missing_sheet, manual_sheets, manual_names, manual_spills, manual_iteration, manual_range_ops, countblank_blocks, legacy_arrays, async_xll, rtd, manual_entry, ref3d_cases, sheet_quotes, iteration_reader, iteration_two_circles, iteration_two_circles_sheets, iteration_accumulate, iteration_generated, iteration_dynamic_readers, iteration_state_text, functions_compat, chain_long, diamond_fan, cross_sheet, names, tables, spills, dynamic_refs, conditional, whole_column, manual_calc, iteration,
        volatile, data_table_authored, data_table, structure_refs, fill_sort_copy, edit_types, edit_number_limits, sheet_refs, sheet_names, functions_financial, functions_statistical, functions_engineering, functions_math, functions_text,
        functions_date, functions_lookup]
 

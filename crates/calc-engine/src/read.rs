@@ -1857,19 +1857,22 @@ impl<'a> WorkbookReader<'a> {
         } else {
             self.view.standing_at(node, at)
         };
-        if matches!(standing, NodeStanding::Pending | NodeStanding::Staged(_))
-            && let Some(sweep) = self.view.iterates.filter(|sweep| sweep.contains(node))
-        {
-            let start = self
+        let swept = match (&standing, self.view.iterates) {
+            (NodeStanding::Pending | NodeStanding::Staged(_), Some(sweep)) => {
+                sweep.get(node).map(|value| (sweep, value))
+            }
+            _ => None,
+        };
+        if let Some((sweep, value)) = swept {
+            let reader = self
                 .view
                 .caller
-                .is_none_or(|reader| sweep.reads_start(self.view.state, node, reader));
-            if start {
-                let value = sweep.start(node);
-                if value.is_some() {
+                .map(|reader| crate::recalc::live_anchor(self.view.state, reader));
+            if reader.is_none_or(|reader| sweep.reads_start(at, reader)) {
+                if value.start.is_some() {
                     self.iterative_read(at, crate::contract::IterationReadKind::PriorPass);
                 }
-                return Ok(value);
+                return Ok(value.start.as_ref());
             }
             if matches!(standing, NodeStanding::Pending) {
                 // The reader is in the sweep whether or not this value has come.
@@ -1886,8 +1889,7 @@ impl<'a> WorkbookReader<'a> {
                 {
                     return Err(Unread::Kept);
                 }
-                if result.calculated().is_some()
-                    && self.view.iterates.is_some_and(|sweep| sweep.contains(node))
+                if result.calculated().is_some() && swept.is_some()
                 {
                     self.iterative_read(at, crate::contract::IterationReadKind::CurrentPass);
                 }
@@ -3120,20 +3122,20 @@ impl CachedReadLease {
             .collect();
         // An iterative callback observes the current sweep's scalar values,
         // including its own seed before its first evaluation.
-        let reads_start =
-            |node| iterates.is_some_and(|(sweep, reader)| {
-                sweep.contains(node) && sweep.reads_start(state, node, reader)
-            });
-        let swept = iterates.into_iter().flat_map(|(sweep, _)| {
-            sweep.members().map(move |node| (sweep, node))
-        });
-        for (sweep, node) in swept {
-            let value = if reads_start(node) { sweep.start(node) } else { sweep.now(node) };
+        let reads_start = |node| {
+            iterates.is_some_and(|(sweep, reader)| {
+                let at = |node| crate::recalc::live_anchor(state, node);
+                sweep.contains(node) && sweep.reads_start(at(node), at(reader))
+            })
+        };
+        for (node, value) in iterates.into_iter().flat_map(|(sweep, _)| sweep.iter()) {
+            let value = if reads_start(node) { &value.start } else { &value.now };
             let Some(record) = state.node(node) else {
                 continue;
             };
             let at = record.anchor();
             let nonscalar = value
+                .as_ref()
                 .is_some_and(|value| value.as_array().is_some())
                 || inputs
                     .definitions()

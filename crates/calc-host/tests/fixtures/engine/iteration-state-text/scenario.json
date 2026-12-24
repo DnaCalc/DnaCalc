@@ -1,0 +1,104 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "iteration-state-text",
+ "shape": [
+  "circular",
+  "iteration"
+ ],
+ "description": "A cell that keeps a tick and a balance in one text, with its readers above it and below it.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "S",
+    "cells": {
+     "B2": 400,
+     "B3": 100,
+     "B6": 0,
+     "B7": 0,
+     "B8": "=B6",
+     "D8": "=B6",
+     "B9": "=--MID(B11,FIND(\"|\",B11)+1,FIND(\"|\",B11,FIND(\"|\",B11)+1)-FIND(\"|\",B11)-1)",
+     "B10": "=--MID(B11,FIND(\"|\",B11,FIND(\"|\",B11)+1)+1,32767)",
+     "B11": "=IF(IFERROR(LEFT(B11,FIND(\"|\",B11)-1),\"\")=B7&\":\"&B8,B11,IF(B8=0,B7&\":0|\"&B2&\"|\"&B2,IF(IFERROR(LEFT(B11,FIND(\"|\",B11)-1),\"\")=B7&\":\"&(B8-1),B7&\":\"&B8&\"|\"&MAX(0,--MID(B11,FIND(\"|\",B11)+1,FIND(\"|\",B11,FIND(\"|\",B11)+1)-FIND(\"|\",B11)-1)-B3)&\"|\"&--MID(B11,FIND(\"|\",B11)+1,FIND(\"|\",B11,FIND(\"|\",B11)+1)-FIND(\"|\",B11)-1),B11)))",
+     "D9": "=IF(IFERROR(LEFT(D9,FIND(\"|\",D9)-1),\"\")=B7&\":\"&D8,D9,IF(D8=0,B7&\":0|\"&B2&\"|\"&B2,IF(IFERROR(LEFT(D9,FIND(\"|\",D9)-1),\"\")=B7&\":\"&(D8-1),B7&\":\"&D8&\"|\"&MAX(0,--MID(D9,FIND(\"|\",D9)+1,FIND(\"|\",D9,FIND(\"|\",D9)+1)-FIND(\"|\",D9)-1)-B3)&\"|\"&--MID(D9,FIND(\"|\",D9)+1,FIND(\"|\",D9,FIND(\"|\",D9)+1)-FIND(\"|\",D9)-1),D9)))",
+     "D10": "=--MID(D9,FIND(\"|\",D9)+1,FIND(\"|\",D9,FIND(\"|\",D9)+1)-FIND(\"|\",D9)-1)",
+     "D11": "=--MID(D9,FIND(\"|\",D9,FIND(\"|\",D9)+1)+1,32767)"
+    }
+   }
+  ],
+  "iteration": [
+   true,
+   1,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "S!Z9",
+   1
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "calculate-rebuild"
+  ],
+  [
+   "set",
+   "S!B6",
+   1
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "set",
+   "S!B3",
+   40
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "set",
+   "S!B6",
+   2
+  ],
+  [
+   "calculate-rebuild"
+  ],
+  [
+   "set",
+   "S!B7",
+   1
+  ],
+  [
+   "set",
+   "S!B6",
+   0
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "formula",
+   "S!B11",
+   "=IF(IFERROR(LEFT(B11,FIND(\"|\",B11)-1),\"\")=B7&\":\"&B8,B11,IF(B8=0,B7&\":0|\"&B2&\"|\"&B2,IF(IFERROR(LEFT(B11,FIND(\"|\",B11)-1),\"\")=B7&\":\"&(B8-1),B7&\":\"&B8&\"|\"&MAX(0,--MID(B11,FIND(\"|\",B11)+1,FIND(\"|\",B11,FIND(\"|\",B11)+1)-FIND(\"|\",B11)-1)-B3)&\"|\"&--MID(B11,FIND(\"|\",B11)+1,FIND(\"|\",B11,FIND(\"|\",B11)+1)-FIND(\"|\",B11)-1),B11)))"
+  ],
+  [
+   "calculate-full"
+  ],
+  [
+   "formula",
+   "S!D9",
+   "=IF(IFERROR(LEFT(D9,FIND(\"|\",D9)-1),\"\")=B7&\":\"&D8,D9,IF(D8=0,B7&\":0|\"&B2&\"|\"&B2,IF(IFERROR(LEFT(D9,FIND(\"|\",D9)-1),\"\")=B7&\":\"&(D8-1),B7&\":\"&D8&\"|\"&MAX(0,--MID(D9,FIND(\"|\",D9)+1,FIND(\"|\",D9,FIND(\"|\",D9)+1)-FIND(\"|\",D9)-1)-B3)&\"|\"&--MID(D9,FIND(\"|\",D9)+1,FIND(\"|\",D9,FIND(\"|\",D9)+1)-FIND(\"|\",D9)-1),D9)))"
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}
