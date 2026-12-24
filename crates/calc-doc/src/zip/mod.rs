@@ -8,6 +8,12 @@
 //! has the CRC-32 it had when it was opened. The bytes before the central directory that no entry
 //! stores are counted, since a save does not write them.
 //!
+//! Real programs also write archives that say the same in another way: ZIP64 records and data
+//! descriptors for sizes that fit in 32 bits, names with `\\` between their folders, and local
+//! headers whose flags differ from the central record's in the UTF-8, compression level or data
+//! descriptor bits. They are read under the same limits and marked [`Archive::irregular`], and the
+//! package layer then rebuilds the archive in the usual form.
+//!
 //! A payload is read into memory only when its entry's content is read, and only when its
 //! compressed size is within what its declared size allows ([`deflate_bound`] for a deflated
 //! entry; a stored entry's compressed size equals its declared size, checked at open), so reading
@@ -31,10 +37,15 @@ const LOCAL_SIGNATURE: u32 = 0x0403_4b50;
 const DESCRIPTOR_SIGNATURE: u32 = 0x0807_4b50;
 const END_LEN: usize = 22;
 const ZIP64_LOCATOR_LEN: u64 = 20;
+const ZIP64_END_SIGNATURE: u32 = 0x0606_4b50;
+const ZIP64_END_LEN: usize = 56;
+const ZIP64_EXTRA: u16 = 1;
 const CENTRAL_LEN: usize = 46;
 const LOCAL_LEN: usize = 30;
 const MAX_COMMENT: usize = 0xFFFF;
 const FLAG_ENCRYPTED: u16 = 1;
+/// The two bits that tell how hard the compressor tried.
+const FLAG_LEVEL: u16 = 0b110;
 const FLAG_DESCRIPTOR: u16 = 1 << 3;
 const FLAG_STRONG_ENCRYPTION: u16 = 1 << 6;
 const FLAG_UTF8: u16 = 1 << 11;
@@ -84,6 +95,9 @@ pub(crate) struct Archive {
     /// The bytes before the central directory that lie in no entry's stored bytes: before the
     /// first entry, between two entries or after the last one.
     pub(crate) unreferenced_bytes: u64,
+    /// The archive holds a record a save cannot copy as it is (ZIP64, a name with `\\`, a local
+    /// header whose flags differ from the central record's).
+    pub(crate) irregular: bool,
 }
 
 fn le16(bytes: &[u8], at: usize) -> u16 {
@@ -92,6 +106,10 @@ fn le16(bytes: &[u8], at: usize) -> u16 {
 
 fn le32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+fn le64(bytes: &[u8], at: usize) -> u64 {
+    u64::from(le32(bytes, at)) | u64::from(le32(bytes, at + 4)) << 32
 }
 
 fn read(source: &dyn PackageRead, offset: u64, len: usize) -> Result<Vec<u8>, SourceError> {
@@ -127,47 +145,45 @@ pub(crate) fn read_archive(
         });
     }
     let (end_offset, end) = read_end_record(source, length)?;
-    let disk = le16(&end, 4);
-    let directory_disk = le16(&end, 6);
-    let disk_entries = le16(&end, 8);
-    let total = le16(&end, 10);
-    let directory_size = le32(&end, 12);
-    let directory_offset = le32(&end, 16);
-    if disk_entries == u16::MAX
-        || total == u16::MAX
-        || directory_size == u32::MAX
-        || directory_offset == u32::MAX
-    {
+    let mut place = Directory {
+        disk: u32::from(le16(&end, 4)),
+        directory_disk: u32::from(le16(&end, 6)),
+        disk_entries: u64::from(le16(&end, 8)),
+        total: u64::from(le16(&end, 10)),
+        size: u64::from(le32(&end, 12)),
+        offset: u64::from(le32(&end, 16)),
+        end: end_offset,
+    };
+    let saturated = place.disk_entries == u64::from(u16::MAX)
+        || place.total == u64::from(u16::MAX)
+        || place.size == u64::from(u32::MAX)
+        || place.offset == u64::from(u32::MAX);
+    let zip64 = saturated || place.offset + place.size != end_offset;
+    if zip64 && !read_zip64_end(source, &mut place)? && saturated {
         return Err(OpenError::Zip64Archive);
     }
-    if disk != 0 || directory_disk != 0 || disk_entries != total {
+    if place.disk != 0 || place.directory_disk != 0 || place.disk_entries != place.total {
         return Err(OpenError::SpannedArchive);
     }
-    if u32::from(total) > limits.max_entries {
+    if place.total > u64::from(limits.max_entries) {
         return Err(OpenError::TooManyEntries {
-            declared: u64::from(total),
+            declared: place.total,
             limit: limits.max_entries,
         });
     }
-    let directory_offset = u64::from(directory_offset);
-    if directory_offset + u64::from(directory_size) != end_offset {
-        if end_offset >= ZIP64_LOCATOR_LEN {
-            let locator =
-                read(source, end_offset - ZIP64_LOCATOR_LEN, 4).map_err(OpenError::Source)?;
-            if le32(&locator, 0) == ZIP64_LOCATOR_SIGNATURE {
-                return Err(OpenError::Zip64Archive);
-            }
-        }
+    if place.offset.checked_add(place.size) != Some(place.end) {
         return Err(malformed(
             end_offset,
             "the central directory does not end where the end record starts",
         ));
     }
+    let directory_offset = place.offset;
+    let mut irregular = zip64;
     let directory =
-        read(source, directory_offset, directory_size as usize).map_err(OpenError::Source)?;
-    let mut entries = read_central_directory(&directory, directory_offset, total, limits)?;
+        read(source, directory_offset, place.size as usize).map_err(OpenError::Source)?;
+    let mut entries = read_central_directory(&directory, directory_offset, place.total, limits, &mut irregular)?;
     for entry in &mut entries {
-        read_local_header(source, entry, directory_offset)?;
+        irregular |= read_local_header(source, entry, directory_offset)?;
     }
     check_overlaps(&entries)?;
     for entry in &mut entries {
@@ -180,6 +196,7 @@ pub(crate) fn read_archive(
         entries,
         comment: end[END_LEN..].to_vec(),
         unreferenced_bytes: directory_offset - stored,
+        irregular,
     })
 }
 
@@ -202,13 +219,82 @@ fn read_end_record(source: &dyn PackageRead, length: u64) -> Result<(u64, Vec<u8
     Ok((tail_start + at as u64, tail[at..].to_vec()))
 }
 
+/// Where the end record, and the ZIP64 one before it, put the central directory.
+struct Directory {
+    disk: u32,
+    directory_disk: u32,
+    disk_entries: u64,
+    total: u64,
+    size: u64,
+    offset: u64,
+    /// The offset of the first record after the central directory.
+    end: u64,
+}
+
+/// Replaces `place` by what the ZIP64 end record says, when a ZIP64 locator stands before the end
+/// record (APPNOTE 4.3.14 and 4.3.15); returns whether one does.
+fn read_zip64_end(source: &dyn PackageRead, place: &mut Directory) -> Result<bool, OpenError> {
+    let Some(locator_offset) = place.end.checked_sub(ZIP64_LOCATOR_LEN) else {
+        return Ok(false);
+    };
+    let locator = read(source, locator_offset, ZIP64_LOCATOR_LEN as usize).map_err(OpenError::Source)?;
+    if le32(&locator, 0) != ZIP64_LOCATOR_SIGNATURE {
+        return Ok(false);
+    }
+    let offset = le64(&locator, 8);
+    if le32(&locator, 4) != 0 || le32(&locator, 16) > 1 {
+        return Err(OpenError::SpannedArchive);
+    }
+    if offset.checked_add(ZIP64_END_LEN as u64).is_none_or(|end| end > locator_offset) {
+        return Err(OpenError::Zip64Archive);
+    }
+    let record = read(source, offset, ZIP64_END_LEN).map_err(OpenError::Source)?;
+    if le32(&record, 0) != ZIP64_END_SIGNATURE || offset.checked_add(12 + le64(&record, 4)) != Some(locator_offset) {
+        return Err(OpenError::Zip64Archive);
+    }
+    *place = Directory {
+        disk: le32(&record, 16),
+        directory_disk: le32(&record, 20),
+        disk_entries: le64(&record, 24),
+        total: le64(&record, 32),
+        size: le64(&record, 40),
+        offset: le64(&record, 48),
+        end: offset,
+    };
+    Ok(true)
+}
+
+/// The sizes and local header offset of a central record or local header whose 32-bit fields are
+/// `fields`: each field that is `u32::MAX` stands in the ZIP64 extra field of `extra`, in this
+/// order (APPNOTE 4.5.3). `None` when it does not, or does not fit in 32 bits.
+fn zip64_values<const N: usize>(mut fields: [u32; N], extra: &[u8]) -> Option<[u32; N]> {
+    let mut at = 0;
+    let values = loop {
+        let header = extra.get(at..at + 4)?;
+        let len = usize::from(le16(header, 2));
+        let body = extra.get(at + 4..at + 4 + len)?;
+        if le16(header, 0) == ZIP64_EXTRA {
+            break body;
+        }
+        at += 4 + len;
+    };
+    let mut at = 0;
+    for field in fields.iter_mut().filter(|field| **field == u32::MAX) {
+        let value = values.get(at..at + 8)?;
+        *field = u32::try_from(le64(value, 0)).ok().filter(|value| *value != u32::MAX)?;
+        at += 8;
+    }
+    Some(fields)
+}
+
 fn read_central_directory(
     directory: &[u8],
     directory_offset: u64,
-    total: u16,
+    total: u64,
     limits: &PackageLimits,
+    irregular: &mut bool,
 ) -> Result<Vec<Entry>, OpenError> {
-    let mut entries = Vec::with_capacity(usize::from(total));
+    let mut entries = Vec::new();
     let mut seen = BTreeSet::new();
     let mut declared_total: u64 = 0;
     let mut at = 0usize;
@@ -226,13 +312,13 @@ fn read_central_directory(
         let flags = le16(header, 8);
         let method = le16(header, 10);
         let crc32 = le32(header, 16);
-        let compressed_size = le32(header, 20);
-        let uncompressed_size = le32(header, 24);
+        let mut compressed_size = le32(header, 20);
+        let mut uncompressed_size = le32(header, 24);
         let name_len = usize::from(le16(header, 28));
         let record_len =
             CENTRAL_LEN + name_len + usize::from(le16(header, 30)) + usize::from(le16(header, 32));
         let disk_start = le16(header, 34);
-        let local_offset = le32(header, CENTRAL_LOCAL_OFFSET_AT);
+        let mut local_offset = le32(header, CENTRAL_LOCAL_OFFSET_AT);
         let record = directory.get(at..at + record_len).ok_or_else(|| {
             malformed(record_offset, "the central directory ends inside a record")
         })?;
@@ -241,10 +327,10 @@ fn read_central_directory(
                 offset: record_offset,
             },
         )?;
-        name::check(&name).map_err(|reason| OpenError::UnsafeEntryName {
-            name: name.clone(),
-            reason,
-        })?;
+        let usual = name.replace('\\', "/");
+        *irregular |= usual != name;
+        name::check(&usual).map_err(|reason| OpenError::UnsafeEntryName { name, reason })?;
+        let name = usual;
         if flags & (FLAG_ENCRYPTED | FLAG_STRONG_ENCRYPTION | FLAG_MASKED_HEADER) != 0 {
             return Err(OpenError::EncryptedEntry { name });
         }
@@ -255,7 +341,11 @@ fn read_central_directory(
         };
         if compressed_size == u32::MAX || uncompressed_size == u32::MAX || local_offset == u32::MAX
         {
-            return Err(OpenError::Zip64Archive);
+            let extra = &record[CENTRAL_LEN + name_len..][..usize::from(le16(header, 30))];
+            let fields = [uncompressed_size, compressed_size, local_offset];
+            [uncompressed_size, compressed_size, local_offset] =
+                zip64_values(fields, extra).ok_or(OpenError::Zip64Archive)?;
+            *irregular = true;
         }
         if disk_start != 0 {
             return Err(OpenError::SpannedArchive);
@@ -327,12 +417,13 @@ fn read_central_directory(
 }
 
 /// Checks an entry's local header against its central record and locates its payload and data
-/// descriptor, all before the central directory.
+/// descriptor, all before the central directory. Returns whether the header is one a save cannot
+/// copy.
 fn read_local_header(
     source: &dyn PackageRead,
     entry: &mut Entry,
     directory_offset: u64,
-) -> Result<(), OpenError> {
+) -> Result<bool, OpenError> {
     let offset = u64::from(entry.local_offset);
     let header = read(source, offset, LOCAL_LEN).map_err(OpenError::Source)?;
     if le32(&header, 0) != LOCAL_SIGNATURE {
@@ -343,7 +434,9 @@ fn read_local_header(
     }
     let central = &entry.central_record;
     let flags = le16(&header, 6);
-    if flags != le16(central, 8) || le16(&header, 8) != le16(central, 10) {
+    let harmless = FLAG_DESCRIPTOR | FLAG_LEVEL | FLAG_UTF8;
+    let mut irregular = flags != le16(central, 8);
+    if (flags ^ le16(central, 8)) & !harmless != 0 || le16(&header, 8) != le16(central, 10) {
         return Err(malformed(
             offset,
             "a local header's flags or method differ from its central record's",
@@ -367,11 +460,20 @@ fn read_local_header(
             "a local header's name differs from its central record's",
         ));
     }
+    // What follows the payload is the local header's to say.
     let descriptor = flags & FLAG_DESCRIPTOR != 0;
+    let mut sizes = [le32(&header, 22), le32(&header, 18)];
+    let wide = sizes.contains(&u32::MAX);
+    if wide {
+        let extra = read(source, name_offset + name_len as u64, usize::from(le16(&header, 28)))
+            .map_err(OpenError::Source)?;
+        sizes = zip64_values(sizes, &extra).ok_or(OpenError::Zip64Archive)?;
+        irregular = true;
+    }
     let agrees = |local: u32, declared: u32| local == declared || (descriptor && local == 0);
     if !agrees(le32(&header, 14), entry.crc32)
-        || !agrees(le32(&header, 18), entry.compressed_size)
-        || !agrees(le32(&header, 22), entry.uncompressed_size)
+        || !agrees(sizes[1], entry.compressed_size)
+        || !agrees(sizes[0], entry.uncompressed_size)
     {
         return Err(malformed(
             offset,
@@ -380,7 +482,7 @@ fn read_local_header(
     }
     let mut span_end = payload_end;
     if descriptor {
-        let available = (directory_offset - payload_end).min(16) as usize;
+        let available = (directory_offset - payload_end).min(24) as usize;
         let bytes = read(source, payload_end, available).map_err(OpenError::Source)?;
         let declares = |at: usize| {
             bytes.len() >= at + 12
@@ -388,8 +490,24 @@ fn read_local_header(
                 && le32(&bytes, at + 4) == entry.compressed_size
                 && le32(&bytes, at + 8) == entry.uncompressed_size
         };
-        if bytes.len() >= 4 && le32(&bytes, 0) == DESCRIPTOR_SIGNATURE && declares(4) {
+        // APPNOTE 4.3.9.2: a ZIP64 entry's descriptor gives its sizes in 8 bytes each. Some
+        // programs write that form for an entry without a ZIP64 extra field.
+        let declares_wide = |at: usize| {
+            bytes.len() >= at + 20
+                && le32(&bytes, at) == entry.crc32
+                && le64(&bytes, at + 4) == u64::from(entry.compressed_size)
+                && le64(&bytes, at + 12) == u64::from(entry.uncompressed_size)
+        };
+        let signed = bytes.len() >= 4 && le32(&bytes, 0) == DESCRIPTOR_SIGNATURE;
+        // The wide form first: a narrow one reads as a wide one's start when a size is zero.
+        if signed && declares_wide(4) {
+            span_end += 24;
+            irregular = true;
+        } else if signed && declares(4) {
             span_end += 16;
+        } else if declares_wide(0) {
+            span_end += 20;
+            irregular = true;
         } else if declares(0) {
             span_end += 12;
         } else {
@@ -401,7 +519,7 @@ fn read_local_header(
     }
     entry.payload_offset = payload_offset;
     entry.span_end = span_end;
-    Ok(())
+    Ok(irregular)
 }
 
 fn check_overlaps(entries: &[Entry]) -> Result<(), OpenError> {
