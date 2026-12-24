@@ -137,6 +137,9 @@ pub enum ConditionalChange {
     },
     /// Add a rule above the others, as Excel's New Rule does. A macro's `FormatConditions.Add` puts it below them.
     First(Box<ConditionalChange>),
+    /// Put another condition or visual in the place of the selected rule, which keeps its priority, its format and
+    /// whether it stops.
+    Replace(Box<ConditionalChange>),
     /// Keep the rules at these source indices, in the requested priority order.
     /// Rules whose indices are omitted are removed in the same edit.
     Arrange { order: Vec<u32> },
@@ -2377,8 +2380,18 @@ pub(crate) fn conditional_edits(
         Ok(areas)
     };
     let mut staged_styles = None;
+    let mut replaced = None;
     let (change, first) = match change {
         ConditionalChange::First(change) => (*change, true),
+        ConditionalChange::Replace(change) => {
+            let held = index.and_then(|index| rules.get(index as usize)).ok_or("Select a rule first")?;
+            let parsed = crate::conditional_rule(held)?;
+            if parsed.extension_id.is_some() {
+                return Err("Editing extension-backed rules is unavailable; the imported rule is preserved (dc-971p)".into());
+            }
+            replaced = Some((held.priority, held.stop, parsed.dxf));
+            (*change, false)
+        }
         change => (change, false),
     };
     let added = match &change {
@@ -2455,7 +2468,14 @@ pub(crate) fn conditional_edits(
         }
         _ => None,
     };
-    if let Some(mut source) = added {
+    if let Some((mut source, (priority, stop, dxf))) = added.clone().zip(replaced) {
+        if let (ConditionalChange::Condition { .. }, Some(dxf)) = (&change, dxf) {
+            source = calc_doc::conditional_with_dxf(&source, dxf)?;
+        }
+        (source.priority, source.stop, source.authored) = (priority, stop, true);
+        rules[index.expect("a rule was found there") as usize] = source;
+        staged_styles = None;
+    } else if let Some(mut source) = added {
         source.priority = rules
             .iter()
             .map(|r| r.priority)

@@ -145,7 +145,7 @@ impl WorkbookAutomation {
         handlers.on("Borders", "Item", InvokeKind::Get, Self::borders_item);
         handlers.on("Borders", "_Default", InvokeKind::Get, Self::borders_item);
         for interface in ["Borders", "Border"] {
-            for member in ["LineStyle", "Weight", "Color", "ColorIndex"] {
+            for member in ["LineStyle", "Weight", "Color", "ColorIndex", "ThemeColor", "TintAndShade"] {
                 handlers.on(
                     interface,
                     member,
@@ -235,7 +235,7 @@ impl WorkbookAutomation {
                 ));
             };
             let host = session.host();
-            let mut uniform: Option<i32> = None;
+            let mut uniform: Option<f64> = None;
             for edge in edge_list(index) {
                 for area in range.areas() {
                     let strips = match strips(*area, edge) {
@@ -248,7 +248,12 @@ impl WorkbookAutomation {
                             .map_err(|r| AutoError::not_modelled(r, OWNER))?;
                         for at in samples {
                             let border = cell_border(host, host.cell_style(at))?;
-                            let value = edge_property(host, side(border, strip.edge), member)?;
+                            let side = side(border, strip.edge);
+                            let value = if member == "TintAndShade" {
+                                f64::from(super::read_style_tint(side.and_then(|side| side.color.as_ref()))?)
+                            } else {
+                                f64::from(edge_property(host, side, member)?)
+                            };
                             if uniform.is_some_and(|prior| prior != value) {
                                 return Ok(AutoValue::Null);
                             }
@@ -257,7 +262,8 @@ impl WorkbookAutomation {
                     }
                 }
             }
-            Ok(AutoValue::I4(uniform.ok_or_else(format_error)?))
+            let value = uniform.ok_or_else(format_error)?;
+            Ok(if member == "TintAndShade" { AutoValue::R4(value as f32) } else { AutoValue::I4(value as i32) })
         })
     }
 
@@ -284,6 +290,8 @@ impl WorkbookAutomation {
             "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
             "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
             "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
+            "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
+            "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
             _ => {
                 let index = integral_format_arg(call)?;
                 if index == NO_LINE {
@@ -434,7 +442,8 @@ pub(super) fn rgb_color(rgb: i32) -> Result<FillColor, AutoError> {
 
 pub(super) fn indexed_color(index: i32) -> Result<FillColor, AutoError> {
     match index {
-        AUTOMATIC_COLOR => Ok(FillColor::Automatic),
+        // The macro recorder writes ColorIndex = 0 for an automatic line.
+        AUTOMATIC_COLOR | 0 => Ok(FillColor::Automatic),
         1..=56 => Ok(FillColor::Indexed(index as u8 + 7)),
         _ => Err(format_error()),
     }
@@ -466,6 +475,8 @@ pub(super) fn edge_property(
             .map(|(v, _)| *v)
             .expect("every weight has a code")),
         "Color" => color_bgr(host, color, 0),
+        "ThemeColor" => super::read_theme_color(color)
+            .ok_or_else(|| AutoError::not_modelled("Border.ThemeColor without a theme colour", OWNER)),
         // ww23 (Excel 16.0.20625): an edge without a line reads ColorIndex xlNone, not automatic.
         _ if line == EdgeLine::None => Ok(NO_LINE),
         _ => color_index(host, color),

@@ -10,7 +10,6 @@
 use crate::runtime::window_table::WindowId;
 use super::ViewCommand;
 use super::*;
-use crate::{SessionCommand, WorkbookCommand};
 use calc_object_model::{Descriptor, Handler};
 
 const REMAINDER: &str = "dc-p3rg9";
@@ -97,9 +96,19 @@ impl WorkbookAutomation {
         ] {
             on("Window", member, Get, Self::window_get);
         }
-        for member in ["ScrollRow", "ScrollColumn", "FreezePanes", "Split"] {
+        for member in ["ScrollRow", "ScrollColumn", "FreezePanes", "Split", "SplitRow", "SplitColumn", "View"] {
             on("Window", member, Put, Self::window_put);
         }
+        on("Window", "View", Get, Self::window_get);
+        on("Window", "LargeScroll", InvokeKind::Method, Self::window_large_scroll);
+        on("Window", "RangeSelection", Get, |m, t, c| {
+            // The selected cells also while a shape or chart is selected.
+            no_args(c)?;
+            m.with_target(t, |access, _| {
+                let areas = ReferenceLike::from_areas(Self::session_of(access, c)?.selection().areas.clone()).map_err(|_| refused())?;
+                m.acquire(access, &areas, RangeAxis::Cells)
+            })
+        });
         for (member, _) in FLAGS {
             on("Window", member, Get, Self::window_get);
             on("Window", member, Put, Self::window_put);
@@ -591,6 +600,15 @@ impl WorkbookAutomation {
                 "ScrollColumn" => AutoValue::I4(Self::window_scroll_origin(stored).1 as i32),
                 "FreezePanes" => AutoValue::Bool(stored.frozen.is_some()),
                 "Split" => AutoValue::Bool(stored.frozen.is_some() || stored.split.is_some()),
+                "View" => AutoValue::I4(match stored.active_mode() {
+                    crate::SheetViewMode::Normal => 1,
+                    crate::SheetViewMode::PageBreakPreview => 2,
+                    crate::SheetViewMode::PageLayout => 3,
+                }),
+                "SplitRow" | "SplitColumn" if stored.frozen.is_none() && stored.split.is_none() => {
+                    let asked = self.asked_split(window, sheet);
+                    AutoValue::I4(if member == "SplitRow" { asked.0 } else { asked.1 } as i32)
+                }
                 "SplitRow" | "SplitColumn" => {
                     if stored.split.is_some() {
                         return Err(AutoError::not_modelled(
@@ -682,8 +700,49 @@ impl WorkbookAutomation {
                     Ok(AutoValue::Empty)
                 });
             }
+            "View" => {
+                use crate::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
+                let mode = match geometry::integer(value)? {
+                    1 => Normal,
+                    2 => PageBreakPreview,
+                    3 => PageLayout,
+                    _ => return Err(refused()),
+                };
+                return self.with_write(|session| {
+                    session.set_sheet_view_mode(sheet, mode)
+                        .map_err(|why| AutoError::not_modelled(format!("Window.View: {why:?}"), REMAINDER))?;
+                    self.context_changed(session);
+                    Ok(AutoValue::Empty)
+                });
+            }
+            // The recorder freezes panes with SplitColumn = 0, SplitRow = 1, FreezePanes = True: the split waits for that.
+            "SplitRow" | "SplitColumn" => {
+                let limit = if member == "SplitRow" { 1_048_575 } else { 16_383 };
+                let count = u32::try_from(geometry::integer(value)?).ok().filter(|count| *count <= limit).ok_or_else(refused)?;
+                let row = member == "SplitRow";
+                let mut frozen = None;
+                self.with_target(target, |access, _| {
+                    let session = Self::session_of(access, call)?;
+                    let cell = self.window_view_cell(window, session);
+                    frozen = session.host().sheet_view_with(sheet, &cell).unwrap_or_default().frozen.map(|panes| (panes.rows(), panes.columns()));
+                    Ok(AutoValue::Empty)
+                })?;
+                let mut split = frozen.unwrap_or_else(|| self.asked_split(window, sheet));
+                if row { split.0 = count } else { split.1 = count }
+                if frozen.is_some() {
+                    return self.freeze_at(sheet, split);
+                }
+                self.runtime().app.asked_splits.borrow_mut().insert((window.workbook, window.number, sheet), split);
+                return Ok(AutoValue::Empty);
+            }
             "FreezePanes" => {
                 let freeze = geometry::boolean(value).map_err(|_| geometry::type_mismatch())?;
+                let split = self.runtime().app.asked_splits.borrow_mut().remove(&(window.workbook, window.number, sheet));
+                if let Some(split @ (rows, columns)) = split
+                    && freeze && (rows, columns) != (0, 0)
+                {
+                    return self.freeze_at(sheet, split);
+                }
                 return self.freeze_panes(target, sheet, freeze);
             }
             "Split" => {
@@ -772,6 +831,42 @@ impl WorkbookAutomation {
 
     /// `Window.FreezePanes = True` freezes above and left of the active cell (relative to the scroll position);
     /// `False` removes the freeze. Freezing at the first cell (Excel splits the window at its middle) is refused.
+    /// The split a program asked for and has not frozen: rows and columns.
+    fn asked_split(&self, window: crate::runtime::window_table::WindowId, sheet: SheetId) -> (u32, u32) {
+        self.runtime().app.asked_splits.borrow().get(&(window.workbook, window.number, sheet)).copied().unwrap_or_default()
+    }
+
+    fn freeze_at(&self, sheet: SheetId, (rows, columns): (u32, u32)) -> Reply {
+        self.with_write(|session| {
+            let workbook = self.workbook_identity().unwrap_or_default();
+            HostRuntime::apply_view(self.actor(), session, &ViewCommand::Freeze { workbook, sheet, rows, columns })?;
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
+        })
+    }
+
+    /// `LargeScroll`: by whole windows of cells, the ones `VisibleRange` counts.
+    fn window_large_scroll(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 4 {
+            return Err(geometry::bad_count());
+        }
+        let steps = |index| match call.arg(index) {
+            AutoValue::Missing => Ok(0),
+            value => geometry::integer(value),
+        };
+        let (down, right) = (steps(0)? - steps(1)?, steps(2)? - steps(3)?);
+        // Without a window on the screen, the size a new one has.
+        let mut size = (28, 15);
+        if let Ok(AutoValue::Object(shown)) = self.invoke_named(target, "VisibleRange", InvokeKind::Get, &[]) {
+            self.with_range(&shown, |_, _, range, _| {
+                size = (i64::from(range.areas()[0].row_count()), i64::from(range.areas()[0].column_count()));
+                Ok(AutoValue::Empty)
+            })?;
+        }
+        let cells = |pages: i64, size: i64| AutoValue::R8((pages * size) as f64);
+        self.invoke_named(target, "SmallScroll", InvokeKind::Method, &[cells(down, size.0), AutoValue::Missing, cells(right, size.1)])
+    }
+
     fn freeze_panes(&self, target: &ObjectRef, sheet: SheetId, freeze: bool) -> Reply {
         let _ = target;
         self.with_write(|session| {

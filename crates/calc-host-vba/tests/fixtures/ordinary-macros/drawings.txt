@@ -1,0 +1,114 @@
+# shape_add | 1/Box/Hi
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeRectangle, 10, 20, 100, 50): s.Name = "Box": s.TextFrame.Characters.Text = "Hi": r = ActiveSheet.Shapes.Count & "/" & s.Name & "/" & s.TextFrame2.TextRange.Text
+# shape_onaction | True
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeRectangle, 10, 20, 100, 50): s.OnAction = "Seed": r = InStr(s.OnAction, "Seed") > 0
+# shape_fill | 255/False
+Dim s: Set s = ActiveSheet.Shapes.AddShape(1, 10, 20, 100, 50): s.Fill.ForeColor.RGB = 255: s.Line.Visible = msoFalse: r = s.Fill.ForeColor.RGB & "/" & CBool(s.Line.Visible)
+# shape_cells | $B$2
+Dim s: Set s = ActiveSheet.Shapes.AddShape(1, Range("B2").Left, Range("B2").Top, 10, 10): r = s.TopLeftCell.Address
+# shape_brcell | $B$2
+Dim s: Set s = ActiveSheet.Shapes.AddShape(1, Range("B2").Left, Range("B2").Top, 10, 10): r = s.BottomRightCell.Address
+# shape_delete_all | 0
+Dim s As Shape: ActiveSheet.Shapes.AddShape 1, 1, 1, 9, 9: ActiveSheet.Shapes.AddTextbox 1, 1, 1, 90, 20
+For Each s In ActiveSheet.Shapes: s.Delete: Next
+r = ActiveSheet.Shapes.Count
+# shape_button | 1
+ActiveSheet.Buttons.Add(10, 10, 80, 25).Select: Selection.OnAction = "Seed": Selection.Characters.Text = "Go": r = ActiveSheet.Buttons.Count
+# shape_formcontrol | 8
+Dim s: Set s = ActiveSheet.Shapes.AddFormControl(xlDropDown, 10, 10, 80, 20): r = s.Type
+# shape_range_group | 6
+ActiveSheet.Shapes.AddShape(1, 1, 1, 9, 9).Name = "a": ActiveSheet.Shapes.AddShape(1, 20, 1, 9, 9).Name = "b": r = ActiveSheet.Shapes.Range(Array("a", "b")).Group.Type
+# chart_addchart2 | 51/T
+Call Seed: Dim s: Set s = ActiveSheet.Shapes.AddChart2(201, xlColumnClustered): s.Chart.SetSourceData Range("A1:B6"): s.Chart.HasTitle = True: s.Chart.ChartTitle.Text = "T": r = s.Chart.ChartType & "/" & s.Chart.ChartTitle.Text
+# chart_legend | -4107
+Call Seed: With ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart
+.SetSourceData Range("A1:B6"): .HasLegend = True: .Legend.Position = xlLegendPositionBottom: r = .Legend.Position
+End With
+# chart_axistitle | Units
+Call Seed: With ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart
+.SetSourceData Range("A1:B6"): .Axes(xlValue).HasTitle = True: .Axes(xlValue).AxisTitle.Text = "Units": .Axes(xlValue).HasMajorGridlines = False: r = .Axes(xlValue).AxisTitle.Text
+End With
+# chart_setelement | True
+Call Seed: With ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart
+.SetSourceData Range("A1:B6"): .SetElement msoElementChartTitleAboveChart: r = .HasTitle
+End With
+# chart_seriesformat | 255
+Call Seed: With ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart
+.SetSourceData Range("A1:B6"): .SeriesCollection(1).Format.Fill.ForeColor.RGB = 255: r = .SeriesCollection(1).Format.Fill.ForeColor.RGB
+End With
+# chart_sheet | 1
+Call Seed: Charts.Add: r = ActiveWorkbook.Charts.Count
+# d_button | Button 1/Go/True/1
+Dim b: Set b = ActiveSheet.Buttons.Add(10, 20, 80, 24): b.Caption = "Go": b.OnAction = "Seed": r = b.Name & "/" & b.Text & "/" & (InStr(b.OnAction, "Seed") > 0) & "/" & ActiveSheet.Buttons.Count
+# d_button_index | Go
+ActiveSheet.Buttons.Add(10, 20, 80, 24).Caption = "Go": r = ActiveSheet.Buttons("Button 1").Caption
+# d_button_place | 50/5
+Dim b: Set b = ActiveSheet.Buttons.Add(10, 20, 80, 24): b.Left = 50: b.Top = 5: r = Round(b.Left) & "/" & Round(b.Top)
+# d_checkbox | 1/True
+Dim s: Set s = ActiveSheet.Shapes.AddFormControl(xlCheckBox, 10, 10, 80, 20): s.ControlFormat.LinkedCell = "H1": s.ControlFormat.Value = xlOn: r = s.ControlFormat.Value & "/" & Range("H1").Value
+# d_dropdown | 6/3
+Dim s: Call Seed: Set s = ActiveSheet.Shapes.AddFormControl(xlDropDown, 10, 10, 80, 20): s.ControlFormat.ListFillRange = "Data!$A$1:$A$6": s.ControlFormat.ListIndex = 3: r = s.ControlFormat.ListCount & "/" & s.ControlFormat.ListIndex
+# d_clearshapes | 0
+Dim s As Shape: ActiveSheet.Shapes.AddShape msoShapeOval, 1, 1, 9, 9: ActiveSheet.Shapes.AddTextbox 1, 1, 1, 50, 20: ActiveSheet.Buttons.Add 1, 1, 50, 20
+For Each s In ActiveSheet.Shapes
+s.Delete
+Next
+r = ActiveSheet.Shapes.Count
+# d_select | Hello/True/14
+ActiveSheet.Shapes.AddShape(msoShapeRoundedRectangle, 10, 10, 100, 40).Select
+Selection.Characters.Text = "Hello"
+With Selection.Characters.Font
+.Bold = True: .Size = 14
+End With
+r = Selection.Text & "/" & Selection.Font.Bold & "/" & Selection.Font.Size
+# d_select_range | 255/2
+ActiveSheet.Shapes.AddShape(msoShapeRectangle, 10, 10, 100, 40).Select
+Selection.ShapeRange.Fill.ForeColor.RGB = RGB(255, 0, 0): Selection.ShapeRange.Line.Weight = 2: r = Selection.ShapeRange.Fill.ForeColor.RGB & "/" & Selection.ShapeRange.Line.Weight
+# d_tf2 | 65535/3/2/True
+With ActiveSheet.Shapes.AddTextbox(msoTextOrientationHorizontal, 10, 10, 100, 40).TextFrame2
+.TextRange.Text = "Hi": .TextRange.Font.Fill.ForeColor.RGB = vbYellow: .VerticalAnchor = msoAnchorMiddle: .TextRange.ParagraphFormat.Alignment = msoAlignCenter: .TextRange.Font.Bold = msoTrue
+r = .TextRange.Font.Fill.ForeColor.RGB & "/" & .VerticalAnchor & "/" & .TextRange.ParagraphFormat.Alignment & "/" & CBool(.TextRange.Font.Bold)
+End With
+# d_tf | -4108/-4108/0
+With ActiveSheet.Shapes.AddTextbox(1, 10, 10, 100, 40).TextFrame
+.Characters.Text = "Hi": .HorizontalAlignment = xlHAlignCenter: .VerticalAlignment = xlVAlignCenter: .MarginLeft = 0: r = .HorizontalAlignment & "/" & .VerticalAlignment & "/" & .MarginLeft
+End With
+# d_group | 2/6/1
+Dim g: ActiveSheet.Shapes.AddShape(1, 10, 10, 20, 20).Name = "a": ActiveSheet.Shapes.AddShape(1, 50, 10, 20, 20).Name = "b": r = ActiveSheet.Shapes.Count: Set g = ActiveSheet.Shapes.Range(Array("a", "b")).Group: r = r & "/" & g.Type & "/" & ActiveSheet.Shapes.Count
+# d_arrow | Arrow: Right 1/33/90
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeRightArrow, 10, 10, 20, 20): s.Rotation = 90: r = s.Name & "/" & s.AutoShapeType & "/" & s.Rotation
+# d_line | 4/2
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddLine(10, 10, 50, 50): s.Line.DashStyle = msoLineDash: s.Line.EndArrowheadStyle = msoArrowheadTriangle: r = s.Line.DashStyle & "/" & s.Line.EndArrowheadStyle
+# d_transp | 0.5/True/3
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 10, 20, 20): s.Fill.ForeColor.RGB = 255: s.Fill.Transparency = 0.5: s.Placement = xlFreeFloating: r = s.Fill.Transparency & "/" & CBool(s.Fill.Visible) & "/" & s.Placement
+# d_chart_delete | 0
+ActiveSheet.ChartObjects.Add(10, 10, 100, 100).Delete: r = ActiveSheet.ChartObjects.Count
+# d_chart_shape_delete | 0
+Dim s As Shape: ActiveSheet.Shapes.AddChart2 201, xlColumnClustered
+For Each s In ActiveSheet.Shapes: s.Delete: Next
+r = ActiveSheet.Shapes.Count
+# d_caller | ok
+r = "ok": On Error Resume Next: ActiveSheet.Shapes(Application.Caller).Delete
+# c_legend | -4107/False
+Dim c: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.HasLegend = True: c.Legend.Position = xlLegendPositionBottom: r = c.Legend.Position: c.Legend.Delete: r = r & "/" & c.HasLegend
+# c_setelement | True/-4160/False/True
+Dim c: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.SetElement msoElementChartTitleAboveChart: c.SetElement msoElementLegendTop: c.SetElement msoElementPrimaryValueGridLinesNone: c.SetElement msoElementPrimaryValueAxisTitleRotated
+r = c.HasTitle & "/" & c.Legend.Position & "/" & c.Axes(xlValue).HasMajorGridlines & "/" & c.Axes(xlValue).HasTitle
+# c_gridlines | True/False
+Dim c: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.Axes(xlCategory).HasMajorGridlines = True: r = c.Axes(xlCategory).HasMajorGridlines: c.Axes(xlValue).MajorGridlines.Delete: r = r & "/" & c.Axes(xlValue).HasMajorGridlines
+# c_types | 65/4/53/66/51
+Dim c, t: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6")
+For Each t In Array(xlLineMarkers, xlLine, xlColumnStacked100, xlLineMarkersStacked, xlColumnClustered)
+c.ChartType = t: r = r & "/" & c.ChartType
+Next
+r = Mid(r, 2)
+# c_insertrows | a/b/a/b/=A1&"x"
+Range("A1").Value = "a": Range("A2").Value = "b": Range("B1").Formula = "=A1&""x""": Rows("1:2").Copy: Rows(5).Insert: Application.CutCopyMode = False: r = Range("A1") & "/" & Range("A2") & "/" & Range("A5") & "/" & Range("A6") & "/" & Range("B1").Formula
+# c_insertcells | 1/2/1/3
+Range("A1").Value = 1: Range("A2").Value = 2: Range("A3").Value = 3: Range("A1").Copy: Range("A3").Insert xlShiftDown: r = Range("A1") & "/" & Range("A2") & "/" & Range("A3") & "/" & Range("A4")
+# c_insertcutcol | b/c/a
+Range("A1").Value = "a": Range("B1").Value = "b": Range("C1").Value = "c": Columns(1).Cut: Columns(4).Insert: r = Range("A1") & "/" & Range("B1") & "/" & Range("C1")
+# c_insertcutup | c/a/b/=A1
+Range("A1").Value = "a": Range("A2").Value = "b": Range("A3").Value = "c": Range("D9").Formula = "=A3": Rows(3).Cut: Rows(1).Insert Shift:=xlDown: r = Range("A1") & "/" & Range("A2") & "/" & Range("A3") & "/" & Range("D9").Formula
+# c_subtotal | 6/4
+Range("A1").Value = 1: Range("A2").Value = 2: Range("A3").Value = 3: r = WorksheetFunction.Subtotal(9, Range("A1:A3")): Rows(2).Hidden = True: r = r & "/" & WorksheetFunction.Subtotal(109, Range("A1:A3"))

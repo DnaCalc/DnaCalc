@@ -1580,6 +1580,11 @@ impl EngineState {
         self.random_seed
     }
 
+    /// The cells of `area` whose formula calls SUBTOTAL or AGGREGATE, which those functions leave out.
+    pub fn subtotal_cells_in(&self, area: calc_value::GridArea) -> Vec<CellKey> {
+        self.subtotal_cells.range(area.first()..=area.last()).copied().filter(|at| area.contains(*at)).collect()
+    }
+
     /// Give an explicit worksheet-function call outside formula evaluation its own random
     /// stream. The call consumes no draws from a cell's retained evaluation.
     pub fn direct_function_random(&self) -> impl calc_fml::RandomSource + use<> {

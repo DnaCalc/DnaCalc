@@ -235,6 +235,8 @@ pub struct FormatPatch {
     pub justify_last_line: Option<bool>,
     /// Font family name.
     pub font_name: Option<String>,
+    /// The theme font it follows: `major`, `minor` or `none`. The font's name becomes that font's.
+    pub font_scheme: Option<&'static str>,
     /// Font size in points, encoded as text.
     pub font_size: Option<String>,
     /// Enable or disable bold text.
@@ -864,6 +866,9 @@ pub(crate) fn apply_font_patch(before: &Font, patch: &FormatPatch) -> Result<Fon
     if let Some(v) = &patch.font_name {
         font.name = Some(v.clone());
         font.scheme = None;
+    }
+    if let Some(v) = patch.font_scheme {
+        font.scheme = (v != "none").then(|| v.to_owned());
     }
     if let Some(v) = &patch.font_size {
         font.size = Some(v.clone());

@@ -431,6 +431,21 @@ fn object_patches(
             out,
         )?;
     }
+    if now.macro_name != stored.macro_name {
+        let tag = String::from_utf8_lossy(&ix.source[obj.start..obj.tag_end]).into_owned();
+        let mut value = Vec::new();
+        super::super::text::attribute_value(now.macro_name.as_deref().unwrap_or_default(), &mut value);
+        let value = String::from_utf8(value).expect("macro names are UTF-8");
+        let held = tag_attributes(&tag).into_iter().find(|(name, _)| *name == "macro").map(|(_, span)| span);
+        let patch = match held {
+            Some(span) => ((obj.start + span.start, obj.start + span.end), value.into_bytes()),
+            None => {
+                let at = obj.start + 1 + obj.name.len();
+                ((at, at), format!(" macro={value}").into_bytes())
+            }
+        };
+        out.push(patch);
+    }
     if (now.begin, now.end) != (stored.begin, stored.end) {
         glue_patches(ix, at, now, remap, out)?;
     }

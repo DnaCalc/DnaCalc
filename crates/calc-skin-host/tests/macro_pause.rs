@@ -1033,6 +1033,12 @@ End Sub
 Public Sub DropOwn()
  Worksheets(1).Delete
 End Sub
+Public Sub DropAdded()
+ With Worksheets.Add
+  .Range(\"A1\").Value = 1
+  .Delete
+ End With
+End Sub
 ";
 
 impl Bench {
@@ -1134,7 +1140,15 @@ fn deleting_a_sheet_with_a_value_asks_unless_alerts_are_off() {
     assert_eq!(bench.finished(run).unwrap().error, None);
     assert_eq!(bench.column(1), ["3", "3", "2", "1"]);
     assert_eq!(bench.cell(2, 2), "FALSE");
-    // A macro-enabled workbook does not lose a sheet yet (dc-2g5fn), so nobody is asked about it.
+    // The workbook of the macro loses a sheet as any other does.
+    let sheets = bench.session.borrow().host().sheets().len();
+    let (run, _) = bench.start("DropAdded");
+    let prompt = bench.prompt();
+    assert!(matches!(&prompt.body, SurfaceBody::Alert(alert) if alert.reason == "delete-sheet"), "{prompt:?}");
+    bench.answer(&prompt, SurfaceAnswer::Choice(1)).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.session.borrow().host().sheets().len(), sheets);
+    // Its only sheet stays, and nobody is asked about it.
     let (_, reply) = bench.start("DropOwn");
     assert!(matches!(reply, Some(Message::WorkbookReply(WorkbookReply::MacroRun(MacroRun { error: Some(_), .. })))), "{reply:?}");
 }

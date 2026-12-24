@@ -125,6 +125,8 @@ required for every commit.
   before pushing. It checks all enabled targets of touched packages and runs their default tests.
   It also checks those packages for Linux on Windows if installed, and touched portable packages
   for wasm32. Workspace Cargo and toolchain changes select all members.
+  On a Linux machine with `libwebkit2gtk-4.1-dev` it also compiles DNA Calc's Linux window (the feature `window`)
+  when one of its packages is checked, so each night too; without that package it says so.
 - For shared types and contracts, use `cargo xtask check --dependents`. It builds the workspace
   and tests touched packages and their transitive dependents. `--all` builds the workspace and
   runs every member's default tests. Each mode prunes superseded artifacts older than two hours.

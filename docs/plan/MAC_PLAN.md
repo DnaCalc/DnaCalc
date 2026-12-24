@@ -85,14 +85,10 @@ target/debug/dnacalc diff crates/calc-engine/tests/fixtures/dc_10y/oracle.xlsx
 `diff` recalculates a workbook that Excel saved and compares each formula with Excel's own value. The same command on
 Linux is the reference: the Mac must give the same count of matches and no others.
 
-**Known obstacles**, found by type-checking for `aarch64-apple-darwin` on Linux:
+**Known obstacles**, from type-checking for `aarch64-apple-darwin` on Linux:
 
-- `calcvba-hal`, in the CalcVBA repository, does not compile for the Mac at the revision DNA Calc uses (7e31251cf): it asks for
-  `serde_json` and three pieces of code on Linux only (`crates/calcvba-hal/Cargo.toml` line 41, and
-  `src/adapters/standard/process.rs` lines 27, 43 and 69). Adding `target_os = "macos"` in the four places repairs it.
-  CalcVBA's master has this since a3dddd5 (2026-12-24). DNA Calc has it as soon as its pinned revision of CalcVBA moves
-  past that commit, in DNA Calc and in CalcForms together (`grep -rn CalcVBA.git --include=Cargo.toml .`).
-- With that repair every crate of `dnacalc` and of the window program passes the type check.
+- None that the type check finds: every crate of `dnacalc` and of the window program passes it. (It found one in CalcVBA,
+  repaired since.) Linking and running will find more; begin a new line here for each.
 - `crates/calc-xll-host/src/sys/unix.rs` answers "unknown" on a Mac where Linux reads `/proc` or `dl_iterate_phdr`. That is
   enough for step 1; step 6 fills it in.
 
@@ -266,6 +262,6 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 
 | Date | Step | Machine | Commit | Result |
 |---|---|---|---|---|
-| 2026-12-24 | type check (section 5) | Linux | see history | `dna-calc-desktop` with its window and `dnacalc` with its tests pass, with the repair of `calcvba-hal` above |
+| 2026-12-24 | type check (section 5) | Linux | see history | `dna-calc-desktop` with its window and `dnacalc` with its tests pass |
 
 The tracker's work item is dc-17spk.23; begin commit messages with it.

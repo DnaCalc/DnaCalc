@@ -1,0 +1,123 @@
+//! Short macros of the kind people record and copy, each run by both VBA engines in a workbook of its own
+//! (dc-jiaqa). The members and the ways they are called are those that published VBA projects use most; the macros
+//! themselves were written here, and the expected results are what Microsoft's documentation of the members says.
+//!
+//! A case in `fixtures/ordinary-macros/*.txt` is a line `# name | result` and the body of a function whose
+//! result is `r`. `Seed` fills A1:E6 of the sheet Data with a small list.
+use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+use calc_host_vba::{Outcome, ProcedureResult};
+use calc_host_vba::files::{MemoryBackingStore, VirtualFileSystem};
+use std::rc::Rc;
+use std::sync::Arc;
+
+const SEED: &str = r#"
+Private Sub Seed()
+ Worksheets("Data").Activate
+ Range("A1:E1").Value = Array("Part", "Qty", "Rate", "Total", "Region")
+ Range("A2:C2").Value = Array("Small bolt", 3, 2.5): Range("E2").Value = "West"
+ Range("A3:C3").Value = Array("Long bolt", 1, 4.75): Range("E3").Value = "West"
+ Range("A4:C4").Value = Array("Large nut", 8, 1.25): Range("E4").Value = "North"
+ Range("A5:C5").Value = Array("Flat washer", 5, 0.5): Range("E5").Value = "West"
+ Range("A6:C6").Value = Array("Lock washer", 2, 0.75): Range("E6").Value = "North"
+ Range("D2:D6").Formula = "=B2*C2"
+End Sub
+Private Function Shown(ByVal r As Variant) As String
+ If IsNull(r) Then Shown = "Null" Else Shown = CStr(r)
+End Function
+"#;
+
+fn run(body: &str, backend: calc_vba::Backend) -> String {
+    let module = format!(
+        "{SEED}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
+         Public Function Answer() As String\n Answer = Shown(Body())\nEnd Function\n",
+    );
+    let module = calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: &module };
+    let bytes = calc_doc::source_vba_package_for_sheets(&["Data", "Results", "Spare"], &[module]).unwrap();
+    // The macros' files are in memory, and the workbooks they make, open and save are there too.
+    let name = r"C:\Users\Browser\Documents\macros.xlsm";
+    let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
+    files.write(name, &bytes).unwrap();
+    assert_eq!(files.read(name).as_ref(), Ok(&bytes));
+    let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+    let runtime = calc_host::automation::HostRuntime::new();
+    runtime.set_regional_options(&options);
+    let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Full);
+    let store = files.clone();
+    calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+        max_steps: 2_000_000,
+        backend: Some(backend),
+        loader: Some(Rc::new(move |path: &str| files.read(path))),
+        saver: Some(Rc::new(move |path: &str, bytes: &[u8]| store.write(path, bytes))),
+        grant: Some(grant.clone()),
+        context: placement.context().clone(),
+    });
+    let source = MemorySource::new(bytes).named(name);
+    let mut session = HostSession::open(Arc::new(source), &OpenPolicy::default(), options).unwrap();
+    let owner = calc_host_vba::prepare_file_project_with_events(
+        &placement, &grant, session.host(), name, 2_000_000, Some(backend), true,
+    )
+    .unwrap()
+    .unwrap();
+    owner.clone().install(&mut session);
+    // The program measures the text for AutoFit; here every row and column fits one size.
+    let sizes = |_: &calc_host::HostState, axis, _, cells: Vec<calc_value::CellKey>| {
+        let size = |cell: &calc_value::CellKey| match axis {
+            calc_host::Axis::Rows => (cell.row(), 15.0_f64.to_bits()),
+            calc_host::Axis::Columns => (cell.column(), 12.0_f64.to_bits()),
+        };
+        Ok(cells.iter().map(size).collect::<std::collections::BTreeMap<_, _>>().into_iter().collect())
+    };
+    let run = || owner.run_procedure(&mut session, "Module1.Answer", &[]);
+    match calc_host::automation::with_autofit_measurement(&sizes, run).outcome {
+        Outcome::Success(ProcedureResult::Text(text)) => text,
+        other => format!("{other:?}"),
+    }
+}
+
+/// Every case of a file gives its result in both engines.
+fn all_run(cases: &str) {
+    let mut wrong = Vec::new();
+    for case in cases.split("\n# ") {
+        let (head, body) = case.trim_start_matches("# ").split_once('\n').expect("a case has a body");
+        let (name, expected) = head.split_once(" | ").expect("a case has a result");
+        for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+            let answer = run(body, backend);
+            if !answer.eq_ignore_ascii_case(expected.trim()) {
+                wrong.push(format!("{name} in {backend:?}: {answer}, expected {expected}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn ranges() {
+    all_run(include_str!("fixtures/ordinary-macros/ranges.txt"));
+}
+
+#[test]
+fn formats() {
+    all_run(include_str!("fixtures/ordinary-macros/formats.txt"));
+}
+
+#[test]
+fn tables() {
+    all_run(include_str!("fixtures/ordinary-macros/tables.txt"));
+}
+
+#[test]
+fn drawings() {
+    all_run(include_str!("fixtures/ordinary-macros/drawings.txt"));
+}
+
+#[test]
+fn workbook() {
+    all_run(include_str!("fixtures/ordinary-macros/workbook.txt"));
+}
+
+/// Workbooks that the macros add, copy to, save, open and close.
+#[test]
+fn books() {
+    all_run(include_str!("fixtures/ordinary-macros/books.txt"));
+}

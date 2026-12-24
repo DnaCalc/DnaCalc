@@ -89,7 +89,7 @@ impl Fonts {
         Some(face)
     }
 
-    fn face(&self, face: &CellFace, bold: bool, italic: bool) -> Option<Arc<Face>> {
+    pub(crate) fn face(&self, face: &CellFace, bold: bool, italic: bool) -> Option<Arc<Face>> {
         let key = (face.name.to_lowercase(), bold, italic);
         let known = self.known.borrow().get(&key).copied();
         let id = known.or_else(|| find(&self.db, &families(&face.name, face.stand_in()), bold, italic))?;
@@ -97,7 +97,7 @@ impl Fonts {
         self.load(id)
     }
 
-    fn spare(&self, character: char) -> Option<Arc<Face>> {
+    pub(crate) fn spare(&self, character: char) -> Option<Arc<Face>> {
         let known = self.spare.borrow().get(&character).copied();
         let id = known.unwrap_or_else(|| {
             let upright = |face: &&fontdb::FaceInfo| face.style == fontdb::Style::Normal && face.weight == fontdb::Weight::NORMAL;

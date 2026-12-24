@@ -68,6 +68,8 @@ pub enum ChartDesign {
     },
     /// Bars between the first and the last series of a line chart.
     UpDownBars(bool),
+    /// Whether the series of line charts mark their points.
+    Markers(bool),
     /// The error bars of every series: none, or `stdErr`, `percentage` or `stdDev` with its amount.
     ErrorBars(Option<(&'static str, Option<String>)>),
     /// A further trendline of the series at this place in the order of the series.
@@ -620,6 +622,21 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
         }
         ChartDesign::Axis { vertical, shown } => {
             chart::prepare_axis_visible(host, sheet, revision, part, axis(*vertical)?.id, *shown, None)
+        }
+        ChartDesign::Markers(shown) => {
+            let mut changed = held.clone();
+            for plot in changed.plots.iter_mut().filter(|plot| plot.kind == "lineChart") {
+                plot.markers |= *shown;
+                for series in &mut plot.series {
+                    let none = series.marker.as_ref().is_some_and(|marker| marker.symbol.as_deref() == Some("none"));
+                    if none && *shown {
+                        series.marker = None;
+                    } else if !none && !shown {
+                        series.marker = Some(calc_doc_model::ChartMarker { symbol: Some("none".into()), ..Default::default() });
+                    }
+                }
+            }
+            replaced(host, sheet, part, changed)
         }
         ChartDesign::Gridlines { vertical, minor, shown } => {
             let id = axis(*vertical)?.id;

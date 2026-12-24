@@ -232,7 +232,7 @@ fn cell_fill(host: &HostState, style: u32) -> Result<Option<&Fill>, AutoError> {
     }
 }
 
-pub(super) fn color_bgr(
+pub(in crate::automation) fn color_bgr(
     host: &HostState,
     color: Option<&StyleColor>,
     automatic: i32,
@@ -246,7 +246,7 @@ pub(super) fn color_bgr(
         .ok_or_else(|| AutoError::not_modelled("Color from an unresolved style color", OWNER))
 }
 
-pub(super) fn color_index(host: &HostState, color: Option<&StyleColor>) -> Result<i32, AutoError> {
+pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleColor>) -> Result<i32, AutoError> {
     let Some(color) = color.filter(|color| !color.auto) else {
         return Ok(AUTOMATIC_COLOR);
     };

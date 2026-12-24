@@ -18,6 +18,7 @@ const OWNER: &str = "dc-oxh8w.43";
 impl WorkbookAutomation {
     pub(super) fn register_structure(handlers: &mut Handlers<Self>) {
         handlers.on("Sheets", "Add", InvokeKind::Method, Self::sheets_add);
+        handlers.on("Sheets", "Add2", InvokeKind::Method, Self::sheets_add);
         handlers.on("Sheets", "Move", InvokeKind::Method, Self::sheets_move);
         handlers.on("Sheets", "Delete", InvokeKind::Method, Self::sheets_delete);
         handlers.on(
@@ -436,7 +437,8 @@ impl WorkbookAutomation {
             Access::Session(session, _) => {
                 let host = session.host();
                 // What is refused anyway is not asked about.
-                let refused = host.model().definitions().macro_enabled() || host.structure_protected();
+                let others = host.sheets().iter().any(|tab| tab.id() != sheet && Self::visible_sheet(session, tab.id()));
+                let refused = !others || host.structure_protected();
                 !refused && host.used_area(sheet).is_some()
             }
             Access::Invocation(_) => false,
@@ -452,6 +454,24 @@ impl WorkbookAutomation {
 
     fn sheets_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if let ObjectKey::SheetGroup { sheets, .. } = &target.key
+            && sheets.len() > 1
+            && !self.runtime().display_alerts()
+        {
+            // Excel deletes none when it cannot delete all: one visible sheet has to stay.
+            let left = self.with_target(target, |access, meta| {
+                let session = Self::session_of(access, call)?;
+                let stays = |tab: &&calc_doc_model::SheetEntry| !sheets.contains(&tab.id()) && Self::visible_sheet(session, tab.id());
+                Ok(AutoValue::I4(meta.model.sheets().iter().filter(stays).count() as i32))
+            })?;
+            if matches!(left, AutoValue::I4(0)) {
+                return Err(AutoError::excel(1004, "Delete method of Sheets class failed"));
+            }
+            for tab in self.tabs(target)? {
+                self.invoke_named(&tab, "Delete", InvokeKind::Method, &[])?;
+            }
+            return Ok(AutoValue::Bool(true));
+        }
         let ObjectKey::SheetGroup { sheets, selection_snapshot: true, .. } = &target.key else {
             return Err(AutoError::not_modelled("Sheets.Delete of a general sheet collection", OWNER));
         };
@@ -636,23 +656,47 @@ impl WorkbookAutomation {
             .arg(0)
             .as_text()
             .ok_or_else(|| AutoError::not_modelled("Names.Add without a Name text", OWNER))?;
-        // "Sheet1!Local" (or 'My Sheet'!Local) is a worksheet-scoped name; the sheet must exist.
-        let (sheet_part, name) = match name.rfind('!') {
-            Some(at) => (Some(name[..at].to_owned()), name[at + 1..].to_owned()),
-            None => (None, name),
-        };
         let r1c1 = !call.arg(9).is_missing();
         if r1c1 && !call.arg(1).is_missing() {
             return Err(AutoError::not_modelled("Names.Add with multiple formula arguments", OWNER));
         }
         let formula_argument = if r1c1 { (9, "RefersToR1C1") } else { (1, "RefersTo") };
-        let formula = call
-            .arg(formula_argument.0)
-            .as_text()
-            .filter(|text| text.starts_with('='))
-            .ok_or_else(|| {
-                AutoError::not_modelled(format!("Names.Add {} other than formula text", formula_argument.1), OWNER)
-            })?;
+        let formula = self.formula_argument(call.arg(formula_argument.0)).ok_or_else(|| {
+            AutoError::not_modelled(format!("Names.Add {} of this kind", formula_argument.1), OWNER)
+        })??;
+        self.define_name_in(target, call, &name, &formula, r1c1)
+    }
+
+    /// What Names.Add and Name.RefersTo take: formula text; a text without `=` or a number, which the name then
+    /// stands for; or a range, for its address.
+    pub(super) fn formula_argument(&self, value: &AutoValue) -> Option<Result<String, AutoError>> {
+        match value {
+            AutoValue::Object(range @ ObjectRef { key: ObjectKey::Range(_) | ObjectKey::RangeView { .. }, .. }) => {
+                Some(self.with_range(range, |_, meta, range, _| {
+                    let sheet = sheet_name(meta, range.sheet())?;
+                    Ok(AutoValue::text(&format!("={}", super::application::qualified_address(&sheet, range.areas()))))
+                }).map(|text| text.as_text().unwrap_or_default()))
+            }
+            AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R8(_) => {
+                super::report_draw::number(value).ok().map(|number| Ok(format!("={number}")))
+            }
+            value => value.as_text().map(|text| {
+                Ok(if text.starts_with('=') { text } else { format!("=\"{}\"", text.replace('"', "\"\"")) })
+            }),
+        }
+    }
+
+    /// Define or redefine `name` in A1 formula text, as the Names collection `target` does.
+    pub(super) fn define_name(&self, target: &ObjectRef, call: &Call<'_>, name: &str, formula: &str) -> Reply {
+        self.define_name_in(target, call, name, formula, false)
+    }
+
+    fn define_name_in(&self, target: &ObjectRef, call: &Call<'_>, name: &str, formula: &str, r1c1: bool) -> Reply {
+        // "Sheet1!Local" (or 'My Sheet'!Local) is a worksheet-scoped name; the sheet must exist.
+        let (sheet_part, name) = match name.rfind('!') {
+            Some(at) => (Some(name[..at].to_owned()), name[at + 1..].to_owned()),
+            None => (None, name.to_owned()),
+        };
         let mut result = Ok(AutoValue::Empty);
         let reply = self.with_write(|session| {
             let meta = self.metadata()?;
@@ -707,7 +751,7 @@ impl WorkbookAutomation {
                 calc_engine::convert_defined_name_r1c1(model, body, sheet)
                     .ok_or_else(|| AutoError::not_modelled("Names.Add RefersToR1C1 formula syntax or reference", OWNER))?
             } else {
-                formula.clone()
+                formula.to_owned()
             };
             let existing = session
                 .host()
