@@ -708,6 +708,8 @@ pub struct ControlDrawing {
     /// Its place, in points from the sheet's corner.
     pub place: [f32; 4],
     pub visible: bool,
+    /// Code gave it another place or size than the file's.
+    pub moved: bool,
     /// An SVG picture of that size.
     pub picture: String,
 }
@@ -768,7 +770,7 @@ pub(crate) fn draw_sheet(
                     let place = [own.left, own.top, own.width, own.height];
                     // A hidden control has no node.
                     let picture = if own.visible { picture(own.node, place)? } else { String::new() };
-                    Some(ControlDrawing { name: own.name, place, visible: own.visible, picture })
+                    Some(ControlDrawing { name: own.name, place, visible: own.visible, moved: false, picture })
                 })
                 .collect();
             drawing.list = now.list.and_then(|node| {

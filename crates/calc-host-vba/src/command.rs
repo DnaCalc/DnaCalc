@@ -104,14 +104,25 @@ pub struct PausedMacro {
     events: Rc<WorkbookEvents>,
     entry: ProcedureEntry,
     run: PausedRun,
+    /// The object on the sheet whose click started it, for `Application.Caller`.
+    caller: Option<String>,
+}
+
+fn called_by<T>(caller: Option<&str>, call: impl FnOnce() -> T) -> T {
+    match caller {
+        Some(name) => WorkbookAutomation::with_shape_caller(name, call),
+        None => call(),
+    }
 }
 
 impl PausedMacro {
     /// Answer the prompt on the session the macro began on, and go on to the next one or to the end.
     pub fn answer(self, session: &mut HostSession, reply: DialogReply) -> MacroProgress {
-        let Self { events, entry, run } = self;
-        let progress = events.automation.with_event_session(session, events.file_project, || run.answer(reply));
-        events.macro_progress(session, entry, progress)
+        let Self { events, entry, run, caller } = self;
+        let progress = events.automation.with_event_session(session, events.file_project, || {
+            called_by(caller.as_deref(), || run.answer(reply))
+        });
+        events.macro_progress(session, entry, caller, progress)
     }
 
     /// `Module.Name` as the catalogue spells it.
@@ -195,7 +206,7 @@ impl WorkbookEvents {
             None => name,
         };
         let entry = self.resolve(request.trim().trim_matches('\'')).ok()?;
-        let progress = self.begin(session, entry);
+        let progress = self.begin(session, entry, None);
         Some(self.started(progress))
     }
 
@@ -207,7 +218,7 @@ impl WorkbookEvents {
 
     /// The sheets whose controls are live: they run on CalcForms.
     pub fn control_sheets(&self) -> impl Iterator<Item = SheetId> + '_ {
-        self.sheet_controls.iter().map(|(sheet, _)| *sheet)
+        self.sheet_controls.iter().map(|(sheet, ..)| *sheet)
     }
 
     /// The controls on `sheet` as they are now, after `known`, their last drawing, and the text that a Ctrl+C in one
@@ -218,17 +229,25 @@ impl WorkbookEvents {
         sheet: SheetId,
         known: Option<&calcforms::SheetDrawing>,
     ) -> Option<(calcforms::SheetDrawing, Option<String>)> {
-        let (_, module) = self.sheet_controls.iter().find(|(own, _)| *own == sheet)?;
+        let (_, module, places) = self.sheet_controls.iter().find(|(own, ..)| *own == sheet)?;
         if self.automation.is_lent() {
             return None;
         }
-        self.automation.with_event_session(session, self.file_project, || self.project.draw_sheet_controls(module, known))
+        let (mut drawing, copied) = self
+            .automation
+            .with_event_session(session, self.file_project, || self.project.draw_sheet_controls(module, known))?;
+        for control in &mut drawing.controls {
+            let place = places.iter().find(|(name, _)| name.eq_ignore_ascii_case(&control.name));
+            // The controls keep their places as Single.
+            control.moved = place.is_some_and(|(_, place)| place.iter().zip(control.place).any(|(own, now)| (own - f64::from(now)).abs() > 0.1));
+        }
+        Some((drawing, copied))
     }
 
     /// Give the controls on `sheet` one input of the person ([`calc_vba::events::EventProject::sheet_controls_input`]). Code
     /// that waits for the page is kept for [`Self::take_prompt`]. The reason, when code failed.
     pub fn sheet_controls_input(self: &Rc<Self>, session: &mut HostSession, sheet: SheetId, input: &str) -> Result<(), String> {
-        let Some((_, module)) = self.sheet_controls.iter().find(|(own, _)| *own == sheet) else { return Ok(()) };
+        let Some((_, module, _)) = self.sheet_controls.iter().find(|(own, ..)| *own == sheet) else { return Ok(()) };
         self.take_input(session, module, || Some(self.project.sheet_controls_input(module, input, self.max_steps)))
     }
 
@@ -253,7 +272,7 @@ impl WorkbookEvents {
             // Input comes often and is no macro of its own in the record of what ran.
             None => return Ok(()),
             Some(RunProgress::Finished(FinishedRun { result: Ok(_), .. })) => return Ok(()),
-            Some(progress) => self.macro_progress(session, entry, progress),
+            Some(progress) => self.macro_progress(session, entry, None, progress),
         };
         self.started(progress).map(|_| ()).map_err(|error| error.description())
     }
@@ -291,7 +310,7 @@ impl WorkbookEvents {
         let owner = self.application.owner.borrow().upgrade();
         if let Some(owner) = owner.filter(|_| self.page.answers.get() && !self.automation.is_lent()) {
             let name = format!("{}.Auto_Open", entry.module);
-            let progress = owner.begin(session, entry);
+            let progress = owner.begin(session, entry, None);
             return owner.started(progress).map(|_| ()).map_err(|error| format!("{name}: {}", error.description()));
         }
         let (result, _) = self.lend(session, || {
@@ -417,32 +436,34 @@ impl WorkbookEvents {
             }
         };
         self.application.view_requests.replace(Some(Vec::new()));
-        self.begin(session, entry)
+        self.begin(session, entry, None)
     }
 
-    fn begin(self: &Rc<Self>, session: &mut HostSession, entry: ProcedureEntry) -> MacroProgress {
+    fn begin(self: &Rc<Self>, session: &mut HostSession, entry: ProcedureEntry, caller: Option<String>) -> MacroProgress {
         if let Some(audit) = &self.audit {
             let _ = audit.drain();
         }
         let _ = session.drain_formula_audit();
         let progress = self.lend(session, || {
-            self.project.run_procedure_waiting(&entry.module, &entry.name, &[], self.max_steps)
+            called_by(caller.as_deref(), || self.project.run_procedure_waiting(&entry.module, &entry.name, &[], self.max_steps))
         });
-        self.macro_progress(session, entry, progress)
+        self.macro_progress(session, entry, caller, progress)
     }
 
     fn macro_progress(
         self: &Rc<Self>,
         session: &mut HostSession,
         entry: ProcedureEntry,
+        caller: Option<String>,
         progress: RunProgress,
     ) -> MacroProgress {
         match progress {
             RunProgress::Waiting(question, run) => {
-                MacroProgress::Waiting(question, PausedMacro { events: self.clone(), entry, run })
+                MacroProgress::Waiting(question, PausedMacro { events: self.clone(), entry, run, caller })
             }
             RunProgress::Finished(run) => {
-                let record = self.finish_invocation(session, &entry, InvocationKind::Command, 0, false, run);
+                let kind = if caller.is_some() { InvocationKind::ShapeClick } else { InvocationKind::Command };
+                let record = self.finish_invocation(session, &entry, kind, 0, false, run);
                 self.invocations.borrow_mut().push(record.clone());
                 MacroProgress::Finished(record, self.application.view_requests.take().unwrap_or_default())
             }
@@ -542,6 +563,53 @@ impl WorkbookEvents {
             return Err(missing());
         }
         Ok(entry)
+    }
+
+    /// A Forms control's macro: a Sub of a standard module.
+    fn resolve_control_action(&self, assignment: &str, control: &str) -> Result<ProcedureEntry, Outcome> {
+        self.resolve_shape_action(assignment)
+            .ok()
+            .filter(|entry| {
+                self.module_kinds.get(&entry.module.to_ascii_lowercase()) == Some(&calc_vba::events::ModuleKind::Standard)
+            })
+            .ok_or_else(|| shape_refusal(format!("Forms button click ({control})"), "dc-zu9zr"))
+    }
+
+    /// Run the macro assigned to the Forms control or drawing `id`, if it has one, for a person's click on it. A run that
+    /// waits for the page is kept for [`Self::take_prompt`]. The presentation the macro asked for, or why it failed.
+    pub fn press_object(self: &Rc<Self>, session: &mut HostSession, sheet: SheetId, id: u32) -> Result<Vec<calc_skin::ViewRequest>, String> {
+        if self.automation.is_lent() {
+            return Ok(Vec::new());
+        }
+        let host = session.host();
+        let control = host.model().definitions().controls(sheet).iter().find(|control| control.id == id && !control.hidden);
+        let (caller, entry) = if let Some(control) = control {
+            let Some(assignment) = &control.macro_name else { return Ok(Vec::new()) };
+            (control.name.clone(), self.resolve_control_action(assignment, &control.name))
+        } else {
+            let shape = host.shapes(sheet).iter().find(|shape| shape.id == id && !shape.hidden);
+            let Some((shape, assignment)) = shape.and_then(|shape| Some((shape, shape.macro_name.as_ref()?))) else {
+                return Ok(Vec::new());
+            };
+            use calc_host::ShapeKind::{Picture, Shape, TextBox};
+            let entry = match shape.kind {
+                Shape | TextBox | Picture => self.resolve_shape_action(assignment),
+                _ => Err(shape_refusal(format!("Click on {}", shape.name), "dc-s5kcf")),
+            };
+            (shape.name.clone(), entry)
+        };
+        let entry = entry.map_err(|outcome| match outcome {
+            Outcome::RuntimeError { description, .. } => description,
+            Outcome::Refused { reason, .. } => reason,
+            other => format!("{caller}: {other:?}"),
+        })?;
+        self.application.view_requests.replace(Some(Vec::new()));
+        let progress = self.begin(session, entry, Some(caller));
+        let views = match &progress {
+            MacroProgress::Finished(_, views) => views.clone(),
+            MacroProgress::Waiting(..) => Vec::new(),
+        };
+        self.started(progress).map(|_| views).map_err(|error| error.description())
     }
 
     /// The record of a run that ended: what it made of the workbook, what the policy denied and how it ended.
@@ -664,12 +732,7 @@ impl WorkbookEvents {
                 InvocationKind::ShapeClick, self.resolve_shape_action(request), Some(name),
             ),
             Some(ShapeClick::FormsButton(name)) => {
-                let entry = self.resolve_shape_action(request).ok().filter(|entry| {
-                    self.module_kinds.get(&entry.module.to_ascii_lowercase())
-                        == Some(&calc_vba::events::ModuleKind::Standard)
-                });
-                let entry = entry.ok_or_else(|| shape_refusal(format!("Forms button click ({name})"), "dc-zu9zr"));
-                (InvocationKind::ShapeClick, entry, Some(name))
+                (InvocationKind::ShapeClick, self.resolve_control_action(request, name), Some(name))
             }
             None => (InvocationKind::Command, self.resolve(request).map_err(Outcome::NotCallable), None),
         };
@@ -693,10 +756,7 @@ impl WorkbookEvents {
                         let call = || self.project.run_procedure_recorded(
                             &entry.module, &entry.name, arguments, self.max_steps,
                         );
-                        match caller {
-                            Some(name) => WorkbookAutomation::with_shape_caller(name, call),
-                            None => call(),
-                        }
+                        called_by(caller, call)
                     })
                 };
                 let ((result, object_denials), dialogs) = match answers {
