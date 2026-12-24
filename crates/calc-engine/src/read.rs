@@ -1137,9 +1137,9 @@ pub(crate) struct RecalcView<'a> {
     pub(crate) progress: &'a Progress,
     /// The spills of the anchors this recalculation evaluated whose results fill cells.
     pub(crate) spills: &'a SpillIndex,
-    /// With iteration on, the value each formula on a cycle holds as the recalculation stands
-    /// (L3, dc-m3u): one not yet evaluated in this pass reads as it, and no read of it waits.
-    pub(crate) iterates: Option<&'a BTreeMap<NodeId, Option<CalcValue>>>,
+    /// With iteration on, the formulas of the sweep (L3, dc-m3u): the caller reads one after it in
+    /// cell order, or itself, as the sweep began, and never waits for it.
+    pub(crate) iterates: Option<&'a crate::recalc::Sweep>,
     /// With iteration off, the formulas a circular reference left uncalculated, and the flag a
     /// read of one sets (dc-10y): such a formula's staged value is what its cell holds, not a
     /// value this recalculation calculated, so a read of it gives no value and marks the reading
@@ -1528,7 +1528,7 @@ impl<'a> WorkbookReader<'a> {
                 && !self
                     .view
                     .iterates
-                    .is_some_and(|iterates| iterates.contains_key(&node))
+                    .is_some_and(|sweep| sweep.contains(node))
                 && !matches!(
                     self.view.state.bindings.get(&node),
                     Some(crate::state::Binding::Refused(_)) | None
@@ -1857,14 +1857,27 @@ impl<'a> WorkbookReader<'a> {
         } else {
             self.view.standing_at(node, at)
         };
+        if matches!(standing, NodeStanding::Pending | NodeStanding::Staged(_))
+            && let Some(sweep) = self.view.iterates.filter(|sweep| sweep.contains(node))
+        {
+            let start = self
+                .view
+                .caller
+                .is_none_or(|reader| sweep.reads_start(self.view.state, node, reader));
+            if start {
+                let value = sweep.start(node);
+                if value.is_some() {
+                    self.iterative_read(at, crate::contract::IterationReadKind::PriorPass);
+                }
+                return Ok(value);
+            }
+            if matches!(standing, NodeStanding::Pending) {
+                // The reader is in the sweep whether or not this value has come.
+                self.iterative_read(at, crate::contract::IterationReadKind::CurrentPass);
+            }
+        }
         let result = match standing {
             NodeStanding::Pending => {
-                if let Some(value) = self.view.iterates.and_then(|iterates| iterates.get(&node)) {
-                    if value.is_some() {
-                        self.iterative_read(at, crate::contract::IterationReadKind::PriorPass);
-                    }
-                    return Ok(value.as_ref());
-                }
                 return Err(Unread::Waits(node));
             }
             NodeStanding::Staged(result) => {
@@ -1874,10 +1887,7 @@ impl<'a> WorkbookReader<'a> {
                     return Err(Unread::Kept);
                 }
                 if result.calculated().is_some()
-                    && self
-                        .view
-                        .iterates
-                        .is_some_and(|iterates| iterates.contains_key(&node))
+                    && self.view.iterates.is_some_and(|sweep| sweep.contains(node))
                 {
                     self.iterative_read(at, crate::contract::IterationReadKind::CurrentPass);
                 }
@@ -3045,7 +3055,7 @@ impl CachedReadLease {
         spills: &SpillIndex,
         inputs_cut: u64,
         range_caller: Option<NodeId>,
-        iterates: Option<&BTreeMap<NodeId, Option<CalcValue>>>,
+        iterates: Option<(&crate::recalc::Sweep, NodeId)>,
         excluded: &BTreeSet<NodeId>,
     ) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -3090,7 +3100,7 @@ impl CachedReadLease {
         progress: &Progress,
         spills: &SpillIndex,
         range_caller: Option<NodeId>,
-        iterates: Option<&BTreeMap<NodeId, Option<CalcValue>>>,
+        iterates: Option<(&crate::recalc::Sweep, NodeId)>,
         excluded: &BTreeSet<NodeId>,
     ) -> BoundarySnapshot {
         #[cfg(test)]
@@ -3110,13 +3120,20 @@ impl CachedReadLease {
             .collect();
         // An iterative callback observes the current sweep's scalar values,
         // including its own seed before its first evaluation.
-        for (&node, value) in iterates.into_iter().flatten() {
+        let reads_start =
+            |node| iterates.is_some_and(|(sweep, reader)| {
+                sweep.contains(node) && sweep.reads_start(state, node, reader)
+            });
+        let swept = iterates.into_iter().flat_map(|(sweep, _)| {
+            sweep.members().map(move |node| (sweep, node))
+        });
+        for (sweep, node) in swept {
+            let value = if reads_start(node) { sweep.start(node) } else { sweep.now(node) };
             let Some(record) = state.node(node) else {
                 continue;
             };
             let at = record.anchor();
             let nonscalar = value
-                .as_ref()
                 .is_some_and(|value| value.as_array().is_some())
                 || inputs
                     .definitions()
@@ -3160,6 +3177,9 @@ impl CachedReadLease {
             }
         }
         for (node, result) in progress.staged_results() {
+            if reads_start(node) {
+                continue;
+            }
             let Some(record) = state.node(node) else {
                 continue;
             };

@@ -42,7 +42,6 @@ pub(super) static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: Family::no_act,
-    custom: Family::no_custom,
     commit: |state, target| {
         let what = match state.choice(WHAT) {
             Some("contents") => FillAcross::Contents,

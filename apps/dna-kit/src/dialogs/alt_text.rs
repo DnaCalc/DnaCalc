@@ -41,7 +41,6 @@ pub(super) static FAMILY: Family = Family {
     shown: |_, field| field != NAME,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit,
     act: Family::no_act,
     done: Family::no_done,

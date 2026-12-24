@@ -363,7 +363,18 @@ fn fields(table: &PivotTable) -> Vec<u8> {
             out.extend_from_slice(b"</items>");
         }
         if let Some(measure) = field.sort_measure {
-            out.extend_from_slice(format!("<autoSortScope><pivotArea dataOnly=\"0\" outline=\"0\" fieldPosition=\"0\"><references count=\"1\"><reference field=\"4294967294\" count=\"1\" selected=\"0\"><x v=\"{measure}\"/></reference></references></pivotArea></autoSortScope>").as_bytes());
+            // An item is named by its place in its field's list. A sort by one that is gone is not written at all.
+            let others: Option<Vec<(u32, usize)>> = field.sort_at.iter().map(|&(other, item)| {
+                let place = table.fields.get(other as usize)?.items.iter().position(|saved| saved.kind == "data" && saved.index == Some(item))?;
+                Some((other, place))
+            }).collect();
+            if let Some(others) = others {
+                out.extend_from_slice(format!("<autoSortScope><pivotArea dataOnly=\"0\" outline=\"0\" fieldPosition=\"0\"><references count=\"{}\">", others.len() + 1).as_bytes());
+                for (field, item) in std::iter::once((4_294_967_294, measure as usize)).chain(others) {
+                    out.extend_from_slice(format!("<reference field=\"{field}\" count=\"1\" selected=\"0\"><x v=\"{item}\"/></reference>").as_bytes());
+                }
+                out.extend_from_slice(b"</references></pivotArea></autoSortScope>");
+            }
         }
         if let Some(ext) = extension {
             out.extend_from_slice(&ext);

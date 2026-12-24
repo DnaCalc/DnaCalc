@@ -27,7 +27,6 @@ pub static ROWS: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| commit(state, target, true),
     act: Family::no_act,
     done: Family::no_done,
@@ -49,7 +48,6 @@ pub static COLUMNS: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| commit(state, target, false),
     act: Family::no_act,
     done: Family::no_done,
@@ -74,7 +72,6 @@ pub static DEFAULT: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         if !state.changed(SIZE) {
             return Ok(Commit::Nothing);
@@ -274,7 +271,7 @@ mod tests {
             show_outline_symbols: None,
             page_breaks: None, page_bodies: Vec::new(),
             view_mode: None,
-            auto_filter_areas: Vec::new(), filtered_headers: Vec::new(), pivot_arrows: Vec::new(), pivot_tables: Vec::new(),
+            auto_filter_areas: Vec::new(), filtered_headers: Vec::new(), pivot_arrows: Vec::new(), pivot_tables: Vec::new(), pivot_names: Vec::new(),
             table_bounds: Vec::new(), tables: Vec::new(),
             row_groups: Vec::new(),
             column_groups: Vec::new(),

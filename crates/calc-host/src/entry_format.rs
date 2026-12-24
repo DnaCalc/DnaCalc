@@ -70,6 +70,7 @@ fn entry_id(format: EntryFormat) -> Option<u32> {
         EntryFormat::General | EntryFormat::Unmeasured => None,
         EntryFormat::Code(code) => (1..=49).find(|&id| builtin_number_format(id) == Some(code)),
         EntryFormat::Currency { decimals } => Some(if decimals { 8 } else { 6 }),
+        EntryFormat::PlainCurrency => Some(7),
     }
 }
 
@@ -159,6 +160,8 @@ pub(crate) fn prepare(host: &HostState, typed: &[TypedEntry]) -> Result<Vec<Cell
                     .map_or(entry.format, |(_, format)| format),
             };
             let taken = match entry_id(format) {
+                // Asked for only where the cell takes it, a text cell too.
+                Some(_) if format == EntryFormat::PlainCurrency => !refused(at.sheet())?,
                 Some(id) => gives_way(host, *at, id, entry.route) && !refused(at.sheet())?,
                 None => false,
             };
@@ -198,6 +201,7 @@ pub(crate) fn patch(format: EntryFormat, profile: Option<&FormatProfile>) -> Opt
         EntryFormat::General | EntryFormat::Unmeasured => return None,
         EntryFormat::Code(code) => code.to_owned(),
         EntryFormat::Currency { decimals } => regional_currency(profile?, decimals)?,
+        EntryFormat::PlainCurrency => regional_currency(profile?, true)?.replace("[Red]", ""),
     };
     let regional_red_currency = matches!(format, EntryFormat::Currency { .. });
     Some(FormatPatch { number_format: Some(number_format), regional_red_currency, ..Default::default() })

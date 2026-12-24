@@ -1,6 +1,7 @@
 //! Insert and edit a worksheet cell's hyperlink in the shared Classic dialog frame.
 
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::{self, Piece};
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::grid::Area;
 use calc_skin::{HyperlinkTarget, ModelChange, RawValue};
@@ -33,7 +34,6 @@ pub static FAMILY: Family = Family {
     shown: Family::always,
     changed,
     press: Family::unlinked,
-    custom: Family::no_custom,
     act: Family::no_act,
     commit,
     done: Family::no_done,
@@ -55,7 +55,6 @@ pub fn range_link(session: Session, target: &Target) -> Result<String, &'static 
 }
 
 pub fn show_range_link(session: Session, target: Target) -> Result<(), String> {
-    use leptos::prelude::*;
     static RANGE: Family = Family {
         id: "link-to-range",
         command: LINK_TO_RANGE,
@@ -69,7 +68,7 @@ pub fn show_range_link(session: Session, target: Target) -> Result<(), String> {
             tabs: vec![Tab {
                 id: "range",
                 label: "Range",
-                fields: vec![Field::new("range.link", "Copy this link for use in this workbook", Kind::Custom)],
+                fields: vec![Field::new("range.link", "Copy this link for use in this workbook", Kind::Own(&LINK))],
             }],
         },
         begin: Family::no_read,
@@ -83,16 +82,20 @@ pub fn show_range_link(session: Session, target: Target) -> Result<(), String> {
         end: Family::no_end,
         enabled: Family::always,
         changed: Family::unlinked,
-        custom: |session, id| view! {
-            <input type="text" readonly aria-label="Link to this Range"
-                prop:value=move || crate::dialog::read(session, |s| s.text(id).to_owned()).unwrap_or_default()
-                on:focus=move |event| { event_target::<leptos::web_sys::HtmlInputElement>(&event).select() }/>
-        }.into_any(),
         commit: |_, _| Ok(Commit::Nothing),
         ..FAMILY
     };
     crate::dialog::open_with_target(session, &RANGE, || Ok(target))
 }
+
+/// The link, which can be copied but not changed.
+static LINK: Own = Own::drawn(|session| {
+    let mut piece = Piece::default();
+    let link = piece.put("link", dna_forms::Kind::Text { lines: false, secret: false, locked: true, most: 0 }, 0., 0., 220., piece::BOX);
+    link.value = dna_forms::Value::Text(crate::dialog::read(session, |state| state.text("range.link").to_owned()).unwrap_or_default());
+    link.marks = vec![("aria-label".into(), "Link to this Range".into()), ("readonly".into(), String::new())];
+    piece
+});
 
 fn target(session: Session) -> Result<Target, String> {
     let target = Target::selection(session)?;

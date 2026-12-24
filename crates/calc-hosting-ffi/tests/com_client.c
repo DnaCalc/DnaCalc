@@ -261,7 +261,8 @@ static void type_library(IDispatch *app) {
     HREFTYPE reference;
     TYPEATTR *about = NULL;
     void *typed = NULL;
-    ITypeLib_FindName(types, (LPOLESTR)L"DnaCalcApplication", 0, &found, &member, &many);
+    wchar_t class_name[] = L"DnaCalcApplication"; /* FindName writes the name back as the library spells it */
+    ITypeLib_FindName(types, class_name, 0, &found, &member, &many);
     check(many == 1 && found, "it has the class");
     if (found && SUCCEEDED(ITypeInfo_GetRefTypeOfImplType(found, 0, &reference)) &&
         SUCCEEDED(ITypeInfo_GetRefTypeInfo(found, reference, &face)) && SUCCEEDED(ITypeInfo_GetTypeAttr(face, &about))) {
@@ -341,6 +342,9 @@ static IDispatch *start(void) {
 }
 
 int wmain(int argc, wchar_t **argv) {
+    /* A fault ends the program without a window, and what was said before it is kept. */
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    setvbuf(stdout, NULL, _IONBF, 0);
     wchar_t folder[MAX_PATH];
     GetTempPathW(MAX_PATH, folder);
     size_t end = wcslen(folder);

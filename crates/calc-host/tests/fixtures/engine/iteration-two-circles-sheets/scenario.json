@@ -1,0 +1,94 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "iteration-two-circles-sheets",
+ "shape": [
+  "circular",
+  "iteration",
+  "cross-sheet"
+ ],
+ "description": "Two circles, one reading the other through an ordinary formula, on three sheets whose tab order is not the order of their names.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "beta",
+    "cells": {
+     "A1": 100,
+     "C5": "=A1-C6*0.5",
+     "C6": "=C5*0.25",
+     "F1": "=Alpha!F2+1",
+     "H3": "=Gamma!H1+1"
+    }
+   },
+   {
+    "name": "Gamma",
+    "cells": {
+     "C1": "=beta!C5+beta!C6",
+     "F2": "=beta!A1-F3*0.5",
+     "F3": "=F2*0.25",
+     "H1": "=beta!A1-Alpha!H1*0.5"
+    }
+   },
+   {
+    "name": "Alpha",
+    "cells": {
+     "C2": "=Gamma!C1-C3*0.5",
+     "C3": "=C2*0.25",
+     "F2": "=Gamma!F2+Gamma!F3",
+     "H1": "=Gamma!H1*0.25",
+     "H5": "=H6*0.5+beta!H3",
+     "H6": "=H5*0.25"
+    }
+   }
+  ],
+  "iteration": [
+   true,
+   1,
+   1e-09
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "beta!A1",
+   200
+  ],
+  [
+   "set",
+   "beta!A1",
+   400
+  ],
+  [
+   "set",
+   "beta!A1",
+   1000
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "max-iterations",
+   2
+  ],
+  [
+   "set",
+   "beta!A1",
+   3000
+  ],
+  [
+   "max-iterations",
+   100
+  ],
+  [
+   "max-change",
+   0.001
+  ],
+  [
+   "set",
+   "beta!A1",
+   500
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

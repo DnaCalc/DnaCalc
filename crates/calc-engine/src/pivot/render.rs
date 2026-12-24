@@ -41,6 +41,9 @@ fn measured(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) ->
     if !truthy(table.attributes.get("showHeaders"), true) {
         return Err(refusal(&table.part, "Hidden field headers are laid out field by field"));
     }
+    if table.fields.iter().any(|field| !field.sort_at.is_empty()) {
+        return Err(refusal(&table.part, "A sort by the values of one column is laid out field by field"));
+    }
     // M7 captures a compact labels-only report with one field on each axis.
     if table.data_fields.is_empty()
         && (table.row_fields.len() != 1

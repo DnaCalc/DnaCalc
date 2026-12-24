@@ -1,7 +1,7 @@
 //! Advanced Filter: the rows of a list that meet a range of criteria, shown in place or copied elsewhere.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
-use crate::{Live, Session, Watch};
+use crate::{Live, Watch};
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::{Change, ModelChange, WorkbookId, query};
 use leptos::prelude::*;
@@ -87,7 +87,6 @@ pub(super) static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: |_, _, _| {},
-    custom: Family::no_custom,
     commit: |state, target| {
         let range = |field| super::parse_range(state.text(field), target.sheet).ok_or_else(|| "Reference isn't valid.".to_owned());
         let list = range(LIST)?;

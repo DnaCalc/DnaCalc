@@ -27,7 +27,6 @@ pub static FAMILY: Family = Family {
     changed: Family::unlinked,
     press,
     act: Family::no_act,
-    custom: Family::no_custom,
     commit,
     done: Family::no_done,
     modal: true,

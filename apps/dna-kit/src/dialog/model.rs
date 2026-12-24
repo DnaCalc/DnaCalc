@@ -4,6 +4,9 @@
 //! the frame draws them, and this model answers what a key does, which fields the person
 //! changed and what the dialog holds, so a family's commit is a function of [`State`] alone.
 
+use super::piece::Piece;
+use crate::Session;
+use dna_forms::Event;
 use dna_skin_runtime::commands::KeyInput;
 use std::collections::BTreeMap;
 
@@ -66,18 +69,51 @@ pub enum Kind {
     Button,
     /// A button that stays pressed while its value is not `none`.
     Toggle,
-    /// Drawn by the family: a preview or a diagram.
-    Custom,
+    /// Controls that the family places itself.
+    Own(&'static Own),
     /// Text the dialog shows.
     Note,
 }
+
+/// A part of a dialog that its family places itself.
+pub struct Own {
+    /// Runs once when the dialog opens, for what has to follow the dialog's values.
+    pub start: fn(Session),
+    /// Its controls now. It runs again when a value that it read changes.
+    pub draw: fn(Session) -> Piece,
+    /// What the person did with one of them, whose id is the one that `draw` gave it.
+    pub hear: fn(Session, &Event),
+    /// Whether it takes Enter in this control, which would else press the dialog's OK.
+    pub enter: fn(Session, &str) -> bool,
+}
+
+impl Own {
+    /// Only draws.
+    pub const fn drawn(draw: fn(Session) -> Piece) -> Self {
+        Self { start: |_| {}, draw, hear: |_, _| {}, enter: |_, _| false }
+    }
+}
+
+impl std::fmt::Debug for Own {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        to.write_str("Own")
+    }
+}
+
+impl PartialEq for Own {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
+impl Eq for Own {}
 
 impl Kind {
     /// Whether the control takes typed characters, so a bare letter is not an access key there.
     pub(super) fn takes_text(&self) -> bool {
         matches!(
             self,
-            Kind::DropDown(_) | Kind::List(..) | Kind::Edit { .. } | Kind::Password { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) | Kind::Color { .. }
+            Kind::DropDown(_) | Kind::List(..) | Kind::Edit { .. } | Kind::Password { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) | Kind::Color { .. } | Kind::Own(_)
         )
     }
 }
@@ -230,7 +266,7 @@ impl State {
                         Value::Choice(None)
                     }
                     Kind::Edit { .. } | Kind::Password { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) => Value::Text(String::new()),
-                    Kind::Button | Kind::Custom | Kind::Note => return None,
+                    Kind::Button | Kind::Own(_) | Kind::Note => return None,
                 }))
             })
             .collect();
@@ -388,7 +424,7 @@ impl State {
             return Some(match field.kind {
                 Kind::Check => KeyAction::Switch(field.id),
                 Kind::Button | Kind::Toggle => KeyAction::Press(field.id),
-                Kind::Custom | Kind::Note => continue,
+                Kind::Own(_) | Kind::Note => continue,
                 _ => KeyAction::Focus(field.id),
             });
         }

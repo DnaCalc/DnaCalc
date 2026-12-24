@@ -1,8 +1,9 @@
 //! Symbol: a table of characters to put in the entry being typed, or at the end of the active cell's entry.
 
-use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
-use crate::{Live, Session};
-use leptos::prelude::*;
+use crate::dialog::piece::Piece;
+use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target, Value};
+use crate::Live;
+use dna_forms::{Captions, Event, Kind as Drawn, MenuItem, MenuRow};
 
 const SUBSET: FieldId = "symbol.subset";
 const TABLE: FieldId = "symbol.table";
@@ -45,7 +46,7 @@ pub(super) static FAMILY: Family = Family {
             label: "Symbols",
             fields: vec![
                 Field::new(SUBSET, "S&ubset:", Kind::DropDown(SUBSETS.iter().map(|(name, ..)| Choice::new(*name, *name)).collect())),
-                Field::new(TABLE, "", Kind::Custom),
+                Field::new(TABLE, "", Kind::Own(&CHARACTERS)),
                 Field::new(CODE, "&Character code (hex):", Kind::Edit { max_length: 6 }),
             ],
         }],
@@ -62,7 +63,6 @@ pub(super) static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: |_, _, _| {},
-    custom: table,
     commit: |state, _| chosen(state).map(|one| Commit::Symbol(one.into())).ok_or_else(|| "Enter the code of a character.".into()),
     done: Family::no_done,
     modal: true,
@@ -73,21 +73,31 @@ fn chosen(state: &State) -> Option<char> {
     char::from_u32(code).filter(|one| !one.is_control())
 }
 
-fn table(session: Session, _: FieldId) -> AnyView {
-    let subset = Memo::new(move |_| {
-        let name = dialog::read(session, |state| state.choice(SUBSET).map(str::to_owned)).flatten();
-        SUBSETS.iter().find(|(known, ..)| Some(*known) == name.as_deref()).copied()
-    });
-    let current = Memo::new(move |_| dialog::read(session, chosen).flatten());
-    view! {
-        <div class="dna-symbols" role="listbox" aria-label="Characters">
-            {move || subset.get().map(|(_, first, last)| (first..=last).filter_map(char::from_u32).map(|one| view! {
-                <button type="button" role="option" data-symbol=one.to_string() aria-label=format!("U+{:04X}", one as u32)
-                    aria-selected=move || (current.get() == Some(one)).to_string()
-                    on:click=move |_| dialog::change(session, CODE, Value::Text(format!("{:04X}", one as u32)))>
-                    {one.to_string()}
-                </button>
-            }).collect_view())}
-        </div>
-    }.into_any()
-}
+static CHARACTERS: Own = Own {
+    hear: |session, event| if let Event::Chosen { row, .. } = event {
+        dialog::change(session, CODE, Value::Text(row.clone()));
+    },
+    ..Own::drawn(|session| {
+        const COLUMNS: usize = 16;
+        const SIDE: f64 = 18.;
+        let subset = dialog::read(session, |state| state.choice(SUBSET).map(str::to_owned)).flatten();
+        let current = dialog::read(session, chosen).flatten();
+        let mut piece = Piece::default();
+        let Some((_, first, last)) = SUBSETS.iter().find(|(known, ..)| Some(*known) == subset.as_deref()) else { return piece };
+        let rows: Vec<_> = (*first..=*last).filter_map(char::from_u32).map(|one| {
+            let code = format!("{:04X}", one as u32);
+            MenuRow::Picture(MenuItem {
+                checked: current == Some(one),
+                marks: vec![("data-symbol".into(), one.into()), ("aria-label".into(), format!("U+{code}"))],
+                ..MenuItem::new(code, one)
+            })
+        }).collect();
+        let kind = Drawn::Gallery { columns: COLUMNS, width: SIDE, height: SIDE, captions: Captions::Over };
+        // Every subset gets the same room, and the longer ones scroll.
+        let (width, _) = dna_forms::gallery_size(&rows, COLUMNS, SIDE, SIDE);
+        let table = piece.put("table", kind, 0., 0., width + dna_forms::SCROLL_BAR, 160.);
+        table.marks = vec![("aria-label".into(), "Characters".into())];
+        table.menu = rows;
+        piece
+    })
+};

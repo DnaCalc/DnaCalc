@@ -6,6 +6,7 @@ mod file_prompt;
 mod frame;
 pub mod layout;
 pub mod model;
+pub mod piece;
 mod prompt;
 mod question;
 
@@ -15,7 +16,7 @@ pub use frame::{
     mount, mount_docked, open, poll, press, probe, read, say, show, state, target,
 };
 pub use prompt::{mount_deletion, mount_prompts, sheet_use, sheet_uses};
-pub use model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Spec, State, Tab, Value, caption};
+pub use model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Own, Spec, State, Tab, Value, caption};
 
 use leptos::prelude::*;
 

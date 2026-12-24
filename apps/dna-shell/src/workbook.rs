@@ -32,6 +32,7 @@ mod sheet_tab_menu;
 pub mod sheet_tabs;
 mod status_bar;
 pub mod strip;
+mod strip_form;
 mod studio;
 mod system_clipboard;
 mod toolbar_menu;
@@ -895,6 +896,21 @@ fn to_worksheet(stage: NodeRef<leptos::html::Main>) {
     }
 }
 
+/// Gives the worksheet the keys once it is there, when nothing else has them. `frames`: how long to wait for it.
+fn take_keys(stage: NodeRef<leptos::html::Main>, frames: u32) {
+    request_animation_frame(move || {
+        let page = document();
+        // A page inside another one does not take the keys from it.
+        let free = page.has_focus().unwrap_or(false) && page.active_element().is_none_or(|now| now.tag_name() == "BODY");
+        if free {
+            to_worksheet(stage);
+        }
+        if frames > 0 && page.active_element().is_none_or(|now| now.tag_name() == "BODY") {
+            take_keys(stage, frames - 1);
+        }
+    });
+}
+
 fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
     event
         .target()?
@@ -1093,6 +1109,14 @@ pub fn workbook(
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let formula_input = formula_bar.field;
     let stage_node = session.local::<sheet_tabs::StageNode>().0;
+    // Text that comes without a key press is lost where the page itself has the focus, as it has at the start.
+    Effect::new(move |was: Option<bool>| {
+        let there = session.summary().is_some();
+        if there && was != Some(true) {
+            take_keys(stage_node, 240);
+        }
+        there
+    });
     let sheet_tab_menu = session.local::<sheet_tab_menu::SheetTabMenu>();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.
@@ -1279,6 +1303,7 @@ pub fn workbook(
             {dna_kit::command_bar::view_menu(session)}
             {toolbar_menu::mount(session)}
             {dna_kit::dialogs::settings_file::chooser(session)}
+            {dna_kit::dialogs::add_ins::chooser(session)}
             {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}
             {dna_kit::dialog::mount_prompts(session)}

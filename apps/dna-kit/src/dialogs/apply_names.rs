@@ -1,6 +1,7 @@
 //! Apply Names: the names that take the place of references in the selected formulas.
 
-use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece;
+use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::{Area, Key};
 use calc_skin::{InventoryKind, ModelChange, query};
@@ -24,7 +25,7 @@ pub(super) static FAMILY: Family = Family {
         tabs: vec![Tab {
             id: "apply-names",
             label: "Apply Names",
-            fields: vec![Field::new(NAMES, "", Kind::Custom), Field::new(IGNORE, "&Ignore Relative/Absolute", Kind::Check)],
+            fields: vec![Field::new(NAMES, "", Kind::Own(&LIST)), Field::new(IGNORE, "&Ignore Relative/Absolute", Kind::Check)],
         }],
     },
     begin,
@@ -35,13 +36,17 @@ pub(super) static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act,
-    custom: |session, _| {
-        let local = session.local::<Local>();
-        super::column_boxes("Apply names", "apply-names-name", Memo::new(move |_| local.names.get()), local.chosen)
-    },
     commit: |_, _| Ok(Commit::Press(APPLY)),
     done: Family::no_done,
     modal: true,
+};
+
+static LIST: Own = Own {
+    hear: |session, event| piece::check(event, session.local::<Local>().chosen),
+    ..Own::drawn(|session| {
+        let local = session.local::<Local>();
+        local.names.with(|names| local.chosen.with(|chosen| piece::checks("Apply names:", "apply-names-name", names, chosen)))
+    })
 };
 
 #[derive(Clone, Copy, Default)]

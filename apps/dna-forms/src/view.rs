@@ -2,18 +2,14 @@
 //! `web/own-forms.js` in dna-calc-preview, which send the mouse and the keys here.
 
 use crate::runtime::Board;
-use crate::{Event, Form, Kind, Look};
+use crate::{Event, Form, Look};
 use dna_skin_runtime::commands::KeyInput;
 use js_sys::{Function, JSON, Object, Reflect};
 use leptos::prelude::*;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::Arc;
 use wasm_bindgen::prelude::*;
-
-/// Points to the page's own pixels.
-const ZOOM: f64 = 96.0 / 72.0;
 
 /// Moves the focus in a form that is on the page.
 #[derive(Clone, Copy, Debug)]
@@ -52,8 +48,6 @@ impl Handle {
     }
 }
 
-/// Draws what stands in a [`crate::Kind::Hole`], given its id.
-pub type Hole = Arc<dyn Fn(&str) -> AnyView + Send + Sync>;
 
 fn global(name: &str, member: &str) -> Result<(JsValue, Function), String> {
     let object = Reflect::get(&js_sys::global(), &name.into()).map_err(|_| "the page has no window")?;
@@ -220,14 +214,13 @@ fn copy_to_clipboard(text: &str) {
 }
 
 /// A form on the page. `on_key` is asked first about each key that is pressed in it, with the control that has
-/// the focus, and gives whether it took the key. `hole` draws what stands in a [`crate::Kind::Hole`].
+/// the focus, and gives whether it took the key.
 #[component]
 pub fn FormView(
     #[prop(into)] form: Signal<Form>,
     #[prop(optional)] handle: Handle,
     on_event: Callback<Event>,
     #[prop(optional, into)] on_key: Option<KeyFilter>,
-    #[prop(optional, into)] hole: Option<Hole>,
     /// The form leaves the focus where it is, except that a click into a field takes it there. The keys at its
     /// other controls are the owner's, as page events.
     #[prop(optional)]
@@ -369,41 +362,11 @@ pub fn FormView(
         }
     });
 
-    let holes = Memo::new(move |_| {
-        form.with(|form| {
-            let holes = form.controls.iter().filter(|control| control.kind == Kind::Hole);
-            holes.map(|control| control.id.clone()).collect::<Vec<_>>()
-        })
-    });
-    let place = move |id: &str| {
-        form.with(|form| {
-            let control = form.controls.iter().find(|control| control.id == id)?;
-            Some((crate::runtime::placed(form, control), control.shown))
-        })
-    };
-    let side = move |id: String, at: usize| {
-        move || place(&id).map_or(String::new(), |(place, _)| format!("{}px", place[at] * ZOOM))
-    };
-    let hole_view = move |id: String| {
-        let content = hole.as_ref().map(|hole| hole(&id));
-        let visible = {
-            let id = id.clone();
-            move || if place(&id).is_some_and(|(_, shown)| shown) { "visible" } else { "hidden" }
-        };
-        view! {
-            <div class="dna-form-hole" data-hole=id.clone() style:position="absolute"
-                style:left=side(id.clone(), 0) style:top=side(id.clone(), 1)
-                style:width=side(id.clone(), 2) style:height=side(id.clone(), 3) style:visibility=visible>
-                {content}
-            </div>
-        }
-    };
     view! {
         <div node_ref=client class="dna-form" style:position="relative">
             <canvas node_ref=canvas aria-hidden="true" style:display="block"></canvas>
             <div node_ref=layer class="dna-form-controls" role="group" tabindex="-1"
                 aria-label=move || form.with(|form| form.title.clone())></div>
-            <For each=move || holes.get() key=|id| id.clone() children=hole_view />
             {move || failure.get().map(|message| view! { <p role="alert" class="dna-form-failure">{message}</p> })}
         </div>
     }

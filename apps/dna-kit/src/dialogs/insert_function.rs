@@ -78,7 +78,6 @@ pub static FAMILY: Family = Family {
         _ => {}
     },
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, _| commit(state),
     act: Family::no_act,
     done: Family::no_done,

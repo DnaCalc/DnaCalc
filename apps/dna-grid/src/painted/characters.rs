@@ -1,7 +1,7 @@
 //! The characters the painter has by now, and where they come from.
 //!
 //! The host draws them (`characters` beside the page: Windows' own drawing in the Windows app and server, the computer's
-//! font files elsewhere). In a page without that host the browser draws them ([`super::drawn`]).
+//! font files elsewhere). It says so in the page (desktop-bridge.js). Without it the browser draws them ([`super::drawn`]).
 
 use super::{cells::Widths, list::Font};
 use calc_glyphs::{Glyph, Line, Set, Wanted};
@@ -18,6 +18,10 @@ struct Known {
     lines: Option<(Line, Line)>,
     glyphs: BTreeMap<char, Option<Glyph>>,
     asked: BTreeSet<char>,
+}
+
+fn host_draws() -> bool {
+    leptos::web_sys::window().is_some_and(|window| js_sys::Reflect::has(&window, &"__dnacalcDrawsCharacters".into()).unwrap_or(false))
 }
 
 #[derive(Default)]
@@ -100,7 +104,7 @@ impl Characters {
 
     fn ask(self: &Rc<Self>, font: &Font, characters: &[char], arrived: impl Fn() + 'static) {
         let wanted = Wanted { family: font.family.clone(), pixels: font.pixels, bold: font.bold, italic: font.italic, characters: characters.to_vec() };
-        if self.alone.get() {
+        if self.alone.get() || !host_draws() {
             self.draw(font, &wanted);
             return queue_microtask(arrived);
         }

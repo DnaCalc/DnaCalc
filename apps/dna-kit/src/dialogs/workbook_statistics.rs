@@ -1,6 +1,7 @@
 //! Workbook Statistics: what the active worksheet and the workbook hold.
 
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::Piece;
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::Sheet;
 use calc_skin::{ContentCounts, address, query};
@@ -22,7 +23,7 @@ pub(super) static FAMILY: Family = Family {
         tabs: vec![Tab {
             id: "workbook-statistics",
             label: "Workbook Statistics",
-            fields: vec![Field::new(COUNTS, "", Kind::Custom)],
+            fields: vec![Field::new(COUNTS, "", Kind::Own(&SAYS))],
         }],
     },
     begin: |session, target| {
@@ -44,7 +45,6 @@ pub(super) static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: |_, _, _| {},
-    custom: counts,
     commit: |_, _| Ok(Commit::Nothing),
     done: Family::no_done,
     modal: true,
@@ -82,28 +82,25 @@ fn lines(counts: &ContentCounts) -> Vec<(&'static str, String)> {
     .collect()
 }
 
-fn counts(session: Session, _: FieldId) -> AnyView {
-    let section = |name: &'static str, lines: Vec<(&'static str, String)>| view! {
-        <section>
-            <h3>{name}</h3>
-            <dl>{lines.into_iter().map(|(name, value)| view! { <dt>{name}</dt><dd>{value}</dd> }).collect_view()}</dl>
-        </section>
-    };
-    (move || match read(session) {
-        Live::Ready(found) => {
-            let end = found.end.map_or("A1".into(), |at| format!("{}{}", address::column_letters(at.3), at.2));
-            let mut sheet = vec![("End of sheet", end)];
-            sheet.extend(lines(&found.sheet));
-            let mut book = vec![("Number of sheets", found.sheets.to_string())];
-            book.extend(lines(&found.book));
-            Some(view! {
-                <div class="dna-statistics" data-dnacalc="statistics">
-                    {section("Current Sheet", sheet)}
-                    {section("Workbook", book)}
-                </div>
-            })
+static SAYS: Own = Own::drawn(|session| {
+    let mut piece = Piece::default();
+    let Live::Ready(found) = read(session) else { return piece };
+    let end = found.end.map_or("A1".into(), |at| format!("{}{}", address::column_letters(at.3), at.2));
+    let mut sheet = vec![("End of sheet", end)];
+    sheet.extend(lines(&found.sheet));
+    let mut book = vec![("Number of sheets", found.sheets.to_string())];
+    book.extend(lines(&found.book));
+    let mut y = 0.;
+    for (part, (heading, lines)) in [("Current Sheet", sheet), ("Workbook", book)].into_iter().enumerate() {
+        piece.text(format!("heading{part}"), heading, 0., y, true, 200.);
+        y += 16.;
+        for (at, (name, value)) in lines.into_iter().enumerate() {
+            piece.text(format!("name{part}.{at}"), name, 9., y, false, 160.);
+            let value = piece.text(format!("value{part}.{at}"), &value, 180., y, false, 70.);
+            value.marks = vec![("data-statistic".into(), name.into())];
+            y += 14.;
         }
-        _ => None,
-    })
-    .into_any()
-}
+        y += 6.;
+    }
+    piece
+});

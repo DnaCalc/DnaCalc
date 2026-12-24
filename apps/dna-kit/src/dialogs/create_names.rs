@@ -53,7 +53,6 @@ pub(super) static FAMILY: Family = Family {
             session.refuse(reason);
         }
     },
-    custom: Family::no_custom,
     commit: |_, _| Ok(Commit::Press(STAGE)),
     done: Family::no_done,
     modal: true,
