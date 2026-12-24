@@ -259,6 +259,7 @@ fn exercise(target: FunctionCallTarget<'_>, samples: &Samples, environment: &Cal
     }
 }
 
+/// Native-only: it catches the panic of each failing entry, and WebAssembly ends at the first one.
 #[test]
 #[cfg(debug_assertions)]
 fn every_entry_declares_the_services_it_asks_for() {
