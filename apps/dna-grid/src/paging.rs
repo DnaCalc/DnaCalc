@@ -860,6 +860,11 @@ pub(super) fn now() -> f64 {
     leptos::web_sys::window().and_then(|window| window.performance()).map_or(0.0, |clock| clock.now())
 }
 
+/// Whether the wheel still moves the view, or a window for it is still to come.
+pub(super) fn moves(session: Session) -> bool {
+    wheel::moves(session) || session.mounted::<Paging>().pending.get_untracked().is_some()
+}
+
 /// The table the grid has just drawn, for [`follow`].
 pub(super) fn shown(session: Session, area: Area) {
     if let Some(stamp) = session.stamp() {

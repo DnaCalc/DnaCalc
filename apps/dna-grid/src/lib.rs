@@ -2842,7 +2842,7 @@ fn worksheet(
             _ => Some(rows::Frame::of(shown)),
         }
     }));
-    let desk = editable.then(painted::Desk::new);
+    let desk = editable.then(|| painted::Desk::new(move || paging::moves(session)));
     // The number of each frame drawn, so that no row of one is taken for the same row of the next.
     let frames = StoredValue::new(0_u64);
     // Long text that starts left of the first scrolled column still runs into view, as in Excel.

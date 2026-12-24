@@ -32,7 +32,7 @@ const LINE: f64 = 100.0 / 3.0;
 /// Where a movement stands after `passed` ms.
 fn eased(at: f64, target: f64, passed: f64, direct: bool) -> f64 {
     let left = target - at;
-    if direct || left.abs() < 1.0 { target } else { target - left * (-passed / EASE_MS).exp() }
+    if direct || left.abs() < 2.0 { target } else { target - left * (-passed / EASE_MS).exp() }
 }
 
 /// Whether the wheel scrolls something that stands on the grid, a list for one, and not the sheet.
@@ -88,6 +88,11 @@ pub(in super::super) fn wheel(session: Session, event: &WheelEvent) {
     }
 }
 
+/// Whether a movement goes on.
+pub(super) fn moves(session: Session) -> bool {
+    session.mounted::<Movement>().0.with_value(Option::is_some)
+}
+
 /// One frame of the movement: on over what is drawn, and past that once it is there.
 fn advance(session: Session, movement: StoredValue<Option<Going>>) {
     // Nothing is held any more when the view has closed meanwhile.
@@ -109,7 +114,7 @@ fn advance(session: Session, movement: StoredValue<Option<Going>>) {
             movement.set_value(None);
             return;
         }
-        let passed = (time - going.then).clamp(1.0, 50.0);
+        let passed = (time - going.then).clamp(1.0, 250.0);
         let next = (eased(going.at.0, going.target.0, passed, going.direct), eased(going.at.1, going.target.1, passed, going.direct));
         if position.holds(next) {
             let by = (next.0.round() - offset.0.round(), next.1.round() - offset.1.round());
