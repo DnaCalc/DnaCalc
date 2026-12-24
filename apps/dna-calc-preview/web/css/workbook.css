@@ -1474,6 +1474,11 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-print-note > span:first-child::after { content: "Note:"; display: block; height: 0; overflow: hidden; visibility: hidden; }
 .dna-print-comments > span:first-child::after { content: "Comment:"; }
 .dna-print-region { position: absolute; }
+/* A printed page is a true table: its columns and merged cells take their places from it, not as in the window. */
+.dna-print-paper table { display: table; table-layout: fixed; border-spacing: 0; }
+.dna-print-paper tbody { display: table-row-group; }
+.dna-print-paper tr { display: table-row; }
+.dna-print-paper td { display: table-cell; }
 .dna-print-heading { display: grid; grid-template-columns: repeat(3,1fr); position: absolute; white-space: pre; }
 .dna-print-heading > span:nth-child(2) { text-align: center; }
 .dna-print-heading > span:last-child { text-align: right; }
