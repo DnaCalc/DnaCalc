@@ -2,32 +2,27 @@
 
 use super::{Events, LoadError, read_xml};
 use crate::opc::Package;
-use crate::xml::{XmlElement, XmlEvent};
+use crate::xml::{XmlElement, XmlEvent, XmlPart};
 
 pub(crate) const RELATIONSHIP: &str = "http://schemas.microsoft.com/office/2022/11/relationships/FeaturePropertyBag";
 pub(crate) const NAMESPACE: &str = "http://schemas.microsoft.com/office/spreadsheetml/2022/featurepropertybag";
 /// The type of the bag that lists the complements, and the key of its list.
 pub(crate) const COMPLEMENTS: &str = "XFComplements";
+/// The type of the bag that lists the complements of differential formats.
+pub(crate) const DIFFERENTIAL: &str = "DXFComplements";
 pub(crate) const MAPPED: &str = "MappedFeaturePropertyBags";
 
-/// The complements an `xf` can name.
+/// The complements that the formats can name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Complements {
     /// How many bags the part holds.
     pub bags: usize,
-    /// For each complement, whether it puts a checkbox in the cell.
-    pub checkboxes: Vec<bool>,
-}
-
-impl Complements {
-    /// The first complement that is a checkbox.
-    pub fn checkbox(&self) -> Option<u32> {
-        self.checkboxes.iter().position(|is| *is).map(|index| index as u32)
-    }
-
-    pub fn is_checkbox(&self, index: u32) -> bool {
-        self.checkboxes.get(index as usize).copied().unwrap_or(false)
-    }
+    /// The first bag that makes a cell a checkbox.
+    pub checkbox: Option<usize>,
+    /// For each complement of a cell format (`xf`), whether it puts a checkbox in the cell.
+    pub cells: Vec<bool>,
+    /// The same for the complements of differential formats (`dxf`).
+    pub differential: Vec<bool>,
 }
 
 fn text(element: &XmlElement, name: &str) -> Option<String> {
@@ -43,8 +38,11 @@ struct Bag {
 }
 
 pub(crate) fn read(package: &Package, part: &str) -> Result<Complements, LoadError> {
-    let xml = read_xml(package, part)?;
-    let mut events = Events::new(&xml);
+    read_bags(&read_xml(package, part)?)
+}
+
+pub(crate) fn read_bags(xml: &XmlPart) -> Result<Complements, LoadError> {
+    let mut events = Events::new(xml);
     events.root(NAMESPACE, "FeaturePropertyBags", "the document element is not a list of feature property bags")?;
     let mut bags: Vec<Bag> = Vec::new();
     // The open elements below the document element, each with its key.
@@ -81,12 +79,20 @@ pub(crate) fn read(package: &Package, part: &str) -> Result<Complements, LoadErr
         let bag = bags.get(bag).filter(|bag| bag.kind == kind)?;
         bag.names.iter().find(|(name, _)| name == key).map(|(_, index)| *index)
     };
-    let is_checkbox = |complement: &usize| {
-        named(*complement, "XFComplement", "XFControls")
+    let is_checkbox = |complement: usize| {
+        named(complement, "XFComplement", "XFControls")
             .and_then(|controls| named(controls, "XFControls", "CellControl"))
             .and_then(|control| bags.get(control))
             .is_some_and(|bag| bag.kind == "Checkbox")
     };
-    let mapped = bags.iter().find(|bag| bag.kind == COMPLEMENTS).map(|bag| bag.mapped.as_slice()).unwrap_or_default();
-    Ok(Complements { bags: bags.len(), checkboxes: mapped.iter().map(is_checkbox).collect() })
+    let mapped = |kind: &str| {
+        let list = bags.iter().find(|bag| bag.kind == kind).map(|bag| bag.mapped.as_slice()).unwrap_or_default();
+        list.iter().map(|complement| is_checkbox(*complement)).collect()
+    };
+    Ok(Complements {
+        bags: bags.len(),
+        checkbox: (0..bags.len()).find(|bag| is_checkbox(*bag)),
+        cells: mapped(COMPLEMENTS),
+        differential: mapped(DIFFERENTIAL),
+    })
 }

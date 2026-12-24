@@ -353,11 +353,18 @@ pub(crate) fn read_styles(package: &Package, part: &str, complements: &super::ch
                     (_, "extLst" | "ext", Some(Open::Format(..))) => {}
                     (Some("ext"), "xfComplement", Some(Open::Format(format, _))) => {
                         match number(&element, "i") {
-                            Some(index) if complements.is_checkbox(index) => format.checkbox = true,
+                            Some(index) if complements.cells.get(index as usize) == Some(&true) => format.checkbox = true,
+                            _ => table.unmodelled.push(path_of(&path, &local)),
+                        }
+                    }
+                    (Some("ext"), "DXFComplement", Some(Open::Differential(format))) => {
+                        match number(&element, "i") {
+                            Some(index) if complements.differential.get(index as usize) == Some(&true) => format.checkbox = true,
                             _ => table.unmodelled.push(path_of(&path, &local)),
                         }
                     }
                     (_, _, Some(Open::Differential(format))) => match local.as_str() {
+                        "extLst" | "ext" => {}
                         "numFmt" => format.number_format = number_format(&element),
                         "alignment" => format.alignment = Some(alignment(&element)),
                         "protection" => format.protection = Some(protection(&element)),

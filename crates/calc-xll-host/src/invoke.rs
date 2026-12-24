@@ -112,10 +112,21 @@ impl XllFunction {
         {
             let pool = self.state.borrow().workers.clone();
             if let Some(pool) = pool {
+                if self.short_calls_here() {
+                    let start = std::time::Instant::now();
+                    let result = self.invoke_inline(arguments, context);
+                    self.registration.short.note(start.elapsed());
+                    return result;
+                }
                 return crate::worker::invoke(self, &pool, arguments, context);
             }
         }
         self.invoke_inline(arguments, context)
+    }
+    /// Whether the owner makes this thread-safe function's calls itself, being short. A call that
+    /// is being recorded keeps the pool, whose steps the record shows.
+    pub(crate) fn short_calls_here(&self) -> bool {
+        self.registration.short.on_owner() && !crate::stage::enabled(&self.state.borrow().stage)
     }
     pub(crate) fn invoke_inline(
         &self,
@@ -889,6 +900,7 @@ mod tests {
             uses: std::cell::Cell::new(1),
             cif: call_interface(&signature),
             rtd_on_owner: std::cell::Cell::new(false),
+            short: Default::default(),
         });
         let function = XllFunction {
             early: false,
