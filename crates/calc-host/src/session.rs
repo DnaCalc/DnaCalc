@@ -2482,10 +2482,10 @@ impl HostSession {
         let CellInput::Formula(formula) = input else {
             unreachable!("checked the entry type")
         };
-        Ok(self.authored(CellEdit::SetArray {
+        Ok(CellEdit::SetArray {
             array: ArrayFormula::new(area, ArrayKind::Legacy),
             formula,
-        }))
+        })
     }
 
     /// Prepare a Name Manager change for inclusion in a workbook transaction.
@@ -2784,10 +2784,11 @@ impl HostSession {
         text: &str,
         areas: &[GridArea],
     ) -> Result<Vec<CellEdit>, IntentError> {
-        Ok(self.prepare_typed(origin, text, areas)?.edits)
+        Ok(self.authored_edits(self.prepare_typed(origin, text, areas)?.edits))
     }
 
-    /// [`HostSession::prepare_entries`] with what [`HostSession::prepare_entry_formats`] needs.
+    /// [`HostSession::prepare_entries`] with what [`HostSession::prepare_entry_formats`] needs. A formula is as it
+    /// was typed: committing or previewing the edits writes its file form.
     pub fn prepare_typed(
         &self,
         origin: CellKey,
@@ -2963,7 +2964,9 @@ impl HostSession {
                     }
                 }
                 edits.push(match input {
-                    Some(input) => self.entry_edit(at, input),
+                    // The formula as entered. The commit and the preview write its file form, where the names
+                    // that the same edits define are known (dc-62ywo: `=Rate*A1` beside a new name Rate).
+                    Some(input) => CellEdit::Set { at, input },
                     None => CellEdit::Clear {
                         area: GridArea::cell(at),
                     },
@@ -2971,11 +2974,6 @@ impl HostSession {
             }
         }
         Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route })
-    }
-
-    /// The edit an entry makes ([`HostSession::authored`] of a set).
-    fn entry_edit(&self, at: CellKey, input: CellInput) -> CellEdit {
-        self.authored(CellEdit::Set { at, input })
     }
 
     /// An edit as the model holds it. A formula's text is put in its file form
@@ -3251,6 +3249,7 @@ impl HostSession {
         edits: Vec<CellEdit>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
+        let edits = self.authored_edits(edits);
         let mut anchors = self.spills_entered_into(&edits);
         anchors.extend(self.formulas_entered(&edits));
         anchors.sort();

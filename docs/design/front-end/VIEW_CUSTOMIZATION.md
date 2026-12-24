@@ -196,9 +196,7 @@ Built on 24 Dec 2026 (contract 1.65):
   writing. The change needs the current revision, like every change to a name.
 - The page draws it (dna-kit page.rs `named_scalar`, editor.rs `mount_name`): one value as text, an array as
   a small table, an input as a text field. Drawn values have no number format: see point 1 below.
-- Found with it (dc-62ywo): a formula entered in the same change as the name it reads gives #VALUE! and stays
-  so, in a cell and in another name. Entered in separate changes it is right. So a page that sets up several
-  names does it one change per name until that is repaired.
+- One change can set up several names and the formulas that read them, in any order (dc-62ywo).
 
 Still proposed, not built:
 
