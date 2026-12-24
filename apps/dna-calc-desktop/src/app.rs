@@ -1013,6 +1013,7 @@ Open the download page now?"
 mod tests {
     /// Native-only: creates the native projection over a workbook in the program's runtime, as the
     /// program binds its object model.
+    #[cfg(windows)]
     #[test]
     fn object_model_follows_the_session_selection_identity_and_references() {
         use calc_object_model::{AutoValue, Call, Descriptor, InvokeKind, ObjectModel};

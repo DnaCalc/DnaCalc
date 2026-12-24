@@ -22,7 +22,8 @@ cargo run -p dna-calc-desktop --features window -- --app --assets target/page
 - Settings are in `$XDG_CONFIG_HOME/dnacalc`, the page's own storage in `$XDG_DATA_HOME/dnacalc/webview`.
 - Seen working under X11 (Xvfb, openbox, WebKitGTK 4.1 of Ubuntu 24.04): typing and calculating, opening and saving with the system's
   dialogs, the question on closing, a chart, copy and paste with another program, print preview and the system's print
-  window, a macro that opens a form. Not tried: Wayland, a real graphics card, input methods, screens of other scales.
+  window, a macro that opens a form. Under Wayland (weston without a screen) it starts and draws; keys and clicks were not
+  tried there. Not tried: a real graphics card, input methods, screens of other scales.
 - To drive it without a screen: `Xvfb :9 &`, a window manager (`openbox`), `xdotool` for keys, `import -window root` for pictures.
 
 The rest of this note is the reasoning of November.

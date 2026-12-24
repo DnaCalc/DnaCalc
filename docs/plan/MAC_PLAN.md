@@ -205,7 +205,7 @@ DNA Calc.app/Contents/
 ```
 
 and puts it, with a link to `/Applications`, into `DNA-Calc-<version>-macos-arm64.dmg` (`hdiutil create`). The page
-block is `cargo xtask app bundle calc --pack target/calc-page.block`; it needs 11 GB of memory and about half an hour.
+block is `cargo xtask app bundle classic-preview --pack target/calc-page.block`; it needs 11 GB of memory and about half an hour.
 
 **Without a certificate** the program runs on the Mac that built it, and elsewhere after the person allows it in System Settings.
 That is enough for everything above. `codesign --force --sign - "DNA Calc.app"` gives it the local signature that

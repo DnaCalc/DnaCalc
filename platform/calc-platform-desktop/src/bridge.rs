@@ -115,18 +115,18 @@ mod tests {
     #[test]
     fn dc_0f1k_11_2__a_numbered_or_stamped_download_name_is_the_pages_own() {
         let name = |p: &str| {
-            proposed_name(Path::new(p))
+            proposed_name(&Path::new("downloads").join(p))
                 .unwrap()
                 .to_string_lossy()
                 .into_owned()
         };
         assert_eq!(
-            name(r"C:\d\Book1 - 2026-11-09T011151.319.xlsx"),
+            name("Book1 - 2026-11-09T011151.319.xlsx"),
             "Book1.xlsx"
         );
-        assert_eq!(name(r"C:\d\Book1.xlsx"), "Book1.xlsx");
-        assert_eq!(name(r"C:\d\a - b.xlsx"), "a - b.xlsx");
-        assert_eq!(name(r"C:\d\Book (1).xlsx"), "Book (1).xlsx");
+        assert_eq!(name("Book1.xlsx"), "Book1.xlsx");
+        assert_eq!(name("a - b.xlsx"), "a - b.xlsx");
+        assert_eq!(name("Book (1).xlsx"), "Book (1).xlsx");
     }
 
     /// Native-only: the carrier's base64 must agree with the page's atob/btoa framing.
