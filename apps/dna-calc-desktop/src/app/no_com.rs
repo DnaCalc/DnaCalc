@@ -119,6 +119,31 @@ impl App {
         self.post_primary_packets();
     }
 
+    /// Once per tick: the add-ins' commands that wait to hear of an event in the workbook join what is asked.
+    pub(super) fn tell_addins(&self) {
+        self.with_shown_host(|host| self.com.macros.tell_events(host, &self.addin_list.desk));
+    }
+
+    pub(super) fn run_addin_command(
+        &self,
+        addin: &str,
+        command: &str,
+        workbook: calc_skin::WorkbookId,
+    ) -> Result<(), String> {
+        self.sync_classic_automation();
+        let ran = self
+            .with_shown_host(|host| {
+                crate::addins::run_on(&self.addins, &self.com.macros, host, addin, command, workbook)
+            })
+            .unwrap_or_else(|| Err(super::files::busy()));
+        self.post_primary_packets();
+        ran
+    }
+
+    pub(super) fn forget_addin(&self, addin: &str) {
+        self.com.macros.forget(addin);
+    }
+
     pub(super) fn connect_com_addin(&self, _: &str, _: bool) -> Result<(), String> {
         Err("COM add-ins need Windows.".into())
     }

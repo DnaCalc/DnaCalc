@@ -111,6 +111,8 @@ pub enum PivotEdit {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         number_format: Option<String>,
     },
+    /// PivotTable Options: the name and the settings of the whole PivotTable. New in 1.71.
+    Settings { name: String, settings: PivotSettings },
     /// Field Settings of the row or column field at the place `field`. New in 1.68.
     Field { field: u32, settings: PivotFieldSettings },
     /// Change Data Source: the cells of the records, with their header row. New in 1.64.
@@ -260,6 +262,45 @@ pub struct PivotFieldSettings {
     pub show_empty: bool,
 }
 
+/// What PivotTable Options shows of a whole PivotTable, and changes. New in 1.71.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PivotSettings {
+    /// By how many characters a row label is indented in the compact form for each field outside its own.
+    pub indent: u32,
+    /// Merge and center cells with labels.
+    pub merge_labels: bool,
+    /// Report filters stand over and then down, and not down and then over.
+    pub filters_across: bool,
+    /// How many report filters stand in one column, or in one row where they go over first; 0 for all.
+    pub filters_per_line: u32,
+    /// What cells show that no record falls into. Without it they show the summary of no records.
+    pub empty: Option<String>,
+    /// What cells show in place of an error. Without it they show the error.
+    pub error: Option<String>,
+    /// Grand totals for rows, in a column at the right.
+    pub row_totals: bool,
+    /// Grand totals for columns, in a row at the bottom.
+    pub column_totals: bool,
+    /// One field can have several kinds of filters at once.
+    pub several_filters: bool,
+    /// Items follow the custom lists when they are sorted.
+    pub custom_lists: bool,
+    /// Field captions and filter buttons.
+    pub field_headers: bool,
+    /// Show Details lists the records behind a value.
+    pub show_details: bool,
+}
+
+impl Default for PivotSettings {
+    fn default() -> Self {
+        Self {
+            indent: 1, merge_labels: false, filters_across: false, filters_per_line: 0, empty: Some(String::new()), error: None, row_totals: true,
+            column_totals: true, several_filters: false, custom_lists: true, field_headers: true, show_details: true,
+        }
+    }
+}
+
 /// One field of a PivotTable's source. New in 1.60.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotFieldFacts {
@@ -303,6 +344,9 @@ pub struct PivotFacts {
     /// The PivotTable Style Options that are on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<PivotOption>,
+    /// Its PivotTable Options. New in 1.71.
+    #[serde(default)]
+    pub settings: PivotSettings,
     /// Why its fields cannot be moved here, where they cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed: Option<String>,

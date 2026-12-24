@@ -22,6 +22,10 @@ impl Default for BarSize {
     }
 }
 
+/// The workbook's names as the Name Box lists them, for the search of commands and cells.
+#[derive(Clone, Copy, Default)]
+pub(super) struct KnownNames(pub(super) RwSignal<Vec<String>>);
+
 /// The box that shows the name of the selected cells or the active cell's address, and takes an address or a name to go
 /// to. A new name becomes the selected cells' name. Its arrow lists the names.
 pub fn name_box(session: Session) -> impl IntoView {
@@ -29,6 +33,8 @@ pub fn name_box(session: Session) -> impl IntoView {
     // selection meanwhile (dc-9k7y4); Enter, Escape or leaving the box shows the active cell again.
     let typed = RwSignal::new(None::<String>);
     let names = dna_kit::name_box::Names::watch(session);
+    let known = session.local::<KnownNames>().0;
+    Effect::new(move |_| known.set(names.list()));
     let shown = move || names.of_selection().or_else(|| session.active().map(a1)).unwrap_or_default();
     // What is typed next goes into the cell.
     let to_cells = move || {

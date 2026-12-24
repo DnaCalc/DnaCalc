@@ -4,6 +4,8 @@
 //! `ModelChange::PageSetup`: one workbook edit and one Undo.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
+use crate::edits;
+pub use crate::edits::{PAPERS, PrintArea};
 use crate::{Live, Session, ViewCommand};
 use calc_skin::{
     FirstPageNumber, ModelChange, PageMargins, PageOrder, PageOrientation, PageScaling, PageSettings, PrintComments,
@@ -26,35 +28,9 @@ pub fn selected_print_area(target: &Target) -> String {
     target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")
 }
 
-/// The deck and print preview submit the same worksheet edits.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum PrintAreaEdit {
-    Set,
-    Add,
-    Clear,
-}
-
-impl PrintAreaEdit {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Set => "Set Print Area",
-            Self::Add => "Add to Print Area",
-            Self::Clear => "Clear Print Area",
-        }
-    }
-
-    pub fn batch(self, target: &Target) -> calc_skin::Batch {
-        let sheet = target.sheet;
-        let change = match self {
-            Self::Add => ModelChange::AddPrintArea { sheet, areas: target.areas.clone() },
-            Self::Set | Self::Clear => {
-                let area = if self == Self::Set { selected_print_area(target) } else { String::new() };
-                let settings = PageSettings { print_area: Some(area), ..Default::default() };
-                ModelChange::PageSetup { sheet, settings: Box::new(settings) }
-            }
-        };
-        target.batch(self.label(), change)
-    }
+/// The print area command as print preview submits it: over the cells that it shows.
+pub fn print_area_batch(area: PrintArea, target: &Target) -> calc_skin::Batch {
+    target.batch(area.label(), edits::print_area(area, target.sheet, &target.areas))
 }
 
 /// The deck applies these changes directly. Preview applies them to the
@@ -98,80 +74,30 @@ impl PageBreakEdit {
     }
 }
 
-/// One of the Page Layout tab's settings as its command writes it: a function of the arguments and the settings now.
-type LayoutEdit = fn(&serde_json::Value, &PageSettings) -> Result<PageSettings, String>;
-
-fn number(args: &serde_json::Value) -> Option<u16> {
-    args.as_str().and_then(|text| text.trim().trim_end_matches('%').trim_end().parse().ok())
-        .or_else(|| args.as_u64().and_then(|number| number.try_into().ok()))
-}
-
-/// Width and Height leave each other as they are. A sheet that is fitted to nothing any more prints at its full size.
-fn fitted(now: &PageSettings, args: &serde_json::Value, set_wide: bool) -> Result<PageSettings, String> {
-    let pages = match args.as_str() {
-        Some("auto") => None,
-        _ => Some(number(args).filter(|pages| *pages > 0).ok_or("Enter a number of pages, or Automatic.")?),
-    };
-    let (mut wide, mut tall) = match now.scaling {
-        Some(PageScaling::FitTo { wide, tall }) => (wide, tall),
-        _ => (None, None),
-    };
-    *(if set_wide { &mut wide } else { &mut tall }) = pages;
-    let scaling = match (now.scaling, wide, tall) {
-        (Some(PageScaling::AdjustTo(percent)), None, None) => PageScaling::AdjustTo(percent),
-        (_, None, None) => PageScaling::AdjustTo(100),
-        _ => PageScaling::FitTo { wide, tall },
-    };
-    Ok(PageSettings { scaling: Some(scaling), ..Default::default() })
-}
-
 /// The commands of the Page Layout tab that write one setting of the active sheet.
 fn layout_commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
     use dna_skin_runtime::commands::{Args, MarginPreset, PageState, StateBinding};
-    fn turned(orientation: PageOrientation) -> Result<PageSettings, String> {
-        Ok(PageSettings { orientation: Some(orientation), ..Default::default() })
-    }
-    fn margins(preset: MarginPreset) -> Result<PageSettings, String> {
-        Ok(PageSettings { margins: Some(preset.margins()), ..Default::default() })
-    }
-    let entries: [(&'static str, &'static str, PageState, LayoutEdit); 11] = [
-        ("classic.page-portrait", "Portrait", PageState::Orientation(PageOrientation::Portrait), |_, _| turned(PageOrientation::Portrait)),
-        ("classic.page-landscape", "Landscape", PageState::Orientation(PageOrientation::Landscape), |_, _| turned(PageOrientation::Landscape)),
-        ("classic.margins-normal", "Normal Margins", PageState::Margins(MarginPreset::Normal), |_, _| margins(MarginPreset::Normal)),
-        ("classic.margins-wide", "Wide Margins", PageState::Margins(MarginPreset::Wide), |_, _| margins(MarginPreset::Wide)),
-        ("classic.margins-narrow", "Narrow Margins", PageState::Margins(MarginPreset::Narrow), |_, _| margins(MarginPreset::Narrow)),
-        ("classic.paper-size", "Paper Size", PageState::Paper, |args, _| {
-            let code = number(args).filter(|code| PAPERS.iter().any(|(known, _)| known == code)).ok_or("Choose a paper size.")?;
-            Ok(PageSettings { paper_size: Some(code), ..Default::default() })
-        }),
-        ("classic.fit-width", "Fit to Pages Wide", PageState::Wide, |args, now| fitted(now, args, true)),
-        ("classic.fit-height", "Fit to Pages Tall", PageState::Tall, |args, now| fitted(now, args, false)),
-        ("classic.print-scale", "Print Scale", PageState::Scale, |args, _| {
-            let percent = number(args).filter(|percent| (10..=400).contains(percent)).ok_or("Enter a scale from 10 to 400 percent.")?;
-            Ok(PageSettings { scaling: Some(PageScaling::AdjustTo(percent)), ..Default::default() })
-        }),
-        ("classic.print-gridlines", "Print Gridlines", PageState::Gridlines, |_, now| {
-            Ok(PageSettings { gridlines: Some(now.gridlines != Some(true)), ..Default::default() })
-        }),
-        ("classic.print-headings", "Print Headings", PageState::Headings, |_, now| {
-            Ok(PageSettings { headings: Some(now.headings != Some(true)), ..Default::default() })
-        }),
+    let entries = [
+        ("classic.page-portrait", "Portrait", PageState::Orientation(PageOrientation::Portrait)),
+        ("classic.page-landscape", "Landscape", PageState::Orientation(PageOrientation::Landscape)),
+        ("classic.margins-normal", "Normal Margins", PageState::Margins(MarginPreset::Normal)),
+        ("classic.margins-wide", "Wide Margins", PageState::Margins(MarginPreset::Wide)),
+        ("classic.margins-narrow", "Narrow Margins", PageState::Margins(MarginPreset::Narrow)),
+        ("classic.paper-size", "Paper Size", PageState::Paper),
+        ("classic.fit-width", "Fit to Pages Wide", PageState::Wide),
+        ("classic.fit-height", "Fit to Pages Tall", PageState::Tall),
+        ("classic.print-scale", "Print Scale", PageState::Scale),
+        ("classic.print-gridlines", "Print Gridlines", PageState::Gridlines),
+        ("classic.print-headings", "Print Headings", PageState::Headings),
     ];
     entries
         .into_iter()
-        .map(|(command, label, state, edit)| {
-            let command = ViewCommand::new(view, command, label, &[], move |invocation| {
+        .map(|(id, label, state)| {
+            let command = ViewCommand::new(view, id, label, &[], move |invocation| {
                 if invocation.args.as_str() == Some("more") {
                     return open_tab(session, "page");
                 }
-                let target = Target::selection(session)?;
-                let geometry = untrack(|| session.worksheet_geometry());
-                let Live::Ready(answer) = geometry else { return Err("The page setup is not known yet.".into()) };
-                let now = answer.body.page.as_deref().ok_or("This workbook does not tell its page setup.")?;
-                let patch = edit(&invocation.args, now)?;
-                let change = ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(patch) };
-                session.submit(target.batch(label, change));
-                Ok(())
+                edits::run(session, id, label, &invocation.args)
             })
             .when("mode:ready && writable")
             .state(StateBinding::Page(state));
@@ -199,9 +125,9 @@ pub(super) fn page_commands(view: &crate::view::Scope, session: Session) -> Vec<
     let mut commands = layout_commands(view, session);
     commands.extend([
         (PRINT_TITLES, "Print Titles"),
-        (SET_AREA, PrintAreaEdit::Set.label()),
-        (ADD_AREA, PrintAreaEdit::Add.label()),
-        (CLEAR_AREA, PrintAreaEdit::Clear.label()),
+        (SET_AREA, PrintArea::Set.label()),
+        (ADD_AREA, PrintArea::Add.label()),
+        (CLEAR_AREA, PrintArea::Clear.label()),
         (INSERT_BREAK, "Insert Page Break"),
         (REMOVE_BREAK, "Remove Page Break"),
         (RESET_BREAKS, "Reset All Page Breaks"),
@@ -212,21 +138,14 @@ pub(super) fn page_commands(view: &crate::view::Scope, session: Session) -> Vec<
             if command == PRINT_TITLES {
                 return open_tab(session, "sheet");
             }
+            if matches!(command, SET_AREA | ADD_AREA | CLEAR_AREA) {
+                return edits::run(session, command, label, &serde_json::Value::Null);
+            }
             let target = Target::selection(session)?;
             let submit = move |target: &Target, settings: PageSettings| {
                 let change = ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(settings) };
                 session.submit(target.batch(label, change));
             };
-            let edit = match command {
-                SET_AREA => Some(PrintAreaEdit::Set),
-                ADD_AREA => Some(PrintAreaEdit::Add),
-                CLEAR_AREA => Some(PrintAreaEdit::Clear),
-                _ => None,
-            };
-            if let Some(edit) = edit {
-                session.submit(edit.batch(&target));
-                return Ok(());
-            }
             if command != RESET_BREAKS && target.areas.len() != 1 {
                 return Err("Select one cell, row or column for the page break.".into());
             }
@@ -314,43 +233,6 @@ pub fn print_error_id(mode: PrintErrors) -> &'static str {
 pub fn print_error_mode(id: &str) -> Option<PrintErrors> {
     PRINT_ERRORS.iter().find(|entry| entry.0 == id).map(|entry| entry.2)
 }
-
-/// The papers the Paper size box lists, by the workbook file's code.
-pub const PAPERS: &[(u16, &str)] = &[
-    (1, "Letter"),
-    (2, "Letter Small"),
-    (3, "Tabloid"),
-    (5, "Legal"),
-    (6, "Statement"),
-    (7, "Executive"),
-    (8, "A3"),
-    (9, "A4"),
-    (10, "A4 Small"),
-    (11, "A5"),
-    (12, "B4 (JIS)"),
-    (13, "B5 (JIS)"),
-    (14, "Folio"),
-    (15, "Quarto"),
-    (16, "10 x 14"),
-    (17, "11 x 17"),
-    (18, "Note"),
-    (19, "Envelope #9"),
-    (20, "Envelope #10"),
-    (27, "Envelope DL"),
-    (28, "Envelope C5"),
-    (29, "Envelope C3"),
-    (30, "Envelope C4"),
-    (31, "Envelope C6"),
-    (32, "Envelope C65"),
-    (33, "Envelope B4"),
-    (34, "Envelope B5"),
-    (35, "Envelope B6"),
-    (37, "Envelope Monarch"),
-    (38, "Envelope Personal"),
-    (43, "Japanese Postcard"),
-    (66, "A2"),
-    (70, "A6"),
-];
 
 const MARGINS: [(FieldId, &str); 6] = [
     ("margins.top", "&Top:"),
@@ -910,19 +792,6 @@ mod tests {
             areas: vec![Area(Key(0, 1, 1, 1), Key(0, 1, 1, 1))],
             active: Key(0, 1, 1, 1),
         }
-    }
-
-    #[test]
-    fn dc_sei2d__width_and_height_leave_each_other_as_they_are() {
-        let scaled = |scaling| PageSettings { scaling: Some(scaling), ..Default::default() };
-        let set = |now, pages: &str, set_wide| fitted(&scaled(now), &serde_json::json!(pages), set_wide).map(|settings| settings.scaling.unwrap());
-        let fit = |wide, tall| PageScaling::FitTo { wide, tall };
-        assert_eq!(set(PageScaling::AdjustTo(80), "1", true), Ok(fit(Some(1), None)));
-        assert_eq!(set(fit(Some(1), None), "3", false), Ok(fit(Some(1), Some(3))));
-        assert_eq!(set(fit(Some(1), Some(3)), "auto", true), Ok(fit(None, Some(3))));
-        assert_eq!(set(fit(None, Some(3)), "auto", false), Ok(PageScaling::AdjustTo(100)));
-        assert_eq!(set(PageScaling::AdjustTo(80), "auto", false), Ok(PageScaling::AdjustTo(80)));
-        assert!(set(PageScaling::AdjustTo(80), "0", true).is_err());
     }
 
     fn defaults() -> PageSettings {

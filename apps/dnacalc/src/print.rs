@@ -1,6 +1,6 @@
 //! `print`: a workbook's pages as a PDF or as pictures.
 
-use crate::session::{clock_now, file_name, open_session, recalculate};
+use crate::session::{clock_now, file_name, open_with_native, recalculate_with};
 use crate::{Cli, Failure, fail};
 use calc_func::cell_text;
 use calc_func::locale::DateSystem;
@@ -30,8 +30,8 @@ fn serial(text: &str) -> Option<f64> {
 fn lay<T>(
     cli: &Cli, dpi: f64, paint: impl FnOnce(Vec<(String, usize)>, &mut dyn Iterator<Item = Result<DrawingList, String>>) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
-    let mut session = open_session(cli)?;
-    recalculate(&mut session)?;
+    let (mut session, addins) = open_with_native(cli)?;
+    recalculate_with(&addins, cli.wait.map(std::time::Duration::from_secs_f64), &mut session)?;
     let sheets: Vec<_> = session.host().sheets().iter()
         .filter(|sheet| cli.sheet.is_some() || sheet.visibility() == SheetVisibility::Visible)
         .map(|sheet| (sheet.id(), sheet.name().text().to_string_lossy()))

@@ -53,7 +53,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         tool("grid.draw-border-grid", "Draw Border Grid", BorderTool::Grid),
         tool("grid.erase-border", "Erase Border", BorderTool::Eraser),
         ViewCommand::new(view, "grid.border-line-color", "Line Color", &[], move |invocation| {
-            let color = super::formatting::color(&invocation.args)?;
+            let color = dna_kit::edits::color(&invocation.args)?;
             session.local::<BorderPen>().choose(|stroke| stroke.color = color);
             Ok(())
         })

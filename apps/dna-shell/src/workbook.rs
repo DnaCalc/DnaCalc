@@ -11,6 +11,7 @@ use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, Mode
 use dna_kit::session::ViewCause;
 use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::session::key_input;
+use dna_kit::edits;
 use dna_kit::{
     DockSide, Focus, Live, Registry, Seam, Session, Slot, View, Watch,
 };
@@ -23,6 +24,7 @@ mod quick_access;
 pub mod bridge;
 mod document_chrome;
 mod file_page;
+mod host_desktop;
 mod macros;
 mod proposals;
 mod sheet_rename;
@@ -338,6 +340,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     chrome.studio.install(session);
     registry.install_commands(session);
     view_requests::install(registry, session);
+    session.install(host_desktop::commands(session));
     session.install(arrangement::commands(session));
     session.install(arranging::commands(session));
     session.install(quick_access::commands(session));
@@ -370,34 +373,15 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         step(Operation::Redo);
         Ok(())
     });
-    session.register(spec("calc.calculate", "Calculate", ""), move |_| {
-        session.operate(
-            Operation::Calculate {
-                scope: SourceRef::Workbook,
-            },
-            None,
-        );
-        Ok(())
-    });
-    session.register(spec("calc.calculate-sheet", "Calculate active sheet", "!editing"), move |_| {
-        let at = session.active().ok_or("Select a worksheet cell.")?;
-        session.operate(Operation::Calculate { scope: SourceRef::Sheet(Sheet(at.0, at.1)) }, None);
-        Ok(())
-    });
-    for (id, label, operation) in [
-        ("calc.calculate-full", "Calculate all formulas", Operation::CalculateFull),
-        ("calc.calculate-rebuild", "Rebuild dependencies and calculate", Operation::CalculateRebuild),
-    ] {
-        session.register(spec(id, label, "!editing"), move |_| {
-            session.operate(operation.clone(), None);
-            Ok(())
-        });
-    }
-    session.register(spec("calc.refresh-all", "Refresh All", "writable && !editing"), move |_| {
-        let workbook = session.stamp().ok_or("Open the workbook first.")?.workbook;
-        session.operate(Operation::RefreshAll { workbook }, None);
-        Ok(())
-    });
+    // What these do is in the table that every window shares.
+    let shared = |id: &'static str, label: &'static str, when, state| {
+        session.register(CommandSpec { state, ..spec(id, label, when) }, move |invocation| edits::run(session, id, label, &invocation.args));
+    };
+    shared("calc.calculate", "Calculate", "", None);
+    shared("calc.calculate-sheet", "Calculate active sheet", "!editing", None);
+    shared("calc.calculate-full", "Calculate all formulas", "!editing", None);
+    shared("calc.calculate-rebuild", "Rebuild dependencies and calculate", "!editing", None);
+    shared("calc.refresh-all", "Refresh All", "writable && !editing", None);
     let mut refresh = spec("calc.refresh-pivot", "Refresh PivotTable", "writable && !editing");
     refresh.about.args = Args::Any;
     session.register(refresh, move |invocation| {
@@ -423,11 +407,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         ("calc.partial", "Partial", CalculationMode::ExceptTables),
         ("calc.manual", "Manual", CalculationMode::Manual),
     ] {
-        let mode_command = CommandSpec { state: Some(StateBinding::Calculation(mode)), ..spec(id, label, "!editing") };
-        session.register(mode_command, move |_| {
-            session.operate(Operation::SetCalculation(mode), None);
-            Ok(())
-        });
+        shared(id, label, "!editing", Some(StateBinding::Calculation(mode)));
     }
     let stale = CommandSpec {
         state: Some(StateBinding::StaleValues),
@@ -1105,6 +1085,15 @@ pub fn workbook(
     let tabs = Memo::new(move |_| document_chrome::sheet_tabs(session));
     let search = NodeRef::<leptos::html::Input>::new();
     let search_text = RwSignal::new(String::new());
+    // The line of the list that Enter runs: the one the arrow keys went to, or the one the list starts with.
+    let search_moved = RwSignal::new(None::<usize>);
+    let search_lines = move || dna_kit::search::first(found(&search_text.get()));
+    let known_names = session.local::<bridge::KnownNames>().0;
+    let search_mark = move |lines: &[dna_kit::search::Found]| match search_moved.get() {
+        Some(at) => (!lines.is_empty()).then(|| at.min(lines.len() - 1)),
+        None => known_names.with(|names| search_text.with(|text| dna_kit::search::marked(lines, names, text))),
+    };
+    host_desktop::watch_size(session);
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let formula_input = formula_bar.field;
     let stage_node = session.local::<sheet_tabs::StageNode>().0;
@@ -1172,6 +1161,7 @@ pub fn workbook(
     Effect::new(move |_| {
         if chrome.search.get() {
             search_text.set(String::new());
+            search_moved.set(None);
             request_animation_frame(move || {
                 if let Some(search) = search.get_untracked() {
                     search.set_value("");
@@ -1255,6 +1245,7 @@ pub fn workbook(
         <div class="dna-workbook" data-dnacalc="frame" node_ref=frame
             data-dna-theme=move || look.get().map(|look| look.base).or_else(|| chrome.studio.theme())
             data-dna-density=move || look.get().map(|look| look.density).or_else(|| chrome.studio.density())
+            data-small-form=move || host_desktop::small_form(session)
             data-closed=move || arrangement::closed(session).then_some("true")
             data-overtype=move || session.overtype().to_string()
             on:beforeinput=move |event: leptos::web_sys::InputEvent| {
@@ -1385,25 +1376,64 @@ pub fn workbook(
                 event.prevent_default();
                 let text = search_text.get_untracked();
                 let wanted = text.trim();
-                let command = dna_kit::search::exact(&untrack(|| found(wanted)), wanted);
+                let run = untrack(|| {
+                    let lines = search_lines();
+                    search_mark(&lines).map(|at| lines[at].run.clone()).or_else(|| dna_kit::search::exact(&found(wanted), wanted))
+                });
                 chrome.search.set(false);
-                match command {
+                match run {
                     Some(command) => { let _ = session.run(&command); }
                     None if !wanted.is_empty() => session.go_to(wanted.to_owned()),
                     None => (),
                 }
             }>
                 <input node_ref=search aria-label="Find a command or cell" placeholder="Command or cell address" type="search"
-                    on:input=move |event| search_text.set(event_target_value(&event))/>
+                    role="combobox" aria-expanded="true" aria-controls="dna-book-found"
+                    aria-activedescendant=move || search_mark(&search_lines()).map(|at| format!("dna-book-found-{at}"))
+                    on:keydown=move |event| {
+                        let forward = match event.key().as_str() {
+                            "ArrowDown" => true,
+                            "ArrowUp" => false,
+                            // The browser's own Escape only empties the field.
+                            "Escape" => {
+                                event.prevent_default();
+                                event.stop_propagation();
+                                chrome.search.set(false);
+                                if let Some(stage) = stage_node.get_untracked() {
+                                    let _ = stage.focus();
+                                }
+                                return;
+                            }
+                            _ => return,
+                        };
+                        event.prevent_default();
+                        event.stop_propagation();
+                        untrack(|| {
+                            let lines = search_lines();
+                            let Some(last) = lines.len().checked_sub(1) else { return };
+                            search_moved.set(Some(match (search_mark(&lines), forward) {
+                                (None, true) => 0,
+                                (None, false) => last,
+                                (Some(at), true) => if at == last { 0 } else { at + 1 },
+                                (Some(at), false) => at.checked_sub(1).unwrap_or(last),
+                            }));
+                        });
+                    }
+                    on:input=move |event| {
+                        search_moved.set(None);
+                        search_text.set(event_target_value(&event));
+                    }/>
                 <button>"Go"</button>
-                <ul class="dna-book-found" role="listbox" aria-label="Commands">
+                <ul class="dna-book-found" id="dna-book-found" role="listbox" aria-label="Commands">
                     {move || {
                         let text = search_text.get();
                         if !chrome.search.get() || text.trim().is_empty() { return ().into_any(); }
-                        dna_kit::search::first(found(&text)).into_iter().map(|dna_kit::search::Found { label, location, keys, run }| {
+                        let lines = search_lines();
+                        let mark = search_mark(&lines);
+                        lines.into_iter().enumerate().map(|(at, dna_kit::search::Found { label, location, keys, run })| {
                             let data = run.command.to_string();
                             view! {
-                                <li role="option"><button type="button" data-command=data on:click=move |_| {
+                                <li role="option" id=format!("dna-book-found-{at}") aria-selected=(mark == Some(at)).to_string()><button type="button" tabindex="-1" data-command=data on:click=move |_| {
                                     chrome.search.set(false);
                                     let _ = session.run(&run);
                                 }>

@@ -245,12 +245,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
             Ok(())
         })
         .when("mode:ready && writable"),
-        ViewCommand::new(view, HIDE, "Hide Sheet", &[], move |_| {
-            let target = Target::sheet(session)?;
-            session.submit(target.batch("Hide Sheet", ModelChange::SetSheetHidden { sheet: target.sheet, hidden: true }));
-            Ok(())
-        })
-        .when("mode:ready && writable"),
+        crate::edits::command(view, session, HIDE, "Hide Sheet", &[]),
         ViewCommand::new(view, SELECT_ALL, "Select All Sheets", &[], move |_| {
             let book = session.summary().ok_or("The workbook is unavailable.")?;
             let sheets: Vec<_> = book.sheets.iter().filter(|entry| entry.visible && entry.worksheet)
@@ -259,18 +254,8 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
             Ok(())
         })
         .when("mode:ready"),
-        // A choice of the Tab Color menu: a color as the palette states it, or automatic for none.
-        ViewCommand::new(view, SET_TAB_COLOR, "Tab Color", &[], move |invocation| {
-            let color = match invocation.args.as_str().unwrap_or_default() {
-                "automatic" => None,
-                value => Some(colors::parse(value.trim_start_matches('#')).ok_or("Give a color as #RRGGBB, or automatic.")?),
-            };
-            let target = Target::sheet(session)?;
-            session.submit(target.batch("Tab Color", ModelChange::SetTabColor { sheet: target.sheet, color }));
-            Ok(())
-        })
-        .args(Args::Schema(json!({ "type": "string" })))
-        .when("mode:ready && writable"),
+        // A choice of the Tab Color menu.
+        crate::edits::command(view, session, SET_TAB_COLOR, "Tab Color", &[]).args(Args::Schema(json!({ "type": "string" }))),
     ]
 }
 

@@ -39,8 +39,34 @@
 .dna-view-menu .dna-bar-menu { inset-inline-start: auto; inset-inline-end: 0; }
 .dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: auto 100%; }
 .dna-view-menu [aria-checked="true"]::before { content: "✓"; }
-.dna-book-found { display: contents; list-style: none; }
-.dna-book-found li { display: contents; }
+.dna-book-search { position: relative; }
+.dna-book-search > input { flex: 0 1 28rem; min-width: 0; }
+.dna-book-found {
+    position: absolute;
+    z-index: 30;
+    inset-block-start: 100%;
+    inset-inline: var(--dna-gap-3);
+    max-inline-size: 36rem;
+    margin: 0;
+    padding: var(--dna-gap-1);
+    list-style: none;
+    border: 1px solid var(--dna-line);
+    border-radius: var(--dna-radius-card);
+    background: var(--dna-paper);
+}
+.dna-book-found:empty { display: none; }
+.dna-workbook .dna-book-found button {
+    display: flex;
+    align-items: baseline;
+    inline-size: 100%;
+    padding: var(--dna-gap-1) var(--dna-gap-2);
+    border-color: transparent;
+    background: none;
+    text-align: start;
+}
+.dna-workbook .dna-book-found [aria-selected=true] > button { background: var(--dna-accent-soft); }
+.dna-book-found small { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-book-found kbd { margin-inline-start: auto; white-space: nowrap; }
 .dna-book-found small, .dna-book-found kbd { margin-inline-start: var(--dna-gap-2); font-size: 0.75rem; color: var(--dna-ink-2); }
 .dna-book-declined, .dna-book-simplified { padding: var(--dna-gap-3); }
 /* A window that nothing can open in shows the reason and nothing else. */
@@ -1066,9 +1092,10 @@
     --dna-bg: var(--dna-chrome);
     --dna-paper: var(--dna-chrome);
     --dna-ink: var(--dna-chrome-ink);
-    --dna-ink-2: #9db4bb;
-    --dna-line: #4b6b74;
-    --dna-accent: #8cc4cf;
+    /* The desktop's theme may have a light title bar (apps/dna-strand/src/desktop.rs). */
+    --dna-ink-2: var(--dna-strip-ink-2, #9db4bb);
+    --dna-line: var(--dna-strip-line, #4b6b74);
+    --dna-accent: var(--dna-strip-accent, #8cc4cf);
 }
 @media (max-width: 38rem) {
     .dna-book-name { inline-size: 3.5rem; }
@@ -1076,6 +1103,9 @@
     .dna-book-seam { flex-basis: 100%; }
 }
 
+/* The small form (workbook/host_desktop.rs): the cells and the formula bar, for a narrow tile. */
+.dna-workbook[data-small-form] > :is(.dna-book-mast, .dna-book-deck, .dna-book-strip),
+.dna-workbook[data-small-form=one-sheet] > .dna-book-sheets { display: none; }
 .dna-book-mast { grid-row: 1; }
 .dna-book-deck { grid-row: 2; }
 .dna-book-bridge { grid-row: 3; }

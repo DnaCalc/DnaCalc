@@ -8,8 +8,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: dnacalc tui [<book>] [--locale <culture>] [--colors terminal|workbook] [--no-mouse]
+const USAGE: &str = "usage: dnacalc tui [<book>] [--app] [--locale <culture>] [--colors terminal|workbook] [--no-mouse]
   <book>               the workbook to open; a new one with that name when there is no such file
+  --app                show the workbook's App by itself: its inputs and results, without the sheet
   --locale <culture>   the regional settings (default this computer's)
   --colors workbook    the workbook's own colors, for a terminal with 24-bit color (default: the terminal's 16)
   --no-mouse           leave the mouse to the terminal";
@@ -113,10 +114,11 @@ fn open(book: Option<&str>, locale: Option<&str>) -> Result<Window, String> {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<(), String> {
-    let (mut book, mut locale, mut options) = (None, None, Options::default());
+    let (mut book, mut app, mut locale, mut options) = (None, false, None, Options::default());
     let mut rest = args.iter().map(String::as_str);
     while let Some(arg) = rest.next() {
         match arg {
+            "--app" => app = true,
             "--locale" => locale = Some(rest.next().ok_or("--locale needs a culture")?),
             "--colors" => {
                 options.colors = match rest.next() {
@@ -132,6 +134,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
         }
     }
     let window = open(book, locale)?;
+    if app {
+        window.open_app(true)?;
+    }
     dna_terminal::run(&window, options).map_err(|why| why.to_string())
 }
 

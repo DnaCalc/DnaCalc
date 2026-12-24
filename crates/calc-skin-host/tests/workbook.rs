@@ -11902,8 +11902,7 @@ fn dc_p1ef1__a_table_follows_a_paste_or_delete_over_several_of_its_edge_cells() 
     assert_eq!(text(&host, 13, 4), "");
 }
 
-/// What is pasted into empty cells right under or beside a table joins it, as Microsoft's page "Resize a table by adding
-/// or removing rows and columns" describes: all rows of the paste, and none of its columns past the table's.
+/// What is pasted into empty cells right under or beside a table joins it, when it reaches past no other side.
 #[test]
 /// Native-only: opens a workbook file.
 fn dc_p1ef1_5__a_table_takes_in_the_rows_and_columns_pasted_beside_it() {
@@ -11949,10 +11948,11 @@ fn dc_p1ef1_5__a_table_takes_in_the_rows_and_columns_pasted_beside_it() {
     undo(&host);
     assert_eq!(text(&host, 15, 1), "");
 
-    // Cells of the sheet, also turned, wider than the table, and with formats alone.
+    // Cells of the sheet, also turned, past the table's last column, and with formats alone.
     for (part, transpose, from, to, expected) in [
         (PastePart::All, false, area(5, 1, 6, 8), area(13, 1, 13, 1), (14, 8)),
         (PastePart::Values, false, area(5, 1, 6, 5), area(13, 4, 13, 4), (14, 8)),
+        (PastePart::Values, false, area(5, 1, 6, 6), area(13, 4, 13, 4), (12, 8)),
         (PastePart::All, true, area(20, 11, 20, 13), area(13, 1, 13, 1), (15, 8)),
         (PastePart::Formats, false, area(5, 1, 6, 8), area(13, 1, 13, 1), (12, 8)),
         (PastePart::Values, false, area(5, 1, 6, 2), area(14, 1, 14, 1), (12, 8)),
@@ -11976,6 +11976,147 @@ fn dc_p1ef1_5__a_table_takes_in_the_rows_and_columns_pasted_beside_it() {
     send(&host, 1, vec![pasted(20, 3, "mine"), pasted(14, 5, "mine")]);
     send(&host, 2, vec![pasted(13, 1, "a"), pasted(14, 1, "b")]);
     assert_eq!(end(&host), (12, 8));
+}
+
+/// The 41 pastes and fills that Excel 16.0.20625 answered on 25 December 2026 (tests/fixtures/table-paste.tsv): the
+/// table and the cells before each, after it, and after one and two undo steps.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
+    use calc_skin::{TableEdit, TableOption};
+    // The name, what is copied (a range of the source cells, texts, or `own`), where it goes, and what is special.
+    const CASES: &str = "below-same|A1:C2|A5| below-narrow|A1:B2|A5| below-second-column|A1:B2|B5| below-sticks-out|A1:C2|B5| \
+        below-wide|A1:E2|A5| below-last-column|A1:A1|C5| below-from-left|A1:C2|E1| overlaps-last-row|A1:C3|A4| \
+        overlaps-narrow|A1:A3|B4| all-of-it|A1:C6|A2| gap|A1:C2|A6| right-with-header|A20:A23|D1| \
+        right-two-with-headers|A20:B23|D1| right-data|A1:A3|D2| right-tall|A20:A25|D1| right-one|A1:A1|D3| \
+        right-past-end|A1:A3|D3| overlaps-last-column|A20:B23|C1| corner|A1:C3|C4| corner-outside|A1:A1|D5| \
+        below-beside-filled|A1:B2|A5|C5 below-over-filled|A1:C2|A5|A5 below-under-filled|A1:C1|A5|A6 \
+        right-beside-filled|A1:A2|D2|D4 total|A1:C2|A6|total total-overlap|A1:C2|A5|total noheader|A1:C2|A5|noheader \
+        filtered|A1:C2|A5|filtered below-values|A1:C2|A5|Values below-formulas|A1:C2|A5|Formulas \
+        below-formats|A1:C2|A5|Formats below-transposed|A1:B3|A5|transposed below-cut|A1:C2|A5|cut \
+        below-own-rows|own|A5| below-text|=7,8,9;10,11,12|A5| below-text-one|=7|A5| right-text|=New;1;2;3|D1| \
+        fill-down|fill|A4:C6|down fill-right|fill|C1:D4|right below-many-target|A1:C1|A5:A7| calculated|A1:B2|A5|calculated";
+    let answers = include_str!("fixtures/table-paste.tsv");
+    let mut faults = Vec::new();
+    let mut compared = 0;
+    for case in CASES.split_whitespace() {
+        let [name, from, to, special] = case.split('|').collect::<Vec<_>>()[..] else { panic!("{case}") };
+        let (host, sheet) = workbook();
+        let operator = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let place = |name: &str| at(name[1..].parse().unwrap(), u32::from(name.as_bytes()[0] - b'A') + 1);
+        let range = |name: &str| {
+            let (first, last) = name.split_once(':').unwrap_or((name, name));
+            Area(place(first), place(last))
+        };
+        // The source stands far below the cells that are compared.
+        let source = |name: &str| {
+            let Area(first, last) = range(name);
+            Area(at(first.2 + 100, first.3), at(last.2 + 100, last.3))
+        };
+        let sequence = std::cell::Cell::new(0);
+        let commit = |changes: Vec<ModelChange>| {
+            sequence.set(sequence.get() + 1);
+            let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            let mut request = batch(sequence.get(), changes.into_iter().map(Change::Model).collect());
+            (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+            operator.commit(request).unwrap_or_else(|refusal| panic!("{name}: {refusal:?}"));
+            while host.advance() {}
+        };
+        let put = |row, column, text: String| match enter(at(row, column), &text) {
+            Change::Model(change) => change,
+            _ => unreachable!(),
+        };
+        let state = || {
+            let tables = ask(&operator, query::Geometry { sheet }).tables;
+            let letter = |column: u32| char::from(b'A' + column as u8 - 1);
+            let tables: Vec<String> = tables.iter().map(|table| {
+                let Area(first, last) = table.area;
+                let total = if table.options.contains(&TableOption::TotalRow) { "+total" } else { "" };
+                format!("{}{}:{}{}{total}", letter(first.3), first.2, letter(last.3), last.2)
+            }).collect();
+            let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(1, 1), at(14, 9))) }).cells;
+            let cells: Vec<String> = cells.iter().map(|cell| cell.at)
+                .map(|at| (at, ask(&operator, query::Formula { at }).input)).filter(|(_, input)| !input.is_empty())
+                .map(|(at, input)| format!("{}{}={input}", letter(at.3), at.2)).collect();
+            format!("{}\t{}", tables.join(" "), cells.join(";"))
+        };
+
+        let mut entries: Vec<_> = (1..=8).flat_map(|row| (1..=5).map(move |column| (row + 100, column, (100 * row + column).to_string()))).collect();
+        entries.extend((1..=2).map(|column| (120, column, format!("New{column}"))));
+        entries.extend((21..=25).flat_map(|row| (1..=2).map(move |column| (row + 100, column, (100 * row + column).to_string()))));
+        entries.extend((1..).zip(["A", "B", "C"]).map(|(column, text)| (1, column, text.to_owned())));
+        entries.extend((2..=4).flat_map(|row| (1..=3).map(move |column| (row, column, (10 * row + column).to_string()))));
+        commit(entries.into_iter().map(|(row, column, text)| put(row, column, text)).collect());
+        commit(vec![ModelChange::CreateTable { selected: range("A1:C4"), headers: true, style: None }]);
+        let design = |option, on| commit(vec![ModelChange::ChangeTable { at: at(2, 1), change: TableEdit::Set { option, on } }]);
+        let mut part = PastePart::All;
+        match special {
+            "total" => design(TableOption::TotalRow, true),
+            "noheader" => design(TableOption::HeaderRow, false),
+            "filtered" => commit(vec![ModelChange::FilterColumn {
+                at: at(1, 1),
+                filter: ColumnFilter::Custom { and: true, conditions: vec![FilterCondition { test: FilterTest::GreaterThan, value: "21".into() }] },
+            }]),
+            "calculated" => commit(vec![put(2, 3, "".into()), put(3, 3, "".into()), put(4, 3, "".into())]),
+            "Values" => part = PastePart::Values,
+            "Formulas" => part = PastePart::Formulas,
+            "Formats" => {
+                // Excel counts a paste that changes nothing as a step to undo, we don't: the source gets a format.
+                part = PastePart::Formats;
+                let format = Box::new(CellFormatting { bold: Some(true), ..Default::default() });
+                commit(vec![ModelChange::FormatCells { areas: vec![source(from)], format }]);
+            }
+            _ if special.starts_with(|first: char| first.is_ascii_uppercase()) => {
+                let Area(at, _) = range(special);
+                commit(vec![put(at.2, at.3, "mine".into())]);
+            }
+            _ => {}
+        }
+        if special == "calculated" {
+            commit(vec![put(2, 3, "=[@A]+[@B]".into())]);
+        }
+
+        let mut seen = vec![("before", state())];
+        let target = range(to);
+        commit(if let Some(text) = from.strip_prefix('=') {
+            text.split(';').enumerate().flat_map(|(row, line)| {
+                line.split(',').enumerate().map(move |(column, text)| (row as u32, column as u32, text.to_owned()))
+            }).map(|(row, column, text)| ModelChange::PasteText { at: at(target.0.2 + row, target.0.3 + column), text }).collect()
+        } else if from == "fill" {
+            let direction = if special == "down" { calc_skin::FillDirection::Down } else { calc_skin::FillDirection::Right };
+            vec![ModelChange::FillRange { selected: target, direction }]
+        } else {
+            let from = if from == "own" { range("A2:C3") } else { source(from) };
+            if special == "cut" {
+                let to = Area(target.0, at(target.0.2 + from.1.2 - from.0.2, target.0.3 + from.1.3 - from.0.3));
+                vec![ModelChange::MoveRange { from, to, alert_before_overwriting: false }]
+            } else {
+                let workbook = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+                operator.run(Operation::CopyCells { workbook, copy: 1, from }).unwrap();
+                let contents = PasteContents::Special { part, transpose: special == "transposed", skip_blanks: false, arithmetic: None };
+                vec![ModelChange::PasteCopied { copy: 1, to: target, contents }]
+            }
+        });
+        seen.push(("after", state()));
+        for step in ["undo 1", "undo 2"] {
+            if answers.lines().any(|line| line.starts_with(&format!("{name}\t{step}\t"))) {
+                operator.run(Operation::Undo).unwrap();
+                while host.advance() {}
+                seen.push((step, state()));
+            }
+        }
+        for (step, ours) in seen {
+            let line = format!("{name}\t{step}\t");
+            let Some(excel) = answers.lines().find_map(|answer| answer.strip_prefix(&line)) else { panic!("no answer for {line}") };
+            let excel = excel.split("\tselected ").next().unwrap();
+            compared += 1;
+            if ours != excel {
+                faults.push(format!("{name} {step}\n  Excel {excel}\n  ours  {ours}"));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{} of {compared} differ:\n{}", faults.len(), faults.join("\n"));
 }
 
 /// What a new row of the jobs list has of its columns' formats, as in Excel 16.0.20625 (24 December 2026): the format

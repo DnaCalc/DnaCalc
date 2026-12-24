@@ -4,9 +4,8 @@
 //! on any other range, as Excel's do.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
-use crate::{Session, ViewCommand};
+use crate::{Session, ViewCommand, edits};
 use calc_skin::{DeleteShift, InsertShift, ModelChange};
-use dna_skin_runtime::edits::{self, Edit, Given, Rule};
 
 pub const INSERT: &str = "classic.insert";
 pub const DELETE: &str = "classic.delete";
@@ -134,41 +133,15 @@ fn delete(target: &Target, shift: DeleteShift) -> calc_skin::Batch {
 
 /// Insert and Delete shortcuts and the ribbon's explicit whole-row and whole-column commands.
 pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
-    // Whole rows and whole columns need no question.
-    let shift = |id, label, chords, rows, columns, ask| {
-        ViewCommand::new(view, id, label, chords, move |_| {
-            let command = match edits::whole_rows(&one_area(session)?.areas[0]) {
-                Some(true) => rows,
-                Some(false) => columns,
-                None => return session.command(ask).map_err(|error| format!("{error:?}")),
-            };
-            edit(session, command)
-        })
-        .when("mode:ready && writable")
-    };
-    let whole = |id, label| {
-        ViewCommand::new(view, id, label, &[], move |_| edit(session, id)).when("mode:ready && writable")
-    };
+    let edit = |id, label, chords: &[&'static str]| edits::command(view, session, id, label, chords);
     vec![
-        shift(INSERT, "Insert", &["Ctrl+Shift+=", "Ctrl+Shift++", "Ctrl++"][..], INSERT_ROWS, INSERT_COLUMNS, INSERT_CELLS),
-        shift(DELETE, "Delete", &["Ctrl+-"][..], DELETE_ROWS, DELETE_COLUMNS, DELETE_CELLS),
-        whole(INSERT_ROWS, "Insert Sheet Rows"),
-        whole(INSERT_COLUMNS, "Insert Sheet Columns"),
-        whole(DELETE_ROWS, "Delete Sheet Rows"),
-        whole(DELETE_COLUMNS, "Delete Sheet Columns"),
+        edit(INSERT, "Insert", &["Ctrl+Shift+=", "Ctrl+Shift++", "Ctrl++"]),
+        edit(DELETE, "Delete", &["Ctrl+-"]),
+        edit(INSERT_ROWS, "Insert Sheet Rows", &[]),
+        edit(INSERT_COLUMNS, "Insert Sheet Columns", &[]),
+        edit(DELETE_ROWS, "Delete Sheet Rows", &[]),
+        edit(DELETE_COLUMNS, "Delete Sheet Columns", &[]),
     ]
-}
-
-/// Makes the edit of a command for whole rows or columns.
-fn edit(session: Session, command: &str) -> Result<(), String> {
-    let target = one_area(session)?;
-    let given = Given {
-        workbook: target.workbook, sheet: Some(target.sheet), at: Some(target.active), selected: &target.areas, off_origin: None,
-    };
-    let Some(Rule::Make(make)) = edits::rule(command) else { unreachable!("{command}") };
-    let Edit::Change(change) = make(&given)? else { unreachable!("{command}") };
-    session.submit(target.batch(edits::step_name(command, ""), change));
-    Ok(())
 }
 
 #[cfg(test)]

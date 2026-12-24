@@ -184,29 +184,11 @@ impl ApplicationAddins {
         admit_native(self.level)?;
         #[cfg(target_os = "linux")]
         {
-            use std::{fs, io::Read};
-
             let real =
-                fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))?;
+                std::fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))?;
             if !real.is_file() {
                 return Err(format!(
                     "{}: expected a regular add-in file",
-                    path.display()
-                ));
-            }
-            let mut magic = [0; 4];
-            fs::File::open(&real)
-                .and_then(|mut file| file.read_exact(&mut magic))
-                .map_err(|error| format!("{}: {error}", path.display()))?;
-            if &magic[..2] == b"MZ" {
-                return Err(format!(
-                    "{} is a Windows add-in and must be rebuilt for Linux",
-                    path.display()
-                ));
-            }
-            if &magic != b"\x7fELF" {
-                return Err(format!(
-                    "{} is not a Linux ELF shared library",
                     path.display()
                 ));
             }
@@ -250,6 +232,34 @@ impl ApplicationAddins {
             self.rtd.clone().map(|rtd| rtd as std::rc::Rc<dyn calc_host::RtdConnector>)
         }
         #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    /// How a command that ends drives live data: it asks the servers for their news at once, not every two seconds.
+    pub(crate) fn hurry(&self) {
+        #[cfg(target_os = "linux")]
+        if let Some(rtd) = &self.rtd {
+            rtd.set_throttle_interval(0);
+        }
+    }
+
+    /// The cells that read live data.
+    pub(crate) fn live_cells(&self) -> Vec<calc_host::value::CellKey> {
+        #[cfg(target_os = "linux")]
+        if let Some(rtd) = &self.rtd {
+            return rtd.callers().into_iter().collect();
+        }
+        Vec::new()
+    }
+
+    /// The registered name of a native add-in's command, whatever the case of `name`.
+    pub(crate) fn command(&self, name: &str) -> Option<String> {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            let commands = host.xll_commands().into_iter().flat_map(|(_, commands)| commands);
+            return commands.into_iter().find(|command| command.eq_ignore_ascii_case(name));
+        }
+        let _ = name;
         None
     }
 
