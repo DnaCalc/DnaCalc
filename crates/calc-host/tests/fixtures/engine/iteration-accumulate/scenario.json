@@ -1,0 +1,80 @@
+{
+ "format": "dnacalc-engine-scenario/1",
+ "case": "iteration-accumulate",
+ "shape": [
+  "circular",
+  "iteration"
+ ],
+ "description": "A cell that adds a counting cell after it to itself, alone.",
+ "workbook": {
+  "sheets": [
+   {
+    "name": "S",
+    "cells": {
+     "A1": "=A1+C1",
+     "C1": "=C1+1"
+    }
+   }
+  ],
+  "iteration": [
+   true,
+   1,
+   0.001
+  ]
+ },
+ "steps": [
+  [
+   "set",
+   "S!Z9",
+   1
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "max-iterations",
+   2
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "formula",
+   "S!A3",
+   "=A3+C3"
+  ],
+  [
+   "formula",
+   "S!C3",
+   "=C3+1"
+  ],
+  [
+   "formula",
+   "S!B3",
+   "=A3"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "max-iterations",
+   1
+  ],
+  [
+   "formula",
+   "S!C5",
+   "=C5+1"
+  ],
+  [
+   "formula",
+   "S!A5",
+   "=A5+C5"
+  ],
+  [
+   "calculate"
+  ],
+  [
+   "calculate-full"
+  ]
+ ]
+}

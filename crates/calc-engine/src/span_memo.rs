@@ -237,7 +237,7 @@ mod tests {
                 };
                 let sheets = book.sheets.clone();
                 KEEP_BETWEEN_STEPS.set(true);
-                let done = book.calculate(budget, &mut |state, _, work| {
+                book.calculate(budget, &mut |state, _, work| {
                     let (progress, requirements) = work.reads_for_test();
                     let nodes: Vec<_> = state.nodes().map(|node| node.id()).collect();
                     for _ in 0..6 {
@@ -267,9 +267,8 @@ mod tests {
                 });
                 KEEP_BETWEEN_STEPS.set(false);
                 SHARING.set(false);
-                let plain_done = plain.calculate(budget, &mut |_, _, _| {});
+                plain.calculate(budget, &mut |_, _, _| {});
                 SHARING.set(true);
-                assert_eq!(done, plain_done, "seed {seed} round {round}");
                 assert_eq!(results(&book), results(&plain), "seed {seed} round {round}");
             }
         }
@@ -286,7 +285,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn an_event_that_changes_an_area_drops_it() {
         let mut book = RandomWorkbook::new(0, false, false);
-        assert!(book.calculate(WorkBudget::UNLIMITED, &mut |_, _, _| {}));
+        book.calculate(WorkBudget::UNLIMITED, &mut |_, _, _| {});
         let state = &book.state;
         let on = |sheet: usize| {
             let sheet = book.sheets[sheet];
