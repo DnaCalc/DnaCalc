@@ -224,6 +224,9 @@ pub struct DrawingObject {
     /// The place of a top-level object among the sheet's charts and drawings, from the bottom to the top.
     #[serde(default)]
     pub layer: u32,
+    /// A click runs its assigned macro. New in 1.63.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_macro: bool,
     /// An ActiveX control that works: the file's macros are on. New in 1.61.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<Box<LiveControl>>,
@@ -257,6 +260,21 @@ pub struct OpenList {
     pub top: i64,
     pub width: i64,
     pub height: i64,
+}
+
+/// What a person does with a Forms control, or with a drawing that has a macro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ObjectUse {
+    /// A click. It turns a check box or an option button over and runs the object's macro.
+    Press,
+    /// This item of a list or a combo box, from 1.
+    Choose(u32),
+    /// An arrow of a spinner or a scroll bar: up by its step where this is positive, else down.
+    Step(i8),
+    /// The bar beside a scroll bar's thumb.
+    Page(i8),
+    /// The thumb, put at this value.
+    Value(i64),
 }
 
 /// What a person does with an ActiveX control on a sheet. `shift` adds 1 for Shift, 2 for Ctrl and 4 for Alt.

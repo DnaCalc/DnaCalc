@@ -86,7 +86,7 @@ impl DraftInsertion {
 }
 
 mod mounts;
-pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, ViewCause, show_command};
+pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, ViewCause, show_command, shown_name};
 pub(crate) use mounts::{Places, commands as mount_commands};
 
 struct Inner {

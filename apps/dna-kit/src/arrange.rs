@@ -80,7 +80,8 @@ impl Held {
         let tools: Vec<String> = registry.tool_docks().map(|dock| dock.command.clone()).collect();
         commands.extend(tools.iter().map(|tool| (Owner::Tool(tool.clone()), tool.clone())));
         Self {
-            deployment: startup.deployment,
+            // An installation that states its own views and arrangement is taken as it is.
+            deployment: startup.deployment.map(|given| given.or_else(|| Some(workspace::product()))),
             settings: Settings::open(startup.settings),
             trial: None,
             stages: views.into_iter().map(|spec| spec.id).collect(),
@@ -247,6 +248,11 @@ pub fn remove_view(session: Session, view: &ViewId) -> Result<(), String> {
         });
         Ok(())
     })?
+}
+
+/// Whether the view came with DNA Calc or the installation, so that the person changes a copy of it.
+pub fn came_with(session: Session, view: &ViewId) -> bool {
+    not_the_installations(session, view).is_err()
 }
 
 fn not_the_installations(session: Session, view: &ViewId) -> Result<(), String> {

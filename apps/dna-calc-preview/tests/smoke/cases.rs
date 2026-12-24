@@ -5037,14 +5037,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "M05 Inherited excerpt preserves coordinates and shares the Classic companion selection",
+        name: "M05 Inherited excerpt preserves coordinates and shares the Grid companion selection",
         actions: &[
             Action::Click("[data-map-open='excerpt']"),
             Action::Wait(Check::Count("[data-map-excerpt] tbody td", 84)),
             Action::Click("[data-map-excerpt] [aria-label='C2']"),
             Action::Wait(Check::Value("name-box", "C2")),
             Action::Click("[data-command='map.companion']"),
-            Action::Wait(Check::Attr("[aria-label='Classic companion'] [data-cell='C2']", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[aria-label='Grid companion'] [data-cell='C2']", "aria-selected", "true")),
         ],
         checks: &[
             Check::Attr("[data-map-excerpt]", "data-map-excerpt", "A1:L7"),
@@ -20863,12 +20863,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.arrange']"),
             Action::Wait(Check::Rendered("arrange-views", true)),
             Action::Keys("[id='arrange-notebook-up']", "\u{e007}"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Notebook, Inspector")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Grid - Retro, Notebook, Inspector")),
             Action::Click("[id='arrange-classic-offer']"),
             Action::Wait(Check::Js("the keys are on the question", "document.activeElement?.id === 'arrange-ask'")),
-            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[1] === 'inspector' && window.__dnaProbe().arranging.asks === 'classic'")),
+            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[2] === 'inspector' && window.__dnaProbe().arranging.asks === 'classic'")),
             Action::Click("[data-arrange=replace]"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Notebook")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Grid - Retro")),
             Action::Keys("[id='arrange-notebook-down']", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
             Action::Wait(Check::Js("cancel kept what was there",
@@ -20896,12 +20896,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Retro starts from the window, and its nine menus and two toolbars work by mouse and by key",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
-            // The start, as a person makes it.
+            // Retro comes with DNA Calc: a person picks it from the list of views.
             Action::Click("[data-node='views']"),
-            Action::Click("[data-node='views.new']"),
-            Action::Wait(Check::Rendered("[data-starter='retro']", true)),
-            Action::Click("[data-command='studio.try-on']"),
-            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Click("[data-node='views.custom.retro']"),
             Action::Wait(Check::Js("Retro is the view", "window.__dnaProbe().view === 'custom.retro'")),
             // Each menu by the mouse, passing from one to the next, then by its letter; Escape gives the keys back.
             Action::Click("[data-node='file']"),
@@ -21306,7 +21303,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-command='studio.try-on']"),
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
-            Action::Wait(Check::Rendered("[data-bar='custom.retro/formatting']", true)),
+            Action::Wait(Check::Rendered("[data-bar='custom.retro-2/formatting']", true)),
             // A second copy is as the first was.
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.new']"),
@@ -21324,8 +21321,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.custom.blank']"),
             Action::Wait(Check::Js("Blank has its page", "document.body.textContent.includes('The new page')")),
             Action::Click("[data-node='views']"),
-            Action::Click("[data-node='views.custom.retro']"),
-            Action::Wait(Check::Rendered("[data-bar='custom.retro/formatting']", true)),
+            Action::Click("[data-node='views.custom.retro-2']"),
+            Action::Wait(Check::Rendered("[data-bar='custom.retro-2/formatting']", true)),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.classic']"),
         ],
@@ -21723,7 +21720,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Upload("[data-dnacalc=arrange-import]", "docs/guide/skinning/examples/loan-desk.dnaview.json"),
             Action::Wait(Check::TextContains("arrange-views", "Loan desk")),
             Action::Upload("[data-dnacalc=arrange-import]", "docs/guide/skinning/examples/loan-desk.dnaarrangement.json"),
-            Action::Wait(Check::TextContains("arrange-views", "The window opens on Loan desk and offers Classic beside it.")),
+            Action::Wait(Check::TextContains("arrange-views", "The window opens on Loan desk and offers Grid beside it.")),
             Action::Click("[data-command='arrange.apply']"),
             Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
             // The arrangement came from a file and says the window opens on Loan desk: it is there at once.

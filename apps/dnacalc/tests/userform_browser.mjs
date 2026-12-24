@@ -9,6 +9,7 @@
 // With pages.xlsm (Excel's saved form with one of every control) it turns a MultiPage page, a TabStrip tab and a
 // SpinButton, whose handlers write A1:A3, holds the SpinButton's arrow down, and closes with CommandButton1.
 // With sheet-controls.xlsm (not with --dnacalc) it uses the ActiveX controls on a sheet, whose code writes A1:A4 and E1.
+// With sheet-buttons.xlsm it uses Forms controls and a shape on a sheet: macros write A1:A3, the linked cells are B1:B4.
 // With messages.xlsm (not with --dnacalc) the form's code asks with a MsgBox while it is created and in a click.
 import { spawn } from "node:child_process";
 import { resolve, join, basename } from "node:path";
@@ -69,11 +70,11 @@ try {
   if (!nodeId) throw new Error("no workbook file input in the page");
   await page.send("DOM.setFileInputFiles", { nodeId, files: [resolve(workbook)] });
   if (basename(workbook) === "messages.xlsm") await message("Before the form", "Yes");
-  const sheet = basename(workbook) === "sheet-controls.xlsm";
+  const sheet = basename(workbook).startsWith("sheet-");
   if (!sheet) await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-window"))`));
   await page.sleep(400);
   if (sheet) {
-    await sheetControls();
+    await (basename(workbook) === "sheet-buttons.xlsm" ? sheetButtons() : sheetControls());
   } else if (basename(workbook) === "messages.xlsm") {
     await press(318, 18);
     await message("On the form", "OK");
@@ -247,6 +248,52 @@ async function holds(address, expected) {
   await until(`${address} = ${expected}`, good, 50).catch(error => { throw new Error(`${error.message}, but it holds ${last}`); });
 }
 
+// Buttons, a shape with a macro and the other Forms controls.
+async function sheetButtons() {
+  const at = async (name, act) => {
+    const own = `[data-worksheet-control="${name}"], [data-worksheet-shape="${name}"]`;
+    return centre(act ? `:is(${own}) [data-act="${act}"]` : own);
+  };
+  await at("Go");
+  await shot("01-sheet-buttons.png");
+  await pressAt(await at("Go"));
+  await message("Go on?", "Yes");
+  await holds("A1", "Go");
+  await holds("A2", "6");
+  await pressAt(await at("Tick"));
+  await holds("A3", "Tick");
+  await pressAt(await at("Badge"));
+  await holds("A3", "Badge");
+  await pressAt(await at("Steps", "inc"));
+  await holds("B2", "1");
+  // A held arrow goes on.
+  const held = await at("Steps", "inc");
+  await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...held, button: "left", clickCount: 1 });
+  await until("the held arrow", async () => Number(await cell("B2")) >= 4, 50);
+  await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...held, button: "left", clickCount: 1 });
+  await page.sleep(300);
+  const stopped = await cell("B2");
+  await page.sleep(400);
+  if ((await cell("B2")) !== stopped) throw new Error("the arrow goes on after its release");
+  await pressAt(await at("Slide", "inc"));
+  await holds("B3", "1");
+  const right = await at("Slide", "inc");
+  await pressAt({ x: right.x - 20, y: right.y });
+  await holds("B3", "11");
+  const thumb = await at("Slide", "thumb");
+  await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...thumb, button: "left", clickCount: 1 });
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: thumb.x + 400, y: thumb.y, button: "left", buttons: 1 });
+  await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: thumb.x + 400, y: thumb.y, button: "left", clickCount: 1 });
+  await holds("B3", "100");
+  await pressAt(await centre(`[data-worksheet-control="Names"] [data-index="1"]`));
+  await holds("B4", "2");
+  // The browser's own list takes the keys as a person's.
+  await js(`document.querySelector('[data-worksheet-choices="Pick"]').focus()`);
+  await page.type("f");
+  await holds("B1", "3");
+  await shot("02-sheet-buttons.png");
+}
+
 async function sheetControls() {
   const picture = (name) => js(`document.querySelector('[data-live-control="${name}"] img')?.src ?? ""`);
   const box = await onSheet("RunButton", 10, 7);
@@ -286,7 +333,9 @@ async function sheetControls() {
   await mouse("mousePressed", arrow);
   await page.sleep(900);
   await mouse("mouseReleased", arrow);
-  await holds("A3", /^([4-9]|1[0-6])$/);
+  // The answer to a repeat sent just before the release may still come.
+  await page.sleep(300);
+  await holds("A3", /^([4-9]|1[0-7])$/);
   const steps = await cell("A3");
   await page.sleep(400);
   if ((await cell("A3")) !== steps) throw new Error("the arrow goes on after its release");

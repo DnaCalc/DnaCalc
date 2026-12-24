@@ -59,7 +59,7 @@ pub(super) fn escape(session: Session) -> bool {
 fn titles(session: Session, suggestion: &Suggestion) -> (String, String) {
     let title = |id: &ViewId| match suggestion.views.iter().find(|view| view.id == *id) {
         Some(view) => view.name.clone(),
-        None => session.view_title(id),
+        None => session.view_name(id),
     };
     let views = suggestion.arrangement.views.iter().map(title).collect::<Vec<_>>().join(", ");
     (title(&suggestion.arrangement.first), views)

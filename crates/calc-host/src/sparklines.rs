@@ -279,6 +279,21 @@ pub struct FormControlView {
     pub items: Vec<String>,
 }
 
+/// What a person does with a Forms control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlUse {
+    /// A click on a button, a check box or an option button.
+    Press,
+    /// This item of a list, from 1.
+    Choose(u32),
+    /// An arrow: up by one step where it is positive, else down.
+    Step(i8),
+    /// The bar beside a scroll bar's thumb.
+    Page(i8),
+    /// The thumb, put at this value.
+    Value(i64),
+}
+
 /// A visible Forms control with its linked or stored display state resolved.
 pub struct DisplayedFormControl {
     /// Original definition and input range.
@@ -287,6 +302,8 @@ pub struct DisplayedFormControl {
     pub link: Option<CellKey>,
     /// One-based option button position, zero for other controls.
     pub position: usize,
+    /// The group box that an option button stands in.
+    pub group: Option<u32>,
     /// Checked, Unchecked or Mixed.
     pub checked: String,
     /// Zero-based selection for a list or combo box.
@@ -321,23 +338,56 @@ impl HostState {
         })
     }
 
-    /// Prepare a person's toggle before running the checkbox's assigned macro.
-    pub fn toggle_assigned_forms_checkbox(&self, sheet: SheetId, id: u32) -> Option<crate::SkinIntent> {
-        let control = self.assigned_forms_checkbox(sheet, id)?;
-        let link = self.form_control_link_area(sheet, control).map(GridArea::first);
-        let linked = link.and_then(|at| crate::conditional::cell_value(self, at));
-        let check = checkbox_state(control, linked.as_ref()) != "Checked";
-        if let Some(at) = link {
-            return Some(crate::SkinIntent::EnterCell {
-                at,
-                text: if check { "TRUE" } else { "FALSE" }.into(),
-            });
+    /// What a person's `used` of the Forms control `id` changes: its linked cell, or its own state where it has none.
+    /// `None` for a control that is not there, nothing for one without a value.
+    pub fn use_form_control(&self, sheet: SheetId, id: u32, used: ControlUse) -> Option<Vec<crate::CellEdit>> {
+        let shown = self.displayed_form_controls(sheet);
+        let control = shown.iter().find(|shown| shown.view.control.id == id)?;
+        let own = &control.view.control;
+        // MS-XLSX 2.6.65 gives the defaults.
+        let (min, max) = (own.min.unwrap_or(0), own.max.unwrap_or(100));
+        let moved = |by: i64, step: i64| control.value.saturating_add(by.signum() * step).clamp(min, max.max(min));
+        enum State {
+            Checked(bool),
+            Number(i64),
         }
-
+        let state = match (own.kind.as_str(), used) {
+            ("CheckBox", ControlUse::Press) => State::Checked(control.checked != "Checked"),
+            ("Radio", ControlUse::Press) => State::Number(control.position as i64),
+            ("List" | "Drop", ControlUse::Choose(item)) if (1..=control.view.items.len()).contains(&(item as usize)) => {
+                State::Number(i64::from(item))
+            }
+            ("Scroll" | "Spin", ControlUse::Step(by)) => State::Number(moved(by.into(), own.increment.unwrap_or(1))),
+            ("Scroll", ControlUse::Page(by)) => State::Number(moved(by.into(), own.page.unwrap_or(10))),
+            ("Scroll", ControlUse::Value(value)) => State::Number(value.clamp(min, max.max(min))),
+            _ => return Some(Vec::new()),
+        };
+        if let Some(at) = control.link {
+            let input = match state {
+                State::Checked(on) => calc_doc_model::CellInput::Logical(on),
+                State::Number(number) => {
+                    calc_doc_model::CellInput::Number(crate::FiniteNumber::new(number as f64).expect("a control's number is finite"))
+                }
+            };
+            return Some(vec![crate::CellEdit::Set { at, input }]);
+        }
         let mut controls = self.model().definitions().controls(sheet).to_vec();
-        let clicked = controls.iter_mut().find(|control| control.id == id)?;
-        clicked.checked = check.then(|| "Checked".into());
-        Some(crate::SkinIntent::Edit { edits: vec![crate::CellEdit::Controls { sheet, controls }] })
+        let group: Vec<u32> = shown.iter()
+            .filter(|other| own.kind == "Radio" && other.view.control.kind == "Radio" && other.group == control.group)
+            .map(|other| other.view.control.id)
+            .collect();
+        for other in &mut controls {
+            if group.contains(&other.id) {
+                other.checked = (other.id == id).then(|| "Checked".into());
+            } else if other.id == id {
+                match (&state, other.kind.as_str()) {
+                    (State::Checked(on), _) => other.checked = on.then(|| "Checked".into()),
+                    (State::Number(item), "List" | "Drop") => other.selected = Some(*item),
+                    (State::Number(value), _) => other.value = Some(*value),
+                }
+            }
+        }
+        Some(vec![crate::CellEdit::Controls { sheet, controls }])
     }
 
     /// Both worksheet views use the same radio groups and linked-cell precedence.
@@ -364,16 +414,16 @@ impl HostState {
             groups.entry(owner).or_default().push(index);
         }
         let mut options = vec![None; views.len()];
-        for members in groups.values_mut() {
+        for (group, members) in &mut groups {
             members.sort_by_key(|&i| views[i].control.id);
             let linked = members.iter().map(|&i| &views[i]).find(|v| v.link.is_some());
             for (index, &i) in members.iter().enumerate() {
-                options[i] = Some((index + 1, linked.and_then(|v| v.link), linked.and_then(number)));
+                options[i] = Some((index + 1, linked.and_then(|v| v.link), linked.and_then(number), *group));
             }
         }
         views.into_iter().zip(options).map(|(view, option)| {
             let c = &view.control;
-            let (position, link, group_value) = option.unwrap_or((0, view.link, None));
+            let (position, link, group_value, group) = option.unwrap_or((0, view.link, None, None));
             let checked = match c.kind.as_str() {
                 "CheckBox" => view.checkbox_state(),
                 "Radio" => match group_value {
@@ -389,7 +439,7 @@ impl HostState {
                 _ => None,
             };
             let value = linked.or(c.value).unwrap_or(0);
-            DisplayedFormControl { view, link, position, checked, selected, value }
+            DisplayedFormControl { view, link, position, group, checked, selected, value }
         }).collect()
     }
 

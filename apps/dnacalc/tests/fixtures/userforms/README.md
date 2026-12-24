@@ -25,3 +25,8 @@ answered, while the form stays open. For the CalcForms route only.
 `sheet-controls.xlsm` is own work and was never in Excel: `workbook_with_controls` (calc-host-vba `tests/opened_projects.rs`)
 writes it. Its sheet `Controls` holds five ActiveX controls with the code of `SheetControls.bas`: RunButton (writes A1),
 Words (A2), Pick (a drop-down list of F1:F3, linked to E1), Steps (a spin button, A3) and Ask (a MsgBox, A4).
+
+`sheet-buttons.xlsm` is own work and was never in Excel: DNA Calc saved it from the workbook of calc-host-vba's macro fixture
+with the code of `a_click_runs_the_macro_of_an_object` (calc-skin-host `tests/macro_pause.rs`). Forms controls: Go (a button
+whose macro asks and writes A1:A2), Tick (a check box, A3), Pick (a combo box of G1:G3, linked to B1), Steps (a spinner, B2),
+Slide (a scroll bar, B3) and Names (a list, B4); the rounded rectangle Badge has a macro too (A3).
