@@ -4116,6 +4116,7 @@ fn dc_m3u__tables_and_3d_through_the_engine() {
         totals_labels: vec![],
         opaque: false,
         axis_opaque: false,
+        column_formats: vec![],
         column_formulas: vec![],
         name: "Sales".to_owned(),
         display_name: "Sales".to_owned(),

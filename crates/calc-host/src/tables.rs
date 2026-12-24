@@ -640,6 +640,7 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         totals_functions: vec![None; columns.len()],
         totals_labels: vec![None; columns.len()],
         column_formulas: vec![None; columns.len()],
+        column_formats: vec![None; columns.len()],
         columns,
         style: TableStyle {
             name: Some("TableStyleMedium2".into()),
@@ -707,7 +708,15 @@ pub(crate) fn prepare(
             } else {
                 header_names(host, area, &[])?
             };
-            let table = created(host, &tables, area, name, columns);
+            let mut table = created(host, &tables, area, name, columns);
+            let mut styles = calc_doc_model::StyleTable::clone(host.styles());
+            let (first, last) = (area.first().row() + 1, area.last().row());
+            // A header row that comes in moves the data down from where it stands now.
+            let up = u32::from(inserted);
+            crate::table_formats::keep_all(host, &mut table, first - up, last - up, &mut styles)?;
+            if styles != **host.styles() {
+                edits.push(CellEdit::Styles(std::sync::Arc::new(styles)));
+            }
             for (i, name) in table.columns.iter().enumerate() {
                 edits.push(CellEdit::Set {
                     at: CellKey::new(
@@ -837,6 +846,17 @@ pub(crate) fn prepare(
                             edits.push(CellEdit::Set { at, input: calculated_input(host, &old, index, row)? });
                         }
                     }
+                    // The new rows have the format of the row above them; a checkbox starts out as FALSE.
+                    let model = if cells.first().row() > first.row() + old.header_rows { cells.first().row() - 1 } else { cells.first().row() };
+                    for index in (0..old.columns.len()).filter(|index| insert && old.column_formulas[*index].is_none()) {
+                        let column = first.column() + index as u32;
+                        if host.style_checkbox(host.cell_style(CellKey::new(old.sheet, model, column).unwrap())) {
+                            edits.extend((cells.first().row()..=cells.last().row()).map(|row| CellEdit::Set {
+                                at: CellKey::new(old.sheet, row, column).unwrap(),
+                                input: CellInput::Logical(false),
+                            }));
+                        }
+                    }
                 }
                 TableChange::InsertColumn { cells, .. } | TableChange::DeleteColumn { cells, .. } => {
                     if old.axis_opaque || old.filter.as_ref().is_some_and(|f| f.unsupported) {
@@ -880,12 +900,14 @@ pub(crate) fn prepare(
                             }
                             table.columns.insert(index, name);
                             table.column_formulas.insert(index, None);
+                            table.column_formats.insert(index, None);
                             table.totals_functions.insert(index, None);
                             table.totals_labels.insert(index, None);
                         }
                     } else {
                         table.columns.drain(gone.clone());
                         table.column_formulas.drain(gone.clone());
+                        table.column_formats.drain(gone.clone());
                         table.totals_functions.drain(gone.clone());
                         table.totals_labels.drain(gone);
                         table.opaque = table.column_formulas.iter().any(Option::is_some);
@@ -951,6 +973,7 @@ pub(crate) fn prepare(
                             .collect()
                     };
                     table.column_formulas.resize(table.columns.len(), None);
+                    table.column_formats.resize(table.columns.len(), None);
                     table.totals_functions.resize(table.columns.len(), None);
                     table.totals_labels.resize(table.columns.len(), None);
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
@@ -984,7 +1007,11 @@ pub(crate) fn prepare(
                             column_writes(host, &table, i, first_new_row, &mut edits)?;
                         }
                     }
-                    edits.extend(column_rules(host, &old, table.area.last().row() - table.totals_rows)?);
+                    let bottom = table.area.last().row() - table.totals_rows;
+                    edits.extend(column_rules(host, &old, bottom)?);
+                    if bottom >= first_new_row {
+                        edits.extend(crate::table_formats::new_rows(host, &table, first_new_row, bottom)?);
+                    }
                 }
                 TableChange::Options {
                     headers,
@@ -1523,6 +1550,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
             || !parts.insert(table.part.clone())
             || table.columns.len() != table.area.column_count() as usize
             || table.column_formulas.len() != table.columns.len()
+            || table.column_formats.len() != table.columns.len()
             || table.totals_functions.len() != table.columns.len()
             || table.totals_labels.len() != table.columns.len()
             || table.header_rows > 1
@@ -1553,7 +1581,8 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
             .chain(host.loaded().model().definitions().tables().iter())
             .find(|t| t.part == table.part)
         {
-            if old != table {
+            // The formats that the columns keep follow the cells' own, whatever protection says of the table.
+            if old != table && *table != (Table { column_formats: table.column_formats.clone(), ..old.clone() }) {
                 bounds_under(host, table.area, Some(&old.part), crate::ProtectedEdit::Sheet, Some(merges))?;
             }
             if old.filter.as_ref().is_some_and(|f| f.unsupported) && old.filter != table.filter {
