@@ -90,6 +90,16 @@ namespace DnaCalc.Forms
             else ExcelAsyncUtil.QueueAsMacro(() => work());
         }
 
+        /// <summary>Let the person undo what the add-in has just written. Excel empties its undo list when an add-in
+        /// writes to the workbook; this puts one step there, which runs the add-in's command
+        /// <paramref name="command"/>. Call it last in <see cref="InCommand"/>. DNA Calc undoes the writing itself.</summary>
+        protected void OfferUndo(string text, string command)
+        {
+            if (_host is DnaCalcHost) return;
+            object excel = ExcelDnaUtil.Application;
+            excel.GetType().InvokeMember("OnUndo", System.Reflection.BindingFlags.InvokeMethod, null, excel, new object[] { text, command });
+        }
+
         /// <summary>DNA Calc runs this command after each thing that happens in a pane.</summary>
         [ExcelCommand(Name = DnaCalcHost.Command)]
         public static void HtmlPaneEvent()
@@ -132,7 +142,12 @@ namespace DnaCalc.Forms
                 while (DnaPane.NextEvent(_pane._name) is string json)
                 {
                     FormEvent what = FormEvent.Read(json);
-                    if (what.Kind == "message") _pane.MessageReceived(what.Text);
+                    if (what.Kind == "message")
+                    {
+                        // Nothing else tells of an exception in a command that nobody started by hand.
+                        try { _pane.MessageReceived(what.Text); }
+                        catch (Exception why) { Console.Error.WriteLine(why); }
+                    }
                     else if (what.Kind == "closed")
                     {
                         _shown = false;

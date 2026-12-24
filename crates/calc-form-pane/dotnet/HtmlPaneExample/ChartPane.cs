@@ -13,11 +13,16 @@ public static class Commands
 
     [ExcelCommand(Name = "CHART.PANE", MenuName = "Chart", MenuText = "Chart pane")]
     public static void ShowChartPane() => (s_pane ??= new ChartPane()).Show();
+
+    [ExcelCommand(Name = ChartPane.UndoCommand)]
+    public static void UndoDrag() => s_pane?.TakeBack();
 }
 
 public sealed class ChartPane : HtmlPane
 {
-    ExcelReference _cells;
+    internal const string UndoCommand = "CHART.UNDO";
+    ExcelReference _cells, _dragged;
+    object _before;
 
     public ChartPane() : base("Chart", "Chart to drag") { }
 
@@ -30,18 +35,37 @@ public sealed class ChartPane : HtmlPane
         }
     }
 
-    // The page says "selection" for the cells that are selected now, or the number of a row and its new value.
+    // The page says "start" when it is new, "selection" for the cells that are selected now, or the number of a row
+    // and its new value. A pane that is opened again shows the cells it had.
     protected override void MessageReceived(string json) => InCommand(() =>
     {
         string[] words = TextOf(json).Split(' ');
-        if (words[0] == "selection")
+        if (words[0] == "selection" || (words[0] == "start" && _cells == null))
         {
             var chosen = (ExcelReference)XlCall.Excel(XlCall.xlfSelection);
             _cells = new ExcelReference(chosen.RowFirst, chosen.RowLast, chosen.ColumnFirst, chosen.ColumnFirst + 1, chosen.SheetId);
         }
-        else Cell(int.Parse(words[0]), 1).SetValue(double.Parse(words[1], CultureInfo.InvariantCulture));
-        if (_cells.GetValue() is object[,] values) PostJson("[" + string.Join(",", Enumerable.Range(0, values.GetLength(0)).Select(row => Bar(values, row))) + "]");
+        else if (words[0] != "start")
+        {
+            _dragged = Cell(int.Parse(words[0]), 1);
+            _before = _dragged.GetValue();
+            _dragged.SetValue(double.Parse(words[1], CultureInfo.InvariantCulture));
+            OfferUndo("Drag in chart", UndoCommand);
+        }
+        Draw();
     });
+
+    internal void TakeBack()
+    {
+        _dragged?.SetValue(_before);
+        _dragged = null;
+        Draw();
+    }
+
+    void Draw()
+    {
+        if (_cells.GetValue() is object[,] values) PostJson("[" + string.Join(",", Enumerable.Range(0, values.GetLength(0)).Select(row => Bar(values, row))) + "]");
+    }
 
     string Bar(object[,] values, int row)
     {

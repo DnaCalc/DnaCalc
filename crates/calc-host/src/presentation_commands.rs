@@ -221,7 +221,7 @@ pub fn prepare_notebook_order(
     Ok(Some(SkinIntent::Edit { edits }))
 }
 /// Collect distinct occupied cells accepted by `visible` for AutoFit measurement.
-/// Merged cells are passed over. Returns an error for an unavailable or protected sheet,
+/// Merged cells count as [`merge_counts`] says. Returns an error for an unavailable or protected sheet,
 /// or an occupied-cell workload beyond [`AUTOFIT_CELLS`].
 pub fn autofit_cells(
     host: &HostState,
@@ -256,6 +256,13 @@ pub(crate) fn autofit_samples(
     selected_samples(host, target, rows, &[], visible)
 }
 
+/// Whether AutoFit measures the merged cells `merge` at its cell `at`: only their first cell counts, and only when they
+/// lie within the one row or column that is fitted (Excel 16.0.20625, dc-l3q7i).
+pub fn merge_counts(merge: GridArea, at: CellKey, rows: bool) -> bool {
+    merge.first() == at
+        && if rows { merge.last().row() == at.row() } else { merge.last().column() == at.column() }
+}
+
 fn selected_samples(
     host: &HostState,
     target: GridArea,
@@ -283,15 +290,8 @@ fn selected_samples(
         bands[i..].iter().take_while(move |&&(first, _)| first <= end)
             .map(move |&(first, last)| (first.max(start), last.min(end)))
     };
-    // Merged cells give their columns no width, and their row a height only for a line of their own (dc-l3q7i).
     let merges = host.merged_areas(target.sheet());
-    let measured = |at: CellKey| {
-        merges.iter().find(|merge| merge.contains(at)).is_none_or(|merge| {
-            rows && merge.first() == at
-                && merge.last().row() == at.row()
-                && !host.cell_alignment(at).is_some_and(|alignment| alignment.wrap_text)
-        })
-    };
+    let measured = |at: CellKey| merges.iter().find(|merge| merge.contains(at)).is_none_or(|merge| merge_counts(*merge, at, rows));
     let mut keys = std::collections::BTreeSet::new();
     for occupied in host.occupied_areas(target.sheet()) {
         let Some(area) = occupied.intersection(target) else { continue };

@@ -248,6 +248,38 @@ static void workbook(IDispatch *app, const wchar_t *folder) {
     DeleteFileW(path);
 }
 
+static long chosen(IDispatch *app) {
+    VARIANT v;
+    return SUCCEEDED(invoke(app, L"DnaCalcProcessor", GET, &v, 0)) && v.vt == VT_I4 ? v.lVal : -1;
+}
+
+/* DnaCalcProcessor is a property of ours that the type library does not have. LN of this number has another last bit
+   on AMD's processors than on Intel's. */
+static void processor(IDispatch *app) {
+    union { unsigned long long bits; double value; } x = {0x420be30a078fed72ull}, got;
+    long by_default = chosen(app);
+    check(by_default >= 1 && by_default <= 3, "the application says which processor it calculates as");
+    IDispatch *books = object(app, L"Workbooks"), *book = object(books, L"Add"), *sheet = object(book, L"ActiveSheet");
+    put(sheet, L"A1", number(x.value));
+    put(sheet, L"B1", text(L"=LN(A1)"));
+    check(SUCCEEDED(invoke(app, L"DnaCalcProcessor", DISPATCH_PROPERTYPUT, NULL, 1, number(2))), "Intel is chosen");
+    got.value = value(sheet, L"B1");
+    check(chosen(app) == 2 && got.bits == 0x40376deebfb7f46dull, "and the open workbook is calculated again");
+    check(SUCCEEDED(invoke(app, L"dnacalcprocessor", DISPATCH_PROPERTYPUT, NULL, 1, number(3))), "AMD is chosen");
+    got.value = value(sheet, L"B1");
+    check(chosen(app) == 3 && got.bits == 0x40376deebfb7f46eull, "and calculated again");
+    check(FAILED(invoke(app, L"DnaCalcProcessor", DISPATCH_PROPERTYPUT, NULL, 1, number(9))) && last.bstrDescription,
+          "a number it does not know is an error");
+    check(FAILED(invoke(sheet, L"DnaCalcProcessor", GET, NULL, 0)), "a sheet has no such property");
+    check(SUCCEEDED(invoke(app, L"DnaCalcProcessor", DISPATCH_PROPERTYPUT, NULL, 1, number(0))) &&
+              chosen(app) == by_default,
+          "0 is the default again");
+    IDispatch_Release(sheet);
+    invoke(book, L"Close", GET, NULL, 1, truth(0));
+    IDispatch_Release(book);
+    IDispatch_Release(books);
+}
+
 static void type_library(IDispatch *app) {
     static const GUID library = {0x7c1e5a42, 0x3d9b, 0x4f60, {0xa6, 0xb1, 0x5e, 0x2d, 0x8c, 0x4f, 0x9a, 0x17}};
     ITypeLib *types = NULL;
@@ -365,6 +397,7 @@ int wmain(int argc, wchar_t **argv) {
         if (v.vt == VT_BSTR) printf("     %ls\n", v.bstrVal);
         VariantClear(&v);
         workbook(app, folder);
+        processor(app);
         type_library(app);
         tables(app);
         events(app);

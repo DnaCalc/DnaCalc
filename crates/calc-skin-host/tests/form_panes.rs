@@ -174,8 +174,28 @@ fn a_command_shows_a_form_and_hears_what_the_person_does_in_it() {
     let areas = vec![grid::Area::of(GridArea::new(at(2, 2), at(4, 3)).unwrap())];
     let select = Target::Source(SourceRef::Cells { sheet: grid::Sheet::of(sheet), areas });
     assert!(!matches!(send(&page, WorkbookRequest::Navigate(select)), Message::Failure(_)));
+    host.with_session(SelectionCause::Open, |session| {
+        assert!(session.dispatch(calc_host::SkinIntent::EnterCell { at: at(1, 1), text: "5".into() }).accepted());
+    });
     run("LOOK");
     serve(&desk);
+    // Undo takes back what the add-in wrote, then what the person had written before it.
+    let shown = || {
+        host.with_session(SelectionCause::Open, |session| {
+            [at(1, 1), at(2, 2), at(4, 3)].map(|at| session.host().model().cell(at).is_some())
+        })
+    };
+    assert_eq!(shown(), [true, true, true]);
+    for (operation, expected) in [
+        (Operation::Undo, [true, false, false]),
+        (Operation::Redo, [true, true, true]),
+        (Operation::Undo, [true, false, false]),
+        (Operation::Undo, [false, false, false]),
+    ] {
+        let answer = send(&page, WorkbookRequest::Run(operation));
+        assert!(!matches!(answer, Message::Failure(_)), "{answer:?}");
+        assert_eq!(shown(), expected);
+    }
     // The person closes the next one, and the add-in hears it.
     run("SHOW");
     serve(&desk);
