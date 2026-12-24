@@ -226,6 +226,8 @@ mod workbook_fuzz;
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_ask;
 #[cfg(not(target_arch = "wasm32"))]
+mod cell_book;
+#[cfg(not(target_arch = "wasm32"))]
 mod excel_hangs;
 // The question and answer of one formula in one workbook, with every way the service fails (dc-zqans).
 #[cfg(not(target_arch = "wasm32"))]

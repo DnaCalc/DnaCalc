@@ -253,6 +253,26 @@ fn formats_come_from_the_workbook() {
 }
 
 #[test]
+fn the_commands_shared_with_the_page_work_here() {
+    let window = window();
+    enter(&window, &["1", "2"]);
+    press(&window, "Ctrl+Home ArrowRight");
+    enter(&window, &["10", "20"]);
+    // A total for each cell of a selected line.
+    press(&window, "ArrowLeft Shift+ArrowRight Alt+=");
+    assert_eq!(row(&window, 3), ["3", "30"], "{}", window.screen());
+    palette(&window, "increase decimal");
+    assert_eq!(row(&window, 3), ["3.0", "30.0"], "{}", window.screen());
+    // The cells are no longer blank.
+    press(&window, "Alt+=");
+    assert!(status(&window).contains("already have contents"), "{}", status(&window));
+    press(&window, "Ctrl+9");
+    assert!(!window.screen().contains("3.0"), "{}", window.screen());
+    press(&window, "Ctrl+Z");
+    assert_eq!(row(&window, 3), ["3.0", "30.0"]);
+}
+
+#[test]
 fn a_small_or_scrolled_screen_keeps_the_active_cell_on_it() {
     let window = window();
     press(&window, "PageDown PageDown ArrowDown");
