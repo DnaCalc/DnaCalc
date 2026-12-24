@@ -133,6 +133,24 @@ fn step(choices: &mut Choices) -> Step {
 fn hurried(choices: &mut Choices) -> Vec<Step> {
     let keys = |with: &str, keys: &str| Step::Keys { with: with.to_owned(), keys: keys.to_owned() };
     let number = choices.below(90) + 10;
+    // What opens an editor, a dialog, a list or a menu, or asks the workbook first, and what may follow at once.
+    const MORE: &[&[(&str, &str)]] = &[
+        &[("\u{E009}", " "), ("\u{E009}\u{E008}", "+")], &[("\u{E008}", " "), ("\u{E009}", "-")],
+        &[("\u{E008}", "\u{E015}\u{E014}"), ("", "7"), ("\u{E009}", ENTER)], &[("\u{E008}", "\u{E015}"), ("\u{E009}", "d")],
+        &[("\u{E008}", "\u{E014}"), ("\u{E009}", "r")], &[("\u{E009}", "f"), ("", "1\u{E007}\u{E00C}")],
+        &[("", "\u{E032}\u{E012}\u{E014}8\u{E004}")], &[("", "=\u{E013}+1\u{E007}")],
+        &[("", "=SUM("), ("\u{E008}", "\u{E013}"), ("", ")\u{E007}")], &[("", "\u{E00A}hmc")], &[("", "\u{E00A}hoi")],
+        &[("", "\u{E00A}hus\u{E007}")], &[("", "\u{E00A}hdr")], &[("", "\u{E00A}hir")], &[("\u{E009}", "1"), ("", ENTER)],
+        &[("\u{E008}", "\u{E040}"), ("", ESCAPE)], &[("\u{E00A}", "\u{E015}"), ("", ESCAPE)],
+        &[("\u{E00A}", "\u{E015}"), ("", "\u{E015}\u{E007}")], &[("\u{E009}", ";"), ("", ENTER)], &[("\u{E009}", "'"), ("", ENTER)],
+        &[("\u{E008}", "\u{E03B}")], &[("\u{E009}", "\u{E00E}")], &[("\u{E009}", "\u{E00F}")], &[("\u{E009}", "a")],
+        &[("\u{E009}", "x"), ("", "\u{E015}"), ("\u{E009}", "v")], &[("", "3\u{E00C}")], &[("", "4\u{E015}")], &[("", "\u{E032}\u{E00C}")],
+        &[("", "\u{E003}2\u{E007}")], &[("", "\u{E011}")], &[("\u{E009}", "\u{E011}")], &[("", "\u{E00F}")], &[("\u{E008}", ENTER)],
+        &[("\u{E009}", "9")], &[("", "\u{E034}")],
+    ];
+    if choices.below(2) == 0 {
+        return choices.pick(MORE).iter().map(|(with, all)| keys(with, all)).collect();
+    }
     match choices.below(24) {
         0..=6 => vec![keys("", &format!("{number}{ENTER}"))],
         7 | 8 => vec![keys("", &format!("{number}\u{E004}"))],
