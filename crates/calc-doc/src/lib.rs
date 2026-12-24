@@ -384,4 +384,5 @@ pub fn convert_binary_workbook(
 
 pub use save::{conditional_with_dxf, copied_conditional_source, copied_validation_source};
 
+pub use load::sheet_names::names_a_sheet;
 pub use load::validation::movement_supported as validation_movement_supported;

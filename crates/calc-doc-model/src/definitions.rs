@@ -985,6 +985,18 @@ impl Definitions {
     }
 
     /// These definitions with the books the workbook's external references name (dc-ylr).
+    /// Takes from `before` what doesn't move with cells: tab colors, the external books, the data model, scenarios
+    /// (a sheet with scenarios isn't moved), the watched cells and the argument help.
+    pub(crate) fn with_unmoved(mut self, before: &Definitions) -> Self {
+        self.tab_colors = before.tab_colors.clone();
+        self.external_books = before.external_books.clone();
+        self.data_model = before.data_model.clone();
+        self.scenarios = before.scenarios.clone();
+        self.watches = before.watches.clone();
+        self.vba_argument_help_edits = before.vba_argument_help_edits.clone();
+        self
+    }
+
     pub fn with_external_books(mut self, books: Vec<Option<ExternalBook>>) -> Self {
         self.external_books = books;
         self

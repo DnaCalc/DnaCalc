@@ -721,21 +721,32 @@ fn model_difference(a: &ModelRoot, b: &ModelRoot, revision: bool) -> Option<(Str
             format!("{:?} and {:?}", a.revision(), b.revision()),
         ));
     }
-    if a.sheets() != b.sheets() {
-        return Some((
-            "sheets".to_owned(),
-            format!("{:?}\n{:?}", a.sheets(), b.sheets()),
-        ));
+    // Sheets are compared by their place: a session that added or removed one numbers them otherwise.
+    let shown = |root: &ModelRoot| -> Vec<String> {
+        root.sheets()
+            .iter()
+            .map(|entry| format!("{:?} {:?} {:?}", entry.name(), entry.visibility(), entry.kind()))
+            .collect()
+    };
+    if shown(a) != shown(b) {
+        return Some(("sheets".to_owned(), format!("{:?}\n{:?}", shown(a), shown(b))));
     }
-    for entry in a.sheets() {
-        let cells = |root: &ModelRoot| -> BTreeMap<CellKey, calc_host::CellInput> {
-            root.sheet_cells(entry.id())
+    let placed = |root: &ModelRoot, text: String| {
+        root.sheets().iter().enumerate().fold(text, |text, (place, entry)| {
+            text.replace(&format!("{:?}", entry.id()), &format!("sheet {place}"))
+        })
+    };
+    for (entry, other) in a.sheets().iter().zip(b.sheets()) {
+        let cells = |root: &ModelRoot, sheet: SheetId| -> BTreeMap<CellKey, calc_host::CellInput> {
+            root.sheet_cells(sheet)
                 .into_iter()
                 .flatten()
-                .map(|(at, input)| (at, input.clone()))
+                .map(|(at, input)| {
+                    (CellKey::new(entry.id(), at.row(), at.column()).expect("a cell of the sheet"), input.clone())
+                })
                 .collect()
         };
-        let (x, y) = (cells(a), cells(b));
+        let (x, y) = (cells(a, entry.id()), cells(b, other.id()));
         if x != y {
             let first = x
                 .iter()
@@ -811,15 +822,17 @@ fn model_difference(a: &ModelRoot, b: &ModelRoot, revision: bool) -> Option<(Str
             format!("{:?}", db.workbook_name()),
         ),
     ];
+    let same_ids = a.sheets().iter().map(|s| s.id()).eq(b.sheets().iter().map(|s| s.id()));
     for (kind, x, y) in parts {
+        let (x, y) = if same_ids { (x, y) } else { (placed(a, x), placed(b, y)) };
         if x != y {
             return Some((kind.to_owned(), clip(&format!("{x}\n{y}"))));
         }
     }
-    if da.cell_formats().ne(db.cell_formats()) {
+    if same_ids && da.cell_formats().ne(db.cell_formats()) {
         return Some(("formats".to_owned(), String::new()));
     }
-    if a.layout() != b.layout() {
+    if same_ids && a.layout() != b.layout() {
         return Some(("layout".to_owned(), String::new()));
     }
     None
