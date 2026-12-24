@@ -1018,7 +1018,7 @@ pub(crate) fn prepare(
                     if area.row_count() <= old.header_rows + old.totals_rows {
                         return Err(refusal("Keep at least one data row"));
                     }
-                    rewrite_totals = old.totals_rows > 0 && (old.area.last() != area.last());
+                    rewrite_totals = old.totals_rows > 0 && old.area.last().row() != area.last().row();
                     table.area = area;
                     table.columns = if table.header_rows > 0 {
                         header_names(host, area, &old.columns)?
@@ -1038,6 +1038,13 @@ pub(crate) fn prepare(
                     table.totals_functions.resize(table.columns.len(), None);
                     table.totals_labels.resize(table.columns.len(), None);
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
+                    // What stands beside the total row is the total of a new column.
+                    for index in (old.columns.len()..table.columns.len()).filter(|_| old.totals_rows > 0 && !rewrite_totals) {
+                        let at = CellKey::new(table.sheet, area.last().row(), area.first().column() + index as u32).unwrap();
+                        if let Some(input) = host.model().cell(at) {
+                            keep_total(host, &mut edits, &mut table, index, at, Some(input.clone()));
+                        }
+                    }
                     if table.header_rows > 0 {
                         for (i, name) in table.columns.iter().enumerate() {
                             if i >= old.columns.len() {
@@ -1508,13 +1515,13 @@ pub(crate) fn outside(host: &HostState, entered: GridArea) -> Vec<GridArea> {
 /// Excel's table AutoExpansion after values are typed or pasted into blank cells beside a table (m5 tbl-type-below,
 /// tbl-type-right-header; m7 tbl-col-type-right, tbl-col-type-header-right): the rows or columns that [`beside`] gives
 /// join the table. A new column whose header cell is blank is named after its left neighbour
-/// (`calc_doc_model::added_column_name`, m7). A table with a totals row takes in nothing, one without a header row only
-/// rows. A new row or column with any other cell filled is not measured and does not join; nor does one the resize
-/// refuses. With `over`, the edits belong to the undo step of the paste, else they are a step of their own.
+/// (`calc_doc_model::added_column_name`, m7). A table with a totals row takes in columns only: rows join it through
+/// [`totals_give_way`]. A new row or column with any other cell filled does not join (Excel 16.0.20625, 25 December
+/// 2026); nor does one the resize refuses. With `over`, the edits belong to the undo step of the paste, else they are a step of their own.
 pub(crate) fn auto_expansion(host: &HostState, entered: GridArea, over: bool) -> Option<Vec<CellEdit>> {
     let (table, added) = beside(host, entered, over)?;
     let columns = added.last().column() > table.area.last().column();
-    if table.totals_rows != 0 || table.header_rows > 1 || table.header_rows == 0 && columns || table.axis_opaque {
+    if table.totals_rows != 0 && !columns || table.header_rows > 1 || table.axis_opaque {
         return None;
     }
     let (first, last) = (table.area.first(), table.area.last());
@@ -1561,7 +1568,11 @@ pub(crate) fn auto_expansion(host: &HostState, entered: GridArea, over: bool) ->
     if moved {
         edits.push(CellEdit::Pivots(std::sync::Arc::new(next)));
     }
-    for column in last.column() + 1..=added.last().column() {
+    // What was entered in a column with a formula stays there.
+    let data = first.row() + table.header_rows;
+    edits.retain(|edit| !matches!(edit, CellEdit::Set { at, .. }
+        if at.row() >= data && entered.contains(*at) && added.contains(*at) && host.model().cell(*at).is_some()));
+    for column in (last.column() + 1..=added.last().column()).filter(|_| table.header_rows > 0) {
         let header = CellKey::new(first.sheet(), first.row(), column).ok()?;
         if host.model().cell(header).is_some() {
             continue;
@@ -1609,6 +1620,41 @@ pub fn totals_give_way(host: &HostState, entered: GridArea, edits: &mut Vec<Cell
     }
     edits.splice(0..0, resized);
     true
+}
+
+/// What makes room under a table for a paste or fill into `entered`, which starts in the table and passes its last row,
+/// when cells there are in the way: the table takes the rows in first and those cells go down with everything under the
+/// table (Excel 16.0.20625, 25 December 2026, dc-p1ef1.5). A total row first takes a blank row right under it. The
+/// changes are to be made one after the other.
+pub(crate) fn room_under(host: &HostState, entered: GridArea) -> Option<Vec<TableChange>> {
+    let (table, added) = beside(host, entered, true)?;
+    let (first, last) = (table.area.first(), table.area.last());
+    if table.totals_rows > 1 || table.header_rows > 1 || table.axis_opaque
+        || table.totals_rows == 1 && entered.first().row() < first.row() + table.header_rows
+    {
+        return None;
+    }
+    let rows = |from: u32, to: u32| {
+        let ends = (CellKey::new(first.sheet(), from, first.column()).ok()?, CellKey::new(first.sheet(), to, last.column()).ok()?);
+        GridArea::new(ends.0, ends.1).ok()
+    };
+    let filled = |area: GridArea| host.model().cells(area).into_iter().flatten().next().is_some();
+    let needed = rows(added.first().row(), added.last().row() + table.totals_rows)?;
+    if !filled(needed) {
+        return None;
+    }
+    let part = || table.part.clone();
+    let next = last.row() + 1;
+    if table.totals_rows == 1 && !filled(rows(next, next)?) {
+        let grown = GridArea::new(first, CellKey::new(first.sheet(), next, last.column()).ok()?).ok()?;
+        let shifted = rows(next, entered.last().row())?;
+        return Some(vec![
+            TableChange::Resize { part: part(), area: grown },
+            TableChange::ShiftRow { part: part(), cells: shifted, insert: true },
+        ]);
+    }
+    let cells = rows(next - table.totals_rows, entered.last().row())?;
+    Some(vec![TableChange::ShiftRow { part: part(), cells, insert: true }])
 }
 
 /// The formula in the cell `at`, just entered, for all data cells of its table column. Excel does so when the other
@@ -1785,24 +1831,7 @@ pub fn follow_edges(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<bool,
             if input.as_ref() == host.model().cell(at) && is_total(table, index, input.as_ref()) {
                 continue;
             }
-            let (mut function, mut label, mut formula) = (None, None, None);
-            match &input {
-                None => {}
-                Some(CellInput::Formula(typed)) => {
-                    let typed = typed.text().to_string_lossy();
-                    match total_function(table, index, &typed) {
-                        Some(known) => function = Some(known.to_owned()),
-                        None => (function, formula) = (Some("custom".to_owned()), Some(typed)),
-                    }
-                }
-                Some(input) => label = Some(shown(host, edits, at, input)),
-            }
-            table.totals_functions[index] = function;
-            table.totals_labels[index] = label;
-            table.totals_formulas[index] = formula;
-            if !is_total(table, index, input.as_ref()) && let Some(input) = total_input(table, index) {
-                edits.push(CellEdit::Set { at, input });
-            }
+            keep_total(host, edits, table, index, at, input);
             followed = true;
         }
     }
@@ -1811,6 +1840,28 @@ pub fn follow_edges(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<bool,
         edits.push(CellEdit::Tables(tables));
     }
     Ok(followed)
+}
+
+/// The total row of `table` keeps `input`, what its cell `at` now holds, as the total of the column `index`.
+fn keep_total(host: &HostState, edits: &mut Vec<CellEdit>, table: &mut Table, index: usize, at: CellKey, input: Option<CellInput>) {
+    let (mut function, mut label, mut formula) = (None, None, None);
+    match &input {
+        None => {}
+        Some(CellInput::Formula(typed)) => {
+            let typed = typed.text().to_string_lossy();
+            match total_function(table, index, &typed) {
+                Some(known) => function = Some(known.to_owned()),
+                None => (function, formula) = (Some("custom".to_owned()), Some(typed)),
+            }
+        }
+        Some(input) => label = Some(shown(host, edits, at, input)),
+    }
+    table.totals_functions[index] = function;
+    table.totals_labels[index] = label;
+    table.totals_formulas[index] = formula;
+    if !is_total(table, index, input.as_ref()) && let Some(input) = total_input(table, index) {
+        edits.push(CellEdit::Set { at, input });
+    }
 }
 
 /// Puts `renamed` in place of the formulas and rules that `edits` write.
@@ -2139,6 +2190,10 @@ pub(crate) fn validate_cells(
                             table.area.first().column() + index as u32,
                         )
                         .unwrap();
+                        // What stood under the table when it took in the row stays there (Excel 16.0.20625, dc-p1ef1.5).
+                        if added && old.is_some() && proposed_at(at).is_none() && host.model().cell(at).is_some() {
+                            continue;
+                        }
                         let expected = calculated_input(host, table, index, row)?;
                         let proposed = proposed_at(at).unwrap_or(host.model().cell(at));
                         // Whether a formula handles arrays is the cell's own; the table keeps only the text.

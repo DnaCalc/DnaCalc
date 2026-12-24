@@ -58,6 +58,42 @@ pub(crate) fn automatic_rows(session: Session, grid: NodeRef<Div>) {
     });
 }
 
+/// Give the columns of a PivotTable the width of their texts after each change that laid it out, in the undo step of
+/// that change (PivotTable Options, Autofit column widths on update).
+pub(crate) fn pivot_columns(session: Session, grid: NodeRef<Div>) {
+    use leptos::prelude::*;
+    let texts = session.following_with_budget::<query::PivotColumnsToFit>(calc_skin::Budget {
+        cells: 65_536,
+        millis: 500,
+        ..dna_kit::PAGE_BUDGET
+    });
+    let fitted = StoredValue::new_local(None);
+    Effect::new(move |_| {
+        let Some(grid) = grid.get() else { return };
+        let dna_kit::Live::Ready(answer) = texts.at(Some(query::PivotColumnsToFit)) else { return };
+        if answer.body.is_empty() || session.stamp() != Some(answer.stamp) || fitted.get_value() == Some(answer.stamp.model) {
+            return;
+        }
+        fitted.set_value(Some(answer.stamp.model));
+        // The service offers the texts only where the Normal digit is seven pixels wide.
+        let changes: Vec<Change> = answer.body.iter().filter_map(|columns| {
+            let sizes = measure(&grid, Some(7.0), &columns.contents)?;
+            Some(Change::Model(ModelChange::FitPivotColumns { sheet: columns.sheet, sizes }))
+        }).collect();
+        if !changes.is_empty() {
+            session.submit(Batch {
+                id: String::new(),
+                workbook: Some(answer.stamp.workbook),
+                base: Some(answer.stamp.model),
+                expects: Vec::new(),
+                selection_seq: None,
+                label: Some("Autofit column widths".into()),
+                changes,
+            });
+        }
+    });
+}
+
 /// `Range.AutoFit` in a macro: measure the area it names and answer with the sizes. The host asks with the same
 /// limits as the command below, and it changes the sheet itself.
 pub(crate) fn serve_macros(session: Session, grid: NodeRef<Div>) {

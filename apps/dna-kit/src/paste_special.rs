@@ -585,18 +585,10 @@ impl Clipboard {
             }
         }
         let from = source.area().ok_or("The cut cells are outside the worksheet.")?;
-        let to = if selected.0 == selected.1 {
-            let Key(slot, generation, row, column) = selected.0;
-            Area(selected.0, Key(
-                slot, generation, row + from.row_count() - 1, column + from.column_count() - 1,
-            ))
-        } else {
-            *selected
-        };
+        // Cut cells take their own size from the first selected cell on, whatever is selected (Excel 16.0.20625).
+        let Key(slot, generation, row, column) = selected.0;
+        let to = Area(selected.0, Key(slot, generation, row + from.row_count() - 1, column + from.column_count() - 1));
         let destination = to.area().ok_or("The cut cells would extend outside the worksheet.")?;
-        if (destination.row_count(), destination.column_count()) != (from.row_count(), from.column_count()) {
-            return Err("Select a destination with the same shape as the cut cells.".into());
-        }
         if destination == from {
             self.clear_cut(session, cut);
         } else {
