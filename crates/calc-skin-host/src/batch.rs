@@ -1854,7 +1854,14 @@ fn prepare_one(
                         (area, calc_host::TableChange::CreateInsertedHeaders { area, name })
                     };
                     let command = calc_host::WorkbookCommand::Table { revision, change };
-                    edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
+                    let mut created = state.session().prepare_workbook_command(command).map_err(refusal)?;
+                    // The shift for a header row has the cells' formats, and the table adds those of its columns.
+                    let shifted = edits.iter_mut().find_map(|edit| match edit { CellEdit::Styles(styles) => Some(styles), _ => None });
+                    let own = created.iter().position(|edit| matches!(edit, CellEdit::Styles(_)));
+                    if let (Some(shifted), Some(own)) = (shifted, own) && let CellEdit::Styles(own) = created.remove(own) {
+                        std::sync::Arc::make_mut(shifted).differential_formats = own.differential_formats.clone();
+                    }
+                    edits.extend(created);
                     if let Some(style) = style {
                         if !host.has_table_style(style) {
                             return Err(invalid("The workbook has no such table style."));

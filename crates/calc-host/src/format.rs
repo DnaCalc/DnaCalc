@@ -517,7 +517,7 @@ impl FormatPatch {
         Ok(())
     }
 }
-fn defaults(table: &mut StyleTable) {
+pub(crate) fn defaults(table: &mut StyleTable) {
     if table.fonts.is_empty() {
         // The font the workbook has had so far: the first format must not give the other cells a new one.
         let (name, size) = crate::facts::default_font(table).map_or((None, None), |(name, size)| (Some(name.into()), Some(size.to_string())));
@@ -1514,6 +1514,17 @@ fn prepare_group(
     table: &mut StyleTable,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
+    restyle(host, areas, table, edits, |table, id| patched_style(table, id, patch))
+}
+
+/// Gives the cells of `areas` the format that `change` makes of the one each has.
+pub(crate) fn restyle(
+    host: &HostState,
+    areas: &[GridArea],
+    table: &mut StyleTable,
+    edits: &mut Vec<CellEdit>,
+    change: impl Fn(&mut StyleTable, u32) -> Result<u32, String>,
+) -> Result<(), String> {
     let mut mapped = BTreeMap::new();
     for area in areas {
         let mut changes = Vec::new();
@@ -1521,7 +1532,7 @@ fn prepare_group(
             let next = if let Some(id) = mapped.get(&run.format) {
                 *id
             } else {
-                let id = patched_style(table, run.format, patch)?;
+                let id = change(table, run.format)?;
                 mapped.insert(run.format, id);
                 id
             };
@@ -1536,7 +1547,7 @@ fn prepare_group(
             let id = if let Some(id) = mapped.get(&0) {
                 *id
             } else {
-                let id = patched_style(table, 0, patch)?;
+                let id = change(table, 0)?;
                 mapped.insert(0, id);
                 id
             };
@@ -1566,7 +1577,7 @@ fn prepare_group(
         let next = if let Some(id) = mapped.get(&old) {
             *id
         } else {
-            let id = patched_style(table, old, patch)?;
+            let id = change(table, old)?;
             mapped.insert(old, id);
             id
         };
@@ -1626,7 +1637,17 @@ pub fn format_regions(
 }
 
 /// The regions of an area, also on a worksheet that the change in hand adds.
-fn regions(host: &HostState, area: GridArea) -> Vec<calc_doc_model::StyleRun> {
+pub(crate) fn regions(host: &HostState, area: GridArea) -> Vec<calc_doc_model::StyleRun> {
+    regions_after(host, host.styles(), &BTreeMap::new(), area)
+}
+
+/// The regions of an area with the style table `styles`, and the cells of `points` with a format of their own or none.
+pub(crate) fn regions_after(
+    host: &HostState,
+    styles: &StyleTable,
+    points: &BTreeMap<CellKey, Option<u32>>,
+    area: GridArea,
+) -> Vec<calc_doc_model::StyleRun> {
     use calc_doc_model::{StyleRun, StyleRuns};
     let mut layers = Vec::new();
     if let Some(sheet) = host.loaded().sheet(area.sheet()) {
@@ -1646,10 +1667,12 @@ fn regions(host: &HostState, area: GridArea) -> Vec<calc_doc_model::StyleRun> {
     for edit in &host.axis_edits {
         imported = imported.moved(*edit);
     }
-    let sources = imported.iter().chain(host.styles().runs.iter()).chain(
+    let sources = imported.iter().chain(styles.runs.iter()).chain(
         host.model()
             .definitions()
             .cell_formats()
+            .filter(|(at, _)| !points.contains_key(at))
+            .chain(points.iter().filter_map(|(at, format)| Some((*at, (*format)?))))
             .map(|(at, format)| StyleRun {
                 area: GridArea::cell(at),
                 format,
