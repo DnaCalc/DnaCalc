@@ -249,6 +249,7 @@ fn cached(value: &CachedValue) -> String {
 fn mode(mode: &NumericMode) -> &'static str {
     match mode {
         NumericMode::Fast => "fast",
+        NumericMode::Model(_) => "model",
         NumericMode::Exact(_) => "exact",
     }
 }

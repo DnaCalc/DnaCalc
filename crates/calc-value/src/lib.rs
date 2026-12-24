@@ -105,7 +105,7 @@ pub use grid::{CellKey, GridArea, GridError, MAX_COLUMNS, MAX_ROWS, Selection};
 pub use id::{
     IdAllocator, IdError, NameId, NameKey, NameScope, NodeId, SheetId, TableId, WorkbookId,
 };
-pub use numeric::{NumericMode, NumericTargetId};
+pub use numeric::{NumericMode, NumericTargetId, ProcessorModel};
 pub use value::{
     ArrayShape, CalcArray, CalcValue, CallableArityShape, CallableValue, CoreRef, CoreValue,
     CubeValue, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, ImageFormat, ImageValue,

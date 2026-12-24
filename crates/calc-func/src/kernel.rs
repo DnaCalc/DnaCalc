@@ -295,7 +295,7 @@ impl<'m> Site<'m> {
     /// see [`Site::add`]). Exact has no implementation, so a site under it is refused.
     fn rounding(&self) -> Step<()> {
         match self.mode {
-            NumericMode::Fast => Ok(()),
+            NumericMode::Fast | NumericMode::Model(_) => Ok(()),
             NumericMode::Exact(_) => {
                 Err(Exit::Fault(FunctionFault::ExactUnavailable { id: self.id }))
             }
