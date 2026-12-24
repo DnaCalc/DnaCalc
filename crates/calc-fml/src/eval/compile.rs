@@ -2459,7 +2459,8 @@ impl<'c> Lowering<'c> {
         });
     }
 
-    /// Pushes `operand` onto block `block`, followed by implicit intersection with `this_row`.
+    /// Pushes `operand` onto block `block`, followed with `this_row` by what takes the formula's own
+    /// row of it.
     fn push_reference(&mut self, mut operand: ReferenceOperand, this_row: bool, block: usize) {
         if self.in_name
             && operand.sheet == SheetTarget::Anchor
@@ -2467,11 +2468,14 @@ impl<'c> Lowering<'c> {
         {
             operand.sheet = SheetTarget::Sheet(sheet);
         }
+        // One column of the formula's row is one cell; several stay the cells of that row
+        // (`=SUM(Sales[[#This Row],[Jan]:[Mar]])`, on any column, in or beside the table).
+        let across = matches!(&operand.shape, crate::reference::ReferenceShape::Area { first, last } if first.column != last.column);
         self.blocks[block].push(Instruction::Reference(self.references.len()));
         self.references.push(operand);
         self.wrapped.push(self.in_name);
         if this_row {
-            self.blocks[block].push(Instruction::Implicit);
+            self.blocks[block].push(if across { Instruction::ThisRow } else { Instruction::Implicit });
         }
     }
 

@@ -35,7 +35,7 @@ const SHEET: &str = r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="h
 
 const LINK1: &str = r#"<?xml version="1.0" encoding="UTF-8"?><externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><externalBook r:id="rId1"><sheetNames><sheetName val="Sheet1"/><sheetName val="Other"/></sheetNames><sheetDataSet><sheetData sheetId="0"><row r="1"><cell r="A1"><v>111</v></cell></row><row r="2"><cell r="A2"><v>5</v></cell></row></sheetData><sheetData sheetId="1"><row r="1"><cell r="A1" t="str"><v>x</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>"#;
 
-const LINK2: &str = r#"<?xml version="1.0" encoding="UTF-8"?><externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><externalBook r:id="rId1"><sheetNames><sheetName val="Sheet1"/></sheetNames><sheetDataSet><sheetData sheetId="0" refreshError="1"/></sheetDataSet></externalBook></externalLink>"#;
+const LINK2: &str = r#"<?xml version="1.0" encoding="UTF-8"?><externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><externalBook r:id="rId1"><sheetNames><sheetName val="Sheet1"/></sheetNames><sheetDataSet><sheetData sheetId="0" refreshError="1"><row r="2"><cell r="A2"/></row></sheetData></sheetDataSet></externalBook></externalLink>"#;
 
 fn package() -> Vec<u8> {
     package_with_sheet(SHEET)
@@ -84,7 +84,9 @@ fn package_with_links(sheet: &str, link1: &str, link2: &str) -> Vec<u8> {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_ylr__external_references_read_the_links_cached_values() {
-    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package()));
+    // H1 reads a cell that the second link, which was not refreshed, holds as blank.
+    let sheet = SHEET.replace("</row>", "<c r=\"H1\"><f>SUM([2]Sheet1!A2)</f></c></row>");
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package_with_sheet(&sheet)));
     let mut host = HostState::open(
         source,
         &OpenPolicy::default(),
@@ -99,8 +101,8 @@ fn dc_ylr__external_references_read_the_links_cached_values() {
             HostProgress::Calculating { .. } => {}
             HostProgress::Published(delta) => {
                 let receipt = delta.completion().unwrap();
-                assert_eq!(receipt.coverage.calculated, 6);
-                assert_eq!(receipt.coverage.uncertified, 6);
+                assert_eq!(receipt.coverage.calculated, 7);
+                assert_eq!(receipt.coverage.uncertified, 7);
                 assert_eq!(receipt.outcome, calc_host::CompletionOutcome::Incomplete);
                 break;
             }
@@ -108,7 +110,7 @@ fn dc_ylr__external_references_read_the_links_cached_values() {
         }
     }
     let sheet = host.sheets()[0].id();
-    let cells: Vec<CellKey> = (1..=7)
+    let cells: Vec<CellKey> = (1..=8)
         .map(|column| CellKey::new(sheet, 1, column).expect("row 1"))
         .collect();
     let projection = project(&host, &ProjectionRequest { cells }).expect("projected");
@@ -149,6 +151,7 @@ fn dc_ylr__external_references_read_the_links_cached_values() {
             "0 (external link)".to_owned(),
             "\"x\" (external link)".to_owned(),
             "not modelled".to_owned(),
+            "0 (external link)".to_owned(),
         ]
     );
 }

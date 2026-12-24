@@ -161,6 +161,13 @@ impl Place {
                 if self == Place::Value && legacy == Some(calc_func::LegacyPlace::LiftReferences) {
                     return Place::Value;
                 }
+                // A criterion (COUNTIF's, SUMIFS's) is a single value that may also be a reference:
+                // below it the place is the call's own, as at a single-value parameter. Saved by
+                // Excel in ordinary formulas: `=SUMPRODUCT((COUNTIF(r,ROW(INDIRECT(s)))>0)*1)`
+                // counts every row, not the first one.
+                if legacy == Some(calc_func::LegacyPlace::IntersectReference) {
+                    return self;
+                }
                 // N's range arithmetic intersects at an aggregate place (dc_10y
                 // Lg!D124). An enclosing array place still lifts it, including
                 // generated arrays of references below SUMPRODUCT.
