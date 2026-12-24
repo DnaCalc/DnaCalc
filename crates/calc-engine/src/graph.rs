@@ -267,26 +267,38 @@ impl Rect {
     }
 }
 
-/// How many levels the rectangle index has. Level `l` cuts each sheet into blocks of
-/// `16 * 4^l` rows by `4 * 4^l` columns; the last level's blocks (262,144 rows by 65,536 columns)
-/// are larger than a quarter of the grid, so every rectangle fits a level.
+/// How many heights and how many widths of block the rectangle index has. A level is one of each,
+/// `h * LEVELS + w`, and cuts each sheet into blocks of `16 * 4^h` rows by `4 * 4^w` columns; the
+/// largest (262,144 rows, 65,536 columns) is no smaller than a quarter of the grid, so every
+/// rectangle fits a level. Height and width are apart so that the ranges of a triangle, a column's
+/// cells from the top down or a row's from the left, share blocks only with ranges of their own
+/// shape: a cell in blocks as wide as they are tall met thousands that do not hold it (dc-h25d7.6).
 const LEVELS: u8 = 8;
 
 /// The rows and columns of a block of `level`.
 const fn level_block(level: u8) -> (u32, u32) {
-    (16 << (2 * level as u32), 4 << (2 * level as u32))
+    (
+        16 << (2 * (level / LEVELS) as u32),
+        4 << (2 * (level % LEVELS) as u32),
+    )
 }
 
 /// The level a rectangle is filed at: the first whose blocks are at least as tall and as wide as
 /// it, so it meets at most two blocks down and two across.
 fn level_of(rect: Rect) -> u8 {
     let (rows, columns) = (rect.bottom - rect.top + 1, rect.right - rect.left + 1);
-    (0..LEVELS)
-        .find(|level| {
-            let (block_rows, block_columns) = level_block(*level);
-            rows <= block_rows && columns <= block_columns
-        })
-        .unwrap_or(LEVELS - 1)
+    let height = (0..LEVELS).find(|h| rows <= level_block(h * LEVELS).0);
+    let width = (0..LEVELS).find(|w| columns <= level_block(*w).1);
+    height.unwrap_or(LEVELS - 1) * LEVELS + width.unwrap_or(LEVELS - 1)
+}
+
+/// The levels of a set of them (bit `l` for level `l`), lowest first.
+fn levels_in(mut set: u64) -> impl Iterator<Item = u8> {
+    std::iter::from_fn(move || {
+        let level = (set != 0).then(|| set.trailing_zeros() as u8)?;
+        set &= set - 1;
+        Some(level)
+    })
 }
 
 /// The key of the block of `level` that holds the cell at `row` and `column` of `sheet`.
@@ -444,7 +456,7 @@ pub(crate) struct ReverseIndex {
     rect_blocks: BlockMap<BTreeMap<Rect, NodeSet>>,
     /// The levels at which a rectangle has been filed (bit `l` for level `l`), so a cell's query
     /// looks only in those; a level whose last rectangle was removed keeps its bit.
-    rect_levels: u8,
+    rect_levels: u64,
     /// How many times an edge has been filed or removed: the readers a query found stand while
     /// this is unchanged (dc-10d9, [`crate::recalc::ReadersCache`]).
     epoch: u64,
@@ -629,10 +641,7 @@ impl ReverseIndex {
             out.extend(nodes.iter().copied());
         }
         if !self.rect_blocks.is_empty() {
-            for level in 0..LEVELS {
-                if self.rect_levels & (1 << level) == 0 {
-                    continue;
-                }
+            for level in levels_in(self.rect_levels) {
                 let Some(rects) = self.rect_blocks.get(&block_of(sheet, level, row, column)) else {
                     continue;
                 };
@@ -677,10 +686,7 @@ impl ReverseIndex {
     pub(crate) fn groups_of_cell(&self, inputs: &ModelRoot, at: CellKey, out: &mut Vec<ReadGroup>) {
         let (sheet, row, column) = (at.sheet(), at.row(), at.column());
         if !self.rect_blocks.is_empty() {
-            for level in 0..LEVELS {
-                if self.rect_levels & (1 << level) == 0 {
-                    continue;
-                }
+            for level in levels_in(self.rect_levels) {
                 let Some(rects) = self.rect_blocks.get(&block_of(sheet, level, row, column)) else {
                     continue;
                 };

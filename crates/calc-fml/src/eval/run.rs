@@ -661,6 +661,7 @@ fn evaluate_slice(
 ) -> EvalStep {
     let reference_result = services.reference_result;
     let placed = services.placed;
+    let fills = services.fills;
     let reference_spill_blocked = services.reference_spill_blocked;
     let EvalFrame { instance, scratch } = frame;
     if cursor.base.is_none()
@@ -827,7 +828,7 @@ fn evaluate_slice(
                 if placed && spill_blocked_over_itself(&reader, reference, at)? {
                     return Ok(CalcValue::error(WorksheetErrorCode::Spill));
                 }
-                zero_array_blanks(reader.values_of(reference)?)
+                zero_array_blanks(reader.values_filling(reference, fills)?)
             }
             _ => value,
         };
@@ -844,7 +845,7 @@ fn evaluate_slice(
             Ok(()) => break Ok(value),
             Err(fault) => {
                 value = run
-                    .supplied(std::slice::from_ref(&value), fault)?
+                    .supplied_in_order(std::slice::from_ref(&value), &[0], false, fault)?
                     .pop()
                     .expect("one value");
             }
@@ -2348,6 +2349,12 @@ impl Run<'_, '_> {
             let (planned, search, held) = match unread_plan(target, &arguments) {
                 Ok(UnreadPlan::AsGiven) => (None, None, None),
                 Ok(UnreadPlan::Run { arguments, search, held }) => (Some(arguments), search, held),
+                Err(fault) if STOP_AT_FIRST_ERROR.contains(&target.0.spelling()) => {
+                    let order = first_error_order(&arguments, target);
+                    arguments =
+                        std::borrow::Cow::Owned(self.supplied_in_order(&arguments, &order, true, fault)?);
+                    continue;
+                }
                 Err(fault) => {
                     arguments = std::borrow::Cow::Owned(self.supplied(&arguments, fault)?);
                     continue;
@@ -3044,6 +3051,56 @@ impl Run<'_, '_> {
         } else {
             Err(EvalFault::MissingInput { cell })
         }
+    }
+
+    /// [`Self::supplied`] where the elements of the values at `order` are read one after another, to
+    /// the end or `to_first_error`: all of them in one walk, in the same order. An array is copied once
+    /// for them all, and not at all when a cell has to be waited for. A copy for each made a SUM over
+    /// 350,000 elements, 6,000 of them waiting, take hours (dc-h25d7.6).
+    #[inline(never)]
+    fn supplied_in_order(
+        &mut self,
+        values: &[CalcValue],
+        order: &[usize],
+        to_first_error: bool,
+        fault: EvalFault,
+    ) -> Result<Vec<CalcValue>, EvalFault> {
+        let mut worked: Vec<Vec<(usize, CalcValue)>> = vec![Vec::new(); values.len()];
+        'read: for &index in order {
+            for (at, element) in elements_of(&values[index]).enumerate() {
+                let Some(cell) = element.unread_cell() else {
+                    if to_first_error && is_error_element(element) {
+                        break 'read;
+                    }
+                    continue;
+                };
+                self.reader.value_of(&ReferenceLike::cell(cell))?;
+                let value = self.worked(element)?;
+                let last = value.unread_cell().is_some() || to_first_error && is_error_element(&value);
+                worked[index].push((at, value));
+                if last {
+                    break 'read;
+                }
+            }
+        }
+        if worked.iter().all(Vec::is_empty) {
+            return Err(fault);
+        }
+        Ok(values
+            .iter()
+            .zip(worked)
+            .map(|(value, worked)| match value.as_array() {
+                _ if worked.is_empty() => value.clone(),
+                Some(array) if value.callable_value().is_none() => {
+                    let mut cells: Vec<CalcValue> = array.iter_row_major().cloned().collect();
+                    for (at, element) in worked {
+                        cells[at] = element;
+                    }
+                    CalcValue::array(array.with_cells(cells).expect("the same cells"))
+                }
+                _ => worked.into_iter().next().expect("the value itself").1,
+            })
+            .collect())
     }
 
     /// The value of an element not read yet: its cell's, or what its operation gives once its own
@@ -4494,6 +4551,33 @@ fn clearly_different(x: &CalcValue, y: &CalcValue) -> bool {
     }
 }
 
+/// The elements of an array, row by row, or the one value `value` is.
+fn elements_of(value: &CalcValue) -> impl Iterator<Item = &CalcValue> {
+    let array = value.as_array().filter(|_| value.callable_value().is_none());
+    let single = array.is_none().then_some(value);
+    array.into_iter().flat_map(CalcArray::iter_row_major).chain(single)
+}
+
+fn is_error_element(element: &CalcValue) -> bool {
+    element.callable_value().is_none() && matches!(element.core_ref(), CoreRef::Error(_))
+}
+
+/// The positions of `arguments` in the order `target`, one of [`STOP_AT_FIRST_ERROR`], reads them.
+fn first_error_order(arguments: &[CalcValue], target: Target) -> Vec<usize> {
+    reading_order(arguments, SELECTOR_FIRST.contains(&target.0.spelling()))
+}
+
+fn reading_order(arguments: &[CalcValue], direct_first: bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..arguments.len()).collect();
+    if direct_first {
+        order.sort_by_key(|index| {
+            let value = &arguments[*index];
+            value.as_array().is_some() && value.callable_value().is_none()
+        });
+    }
+    order
+}
+
 /// A function that stops at the first error: when an error comes before every element not read
 /// yet, the call runs with that error in their place, and it is the result; otherwise the first of
 /// them is read. The arguments are read in order, or with `direct_first` the values given directly
@@ -4502,31 +4586,14 @@ fn first_error_plan(
     arguments: &[CalcValue],
     direct_first: bool,
 ) -> Result<Option<UnreadPlan>, EvalFault> {
-    let held = |value: &CalcValue| {
-        matches!(value.core_ref(), CoreRef::Array(_)) && value.callable_value().is_none()
-    };
-    let elements = |value: &CalcValue| -> Vec<CalcValue> {
-        match value.core_ref() {
-            CoreRef::Array(array) if held(value) => array.iter_row_major().cloned().collect(),
-            _ => vec![value.clone()],
-        }
-    };
-    let order: Vec<&CalcValue> = if direct_first {
-        let (arrays, direct): (Vec<&CalcValue>, Vec<&CalcValue>) =
-            arguments.iter().partition(|value| held(*value));
-        direct.into_iter().chain(arrays).collect()
-    } else {
-        arguments.iter().collect()
-    };
     let mut first = None;
-    'scan: for value in order {
-        for element in elements(value) {
+    'scan: for index in reading_order(arguments, direct_first) {
+        for element in elements_of(&arguments[index]) {
             if let Some(cell) = element.unread_cell() {
                 return Err(EvalFault::MissingInput { cell });
             }
-            let error = matches!(element.core_ref(), CoreRef::Error(_));
-            if element.callable_value().is_none() && error {
-                first = Some(element);
+            if is_error_element(element) {
+                first = Some(element.clone());
                 break 'scan;
             }
         }
