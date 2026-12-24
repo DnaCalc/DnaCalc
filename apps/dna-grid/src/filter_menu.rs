@@ -1,4 +1,5 @@
 //! The menu of a filter arrow: sort, clear, filter by color, icon or condition, and the list of values (filter_list.rs).
+//! Its entries, its submenus and the list are CalcForms forms of their own.
 
 use super::{
     cell_icons,
@@ -9,15 +10,17 @@ use calc_skin::{
     CellFilter, CellIcon, ColumnFilter, FilterCondition, FilterContent, FilterPeriod, FilterTest, ModelChange, Refusal,
     grid::{Area, Key}, query::ColumnFilterChoices,
 };
-use dna_kit::{Session, dialog::Target, dialogs::column_filter, sort_dialog};
+use dna_kit::{
+    Session, dialog::Target, dialogs::column_filter, menu_form::{self, Event, MenuItem, MenuRow}, sort_dialog, worksheet_menu,
+};
 use leptos::{
     ev::KeyboardEvent,
     prelude::*,
     wasm_bindgen::JsCast,
-    web_sys::{Element, HtmlElement, MouseEvent},
+    web_sys::{Element, HtmlElement},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Branch {
     SortColor,
     FilterColor,
@@ -30,7 +33,7 @@ pub(super) enum Branch {
 }
 
 /// A submenu with the place of the entry that opened it.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Open {
     pub(super) branch: Branch,
     pub(super) x: i32,
@@ -41,6 +44,150 @@ pub(super) struct Open {
 pub(super) struct Menu {
     pub(super) draft: RwSignal<Draft>,
     pub(super) open: RwSignal<Vec<Open>>,
+}
+
+/// An entry of the menu, or a line or a heading between them.
+pub(super) struct Entry {
+    row: MenuRow,
+    act: Option<Act>,
+}
+
+#[derive(Clone, Copy)]
+enum Act {
+    Run(Callback<()>),
+    Open(Branch),
+}
+
+impl Entry {
+    pub(super) fn line() -> Self {
+        Self { row: MenuRow::Line, act: None }
+    }
+
+    fn heading(text: &str) -> Self {
+        Self { row: MenuRow::Heading(text.into()), act: None }
+    }
+
+    /// An entry that does something. `mark` is the attribute that tells its page element from the others.
+    pub(super) fn new((name, value): (&str, &str), caption: impl Into<String>, run: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with(MenuItem { marks: vec![(name.into(), value.into())], ..MenuItem::new(value, caption) }, Act::Run(Callback::new(move |()| run())))
+    }
+
+    /// An entry that opens a submenu.
+    pub(super) fn branch(branch: Branch, caption: &str) -> Self {
+        let name = format!("{branch:?}");
+        Self::with(MenuItem { marks: vec![("data-branch".into(), name.clone())], ..MenuItem::new(name, caption) }, Act::Open(branch))
+    }
+
+    fn with(item: MenuItem, act: Act) -> Self {
+        Self { row: MenuRow::Item(item), act: Some(act) }
+    }
+
+    fn change(mut self, change: impl FnOnce(&mut MenuItem)) -> Self {
+        if let MenuRow::Item(item) = &mut self.row {
+            change(item);
+        }
+        self
+    }
+
+    /// The letter that chooses it.
+    pub(super) fn key(self, key: char) -> Self {
+        self.change(|item| {
+            item.key = Some(key);
+            item.marks.push(("data-key".into(), key.into()));
+        })
+    }
+
+    /// Ticked: it is what the column shows now.
+    pub(super) fn current(self, current: bool) -> Self {
+        self.change(|item| if current {
+            item.checked = true;
+            item.marks.push(("data-current".into(), "true".into()));
+        })
+    }
+
+    /// Grey, with the reason where there is one to give.
+    pub(super) fn off(self, reason: Option<String>) -> Self {
+        self.change(|item| if let Some(reason) = reason {
+            item.enabled = false;
+            item.marks.extend([("disabled".into(), "true".into()), ("title".into(), reason)]);
+        })
+    }
+
+    fn picture(self, picture: Option<String>) -> Self {
+        self.change(|item| item.picture = picture.map(Into::into))
+    }
+
+    fn mark(self, name: &str, value: &str) -> Self {
+        self.change(|item| item.marks.push((name.into(), value.into())))
+    }
+}
+
+/// The width of the list of values with its search field, in points.
+
+/// The entries of the menu at `depth`, drawn.
+pub(super) fn draw(session: Session, title: &'static str, depth: usize, entries: Vec<Entry>) -> impl IntoView {
+    let open = session.mounted::<Menu>().open;
+    let mut acts = Vec::new();
+    // Each row has its place in the menu for a name.
+    let rows: Vec<MenuRow> = entries.into_iter().enumerate().map(|(at, Entry { mut row, act })| {
+        if let MenuRow::Item(item) = &mut row {
+            item.id = at.to_string();
+        }
+        acts.push(act);
+        row
+    }).collect();
+    let acts = StoredValue::new(acts);
+    let act_of = move |row: &str| acts.with_value(|acts| *acts.get(row.parse::<usize>().ok()?)?);
+    let form = Memo::new(move |_| {
+        let expanded = open.with(|open| open.get(depth).map(|open| open.branch));
+        let rows = acts.with_value(|acts| rows.iter().zip(acts).map(|(row, act)| {
+            let mut row = row.clone();
+            if let (MenuRow::Item(item), Some(Act::Open(branch))) = (&mut row, act) {
+                item.submenu = Some(expanded == Some(*branch));
+            }
+            row
+        }).collect());
+        let mut form = menu_form::form(title, rows);
+        // The first menu is as wide as the list of values below it.
+        if depth == 0 && form.width < filter_list::WIDTH {
+            form.width = filter_list::WIDTH;
+            form.controls[0].place.w = filter_list::WIDTH;
+        }
+        form
+    });
+    let on_event = Callback::new(move |event: Event| match event {
+        Event::Chosen { row, .. } => if let Some(Act::Run(run)) = act_of(&row) {
+            run.run(());
+        },
+        Event::Submenu { row, by_pointer, .. } => if let Some(Act::Open(branch)) = act_of(&row) {
+            expand(session, branch, depth, !by_pointer);
+        },
+        Event::SubmenuLeft { .. } => open.update(|open| open.truncate(depth)),
+        _ => {}
+    });
+    menu_form::drawn(form.into(), on_event)
+}
+
+/// The open submenus, each beside the menu it belongs to.
+pub(super) fn submenus(
+    session: Session,
+    entries: impl Fn(Branch) -> (&'static str, Vec<Entry>) + Clone + Send + Sync + 'static,
+) -> impl IntoView {
+    let open = session.mounted::<Menu>().open;
+    view! {
+        <For each=move || open.get().into_iter().enumerate() key=|open| *open children=move |(index, open)| {
+            let (depth, (title, entries)) = (index + 1, entries(open.branch));
+            let (x, y) = (open.x.max(0), open.y.max(0));
+            view! {
+                <div class="dna-worksheet-menu" data-form="true" tabindex="-1" data-depth=depth.to_string()
+                    data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
+                    on:keydown=move |event| on_key(session, &event)
+                    style:left=format!("{x}px") style:top=format!("{y}px") style:translate=inside(x, y)>
+                    {draw(session, title, depth, entries)}
+                </div>
+            }
+        }/>
+    }
 }
 
 /// Starts the list over for a menu that opens.
@@ -242,40 +389,42 @@ fn take(session: Session, request: Request, step: Step) {
 }
 
 /// Opens a submenu beside its entry, over the submenus of the same depth.
-pub(super) fn expand(session: Session, branch: Branch, depth: usize, entry: Option<Element>, keyboard: bool) {
-    let Some((entry, panel)) = entry.and_then(|entry| Some((entry.clone(), entry.closest("[data-dnacalc]").ok()??))) else { return };
-    let open = session.mounted::<Menu>().open;
-    if keyboard || open.with_untracked(|open| open.get(depth).is_none_or(|open| open.branch != branch)) {
-        let place = Open {
-            branch,
-            x: panel.get_bounding_client_rect().right().floor() as i32,
-            y: entry.get_bounding_client_rect().top().floor() as i32,
-        };
+fn expand(session: Session, branch: Branch, depth: usize, keyboard: bool) {
+    let Some(panel) = panel_at(depth) else { return };
+    let Some(entry) = panel.query_selector(&format!("[data-branch='{branch:?}']")).ok().flatten() else { return };
+    let (bounds, open) = (panel.get_bounding_client_rect(), session.mounted::<Menu>().open);
+    let place = Open { branch, x: bounds.right().floor() as i32, y: entry.get_bounding_client_rect().top().floor() as i32 };
+    if open.with_untracked(|open| open.get(depth) != Some(&place)) {
         open.update(|open| {
             open.truncate(depth);
             open.push(place);
         });
     }
-    let left = panel.get_bounding_client_rect().left();
-    request_animation_frame(move || {
+    let shown = move || open.try_with_untracked(|open| open.get(depth) == Some(&place)) == Some(true);
+    worksheet_menu::when_drawn(at_depth(depth + 1), shown, move |first| {
         let Some(child) = panel_at(depth + 1) else { return };
-        let width = child.get_bounding_client_rect().width();
+        let (at, width) = (child.get_bounding_client_rect().left(), child.get_bounding_client_rect().width());
         // A submenu that would cover its parent goes to the other side.
-        if child.get_bounding_client_rect().left() < panel.get_bounding_client_rect().right() - 1.0 && width <= left {
-            let _ = child.style().set_property("left", &format!("{}px", (left - width).floor()));
+        if at < bounds.right() - 1.0 && width <= bounds.left() {
+            let _ = child.style().set_property("left", &format!("{}px", (bounds.left() - width).floor()));
         }
         if keyboard {
-            move_focus(&child, None, 1);
+            let _ = first.focus();
         }
     });
 }
 
+fn at_depth(depth: usize) -> String {
+    format!("[data-dnacalc={COMPONENT}][data-depth='{depth}']")
+}
+
 fn panel_at(depth: usize) -> Option<HtmlElement> {
-    document().query_selector(&format!("[data-dnacalc={COMPONENT}][data-depth='{depth}']")).ok()??.dyn_into().ok()
+    document().query_selector(&at_depth(depth)).ok()??.dyn_into().ok()
 }
 
 fn move_focus(panel: &Element, from: Option<&Element>, by: i32) {
-    let Ok(list) = panel.query_selector_all("button:not(:disabled):not([tabindex='-1']), input, select") else { return };
+    let places = "[role^=menuitem]:not(:disabled), input, select";
+    let Ok(list) = panel.query_selector_all(places) else { return };
     let shown = |item: &HtmlElement| item.get_bounding_client_rect().height() > 0.0;
     let items: Vec<HtmlElement> =
         (0..list.length()).filter_map(|index| list.item(index)?.dyn_into().ok()).filter(shown).collect();
@@ -291,30 +440,30 @@ fn move_focus(panel: &Element, from: Option<&Element>, by: i32) {
     let _ = items[next as usize].focus();
 }
 
+/// Takes the keys from the list of values to the first entry of the menu, or to its last.
+pub(super) fn leave_list() -> Callback<bool> {
+    Callback::new(|first| {
+        let entries = panel_at(0).and_then(|panel| panel.query_selector_all("[role^=menuitem]:not(:disabled)").ok());
+        let entry = entries.and_then(|entries| entries.item(if first { 0 } else { entries.length().checked_sub(1)? }));
+        if let Some(entry) = entry.and_then(|entry| entry.dyn_into::<HtmlElement>().ok()) {
+            let _ = entry.focus();
+        }
+    })
+}
+
 /// The keys of the menu. Only the Escape that closes it goes on to the page's own keys.
 pub(super) fn on_key(session: Session, event: &KeyboardEvent) {
     let Some(target) = event.target().and_then(|target| target.dyn_into::<Element>().ok()) else { return };
     let Some(panel) = target.closest("[data-dnacalc]").ok().flatten() else { return };
     let depth: usize = panel.get_attribute("data-depth").and_then(|depth| depth.parse().ok()).unwrap_or(0);
     let open = session.mounted::<Menu>().open;
-    let typing = target.get_attribute("type").as_deref() == Some("search");
     let button = target.tag_name() == "BUTTON";
     let key = event.key();
-    // The button that opens or closes the dates under the year, month or day that has the keys.
-    let toggle = target.closest(".dna-filter-date").ok().flatten()
-        .and_then(|row| row.query_selector("button").ok().flatten())
-        .and_then(|button| button.dyn_into::<HtmlElement>().ok());
     let choosing = target.tag_name() == "SELECT";
     match key.as_str() {
         "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight" if choosing => {
             event.stop_propagation();
             return;
-        }
-        "ArrowLeft" | "ArrowRight" if toggle.is_some() => {
-            let open = if key == "ArrowRight" { "false" } else { "true" };
-            if let Some(button) = toggle.filter(|button| button.get_attribute("aria-expanded").as_deref() == Some(open)) {
-                button.click();
-            }
         }
         "Enter" if !button => { let _ = session.command(APPLY_FILTER); }
         "Escape" if depth == 0 => return,
@@ -335,14 +484,20 @@ pub(super) fn on_key(session: Session, event: &KeyboardEvent) {
                 let _ = entry.focus();
             }
         }
-        letter if depth == 0 && !typing && !choosing && !event.ctrl_key() && !event.alt_key() && !event.meta_key() => {
-            let entry = panel.query_selector(&format!("[data-key='{}']", letter.to_ascii_uppercase())).ok().flatten()
-                .filter(|_| letter.len() == 1 && letter.as_bytes()[0].is_ascii_alphabetic());
-            let Some(entry) = entry.and_then(|entry| entry.dyn_into::<HtmlElement>().ok()) else {
-                event.stop_propagation();
-                return;
-            };
-            if entry.tag_name() == "BUTTON" { entry.click() } else { let _ = entry.focus(); }
+        letter if depth == 0 && !choosing && !event.ctrl_key() && !event.alt_key() && !event.meta_key()
+            && letter.len() == 1 && letter.as_bytes()[0].is_ascii_alphabetic() =>
+        {
+            let entry = format!("[data-key='{}']", letter.to_ascii_uppercase());
+            // The entries may still have to be drawn.
+            let shown = panel.clone();
+            worksheet_menu::when_drawn(at_depth(0), move || shown.is_connected(), move |_| {
+                let found = panel.query_selector(&entry).ok().flatten().and_then(|entry| entry.dyn_into::<HtmlElement>().ok());
+                match found {
+                    Some(entry) if entry.tag_name() == "BUTTON" => entry.click(),
+                    Some(entry) => drop(entry.focus()),
+                    None => {}
+                }
+            });
         }
         _ => {
             event.stop_propagation();
@@ -351,10 +506,6 @@ pub(super) fn on_key(session: Session, event: &KeyboardEvent) {
     }
     event.prevent_default();
     event.stop_propagation();
-}
-
-pub(super) fn element(event: &MouseEvent) -> Option<Element> {
-    event.current_target()?.dyn_into().ok()
 }
 
 /// Keeps a menu that would leave the window inside it.
@@ -377,67 +528,47 @@ pub(super) fn view(session: Session, request: Request, x: i32, y: i32) -> impl I
     };
     let colored = [choices.fills.len(), choices.fonts.len(), choices.icons.len()].into_iter().any(|count| count > 1);
     let no_colors = (!colored).then(|| choices.colors_unread.clone().unwrap_or_else(|| "The column's cells look the same.".into()));
-    let expanded = move |branch| menu.open.with(|open| open.first().is_some_and(|open| open.branch == branch)).to_string();
-    let branch = move |branch: Branch, key: &'static str, label: &'static str, off: Option<String>, current: bool| view! {
-        <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded=move || expanded(branch)
-            data-branch=format!("{branch:?}") data-key=key data-current=current.then_some("true")
-            disabled=off.is_some() title=off
-            on:pointerenter=move |event| expand(session, branch, 0, element(&event), false)
-            on:click=move |event| expand(session, branch, 0, element(&event), true)>{label}</button>
-    };
-    let close_branches = move |_| menu.open.update(|open| open.clear());
-    let filtered = choices.filtered;
-    let by_color = choices.color.is_some() || choices.icon.is_some();
-    let by_condition = choices.current.is_some();
-    let clear_label = format!("Clear Filter From \"{}\"", choices.name);
-    let at = request.at;
+    let close_branches = move |_| menu.open.update(Vec::clear);
+    let (unfiltered, at) = ((!choices.filtered).then(String::new), request.at);
+    let entries = vec![
+        Entry::new(("data-filter-entry", "sort-up"), up, move || sort(session, request, false)).key('S'),
+        Entry::new(("data-filter-entry", "sort-down"), down, move || sort(session, request, true)).key('O'),
+        Entry::branch(Branch::SortColor, "Sort by Color").key('T'),
+        Entry::line(),
+        Entry::new(("data-filter-entry", "clear"), clear_label(&choices.name), move || {
+            run(session, request, "Clear Column Filter", ModelChange::SetColumnFilter { at, values: Vec::new(), blank: false, clear: true });
+        }).key('C').off(unfiltered),
+        Entry::branch(Branch::FilterColor, "Filter by Color").key('I').off(no_colors)
+            .current(choices.color.is_some() || choices.icon.is_some()),
+        Entry::branch(Branch::Conditions, filters).key('F').current(choices.current.is_some()),
+    ];
     view! {
         <div id=PICKER_ID class="dna-worksheet-menu dna-filter-menu"
             role="dialog" aria-label="AutoFilter" tabindex="0" data-depth="0"
             data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
             on:keydown=move |event| on_key(session, &event)
             style:left=format!("{}px", x.max(0)) style:top=format!("{}px", y.max(0)) style:translate=inside(x.max(0), y.max(0))>
-            <button type="button" role="menuitem" data-key="S" data-filter-entry="sort-up" on:pointerenter=close_branches
-                on:click=move |_| sort(session, request, false)>{up}</button>
-            <button type="button" role="menuitem" data-key="O" data-filter-entry="sort-down" on:pointerenter=close_branches
-                on:click=move |_| sort(session, request, true)>{down}</button>
-            {branch(Branch::SortColor, "T", "Sort by Color", None, false)}
-            <hr/>
-            <button type="button" role="menuitem" data-key="C" data-filter-entry="clear" disabled=!filtered
-                on:pointerenter=close_branches
-                on:click=move |_| run(session, request, "Clear Column Filter", ModelChange::SetColumnFilter {
-                    at, values: Vec::new(), blank: false, clear: true,
-                })>{clear_label}</button>
-            {branch(Branch::FilterColor, "I", "Filter by Color", no_colors, by_color)}
-            {branch(Branch::Conditions, "F", filters, None, by_condition)}
-            <div class="dna-filter-choices" on:pointerenter=close_branches>
-                {filter_list::view(menu.draft)}
-                {filter_list::buttons(session, menu.draft)}
+            {draw(session, "AutoFilter", 0, entries)}
+            <div on:pointerenter=close_branches>
+                {filter_list::view(session, menu.draft, leave_list())}
             </div>
         </div>
-        {move || menu.open.get().into_iter().enumerate()
-            .map(|(index, open)| submenu(session, request, open, index + 1)).collect_view()}
+        {submenus(session, move |branch| match branch {
+            Branch::SortColor => ("Sort by Color", colors(session, request, &choices, true)),
+            Branch::FilterColor => ("Filter by Color", colors(session, request, &choices, false)),
+            Branch::Conditions => ("Conditions", steps(session, request, conditions(choices.content), &choices)),
+            // A sheet's filter has no such entries.
+            Branch::Labels | Branch::Dates | Branch::Values => ("", Vec::new()),
+            Branch::Periods => ("All Dates in the Period", steps(session, request, periods(), &choices)),
+        })}
     }
 }
 
-fn submenu(session: Session, request: Request, open: Open, depth: usize) -> impl IntoView {
-    let choices = session.mounted::<Menu>().draft.with_untracked(|draft| draft.choices.clone());
-    let (title, entries) = match open.branch {
-        Branch::SortColor => ("Sort by Color", colors(session, request, &choices, true)),
-        Branch::FilterColor => ("Filter by Color", colors(session, request, &choices, false)),
-        Branch::Conditions => ("Conditions", steps(session, request, conditions(choices.content), &choices, depth)),
-        // A sheet's filter has no such entries.
-        Branch::Labels | Branch::Dates | Branch::Values => ("", ().into_any()),
-        Branch::Periods => ("All Dates in the Period", steps(session, request, periods(), &choices, depth)),
-    };
-    view! {
-        <div class="dna-worksheet-menu dna-filter-menu" role="menu" aria-label=title tabindex="-1" data-depth=depth.to_string()
-            data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
-            on:keydown=move |event| on_key(session, &event)
-            style:left=format!("{}px", open.x.max(0)) style:top=format!("{}px", open.y.max(0)) style:translate=inside(open.x.max(0), open.y.max(0))>
-            {entries}
-        </div>
-    }
+/// The entry that clears the filter of the column with this name. A long name is cut, so that the menu stays narrow.
+pub(super) fn clear_label(name: &str) -> String {
+    let short: String = name.chars().take(30).collect();
+    let more = if short.len() < name.len() { "…" } else { "" };
+    format!("Clear Filter From \"{short}{more}\"")
 }
 
 fn steps(
@@ -445,32 +576,18 @@ fn steps(
     request: Request,
     entries: Vec<Option<(&'static str, Step)>>,
     choices: &ColumnFilterChoices,
-    depth: usize,
-) -> AnyView {
+) -> Vec<Entry> {
     let current = choices.current.as_ref();
     // A filter no other entry stands for is a custom one.
     let other = current.is_some() && !entries.iter().chain(&periods()).flatten().any(|(_, step)| is_current(step, current));
-    entries
-        .into_iter()
-        .map(|entry| {
-            let Some((label, step)) = entry else { return view! { <hr/> }.into_any() };
-            if step == Step::Periods {
-                return view! {
-                    <button type="button" role="menuitem" aria-haspopup="menu" data-branch="Periods"
-                        on:pointerenter=move |event| expand(session, Branch::Periods, depth, element(&event), false)
-                        on:click=move |event| expand(session, Branch::Periods, depth, element(&event), true)>{label}</button>
-                }.into_any();
-            }
+    entries.into_iter().map(|entry| match entry {
+        None => Entry::line(),
+        Some((label, Step::Periods)) => Entry::branch(Branch::Periods, label),
+        Some((label, step)) => {
             let here = is_current(&step, current) || other && step == Step::Custom;
-            let close_deeper = move |_| session.mounted::<Menu>().open.update(|open| open.truncate(depth));
-            view! {
-                <button type="button" role="menuitem" data-current=here.then_some("true")
-                    on:pointerenter=close_deeper
-                    on:click=move |_| take(session, request, step.clone())>{label}</button>
-            }.into_any()
-        })
-        .collect_view()
-        .into_any()
+            Entry::new(("data-step", label), label, move || take(session, request, step.clone())).current(here)
+        }
+    }).collect()
 }
 
 /// What one entry of Filter by Color or Sort by Color shows.
@@ -483,47 +600,30 @@ enum Look {
 }
 
 /// The column's fills, then its font colors, then its icons.
-fn colors(session: Session, request: Request, choices: &ColumnFilterChoices, sorting: bool) -> AnyView {
+fn colors(session: Session, request: Request, choices: &ColumnFilterChoices, sorting: bool) -> Vec<Entry> {
     let part = |looks: Vec<(Look, Key)>, by: CellFilter, title: &'static str, current: Option<usize>| {
         if looks.len() < 2 && !(sorting && looks.iter().any(|(look, _)| !matches!(look, Look::Without(_)))) {
-            return None;
+            return Vec::new();
         }
         let entries = looks.into_iter().enumerate().map(|(index, (look, at))| {
-            let act = move |_| {
-                if sorting {
-                    sort_color(session, at, by);
-                } else {
-                    run(session, request, "Filter by Color", ModelChange::FilterByCell { at, by });
+            let (label, caption, picture) = match look {
+                Look::Color(color) => {
+                    let square = format!("<rect x='0.5' y='0.5' width='15' height='15' fill='{color}' stroke='#808080'/>");
+                    (color, "", Some(cell_icons::svg(&square)))
                 }
-            };
-            let current = (!sorting && current == Some(index)).then_some("true");
-            let label = match &look {
-                Look::Color(color) => color.clone(),
                 // A set's name starts with the number of its icons.
-                Look::Icon(icon) => format!("Icon {} of {}", icon.index + 1, icon.set.chars().next().unwrap_or('?')),
-                Look::Without(text) => (*text).into(),
+                Look::Icon(icon) => {
+                    (format!("Icon {} of {}", icon.index + 1, icon.set.chars().next().unwrap_or('?')), "", cell_icons::file(&icon))
+                }
+                Look::Without(text) => (text.into(), text, None),
             };
-            let shown = label.clone();
-            view! {
-                <button type="button" role="menuitem" data-color=label data-current=current on:click=act>
-                    {match look {
-                        Look::Color(color) => view! {
-                            <span class="dna-filter-swatch" role="img" aria-label=shown style:background=color></span>
-                        }.into_any(),
-                        Look::Icon(icon) => view! {
-                            <span class="dna-filter-icon" role="img" aria-label=shown style:background-image=cell_icons::image(&icon)></span>
-                        }.into_any(),
-                        Look::Without(text) => text.into_any(),
-                    }}
-                </button>
-            }
-        }).collect_view();
-        Some(view! {
-            <div role="group" aria-label=title>
-                <p class="dna-filter-title">{title}</p>
-                {entries}
-            </div>
-        })
+            Entry::new(("data-color", &label), caption, move || if sorting {
+                sort_color(session, at, by);
+            } else {
+                run(session, request, "Filter by Color", ModelChange::FilterByCell { at, by });
+            }).mark("aria-label", &label).mark("data-group", title).picture(picture).current(!sorting && current == Some(index))
+        });
+        std::iter::once(Entry::heading(title)).chain(entries).collect()
     };
     let colors = |list: &[calc_skin::FilterColor], none: &'static str| -> Vec<(Look, Key)> {
         list.iter().map(|color| (color.color.clone().map_or(Look::Without(none), Look::Color), color.at)).collect()
@@ -536,8 +636,14 @@ fn colors(session: Session, request: Request, choices: &ColumnFilterChoices, sor
     let icons = choices.icons.iter().filter(|(icon, _)| !sorting || icon.is_some())
         .map(|(icon, at)| (icon.clone().map_or(Look::Without("No Icon"), Look::Icon), *at)).collect();
     let title = |sort, filter| if sorting { sort } else { filter };
-    let custom = sorting.then(|| view! {
-        <button type="button" role="menuitem" data-filter-entry="custom-sort" on:click=move |_| {
+    let mut entries = part(colors(&choices.fills, "No Fill"), CellFilter::Fill, title("Sort by Cell Color", "Filter by Cell Color"),
+        chosen(&choices.fills, CellFilter::Fill));
+    entries.extend(part(colors(&choices.fonts, "Automatic"), CellFilter::Font, title("Sort by Font Color", "Filter by Font Color"),
+        chosen(&choices.fonts, CellFilter::Font)));
+    entries.extend(part(icons, CellFilter::Icon, title("Sort by Conditional Formatting Icon", "Filter by Cell Icon"),
+        choices.icon.map(|icon| icon as usize)));
+    if sorting {
+        entries.push(Entry::new(("data-filter-entry", "custom-sort"), "Custom Sort…", move || {
             let area = filtered_area(session, request);
             close(session);
             if let (Some(area), Ok(target)) = (area, Target::selection(session))
@@ -545,14 +651,7 @@ fn colors(session: Session, request: Request, choices: &ColumnFilterChoices, sor
             {
                 session.refuse(Refusal::Invalid { reason });
             }
-        }>"Custom Sort…"</button>
-    });
-    view! {
-        {part(colors(&choices.fills, "No Fill"), CellFilter::Fill, title("Sort by Cell Color", "Filter by Cell Color"),
-            chosen(&choices.fills, CellFilter::Fill))}
-        {part(colors(&choices.fonts, "Automatic"), CellFilter::Font, title("Sort by Font Color", "Filter by Font Color"),
-            chosen(&choices.fonts, CellFilter::Font))}
-        {part(icons, CellFilter::Icon, title("Sort by Conditional Formatting Icon", "Filter by Cell Icon"), choices.icon.map(|icon| icon as usize))}
-        {custom}
-    }.into_any()
+        }));
+    }
+    entries
 }

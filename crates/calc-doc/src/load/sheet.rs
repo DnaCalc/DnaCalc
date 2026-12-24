@@ -18,7 +18,7 @@ use calc_doc_model::{
     FormulaBlock, FormulaBlockId, FormulaForm, FormulaTemplateSource, FormulaText,
     SemanticTemplateKey, SourcePart, TemplatePlacement, UnloadedCell,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// What every sheet's cells are read against: the workbook's shared strings, the number of its
@@ -53,6 +53,8 @@ pub(super) struct SheetLoad {
     pub(super) row_styles: BTreeMap<u32, u32>,
     pub(super) column_styles: Vec<(u32, u32, u32)>,
     pub(super) formulas: BTreeMap<(u32, u32), FormulaRecord>,
+    /// The formula cells every calculation calculates, as the file says (`ca`).
+    pub(super) always: BTreeSet<(u32, u32)>,
     /// The sheet's array formulas.
     pub(super) arrays: Vec<ArrayFormula>,
     /// The sheet's what-if data tables (L3, dc-m3u).
@@ -779,6 +781,9 @@ impl Sheet<'_> {
         cache: Option<CachedValue>,
         cm: Option<u32>,
     ) -> Result<(), CellError> {
+        if formula.calculate_always {
+            self.load.always.insert((row, column));
+        }
         match formula.kind.as_deref() {
             Some(kind @ ("array" | "dataTable")) => {
                 let detail = |detail| CellError::ArrayFormula { detail };
@@ -1182,6 +1187,7 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
         arrays: Vec::new(),
         data_tables: Vec::new(),
         unloaded: Vec::new(),
+        always: BTreeSet::new(),
         value_caches: BTreeMap::new(),
         hidden_rows: Vec::new(),
         auto_filter: None,
@@ -1260,6 +1266,7 @@ pub(super) fn load_sheet(
             arrays: Vec::new(),
             data_tables: Vec::new(),
             unloaded: Vec::new(),
+            always: BTreeSet::new(),
             value_caches: BTreeMap::new(),
             hidden_rows: Vec::new(),
             auto_filter: None,

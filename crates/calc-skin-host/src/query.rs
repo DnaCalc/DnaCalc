@@ -1257,7 +1257,14 @@ fn show_cell_with(
 ) -> WorkbookCell {
     let held = state.session(); let host = held.host();
     let at = projected.at();
-    let (value, provenance) = shown_value(state, projected.value());
+    let (value, mut provenance) = shown_value(state, projected.value());
+    // Only what the person sees: sorting, for one, takes a saved value as it is.
+    if provenance == Provenance::AsSaved
+        && host.calc_mode() == calc_host::CalcMode::Manual
+        && host.saved_value_is_stale(at)
+    {
+        provenance = Provenance::Stale { since: host.skin_stamp().model, cause: StaleCause::ManualMode };
+    }
     // A page tells a formula by its `=`, so a text that reads as something else has its apostrophe here.
     let input = match projected.input() {
         text @ Some(calc_doc_model::CellInput::Text(_)) if host.number_format(at) != Some("@") => entry_text(text),
@@ -1678,7 +1685,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::CalculationScopeOf::encode(&crate::calculation::scope(state, inputs, outputs, &mut meter)?)?
         }
         WorkbookQuery::Objects { sheet } => {
-            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, None, &mut meter)?)?
+            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, None, &state.controls, &mut meter)?)?
         }
         WorkbookQuery::ChartImage { object, comparison } => {
             if let Some(bound) = comparison && &bound_source(state, bound)? != object {
@@ -2353,7 +2360,7 @@ fn print_preview(
         (Vec::new(), Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
-        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), meter)?;
+        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), &state.controls, meter)?;
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
@@ -2576,6 +2583,8 @@ fn geometry_with_plan(
         }).collect(),
         pivot_tables: host.model().definitions().pivots().sheet(id).into_iter().flat_map(|sheet| &sheet.tables)
             .map(|table| Area::of(table.area)).collect(),
+        pivot_names: host.model().definitions().pivots().sheet(id).into_iter().flat_map(|sheet| &sheet.tables)
+            .map(|table| calc_skin::PivotName { name: table.name.clone(), empty: table.is_frame() && !table.collapsed }).collect(),
         pivot_arrows: calc_host::pivot_arrows(host, id).into_iter().map(|arrow| Key::of(arrow.at)).collect(),
         table_bounds,
         tables: table_facts,

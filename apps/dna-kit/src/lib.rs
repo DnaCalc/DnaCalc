@@ -13,6 +13,7 @@ pub mod dialog;
 pub mod dialogs;
 pub mod icons;
 mod circular;
+mod samples;
 mod style_gallery;
 pub mod dock;
 #[cfg(target_arch = "wasm32")]
@@ -33,7 +34,8 @@ pub mod office_panes;
 pub mod page;
 pub mod paste_special;
 pub mod range_pick;
-mod menu_form;
+pub mod menu_form;
+pub mod pane_form;
 mod ribbon_form;
 pub mod recovery;
 pub mod search;

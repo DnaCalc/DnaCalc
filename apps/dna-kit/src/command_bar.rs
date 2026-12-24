@@ -11,9 +11,9 @@ use crate::view::PartContext;
 use crate::Live;
 use crate::dialogs::colors;
 use crate::ribbon_form::{self, Group, Room};
-use crate::{functions, shapes};
+use crate::{functions, samples, shapes};
 use crate::style_gallery::{self, Gallery};
-use calc_skin::{BorderLine, StyleChoices, ThemeSwatch, ViewToolbar, query};
+use calc_skin::{StyleChoices, ThemeSwatch, ViewToolbar, query};
 use calc_skin::grid::{Key, Sheet};
 use dna_skin_runtime::client::Watch;
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, COMMAND_NODES, Region};
@@ -78,8 +78,8 @@ impl BarKind {
         matches!(self, Self::Menu | Self::ViewMenu | Self::Context)
     }
 
-    /// Drawn as the controls of a ribbon group.
-    fn grouped(self) -> bool {
+    /// Its entries stand in the ribbon's own line of menus, where a color menu is ten colors wide.
+    pub(crate) fn grouped(self) -> bool {
         matches!(self, Self::Group | Self::Quick)
     }
 
@@ -95,7 +95,7 @@ const MORE_PX: i32 = 64;
 #[derive(Clone, Copy)]
 pub(crate) struct Bar {
     session: Session,
-    kind: BarKind,
+    pub(crate) kind: BarKind,
     checked: StoredValue<Checked, LocalStorage>,
     pub(crate) nav: RwSignal<MenuNav>,
     pub(crate) shown: Memo<Vec<CommandNode>>,
@@ -140,7 +140,7 @@ impl Bar {
     }
 
     /// Runs a command that asks how often it was clicked with the second click of two. Returns whether it did.
-    fn clicked_again(self, node: &CommandNode, clicks: i32) -> bool {
+    pub(crate) fn clicked_again(self, node: &CommandNode, clicks: i32) -> bool {
         let Some(command) = node.command.as_deref().filter(|_| clicks > 1 && untrack(|| self.look(node)).enabled) else { return false };
         let counts = self.session.command_descriptors().into_iter()
             .any(|known| known.id == command && known.args_schema["properties"].get("click_count").is_some());
@@ -255,7 +255,7 @@ impl Reader {
 
 /// Whether the node opens a menu of colors.
 fn is_palette(node: &CommandNode) -> bool {
-    node.children.iter().any(|child| child.icon.as_deref().is_some_and(is_color))
+    node.children.iter().any(|child| child.icon.as_deref().is_some_and(samples::is_color))
 }
 
 fn holds_colors(tree: &[CommandNode]) -> bool {
@@ -268,7 +268,7 @@ fn with_theme(tree: &[CommandNode], theme: &[Vec<ThemeSwatch>]) -> Vec<CommandNo
     tree.iter().map(|node| {
         let mut node = node.clone();
         node.children = with_theme(&node.children, theme);
-        let first = node.children.iter().position(|child| child.icon.as_deref().is_some_and(is_color));
+        let first = node.children.iter().position(|child| child.icon.as_deref().is_some_and(samples::is_color));
         if let Some(first) = first.filter(|_| !theme.is_empty()) {
             let command = node.children[first].command.clone();
             let heading = |name: &str, label| CommandNode::of(&format!("{}.{name}", node.id), NodeKind::Separator, label);
@@ -291,7 +291,7 @@ fn with_theme(tree: &[CommandNode], theme: &[Vec<ThemeSwatch>]) -> Vec<CommandNo
 /// The digits of the color that a color command's arguments state.
 pub(crate) fn color_shown(args: &str) -> Option<String> {
     let color = args.rsplit(':').next().filter(|_| args.starts_with("theme:")).map_or_else(|| args.to_owned(), |rgb| format!("#{rgb}"));
-    is_color(&color).then_some(color)
+    samples::is_color(&color).then_some(color)
 }
 
 /// The split that shows and repeats this entry from now on. An entry that opens a dialog is not repeated.
@@ -497,7 +497,6 @@ fn bar_view(
         })
     });
     let root = NodeRef::<leptos::html::Div>::new();
-    let measure = NodeRef::<leptos::html::Div>::new();
     // Where the keys were before they came into the bar, to give them back.
     let came_from = StoredValue::new_local(None::<web_sys::HtmlElement>);
     let shortcuts = StoredValue::new(
@@ -679,6 +678,9 @@ fn bar_view(
                 }
             }
         };
+        if crate::menu_form::step_picture(&event) {
+            return;
+        }
         // A list or a typed field keeps its own keys; only Escape leaves it.
         let in_field = element(event.target())
             .is_some_and(|target| matches!(target.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA"));
@@ -749,7 +751,7 @@ fn bar_view(
             return false;
         }
         match key {
-            "Escape" => nav.update(|nav| drop(nav.open.pop())),
+            "Escape" => nav.update(|nav| nav.open.truncate(nav.open.len().saturating_sub(1))),
             // The keys come into the open menu, at its first entry or its last.
             "ArrowDown" | "ArrowUp" => {
                 let tree = shown.get_untracked();
@@ -773,15 +775,8 @@ fn bar_view(
     if kind.folds() {
         // It runs a frame late, when the bar may already be gone: opening a workbook draws the bars anew.
         let refit = move || {
-            let (Some(Some(bar)), Some(Some(row))) = (root.try_get_untracked(), measure.try_get_untracked()) else {
-                return;
-            };
-            let entries = row.children();
-            let widths: Vec<i32> = (0..entries.length())
-                .filter_map(|index| entries.item(index))
-                .filter_map(|entry| entry.dyn_into::<web_sys::HtmlElement>().ok())
-                .map(|entry| entry.offset_width())
-                .collect();
+            let Some(Some(bar)) = root.try_get_untracked() else { return };
+            let Some(widths) = all.with_value(|tree| untrack(|| ribbon_form::toolbar_widths(tree))) else { return };
             if kind == BarKind::Quick {
                 // The bar asks for the room of all its entries and gives way when its row is too narrow for
                 // them; the width it is left with is the room it has.
@@ -810,7 +805,7 @@ fn bar_view(
             }
         };
         Effect::new(move |_| {
-            if measure.get().is_some() {
+            if root.get().is_some() && dna_forms::ready() {
                 request_animation_frame(refit);
             }
         });
@@ -842,19 +837,15 @@ fn bar_view(
     }
 
     let role = if kind.menus() { "menubar" } else { "toolbar" };
+    let (title, name) = (label.clone(), id.clone());
     view! {
         <div class="dna-bar" role=role aria-label=label data-dnacalc=kind.component() data-bar=id
             data-dna-key-component=kind.component() node_ref=root
             on:keydown=on_key on:focusin=on_focus_in>
-            {kind.folds().then(|| view! {
-                // The whole toolbar at its natural width, out of sight, to measure what fits.
-                <div class="dna-bar-measure" aria-hidden="true" node_ref=measure>
-                    {all.with_value(|tree| tree.iter().map(measured).collect_view())}
-                </div>
-            })}
             {match inside {
                 Some(inside) => inside(bar),
-                None => (move || level(bar, shown.get(), false)).into_any(),
+                None if kind.menus() => (move || level(bar, shown.get(), false)).into_any(),
+                None => ribbon_form::toolbar(bar, title, format!("toolbar:{name}")),
             }}
         </div>
     }
@@ -911,88 +902,15 @@ pub(crate) fn enter_box(place: String) {
     });
 }
 
-/// The picture of a node's icon. An icon can be a color, `#RRGGBB`, which is a swatch, or a blend of colors.
+/// The picture of a node's icon. An icon can also be a sample of what the node offers, such as a color.
 fn picture(node: &CommandNode) -> Option<AnyView> {
     let name = node.icon.as_deref()?;
-    if style_gallery::is_sample(name) {
-        return style_gallery::picture(node);
-    }
-    if is_color(name) {
-        return Some(view! { <span class="dna-bar-swatch" style:background=name.to_owned() aria-hidden="true"></span> }.into_any());
-    }
-    if let Some(line) = name.strip_prefix("line-").and_then(BorderLine::named) {
-        return Some(line_sample(line));
-    }
-    if let Some(blend) = blend(name) {
-        return Some(view! { <span class="dna-bar-swatch" style:background=blend aria-hidden="true"></span> }.into_any());
-    }
-    if let Some(inside) = shapes::picture(name) {
-        return Some(view! { <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg> }.into_any());
+    if let Some(svg) = samples::of(node).map(|sample| sample.svg).or_else(|| samples::blend(name)) {
+        return Some(view! { <span class="dna-bar-sample" aria-hidden="true" inner_html=svg></span> }.into_any());
     }
     crate::icons::picture(name).map(|inside| view! {
         <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>
     }.into_any())
-}
-
-/// The line as Line Style shows it, in the proportions the sheet draws it in.
-fn line_sample(line: BorderLine) -> AnyView {
-    use BorderLine as L;
-    let dashes = match line {
-        L::None => return view! { <span class="dna-bar-line" aria-hidden="true"></span> }.into_any(),
-        L::Hair => "1 1",
-        L::Dotted => "2 2",
-        L::Dashed => "3 1",
-        L::MediumDashed => "9 3",
-        L::DashDot | L::MediumDashDot => "9 3 3 3",
-        L::DashDotDot | L::MediumDashDotDot => "9 3 3 3 3 3",
-        L::SlantDashDot => "11 1 5 1",
-        L::Thin | L::Medium | L::Thick | L::Double => "none",
-    };
-    let (width, path) = match line {
-        L::Double => (1, "M0 2.5h80M0 4.5h80"),
-        L::Thick => (3, "M0 3.5h80"),
-        L::Medium | L::MediumDashed | L::MediumDashDot | L::MediumDashDotDot | L::SlantDashDot => (2, "M0 4h80"),
-        _ => (1, "M0 3.5h80"),
-    };
-    view! {
-        <svg class="dna-bar-line" viewBox="0 0 80 7" aria-hidden="true">
-            <path d=path fill="none" stroke="currentColor" stroke-width=width stroke-dasharray=dashes></path>
-        </svg>
-    }.into_any()
-}
-
-/// The background of a blend: colors from left to right, `#RRGGBB>#RRGGBB`, or from the top down, `#RRGGBB/#RRGGBB`.
-fn blend(text: &str) -> Option<String> {
-    ['>', '/'].into_iter().zip(["to right", "to bottom"]).find_map(|(mark, way)| {
-        let colors: Vec<_> = text.split(mark).collect();
-        (colors.len() > 1 && colors.iter().all(|color| is_color(color))).then(|| format!("linear-gradient({way}, {})", colors.join(", ")))
-    })
-}
-
-/// Whether an icon is what its entry offers, such as a color or a style, and says it without a caption.
-fn is_sample(icon: &str) -> bool {
-    is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)
-}
-
-fn is_color(text: &str) -> bool {
-    text.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
-}
-
-/// A toolbar's entry as wide as it will be, to measure.
-fn measured(node: &CommandNode) -> AnyView {
-    let arrow = (node.kind == NodeKind::Split).then(|| view! { <span class="dna-bar-arrow">"▾"</span> });
-    match node.kind {
-        NodeKind::Separator => view! { <span class="dna-bar-separator"></span> }.into_any(),
-        NodeKind::Combo => view! {
-            <span class="dna-bar-field" data-kind="combo"><span class="dna-bar-box" data-wide=wide(node)></span></span>
-        }.into_any(),
-        _ => match picture(node) {
-            Some(picture) => view! { <span class="dna-bar-entry"><span class="dna-bar-item" data-pictured="true">{picture}</span>{arrow}</span> }.into_any(),
-            None => view! {
-                <span class="dna-bar-entry"><span class="dna-bar-item" data-kind=kind_name(node.kind)>{node.label.clone()}</span>{arrow}</span>
-            }.into_any(),
-        },
-    }
 }
 
 /// A box for names is wider than one for numbers.
@@ -1228,7 +1146,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 pictured => pictured,
             };
             // A toolbar shows only the picture, except where the node asks for its label, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(is_sample));
+            let bare = pictured.is_some() && (!in_menu || samples::of(&node).is_some());
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {
@@ -1299,17 +1217,15 @@ pub(crate) fn menu_of(bar: Bar, node: &CommandNode) -> AnyView {
     let palette = is_palette(node);
     let filled = Gallery::of(node);
     let gallery = filled.map(Gallery::name).or_else(|| shapes::fills(node).then_some("shapes"));
-    // Colors, lines, styles, shapes and boxes are still the page's own drawing.
-    let samples = palette || shapes::fills(node) || filled.is_some_and(|filled| !matches!(filled, Gallery::Names | Gallery::Circular));
-    let rows = !samples && node.children.iter().all(|child| {
+    // One with boxes to type in is still the page's own drawing.
+    let rows = node.children.iter().all(|child| {
         matches!(child.kind, NodeKind::Button | NodeKind::Toggle | NodeKind::Menu | NodeKind::Separator)
-            && child.icon.as_deref().is_none_or(|icon| !is_sample(icon) && blend(icon).is_none())
     });
     if rows {
         let menu = NodeRef::<leptos::html::Div>::new();
         let room = with_room(menu);
         return view! {
-            <div class="dna-bar-menu" data-form="true" data-gallery=gallery
+            <div class="dna-bar-menu" data-form="true" data-palette=palette.then_some("true") data-gallery=gallery
                 data-side=move || room.get().0 style:translate=move || room.get().1 node_ref=menu>
                 {crate::menu_form::view(bar, node)}
             </div>
@@ -1698,7 +1614,7 @@ pub fn ribbon_with(
                     close
                 });
                 let bar = format!("{}/{}", mount.get_value(), tab.id);
-                let room = Room { plan: StoredValue::new(plan), width: width.into(), low: low.into(), flyout };
+                let room = Room { plan: StoredValue::new(plan), width: width.into(), low: low.into(), flyout, toolbar: false };
                 Some(view! {
                     <div class="dna-ribbon-panel" role="tabpanel" aria-label=tab.label.clone()
                         on:keydown=move |event| {

@@ -1,0 +1,136 @@
+//! The ActiveX controls on the sheets while the file's macros are on: their pictures as they are now, and the
+//! person's input to them. The controls themselves run in the workbook's VBA project
+//! ([`calc_host_vba::calcforms::SheetDrawing`]).
+
+use super::{Refusal, Sheet, Stamp, State, invalid};
+use base64::Engine as _;
+use calc_host::value::SheetId;
+use calc_host_vba::WorkbookEvents;
+use calc_host_vba::calcforms::SheetDrawing;
+use calc_skin::{ControlInput, ControlMouse, LiveControl, OpenList};
+use std::collections::BTreeMap;
+use std::rc::{Rc, Weak};
+
+/// The controls as they were last drawn.
+#[derive(Default)]
+pub(crate) struct SheetControls {
+    project: Weak<WorkbookEvents>,
+    drawings: BTreeMap<SheetId, SheetDrawing>,
+    /// Counts the changes of `drawings`.
+    pub(crate) revision: u64,
+    drawn_at: Option<Stamp>,
+    /// Code ran since: it may have changed a control and nothing else.
+    pub(crate) due: bool,
+    /// The text that a control's Ctrl+C took last, for the page's clipboard, and its number.
+    copied: Option<(u64, String)>,
+}
+
+fn thousandths(points: f32) -> i64 {
+    (f64::from(points) * 1000.0).round() as i64
+}
+
+fn address(svg: &str) -> String {
+    format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(svg))
+}
+
+impl SheetControls {
+    /// The control `name` of `sheet`, and whether it is shown. `None` for one that does not run.
+    pub(crate) fn live(&self, sheet: SheetId, name: &str) -> Option<(LiveControl, bool)> {
+        let sheet = self.drawings.get(&sheet)?;
+        let own = sheet.controls.iter().find(|control| control.name.eq_ignore_ascii_case(name))?;
+        let focused = own.name.eq_ignore_ascii_case(&sheet.focus);
+        let [left, top, width, height] = own.place;
+        let control = LiveControl {
+            picture: address(&own.picture),
+            size: [thousandths(width), thousandths(height)],
+            list: sheet.list.as_ref().filter(|_| focused).map(|([x, y, w, h], picture)| OpenList {
+                picture: address(picture),
+                left: thousandths(x - left),
+                top: thousandths(y - top),
+                width: thousandths(*w),
+                height: thousandths(*h),
+            }),
+            focused,
+            pointer: sheet.pointer,
+            repeat: sheet.repeat.filter(|_| focused),
+            copied: self.copied.clone().filter(|_| focused),
+        };
+        Some((control, own.visible))
+    }
+}
+
+impl State {
+    /// Draw the controls again where the workbook or their code changed since. While a macro runs or holds the
+    /// screen they stay as they were.
+    pub(crate) fn draw_sheet_controls(&mut self) {
+        let Some(project) = self.macros.project.clone().filter(|project| project.control_sheets().next().is_some()) else {
+            if !self.controls.drawings.is_empty() {
+                self.controls = SheetControls { revision: self.controls.revision + 1, ..SheetControls::default() };
+            }
+            return;
+        };
+        let stamp = self.stamp();
+        if self.runtime.macro_waits() || !self.session().screen_updating() || (!self.controls.due && self.controls.drawn_at == Some(stamp)) {
+            return;
+        }
+        let same = self.controls.project.ptr_eq(&Rc::downgrade(&project));
+        let mut drawings = BTreeMap::new();
+        for sheet in project.control_sheets() {
+            let known = self.controls.drawings.get(&sheet).filter(|_| same);
+            let drawn = project.draw_sheet_controls(&mut self.session.borrow_mut(), sheet, known);
+            if let Some((drawing, copied)) = drawn {
+                drawings.insert(sheet, drawing);
+                if let Some(text) = copied {
+                    let number = self.controls.copied.as_ref().map_or(0, |(number, _)| *number) + 1;
+                    self.controls.copied = Some((number, text));
+                    self.controls.revision += 1;
+                }
+            } else if let Some(known) = known {
+                drawings.insert(sheet, known.clone());
+            }
+        }
+        if drawings != self.controls.drawings {
+            self.controls.drawings = drawings;
+            self.controls.revision += 1;
+        }
+        self.controls.project = Rc::downgrade(&project);
+        self.controls.due = false;
+        self.controls.drawn_at = Some(self.stamp());
+    }
+
+    /// The person uses `control` on `sheet`. Its code may change the workbook, or wait for the page.
+    pub(crate) fn sheet_control_input(&mut self, sheet: Sheet, control: &str, input: ControlInput) -> Result<(), Refusal> {
+        self.draw_sheet_controls();
+        let sheet = sheet.id();
+        let place = self.controls.drawings.get(&sheet)
+            .and_then(|drawing| drawing.controls.iter().find(|own| own.name.eq_ignore_ascii_case(control)))
+            .map(|own| own.place);
+        let (Some([left, top, ..]), Some(project)) = (place, self.macros.project.clone()) else {
+            return Err(invalid("This control works when the file's macros are on."));
+        };
+        let turn = match input {
+            ControlInput::Mouse { action, x, y, button, shift } => {
+                let action = match action {
+                    ControlMouse::Down => "mousedown",
+                    ControlMouse::DoubleClick => "dblclick",
+                    ControlMouse::Move => "mousemove",
+                    ControlMouse::Repeat => "repeat",
+                    ControlMouse::Up => "mouseup",
+                };
+                let (x, y) = ((f64::from(left) + x).floor(), (f64::from(top) + y).floor());
+                format!("mouse\t{action}\t{x}\t{y}\t{button}\t{shift}")
+            }
+            ControlInput::Key { down, code, shift } => format!("key\t{}\t{code}\t{shift}", if down { "keydown" } else { "keyup" }),
+            ControlInput::Text(text) => format!("char\t{text}"),
+            ControlInput::Clipboard(text) => format!("clipboard\t{text}"),
+            ControlInput::Leave => "leave".into(),
+        };
+        let before = self.stamp();
+        let served = project.sheet_controls_input(&mut self.session.borrow_mut(), sheet, &turn);
+        if let Err(reason) = served {
+            self.session_mut().record_scheduled_macro_failure(reason);
+        }
+        self.record_macro_changes(before, control);
+        Ok(())
+    }
+}

@@ -4,7 +4,7 @@
 use super::frame::STANDARD_COLORS;
 use super::layout::{Layout, PALETTE_COLUMNS, Part, Placed, Rect};
 use super::model::{Choice, Field, FieldId, Focus, Kind, State, Value, caption};
-use dna_forms::{Control, Event, Form, Kind as Drawn, Pick, Place, Value as Shown};
+use dna_forms::{Choose, Control, Event, Form, Kind as Drawn, Pick, Place, Value as Shown};
 
 pub(super) const OK: &str = "dialog:ok";
 pub(super) const CLOSE: &str = "dialog:cancel";
@@ -200,7 +200,7 @@ fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, out
             return;
         }
         Part::DropDown | Part::List => {
-            let list = Drawn::List { columns: Vec::new(), many: false, marks: false };
+            let list = Drawn::List { columns: Vec::new(), choose: Choose::One, marks: false };
             let mut control = main(if one.part == Part::List { list } else { Drawn::Drop });
             if let Kind::DropDown(choices) | Kind::List(choices, _) = &field.kind {
                 rows(&mut control, choices);
@@ -209,7 +209,7 @@ fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, out
             control
         }
         Part::ComboList => {
-            let mut control = Control::new(format!("{id}:list"), Drawn::List { columns: Vec::new(), many: false, marks: false }, at);
+            let mut control = Control::new(format!("{id}:list"), Drawn::List { columns: Vec::new(), choose: Choose::One, marks: false }, at);
             if let Kind::Combo(choices) = &field.kind {
                 rows(&mut control, choices);
                 control.value = row_of(choices, Some(state.text(id)));

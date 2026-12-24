@@ -21,6 +21,9 @@ pub const PRINT: &str = "file.print";
 pub const CLOSE: &str = "file.close";
 pub const OPTIONS: &str = "file.options";
 
+/// Anywhere but in an entry: also in a Notebook, whose own mode is not Ready, and with an object selected.
+const BETWEEN_ENTRIES: &str = "!editing && !mode:key-tips";
+
 /// The block that shows the printed pages, and the command that opens it for the sheet on show.
 const PREVIEW: &str = "print-preview";
 const PRINT_SHEET: &str = "classic.print-preview";
@@ -181,12 +184,12 @@ pub fn commands(session: Session) -> Vec<ViewCommand> {
             page.update(|page| *page = page.is_none().then_some(Section::Info));
             Ok(())
         })
-        .when("mode:ready"),
+        .when(BETWEEN_ENTRIES),
         ViewCommand::global(OPTIONS, "Options", &[], move |_| {
             page.set(Some(Section::Options));
             Ok(())
         })
-        .when("mode:ready"),
+        .when(BETWEEN_ENTRIES),
     ];
     let keys: [(&str, &str, &[&str]); 7] = [
         (NEW, "New", &["Ctrl+N"]),
@@ -205,7 +208,7 @@ pub fn commands(session: Session) -> Vec<ViewCommand> {
             page.set(None);
             run(session, id)
         })
-        .when("mode:ready")
+        .when(BETWEEN_ENTRIES)
     }));
     commands
 }

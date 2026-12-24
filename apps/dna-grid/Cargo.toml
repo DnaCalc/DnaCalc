@@ -13,7 +13,9 @@ portability = "portable"
 calc-glyphs = { path = "../../crates/calc-glyphs" }
 calc-skin = { path = "../../crates/calc-skin" }
 dna-formula-ui = { path = "../dna-formula-ui" }
+dna-forms = { path = "../dna-forms" }
 dna-kit = { path = "../dna-kit" }
+dna-skin-runtime = { path = "../dna-skin-runtime" }
 js-sys = "=0.3.94"
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 serde_json = "=1.0.154"

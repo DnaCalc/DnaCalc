@@ -232,6 +232,10 @@ pub fn FormView(
     /// other controls are the owner's, as page events.
     #[prop(optional)]
     quiet: bool,
+    /// The form stands beside the work, as a side panel does: it opens without the focus, and gives it up when
+    /// the page's focus goes elsewhere.
+    #[prop(optional)]
+    beside: bool,
     /// A name for a large form that comes and goes, as a ribbon's tab does: its controls are kept meanwhile.
     #[prop(optional, into)]
     keep: Option<String>,
@@ -291,7 +295,7 @@ pub fn FormView(
             }
             None => Board::open(now, look)?,
         };
-        if quiet {
+        if quiet || beside {
             board.leave()?;
         }
         let send = Closure::<dyn Fn(String)>::new(move |message: String| {
@@ -300,6 +304,7 @@ pub fn FormView(
         });
         let (object, open) = global("__dnacalcOwnForms", "open")?;
         let args = js_sys::Array::of5(&client, &canvas, &layer, send.as_ref(), &quiet.into());
+        args.push(&beside.into());
         let page = open.apply(&object, &args).map_err(|error| format!("{error:?}"))?;
         let mut made = Live { board, keep: keep.clone(), page: page.unchecked_into(), client: client.into(), _send: send };
         made.show()?;

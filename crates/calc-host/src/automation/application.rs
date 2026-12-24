@@ -8,7 +8,7 @@ use crate::runtime::app_state::CancelKey;
 /// The Excel build the captures record (16.0.20527).
 const EXCEL_BUILD: i32 = 20527;
 /// The calculation engine version the captures record (`calcId`).
-const EXCEL_CALCULATION_VERSION: i32 = 191029;
+const EXCEL_CALCULATION_VERSION: i32 = crate::state::CALCULATION_ENGINE as i32;
 
 fn excel_error() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
