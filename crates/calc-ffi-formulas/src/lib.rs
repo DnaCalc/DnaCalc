@@ -1,6 +1,5 @@
 //! One Excel formula as a C library, `include/dnacalc_formulas.h`: its value, its steps, and help for an editor. It holds
 //! a [`Session`], the level-zero host of the Formula Explorer.
-#![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::missing_safety_doc)]
 
 pub mod session;
@@ -323,10 +322,7 @@ pub unsafe extern "system" fn dna_formula_text(formula: *mut Formula, new: *cons
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_formula_place(
-    formula: *mut Formula,
-    address: *const u16,
-) -> i32 {
+pub unsafe extern "system" fn dna_formula_place(formula: *mut Formula, address: *const u16) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
             let mut session = formula.session.borrow_mut();
@@ -616,6 +612,32 @@ pub unsafe extern "system" fn dna_define(
             )
         })
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "dnacalc")]
+unsafe extern "C" {
+    /// The JavaScript function that was defined with the number `user`.
+    fn dna_run(user: *mut c_void, call: *mut CallContext, arguments: *const Value, count: u32);
+}
+
+/// `dna_define` for JavaScript, whose functions have no address in WebAssembly.
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn dna_define_number(
+    engine: *mut Engine,
+    name: *const u16,
+    number: *mut c_void,
+) -> i32 {
+    unsafe extern "system" fn run(
+        user: *mut c_void,
+        call: *mut CallContext,
+        arguments: *const Value,
+        count: u32,
+    ) {
+        unsafe { dna_run(user, call, arguments, count) };
+    }
+    unsafe { dna_define(engine, name, Some(run), number) }
 }
 
 #[unsafe(no_mangle)]

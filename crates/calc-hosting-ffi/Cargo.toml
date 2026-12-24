@@ -7,7 +7,7 @@ license.workspace = true
 description = "DNA Calc as a C library (dnacalc.h): workbooks, calculation, host functions and Excel's object model"
 
 [package.metadata.dnacalc]
-portability = "native-only"
+portability = "portable"
 
 [lib]
 name = "dnacalc"
