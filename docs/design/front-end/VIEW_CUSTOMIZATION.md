@@ -9,10 +9,17 @@ are built (`apps/dna-skin-runtime/src/factory.rs`), nothing is drawn yet.
 
 - **One list of views.** Classic, Retro, Agentic, Notebook, Inspector, Model map and App come with DNA Calc. A
   person's own views stand in the same list. The only difference is where a view came from.
-- **Every view is edited the same way, in place.** Edit opens the view's document in the Studio, whichever
-  view it is. There is no second mechanism for the shipped ones.
-- **A shipped view that was changed says so** ("Classic · changed") and has **Revert to factory settings**.
-  The factory version is always underneath; reverting drops the person's version and nothing else.
+- **One "Customize" for every view**, whichever view it is. It asks one thing first: change this view
+  itself, or make a new named view that starts as this one. There is no second mechanism for the shipped ones.
+  (Govert, 24 Dec 2026. In the menu since that day as "Customize <name>" with the two ways under it; for the
+  views that have no document yet, both are shown as not built.)
+- **A shipped view that was changed says so** ("Grid · changed") and has **Undo customization** (Govert's
+  name for it, 24 Dec 2026; "Revert to factory settings" before). The version that came with DNA Calc is
+  always underneath; undoing drops the person's version and nothing else.
+- **Names on trial since 24 Dec 2026**: Classic is shown as "Grid" and Retro as "Grid - Retro", directly after
+  it. The ids stay `classic` and `custom.retro`. The names are in one place, `Session::view_name` in dna-kit.
+- **Not decided**: whether each App is a view, and whether Forms maker is a view or a tool. The menu keeps
+  both easy to move.
 - **Duplicate** makes a view of one's own from any view. Only own views can be deleted. A shipped view can be
   left out of the window (Arrange views does that today) but not deleted.
 - **Reset all views that came with DNA Calc** is one action. It is drawn by the window's frame, not by a

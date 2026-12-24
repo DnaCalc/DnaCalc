@@ -1724,6 +1724,20 @@ impl WorkbookPort for Connection {
                 state.sheet_control_input(sheet, &control, input)?;
                 return Ok(state.stamp());
             }
+            Operation::UseObject { workbook, sheet, object, how } => {
+                self.check_write(&state)?;
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                if workbook != before.workbook {
+                    return Err(invalid("This object belongs to another workbook."));
+                }
+                let views = state.use_object(sheet, object, how)?;
+                let mut local = self.local.borrow_mut();
+                local.macro_ended = true;
+                local.macro_views.extend(views);
+                return Ok(state.stamp());
+            }
             Operation::RestoreCheckpoint { workbook, entry } => {
                 self.check_write(&state)?;
                 if !matches!(self.origin, Origin::User { .. }) {

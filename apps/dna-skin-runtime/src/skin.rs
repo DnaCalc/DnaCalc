@@ -777,6 +777,10 @@ impl ResolvedArrangement {
     }
 }
 
+/// The view made from the Retro starter. An arrangement that takes in every installed view puts it directly
+/// after Classic; an arrangement that names it keeps the place it gives it.
+pub const RETRO_VIEW: &str = "custom.retro";
+
 /// Resolve an arrangement against what is installed now. It never fails: what cannot be shown is reported in
 /// `issues` and keeps its place in `entries`.
 ///
@@ -804,8 +808,14 @@ pub fn resolve_arrangement(arrangement: &Arrangement, installation: &Installatio
     }
     if arrangement.include_installed {
         for stage in installation.stages.iter().filter(|stage| stage.custom) {
-            if !entries.iter().any(|entry| entry.id == stage.id) {
-                entries.push(ArrangedView { id: stage.id.clone(), usable: stage.usable });
+            if entries.iter().any(|entry| entry.id == stage.id) {
+                continue;
+            }
+            let entry = ArrangedView { id: stage.id.clone(), usable: stage.usable };
+            // Retro is the grid with the older bars, so it stands with the grid and not at the end.
+            match entries.iter().position(|entry| entry.id.0 == Arrangement::CLASSIC).filter(|_| stage.id.0 == RETRO_VIEW) {
+                Some(grid) => entries.insert(grid + 1, entry),
+                None => entries.push(entry),
             }
         }
     }
@@ -1063,6 +1073,17 @@ mod tests {
         let resolved = resolve_arrangement(&default, &unlocked);
         assert_eq!(open(&resolved)[6..], ["custom.ledger", "custom.audit", "custom.zeta"]);
         assert_eq!(resolved.entries.iter().filter(|entry| entry.id.0 == "custom.zeta").count(), 1);
+        // Retro goes with the grid, wherever Classic stands, and to the end in a list without Classic.
+        stages.push(stage(RETRO_VIEW, true, true));
+        let unlocked = Installation { stages: &stages, tools: TOOLS, locked: false };
+        assert_eq!(open(&resolve_arrangement(&default, &unlocked))[..3], ["classic", RETRO_VIEW, "inspector"]);
+        let app_first = Arrangement { include_installed: true, ..Arrangement::chosen(ids(&["app", "classic", "map"]), ViewId("app".into())) };
+        assert_eq!(open(&resolve_arrangement(&app_first, &unlocked))[..4], ["app", "classic", RETRO_VIEW, "map"]);
+        let no_grid = Arrangement { include_installed: true, ..Arrangement::chosen(ids(&["app", "map"]), ViewId("app".into())) };
+        assert_eq!(open(&resolve_arrangement(&no_grid, &unlocked)).last().copied(), Some(RETRO_VIEW));
+        // An arrangement that names Retro keeps its own place for it.
+        let named_last = Arrangement::chosen(ids(&["classic", "app", RETRO_VIEW]), ViewId("classic".into()));
+        assert_eq!(open(&resolve_arrangement(&named_last, &unlocked)), ["classic", "app", RETRO_VIEW]);
         // Without `include_installed` it stays out.
         let chosen = Arrangement::chosen(ids(&["classic", "custom.ledger"]), ViewId("classic".into()));
         assert_eq!(open(&resolve_arrangement(&chosen, &unlocked)), ["classic", "custom.ledger"]);
