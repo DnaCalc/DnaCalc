@@ -1,0 +1,9 @@
+<Project>
+  <!-- Excel-DNA's names for the values, for code that moves here from ExcelDna.Integration. A project imports this file. One
+       that also uses ExcelDna.Integration leaves it out: there ExcelError and the others are Excel-DNA's own. -->
+  <ItemGroup>
+    <Using Include="DnaCalc.DnaCalcError" Alias="ExcelError" />
+    <Using Include="DnaCalc.DnaCalcEmpty" Alias="ExcelEmpty" />
+    <Using Include="DnaCalc.DnaCalcMissing" Alias="ExcelMissing" />
+  </ItemGroup>
+</Project>
