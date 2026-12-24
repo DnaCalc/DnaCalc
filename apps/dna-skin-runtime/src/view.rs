@@ -17,6 +17,10 @@ use crate::strict;
 
 /// The one key profile there is.
 pub const PROFILE: &str = "excel-365-win-en-us";
+
+/// The keys of a work area that takes them as commands, as the Notebook does. Only a view of the code names
+/// it: the keys go with the work area's block, and a view document that places the block names [`PROFILE`].
+pub const COMMAND_PROFILE: &str = "jupyter";
 /// What a context menu can be for.
 pub const CONTEXT_TARGETS: [&str; 4] = ["cell", "column", "row", "sheet-tab"];
 /// The most sequences a view declares, and the most commands one of them may come to run.
@@ -199,7 +203,9 @@ pub struct Composed {
 /// view that a document described pass this same check, against the same catalogue as a document does.
 pub fn composed_faults(composed: &Composed, known: Known<'_>) -> Vec<Fault> {
     let mut check = Check::new(known.blocks, Placement { region: Region::Stage, requires: None, commands: known.commands });
-    profile(&composed.profile, "profile", &mut check);
+    if composed.profile != COMMAND_PROFILE {
+        profile(&composed.profile, "profile", &mut check);
+    }
     if composed.stage.is_empty() {
         check.fault("stage", "A view places a block on its stage");
     }
