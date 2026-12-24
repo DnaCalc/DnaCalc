@@ -90,8 +90,8 @@ Linux is the reference: the Mac must give the same count of matches and no other
 - `calcvba-hal`, in the CalcVBA repository, does not compile for the Mac at the revision DNA Calc uses (7e31251cf): it asks for
   `serde_json` and three pieces of code on Linux only (`crates/calcvba-hal/Cargo.toml` line 41, and
   `src/adapters/standard/process.rs` lines 27, 43 and 69). Adding `target_os = "macos"` in the four places repairs it.
-  Look first whether CalcVBA's master has it by now; then only the pinned revision has to move, in DNA Calc and in
-  CalcForms together.
+  CalcVBA's master has this since a3dddd5 (2026-12-24). DNA Calc has it as soon as its pinned revision of CalcVBA moves
+  past that commit, in DNA Calc and in CalcForms together (`grep -rn CalcVBA.git --include=Cargo.toml .`).
 - With that repair every crate of `dnacalc` and of the window program passes the type check.
 - `crates/calc-xll-host/src/sys/unix.rs` answers "unknown" on a Mac where Linux reads `/proc` or `dl_iterate_phdr`. That is
   enough for step 1; step 6 fills it in.
