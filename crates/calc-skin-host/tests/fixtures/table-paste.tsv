@@ -1,0 +1,166 @@
+# Excel 16.0.20625.20232, region en-ZA, 25 December 2026. The script's own output:
+AutoExpandListRange	True	20625
+below-same	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-same	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203	selected A5:C6
+below-same	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203
+below-same	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-narrow	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-narrow	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;A6=201;B6=202	selected A5:B6
+below-narrow	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;A6=201;B6=202
+below-narrow	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-second-column	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-second-column	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;B5=101;C5=102;B6=201;C6=202	selected B5:C6
+below-second-column	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;B5=101;C5=102;B6=201;C6=202
+below-second-column	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-sticks-out	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-sticks-out	after	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;B5=101;C5=102;D5=103;B6=201;C6=202;D6=203	selected B5:D6
+below-sticks-out	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-sticks-out	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+below-wide	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-wide	after	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;D5=104;E5=105;A6=201;B6=202;C6=203;D6=204;E6=205	selected A5:E6
+below-wide	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-wide	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+below-last-column	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-last-column	after	A1:C5	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;C5=101	selected C5
+below-last-column	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;C5=101
+below-last-column	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-from-left	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-from-left	after	A1:C4	A1=A;B1=B;C1=C;E1=101;F1=102;G1=103;A2=21;B2=22;C2=23;E2=201;F2=202;G2=203;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43	selected E1:G2
+below-from-left	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-from-left	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+overlaps-last-row	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+overlaps-last-row	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=101;B4=102;C4=103;A5=201;B5=202;C5=203;A6=301;B6=302;C6=303	selected A4:C6
+overlaps-last-row	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+overlaps-last-row	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+overlaps-narrow	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+overlaps-narrow	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=101;C4=43;B5=201;B6=301	selected B4:B6
+overlaps-narrow	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+overlaps-narrow	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+all-of-it	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+all-of-it	after	A1:C7	A1=A;B1=B;C1=C;A2=101;B2=102;C2=103;A3=201;B3=202;C3=203;A4=301;B4=302;C4=303;A5=401;B5=402;C5=403;A6=501;B6=502;C6=503;A7=601;B7=602;C7=603	selected A2:C7
+all-of-it	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+all-of-it	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+gap	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+gap	after	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A6=101;B6=102;C6=103;A7=201;B7=202;C7=203	selected A6:C7
+gap	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+gap	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+right-with-header	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-with-header	after	A1:D4	A1=A;B1=B;C1=C;D1=New1;A2=21;B2=22;C2=23;D2=2101;A3=31;B3=32;C3=33;D3=2201;A4=41;B4=42;C4=43;D4=2301	selected D1:D4
+right-with-header	undo 1	A1:C4	A1=A;B1=B;C1=C;D1=New1;A2=21;B2=22;C2=23;D2=2101;A3=31;B3=32;C3=33;D3=2201;A4=41;B4=42;C4=43;D4=2301
+right-with-header	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-two-with-headers	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-two-with-headers	after	A1:E4	A1=A;B1=B;C1=C;D1=New1;E1=New2;A2=21;B2=22;C2=23;D2=2101;E2=2102;A3=31;B3=32;C3=33;D3=2201;E3=2202;A4=41;B4=42;C4=43;D4=2301;E4=2302	selected D1:E4
+right-two-with-headers	undo 1	A1:C4	A1=A;B1=B;C1=C;D1=New1;E1=New2;A2=21;B2=22;C2=23;D2=2101;E2=2102;A3=31;B3=32;C3=33;D3=2201;E3=2202;A4=41;B4=42;C4=43;D4=2301;E4=2302
+right-two-with-headers	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-data	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-data	after	A1:D4	A1=A;B1=B;C1=C;D1=Column1;A2=21;B2=22;C2=23;D2=101;A3=31;B3=32;C3=33;D3=201;A4=41;B4=42;C4=43;D4=301	selected D2:D4
+right-data	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;D2=101;A3=31;B3=32;C3=33;D3=201;A4=41;B4=42;C4=43;D4=301
+right-data	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-tall	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-tall	after	A1:C4	A1=A;B1=B;C1=C;D1=New1;A2=21;B2=22;C2=23;D2=2101;A3=31;B3=32;C3=33;D3=2201;A4=41;B4=42;C4=43;D4=2301;D5=2401;D6=2501	selected D1:D6
+right-tall	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-tall	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+right-one	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-one	after	A1:D4	A1=A;B1=B;C1=C;D1=Column1;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;D3=101;A4=41;B4=42;C4=43	selected D3
+right-one	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;D3=101;A4=41;B4=42;C4=43
+right-one	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-past-end	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-past-end	after	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;D3=101;A4=41;B4=42;C4=43;D4=201;D5=301	selected D3:D5
+right-past-end	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-past-end	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+overlaps-last-column	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+overlaps-last-column	after	A1:D4	A1=A;B1=B;C1=New1;D1=New2;A2=21;B2=22;C2=2101;D2=2102;A3=31;B3=32;C3=2201;D3=2202;A4=41;B4=42;C4=2301;D4=2302	selected C1:D4
+overlaps-last-column	undo 1	A1:C4	A1=A;B1=B;C1=New1;D1=New2;A2=21;B2=22;C2=2101;D2=2102;A3=31;B3=32;C3=2201;D3=2202;A4=41;B4=42;C4=2301;D4=2302
+overlaps-last-column	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+corner	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+corner	after	A1:E6	A1=A;B1=B;C1=C;D1=Column1;E1=Column2;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=101;D4=102;E4=103;C5=201;D5=202;E5=203;C6=301;D6=302;E6=303	selected C4:E6
+corner	undo 1	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=101;D4=102;E4=103;C5=201;D5=202;E5=203;C6=301;D6=302;E6=303
+corner	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+corner-outside	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+corner-outside	after	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;D5=101	selected D5
+corner-outside	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+corner-outside	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+below-beside-filled	before	A1:C5	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;C5=mine
+below-beside-filled	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=mine;A6=201;B6=202	selected A5:B6
+below-beside-filled	undo 1	A1:C5	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;C5=mine
+below-beside-filled	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+below-over-filled	before	A1:C5	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=mine
+below-over-filled	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203	selected A5:C6
+below-over-filled	undo 1	A1:C5	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=mine
+below-over-filled	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+below-under-filled	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A6=mine
+below-under-filled	after	A1:C5	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=mine	selected A5:C5
+below-under-filled	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=mine
+below-under-filled	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A6=mine
+right-beside-filled	before	A1:D4	A1=A;B1=B;C1=C;D1=Column1;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;D4=mine
+right-beside-filled	after	A1:D4	A1=A;B1=B;C1=C;D1=Column1;A2=21;B2=22;C2=23;D2=101;A3=31;B3=32;C3=33;D3=201;A4=41;B4=42;C4=43;D4=mine	selected D2:D3
+right-beside-filled	undo 1	A1:D4	A1=A;B1=B;C1=C;D1=Column1;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;D4=mine
+right-beside-filled	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+total	before	A1:C5+total	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=Total;C5==SUBTOTAL(109,[C])
+total	after	A1:C5+total	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=Total;C5==SUBTOTAL(109,[C]);A6=101;B6=102;C6=103;A7=201;B7=202;C7=203	selected A6:C7
+total	undo 1	A1:C5+total	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=Total;C5==SUBTOTAL(109,[C])
+total	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+total-overlap	before	A1:C5+total	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=Total;C5==SUBTOTAL(109,[C])
+total-overlap	after	A1:C7+total	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203;A7=Total;C7==SUBTOTAL(109,[C])	selected A5:C6
+total-overlap	undo 1	A1:C5+total	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=Total;C5==SUBTOTAL(109,[C])
+total-overlap	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+noheader	before	A2:C4	A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+noheader	after	A2:C6	A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203	selected A5:C6
+noheader	undo 1	A2:C4	A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203
+noheader	undo 2	A2:C4	A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+filtered	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+filtered	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203	selected A5:C6
+filtered	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203
+filtered	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-values	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-values	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203	selected A5:C6
+below-values	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203
+below-values	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-formulas	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-formulas	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203	selected A5:C6
+below-formulas	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203
+below-formulas	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-formats	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-formats	after	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43	selected A5:C6
+below-formats	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-formats	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+below-transposed	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-transposed	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=201;C5=301;A6=102;B6=202;C6=302	selected A5:C6
+below-transposed	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=201;C5=301;A6=102;B6=202;C6=302
+below-transposed	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-cut	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-cut	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203	selected A5:C6
+below-cut	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=201;B6=202;C6=203
+below-cut	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-own-rows	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-own-rows	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=21;B5=22;C5=23;A6=31;B6=32;C6=33	selected A5:C6
+below-own-rows	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=21;B5=22;C5=23;A6=31;B6=32;C6=33
+below-own-rows	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-text	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-text	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=7;B5=8;C5=9;A6=10;B6=11;C6=12	selected A5:C6
+below-text	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=7;B5=8;C5=9;A6=10;B6=11;C6=12
+below-text	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-text-one	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-text-one	after	A1:C5	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=7	selected A5
+below-text-one	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=7
+below-text-one	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-text	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+right-text	after	A1:D4	A1=A;B1=B;C1=C;D1=New;A2=21;B2=22;C2=23;D2=1;A3=31;B3=32;C3=33;D3=2;A4=41;B4=42;C4=43;D4=3	selected D1:D4
+right-text	undo 1	A1:C4	A1=A;B1=B;C1=C;D1=New;A2=21;B2=22;C2=23;D2=1;A3=31;B3=32;C3=33;D3=2;A4=41;B4=42;C4=43;D4=3
+right-text	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+fill-down	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+fill-down	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=41;B5=42;C5=43;A6=41;B6=42;C6=43	selected A4:C6
+fill-down	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+fill-down	FAILED	Unexpected HRESULT has been returned from a call to a COM component.
+fill-right	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+fill-right	after	A1:D4	A1=A;B1=B;C1=C;D1=C2;A2=21;B2=22;C2=23;D2=23;A3=31;B3=32;C3=33;D3=33;A4=41;B4=42;C4=43;D4=43	selected C1:D4
+fill-right	undo 1	A1:C4	A1=A;B1=B;C1=C;D1=C;A2=21;B2=22;C2=23;D2=23;A3=31;B3=32;C3=33;D3=33;A4=41;B4=42;C4=43;D4=43
+fill-right	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-many-target	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+below-many-target	after	A1:C7	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=101;B6=102;C6=103;A7=101;B7=102;C7=103	selected A5:C7
+below-many-target	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43;A5=101;B5=102;C5=103;A6=101;B6=102;C6=103;A7=101;B7=102;C7=103
+below-many-target	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2=23;A3=31;B3=32;C3=33;A4=41;B4=42;C4=43
+calculated	before	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2==[@A]+[@B];A3=31;B3=32;C3==[@A]+[@B];A4=41;B4=42;C4==[@A]+[@B]
+calculated	after	A1:C6	A1=A;B1=B;C1=C;A2=21;B2=22;C2==[@A]+[@B];A3=31;B3=32;C3==[@A]+[@B];A4=41;B4=42;C4==[@A]+[@B];A5=101;B5=102;C5==[@A]+[@B];A6=201;B6=202;C6==[@A]+[@B]	selected A5:B6
+calculated	undo 1	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2==[@A]+[@B];A3=31;B3=32;C3==[@A]+[@B];A4=41;B4=42;C4==[@A]+[@B];A5=101;B5=102;A6=201;B6=202
+calculated	undo 2	A1:C4	A1=A;B1=B;C1=C;A2=21;B2=22;C2==[@A]+[@B];A3=31;B3=32;C3==[@A]+[@B];A4=41;B4=42;C4==[@A]+[@B]

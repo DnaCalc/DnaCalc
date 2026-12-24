@@ -49,6 +49,7 @@ pub mod pivot_detail;
 pub mod pivot_filter;
 pub mod pivot_sort;
 pub mod pivot_field;
+pub mod pivot_options;
 pub mod pivot_value;
 pub mod page_setup;
 pub(crate) mod paste_name;
@@ -181,6 +182,7 @@ pub const FAMILIES: &[&Family] = &[
     &insert_pivot::SOURCE,
     &pivot_value::FAMILY,
     &pivot_field::FAMILY,
+    &pivot_options::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

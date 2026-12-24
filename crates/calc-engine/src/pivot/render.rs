@@ -17,7 +17,10 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     }
     // The measured shapes know no sort by the values of one row or column.
     // One chosen subtotal on the line of its item came later than they did (dc-2y7n7).
-    let one_line = table.fields.iter().any(|field| {
+    // What stands in the cells without records (dc-2y7n7) neither.
+    let captioned = !truthy(table.attributes.get("showMissing"), true)
+        || empty_cell(table, "sum").is_some_and(|value| !matches!(value.core_ref(), calc_value::CoreRef::Number(number) if number == 0.0));
+    let one_line = captioned || table.fields.iter().any(|field| {
         let on = |name: &str| truthy(field.attributes.get(name), true);
         !field.sort_at.is_empty() || (on("outline") && on("subtotalTop")
             && axis::CUSTOM_SUBTOTALS.iter().filter(|(flag, ..)| truthy(field.attributes.get(*flag), false)).count() == 1)
@@ -29,19 +32,38 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
         Err(issue) => plain::layout(table, cache, snapshot).map_err(|_| issue)?,
     };
     if truthy(table.attributes.get("showError"), false) {
-        let caption = table
-            .attributes
-            .get("errorCaption")
-            .ok_or_else(|| bad("An error caption is required for this display setting"))?;
+        // Without a caption the cell is empty (Excel 16.0.20625).
+        let shown = match table.attributes.get("errorCaption").filter(|caption| !caption.is_empty()) {
+            Some(caption) => CalcValue::text(ExcelText::from_utf16_code_units(caption.encode_utf16().collect())),
+            None => CalcValue::empty(),
+        };
         for value in layout.cells.values_mut() {
             if matches!(value.core_ref(), calc_value::CoreRef::Error(_)) {
-                *value = CalcValue::text(ExcelText::from_utf16_code_units(
-                    caption.encode_utf16().collect(),
-                ));
+                *value = shown.clone();
             }
         }
     }
     Ok(layout)
+}
+
+/// What a cell of the values shows that no record falls into, for the summary `subtotal` (Excel 16.0.20625): its caption,
+/// where "-" and "0" are the number 0, nothing without one, and the summary of no records where "For empty cells show" is
+/// off.
+pub(super) fn empty_cell(table: &PivotTable, subtotal: &str) -> Option<CalcValue> {
+    if !truthy(table.attributes.get("showMissing"), true) {
+        return Some(match subtotal {
+            "average" | "stdDev" | "stdDevp" | "var" | "varp" => CalcValue::error(calc_value::WorksheetErrorCode::Div0),
+            _ => CalcValue::number(0.0),
+        });
+    }
+    let caption = table.attributes.get("missingCaption").filter(|caption| !caption.is_empty())?;
+    Some(match caption.as_str() {
+        "-" => CalcValue::number(0.0),
+        text => match text.parse::<f64>() {
+            Ok(number) if number.is_finite() => CalcValue::number(number),
+            _ => CalcValue::text(ExcelText::from_utf16_code_units(text.encode_utf16().collect())),
+        },
+    })
 }
 
 /// The shapes that were measured one by one.

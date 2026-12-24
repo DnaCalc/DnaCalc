@@ -1672,6 +1672,7 @@ fn prepare_one(
                     let excel = |reason| Refusal::Excel { reason };
                     let plan = fill_plan(host, from, target,
                         matches!(direction, FillDirection::Down | FillDirection::Up), false)?;
+                    pasted = Some(selected);
                     areas.push(target);
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
@@ -1695,6 +1696,7 @@ fn prepare_one(
                         }
                         _ => unreachable!("only Fill Handle commands enter this arm"),
                     }.map_err(|reason| Refusal::Excel { reason })?;
+                    pasted = around(from, to.first()).and_then(|area| around(area, to.last()));
                     areas.push(to);
                     if !ranges_with_metadata.contains(&to) {
                         ranges_with_metadata.push(to);
@@ -3161,6 +3163,12 @@ fn prepare_one(
     for (block, merges) in merged {
         ranges_with_metadata.push(block);
         edits.extend(merges);
+    }
+    if let Some(entered) = pasted
+        && paste_plan.is_none()
+        && calc_host::totals_give_way(state.session().host(), entered, &mut edits)
+    {
+        filter_sheets.insert(entered.sheet());
     }
     // What stands in the header or total row of a table changes the table.
     if paste_plan.is_none()

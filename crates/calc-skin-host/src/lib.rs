@@ -1662,8 +1662,8 @@ impl WorkbookPort for Connection {
                     [Change::Model(ModelChange::Enter { at, .. })] => cell(*at).ok(),
                     _ => None,
                 };
-                let filled = |state: &State, area: &GridArea| state.session().host().model().cells(*area).into_iter().flatten().next().is_some();
-                let blank = entered.map(GridArea::cell).or(prepared.pasted).filter(|area| !filled(&state, area));
+                let blank = entered.map(GridArea::cell).or(prepared.pasted)
+                    .and_then(|area| Some((area, state.session().blank_outside_table(area)?, state.session().before_paste())));
                 let fill = HistoryEntry { label: "Fill".into(), ..entry.clone() };
                 let growth = HistoryEntry { label: "Table AutoExpansion".into(), ..entry.clone() };
                 let mut receipt = match prepared.change {
@@ -1682,13 +1682,15 @@ impl WorkbookPort for Connection {
                 if let Some(copy) = &prepared.copied {
                     state.session_mut().finish_sheet_copy(copy);
                 }
-                let blank = blank.filter(|area| filled(&state, area));
-                if let Some(area) = blank
-                    && let Some(grown) = state.session_mut().dispatch_table_growth(area, growth, &mut receipt)
-                    && grown.accepted()
+                if let Some((area, outside, before)) = blank
+                    && state.session().any_filled(&outside)
                 {
-                    scope_changed = true;
-                    receipt.recalc = grown.recalc.or(receipt.recalc);
+                    let joined = state.session_mut().join_pasted_rows(area, before, growth.clone(), &mut receipt);
+                    let grown = state.session_mut().dispatch_table_growth(area, growth, &mut receipt);
+                    for grown in [joined, grown].into_iter().flatten().filter(calc_host::IntentReceipt::accepted) {
+                        scope_changed = true;
+                        receipt.recalc = grown.recalc.or(receipt.recalc);
+                    }
                 }
                 if let Some(at) = entered
                     && let Some(filled) = state.session_mut().dispatch_column_fill(at, Some(fill), &mut receipt)

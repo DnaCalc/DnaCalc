@@ -713,6 +713,8 @@ fn preflight_output_collapsing(
         .tables()
         .filter(|t| t.cache_id == cache_id)
         .collect::<Vec<_>>();
+    // The merged labels of the tables themselves go with them.
+    let own_merges: Vec<GridArea> = before.tables().filter(|table| table.cache_id == cache_id).flat_map(|table| merged_labels(table).0).collect();
     let mut blocked = Vec::new();
     for (index, table) in changed.iter().enumerate() {
         let area = table.area;
@@ -735,7 +737,7 @@ fn preflight_output_collapsing(
             ));
         }
         // Merged cells, also empty ones, and a spilled array are no room either (Excel 16.0.20625, dc-2y7n7).
-        if host.merged_areas(area.sheet()).iter().any(|merged| overlaps(area, *merged)) || spilled_after(host, area, pending) {
+        if host.merged_areas(area.sheet()).iter().any(|merged| overlaps(area, *merged) && !own_merges.contains(merged)) || spilled_after(host, area, pending) {
             blocked.push((table.part.clone(), fail("Merged cells or a spilled array stand in the way of this pivot")));
             continue;
         }
@@ -939,6 +941,8 @@ fn label_indents(table: &PivotTable) -> impl Iterator<Item = (CellKey, u32)> + '
         && fields().any(|field| on(&field.attributes, "outline"));
     // The column of each level and its indent there. A tabular field and, over a second column, Values end their column.
     let several = size("firstDataCol") > 1;
+    // The file counts one less than the window does; 127 stands for none.
+    let step = table.attributes.get("indent").and_then(|indent| indent.parse::<u32>().ok()).map_or(1, |indent| (indent + 1) % 128);
     let mut places = Vec::new();
     let (mut column, mut indent) = (0, 0);
     for &field in &table.row_fields {
@@ -957,9 +961,97 @@ fn label_indents(table: &PivotTable) -> impl Iterator<Item = (CellKey, u32)> + '
         let shown = places.iter().take(last + 1).skip(last.min(item.repeat as usize)).copied().collect::<BTreeMap<u32, u32>>();
         shown.into_iter().filter_map(move |(column, indent)| {
             let at = CellKey::new(first.sheet(), row, first.column() + column).ok()?;
-            table.area.contains(at).then_some((at, indent))
+            table.area.contains(at).then_some((at, indent * step))
         })
     })
+}
+
+fn merges_labels(table: &PivotTable) -> bool {
+    !table.collapsed && table.attributes.get("mergeItem").is_some_and(|value| matches!(value.as_str(), "1" | "true"))
+}
+
+/// The labels of one axis with "Merge and center cells with labels" on: each as its line, its level, and how many lines
+/// and levels it covers. A label covers the lines inside it, a total's the levels inside its own (Excel 16.0.20625).
+fn covered_labels(items: &[PivotAxisItem], levels: u32) -> Vec<(u32, u32, u32, u32)> {
+    let mut covered = Vec::new();
+    for (line, item) in items.iter().enumerate().filter(|(_, item)| item.kind != "blank") {
+        let last = item.repeat + (item.indexes.len() as u32).max(1);
+        for level in (item.repeat..last).filter(|level| *level < levels) {
+            let (lines, over) = if item.kind != "data" {
+                (1, if level + 1 == last { levels - level } else { 1 })
+            } else {
+                (1 + items[line + 1..].iter().take_while(|inner| inner.kind != "blank" && inner.repeat > level).count() as u32, 1)
+            };
+            covered.push((line as u32, level, lines, over));
+        }
+    }
+    covered
+}
+
+/// The merged labels of a PivotTable and the alignment of every label. Row labels merge in tabular form only; what Excel
+/// does with an outline is not measured.
+fn merged_labels(table: &PivotTable) -> (Vec<GridArea>, BTreeMap<CellKey, calc_doc_model::Alignment>) {
+    let (mut merged, mut aligned) = (Vec::new(), BTreeMap::new());
+    if !merges_labels(table) {
+        return (merged, aligned);
+    }
+    let size = |name: &str| table.location.get(name).and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
+    let (header, top, left) = (size("firstHeaderRow"), size("firstDataRow"), size("firstDataCol"));
+    let first = table.area.first();
+    let at = |row: u32, column: u32| CellKey::new(first.sheet(), first.row() + row, first.column() + column).ok().filter(|at| table.area.contains(*at));
+    let empty = calc_doc_model::Alignment { horizontal: Some("center".into()), ..Default::default() };
+    let label = calc_doc_model::Alignment { vertical: Some("center".into()), wrap_text: true, ..empty.clone() };
+    let on = |field: i32, name: &str| usize::try_from(field).ok().and_then(|field| table.fields.get(field))
+        .is_none_or(|field| field.attributes.get(name).is_none_or(|value| !matches!(value.as_str(), "0" | "false")));
+    let indented: BTreeMap<_, _> = label_indents(table).collect();
+    for row in 0..table.area.row_count() {
+        let columns = if row < top { table.area.column_count() } else if indented.is_empty() { left } else { 0 };
+        aligned.extend((0..columns).filter_map(|column| Some((at(row, column)?, empty.clone()))));
+    }
+    aligned.extend(indented.into_iter().map(|(at, indent)| (at, label_alignment(indent))));
+    let tabular = table.row_fields.iter().all(|&field| field >= 0 && !on(field, "outline"));
+    let mut take = |from: Option<CellKey>, to: Option<CellKey>| {
+        let Some(area) = from.zip(to).and_then(|(from, to)| GridArea::new(from, to).ok()) else { return };
+        aligned.insert(area.first(), label.clone());
+        if area.cell_count() > 1 {
+            merged.push(area);
+        }
+    };
+    if tabular && left as usize == table.row_fields.len() {
+        for (line, level, lines, over) in covered_labels(&table.row_items, left) {
+            take(at(top + line, level), at(top + line + lines - 1, level + over - 1));
+        }
+    }
+    if top.checked_sub(header).is_some_and(|levels| levels as usize == table.column_fields.len()) {
+        for (line, level, lines, over) in covered_labels(&table.col_items, top - header) {
+            take(at(header + level, left + line), at(header + level + over - 1, left + line + lines - 1));
+        }
+    }
+    (merged, aligned)
+}
+
+/// The alignment of every label of a PivotTable.
+fn aligned_labels(table: &PivotTable) -> BTreeMap<CellKey, calc_doc_model::Alignment> {
+    if merges_labels(table) {
+        merged_labels(table).1
+    } else {
+        label_indents(table).map(|(at, indent)| (at, label_alignment(indent))).collect()
+    }
+}
+
+/// The merged areas of each worksheet when the tables of `cache` go from `before` to `after`.
+fn label_merges(host: &HostState, before: &PivotState, after: &PivotState, cache: u32) -> Vec<CellEdit> {
+    let labels = |state: &PivotState| -> Vec<GridArea> {
+        state.tables().filter(|table| table.cache_id == cache).flat_map(|table| merged_labels(table).0).collect()
+    };
+    let (old, new) = (labels(before), labels(after));
+    let sheets: BTreeSet<SheetId> = old.iter().chain(&new).map(|area| area.sheet()).collect();
+    sheets.into_iter().filter_map(|sheet| {
+        let now = host.merged_areas(sheet);
+        let mut areas: Vec<_> = now.iter().copied().filter(|area| !old.contains(area) || new.contains(area)).collect();
+        areas.extend(new.iter().filter(|area| area.sheet() == sheet && !now.contains(area)));
+        (areas != now).then_some(CellEdit::Merges { sheet, areas })
+    }).collect()
 }
 
 fn label_alignment(indent: u32) -> calc_doc_model::Alignment {
@@ -978,8 +1070,8 @@ fn label_alignments(
     after: &PivotState,
     cache: u32,
 ) -> BTreeMap<CellKey, Option<calc_doc_model::Alignment>> {
-    let labels = |state: &PivotState| -> BTreeMap<CellKey, u32> {
-        state.tables().filter(|table| table.cache_id == cache).flat_map(label_indents).collect()
+    let labels = |state: &PivotState| -> BTreeMap<CellKey, calc_doc_model::Alignment> {
+        state.tables().filter(|table| table.cache_id == cache).flat_map(aligned_labels).collect()
     };
     let (old, new) = (labels(before), labels(after));
     let styles = host.styles();
@@ -989,11 +1081,11 @@ fn label_alignments(
     };
     let given = |at: CellKey| {
         let own = own(at);
-        old.get(&at).is_some_and(|&indent| own == Some(label_alignment(indent))) || own.is_none()
+        own.is_none() || old.get(&at) == own.as_ref()
     };
     let mut changed: BTreeMap<_, _> = new.iter()
-        .filter(|&(&at, &indent)| given(at) && own(at) != Some(label_alignment(indent)))
-        .map(|(&at, &indent)| (at, Some(label_alignment(indent))))
+        .filter(|&(&at, aligned)| given(at) && own(at).as_ref() != Some(aligned))
+        .map(|(&at, aligned)| (at, Some(aligned.clone())))
         .collect();
     changed.extend(old.keys().filter(|&&at| !new.contains_key(&at) && given(at) && own(at).is_some()).map(|&at| (at, None)));
     changed
@@ -1012,6 +1104,7 @@ fn append_layout_formats(
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
     leave_label_formats(host, before, cache, &mut formats);
+    edits.extend(label_merges(host, before, after, cache));
     append_cell_formats(host, &formats, clear_fills, &label_alignments(host, before, after, cache), styles, edits)
 }
 
@@ -2224,6 +2317,16 @@ fn place_values(table: &mut PivotTable) {
     }
 }
 
+/// Puts a table further down where its report filters need more rows than there are above it.
+pub(crate) fn room_above(table: &mut PivotTable) -> Result<(), String> {
+    let first = table.area.first();
+    let placed = below_pages(first, table.page_places(table.page_fields.len() as u32).1.0)?;
+    if !table.page_fields.is_empty() && placed != first {
+        table.area = GridArea::cell(placed);
+    }
+    Ok(())
+}
+
 /// The size of a table's block of report filters, as the file states it.
 fn count_pages(table: &mut PivotTable) {
     let (_, (rows, columns)) = table.page_places(table.page_fields.len() as u32);
@@ -2274,7 +2377,7 @@ fn page_block_edits(
     let placed = after.tables().find(|table| table.part == before.part);
     let first = placed.unwrap_or(before).area.first();
     let old = page_cells(before, before.area.first(), old_pages.len())?;
-    let new = page_cells(before, first, pages.len())?;
+    let new = page_cells(placed.unwrap_or(before), first, pages.len())?;
     let mut edits: Vec<_> = old.iter().map(|&area| CellEdit::Clear { area }).collect();
     if new.is_empty() {
         return Ok(Some(edits));
@@ -2359,7 +2462,8 @@ fn settle_pages(
         let Some(now) = after.tables().find(|now| now.part == table.part) else { continue };
         let old = if table.collapsed { Vec::new() } else { pages(table) };
         let is_blocked = blocked.iter().any(|(part, _)| *part == table.part);
-        if !is_blocked && old == pages(now) && (old.is_empty() || table.area.first() == now.area.first()) {
+        let places = |table: &PivotTable| (table.area.first(), table.page_places(old.len() as u32));
+        if !is_blocked && old == pages(now) && (old.is_empty() || places(table) == places(now)) {
             continue;
         }
         let new = if is_blocked { Vec::new() } else { pages(now) };
@@ -3623,7 +3727,7 @@ mod label_tests {
                 let Ok(book) = crate::HostSession::open(source, &crate::OpenPolicy::default(), crate::HostOptions::default()) else { continue };
                 let host = book.host();
                 for table in host.model().definitions().pivots().tables() {
-                    let expected: BTreeMap<_, _> = label_indents(table).collect();
+                    let expected = aligned_labels(table);
                     let top = table.location.get("firstDataRow").and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
                     tables += 1;
                     for row in table.area.first().row() + top..=table.area.last().row() {
@@ -3631,7 +3735,7 @@ mod label_tests {
                             let at = CellKey::new(table.area.sheet(), row, table.area.first().column() + column).unwrap();
                             let alignment = host.styles().cell_formats[host.cell_style(at) as usize].alignment.clone()
                                 .filter(|alignment| alignment.horizontal.is_some());
-                            let (excel, ours) = (alignment, expected.get(&at).map(|&indent| label_alignment(indent)));
+                            let (excel, ours) = (alignment, expected.get(&at).cloned());
                             if excel != ours {
                                 let say = |alignment: Option<calc_doc_model::Alignment>| alignment.map(|alignment| alignment.indent.unwrap_or_default());
                                 wrong.push(format!("{path:?} {} row {row} column {column}: Excel {:?}, DNA Calc {:?}", table.name, say(excel), say(ours)));

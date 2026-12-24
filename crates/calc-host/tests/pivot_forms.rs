@@ -161,8 +161,16 @@ fn dc_2y7n7__a_report_filter_without_room_leaves_one_cell_until_there_is_room() 
     assert_eq!(shown(&book), format!("A3:B7: {laid}"));
 }
 
-const FORMS: [&[u8]; 4] = [include_bytes!("fixtures/pivot/forms/forms.xlsx"), include_bytes!("fixtures/pivot/forms/forms2.xlsx"),
-    include_bytes!("fixtures/pivot/forms/forms3.xlsx"), include_bytes!("fixtures/pivot/forms/subtotals.xlsx")];
+const FORMS: [&[u8]; 5] = [include_bytes!("fixtures/pivot/forms/forms.xlsx"), include_bytes!("fixtures/pivot/forms/forms2.xlsx"),
+    include_bytes!("fixtures/pivot/forms/forms3.xlsx"), include_bytes!("fixtures/pivot/forms/subtotals.xlsx"),
+    include_bytes!("fixtures/pivot/forms/options.xlsx")];
+
+/// What the file says of the table's place. The range is the area; the file writes it anew.
+fn place(table: &calc_doc_model::pivot::PivotTable) -> std::collections::BTreeMap<String, String> {
+    let mut place = table.location.clone();
+    place.remove("ref");
+    place
+}
 
 /// Every nonempty cell around the PivotTable with its number format, the table's place, and its rows and columns.
 fn drawn(book: &HostSession, name: &str) -> (Vec<String>, calc_doc_model::pivot::PivotTable) {
@@ -185,15 +193,11 @@ fn drawn(book: &HostSession, name: &str) -> (Vec<String>, calc_doc_model::pivot:
 /// Native-only: opens Excel-saved workbook files of the fixture set.
 fn dc_2y7n7__every_form_of_a_pivot_table_is_laid_out_as_excel_does() {
     let mut wrong = Vec::new();
-    // The range is the area; the file writes it anew.
-    let place = |table: &calc_doc_model::pivot::PivotTable| {
-        let mut place = table.location.clone();
-        place.remove("ref");
-        place
-    };
     for bytes in FORMS {
         let names: Vec<String> = open(bytes).host().model().definitions().pivots().tables().map(|table| table.name.clone()).collect();
         let mut book = open(bytes);
+        // One of the records in options.xlsx is a formula.
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
         for name in names {
             let (cells, saved) = drawn(&book, &name);
             let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotRefresh {
@@ -517,6 +521,97 @@ fn dc_2y7n7__report_filters_stand_across_and_in_columns_as_excel_lays_them() {
             assert_eq!((again.location, arrows(book)), (table.location.clone(), stand(&all)), "{name}");
         }
     }
+}
+
+#[test]
+/// Native-only: opens Excel-saved workbook files of the fixture set.
+fn dc_2y7n7__pivottable_options_make_what_excel_makes() {
+    use calc_host::PivotSettings;
+    let on = |text: &str| Some(text.to_owned());
+    let look = |book: &HostSession, name: &str| {
+        let (mut cells, table) = drawn(book, name);
+        // Beside the table stand formulas on some sheets.
+        cells.retain(|cell| !cell.starts_with('H'));
+        let indents: Vec<_> = (table.area.first().row()..=table.area.last().row()).map(|row| {
+            let at = CellKey::new(table.area.sheet(), row, table.area.first().column()).unwrap();
+            let format = book.host().cell_style(at) as usize;
+            book.host().styles().cell_formats[format].alignment.clone().map(|alignment| (alignment.horizontal, alignment.indent))
+        }).collect();
+        let merges: std::collections::BTreeSet<_> = book.host().merged_areas(table.area.sheet()).iter()
+            .map(|area| (area.first().row(), area.first().column(), area.last().row(), area.last().column())).collect();
+        (cells, table, (indents, merges))
+    };
+    type Change<'a> = &'a dyn Fn(&mut PivotSettings);
+    let cases: [(&str, &str, Change); 20] = [
+        ("P_plain", "P_dash", &|made| made.empty = on("-")),
+        ("P_plain", "P_emptytext", &|made| made.empty = on("none yet")),
+        ("P_plain", "P_emptynumber", &|made| made.empty = on("0")),
+        ("P_dash", "P_emptynothing", &|made| made.empty = on("")),
+        ("P_plain", "P_emptyoff", &|made| made.empty = None),
+        ("P_emptytext", "P_plain", &|made| made.empty = on("")),
+        ("P_dashcount", "P_emptyoffcount", &|made| made.empty = None),
+        ("P_dashaverage", "P_emptyoffaverage", &|made| made.empty = None),
+        ("P_emptyoffaverage", "P_dashaverage", &|made| made.empty = on("-")),
+        ("P_errorplain", "P_errortext", &|made| made.error = on("n/a")),
+        ("P_errorplain", "P_errornothing", &|made| made.error = on("")),
+        ("P_errortext", "P_errordash", &|made| made.empty = on("-")),
+        ("P_errordash", "P_errorplain", &|made| (made.empty, made.error) = (on(""), None)),
+        ("P_indent1", "P_indent0", &|made| made.indent = 0),
+        ("P_indent0", "P_indent3", &|made| made.indent = 3),
+        ("P_indent3", "P_indent1", &|made| made.indent = 1),
+        ("P_plain", "P_merge", &|made| made.merge_labels = true),
+        ("P_merge", "P_plain", &|made| made.merge_labels = false),
+        ("P_classic", "P_mergetabular", &|made| made.merge_labels = true),
+        ("P_plain", "P_plain", &|made| made.several_filters = !made.several_filters),
+    ];
+    let excel = open(FORMS[4]);
+    for (from, wanted, change) in cases {
+        let mut book = open(FORMS[4]);
+        let table = drawn(&book, from).1;
+        let mut settings = calc_host::pivot_settings(&table);
+        change(&mut settings);
+        let edits = calc_host::prepare_pivot_settings(book.host(), table.area.first(), &settings).unwrap();
+        commit(&mut book, edits);
+        let (cells, saved, indents) = look(&excel, wanted);
+        for book in [&open(&super::pivot_m5::saved(&mut book)), &book] {
+            let (now, table, now_indents) = look(book, from);
+            assert_eq!(now, cells, "{wanted} from {from}");
+            assert_eq!(now_indents, indents, "{wanted} from {from}");
+            assert_eq!(calc_host::pivot_settings(&table), settings, "{wanted} from {from}");
+            assert_eq!((table.area.row_count(), table.area.column_count(), place(&table)), (saved.area.row_count(), saved.area.column_count(), place(&saved)), "{wanted} from {from}");
+        }
+    }
+    // Totals, field captions and the place of the report filters.
+    let cases: [(&str, &str, Change); 6] = [
+        ("P_grandnone", "P_grandrows", &|made| made.row_totals = true),
+        ("P_grandnone", "P_grandcolumns", &|made| made.column_totals = true),
+        ("P_page3full", "P_page3over", &|made| made.filters_across = true),
+        ("P_page3full", "P_page3wrap2", &|made| made.filters_per_line = 2),
+        ("P_page3over", "P_page3overwrap2", &|made| made.filters_per_line = 2),
+        ("P_page3overwrap2", "P_page3full", &|made| (made.filters_across, made.filters_per_line) = (false, 0)),
+    ];
+    for (from, wanted, change) in cases {
+        let mut book = open(FORMS[0]);
+        let table = drawn(&book, from).1;
+        let (cells, saved) = drawn(&book, wanted);
+        let mut settings = calc_host::pivot_settings(&table);
+        change(&mut settings);
+        let edits = calc_host::prepare_pivot_settings(book.host(), table.area.first(), &settings).unwrap();
+        commit(&mut book, edits);
+        for book in [&open(&super::pivot_m5::saved(&mut book)), &book] {
+            let (now, table) = drawn(book, from);
+            assert_eq!(now, cells, "{wanted} from {from}");
+            let size = |table: &calc_doc_model::pivot::PivotTable| (table.area.row_count(), table.area.column_count());
+            assert_eq!((size(&table), place(&table)), (size(&saved), place(&saved)), "{wanted} from {from}");
+        }
+    }
+    // A name that is taken, and nothing to change.
+    let book = open(FORMS[4]);
+    let table = drawn(&book, "P_plain").1;
+    let settings = calc_host::pivot_settings(&table);
+    let prepare = |settings: &PivotSettings| calc_host::prepare_pivot_settings(book.host(), table.area.first(), settings);
+    assert!(prepare(&settings).unwrap().is_empty());
+    assert!(prepare(&PivotSettings { name: String::new(), ..settings }).is_err());
 }
 
 fn lay_named(book: &mut HostSession, name: &str, rows: &[i32], columns: &[i32]) {
