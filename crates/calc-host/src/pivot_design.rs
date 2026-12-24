@@ -483,7 +483,10 @@ pub fn prepare_pivot_field(host: &HostState, at: CellKey, field: u32, look: &Piv
         for (function, flag) in FUNCTIONS {
             set(saved, flag, matches!(&look.subtotals, PivotFieldSubtotals::Chosen(chosen) if chosen.contains(&function)), false);
         }
-        set(saved, "compact", look.form == PivotForm::Compact, true);
+        // A tabular field keeps the flag, which has no say there (Excel 16.0.20625, forms/subtotals.xlsx P15).
+        if look.form != PivotForm::Tabular {
+            set(saved, "compact", look.form == PivotForm::Compact, true);
+        }
         set(saved, "outline", look.form != PivotForm::Tabular, true);
         set(saved, "subtotalTop", look.subtotals_on_top, true);
         set(saved, "fillDownLabels", look.repeats_labels, false);

@@ -20,6 +20,7 @@ pub(super) type Entry = (&'static str, Cow<'static, str>);
 const FILTER: &str = "grid.cell-menu-filter";
 const SORT: &str = "grid.cell-menu-sort";
 const SUMMARIZE: &str = "grid.cell-menu-summarize";
+const SHOW: &str = "grid.cell-menu-show-values";
 const CLEAR: &str = "grid.clear-column-filter";
 const REAPPLY: &str = "grid.reapply-filter";
 const FILTER_ITEMS: [(Item, CellFilter); 4] = [
@@ -114,6 +115,7 @@ impl Submenu {
         match self.parent {
             FILTER => "Filter",
             SUMMARIZE => "Summarize Values By",
+            SHOW => "Show Values As",
             _ => "Sort",
         }
     }
@@ -121,6 +123,8 @@ impl Submenu {
     fn items(self, session: Session) -> Vec<Entry> {
         let items = if self.parent == SUMMARIZE {
             super::pivot_menu::summaries()
+        } else if self.parent == SHOW {
+            super::pivot_menu::shows()
         } else if let Some(cell) = pivot(session) {
             super::pivot_menu::sorts(&cell)
         } else if self.parent == FILTER {
@@ -136,8 +140,8 @@ impl Submenu {
 
 /// The entries as the menu shows them.
 fn rows(session: Session, items: impl IntoIterator<Item = Entry>) -> Vec<Row> {
-    let current = pivot(session).and_then(|cell| super::pivot_menu::ticked(session, &cell));
-    items.into_iter().map(|(command, label)| Row { command, label, off: disabled(session, command), checked: Some(command) == current }).collect()
+    let cell = pivot(session);
+    items.into_iter().map(|(command, label)| Row { command, label, off: disabled(session, command), checked: cell.as_ref().is_some_and(|cell| super::pivot_menu::ticked(session, cell, command)) }).collect()
 }
 
 /// What the PivotTable says of the cell whose menu is open.
@@ -164,7 +168,7 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
                     insert_delete::DELETE => !allowed.delete_rows && !allowed.delete_columns,
                     format_cells::OPEN => !allowed.format_cells,
                     hyperlink::OPEN => menu.locked || !allowed.insert_hyperlinks,
-                    super::pivot_menu::REFRESH | super::pivot_menu::REMOVE | SUMMARIZE => true,
+                    super::pivot_menu::REFRESH | super::pivot_menu::REMOVE | SUMMARIZE | SHOW => true,
                     paste_special::OPEN | "grid.clear-contents" | super::column_entries::OPEN | define_name::OPEN => menu.locked,
                     _ => false,
                 };
@@ -197,7 +201,7 @@ fn expand(session: Session, parent: &'static str, keyboard: bool) {
     {
         return;
     }
-    if !matches!(parent, FILTER | SORT | SUMMARIZE) {
+    if !matches!(parent, FILTER | SORT | SUMMARIZE | SHOW) {
         if !keyboard && branch.get_untracked().is_some() {
             branch.set(None);
             focus_item_in(COMPONENT, parent);
@@ -274,7 +278,7 @@ fn current_items(session: Session) -> Vec<Entry> {
 }
 
 fn items(session: Session) -> impl Iterator<Item = Entry> {
-    let pivot = pivot(session).map(|cell| super::pivot_menu::items(session, &cell, COPY, SORT, SUMMARIZE));
+    let pivot = pivot(session).map(|cell| super::pivot_menu::items(session, &cell, [COPY, SORT, SUMMARIZE, SHOW]));
     let read_only = session
         .summary()
         .is_some_and(|book| book.capabilities.read_only);
@@ -532,7 +536,7 @@ fn choose(session: Session, action: &'static str) -> Result<(), String> {
     if disabled(session, action).is_some() {
         return Ok(());
     }
-    if matches!(action, FILTER | SORT | SUMMARIZE) {
+    if matches!(action, FILTER | SORT | SUMMARIZE | SHOW) {
         expand(session, action, true);
         return Ok(());
     }
@@ -729,7 +733,7 @@ pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet
                 move || rows(session, items(session)),
                 run,
                 move |id| {
-                    matches!(id, FILTER | SORT | SUMMARIZE)
+                    matches!(id, FILTER | SORT | SUMMARIZE | SHOW)
                         .then(|| branch.get().is_some_and(|open| open.parent == id))
                 },
                 move |id| expand(session, id, false),

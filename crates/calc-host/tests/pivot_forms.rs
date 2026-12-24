@@ -723,6 +723,9 @@ fn dc_2y7n7__field_settings_give_a_row_field_chosen_subtotals_a_name_and_a_layou
     assert_eq!(shown(&book), "A3:C13: Area|Product|Sum of Amount / North|Ink|20 / North|Pen|70 / North Count||3 / South|Ink|40 / \
         South|Pen|110 / South Count||3 / West|Ink|70 / West|Pen|50 / West Count||2 / Grand Total||360");
     design(&mut book, PivotForm::Compact);
+    // Alone in tabular form, it shares the header with the others (Excel's P15).
+    set(&mut book, 0, &PivotFieldLook { caption: Some("Area".into()), form: PivotForm::Tabular, ..automatic.clone() });
+    assert!(shown(&book).starts_with("A3:C13: Row Labels|Product|Sum of Amount / North|Ink|20 / |Pen|70 / North Total||90 / "), "{}", shown(&book));
     // With the values' names inside the rows, each function has a line for each value field.
     set(&mut book, 0, &chosen(&["sum", "average"]));
     lay(&mut book, &[0, 1, -2], &[], &[(Some(0), 3), (None, 4)], &[]);

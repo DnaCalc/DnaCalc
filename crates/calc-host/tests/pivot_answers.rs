@@ -382,13 +382,15 @@ fn dc_2y7n7__sort_from_a_cell_orders_its_row_by_the_values_of_its_column() {
 
     // A label orders its own field by the labels; a total's caption and the headers order nothing.
     let label = from(&mut book, "A7", false);
-    assert_eq!(label, calc_host::PivotCell { value: None, label: Some(0), sort: Some(calc_host::PivotCellSort {
+    assert_eq!(label, calc_host::PivotCell { value: None, heading: false, label: Some(0), sort: Some(calc_host::PivotCellSort {
         field: 0, content: calc_host::ColumnContent::Text, sorted: Some(false),
     }) });
     assert_eq!(super::pivot_filters::cell(&book, at(sheet, "A7")), "East");
     assert_eq!(calc_host::pivot_cell(book.host(), at(sheet, "C6")).unwrap().sort.unwrap().field, 2);
-    for none in ["A6", "A5", &format!("A{}", table(&book).area.last().row())] {
-        assert_eq!(calc_host::pivot_cell(book.host(), at(sheet, none)), Some(calc_host::PivotCell { value: None, label: None, sort: None }), "{none}");
+    let name = calc_host::pivot_cell(book.host(), at(sheet, "A5")).unwrap();
+    assert_eq!((name.value, name.heading, name.sort), (Some(0), true, None));
+    for none in ["A6", &format!("A{}", table(&book).area.last().row())] {
+        assert_eq!(calc_host::pivot_cell(book.host(), at(sheet, none)), Some(calc_host::PivotCell { value: None, heading: false, label: None, sort: None }), "{none}");
     }
     assert_eq!(calc_host::pivot_cell(book.host(), at(sheet, "J40")), None);
 }

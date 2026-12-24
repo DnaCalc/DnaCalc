@@ -109,6 +109,7 @@ impl EngineState {
             )
             .expect("linked input identity exhausted");
         let mut sheets = Vec::new();
+        let validation = self.validation(&inputs);
         for sheet in inputs.sheets() {
             let mut cells = BTreeMap::new();
             let mut blank_proven = inputs
@@ -135,8 +136,8 @@ impl EngineState {
                         calculation: None,
                     }),
                     CellInput::Formula(_) => {
-                        let value = self
-                            .validated_result(&inputs, at)
+                        let value = validation
+                            .result(at)
                             .and_then(|_| self.result(at))
                             .and_then(FormulaResult::calculated)
                             .map(|(value, calculation)| LinkedValue {
@@ -152,7 +153,7 @@ impl EngineState {
                 cells.insert((at.row(), at.column()), value);
             }
             for spill in self.spills().filter(|s| s.anchor().sheet() == sheet.id()) {
-                let valid = self.validated_result(&inputs, spill.anchor()).is_some();
+                let valid = validation.result(spill.anchor()).is_some();
                 let calculation = self
                     .result(spill.anchor())
                     .and_then(FormulaResult::calculated)
