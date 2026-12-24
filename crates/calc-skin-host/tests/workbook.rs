@@ -861,6 +861,35 @@ fn replacements_refuse_previous_workbook_drafts_and_old_history() {
     );
 }
 
+/// A script's workbook (openpyxl, which writes no values) calculates as the page opens it, chosen in the browser
+/// (`staged` false) or in the desktop app, which knows its folder.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_workbook_written_by_a_script_is_calculated_as_the_page_opens_it() {
+    let bytes = include_bytes!("../../calc-host/tests/fixtures/uncalculated/openpyxl.xlsx").to_vec();
+    for staged in [false, true] {
+        let (host, _) = workbook();
+        let port = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        port.welcome().unwrap();
+        if staged {
+            host.stage_desktop_file(
+                "Script.xlsx".into(),
+                "/home/someone/Script.xlsx".into(),
+                bytes.clone(),
+                calc_host_vba::FileOrigin::Local,
+            );
+        }
+        let open = port.handle(Packet {
+            envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Open { name: "Script.xlsx".into() })),
+            bytes: Some(bytes.clone()),
+        });
+        assert!(matches!(open.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))));
+        assert!(host.has_pending_calculation(), "staged {staged}");
+        while host.advance() {}
+        assert_eq!(ask(&port, query::CalcState).activity, query::CalcActivity::Done);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn suspended_screen_updates_resume_as_one_frame() {

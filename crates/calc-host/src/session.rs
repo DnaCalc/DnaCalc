@@ -745,7 +745,7 @@ impl HostSession {
         {
             return;
         }
-        self.cancel_calculation();
+        self.stop_calculation_for_new_context();
         if self.host.model.definitions().workbook_name() != Some(name) {
             self.file_location = None;
             self.host.set_file(None);
@@ -772,7 +772,7 @@ impl HostSession {
         }
         let name_start = full_name.rfind(['/', '\\']).map_or(0, |index| index + 1);
         let (folder, name) = full_name.split_at(name_start);
-        self.cancel_calculation();
+        self.stop_calculation_for_new_context();
         self.host.set_file(Some(calc_fml::WorkbookFile {
             folder: (!folder.is_empty()).then(|| folder.to_owned()),
             name: name.to_owned(),
@@ -812,7 +812,7 @@ impl HostSession {
         if self.host.application.as_ref() == Some(&application) {
             return;
         }
-        self.cancel_calculation();
+        self.stop_calculation_for_new_context();
         self.host.set_application(Some(application));
     }
 
@@ -870,8 +870,8 @@ impl HostSession {
 
     /// Opens a new session and assigns its file identity before its first calculation.
     ///
-    /// Rebinding on a file identity change cancels active work. A new session resumes
-    /// the workbook's own calculation mode, including deferral of what-if data tables.
+    /// The workbook's own calculation mode decides whether it calculates, including deferral of
+    /// what-if data tables.
     pub fn open_named(
         source: Arc<dyn PackageRead>,
         policy: &OpenPolicy,
@@ -881,7 +881,6 @@ impl HostSession {
         let mut session = Self::open(source, policy, options)?;
         let macro_enabled = session.host.model.definitions().macro_enabled();
         session.set_file_identity(name, macro_enabled);
-        session.host.calculation_cancelled = false;
         Ok(session)
     }
 
@@ -975,6 +974,14 @@ impl HostSession {
         value: calc_doc_model::value::CalcValue,
     ) -> calc_engine::contract::AsyncDisposition {
         self.host.complete_async(token, value)
+    }
+
+    /// Drops the calculation in progress, whose formulas may read the name, folder or directory that is about to
+    /// change. It isn't the person's Cancel: under automatic calculation what is left to calculate still is.
+    fn stop_calculation_for_new_context(&mut self) {
+        let cancelled = self.host.calculation_cancelled;
+        self.cancel_calculation();
+        self.host.calculation_cancelled = cancelled;
     }
 
     /// Cancels scheduled or retained calculation and revokes its continuation handles.
