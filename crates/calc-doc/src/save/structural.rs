@@ -91,29 +91,50 @@ const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/20
 
 /// The relationship types of a worksheet whose targets hold no position of its cells (an OLE object's embedded data,
 /// `oleObject` or `package`, and an ActiveX control's part, `control`, dc-zjsg.8: their places are their anchors and
-/// VML shapes, an ActiveX control's linked cell and list range its `controlPr`'s attributes, as Excel writes them; a query's cells are
-/// a defined name or a table).
+/// VML shapes, an ActiveX control's linked cell and list range its `controlPr`'s attributes, as Excel writes them).
 const HELD_KINDS: [&str; 9] = [
     "printerSettings",
     "hyperlink",
     "image",
     "customProperty",
     "pivotTable",
-    "queryTable",
     "oleObject",
     "package",
     "control",
+    // Where a query's result stands is a defined name, which moves (columns: see `axis_edit_refusal`).
+    "queryTable",
 ];
+
+/// Why rows or columns (`axis`) of the sheet of `part` cannot be inserted or deleted, judged before the edit: a query's
+/// result stands on it, whose columns the query's part lists, or a part that is not moved with the cells.
+pub(crate) fn axis_edit_refusal(package: &Package, part: &str, axis: Axis) -> Option<SaveRefusal> {
+    for relationship in package.relationships_of(Some(part))?.items() {
+        if relationship.mode == TargetMode::External
+            || relationship.resolved.as_deref().is_none_or(|target| package.part(target).is_none())
+        {
+            continue;
+        }
+        let kind = relationship.kind.strip_prefix(RELATIONSHIPS).unwrap_or(&relationship.kind);
+        if kind == "queryTable" && axis == Axis::Columns {
+            return Some(not_moved(part, "a query's columns"));
+        }
+        if !MOVED_KINDS.contains(&kind) && !HELD_KINDS.contains(&kind) && relationship.kind != THREADED_COMMENT_KIND {
+            return Some(not_moved(part, format!("a relationship of type {}", relationship.kind)));
+        }
+    }
+    None
+}
+
+/// The types of a sheet's relationships whose parts move with its cells.
+const MOVED_KINDS: [&str; 5] = ["comments", "drawing", "table", "vmlDrawing", "ctrlProp"];
 const THREADED_COMMENT_KIND: &str =
     "http://schemas.microsoft.com/office/2017/10/relationships/threadedComment";
 
 /// The worksheet elements whose positions this save does not move: refused on an edited sheet.
 /// (`controls` and `oleObjects` are moved: their anchors and an ActiveX control's links here, a form control's
 /// ctrlProp part and the VML shapes in their own passes, dc-zjsg.8.)
-const NOT_MOVED: [&str; 5] = [
+const NOT_MOVED: [&str; 3] = [
     "scenarios",
-    "dataConsolidate",
-    "customSheetViews",
     "smartTags",
     "webPublishItems",
 ];
@@ -302,9 +323,38 @@ fn anchor_of(sheet: SheetId, sqref: Option<&str>) -> CellKey {
 /// (column, style).
 type AboveRow = ((usize, usize), Vec<(u32, String)>);
 
-/// The formulas of an element's children (text, range) and its area, while an extension list is
-/// read.
-type ExtensionFrame = (Vec<(String, (usize, usize))>, Option<String>);
+/// An element that is open while an extension list is read.
+#[derive(Default)]
+struct ExtensionFrame {
+    name: String,
+    /// Its start tag's range.
+    tag: (usize, usize),
+    /// Whether it states how many children it has.
+    counted: bool,
+    /// The formulas of its children (text, range).
+    formulas: Vec<(String, (usize, usize))>,
+    /// Its area.
+    sqref: Option<String>,
+    /// Its child elements that stay and that go.
+    kept: u32,
+    removed: u32,
+    /// Whether the edit deletes all its cells.
+    deleted: bool,
+}
+
+/// The items of a worksheet's extensions that go when all their cells are deleted, and the elements that go when
+/// nothing is left in them.
+const EXTENSION_ITEMS: [&str; 5] =
+    ["conditionalFormatting", "dataValidation", "sparkline", "ignoredError", "protectedRange"];
+const EXTENSION_LISTS: [&str; 7] = [
+    "conditionalFormattings",
+    "dataValidations",
+    "sparklines",
+    "sparklineGroups",
+    "ignoredErrors",
+    "protectedRanges",
+    "ext",
+];
 
 /// What one edit's pass over a worksheet part made.
 #[derive(Default)]
@@ -432,7 +482,8 @@ impl<'a, 'r> Pass<'a, 'r> {
                         }
                         (true, true, "autoFilter") => self.auto_filter(&element, span)?,
                         (true, true, "sortState") => self.sort_state(&element, span)?,
-                        (true, true, "sheetViews") => self.sheet_views()?,
+                        (true, true, "sheetViews" | "customSheetViews") => self.sheet_views()?,
+                        (true, true, "dataConsolidate") => self.consolidation(span)?,
                         (true, _, "extLst") => self.extensions()?,
                         (true, _, "controls" | "oleObjects") => self.control_anchors()?,
                         (false, _, "AlternateContent")
@@ -854,7 +905,26 @@ impl<'a, 'r> Pass<'a, 'r> {
         Ok(())
     }
 
-    /// The sheet's views: each view's and pane's `topLeftCell`, and each selection's
+    /// The sheet's consolidation stays: its sources are areas of other sheets and workbooks. One of this sheet, which
+    /// would have to move, is refused.
+    fn consolidation(&mut self, span: (usize, usize)) -> Result<(), SaveRefusal> {
+        let end = self.reader.element_end()?;
+        let name = self.rewrite.root.sheet_by_id(self.sheet).map(|sheet| sheet.name().text().to_string_lossy());
+        let mut reader = self.source()[span.0..end].split(|byte| *byte == b'<').map(String::from_utf8_lossy);
+        let own = reader.any(|tag| {
+            tag.contains("dataRef ")
+                && (!tag.contains("sheet=")
+                    || name.as_ref().is_some_and(|name| {
+                        crate::load::sheet_names::names_a_sheet(&tag, std::slice::from_ref(name))
+                    }))
+        });
+        if own {
+            return Err(not_moved(self.part, "the worksheet's dataConsolidate"));
+        }
+        Ok(())
+    }
+
+    /// The sheet's views, the custom ones too: each view's and pane's `topLeftCell`, and each selection's
     /// `activeCell` and `sqref`, moved; a deleted position lands on the position after the
     /// deleted band, a deleted selection on its active cell.
     fn sheet_views(&mut self) -> Result<(), SaveRefusal> {
@@ -865,6 +935,18 @@ impl<'a, 'r> Pass<'a, 'r> {
                     let empty = RawTag::parse(&self.source()[tag.0..tag.1]).is_empty();
                     let main = element.name.namespace.as_deref() == Some(MAIN_NAMESPACE);
                     let local = element.name.local.as_str();
+                    // A custom view has page breaks and a filter of its own.
+                    match (main, local, self.edit.axis()) {
+                        (true, "rowBreaks", Axis::Rows) | (true, "colBreaks", Axis::Columns) => {
+                            self.breaks(tag)?;
+                            continue;
+                        }
+                        (true, "autoFilter", _) => {
+                            self.auto_filter(&element, tag)?;
+                            continue;
+                        }
+                        _ => {}
+                    }
                     let cell = |name: &str| {
                         element
                             .attribute(name)
@@ -878,7 +960,7 @@ impl<'a, 'r> Pass<'a, 'r> {
                     };
                     let mut changes: Vec<(&str, String)> = Vec::new();
                     if main
-                        && matches!(local, "sheetView" | "pane")
+                        && matches!(local, "sheetView" | "customSheetView" | "pane")
                         && let Some(at) = cell("topLeftCell")
                         && place(at) != at
                     {
@@ -928,11 +1010,10 @@ impl<'a, 'r> Pass<'a, 'r> {
 
     /// The worksheet's extensions (`extLst`): every formula (`xm:f`) rewritten, relative to the
     /// top-left cell of the area (`xm:sqref`) of the item it belongs to, and on the edited sheet
-    /// every area moved. An area the edit deletes entirely is refused: the item it belongs to
-    /// would have to go, with its container's count.
+    /// every area moved. An item whose cells the edit deletes goes, and a list left empty.
     fn extensions(&mut self) -> Result<(), SaveRefusal> {
         // For each element open: the formulas of its children (text, range) and its area.
-        let mut frames: Vec<ExtensionFrame> = vec![(Vec::new(), None)];
+        let mut frames: Vec<ExtensionFrame> = vec![ExtensionFrame::default()];
         loop {
             match self.reader.expect()? {
                 (XmlEvent::Start(element), tag) => {
@@ -941,7 +1022,7 @@ impl<'a, 'r> Pass<'a, 'r> {
                         "f" if ours => {
                             let (text, range) = self.content(tag)?;
                             if let Some(frame) = frames.last_mut() {
-                                frame.0.push((text, range));
+                                frame.formulas.push((text, range));
                             }
                         }
                         "sqref" if ours => {
@@ -953,34 +1034,61 @@ impl<'a, 'r> Pass<'a, 'r> {
                                         self.replace(range, moved.as_bytes())
                                     }
                                     Some(_) => {}
-                                    None => {
-                                        return Err(not_moved(
-                                            self.part,
-                                            "an extension's item whose cells the edit deletes",
-                                        ));
-                                    }
+                                    None => match frames.last_mut() {
+                                        Some(item) if EXTENSION_ITEMS.contains(&item.name.as_str()) => {
+                                            item.deleted = true;
+                                        }
+                                        _ => {
+                                            return Err(not_moved(
+                                                self.part,
+                                                "an extension's item whose cells the edit deletes",
+                                            ));
+                                        }
+                                    },
                                 }
                             }
                             if let Some(frame) = frames.last_mut() {
-                                frame.1 = Some(sqref);
+                                frame.sqref = Some(sqref);
                             }
                         }
                         _ => {
                             if RawTag::parse(&self.source()[tag.0..tag.1]).is_empty() {
                                 self.reader.expect()?;
+                                if let Some(frame) = frames.last_mut() {
+                                    frame.kept += 1;
+                                }
                             } else {
-                                frames.push((Vec::new(), None));
+                                frames.push(ExtensionFrame {
+                                    name: element.name.local.to_string(),
+                                    tag,
+                                    counted: element.attribute("count").is_some(),
+                                    ..ExtensionFrame::default()
+                                });
                             }
                         }
                     }
                 }
                 (XmlEvent::Text(_), _) => {}
-                (XmlEvent::End(_), _) => {
-                    let Some((formulas, sqref)) = frames.pop() else {
+                (XmlEvent::End(_), (_, end)) => {
+                    let Some(frame) = frames.pop() else {
                         return Ok(());
                     };
-                    let at = anchor_of(self.sheet, sqref.as_deref());
-                    for (text, range) in formulas {
+                    if let Some(parent) = frames.last_mut() {
+                        let emptied = frame.removed > 0
+                            && (frame.name == "sparklineGroup"
+                                || (frame.kept == 0 && EXTENSION_LISTS.contains(&frame.name.as_str())));
+                        if frame.deleted || emptied {
+                            parent.removed += 1;
+                            self.replace_whole((frame.tag.0, end), b"");
+                            continue;
+                        }
+                        parent.kept += 1;
+                        if frame.removed > 0 && frame.counted {
+                            self.retag(frame.tag, &[("count", Some(&frame.kept.to_string()))]);
+                        }
+                    }
+                    let at = anchor_of(self.sheet, frame.sqref.as_deref());
+                    for (text, range) in frame.formulas {
                         let units = crate::load::strings::decode(&text);
                         let text = String::from_utf16_lossy(&units);
                         if let Some(rewritten) = self.rewrite.relative(&text, at) {
@@ -1311,8 +1419,33 @@ impl<'a, 'r> Pass<'a, 'r> {
         loop {
             match self.reader.expect()? {
                 (XmlEvent::Start(cell), _) => {
-                    if cell.name.is(MAIN_NAMESPACE, "c") && cell.attribute("t") == Some("s") {
-                        self.out.strings_removed += 1;
+                    if cell.name.is(MAIN_NAMESPACE, "c") {
+                        if cell.attribute("t") == Some("s") {
+                            self.out.strings_removed += 1;
+                        }
+                        self.deleted_cell_end()?;
+                    } else {
+                        self.reader.element_end()?;
+                    }
+                }
+                (XmlEvent::Text(_), _) => {}
+                (XmlEvent::End(_), (_, end)) => return Ok(end),
+            }
+        }
+    }
+
+    /// Reads to the end of a cell the edit deletes, whose start tag was just read; returns the offset after it. A
+    /// shared formula's group whose master goes with the cell is written cell by cell.
+    fn deleted_cell_end(&mut self) -> Result<usize, SaveRefusal> {
+        loop {
+            match self.reader.expect()? {
+                (XmlEvent::Start(child), _) => {
+                    if child.name.is(MAIN_NAMESPACE, "f")
+                        && child.attribute("t") == Some("shared")
+                        && child.attribute("ref").is_some()
+                        && let Some(group) = child.attribute("si").and_then(|si| collapsed(si).parse::<u32>().ok())
+                    {
+                        self.out.unshared.insert(group);
                     }
                     self.reader.element_end()?;
                 }
@@ -1342,7 +1475,7 @@ impl<'a, 'r> Pass<'a, 'r> {
                 self.reader.expect()?;
                 tag.1
             } else {
-                self.reader.element_end()?
+                self.deleted_cell_end()?
             };
             if element.attribute("t") == Some("s") {
                 self.out.strings_removed += 1;
@@ -2244,6 +2377,10 @@ pub(super) fn moved(
         };
         for relationship in relationships.items() {
             if relationship.mode == TargetMode::External {
+                continue;
+            }
+            // A relationship to a part the package lacks says nothing to move.
+            if relationship.resolved.as_deref().is_none_or(|target| package.part(target).is_none()) {
                 continue;
             }
             let kind = relationship
