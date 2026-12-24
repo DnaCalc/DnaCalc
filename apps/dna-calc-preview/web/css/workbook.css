@@ -1776,6 +1776,10 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-bar-menu .dna-bar-menu[data-side=end] { inset-inline: auto 100%; }
 .dna-bar-menu [data-kind="menu"] > .dna-bar-item::after { content: "▸"; margin-inline-start: 1rem; }
 
+/* A menu whose rows CalcForms draws (dna-kit's menu_form.rs). */
+.dna-workbook .dna-bar-menu[data-form] { display: block; padding: 0; border: 0; min-inline-size: 0; max-block-size: none; overflow: visible; }
+.dna-bar-menu .dna-menu-anchor { position: absolute; inset-inline: 0; display: block; block-size: 0; }
+
 /* A ribbon tab is one CalcForms form (dna-kit's ribbon_form.rs). Over it the page draws what opens from it. */
 .dna-ribbon-panel .dna-bar, .dna-ribbon-panel .dna-ribbon-form { position: relative; min-block-size: 0; padding: 0; border: 0; background: none; }
 /* Every tab is as high as the highest, so the worksheet stays where it is when the tab changes. */

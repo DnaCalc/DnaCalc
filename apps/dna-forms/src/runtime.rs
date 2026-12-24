@@ -3,7 +3,7 @@
 //! [`Board`] is one form in it. It holds the [`Form`] as CalcForms has it, so that the next one
 //! costs only its differences.
 
-use crate::form::{Arrow, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, Pick, Value};
+use crate::form::{Arrow, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, MenuRow, Pick, Value};
 use calc_form_drawing::PageLetters;
 use calcforms_calcvba_adapter::{extra, office};
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
@@ -335,6 +335,7 @@ impl Board {
                     ("RibbonButton", format!("{}{}", arrow_code(*arrow), if *large { " large" } else { "" }))
                 }
                 Kind::RibbonGroup => ("RibbonGroup", String::new()),
+                Kind::Menu => ("MenuList", String::new()),
             };
             let [x, y, w, h] = placed(form, control);
             self.runtime.call(
@@ -380,6 +381,10 @@ impl Board {
     }
 
     fn fill(&self, control: &Control) -> Result<()> {
+        if control.kind == Kind::Menu {
+            let rows: Vec<String> = control.menu.iter().map(|row| self.menu_line(row)).collect();
+            return self.runtime.call("SetMenu", &[text(&control.id), text(&rows.join("\n"))]).map(drop);
+        }
         if control.items.is_empty() && self.form.controls.iter().all(|old| old.id != control.id || old.items.is_empty()) {
             return Ok(());
         }
@@ -408,13 +413,46 @@ impl Board {
 
     fn picture(&self, control: &Control) -> Result<()> {
         let Some(source) = &control.picture else { return Ok(()) };
-        // The button scales it to its own size. An SVG file by itself has no text color to take over.
+        self.runtime.call("SetPicture", &[text(&control.id), text(&self.kept(source))]).map(drop)
+    }
+
+    /// The text that names an SVG picture in CalcForms.
+    fn kept(&self, source: &str) -> String {
+        // The control scales it to its own size. An SVG file by itself has no text color to take over.
         let source = source.replace("currentColor", &format!("#{:06X}", self.runtime.look.get().ink));
-        let (_, picture) = Picture::keep_svg(&source, 24.0, 24.0);
-        self.runtime.call("SetPicture", &[text(&control.id), text(&picture.text())]).map(drop)
+        Picture::keep_svg(&source, 24.0, 24.0).1.text()
+    }
+
+    /// A row for `SetMenu` of Host.bas.
+    fn menu_line(&self, row: &MenuRow) -> String {
+        let clean = |text: &str| text.replace(['\n', '\t'], " ");
+        let item = match row {
+            MenuRow::Line => return "-".into(),
+            MenuRow::Heading(caption) => return format!("h\t{}", clean(caption)),
+            MenuRow::Item(item) => item,
+        };
+        // CalcForms has the access key after an &, and && for an & itself.
+        let same = |letter: char| item.key.is_some_and(|key| key.to_lowercase().eq(letter.to_lowercase()));
+        let access = item.caption.chars().position(same);
+        let mut caption = String::new();
+        for (at, letter) in clean(&item.caption).chars().enumerate() {
+            if letter == '&' || access == Some(at) {
+                caption.push('&');
+            }
+            caption.push(letter);
+        }
+        let words = [(!item.enabled, 'd'), (item.checked, 'c'), (item.submenu.is_some(), 's'), (item.submenu == Some(true), 'o')];
+        let words: String = words.iter().filter(|word| word.0).map(|word| word.1).collect();
+        let picture = item.picture.as_ref().map(|source| self.kept(source)).unwrap_or_default();
+        format!("r\t{}\t{caption}\t{}\t{words}\t{picture}", item.id, clean(&item.shortcut))
     }
 
     fn set(&self, control: &Control) -> Result<()> {
+        if control.kind == Kind::Menu {
+            let Value::Rows(rows) = &control.value else { return Ok(()) };
+            let row = rows.first().filter(|row| **row < control.menu.len()).map_or(-1, |row| *row as i32);
+            return self.runtime.call("MarkRow", &[text(&control.id), whole(row)]).map(drop);
+        }
         let value = match (&control.kind, &control.value) {
             (Kind::Label { .. } | Kind::Group | Kind::Button { .. } | Kind::Spin | Kind::Hole | Kind::RibbonGroup, _) | (_, Value::None) => return Ok(()),
             (_, Value::Text(value)) => value.replace('\n', "\r\n"),
@@ -480,6 +518,14 @@ impl Board {
             }
             if old.items != new.items {
                 self.fill(new)?;
+            }
+            if old.menu != new.menu {
+                if with_closed(&old.menu) == with_closed(&new.menu) {
+                    let open = new.menu.iter().position(is_open).map_or(-1, |row| row as i32);
+                    self.runtime.call("OpenSubmenu", &[id(), whole(open)])?;
+                } else {
+                    self.fill(new)?;
+                }
             }
             // New rows leave no row chosen.
             if old.value != new.value || old.items != new.items {
@@ -664,6 +710,15 @@ impl Board {
     pub fn enter(&mut self, id: &str, value: &str) -> Result<Vec<Event>> {
         let Some(at) = self.form.controls.iter().position(|control| control.id == id) else { return Ok(Vec::new()) };
         let control = &self.form.controls[at];
+        if control.kind == Kind::Menu {
+            let row = value.parse::<usize>().ok().and_then(|row| Some((row, item(control.menu.get(row)?)?)));
+            let Some((row, item)) = row.filter(|(_, item)| item.enabled && control.enabled) else { return Ok(Vec::new()) };
+            let id = id.to_owned();
+            return Ok(vec![match item.submenu {
+                Some(_) => Event::Submenu { top: self.menu_tops(control)?[row], id, row: item.id.clone(), by_pointer: false },
+                None => Event::Chosen { id, row: item.id.clone() },
+            }]);
+        }
         let value = match control.kind {
             Kind::Text { .. } | Kind::Combo => Value::Text(value.into()),
             Kind::Palette { .. } => {
@@ -717,6 +772,26 @@ impl Board {
                     events.extend(rows().first().map(|row| Event::Opened { id: id.into(), row: *row }));
                     continue;
                 }
+                "chosen" => {
+                    events.push(Event::Chosen { id: id.into(), row: value.into() });
+                    continue;
+                }
+                "submenu" => {
+                    let mut parts = value.splitn(3, ',');
+                    let by_pointer = parts.next() == Some("1");
+                    let top = parts.next().and_then(|top| top.parse::<f64>().ok()).unwrap_or_default() / 100.0;
+                    let row = parts.next().unwrap_or_default().into();
+                    events.push(Event::Submenu { id: id.into(), row, top, by_pointer });
+                    continue;
+                }
+                "submenuleft" => {
+                    events.push(Event::SubmenuLeft { id: id.into() });
+                    continue;
+                }
+                "leave" => {
+                    events.push(Event::LeftMenu { id: id.into(), escape: value == "1" });
+                    continue;
+                }
                 "text" => Value::Text(value.replace('\u{1}', "\n")),
                 "flag" => Value::Flag((!value.is_empty()).then_some(value == "1")),
                 "rows" => Value::Rows(rows()),
@@ -744,6 +819,38 @@ impl Board {
             events.push(Event::Changed { id: id.into(), value: changed });
         }
         Ok(events)
+    }
+
+    /// The milliseconds after which the press that is held acts again.
+    pub fn repeat_delay(&self) -> Result<Option<i32>> {
+        self.choose()?;
+        Ok(self.runtime.call("RepeatDelay", &[])?.as_i32().filter(|delay| *delay > 0))
+    }
+
+    /// The marked row of a menu, how far its rows are scrolled, and the size that they want, in points.
+    fn menu_state(&self, id: &str) -> Result<(Option<usize>, f64, [f64; 2])> {
+        self.choose()?;
+        let state = self.runtime.call("MenuState", &[text(id)])?.as_bstr().map(|text| text.to_string()).unwrap_or_default();
+        let parts: Vec<f64> = state.split(',').filter_map(|part| part.parse().ok()).collect();
+        let [marked, top, width, height] = parts[..] else { return Err("the menu says nothing".into()) };
+        Ok(((marked >= 0.0).then_some(marked as usize), top / 100.0, [width / 100.0, height / 100.0]))
+    }
+
+    /// Whether the mark of a menu is still on this row.
+    pub fn is_marked(&self, id: &str, row: &str) -> bool {
+        let marked = self.menu_state(id).ok().and_then(|state| state.0);
+        let marked = marked.and_then(|at| item(self.control(id)?.menu.get(at)?));
+        marked.is_some_and(|item| item.id == row)
+    }
+
+    /// The upper edge of each row in the menu.
+    fn menu_tops(&self, control: &Control) -> Result<Vec<f64>> {
+        let mut top = MENU_PAD - self.menu_state(&control.id)?.1;
+        let next = |row: &MenuRow| {
+            top += menu_row_height(row);
+            top - menu_row_height(row)
+        };
+        Ok(control.menu.iter().map(next).collect())
     }
 
     /// The drawing for the page, when it is not the one that was taken last.
@@ -824,6 +931,22 @@ impl Board {
                 };
                 entry["rows"] = control.items.iter().enumerate().map(row).collect::<Vec<_>>().into();
             }
+            if control.kind == Kind::Menu {
+                let marked = self.menu_state(&control.id)?.0;
+                let tops = self.menu_tops(control)?;
+                let row = |(at, row): (usize, &MenuRow)| match row {
+                    MenuRow::Item(item) => serde_json::json!({
+                        "kind": "item", "caption": item.caption, "shortcut": item.shortcut, "enabled": item.enabled,
+                        "checked": item.checked, "submenu": item.submenu, "marks": item.marks, "marked": marked == Some(at),
+                        "top": tops[at], "height": MENU_ROW,
+                    }),
+                    MenuRow::Heading(caption) => {
+                        serde_json::json!({ "kind": "heading", "caption": caption, "top": tops[at], "height": MENU_ROW })
+                    }
+                    MenuRow::Line => serde_json::json!({ "kind": "line", "top": tops[at], "height": MENU_LINE }),
+                };
+                entry["menu"] = control.menu.iter().enumerate().map(row).collect::<Vec<_>>().into();
+            }
             if control.kind == Kind::Tabs {
                 let widths = control.items.iter().map(|row| text_size(&row.join(" "), control.bold, None).0 + TAB_PADDING);
                 entry["widths"] = widths.collect::<Vec<_>>().into();
@@ -848,6 +971,60 @@ fn line_length(control: &Control) -> Option<i32> {
 
 /// What CalcForms' tab strip adds to the width of each tab's text.
 const TAB_PADDING: f64 = 9.0;
+
+// The measures of CalcForms' MenuList, in points.
+const MENU_ROW: f64 = 16.5;
+const MENU_LINE: f64 = 5.25;
+const MENU_PAD: f64 = 2.25;
+/// Before the captions, and after them for the mark of a submenu.
+const MENU_SIDES: f64 = 21.75 + 12.0;
+const MENU_SHORTCUT_GAP: f64 = 18.0;
+
+fn menu_row_height(row: &MenuRow) -> f64 {
+    if *row == MenuRow::Line { MENU_LINE } else { MENU_ROW }
+}
+
+fn item(row: &MenuRow) -> Option<&crate::MenuItem> {
+    if let MenuRow::Item(item) = row { Some(item) } else { None }
+}
+
+fn is_open(row: &MenuRow) -> bool {
+    item(row).is_some_and(|item| item.submenu == Some(true))
+}
+
+fn with_closed(rows: &[MenuRow]) -> Vec<MenuRow> {
+    let mut rows = rows.to_vec();
+    for row in &mut rows {
+        if let MenuRow::Item(item) = row {
+            item.submenu = item.submenu.map(|_| false);
+        }
+    }
+    rows
+}
+
+/// Where a row of an unscrolled menu begins, in points.
+pub fn menu_row_top(rows: &[MenuRow], at: usize) -> f64 {
+    MENU_PAD + rows[..at].iter().map(menu_row_height).sum::<f64>()
+}
+
+/// The width and height that hold every row of a menu, in points.
+pub fn menu_size(rows: &[MenuRow]) -> (f64, f64) {
+    let (mut captions, mut shortcuts) = (0.0f64, 0.0f64);
+    for row in rows {
+        let (caption, shortcut) = match row {
+            MenuRow::Item(item) => (item.caption.as_str(), item.shortcut.as_str()),
+            MenuRow::Heading(caption) => (caption.as_str(), ""),
+            MenuRow::Line => continue,
+        };
+        captions = captions.max(text_size(caption, false, None).0);
+        if !shortcut.is_empty() {
+            shortcuts = shortcuts.max(MENU_SHORTCUT_GAP + text_size(shortcut, false, None).0);
+        }
+    }
+    let height: f64 = rows.iter().map(menu_row_height).sum();
+    // A little more than the texts: the page rounds places to whole pixels.
+    ((MENU_SIDES + MENU_PAD + captions + shortcuts + 0.75).ceil(), height + 2.0 * MENU_PAD)
+}
 
 /// The choices of a palette for its page element: each with its value there and its caption.
 fn palette_rows(control: &Control) -> Vec<(Pick, String, String)> {
@@ -882,6 +1059,7 @@ fn kind_word(kind: &Kind) -> &'static str {
         Kind::RibbonButton { .. } => "ribbon",
         Kind::RibbonGroup => "ribbon-group",
         Kind::Hole => "hole",
+        Kind::Menu => "menu",
     }
 }
 
@@ -1055,6 +1233,72 @@ mod tests {
         drop(other);
         board.focus("text").unwrap();
         assert_eq!(board.focused().unwrap().as_deref(), Some("text"));
+    }
+
+    #[test]
+    fn a_menu_reports_its_rows_submenus_and_the_way_out() {
+        use crate::MenuItem;
+        let item = |id: &str, caption: &str, key: char| MenuItem { key: Some(key), ..MenuItem::new(id, caption) };
+        let rows = vec![
+            MenuRow::Heading("Edit".into()),
+            MenuRow::Item(MenuItem { shortcut: "Ctrl+X".into(), ..item("cut", "Cut & go", 't') }),
+            MenuRow::Item(MenuItem { enabled: false, ..item("copy", "Copy", 'C') }),
+            MenuRow::Line,
+            MenuRow::Item(MenuItem { submenu: Some(false), ..item("more", "More things", 'M') }),
+            MenuRow::Item(MenuItem { checked: true, ..item("wrap", "Wrap", 'W') }),
+        ];
+        let (width, height) = menu_size(&rows);
+        let menu = Control {
+            menu: rows,
+            value: Value::Rows(vec![1]),
+            ..Control::new("menu", Kind::Menu, Place { x: 0.0, y: 0.0, w: width, h: height })
+        };
+        let mut form = Form { title: "Edit".into(), width, height, controls: vec![menu] };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        board.drawing().unwrap().expect("a drawing");
+        let (marked, _, [best_width, best_height]) = board.menu_state("menu").unwrap();
+        assert_eq!((marked, best_height), (Some(1), height));
+        assert!((best_width..best_width + 2.5).contains(&width), "{width} for {best_width}");
+
+        let chosen = |row: &str| Event::Chosen { id: "menu".into(), row: row.into() };
+        let submenu = |by_pointer| Event::Submenu { id: "menu".into(), row: "more".into(), top: 57.0, by_pointer };
+        // Keys: Enter does nothing on a row that is off, and a letter with one row chooses it.
+        assert_eq!(board.key("keydown", 13, 0).unwrap(), [chosen("cut")]);
+        board.key("keydown", 40, 0).unwrap();
+        assert_eq!(board.key("keydown", 13, 0).unwrap(), []);
+        board.key("keydown", 40, 0).unwrap();
+        assert_eq!(board.key("keydown", 39, 0).unwrap(), [submenu(false)]);
+        assert_eq!(board.character("w").unwrap(), [chosen("wrap")]);
+        assert_eq!(board.key("keydown", 27, 0).unwrap(), [Event::LeftMenu { id: "menu".into(), escape: true }]);
+        assert_eq!(board.key("keydown", 37, 0).unwrap(), [Event::LeftMenu { id: "menu".into(), escape: false }]);
+
+        // The pointer: the row asks for its submenu, keeps its mark while it is open, and says when it is left.
+        assert_eq!(board.mouse("mousemove", 40, 66, 0, 0).unwrap(), [submenu(true)]);
+        assert!(board.is_marked("menu", "more"));
+        let MenuRow::Item(more) = &mut form.controls[0].menu[4] else { panic!() };
+        more.submenu = Some(true);
+        board.update(&form, Look::default()).unwrap();
+        assert!(board.is_marked("menu", "more"));
+        assert_eq!(board.mouse("mousemove", 40, 80, 0, 0).unwrap(), [Event::SubmenuLeft { id: "menu".into() }]);
+        board.mouse("mousedown", 40, 80, 1, 0).unwrap();
+        assert_eq!(board.mouse("mouseup", 40, 80, 1, 0).unwrap(), [chosen("wrap")]);
+
+        // By the page elements, and the rows that do not fit.
+        assert_eq!(board.enter("menu", "4").unwrap(), [submenu(false)]);
+        assert_eq!(board.enter("menu", "2").unwrap(), [], "it is off");
+        form.controls[0].place.h = 40.0;
+        board.update(&form, Look::default()).unwrap();
+        board.key("keydown", 36, 0).unwrap();
+        assert_eq!(board.repeat_delay().unwrap(), None);
+        board.mouse("mousedown", 40, 36, 1, 0).unwrap();
+        let before = board.menu_state("menu").unwrap().1;
+        assert!(board.repeat_delay().unwrap().is_some());
+        board.mouse("repeat", 40, 36, 1, 0).unwrap();
+        assert!(board.menu_state("menu").unwrap().1 > before);
+        board.mouse("mouseup", 40, 36, 1, 0).unwrap();
+        assert_eq!(board.repeat_delay().unwrap(), None);
+        let listed = board.described().unwrap();
+        assert!(listed[0]["menu"][1]["top"].as_f64().unwrap() < 0.0, "{listed}");
     }
 
     /// `cargo test --release -p dna-forms -- --ignored --nocapture time_of`

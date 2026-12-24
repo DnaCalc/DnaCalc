@@ -96,7 +96,7 @@ pub(crate) struct Bar {
     session: Session,
     kind: BarKind,
     checked: StoredValue<Checked, LocalStorage>,
-    nav: RwSignal<MenuNav>,
+    pub(crate) nav: RwSignal<MenuNav>,
     pub(crate) shown: Memo<Vec<CommandNode>>,
     pub(crate) shortcuts: StoredValue<BTreeMap<String, String>>,
     /// What was last chosen from a split's menu, by the split, where its entries run the split's own command.
@@ -113,6 +113,8 @@ pub(crate) struct Bar {
     pub(crate) leave: Callback<()>,
     /// Whether this bar is counted among those that read states from the workbook ([`Bar::reads`]).
     counted: StoredValue<bool>,
+    /// Whether the keys moved last, not the pointer: a menu then marks the entry they are on.
+    pub(crate) by_keys: RwSignal<bool>,
 }
 
 impl Bar {
@@ -164,6 +166,7 @@ impl Bar {
     pub(crate) fn flip(self, id: &str) {
         let tree = self.shown.get_untracked();
         let was_open = untrack(|| menu_open(self, id));
+        self.by_keys.set(false);
         self.nav.update(|nav| {
             nav.focus_node(&tree, id);
             if !was_open {
@@ -549,7 +552,7 @@ fn bar_view(
     });
     let counted = StoredValue::new(false);
     on_cleanup(move || session.bar_gone(counted.try_get_value().unwrap_or(false)));
-    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, taken, passed: StoredValue::new(None), invoke, choose, leave: Callback::new(move |()| give_back()), counted };
+    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, taken, passed: StoredValue::new(None), invoke, choose, leave: Callback::new(move |()| give_back()), counted, by_keys: RwSignal::new(false) };
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()
@@ -560,6 +563,7 @@ fn bar_view(
     // Puts the page's focus where the keys are. An entry of a menu that has just opened is drawn a moment later;
     // until then its menu holds the focus, so that no key typed meanwhile goes to the worksheet.
     let focus_current = move || {
+        bar.by_keys.set(true);
         let target = move || {
             let tree = shown.get_untracked();
             nav.with_untracked(|nav| {
@@ -949,6 +953,11 @@ fn blend(text: &str) -> Option<String> {
     })
 }
 
+/// Whether an icon is what its entry offers, such as a color or a style, and says it without a caption.
+fn is_sample(icon: &str) -> bool {
+    is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)
+}
+
 fn is_color(text: &str) -> bool {
     text.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
@@ -1203,7 +1212,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 pictured => pictured,
             };
             // A toolbar shows only the picture, except where the node asks for its label, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)));
+            let bare = pictured.is_some() && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(is_sample));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {
@@ -1268,7 +1277,25 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
 /// The open menu of a node, below it or beside it.
 pub(crate) fn menu_of(bar: Bar, node: &CommandNode) -> AnyView {
     let palette = is_palette(node);
-    let gallery = Gallery::of(node).map(Gallery::name).or_else(|| shapes::fills(node).then_some("shapes"));
+    let filled = Gallery::of(node);
+    let gallery = filled.map(Gallery::name).or_else(|| shapes::fills(node).then_some("shapes"));
+    // Colors, lines, styles, shapes and boxes are still the page's own drawing.
+    let samples = palette || shapes::fills(node) || filled.is_some_and(|filled| !matches!(filled, Gallery::Names | Gallery::Circular));
+    let rows = !samples && node.children.iter().all(|child| {
+        matches!(child.kind, NodeKind::Button | NodeKind::Toggle | NodeKind::Menu | NodeKind::Separator)
+            && child.icon.as_deref().is_none_or(|icon| !is_sample(icon) && blend(icon).is_none())
+    });
+    if rows && dna_forms::ready() {
+        let menu = NodeRef::<leptos::html::Div>::new();
+        let room = with_room(menu);
+        return view! {
+            <div class="dna-bar-menu" data-form="true" data-gallery=gallery
+                data-side=move || room.get().0 style:translate=move || room.get().1 node_ref=menu>
+                {crate::menu_form::view(bar, node)}
+            </div>
+        }
+        .into_any();
+    }
     let menu = NodeRef::<leptos::html::Div>::new();
     let room = with_room(menu);
     // A menu that opens no other one can scroll.
