@@ -2216,7 +2216,7 @@ Defined in `crates/calc-skin/src/pivot.rs`.
 | `blank-rows` | `bool` | 1.60 |  | A blank line after each item, or none. |
 | `style` | `Option<String>` | 1.60 |  | A style by its name, or none. |
 | `option` | `option: PivotOption`, `on: bool` | 1.60 |  |  |
-| `value` | `value: u32`, `summary?: Option<PivotSummary>`, `caption?: Option<String>`, `shown?: Option<PivotShown>` | 1.64 |  | Value Field Settings of the value field at the place `value`: how it sums up, its name and what it shows the totals as. |
+| `value` | `value: u32`, `summary?: Option<PivotSummary>`, `caption?: Option<String>`, `shown?: Option<PivotShown>`, `number_format?: Option<String>` | 1.64 |  | Value Field Settings of the value field at the place `value`: how it sums up, its name and what it shows the totals as. |
 | `source` | `Area` | 1.64 |  | Change Data Source: the cells of the records, with their header row. |
 
 ### PivotForm
@@ -3476,7 +3476,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `PivotArrangement` | `rows: Vec<PivotPlace>`, `columns: Vec<PivotPlace>`, `filters: Vec<u32>`, `values: Vec<PivotValue>` | `crates/calc-skin/src/pivot.rs` |
 | `PivotBaseField` | `field: u32`, `name: String`, `items: Vec<(u32, String)>` | `crates/calc-skin/src/pivot.rs` |
 | `PivotCacheFacts` | `name: String`, `source?: Option<Area>`, `saved_refresh?: Option<String>`, `observed_refresh_unix_ms?: Option<u64>`, `freshness: PivotFreshness`, `unavailable?: Option<String>` | `crates/calc-skin/src/instruments.rs` |
-| `PivotCell` | `value?: Option<u32>`, `sort?: Option<PivotCellSort>` | `crates/calc-skin/src/pivot.rs` |
+| `PivotCell` | `value?: Option<u32>`, `label?: Option<u32>`, `sort?: Option<PivotCellSort>` | `crates/calc-skin/src/pivot.rs` |
 | `PivotCellSort` | `field: u32`, `content: FilterContent`, `sorted?: Option<bool>` | `crates/calc-skin/src/pivot.rs` |
 | `PivotDetailColumns` | `headers: AutoFitContents`, `rows: AutoFitContents`, `empty: bool` | `crates/calc-skin/src/workbook.rs` |
 | `PivotFacts` | `name: String`, `area: Area`, `source?: Option<String>`, `fields: Vec<PivotFieldFacts>`, `arrangement: PivotArrangement`, `style?: Option<String>`, `options?: Vec<PivotOption>`, `fixed?: Option<String>` | `crates/calc-skin/src/pivot.rs` |
@@ -3487,7 +3487,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `PivotReference` | `anchor: Key`, `measure: String`, `items: Vec<(String, RawValue)>` | `crates/calc-skin/src/workbook.rs` |
 | `PivotShown` | `calculation: PivotCalculation`, `field?: Option<u32>`, `item?: Option<PivotBase>` | `crates/calc-skin/src/pivot.rs` |
 | `PivotValue` | `held?: Option<u32>`, `field: u32`, `summary: PivotSummary`, `caption: String` | `crates/calc-skin/src/pivot.rs` |
-| `PivotValueFacts` | `shown: PivotShown`, `bases: Vec<PivotBaseField>` | `crates/calc-skin/src/pivot.rs` |
+| `PivotValueFacts` | `shown: PivotShown`, `bases: Vec<PivotBaseField>`, `number_format?: String` | `crates/calc-skin/src/pivot.rs` |
 | `PlacementShape` | `rows: u32`, `columns: u32` | `crates/calc-skin/src/workbook.rs` |
 | `PlanBreaks` | `rows: Vec<(u32, bool)>`, `columns: Vec<(u32, bool)>` | `crates/calc-session-types/src/print.rs` |
 | `Preview` | `base: Stamp`, `writes: Vec<ModelWriteDiff>`, `properties?: Vec<ModelPropertyDiff>`, `effects?: Vec<ValueEffect>`, `presentation: Vec<PresentationChange>`, `warnings: Vec<String>`, `refusal?: Option<Refusal>` | `crates/calc-skin/src/workbook.rs` |

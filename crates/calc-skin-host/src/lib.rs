@@ -1662,7 +1662,7 @@ impl WorkbookPort for Connection {
                     _ => None,
                 };
                 let blank = entered.filter(|at| state.session().host().model().cell(*at).is_none());
-                let fill = HistoryEntry { label: "Fill Table Column".into(), ..entry.clone() };
+                let fill = HistoryEntry { label: "Fill".into(), ..entry.clone() };
                 let growth = HistoryEntry { label: "Table AutoExpansion".into(), ..entry.clone() };
                 let mut receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),

@@ -2738,9 +2738,9 @@ fn fit_contents(
     }));
     let visible = |at: CellKey| metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
     let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
+    let merges = host.merged_areas(sheet);
     let keys = if automatic {
-        // This is a read, including on protected sheets. Skip the merged cells themselves,
-        // not an unrelated wrapped row elsewhere in the workbook.
+        // This is a read, including on protected sheets.
         let mut keys = Vec::new();
         let formats = host.styles();
         // A row also grows to hold a font larger than the Normal style's.
@@ -2751,13 +2751,12 @@ fn fit_contents(
         {
             let stored: BTreeSet<_> = geometry.rows.iter()
                 .filter_map(|&(row, height, _)| height.map(|_| row)).collect();
-            let merges = host.merged_areas(sheet);
             for (at, _) in host.model().sheet_cells(sheet).into_iter().flatten() {
                 meter.work(1, 0, 0)?;
                 if !stored.contains(&at.row()) && visible(at)
                     && (host.cell_alignment(at).is_some_and(|alignment| alignment.wrap_text)
                         || larger.get(host.cell_style(at) as usize) == Some(&true))
-                    && !merges.iter().any(|area| area.contains(at))
+                    && merges.iter().find(|merge| merge.contains(at)).is_none_or(|merge| calc_host::merge_counts(*merge, at, true))
                 {
                     keys.push(at);
                 }
@@ -2777,11 +2776,16 @@ fn fit_contents(
     let mut samples = Vec::new();
     for projected in projection.cells() {
         let at = projected.at();
-        let cell = show_cell(state, projected);
+        let mut cell = show_cell(state, projected);
         if cell.text.is_empty() {
             continue;
         }
-        let wrap = rows && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
+        // Merged cells give their row one line's height, whether they wrap or hold several lines (dc-l3q7i).
+        let merged = rows && merges.iter().any(|merge| merge.contains(at));
+        if merged {
+            cell.text = cell.text.replace(['\r', '\n'], " ");
+        }
+        let wrap = rows && !merged && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
         if automatic && !wrap && !cell.face.as_ref().is_some_and(|face| face.line() > normal_line) {
             continue;
         }

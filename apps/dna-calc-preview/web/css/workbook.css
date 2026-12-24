@@ -1,4 +1,15 @@
 :root, body, #dna-classic { margin: 0; min-height: 100%; }
+/* Before the program is there. */
+.dna-loading {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    font: 14px "Segoe UI", system-ui, sans-serif; color: var(--dna-ink, #17323a); background: var(--dna-paper, white);
+}
+.dna-loading p { margin: 0; text-align: center; padding-inline: 16px; }
+.dna-loading .dna-loading-name { font-size: 28px; font-weight: 600; }
+.dna-loading .dna-loading-bar { width: 220px; height: 4px; padding: 0; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, currentColor 15%, transparent); }
+.dna-loading-bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--dna-accent, #1f7a8c); animation: dna-loading 1.4s ease-in-out infinite alternate; }
+@keyframes dna-loading { from { transform: translateX(-10%); } to { transform: translateX(160%); } }
+@media (prefers-reduced-motion: reduce) { .dna-loading-bar::after { animation: none; width: 100%; opacity: .5; } }
 .dna-workbook {
     display: grid;
     grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;

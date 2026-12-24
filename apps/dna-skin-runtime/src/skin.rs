@@ -1003,7 +1003,7 @@ mod tests {
         let cases: Vec<(Arrangement, Vec<&str>, Option<&str>, Vec<&str>, bool, bool)> = vec![
             (
                 Arrangement::default_preset(),
-                vec!["classic", "inspector", "notebook", "map", "app", "forms", "custom.ledger", "custom.audit"],
+                vec!["classic", "notebook", "map", "app", "forms", "custom.ledger", "custom.audit"],
                 Some("classic"),
                 vec!["explorer.dock"],
                 true,
@@ -1065,18 +1065,18 @@ mod tests {
         named.views.insert(1, ViewId("custom.audit".into()));
         let unlocked = Installation { stages: &stages, tools: TOOLS, locked: false };
         let resolved = resolve_arrangement(&named, &unlocked);
-        assert_eq!(open(&resolved), ["classic", "custom.audit", "inspector", "notebook", "map", "app", "forms", "custom.ledger"]);
+        assert_eq!(open(&resolved), ["classic", "custom.audit", "notebook", "map", "app", "forms", "custom.ledger"]);
 
         // Installing another view appends it, after the ones installed before it.
         stages.push(stage("custom.zeta", true, true));
         let unlocked = Installation { stages: &stages, tools: TOOLS, locked: false };
         let resolved = resolve_arrangement(&default, &unlocked);
-        assert_eq!(open(&resolved)[6..], ["custom.ledger", "custom.audit", "custom.zeta"]);
+        assert_eq!(open(&resolved)[5..], ["custom.ledger", "custom.audit", "custom.zeta"]);
         assert_eq!(resolved.entries.iter().filter(|entry| entry.id.0 == "custom.zeta").count(), 1);
         // Retro goes with the grid, wherever Classic stands, and to the end in a list without Classic.
         stages.push(stage(RETRO_VIEW, true, true));
         let unlocked = Installation { stages: &stages, tools: TOOLS, locked: false };
-        assert_eq!(open(&resolve_arrangement(&default, &unlocked))[..3], ["classic", RETRO_VIEW, "inspector"]);
+        assert_eq!(open(&resolve_arrangement(&default, &unlocked))[..3], ["classic", RETRO_VIEW, "notebook"]);
         let app_first = Arrangement { include_installed: true, ..Arrangement::chosen(ids(&["app", "classic", "map"]), ViewId("app".into())) };
         assert_eq!(open(&resolve_arrangement(&app_first, &unlocked))[..4], ["app", "classic", RETRO_VIEW, "map"]);
         let no_grid = Arrangement { include_installed: true, ..Arrangement::chosen(ids(&["app", "map"]), ViewId("app".into())) };

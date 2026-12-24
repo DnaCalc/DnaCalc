@@ -3372,12 +3372,13 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     let sorted = cell(first, held.area.1.3).unwrap();
     assert_eq!(sorted.sort, Some(PivotCellSort { field: 1, content: calc_skin::FilterContent::Number, sorted: Some(true) }));
     assert_eq!([first, first + 1].map(|row| text(row, held.area.0.3).unwrap()), ["Milk", "Tea"]);
+    assert_eq!((sorted.label, cell(first, held.area.0.3).map(|cell| (cell.value, cell.label))), (None, Some((None, Some(1)))));
     let settings = || ask(&connection, query::PivotValueAt { at: value(first), value: sorted.value.unwrap() }).unwrap();
     assert_eq!((settings().shown, settings().bases.len()), (PivotShown::default(), 1));
     let shown = PivotShown { calculation: PivotCalculation::Difference, field: Some(1), item: Some(PivotBase::Previous) };
-    let edit = PivotEdit::Value { value: sorted.value.unwrap(), summary: Some(PivotSummary::Max), caption: Some("Step".into()), shown: Some(shown) };
+    let edit = PivotEdit::Value { value: sorted.value.unwrap(), summary: Some(PivotSummary::Max), caption: Some("Step".into()), shown: Some(shown), number_format: Some("0.0".into()) };
     change(32, ModelChange::ChangePivot { at: top, change: edit }).unwrap();
-    assert_eq!(settings().shown, shown);
+    assert_eq!((settings().shown, settings().number_format.as_str()), (shown, "0.0"));
     let step = facts(20, 2).unwrap().arrangement.values[sorted.value.unwrap() as usize].clone();
     assert_eq!((step.summary, step.caption.as_str()), (PivotSummary::Max, "Step"));
     // Change Data Source: without the last record.
@@ -4365,6 +4366,23 @@ fn disjoint_autofit_checks_only_selected_bands_and_keeps_one_sample_budget() {
         let fit = query::AutoFitContentsFor { area: Area(at(8, 1), at(8, 3)), rows, bands: vec![] };
         let result = operator.ask(fit.request(), BUDGET).unwrap();
         assert_eq!(query::AutoFitContentsFor::decode(result).unwrap().body.samples.len(), samples);
+    }
+    // It is one line, also when it wraps and holds several (Excel 16.0.20625, dc-l3q7i).
+    operator.commit(batch(5, vec![enter(at(8, 1), "two\nlines")])).unwrap();
+    operator.commit(format_cells(6, stamp(), vec![Area(at(8, 1), at(8, 1))],
+        CellFormatting { wrap: Some(true), ..Default::default() })).unwrap();
+    let fit = |area, rows| {
+        let result = operator.ask(query::AutoFitContentsFor { area, rows, bands: vec![] }.request(), BUDGET).unwrap();
+        query::AutoFitContentsFor::decode(result).unwrap().body.samples
+    };
+    let samples = fit(Area(at(8, 1), at(8, 3)), true);
+    assert_eq!(samples.iter().map(|s| (s.text.as_str(), s.wrap_width)).collect::<Vec<_>>(), [("two lines", None)]);
+    // Merged down one column, a text gives the column its width, and no row a height.
+    operator.commit(batch(7, vec![enter(at(10, 1), "down")])).unwrap();
+    operator.commit(format_cells(8, stamp(), vec![Area(at(10, 1), at(12, 1))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    for (rows, count) in [(true, 0), (false, 1)] {
+        assert_eq!(fit(Area(at(10, 1), at(12, 1)), rows).len(), count);
     }
 }
 

@@ -7,7 +7,7 @@
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query;
-use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, Stamp, ViewId, address};
+use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, ModelPropertyDiff, Operation, Origin, Reversibility, Selection, SheetSummary, SourceRef, Stamp, ViewId, address};
 use dna_kit::session::ViewCause;
 use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::session::key_input;
@@ -634,6 +634,11 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
                 session.request_view(id.clone(), ViewCause::Person)
             },
         );
+        // A view that is a panel only keeps its digit: the chord opens and closes the panel.
+        let command = match view.dock().filter(|_| calc_skin::Arrangement::PANEL_ONLY.contains(&name.as_str())) {
+            Some(dock) => CommandId::from(dock.command.as_ref()),
+            None => command,
+        };
         if let Some((_, digit, ctrl_alt)) = VIEW_DIGITS.iter().find(|(view, ..)| *view == name) {
             if *ctrl_alt {
                 session.bind(Layer::Shell, When::ALWAYS, &format!("Ctrl+Alt+{digit}"), command.clone());
@@ -1317,7 +1322,7 @@ pub fn workbook(
             {move || {
                 let Live::Ready(history) = session.read(chrome.history) else { return None; };
                 let entry = history.body.undo.into_iter().next()
-                    .filter(|entry| matches!(entry.origin, Origin::Macro { .. }))?;
+                    .filter(|entry| matches!(entry.origin, Origin::Macro { .. }) && entry.reversibility != Reversibility::Reversible)?;
                 let name = entry.label;
                 let operation = Operation::RestoreCheckpoint {
                     workbook: history.stamp.workbook, entry: entry.id,
