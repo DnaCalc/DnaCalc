@@ -23474,8 +23474,21 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("h", &["h-d", "TabHome.GroupCells.TableDeleteRowsAndColumnsMenu.TableRowsDeleteExcel"]),
             Action::Wait(Check::Text("[data-cell=A3]", "b")),
             Action::Wait(Check::Text("[data-cell=A5]", "under")),
+            // What is typed under the table joins it, and the first undo takes only that back.
+            Action::Click("[data-cell=A4]"),
+            Action::Keys("grid", "c\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A4]", "c")),
+            Action::Click("[data-cell=A4]"),
+            Action::Ribbon("h", &["h-i"]),
+            Action::Wait(Check::Rendered("[data-command='grid.insert-table-rows']", true)),
+            Action::Keys("body", "\u{e00c}"),
+            Action::Click("[data-cell=A4]"),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A4]", "c")),
+            Action::Ribbon("h", &["h-i"]),
+            Action::Wait(Check::Rendered("[data-command='grid.insert-table-rows']", false)),
         ],
-        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A4]", "c")],
     },
     Case {
         name: "Draw Border, Draw Border Grid and Erase Border work on the cells the pointer covers, until Escape",
@@ -26208,10 +26221,60 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-1eqyi. The workbook's names have no cells; `dnacalc skin bind` gave them anchors and the view was
+    // validated against the file with `dnacalc skin validate`.
+    Case {
+        name: "A page shows the value of a defined name that has no cell, and its input changes a name that is a constant",
+        actions: &[
+            Action::Upload("open-file", "apps/dna-calc-preview/tests/fixtures/names-page.xlsx"),
+            Action::Wait(Check::Text("[data-cell=B2]", "6")),
+            Action::Wait(Check::Text("[data-cell=B3]", "15")),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-command='arrange.open']"),
+            Action::Wait(Check::Js("Manage views takes files", "!!document.querySelector('[data-dnacalc=arrange-import]')")),
+            Action::Upload("[data-dnacalc=arrange-import]", "apps/dna-calc-preview/tests/fixtures/names-page.dnaview.json"),
+            Action::Wait(Check::TextContains("arrange-views", "Rates")),
+            Action::Click("[data-command='arrange.apply']"),
+            Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.custom.rates']"),
+            Action::Wait(Check::Js("the window is on Rates", "__dnaProbe().view === 'custom.rates'")),
+            // A name made of another name, and a constant array, with no cell behind either.
+            Action::Wait(Check::Text("[data-page-part=tax] output", "15")),
+            Action::Wait(Check::Js("the array is drawn by rows",
+                "[...document.querySelectorAll('[data-page-part=steps] tr')].map(r => [...r.cells].map(c => c.textContent).join()).join(';') === '1,2,3;4,5,6'")),
+            // The inputs start from the constants the names are defined as.
+            Action::Wait(Check::Js("the inputs hold the constants",
+                "document.querySelector('[data-page-part=rate] input').value === '0.15' && document.querySelector('[data-page-part=owner] input').value === 'Finance'")),
+            // Type over the constant: the name is redefined, and what reads it is calculated again.
+            Action::Into("[data-page-part=rate] input", "0.2"),
+            Action::Keys("[data-page-part=rate] input", "\u{e007}"),
+            Action::Wait(Check::Text("[data-page-part=tax] output", "20")),
+            Action::Into("[data-page-part=owner] input", "Sales"),
+            Action::Keys("[data-page-part=owner] input", "\u{e007}"),
+            Action::Wait(Check::Js("the page is idle again", "__dnaProbe().seam === 'idle'")),
+            // In the grid the cells that read the names follow, and each entry is one step of the history.
+            Action::Click("[data-dnacalc=toolbar] [data-command='view.classic']"),
+            Action::Wait(Check::Text("[data-cell=B2]", "8")),
+            Action::Wait(Check::Text("[data-cell=B3]", "20")),
+            Action::Click("[data-cell=C1]"),
+            Action::Into("formula-bar", "=Owner"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "Sales")),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Click("[data-command='edit.undo']"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "6"),
+            Check::Text("[data-cell=B3]", "15"),
+            Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 686;
+const DIALOG_CASES: usize = 687;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30829,4 +30892,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-go-to-in-turn", 683),
     dialog_single_case("classic-undo-in-turn", 684),
     dialog_single_case("customized-view", 685),
+    dialog_single_case("names-page", 686),
 ];

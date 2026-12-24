@@ -11329,6 +11329,150 @@ fn dc_sei2d__notes_become_comments_and_stay_so_in_the_file() {
     assert_eq!(shown(&host)[0].as_ref().unwrap().1.len(), 2);
 }
 
+/// The jobs list, a table in A4:H12 with a calculated column F, a list rule on C5:C12 and conditional formats on C5:C40,
+/// and what each change makes of it as in Excel 16.0.20625 (24 December 2026).
+#[test]
+/// Native-only: opens a workbook file.
+fn dc_38964__a_table_takes_in_the_row_typed_under_it_and_rows_inserted_with_its_rules() {
+    let open = |bytes: Vec<u8>| {
+        let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options).unwrap())
+    };
+    let jobs = || open(include_bytes!("fixtures/jobs-list.xlsx").to_vec());
+    let commit = |host: &SkinHost, id: u64, change: ModelChange| {
+        let port = port(host);
+        let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(change)]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+    };
+    let sheet = ask(&port(&jobs()), query::Summary).sheets[0].sheet;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let enter = |row, column, text: &str| ModelChange::Enter { at: at(row, column), text: text.into(), over: false };
+    let shift = |top, bottom, shift| ModelChange::ShiftTable { selected: Area(at(top, 1), at(bottom, 1)), shift };
+    let text = |host: &SkinHost, row, column| {
+        let cells = ask(&port(host), query::Cells { interest: Interest::Area(Area(at(row, column), at(row, column))) }).cells;
+        cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    // The table's last row and the areas of its list rule and of each conditional format.
+    type Areas = Vec<(u32, u32, u32, u32)>;
+    let held = |host: &SkinHost| -> (u32, Areas, Areas) {
+        host.with_session(SelectionCause::Open, |session| {
+            let definitions = session.host().model().definitions();
+            let conditional: std::collections::BTreeSet<Vec<_>> = definitions.all_conditional_rules().flat_map(|(_, rules)| rules).map(|rule| {
+                rule.areas.iter().map(|area| (area.first().row(), area.first().column(), area.last().row(), area.last().column())).collect()
+            }).collect();
+            assert_eq!(conditional.len(), 1);
+            let lists = definitions.all_validations().flat_map(|(_, rules)| rules).flat_map(|rule| rule.areas.clone()).collect();
+            (definitions.tables()[0].area.last().row(), lists, conditional.into_iter().next().unwrap())
+        })
+    };
+    let saved = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let reads = |last, list, conditional| (last, vec![(5, 3, list, 3)], vec![(5, 3, conditional, 3)]);
+
+    // Typing: the row joins, with the formula and the list rule. The conditional formats already cover it.
+    let host = jobs();
+    commit(&host, 1, enter(13, 1, "Harbour wall"));
+    assert_eq!(held(&host), reads(13, 13, 40));
+    assert_eq!([text(&host, 13, 1), text(&host, 13, 6)], ["Harbour wall", "0"]);
+    commit(&host, 2, enter(14, 2, "Marine Works"));
+    assert_eq!(held(&host), reads(14, 14, 40));
+    assert_eq!(held(&open(saved(&host))), reads(14, 14, 40));
+    // The first undo takes the table's new row back and keeps what was typed.
+    port(&host).run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!((held(&host), text(&host, 14, 2)), (reads(13, 13, 40), "Marine Works".into()));
+    // A cell that held something, and a cell apart from the table, leave it as it is.
+    commit(&host, 3, enter(14, 2, "Van Wyk"));
+    commit(&host, 4, enter(16, 1, "Total"));
+    assert_eq!(held(&host).0, 13);
+
+    // Rows inserted and deleted take the rules along.
+    for (top, bottom, how, expected, cell, shown) in [
+        (12, 12, TableShift::RowBelow, reads(13, 13, 41), (13, 6), "0"),
+        (6, 7, TableShift::RowsAbove, reads(14, 14, 42), (8, 1), "Mill roof"),
+        (5, 5, TableShift::RowsAbove, reads(13, 13, 41), (6, 1), "Harbour gate"),
+        (6, 7, TableShift::DeleteRows, reads(10, 10, 38), (6, 1), "School fence"),
+    ] {
+        let host = jobs();
+        commit(&host, 1, shift(top, bottom, how));
+        assert_eq!((held(&host), text(&host, cell.0, cell.1)), (expected.clone(), shown.to_owned()), "{how:?}");
+        assert_eq!(held(&open(saved(&host))), expected, "{how:?}");
+    }
+    // A new last row has the number formats of the one above it.
+    let host = jobs();
+    commit(&host, 1, shift(12, 12, TableShift::RowBelow));
+    commit(&host, 2, enter(13, 4, "20000"));
+    assert_eq!(text(&host, 13, 4), "20,000");
+
+    // A rule that is wider than the table: its cells beside the table stay, and a formula beside it follows its cell.
+    let host = jobs();
+    let custom = |areas: Vec<(u32, u32, u32, u32)>, formula: &str| calc_doc_model::Validation {
+        authored_copy: true, source: None, areas, kind: "custom".into(), operator: "between".into(), allow_blank: true, show_input: true,
+        show_error: true, in_cell_dropdown: true, error_style: "stop".into(), error_title: None, error: None, prompt_title: None, prompt: None,
+        formula1: Some(formula.into()), formula2: None,
+    };
+    host.with_session(SelectionCause::Open, |session| {
+        let id = session.host().sheets()[0].id();
+        let rules = vec![custom(vec![(5, 1, 40, 10)], "$D5>0"), custom(vec![(9, 12, 9, 12)], "D9>0"), custom(vec![(20, 5, 21, 12)], "$A20=1")];
+        let receipt = session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Validations { sheet: id, rules }] });
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    commit(&host, 1, shift(8, 8, TableShift::RowsAbove));
+    let rules: Vec<_> = host.with_session(SelectionCause::Open, |session| {
+        let definitions = session.host().model().definitions();
+        definitions.all_validations().flat_map(|(_, rules)| rules).map(|rule| (rule.areas.clone(), rule.formula1.clone().unwrap())).collect()
+    });
+    assert_eq!(rules, [
+        (vec![(5, 1, 7, 10), (8, 1, 41, 8)], "$D5>0".to_owned()),
+        (vec![(8, 9, 40, 10)], "$D9>0".to_owned()),
+        (vec![(9, 12, 9, 12)], "D10>0".to_owned()),
+        (vec![(21, 5, 22, 8)], "$A21=1".to_owned()),
+        (vec![(20, 9, 21, 12)], "$A21=1".to_owned()),
+    ]);
+
+    // Whole merged areas and a second table under the table give way. A table that reaches past it does not.
+    for (columns, given) in [(8, true), (10, false)] {
+        let host = jobs();
+        host.with_session(SelectionCause::Open, |session| {
+            let id = session.host().sheets()[0].id();
+            let area = |top, left, bottom, right| calc_host::value::GridArea::new(
+                calc_host::value::CellKey::new(id, top, left).unwrap(), calc_host::value::CellKey::new(id, bottom, right).unwrap()).unwrap();
+            let receipt = session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Merges { sheet: id, areas: vec![area(13, 1, 13, 3), area(1, 1, 1, 2)] }] });
+            assert!(receipt.accepted(), "{receipt:?}");
+            let revision = session.host().revision().get();
+            let change = calc_host::TableChange::Create { area: area(16, 1, 18, columns), name: "Below".into() };
+            let receipt = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Table { revision, change }));
+            assert!(receipt.accepted(), "{receipt:?}");
+        });
+        let connection = port(&host);
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(1, vec![Change::Model(shift(12, 12, TableShift::RowBelow))]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        let answer = connection.commit(request);
+        while host.advance() {}
+        let tops = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+            let merged: Vec<_> = session.host().merged_areas(session.host().sheets()[0].id()).iter().map(|area| area.first().row()).collect();
+            let mut tables: Vec<_> = session.host().model().definitions().tables().iter().map(|table| (table.area.first().row(), table.area.last().row())).collect();
+            tables.sort();
+            (merged, tables)
+        });
+        if given {
+            answer.unwrap();
+            let moved = (vec![14, 1], vec![(4, 13), (17, 19)]);
+            assert_eq!((tops(&host), tops(&open(saved(&host)))), (moved.clone(), moved));
+        } else {
+            assert!(format!("{answer:?}").contains("it would move cells in a table on your worksheet"), "{answer:?}");
+            assert_eq!(tops(&host), (vec![13, 1], vec![(4, 12), (16, 18)]));
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
@@ -11400,9 +11544,9 @@ fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
         panic!("the structure is derived");
     };
     let ports: Vec<_> = structure.ports.iter().map(|port| (port.name.as_str(), port.area, port.spill)).collect();
-    assert_eq!(ports, [("Cells", Area(rate, Key(sheet.0, sheet.1, 2, 1)), false), ("List", Area(spill, spill), true)]);
+    assert_eq!(ports, [("Month", Area(rate, rate), false), ("Cells", Area(rate, Key(sheet.0, sheet.1, 2, 1)), false), ("List", Area(spill, spill), true)]);
     let named: Vec<_> = structure.values.iter().map(|name| name.name.as_str()).collect();
-    assert_eq!((named, structure.value_count), (vec!["Years", "Hour", "Owed", "Label", "Grid"], 5));
+    assert_eq!((named, structure.value_count), (vec!["Years", "Hour", "Owed", "Earlier", "Label", "Grid"], 6));
     let list = value("List");
     assert_eq!((list.rows, list.columns, list.source), (3, 1, Some(SourceRef::Spill { anchor: spill })));
 

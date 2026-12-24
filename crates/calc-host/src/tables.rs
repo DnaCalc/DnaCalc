@@ -270,15 +270,20 @@ fn calculated_input(
     };
     Ok(CellInput::Formula(formula))
 }
-/// Refuses a shift that would change the rule of a calculated column, which is kept as it is written for the
-/// first data row.
-fn column_formulas_stay(host: &HostState, table: &Table, cells: GridArea, down: bool, insert: bool) -> Result<(), String> {
-    for (index, source) in table.column_formulas.iter().enumerate() {
-        let Some(source) = source else { continue };
-        let column = table.area.first().column() + index as u32;
-        let first = CellKey::new(table.sheet, table.area.first().row() + table.header_rows, column).unwrap();
-        if calc_engine::shift_formula(host.model(), source, first, cells, down, insert, false).map_err(str::to_owned)?.is_some() {
-            return Err(refusal("A calculated column refers to cells that would move"));
+/// Takes the shift into the calculated columns' formulas, which are written for the first data row. One of the shifted
+/// table itself has to stay as it is.
+fn column_formulas_follow(host: &HostState, tables: &mut [Table], own: usize, cells: GridArea, down: bool, insert: bool) -> Result<(), String> {
+    for (place, table) in tables.iter_mut().enumerate() {
+        let (sheet, top, left) = (table.sheet, table.area.first().row() + table.header_rows, table.area.first().column());
+        for (index, slot) in table.column_formulas.iter_mut().enumerate() {
+            let Some(source) = slot else { continue };
+            let first = CellKey::new(sheet, top, left + index as u32).unwrap();
+            if let Some(next) = calc_engine::shift_formula(host.model(), source, first, cells, down, insert, false).map_err(str::to_owned)? {
+                if place == own {
+                    return Err(refusal("A calculated column refers to cells that would move"));
+                }
+                *source = next.trim_start_matches('=').to_owned();
+            }
         }
     }
     Ok(())
@@ -545,15 +550,17 @@ fn total_writes(table: &Table, edits: &mut Vec<CellEdit>, only: Option<usize>) {
     }
 }
 fn bounds(host: &HostState, area: GridArea, part: Option<&str>) -> Result<(), String> {
-    bounds_under(host, area, part, crate::ProtectedEdit::Sheet)
+    bounds_under(host, area, part, crate::ProtectedEdit::Sheet, None)
 }
 
-/// [`bounds`], with what protection is asked about the edit.
+/// [`bounds`], with what protection is asked about the edit. With `next`, the merged areas that the same change gives a
+/// worksheet, the caller compares the tables with each other as they will be.
 fn bounds_under(
     host: &HostState,
     area: GridArea,
     part: Option<&str>,
     edit: crate::ProtectedEdit<'_>,
+    next: Option<&BTreeMap<crate::value::SheetId, &[GridArea]>>,
 ) -> Result<(), String> {
     if host.model().sheet_by_id(area.sheet()).is_none()
         || host.loaded().sheet(area.sheet()).is_some_and(|s| s.is_macro_sheet())
@@ -570,7 +577,7 @@ fn bounds_under(
             "Choose a table with 2–32,769 rows, at most 256 columns and 262,144 cells",
         ));
     }
-    if host
+    if next.is_none() && host
         .model()
         .definitions()
         .tables()
@@ -584,8 +591,9 @@ fn bounds_under(
     {
         return Err(refusal("Table and AutoFilter ranges cannot overlap"));
     }
-    if host
-        .merged_areas(area.sheet())
+    let held = host.merged_areas(area.sheet());
+    let merged = next.and_then(|next| next.get(&area.sheet()).copied()).unwrap_or(&held);
+    if merged
         .iter()
         .any(|a| a.intersection(area).is_some())
         || host
@@ -676,7 +684,7 @@ pub(crate) fn prepare(
         return Err(refusal("The workbook changed; reopen the table controls"));
     }
     let mut tables = host.model().definitions().tables().to_vec();
-    validate(host, &tables)?;
+    validate(host, &tables, &BTreeMap::new())?;
     let mut edits = Vec::new();
     match change {
         change @ (TableChange::Create { .. } | TableChange::CreateInsertedHeaders { .. }) => {
@@ -780,7 +788,7 @@ pub(crate) fn prepare(
                     {
                         return Err(refusal("Clear the table's filters before shifting its rows"));
                     }
-                    column_formulas_stay(host, &old, cells, true, insert)?;
+                    column_formulas_follow(host, &mut tables, index, cells, true, insert)?;
                     let first = old.area.first();
                     let last = old.area.last();
                     let data_last = last.row() - old.totals_rows;
@@ -803,7 +811,25 @@ pub(crate) fn prepare(
                     if table.area.row_count() <= old.header_rows + old.totals_rows {
                         return Err(refusal("Keep at least one data row"));
                     }
-                    bounds(host, table.area, Some(&old.part))?;
+                    // What stands below gives way, so only the table's own cells are asked.
+                    bounds(host, if insert { old.area } else { table.area }, Some(&old.part))?;
+                    let width = first.column()..=last.column();
+                    for other in tables.iter_mut().filter(|other| other.part != old.part && other.sheet == old.sheet) {
+                        let (from, to) = (other.area.first(), other.area.last());
+                        if from.row() <= last.row() || !(from.column()..=to.column()).any(|column| width.contains(&column)) {
+                            continue;
+                        }
+                        if !width.contains(&from.column()) || !width.contains(&to.column()) {
+                            return Err("This won't work because it would move cells in a table on your worksheet.".into());
+                        }
+                        if other.axis_opaque || other.filter.as_ref().is_some_and(|filter| filter.unsupported || !filter.columns.is_empty()) {
+                            return Err(refusal("Clear the filters of the table below before shifting rows"));
+                        }
+                        other.area = crate::shift::moved_rows(other.area, cells, insert)?;
+                        if let Some(filter) = &mut other.filter {
+                            filter.area = crate::shift::moved_rows(filter.area, cells, insert)?;
+                        }
+                    }
                     edits.extend(crate::shift::shift_table_cells(host, cells, &old, true, insert)?);
                     for index in (0..old.columns.len()).filter(|index| insert && old.column_formulas[*index].is_some()) {
                         for row in cells.first().row()..=cells.last().row() {
@@ -816,7 +842,7 @@ pub(crate) fn prepare(
                     if old.axis_opaque || old.filter.as_ref().is_some_and(|f| f.unsupported) {
                         return Err(refusal("This table's imported metadata prevents shifting columns"));
                     }
-                    column_formulas_stay(host, &old, cells, false, inserting_column)?;
+                    column_formulas_follow(host, &mut tables, index, cells, false, inserting_column)?;
                     let first = old.area.first();
                     let last = old.area.last();
                     let column = cells.first().column();
@@ -958,6 +984,7 @@ pub(crate) fn prepare(
                             column_writes(host, &table, i, first_new_row, &mut edits)?;
                         }
                     }
+                    edits.extend(column_rules(host, &old, table.area.last().row() - table.totals_rows)?);
                 }
                 TableChange::Options {
                     headers,
@@ -1209,7 +1236,9 @@ pub(crate) fn prepare(
                 }
                 _ => unreachable!(),
             }
-            bounds(host, table.area, Some(&old.part))?;
+            if !shifting_rows {
+                bounds(host, table.area, Some(&old.part))?;
+            }
             if table.totals_rows > 0 {
                 let moved =
                     old.totals_rows == 0 || old.area.last().row() != table.area.last().row();
@@ -1307,6 +1336,67 @@ pub(crate) fn prepare(
     }
     Ok(edits)
 }
+/// The data validation and conditional formats of a table that gets longer, down to the row `bottom`: a rule on all
+/// data cells of a column goes on in its new cells, and one that already covers them stays (Excel 16.0.20625,
+/// dc-7agsh). A new cell that has a validation of its own keeps it.
+fn column_rules(host: &HostState, old: &Table, bottom: u32) -> Result<Vec<CellEdit>, String> {
+    let (first, last) = (old.area.first().row() + old.header_rows, old.area.last().row() - old.totals_rows);
+    if bottom <= last || first > last {
+        return Ok(Vec::new());
+    }
+    let column = |column, top, bottom| {
+        GridArea::new(CellKey::new(old.sheet, top, column).unwrap(), CellKey::new(old.sheet, bottom, column).unwrap()).unwrap()
+    };
+    // The new cells of the columns that `areas` cover, without those it has.
+    let missing = |areas: &[GridArea]| -> Vec<GridArea> {
+        (old.area.first().column()..=old.area.last().column())
+            .filter(|&at| crate::copy_metadata::subtract_all(vec![column(at, first, last)], areas).is_empty())
+            .flat_map(|at| crate::copy_metadata::subtract_all(vec![column(at, last + 1, bottom)], areas))
+            .collect()
+    };
+    // An area that ends at the last data row gets longer; the others are added after the rule's own, whose first cell
+    // stays the one its formulas count from.
+    let longer = |areas: &mut Vec<GridArea>, added: Vec<GridArea>| {
+        for new in added {
+            let whole = areas.iter_mut().find(|area| {
+                area.last().row() + 1 == new.first().row()
+                    && area.first().column() == new.first().column()
+                    && area.last().column() == new.last().column()
+            });
+            match whole {
+                Some(area) => *area = GridArea::new(area.first(), new.last()).unwrap(),
+                None => areas.push(new),
+            }
+        }
+    };
+    let mut edits = Vec::new();
+    let definitions = host.model().definitions();
+    let mut rules = definitions.validations(old.sheet).to_vec();
+    let held: Vec<GridArea> = rules.iter().flat_map(|rule| crate::copy_metadata::areas(rule, old.sheet)).collect();
+    for rule in &mut rules {
+        let mut areas = crate::copy_metadata::areas(rule, old.sheet);
+        let added = crate::copy_metadata::subtract_all(missing(&areas), &held);
+        if !added.is_empty() && areas.len() == rule.areas.len() {
+            longer(&mut areas, crate::copy_metadata::merge(added));
+            rule.areas = crate::copy_metadata::tuples(&areas);
+        }
+    }
+    if rules != definitions.validations(old.sheet) {
+        edits.push(CellEdit::Validations { sheet: old.sheet, rules });
+    }
+    let mut rules = definitions.conditional_rules(old.sheet).to_vec();
+    for rule in &mut rules {
+        let added = missing(&rule.areas);
+        if !added.is_empty() {
+            longer(&mut rule.areas, crate::copy_metadata::merge(added));
+        }
+    }
+    if rules != definitions.conditional_rules(old.sheet) {
+        edits.push(CellEdit::ConditionalRules { sheet: old.sheet, rules });
+    }
+    Ok(edits)
+}
+
 /// The table whose next row or next column the cell `at` stands in.
 pub(crate) fn beside(host: &HostState, at: CellKey) -> Option<&Table> {
     host.model().definitions().tables().iter().find(|t| {
@@ -1327,7 +1417,7 @@ pub(crate) fn beside(host: &HostState, at: CellKey) -> Option<&Table> {
 /// does not grow; nor does one the resize refuses. The edits are a separate undo step from the typing.
 pub(crate) fn auto_expansion(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>> {
     let table = beside(host, at)?;
-    if table.totals_rows != 0 || table.header_rows != 1 || table.opaque || table.axis_opaque {
+    if table.totals_rows != 0 || table.header_rows != 1 || table.axis_opaque {
         return None;
     }
     let (first, last) = (table.area.first(), table.area.last());
@@ -1403,7 +1493,15 @@ pub(crate) fn auto_expansion(host: &HostState, at: CellKey) -> Option<Vec<CellEd
     Some(edits)
 }
 
-pub(crate) fn validate(host: &HostState, tables: &[Table]) -> Result<(), String> {
+/// The merged areas that `operations` give each worksheet.
+pub(crate) fn proposed_merges(operations: &[calc_doc_model::WorkbookOp]) -> BTreeMap<crate::value::SheetId, &[GridArea]> {
+    operations.iter().filter_map(|op| match op {
+        calc_doc_model::WorkbookOp::SetMerges { sheet, areas } => Some((*sheet, &areas[..])),
+        _ => None,
+    }).collect()
+}
+
+pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<crate::value::SheetId, &[GridArea]>) -> Result<(), String> {
     if tables.len() > 256 {
         return Err(refusal("A workbook can author at most 256 tables"));
     }
@@ -1414,7 +1512,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table]) -> Result<(), String>
         // Removing a table: a program's Unlist is allowed on a protected sheet and its Delete refused by the object
         // model's table rule first (ww22 ProtectedSheet, dc-l74t0).
         if !tables.iter().any(|t| t.part == old.part) {
-            bounds_under(host, old.area, Some(&old.part), crate::ProtectedEdit::Checked)?;
+            bounds_under(host, old.area, Some(&old.part), crate::ProtectedEdit::Checked, None)?;
         }
     }
     for table in tables {
@@ -1456,7 +1554,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table]) -> Result<(), String>
             .find(|t| t.part == table.part)
         {
             if old != table {
-                bounds(host, table.area, Some(&old.part))?;
+                bounds_under(host, table.area, Some(&old.part), crate::ProtectedEdit::Sheet, Some(merges))?;
             }
             if old.filter.as_ref().is_some_and(|f| f.unsupported) && old.filter != table.filter {
                 return Err(refusal(
@@ -1503,7 +1601,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table]) -> Result<(), String>
                 ));
             }
         } else {
-            bounds(host, table.area, None)?;
+            bounds_under(host, table.area, None, crate::ProtectedEdit::Sheet, Some(merges))?;
             if table.totals_functions.iter().flatten().any(|f| {
                 !matches!(
                     f.as_str(),
@@ -1600,7 +1698,7 @@ pub(crate) fn validate_cells(
         _ => None,
     });
     if let Some(tables) = authored {
-        validate(host, tables)?;
+        validate(host, tables, &proposed_merges(&batch.operations))?;
     }
     let tables = authored.unwrap_or(host.model().definitions().tables());
     for table in tables {
