@@ -474,6 +474,12 @@ impl ReverseIndex {
         node: NodeId,
         proofs: Vec<calc_fml::reference::NameBindingProof>,
     ) {
+        // A name read by many cells (an add-in function's, say) has one long sorted list of them:
+        // taking a cell out and putting it back moves the rest of the list twice, at every
+        // calculation of every cell.
+        if self.name_bindings(node) == proofs {
+            return;
+        }
         if let Some(old) = self.name_bindings.remove(&node) {
             for proof in old {
                 for probe in proof.probes {

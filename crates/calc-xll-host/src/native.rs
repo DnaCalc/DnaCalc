@@ -56,6 +56,8 @@ pub(crate) struct Registration {
     /// A thread-safe function that asked xlfRtd on a calculation thread runs on the owner's
     /// thread from then on (dc-8lrg4): Excel serves a connected topic there.
     pub rtd_on_owner: Cell<bool>,
+    /// Whether a thread-safe function's calls are short enough to be made here.
+    pub short: crate::worker::ShortCalls,
 }
 pub(crate) struct State {
     pub modules: Vec<Rc<Module>>,
@@ -793,11 +795,15 @@ impl UserFunction for XllFunction {
             && !self.registration.info.signature.asynchronous
             && !self.registration.rtd_on_owner.get()
         {
+            if self.short_calls_here() {
+                return Ok(None);
+            }
             let pool =
                 self.state.borrow().workers.clone().ok_or_else(|| {
                     context.refuse_by("native calculation pool stopped", "dc-snz.23")
                 })?;
-            let call = crate::worker::submit(self, &pool, arguments, context.caller(), true)
+            let arguments = crate::worker::read_arguments(self, arguments, context)?;
+            let call = crate::worker::submit(self, &pool, &arguments, context.caller(), true)
                 .map_err(|why| {
                     refuse_native_error(context, &why);
                     why
