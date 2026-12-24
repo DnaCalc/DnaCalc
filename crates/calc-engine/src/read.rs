@@ -1156,7 +1156,7 @@ pub(crate) struct Progress {
     status: crate::slots::Slots<u8>,
     staged: crate::slots::Slots<(NodeId, FormulaResult)>,
     scheduled: usize,
-    footprints: BTreeMap<NodeId, GridArea>,
+    footprints: crate::spill::Footprints,
     /// The versions of areas already walked, which every change below keeps true.
     pub(crate) spans: crate::span_memo::SpanMemo,
     observations: Mutex<ObservationSnapshots>,
@@ -1187,7 +1187,7 @@ impl Progress {
             status: crate::slots::Slots::new(slots, expected),
             staged: crate::slots::Slots::new(slots, expected),
             scheduled: 0,
-            footprints: BTreeMap::new(),
+            footprints: crate::spill::Footprints::default(),
             spans: crate::span_memo::SpanMemo::default(),
             observations: Mutex::default(),
             lines: Default::default(),
@@ -1234,13 +1234,13 @@ impl Progress {
         self.status(node) == EVALUATED
     }
     /// The area each formula's staged result fills, where it fills more than its own cell.
-    pub(crate) fn footprints(&self) -> &BTreeMap<NodeId, GridArea> {
+    pub(crate) fn footprints(&self) -> &crate::spill::Footprints {
         &self.footprints
     }
 
     /// Records what the result about to be staged for `node` fills.
     pub(crate) fn set_footprint(&mut self, node: NodeId, filled: Option<GridArea>) {
-        if self.footprints.remove(&node).is_some() {
+        if self.footprints.remove(node).is_some() {
             self.spans.clear();
         }
         if let Some(area) = filled {
@@ -1272,7 +1272,7 @@ impl Progress {
         self.spans.clear();
         self.status.remove(node.slot());
         self.staged.remove(node.slot());
-        self.footprints.remove(&node);
+        self.footprints.remove(node);
         self.note(node, Standing::Open);
     }
     pub(crate) fn observation_changes(&mut self, nodes: impl IntoIterator<Item = NodeId>) {
@@ -1701,7 +1701,8 @@ impl<'a> WorkbookReader<'a> {
                     .view
                     .state
                     .cached_arrays
-                    .iter()
+                    .meeting(area)
+                    .into_iter()
                     .find_map(|spill| {
                         let part = area.intersection(spill.area())?;
                         let node = self.view.state.node_at(spill.anchor())?;
@@ -1713,8 +1714,8 @@ impl<'a> WorkbookReader<'a> {
                     .view
                     .progress
                     .footprints()
-                    .iter()
-                    .find_map(|(&node, &footprint)| {
+                    .meeting(area)
+                    .find_map(|(node, footprint)| {
                         pending(node)
                             .then(|| {
                                 area.intersection(footprint)
@@ -2536,9 +2537,9 @@ impl ReferenceReader for WorkbookReader<'_> {
             } else {
                 self.view
                     .state
-                    .bindings
-                    .spill_iter()
-                    .map(|(&node, binding)| (node, Some(binding)))
+                    .spills_reaching(area)
+                    .into_iter()
+                    .map(|(node, binding)| (node, Some(binding)))
                     .chain(
                         self.view
                             .state

@@ -1657,12 +1657,13 @@ impl WorkbookPort for Connection {
                     proposal_unit: None,
                     unreviewed: self.policy == WritePolicy::ApplyThenReview,
                 };
-                // The one cell typed in, where it held nothing: a table beside it takes its row or column in.
+                // The cells typed in or pasted, where they held nothing: a table beside them takes their rows or columns in.
                 let entered = match &request.changes[..] {
                     [Change::Model(ModelChange::Enter { at, .. })] => cell(*at).ok(),
                     _ => None,
                 };
-                let blank = entered.filter(|at| state.session().host().model().cell(*at).is_none());
+                let filled = |state: &State, area: &GridArea| state.session().host().model().cells(*area).into_iter().flatten().next().is_some();
+                let blank = entered.map(GridArea::cell).or(prepared.pasted).filter(|area| !filled(&state, area));
                 let fill = HistoryEntry { label: "Fill".into(), ..entry.clone() };
                 let growth = HistoryEntry { label: "Table AutoExpansion".into(), ..entry.clone() };
                 let mut receipt = match prepared.change {
@@ -1681,9 +1682,9 @@ impl WorkbookPort for Connection {
                 if let Some(copy) = &prepared.copied {
                     state.session_mut().finish_sheet_copy(copy);
                 }
-                let blank = blank.filter(|at| state.session().host().model().cell(*at).is_some());
-                if let Some(at) = blank
-                    && let Some(grown) = state.session_mut().dispatch_table_growth(at, growth, &mut receipt)
+                let blank = blank.filter(|area| filled(&state, area));
+                if let Some(area) = blank
+                    && let Some(grown) = state.session_mut().dispatch_table_growth(area, growth, &mut receipt)
                     && grown.accepted()
                 {
                     scope_changed = true;

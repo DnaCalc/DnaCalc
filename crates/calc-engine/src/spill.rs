@@ -11,7 +11,7 @@
 //! The spill index's blocks follow the reverse index's (`graph.rs`).
 
 use calc_value::{
-    ArrayShape, CalcArray, CalcValue, CellKey, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId,
+    ArrayShape, CalcArray, CalcValue, CellKey, GridArea, MAX_COLUMNS, MAX_ROWS, NodeId, SheetId,
     WorksheetErrorCode,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -223,8 +223,11 @@ pub(crate) fn merged_areas(
     }
 }
 
-const ROW_BLOCK: u32 = 256;
-const COLUMN_BLOCK: u32 = 64;
+/// A block's rows and columns: small, so that a range meets few arrays beside it. In workbooks with
+/// thousands of one-cell array formulas, larger ones gathered them all (dc-h25d7.6).
+const ROW_BLOCK: u32 = 64;
+const COLUMN_BLOCK: u32 = 4;
+/// An area of more blocks is kept in a list of its sheet's.
 const MAX_BLOCKS: u64 = 64;
 
 fn blocks(area: GridArea) -> (std::ops::RangeInclusive<u32>, std::ops::RangeInclusive<u32>) {
@@ -250,12 +253,111 @@ fn meets(one: GridArea, other: GridArea) -> bool {
         && c.column() <= b.column()
 }
 
+/// Areas by key, with an index that finds those that meet an area or hold a cell without a look at
+/// the others.
+#[derive(Clone, Debug)]
+pub(crate) struct AreaIndex<K> {
+    sheets: BTreeMap<SheetId, BTreeMap<K, GridArea>>,
+    /// By sheet, column of blocks and row of blocks.
+    blocks: BTreeMap<(SheetId, u32, u32), BTreeMap<K, GridArea>>,
+    wide: BTreeMap<SheetId, BTreeSet<K>>,
+}
+
+impl<K> Default for AreaIndex<K> {
+    fn default() -> Self {
+        Self { sheets: BTreeMap::new(), blocks: BTreeMap::new(), wide: BTreeMap::new() }
+    }
+}
+
+impl<K: Copy + Ord> AreaIndex<K> {
+    /// Files `area` under `key`, which has none.
+    pub(crate) fn insert(&mut self, key: K, area: GridArea) {
+        self.sheets.entry(area.sheet()).or_default().insert(key, area);
+        if block_count(area) > MAX_BLOCKS {
+            self.wide.entry(area.sheet()).or_default().insert(key);
+            return;
+        }
+        let (rows, columns) = blocks(area);
+        for row in rows {
+            for column in columns.clone() {
+                self.blocks.entry((area.sheet(), column, row)).or_default().insert(key, area);
+            }
+        }
+    }
+
+    /// Removes `key`, which was filed with `area`.
+    pub(crate) fn remove(&mut self, key: K, area: GridArea) {
+        let sheet = area.sheet();
+        if let Some(areas) = self.sheets.get_mut(&sheet) {
+            areas.remove(&key);
+            if areas.is_empty() {
+                self.sheets.remove(&sheet);
+            }
+        }
+        if block_count(area) > MAX_BLOCKS {
+            if let Some(set) = self.wide.get_mut(&sheet) {
+                set.remove(&key);
+                if set.is_empty() {
+                    self.wide.remove(&sheet);
+                }
+            }
+            return;
+        }
+        let (rows, columns) = blocks(area);
+        for row in rows {
+            for column in columns.clone() {
+                let block = (sheet, column, row);
+                if let Some(held) = self.blocks.get_mut(&block) {
+                    held.remove(&key);
+                    if held.is_empty() {
+                        self.blocks.remove(&block);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The first key whose area holds `at`.
+    pub(crate) fn covering(&self, at: CellKey) -> Option<K> {
+        let areas = self.sheets.get(&at.sheet())?;
+        let block = (at.sheet(), (at.column() - 1) / COLUMN_BLOCK, (at.row() - 1) / ROW_BLOCK);
+        let held = self.blocks.get(&block).into_iter().flatten();
+        let wide = self.wide.get(&at.sheet()).into_iter().flatten();
+        held.chain(wide.filter_map(|key| areas.get_key_value(key)))
+            .find(|(_, area)| area.contains(at))
+            .map(|(key, _)| *key)
+    }
+
+    /// The keys whose areas meet `area`, each once and in order.
+    pub(crate) fn meeting(&self, area: GridArea) -> Vec<K> {
+        let Some(areas) = self.sheets.get(&area.sheet()) else {
+            return Vec::new();
+        };
+        let sheet = area.sheet();
+        let (rows, columns) = blocks(area);
+        // The sheet's areas themselves, when they are fewer than the columns of blocks to look in.
+        if u64::from(columns.end() - columns.start() + 1) >= areas.len() as u64 {
+            return areas.iter().filter(|(_, held)| meets(**held, area)).map(|(key, _)| *key).collect();
+        }
+        let mut found = Vec::new();
+        for column in columns {
+            for (_, held) in self.blocks.range((sheet, column, *rows.start())..=(sheet, column, *rows.end())) {
+                found.extend(held.iter().filter(|(_, held)| meets(**held, area)).map(|(key, _)| *key));
+            }
+        }
+        let wide = self.wide.get(&sheet).into_iter().flatten();
+        found.extend(wide.filter(|key| areas.get(key).is_some_and(|held| meets(*held, area))));
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+}
+
 /// Spills by anchor, with an index that finds the spill covering a cell.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SpillIndex {
     by_anchor: BTreeMap<CellKey, Spill>,
-    blocks: BTreeMap<(SheetId, u32, u32), BTreeSet<CellKey>>,
-    wide: BTreeMap<SheetId, BTreeSet<CellKey>>,
+    areas: AreaIndex<CellKey>,
 }
 
 impl SpillIndex {
@@ -278,102 +380,63 @@ impl SpillIndex {
     pub(crate) fn insert(&mut self, spill: Spill) {
         let anchor = spill.anchor();
         self.remove(anchor);
-        let area = spill.area;
-        if block_count(area) > MAX_BLOCKS {
-            self.wide.entry(area.sheet()).or_default().insert(anchor);
-        } else {
-            let (rows, columns) = blocks(area);
-            for row in rows {
-                for column in columns.clone() {
-                    self.blocks
-                        .entry((area.sheet(), row, column))
-                        .or_default()
-                        .insert(anchor);
-                }
-            }
-        }
+        self.areas.insert(anchor, spill.area);
         self.by_anchor.insert(anchor, spill);
     }
 
     pub(crate) fn remove(&mut self, anchor: CellKey) -> Option<Spill> {
         let spill = self.by_anchor.remove(&anchor)?;
-        let area = spill.area;
-        let drop_from = |set: Option<&mut BTreeSet<CellKey>>| {
-            if let Some(set) = set {
-                set.remove(&anchor);
-                set.is_empty()
-            } else {
-                false
-            }
-        };
-        if block_count(area) > MAX_BLOCKS {
-            if drop_from(self.wide.get_mut(&area.sheet())) {
-                self.wide.remove(&area.sheet());
-            }
-        } else {
-            let (rows, columns) = blocks(area);
-            for row in rows {
-                for column in columns.clone() {
-                    let key = (area.sheet(), row, column);
-                    if drop_from(self.blocks.get_mut(&key)) {
-                        self.blocks.remove(&key);
-                    }
-                }
-            }
-        }
+        self.areas.remove(anchor, spill.area);
         Some(spill)
     }
 
     /// The spill whose area holds `at`, its anchor included.
     pub(crate) fn covering(&self, at: CellKey) -> Option<&Spill> {
-        if self.by_anchor.is_empty() {
-            return None;
-        }
-        let block = (
-            at.sheet(),
-            (at.row() - 1) / ROW_BLOCK,
-            (at.column() - 1) / COLUMN_BLOCK,
-        );
-        self.blocks
-            .get(&block)
-            .into_iter()
-            .flatten()
-            .chain(self.wide.get(&at.sheet()).into_iter().flatten())
-            .filter_map(|anchor| self.by_anchor.get(anchor))
-            .find(|spill| spill.area.contains(at))
+        self.by_anchor.get(&self.areas.covering(at)?)
     }
 
-    /// The spills whose areas meet `area`, each once.
+    /// The spills whose areas meet `area`, each once, in the order of their anchors.
     pub(crate) fn meeting(&self, area: GridArea) -> Vec<&Spill> {
-        if self.by_anchor.is_empty() {
-            return Vec::new();
-        }
-        let mut anchors: BTreeSet<CellKey> = BTreeSet::new();
-        if block_count(area) > MAX_BLOCKS {
-            let sheet = area.sheet();
-            let first = (sheet, 0, 0);
-            let last = (sheet, u32::MAX, u32::MAX);
-            for set in self.blocks.range(first..=last).map(|(_, set)| set) {
-                anchors.extend(set);
-            }
-        } else {
-            let (rows, columns) = blocks(area);
-            for row in rows {
-                for column in columns.clone() {
-                    if let Some(set) = self.blocks.get(&(area.sheet(), row, column)) {
-                        anchors.extend(set);
-                    }
-                }
-            }
-        }
-        if let Some(set) = self.wide.get(&area.sheet()) {
-            anchors.extend(set);
-        }
-        anchors
-            .into_iter()
-            .filter_map(|anchor| self.by_anchor.get(&anchor))
-            .filter(|spill| meets(spill.area, area))
-            .collect()
+        let anchors = self.areas.meeting(area).into_iter();
+        anchors.filter_map(|anchor| self.by_anchor.get(&anchor)).collect()
+    }
+}
+
+/// The areas a recalculation's array results fill, by the node of the formula.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Footprints {
+    by_node: BTreeMap<NodeId, GridArea>,
+    areas: AreaIndex<NodeId>,
+}
+
+impl Footprints {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.by_node.is_empty()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.by_node.len()
+    }
+
+    pub(crate) fn get(&self, node: NodeId) -> Option<GridArea> {
+        self.by_node.get(&node).copied()
+    }
+
+    pub(crate) fn insert(&mut self, node: NodeId, area: GridArea) {
+        self.remove(node);
+        self.areas.insert(node, area);
+        self.by_node.insert(node, area);
+    }
+
+    pub(crate) fn remove(&mut self, node: NodeId) -> Option<GridArea> {
+        let area = self.by_node.remove(&node)?;
+        self.areas.remove(node, area);
+        Some(area)
+    }
+
+    /// The nodes whose areas meet `area`, each once and in order, with their areas.
+    pub(crate) fn meeting(&self, area: GridArea) -> impl Iterator<Item = (NodeId, GridArea)> + '_ {
+        self.areas.meeting(area).into_iter().filter_map(|node| Some((node, self.get(node)?)))
     }
 }
 
@@ -414,6 +477,51 @@ mod tests {
 
     /// The index finds the spill covering a cell, and the spills meeting an area, through blocks
     /// and through the wide list.
+    /// The areas found by position are those a look at every one finds, as areas come and go.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_areas_found_by_position_are_those_that_meet() {
+        let (one, mut state) = (sheet(), 0x9E37_79B9_7F4A_7C15_u64);
+        let mut below = |n: u32| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ((state >> 20) % u64::from(n)) as u32
+        };
+        for size in [3, 40, 400] {
+            let mut held: BTreeMap<u32, GridArea> = BTreeMap::new();
+            let mut index = AreaIndex::default();
+            for round in 0..1_500 {
+                let mut area = || {
+                    let (row, column) = (1 + below(400), 1 + below(40));
+                    let (rows, columns) = match below(6) {
+                        0 => (below(20_000), 0),
+                        1 => (below(90), below(600)),
+                        2 => (MAX_ROWS - row, below(3)),
+                        _ => (below(4), below(4)),
+                    };
+                    let last = CellKey::new(one, row + rows, column + columns).unwrap();
+                    GridArea::new(CellKey::new(one, row, column).unwrap(), last).unwrap()
+                };
+                let (filed, asked) = (area(), area());
+                let key = below(size);
+                if let Some(old) = held.remove(&key) {
+                    index.remove(key, old);
+                }
+                if round % 3 != 0 {
+                    index.insert(key, filed);
+                    held.insert(key, filed);
+                }
+                let all: Vec<u32> = held.iter().filter(|(_, area)| meets(**area, asked)).map(|(key, _)| *key).collect();
+                assert_eq!(index.meeting(asked), all);
+                let at = asked.first();
+                let covering = index.covering(at);
+                assert_eq!(covering.is_some(), held.values().any(|area| area.contains(at)));
+                assert!(covering.is_none_or(|key| held[&key].contains(at)));
+            }
+        }
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_index_finds_covering_and_meeting_spills() {

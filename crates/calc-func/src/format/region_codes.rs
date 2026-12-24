@@ -61,9 +61,15 @@ fn letters(id: LocaleId) -> Option<Letters> {
         LocaleId::PtBr | LocaleId::PtPt => {
             (&["Geral", "General"], &[('d', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')])
         }
-        LocaleId::EsEs | LocaleId::EsMx | LocaleId::EsCo | LocaleId::EsCl | LocaleId::EsAr => {
+        LocaleId::EsEs | LocaleId::EsMx => {
             (&["Estándar", "General"], &[('d', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')])
         }
+        // A workbook saved in Colombia shows "30-noviembre-2026" for `dd-mmmm-yyyy`; whether `a` is the year there too
+        // has not been asked, so both are read.
+        LocaleId::EsCo | LocaleId::EsCl | LocaleId::EsAr => (
+            &["Estándar", "General"],
+            &[('d', 'd'), ('m', 'm'), ('y', 'y'), ('a', 'y'), ('h', 'h'), ('s', 's')],
+        ),
         LocaleId::ItIt => (&["Standard", "General"], &[('g', 'd'), ('m', 'm'), ('a', 'y'), ('h', 'h'), ('s', 's')]),
         LocaleId::PlPl => (&["Standardowy", "General"], &[('d', 'd'), ('m', 'm'), ('r', 'y'), ('g', 'h'), ('s', 's')]),
         LocaleId::NlNl => (&["Standaard", "General"], &[('d', 'd'), ('m', 'm'), ('j', 'y'), ('u', 'h'), ('s', 's')]),

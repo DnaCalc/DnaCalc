@@ -1553,15 +1553,14 @@ pub(crate) struct PivotCut {
     pub(crate) to: GridArea,
 }
 
-/// The edits that take the pivot at `at` off its worksheet with its report filters, their contents and their formats.
-/// Cells beside the filters stay, and so does the cache, as when all its cells are cleared.
+/// The edits that take the pivot at `at` off its worksheet with its report filters: their contents, formats and notes
+/// (Excel 16.0.20625, dc-2y7n7). Cells beside the filters stay, and so does the cache, as when all its cells are cleared.
 pub fn prepare_pivot_delete(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
     let table = crate::pivot_design::table_with(host, at).ok_or("Choose a cell inside the PivotTable")?;
     let filters = if table.collapsed { 0 } else { table.page_fields.len() };
     let areas = [vec![table.area], page_cells(table, table.area.first(), filters)?].concat();
     let range = calc_value::ReferenceLike::from_areas(areas.clone()).map_err(|_| fail("Invalid pivot area"))?;
-    let mut edits: Vec<_> = areas.into_iter().map(|area| CellEdit::Clear { area }).collect();
-    edits.extend(crate::prepare_clear(host, &range, crate::ClearWhat::Formats).map_err(|error| error.to_string())?);
+    let mut edits = crate::prepare_clear(host, &range, crate::ClearWhat::All)?;
     let mut after = (**host.model().definitions().pivots()).clone();
     for sheet in after.sheets.values_mut() {
         sheet.tables.retain(|held| held.part != table.part);
@@ -3660,8 +3659,10 @@ pub struct PivotSheet {
     pub sheet: SheetId,
     /// Its name.
     pub name: String,
-    /// The PivotTable's first cell, which Excel leaves selected.
+    /// The PivotTable's first cell.
     pub at: CellKey,
+    /// What Excel leaves selected: the first cell of a new PivotTable, and the whole of a moved one with its filters.
+    pub selected: GridArea,
     /// The batch, the worksheet's insertion first.
     pub edits: Vec<CellEdit>,
 }
@@ -3678,7 +3679,7 @@ impl crate::HostSession {
             host, host.revision().get(), &records.into(), PivotPlace::Cell(place), &fields.rows, &fields.columns, &fields.values, &fields.pages,
         )?;
         let at = below_pages(place, fields.pages.len() as u32)?;
-        Ok(PivotSheet { sheet, name, at, edits: std::iter::once(insert).chain(created).collect() })
+        Ok(PivotSheet { sheet, name, at, selected: GridArea::cell(at), edits: std::iter::once(insert).chain(created).collect() })
     }
 
     /// Plan an empty PivotTable at a cell of the workbook.
@@ -3706,6 +3707,6 @@ impl crate::HostSession {
             other => other,
         };
         crate::copy::move_outside_references(host, from, to, &moving, host.model().definitions(), &mut edits);
-        Ok(PivotSheet { sheet, name, at: corner, edits })
+        Ok(PivotSheet { sheet, name, at: corner, selected: to, edits })
     }
 }

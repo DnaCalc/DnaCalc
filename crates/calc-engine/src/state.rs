@@ -254,7 +254,12 @@ pub(crate) struct Bindings {
     /// Slots whose current binding may call WEEKNUM or ISOWEEKNUM, data tables included (their
     /// cells run other formulas): a pass's WEEKNUM state is known only to a formula alone here.
     week_slots: BTreeSet<u32>,
+    /// The formulas that can spill, by column, found on first use and dropped when one changes.
+    spill_columns: std::sync::OnceLock<SpillColumns>,
 }
+
+/// The formulas that can spill, by sheet and column, each column's from the top.
+type SpillColumns = BTreeMap<(SheetId, u32), Vec<(u32, NodeId)>>;
 
 impl Bindings {
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&NodeId, &Binding)> {
@@ -280,6 +285,45 @@ impl Bindings {
         })
     }
 
+    /// The formulas whose spill could reach a blank of `region`, in the order of [`Self::spill_iter`]:
+    /// in each column up to the region's last, those beside it and the nearest at or above its first
+    /// row. One above that never can ([`crate::contract::potential_blank`]): the rectangle it would fill
+    /// holds the nearest one's own cell. Each blank read went through every such formula of the
+    /// workbook (dc-h25d7.6: 26,000).
+    pub(crate) fn spills_reaching(
+        &self,
+        region: GridArea,
+        anchor: impl Fn(NodeId) -> Option<CellKey>,
+    ) -> Vec<(NodeId, &Binding)> {
+        if self.spill_slots.is_empty() {
+            return Vec::new();
+        }
+        let columns = self.spill_columns.get_or_init(|| {
+            let mut columns = SpillColumns::new();
+            for (node, _) in self.spill_iter() {
+                if let Some(at) = anchor(*node) {
+                    columns.entry((at.sheet(), at.column())).or_default().push((at.row(), *node));
+                }
+            }
+            columns.values_mut().for_each(|column| column.sort_unstable());
+            columns
+        });
+        let (sheet, first, last) = (region.sheet(), region.first(), region.last());
+        let mut found = Vec::new();
+        for (_, column) in columns.range((sheet, 1)..=(sheet, last.column())) {
+            let from = column.partition_point(|(row, _)| *row <= first.row()).saturating_sub(1);
+            let to = column.partition_point(|(row, _)| *row <= last.row());
+            found.extend(column[from.min(to)..to].iter().map(|(_, node)| *node));
+        }
+        found.sort_unstable_by_key(|node| node.slot());
+        found.into_iter().filter_map(|node| Some((node, self.get(&node)?))).collect()
+    }
+
+    /// The nodes' anchors moved.
+    pub(crate) fn anchors_moved(&mut self) {
+        self.spill_columns.take();
+    }
+
     /// Whether `node` is the only bound formula that may call WEEKNUM or ISOWEEKNUM (dc-amhpx):
     /// no other call of them runs in its calculation pass.
     pub(crate) fn alone_with_week(&self, node: &NodeId) -> bool {
@@ -297,8 +341,9 @@ impl Bindings {
         }
         if matches!(binding, Binding::Placed(_, ArrayRole::Spill)) {
             self.spill_slots.insert(node.slot());
-        } else {
-            self.spill_slots.remove(&node.slot());
+            self.spill_columns.take();
+        } else if self.spill_slots.remove(&node.slot()) {
+            self.spill_columns.take();
         }
         let week = match &binding {
             Binding::Placed(instance, _) => instance
@@ -320,7 +365,9 @@ impl Bindings {
         if let Some(entry) = self.slots.get_mut(node.slot() as usize)
             && entry.as_ref().is_some_and(|(held, _)| held == node)
         {
-            self.spill_slots.remove(&node.slot());
+            if self.spill_slots.remove(&node.slot()) {
+                self.spill_columns.take();
+            }
             self.week_slots.remove(&node.slot());
             *entry = None;
         }
@@ -2035,6 +2082,12 @@ impl EngineState {
         self.plans.stats()
     }
 
+    /// [`Bindings::spills_reaching`].
+    pub(crate) fn spills_reaching(&self, region: GridArea) -> Vec<(NodeId, &Binding)> {
+        self.bindings
+            .spills_reaching(region, |node| self.node(node).map(|record| record.anchor()))
+    }
+
     /// The nodes anchored inside `area`, each once, in no particular order: for an area taller
     /// than it is wide, found column by column ([`AnchorIndex::in_columns`]), otherwise by ranging
     /// over the anchors in cell order between its corners.
@@ -2248,6 +2301,7 @@ impl EngineState {
             self.by_anchor.insert(at, node);
         }
         self.anchor_index = AnchorIndex::build(&self.by_anchor);
+        self.bindings.anchors_moved();
         self.anchor_epoch = self
             .anchor_epoch
             .checked_add(1)

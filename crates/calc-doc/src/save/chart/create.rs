@@ -815,6 +815,8 @@ pub(super) fn finish(
         }).map(|(sheet, _)| sheet))
         .chain(moves.values().map(|(from, _)| *from).filter(|from| after.sheet_by_id(*from).is_some()))
         .chain(sheets.iter().filter(|sheet| without_chart(package, sheet, after)).map(|sheet| sheet.id()))
+        // A deleted sheet's frames go with its drawing.
+        .filter(|sheet| after.sheet_by_id(*sheet).is_some())
         .collect();
     for sheet in touched {
         let charts = after.definitions().charts(sheet);

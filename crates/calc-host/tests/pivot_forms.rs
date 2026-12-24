@@ -766,7 +766,9 @@ fn dc_2y7n7__a_pivot_table_moves_to_a_new_worksheet_with_its_filters_and_its_rea
     commit(&mut book, plan.edits);
     let now = table(&book);
     assert_eq!((now.area.first(), now.area.first().sheet(), book.host().model().sheets().len()), (plan.at, plan.sheet, sheets + 1));
-    // As new, it stands with its filters from A3 on.
+    // Its first cell is A3, one filter stands in A1, and all of it is selected (Excel 16.0.20625).
+    let corners = |area: GridArea| [area.first(), area.last()].map(|at| (at.row(), at.column()));
+    assert_eq!((corners(now.area)[0], corners(plan.selected)), ((3, 1), [(1, 1), corners(now.area)[1]]));
     assert_eq!(shown(&book), cells);
     assert_eq!(cell(&book, from), "");
     assert_eq!(cell(&book, reader), "720");

@@ -331,6 +331,11 @@ ported_shared_family! {
     1 date_fn |s, a, sv| {
         let system = system(s)?;
         let [y, m, d] = read(s, a)?.judged()?;
+        // On a sheet with the Lotus evaluation option a day 0 is no day of the month before: a public workbook saved
+        // with the option holds #NUM! for `DATE(YEAR(Y25)+14,MONTH(Y25),DAY(Y25))` over a 0 (2026-12-24).
+        if sv.lotus_evaluation() && d.trunc() == 0.0 {
+            return fail(W::Num);
+        }
         out(s, k::date(y, m, d, system))
     }
     2 time_fn |s, a, sv| {
