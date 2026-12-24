@@ -2692,6 +2692,24 @@ fn fn1_excel_text_locale_names() {
     }
 }
 
+/// The Japanese region writes eras without a tag, as workbooks saved there show.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ztvv__japanese_region_writes_eras() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::JaJp)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (serial, code, expected) in [
+        (45000.0, "e", "5"),
+        (45000.0, "yyyy", "2023"),
+        (0.0, "ggge年m月d日", "明治33年1月0日"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(serial), t(code)]), expected);
+    }
+}
+
 /// Excel 20527 reports the older Japanese era names under LCID and language tags.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

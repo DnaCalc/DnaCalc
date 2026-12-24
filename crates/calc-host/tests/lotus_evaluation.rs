@@ -22,8 +22,15 @@ const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relations
 
 /// One sheet: A1 holds the text "abc"; B1..E1 are sums over it.
 fn workbook(sheet_pr: &str) -> Vec<u8> {
+    workbook_of(
+        sheet_pr,
+        r#"<row r="1"><c r="A1" t="inlineStr"><is><t>abc</t></is></c><c r="B1"><f>A1+5</f></c><c r="C1"><f>5+A1</f></c><c r="D1"><f>"abc"+5</f></c><c r="E1"><f>A1+A1</f></c></row>"#,
+    )
+}
+
+fn workbook_of(sheet_pr: &str, rows: &str) -> Vec<u8> {
     let sheet = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="{MAIN}">{sheet_pr}<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>abc</t></is></c><c r="B1"><f>A1+5</f></c><c r="C1"><f>5+A1</f></c><c r="D1"><f>"abc"+5</f></c><c r="E1"><f>A1+A1</f></c></row></sheetData></worksheet>"#
+        r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="{MAIN}">{sheet_pr}<sheetData>{rows}</sheetData></worksheet>"#
     );
     let types = r#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#;
     let root = format!(
@@ -111,5 +118,37 @@ fn dc_4oy5__an_unflagged_sheet_keeps_the_default_value_error() {
         for value in calculated_row(&mut host) {
             assert_eq!(value, CalcValue::error(WorksheetErrorCode::Value), "{sheet_pr}");
         }
+    }
+}
+
+/// The rows of ww35's `tev1-matrix-live.tsv` that read a cell (Excel 16.0.20625: A1 "abc", A3 blank, A4 TRUE, A5 7), and
+/// a blank beside a text, as public workbooks saved with the option hold it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_4oy5__functions_and_blanks_under_the_option() {
+    let value = CalcValue::error(WorksheetErrorCode::Value);
+    let one = CalcValue::number;
+    for (formulas, expected) in [
+        (["PRODUCT(A1,2)", "PRODUCT(A1:A5)", "SUM(A4,5)", "SUM(A1:A5)"], [one(0.0), one(0.0), one(6.0), one(8.0)]),
+        (["VALUE(A4)", "VALUE(\"\")", "LEN(A5)", "LEFT(A5)"], [one(1.0), one(0.0), value.clone(), value]),
+        (
+            ["IF(A3=\" \",1,2)", "IF(A3=\"Check\",1,2)", "IF(A1&gt;A3,1,2)", "IF(A1=\"\",1,2)"],
+            [one(1.0), one(1.0), one(2.0), one(2.0)],
+        ),
+        (
+            ["DATE(YEAR(A3)+14,MONTH(A3),DAY(A3))", "DATE(2020,2,1)", "SUM(A5,5)", "ROUND(IF(A3=\"\",\"\",1),2)"],
+            [CalcValue::error(WorksheetErrorCode::Num), one(43862.0), one(12.0), one(0.0)],
+        ),
+    ] {
+        let cells: String = ["B", "C", "D", "E"]
+            .iter()
+            .zip(formulas)
+            .map(|(column, formula)| format!(r#"<c r="{column}1"><f>{formula}</f></c>"#))
+            .collect();
+        let rows = format!(
+            r#"<row r="1"><c r="A1" t="inlineStr"><is><t>abc</t></is></c>{cells}</row><row r="2"><c r="A2" t="inlineStr"><is><t>5</t></is></c></row><row r="4"><c r="A4" t="b"><v>1</v></c></row><row r="5"><c r="A5"><v>7</v></c></row>"#
+        );
+        let mut host = open(workbook_of(r#"<sheetPr transitionEvaluation="1"/>"#, &rows));
+        assert_eq!(calculated_row(&mut host), expected, "{formulas:?}");
     }
 }
