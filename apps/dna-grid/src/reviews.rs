@@ -42,7 +42,7 @@ pub(super) fn show_all(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
 pub(super) fn show_one(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> ViewCommand {
     ViewCommand::new(view, "grid.show-note", "Show/Hide Note", &[], move |_| {
         let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a worksheet cell first.")?;
-        session.ask_once(query::Cells { interest: Interest::Area(Area(at, at)) }, move |answer| {
+        session.ask_in_turn(query::Cells { interest: Interest::Area(Area(at, at)) }, move |answer| {
             if session.active() != Some(at) {
                 return;
             }

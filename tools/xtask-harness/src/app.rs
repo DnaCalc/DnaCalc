@@ -932,6 +932,12 @@ pub(crate) struct DriverProcess {
 
 impl Drop for DriverProcess {
     fn drop(&mut self) {
+        // npm's chromedriver is a script that starts the real one, which outlives it: end the whole group.
+        #[cfg(unix)]
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", self.child.id())])
+            .stderr(Stdio::null())
+            .status();
         let _ = self.child.kill();
         let _ = self.child.wait();
         if let Some(dir) = SCRATCH
@@ -1263,6 +1269,8 @@ pub(crate) fn open_attached(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let child = command
         .spawn()
         .map_err(|e| format!("cannot start {}: {e}", program.display()))?;

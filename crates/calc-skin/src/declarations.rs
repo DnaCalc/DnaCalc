@@ -272,6 +272,16 @@ impl Arrangement {
         }
     }
 
+    /// The same arrangement with these tools offered too, after its own.
+    pub fn with_tools(mut self, tools: &[&str]) -> Self {
+        for tool in tools {
+            if !self.tools.iter().any(|own| own == tool) {
+                self.tools.push((*tool).to_owned());
+            }
+        }
+        self
+    }
+
     /// The grid alone: no view list, no tools.
     pub fn classic_only() -> Self {
         Self::preset("classic-only", "Classic only", &[Self::CLASSIC], Self::CLASSIC, false, &[])

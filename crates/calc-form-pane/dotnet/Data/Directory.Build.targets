@@ -1,0 +1,6 @@
+<Project>
+  <!-- The browser build publishes a project of its own beneath obj, which finds this file: SQLite goes into its runtime. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ExcelDna.BrowserHost'">
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
+  </ItemGroup>
+</Project>

@@ -62,6 +62,7 @@ impl Page {
             dna_view_inspector::install(registry);
             dna_view_notebook::install(registry);
             dna_view_map::install(registry);
+            dna_view_board::install(registry);
             dna_view_app::install(registry);
             dna_view_custom::install(registry);
             // The window's own tool, as the browser page and the desktop install it.
@@ -167,10 +168,18 @@ impl Page {
     }
 
     pub fn press(&self, key: &str, focus: Focus) -> bool {
+        let taken = self.send(key, focus);
+        self.settle();
+        taken
+    }
+
+    /// The key alone: nothing comes from the workbook yet.
+    #[allow(dead_code)]
+    pub fn send(&self, key: &str, focus: Focus) -> bool {
         let mut parts = key.split('+');
         let key = parts.next_back().unwrap();
         let modifiers: Vec<_> = parts.collect();
-        let taken = self.session.key(
+        self.session.key(
             &KeyInput {
                 key: key.to_owned(),
                 ctrl: modifiers.contains(&"Ctrl"),
@@ -181,9 +190,7 @@ impl Page {
                 composing: false,
             },
             focus,
-        );
-        self.settle();
-        taken
+        )
     }
 
     /// What a view that watches the page of `at` is told about the cell.

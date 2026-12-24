@@ -21,6 +21,7 @@ use dna_formula_ui::formula_field::{
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}, dialogs::protection, charts::ActiveChart, sparklines::ActiveSparkline};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 mod alignment;
 mod autofit;
@@ -445,7 +446,7 @@ fn change_cell_format(
     let view = session.view();
     let revision = |stamp: Stamp| (stamp.workbook, stamp.model);
     let request = query::CellFormatFor { areas: areas.clone(), active };
-    session.ask_once(request, session.before_next_input(move |result: Result<calc_skin::Answer<calc_skin::CellFormatFacts>, Refusal>| {
+    session.ask_in_turn(request, move |result| {
         if !selection_unchanged(session, selection) || session.view() != view
             || session.mode() != InputMode::Ready || session.stamp().map(revision) != Some(revision(stamp))
         {
@@ -470,7 +471,7 @@ fn change_cell_format(
         if format != CellFormatting::default() {
             session.submit(format_batch(stamp, label, areas, format));
         }
-    }));
+    });
     Ok(())
 }
 
@@ -951,15 +952,12 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
     }
     let above = step(at, -1, 0);
     let view = session.view();
-    let draft = session.draft_revision();
-    let selection = session.selection().map(|selection| selection.seq);
     let revision = |stamp: Stamp| (stamp.workbook, stamp.model);
     let current = move || session.active() == Some(at) && session.view() == view
         && matches!(session.mode(), InputMode::Ready | InputMode::Enter | InputMode::Edit)
-        && session.draft_revision() == draft && session.selection().map(|selection| selection.seq) == selection
         && session.stamp().map(revision) == Some(revision(stamp));
     if copy_value {
-        session.ask_once(query::Cells { interest: Interest::Area(Area(above, above)) }, move |result| {
+        session.ask_in_turn(query::Cells { interest: Interest::Area(Area(above, above)) }, move |result| {
             if !current() { return; }
             match result {
                 Ok(answer) if revision(answer.stamp) == revision(stamp) => {
@@ -981,7 +979,7 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
             }
         });
     } else {
-        session.ask_once(query::Formula { at: above }, move |result| {
+        session.ask_in_turn(query::Formula { at: above }, move |result| {
             if !current() { return; }
             match result {
                 Ok(answer) if revision(answer.stamp) == revision(stamp) && !answer.body.input.is_empty() => {
@@ -2282,6 +2280,9 @@ fn InlineCellEditor(
         assist.caret.set(at);
     }
     mounted_editor.set(Some(assist));
+    // Over a cell that is not drawn the editor gets no slot. The keys then go into the draft without it.
+    let edited = untrack(|| session.edit()).map(|draft| draft.at);
+    set_timeout(move || if session.edit().map(|draft| draft.at) == edited { session.draft_took_keys() }, Duration::from_millis(500));
     on_cleanup(move || {
         mounted_editor.try_set(None);
     });
@@ -2386,6 +2387,7 @@ fn EditorSlot(session: Session, mounted_editor: RwSignal<Option<FormulaAssist>, 
                 || element.matches("[data-dnacalc=grid], .dna-book-stage").unwrap_or(false)
         });
         if !lost {
+            session.draft_took_keys();
             return;
         }
         // A scroll that brings the edited cell back into the drawn window goes on where it is.
@@ -2393,10 +2395,14 @@ fn EditorSlot(session: Session, mounted_editor: RwSignal<Option<FormulaAssist>, 
         options.set_prevent_scroll(!first);
         let _ = field.focus_with_options(&options);
         if first {
+            if let Some(draft) = session.edit().filter(|draft| draft.text != field.value()) {
+                field.set_value(&draft.text);
+            }
             let end = field.value().encode_utf16().count() as u32;
             let caret = session.edit().and_then(|draft| draft.initial_caret).unwrap_or(end).min(end);
             let _ = field.set_selection_range(caret, caret);
             assist.caret.set(caret as usize);
+            session.editor_took_keys(field.clone().into());
         } else if let (Some(start), Some(end)) = (start, end) {
             let _ = field.set_selection_range(start, end);
         }
@@ -3025,6 +3031,10 @@ fn worksheet(
             cell_menu::cancel(session);
             point_marks::clear_drag(session);
         });
+    }
+    // A session without a page has no editor that could take the keys.
+    if editable && cfg!(target_arch = "wasm32") {
+        session.edits_in_cells();
     }
     let inline_edit = Memo::new(move |_| {
         editable.then(|| session.edit()).flatten()
