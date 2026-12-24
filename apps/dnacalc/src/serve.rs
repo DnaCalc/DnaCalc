@@ -50,7 +50,6 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut deployment = None;
     let mut addins = Vec::new();
     let mut locale = None;
-    let mut calcforms = true;
     // Without the option the level is Off and the person may choose Guarded in the page.
     let mut policy = MacroPolicy::default();
     let mut args = args.iter();
@@ -67,11 +66,6 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             "--deployment" => deployment = Some(args.next().ok_or("--deployment needs a file")?),
             "--locale" => locale = Some(args.next().ok_or("--locale needs a culture such as en-US")?),
             "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
-            "--forms" => match args.next().map(String::as_str) {
-                Some("dnacalc") => calcforms = false,
-                Some("calcforms") => calcforms = true,
-                _ => return Err("--forms needs dnacalc or calcforms".into()),
-            },
             SERVE_MACRO_LEVEL_FLAG => {
                 let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
                 let level = MacroSecurity::parse(value)
@@ -95,7 +89,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         }
     };
     let deployment = calc_platform_desktop::deployment::read(deployment.map(Path::new))?;
-    let mut runner = Runner::bind_with_addins(page, port, addins, policy, regional, calcforms)?;
+    let mut runner = Runner::bind_with_addins(page, port, addins, policy, regional)?;
     if let Some(source) = deployment {
         runner.deploy(&source)?;
     }
@@ -151,7 +145,7 @@ struct Policy {
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
-        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?, true)
+        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?)
     }
 
     /// Every window this server starts follows the deployment.
@@ -168,7 +162,6 @@ impl Runner {
         paths: Vec<String>,
         policy: MacroPolicy,
         regional: calc_host::HostOptions,
-        calcforms: bool,
     ) -> Result<Self, String> {
         let level = policy.level();
         if page.get("index.html").is_none() {
@@ -189,10 +182,7 @@ impl Runner {
             .stack_size(STACK)
             .spawn(move || {
                 calc_host::use_deep_stack_evaluation();
-                if calcforms {
-                    calc_host_vba::calcforms::use_for_all_projects();
-                    calc_host_vba::calcforms::set_text_shaper(Some(Arc::new(calc_host_vba::calcforms::PageLetters)));
-                }
+                calc_host_vba::calcforms::set_text_shaper(Some(Arc::new(calc_host_vba::calcforms::PageLetters)));
                 let startup = (|| {
                     let runtime = calc_host::automation::HostRuntime::new();
                     // The add-ins load before the first workbook.
@@ -209,7 +199,7 @@ impl Runner {
                 match startup {
                     Ok((runtime, addins, vba, office)) => {
                         if ready.send(Ok(office)).is_ok() {
-                            Owner::run(inbox, runtime, addins, vba, policy, userforms::BrowserForms::new(form_inputs, calcforms), agents);
+                            Owner::run(inbox, runtime, addins, vba, policy, userforms::BrowserForms::new(form_inputs), agents);
                         }
                     }
                     Err(reason) => {
@@ -725,12 +715,9 @@ impl Owner {
         }
     }
 
-    /// The person's input reaches the forms: the macro of a modal form on CalcForms goes on with it, and
+    /// The person's input reaches the forms: the macro of a modal form goes on with it, and
     /// while no macro runs the modeless forms take theirs.
     fn serve_forms(&self) -> Result<(), String> {
-        if !self.forms.calcforms {
-            return calc_host_vba::userforms::pump_modeless().map(|_| ());
-        }
         if !self.forms.came() {
             return Ok(());
         }
@@ -1449,7 +1436,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1513,7 +1500,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1597,7 +1584,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1663,7 +1650,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1724,7 +1711,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
@@ -1779,7 +1766,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
@@ -1827,7 +1814,7 @@ mod tests {
                 active: None,
                 bound: None,
                 macros: Default::default(),
-                forms: userforms::BrowserForms::new(mpsc::channel().1, false),
+                forms: userforms::BrowserForms::new(mpsc::channel().1),
             };
             let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
             skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
@@ -1879,7 +1866,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -2063,7 +2050,7 @@ End Sub
                 active: None,
                 bound: None,
                 macros: Default::default(),
-                forms: userforms::BrowserForms::new(mpsc::channel().1, false),
+                forms: userforms::BrowserForms::new(mpsc::channel().1),
             };
             let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
             skin.welcome().unwrap();
@@ -2093,7 +2080,7 @@ End Sub
             0,
             vec![addin.display().to_string()],
             MacroPolicy::pinned_for_serve(MacroSecurity::Guarded),
-            american(), false,
+            american(),
         ).unwrap();
         let thread = start(&runner);
         let mut request = format!("ws://{}{}socket", runner.policy.authority, runner.policy.prefix)
@@ -2335,7 +2322,7 @@ End Sub
             b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
         )])).unwrap();
         let runner = Runner::bind_with_addins(
-            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded), american(), false,
+            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded), american(),
         ).unwrap();
         let policy = &runner.policy;
         let response = http(&runner, &format!("{}office-addins.json", policy.prefix), &policy.authority, "");

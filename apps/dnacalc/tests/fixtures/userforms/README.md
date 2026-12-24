@@ -20,7 +20,7 @@ turning MultiPage1's page, TabStrip1's tab and SpinButton1 write A1:A3, and Comm
 
 `messages.xlsm` is `all-controls.xlsm` with `Messages.bas` as the form's code and `PagesWorkbook.bas` as ThisWorkbook's:
 the form asks with a MsgBox while it is created and again when CommandButton1 is pressed. Each must go away when it is
-answered, while the form stays open. For the CalcForms route only.
+answered, while the form stays open.
 
 `sheet-controls.xlsm` is own work and was never in Excel: `workbook_with_controls` (calc-host-vba `tests/opened_projects.rs`)
 writes it. Its sheet `Controls` holds five ActiveX controls with the code of `SheetControls.bas`: RunButton (writes A1),

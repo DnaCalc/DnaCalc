@@ -1277,9 +1277,8 @@ behaviour with alerts on/off and refusal without a required grant.
 
 **dc-11uqe** · Needs U3.02, U3.01, dc-3ir9d
 
-Desktop `app.rs` already installs a native `FormPresenter`. Serve
-`serve/userforms.rs` sends JSON to `web/userform.js` and accepts `@form` on a separate
-channel. Adapt `FormWindow`/`FormView` and the control work in dc-3ir9d and dc-v5vv1
+Every form runs on CalcForms, and the page shows it: `web/userform.js` has the window, and
+`calcforms.js` draws in it. Messages about forms go on a separate channel (`@form`). Adapt `FormWindow`/`FormView` and the control work in dc-3ir9d and dc-v5vv1
 to the surface protocol. Render with kit controls, stable instance IDs, tab order,
 default/cancel buttons and modeless focus. Keep event and value ownership in CalcVBA.
 Replace last-active-page routing with the requesting window. Remove the separate serve

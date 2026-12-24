@@ -931,10 +931,10 @@ impl SkinHost {
             }
             state.stamp()
         };
-        let taken = calc_host_vba::userforms::pump_modeless();
+        let taken = calc_host_vba::calcforms::serve_modeless();
         self.state.borrow_mut().record_macro_changes(before, "UserForm");
         self.show_waiting_prompt();
-        taken.map(|_| true)
+        taken.map(|()| true)
     }
 
     /// The program's keyboard formats apply to each workbook opened on this connection.
