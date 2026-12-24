@@ -331,10 +331,15 @@ ported_shared_family! {
     1 date_fn |s, a, sv| {
         let system = system(s)?;
         let [y, m, d] = read(s, a)?.judged()?;
-        // On a sheet with the Lotus evaluation option a day 0 is no day of the month before: a public workbook saved
-        // with the option holds #NUM! for `DATE(YEAR(Y25)+14,MONTH(Y25),DAY(Y25))` over a 0 (2026-12-24).
-        if sv.lotus_evaluation() && d.trunc() == 0.0 {
-            return fail(W::Num);
+        // On a sheet with the Lotus evaluation option a month or day outside the calendar's is no date of a
+        // neighbouring month (Excel 16.0.20625.20232, 2026-12-24: days 0 and 32, months 0 and 13, 31 November
+        // and 29 February 2026 are #NUM!, 29 February 2024 and 31 January a date).
+        if sv.lotus_evaluation() {
+            let next = |m, d| k::date(y, m, d, DateSystem::System1900);
+            let days = || Some(next(m + 1.0, 1.0).ok()? - next(m, 1.0).ok()?);
+            if !((1.0..13.0).contains(&m) && d >= 1.0 && days().is_none_or(|days| d < days + 1.0)) {
+                return fail(W::Num);
+            }
         }
         out(s, k::date(y, m, d, system))
     }
@@ -501,7 +506,12 @@ ported_shared_family! {
         }
         let start = super::kit::checked_date_serial(strict_date_arg(s, a, 0)?)?;
         let end = super::kit::checked_date_serial(strict_date_arg(s, a, 1)?)?;
-        out(s, k::yearfrac(start, end, basis as i64))
+        // In a workbook with 1904 dates YEARFRAC counts from and to the day after each date (Excel
+        // 16.0.20625.20232, 2026-12-24, eleven pairs with each basis: 1 January to 31 December 2002 is 359/360,
+        // 15 January to 31 March 75/360 and 29 February 2004 to 28 February 2005 with basis 1 is 1, where a
+        // 1900 workbook has 1, 76/360 and 364/365), DAYS360 not. A public pair of workbooks holds the first.
+        let later = f64::from(u8::from(system(s)? == DateSystem::System1904));
+        out(s, k::yearfrac(start + later, end + later, basis as i64))
     }
     24 now_fn |s, a, sv| {
         let now = now(s)?;

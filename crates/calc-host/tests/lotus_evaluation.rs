@@ -152,3 +152,119 @@ fn dc_4oy5__functions_and_blanks_under_the_option() {
         assert_eq!(calculated_row(&mut host), expected, "{formulas:?}");
     }
 }
+
+/// Excel 16.0.20625.20232, 2026-12-24: lookups, dates, texts and numbers under the option, over K1 "b.x", K2 "*", K3
+/// blank and 1, 2, 3 beside them (L), 1, 2, 2, 3 (G) with 10, 20, 21, 30 (H), and 46000 (I1).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_4oy5__lookups_dates_and_texts_under_the_option() {
+    let one = CalcValue::number;
+    let value = || CalcValue::error(WorksheetErrorCode::Value);
+    let na = || CalcValue::error(WorksheetErrorCode::NA);
+    let num = || CalcValue::error(WorksheetErrorCode::Num);
+    let cases = [
+        (r#"LOOKUP("b.x",K1:K3,L1:L3)"#, one(1.0)),
+        (r#"LOOKUP("B.X",K1:K3,L1:L3)"#, one(1.0)),
+        (r#"LOOKUP("c",K1:K3,L1:L3)"#, one(2.0)),
+        (r#"LOOKUP("a",K1:K3,L1:L3)"#, na()),
+        (r#"LOOKUP("*",K1:K3,L1:L3)"#, na()),
+        ("LOOKUP(2,G1:G4,H1:H4)", one(20.0)),
+        ("LOOKUP(2.5,G1:G4,H1:H4)", one(21.0)),
+        ("VLOOKUP(2,G1:H4,2)", one(20.0)),
+        ("VLOOKUP(2.5,G1:H4,2)", one(21.0)),
+        ("MATCH(2,G1:G4)", one(3.0)),
+        (r#"MATCH("a",K1:K3,1)"#, one(2.0)),
+        (r#"MATCH("B.X",K1:K3,0)"#, na()),
+        (r#"MATCH("B*",K1:K3,0)"#, na()),
+        (r#"MATCH("b*",K1:K3,0)"#, one(1.0)),
+        (r#"VLOOKUP("b.x",K1:L3,2)"#, one(1.0)),
+        (r#"VLOOKUP("b.x",K1:L3,2,FALSE)"#, one(1.0)),
+        (r#"VLOOKUP("c",K1:L3,2,TRUE)"#, value()),
+        (r#"VLOOKUP("B.X",K1:L3,2)"#, value()),
+        (r#"VLOOKUP("B.X",K1:L3,2,FALSE)"#, value()),
+        (r#"VLOOKUP("b*",K1:L3,2,FALSE)"#, value()),
+        ("VLOOKUP(9,G1:H4,2,FALSE)", value()),
+        ("VLOOKUP(0,G1:H4,2)", value()),
+        ("DATE(2026,12,0)", num()),
+        ("DATE(2026,12,32)", num()),
+        ("DATE(2026,13,1)", num()),
+        ("DATE(2026,0,1)", num()),
+        ("DATE(2026,11,31)", num()),
+        ("DATE(2026,2,29)", num()),
+        ("DATE(2024,2,29)", one(45351.0)),
+        ("DATE(2026,1,31)", one(46053.0)),
+        ("DATE(2026,1,1.5)", one(46023.0)),
+        ("RIGHT(I1,2)", value()),
+        ("MID(I1,2,2)", value()),
+        ("UPPER(I1)", value()),
+        ("LOWER(I1)", value()),
+        ("PROPER(I1)", value()),
+        ("TRIM(I1)", value()),
+        ("CLEAN(I1)", value()),
+        (r#"FIND("6",I1)"#, value()),
+        (r#"SEARCH("6",I1)"#, value()),
+        (r#"SUBSTITUTE(I1,"6","7")"#, value()),
+        ("REPT(I1,2)", value()),
+        ("EXACT(I1,I1)", value()),
+        (r#"CONCATENATE(I1,"x")"#, value()),
+        ("CODE(I1)", value()),
+        (r#"ROUND("abc",2)"#, one(0.0)),
+        (r#"ROUND("5",0)"#, one(0.0)),
+        (r#"ABS("")"#, one(0.0)),
+        (r#"INT("")"#, one(0.0)),
+        (r#"MOD("",2)"#, one(0.0)),
+        (r#"SQRT("")"#, one(0.0)),
+        (r#"SIGN("abc")"#, one(0.0)),
+        (r#"SIGN("5")"#, one(0.0)),
+        (r#"TRUNC("abc")"#, one(0.0)),
+        (r#"TRUNC("5")"#, one(0.0)),
+        (r#"ROUNDUP("abc",0)"#, one(0.0)),
+        (r#"ROUNDUP("5",0)"#, one(0.0)),
+        (r#"ROUNDDOWN("abc",0)"#, one(0.0)),
+        (r#"ROUNDDOWN("5",0)"#, one(0.0)),
+        (r#"CEILING("abc",1)"#, one(0.0)),
+        (r#"CEILING("5",1)"#, one(0.0)),
+        (r#"FLOOR("abc",1)"#, one(0.0)),
+        (r#"FLOOR("5",1)"#, one(0.0)),
+        (r#"SIN("abc")"#, one(0.0)),
+        (r#"SIN("5")"#, one(0.0)),
+        (r#"POWER("abc",2)"#, one(0.0)),
+        (r#"POWER("5",2)"#, one(0.0)),
+        (r#"EXP("abc")"#, one(1.0)),
+        (r#"EXP("5")"#, one(1.0)),
+        (r#"LN("abc")"#, num()),
+        (r#"LN("5")"#, num()),
+        (r#"PMT("",12,100)"#, one(-8.333333333333334)),
+        (r#"CHOOSE("2",7,8,9)"#, value()),
+        (r#"INDEX(K1:K3,"2")"#, value()),
+        (r#"YEAR("5")"#, one(1900.0)),
+        ("ABS(K1)", one(0.0)),
+        (r#"REPLACE(I1,1,1,"9")"#, value()),
+        ("LEN(TRUE)", value()),
+        (r#"_xlfn.CONCAT(I1,"x")="46000x""#, CalcValue::logical(true)),
+        (r#"_xlfn.TEXTJOIN(",",TRUE,I1,"x")="46000,x""#, CalcValue::logical(true)),
+        (r#"A3<"a""#, CalcValue::logical(false)),
+        (r#"A3<>"a""#, CalcValue::logical(false)),
+    ];
+    for four in cases.chunks(4) {
+        let cells: String = ["B", "C", "D", "E"]
+            .iter()
+            .zip(four)
+            .map(|(column, (formula, _))| {
+                let formula = formula.replace('<', "&lt;").replace('>', "&gt;");
+                format!(r#"<c r="{column}1"><f>{formula}</f></c>"#)
+            })
+            .chain(["C", "D", "E"][four.len() - 1..].iter().map(|column| format!(r#"<c r="{column}1"><f>0</f></c>"#)))
+            .collect();
+        let text = |at: &str, text: &str| format!(r#"<c r="{at}" t="inlineStr"><is><t>{text}</t></is></c>"#);
+        let rows = format!(
+            r#"<row r="1">{cells}<c r="G1"><v>1</v></c><c r="H1"><v>10</v></c><c r="I1"><v>46000</v></c>{}<c r="L1"><v>1</v></c></row><row r="2"><c r="G2"><v>2</v></c><c r="H2"><v>20</v></c>{}<c r="L2"><v>2</v></c></row><row r="3"><c r="G3"><v>2</v></c><c r="H3"><v>21</v></c><c r="L3"><v>3</v></c></row><row r="4"><c r="G4"><v>3</v></c><c r="H4"><v>30</v></c></row>"#,
+            text("K1", "b.x"),
+            text("K2", "*")
+        );
+        let mut host = open(workbook_of(r#"<sheetPr transitionEvaluation="1"/>"#, &rows));
+        for ((formula, expected), actual) in four.iter().zip(calculated_row(&mut host)) {
+            assert_eq!(&actual, expected, "{formula}");
+        }
+    }
+}

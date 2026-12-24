@@ -535,6 +535,10 @@ ported_shared_family! {
         out_with_subnormal(s, value.map_err(tv_error))
     }
     3 pmt_fn |s, a, sv| {
+        // `PMT("",12,100)` is `PMT(0,12,100)` on a sheet with the Lotus evaluation option (Excel
+        // 16.0.20625.20232, 2026-12-24). The other functions of money were not asked.
+        let zeroed = super::arithmetic::lotus_zeroed(a, sv);
+        let a = zeroed.as_deref().unwrap_or(a);
         let numbers = annuity_arguments(s, a)?;
         let timing = payment_timing(s, a, 4)?;
         let [rate, nper, pv, fv] = numbers.judged()?;
@@ -766,6 +770,9 @@ ported_shared_family! {
     }
     27 amordegrc_fn |s, a, sv| {
         let [cost, purchased, first, salvage, period, rate, basis] = amor_arguments(s, a, sv)?;
+        // Counted a day later in a workbook with 1904 dates (super::bonds::day_later).
+        let later = super::bonds::day_later(sv);
+        let (purchased, first) = (purchased + later, first + later);
         amor_out(s, amor::amordegrc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
     }
     28 dollarde_fn |s, a, sv| {

@@ -202,6 +202,58 @@ fn datedif_yd_projection_crosses_the_century_leap_day() {
     }
 }
 
+/// In a workbook with 1904 dates YEARFRAC counts from and to the day after each date (Excel 16.0.20625.20232, en-ZA,
+/// 2026-12-24; the first pair is 15 January to 31 March 2002), with each basis from 0 to 4; DAYS360 does not.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ztvv__yearfrac_of_1904_dates_counts_a_day_later() {
+    let env = CalcEnvironment::dates(DateSystem::System1904);
+    for (start, end, bases) in [
+        (35809.0, 35884.0, [0x3fca_aaaa_aaaa_aaab, 0x3fca_4d26_9349_a4d2, 0x3fca_aaaa_aaaa_aaab, 0x3fca_4d26_9349_a4d2, 0x3fca_aaaa_aaaa_aaab]),
+        (35795.0, 35824.0, [0x3fb4_9f49_f49f_49f5, 0x3fb4_56f8_48f1_4570, 0x3fb4_9f49_f49f_49f5, 0x3fb4_56f8_48f1_4570, 0x3fb3_e93e_93e9_3e94]),
+        (35795.0, 35825.0, [0x3fb4_9f49_f49f_49f5, 0x3fb5_0a85_42a1_50a8, 0x3fb5_5555_5555_5555, 0x3fb5_0a85_42a1_50a8, 0x3fb4_9f49_f49f_49f5]),
+        (35824.0, 35884.0, [0x3fc5_b05b_05b0_5b06, 0x3fc5_0a85_42a1_50a8, 0x3fc5_5555_5555_5555, 0x3fc5_0a85_42a1_50a8, 0x3fc5_b05b_05b0_5b06]),
+        (35825.0, 35884.0, [0x3fc5_5555_5555_5555, 0x3fc4_b0be_c5c9_4b0c, 0x3fc4_fa4f_a4fa_4fa5, 0x3fc4_b0be_c5c9_4b0c, 0x3fc5_5555_5555_5555]),
+        (35825.0, 35853.0, [0x3fb5_5555_5555_5555, 0x3fb3_a36b_4f41_3a37, 0x3fb3_e93e_93e9_3e94, 0x3fb3_a36b_4f41_3a37, 0x3fb5_5555_5555_5555]),
+        (35853.0, 35884.0, [0x3fb5_5555_5555_5555, 0x3fb5_be12_3c51_5be1, 0x3fb6_0b60_b60b_60b6, 0x3fb5_be12_3c51_5be1, 0x3fb5_5555_5555_5555]),
+        (36584.0, 36949.0, [0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3ff0_38e3_8e38_e38e, 0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000]),
+        (35793.0, 35824.0, [0x3fb5_5555_5555_5555, 0x3fb5_be12_3c51_5be1, 0x3fb6_0b60_b60b_60b6, 0x3fb5_be12_3c51_5be1, 0x3fb5_5555_5555_5555]),
+        (36525.0, 36890.0, [0x3fef_e93e_93e9_3e94, 0x3fef_e99e_1395_aedd, 0x3ff0_38e3_8e38_e38e, 0x3ff0_0000_0000_0000, 0x3fef_e93e_93e9_3e94]),
+        (35795.0, 36159.0, [0x3fef_e93e_93e9_3e94, 0x3fef_e98e_60c9_fe99, 0x3ff0_2d82_d82d_82d8, 0x3fef_e98e_60c9_fe99, 0x3fef_e93e_93e9_3e94]),
+    ] {
+        for (basis, bits) in bases.into_iter().enumerate() {
+            exact(c(&env, "YEARFRAC", vec![n(start), n(end), n(basis as f64)]), f64::from_bits(bits));
+        }
+    }
+    exact(c(&env, "DAYS360", vec![n(35795.0), n(36159.0)]), 360.0);
+}
+
+/// The bond functions and YEARFRAC in a workbook with 1904 dates: four sets of dates with each basis, 432 values of
+/// Excel 16.0.20625.20232 (en-ZA, 2026-12-24). Each line is the function, its arguments with the dates as 1904
+/// serials, and the result's bits.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ztvv__bond_functions_of_1904_dates_have_excels_bits() {
+    let env = CalcEnvironment::dates(DateSystem::System1904);
+    let mut wrong = Vec::new();
+    for line in include_str!("fixtures/bond_functions_1904.tsv").lines() {
+        let [name, arguments, bits] = line.split('\t').collect::<Vec<_>>()[..] else {
+            panic!("three fields: {line}");
+        };
+        let numbers = arguments.split(',').map(|a| n(a.parse().expect("a number"))).collect();
+        let expected = u64::from_str_radix(&bits[2..], 16).expect("bits");
+        let actual = c(&env, name, numbers);
+        let held = actual.as_ref().ok().and_then(|value| match value.core_ref() {
+            calc_func::value::CoreRef::Number(number) => Some(number.to_bits()),
+            _ => None,
+        });
+        if held != Some(expected) {
+            wrong.push(format!("{line}: {actual:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Excel 16.0.20625 treats 28 February 1900 as the month end for YEARFRAC basis 0.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
