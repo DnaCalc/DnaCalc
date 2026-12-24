@@ -11519,6 +11519,79 @@ fn dc_38964__a_table_takes_in_the_row_typed_under_it_and_rows_inserted_with_its_
     }
 }
 
+/// What is typed in the header and total rows of the jobs list changes the table.
+#[test]
+/// Native-only: opens a workbook file.
+fn dc_p1ef1__a_table_follows_what_is_typed_in_its_header_and_total_rows() {
+    let open = |bytes: Vec<u8>| {
+        let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options).unwrap())
+    };
+    let host = open(include_bytes!("fixtures/jobs-list.xlsx").to_vec());
+    let send = |host: &SkinHost, id: u64, change: ModelChange| {
+        let port = port(host);
+        let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(change)]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        let answer = port.commit(request);
+        while host.advance() {}
+        answer
+    };
+    let sheet = ask(&port(&host), query::Summary).sheets[0].sheet;
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let enter = |row, column, text: &str| ModelChange::Enter { at: key(row, column), text: text.into(), over: false };
+    let clear = |row, column| ModelChange::ClearContents { areas: vec![Area(key(row, column), key(row, column))] };
+    let text = |host: &SkinHost, row, column| {
+        let cells = ask(&port(host), query::Cells { interest: Interest::Area(Area(key(row, column), key(row, column))) }).cells;
+        cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    let table = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].clone());
+    let formula = |host: &SkinHost, row, column| host.with_session(SelectionCause::Open, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+        match session.host().model().cell(at) {
+            Some(calc_host::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+            other => panic!("{other:?}"),
+        }
+    });
+    let saved = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+
+    // A header renames its column, and the formulas that name it follow. A name another column has gets a number.
+    send(&host, 1, enter(4, 4, "Amount")).unwrap();
+    assert_eq!((table(&host).columns[3].as_str(), text(&host, 4, 4).as_str()), ("Amount", "Amount"));
+    assert!(formula(&host, 5, 6).contains("[Amount]"), "{}", formula(&host, 5, 6));
+    send(&host, 2, enter(4, 3, "Job")).unwrap();
+    assert_eq!((table(&host).columns[2].as_str(), text(&host, 4, 3).as_str()), ("Job2", "Job2"));
+    send(&host, 3, clear(4, 3)).unwrap();
+    assert_eq!((table(&host).columns[2].as_str(), text(&host, 4, 3).as_str()), ("Column1", "Column1"));
+    // The same name again changes nothing, and is no step to undo.
+    send(&host, 4, enter(4, 3, "Column1")).unwrap();
+    assert_eq!(table(&host).columns[2], "Column1");
+    host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    assert_eq!((table(&host).columns[2].as_str(), text(&host, 4, 3).as_str()), ("Job2", "Job2"));
+
+    // The total row takes a text, one of its functions however it is written, and nothing.
+    send(&host, 5, ModelChange::ChangeTable { at: key(5, 1), change: calc_skin::TableEdit::Set { option: calc_skin::TableOption::TotalRow, on: true } }).unwrap();
+    let total = |host: &SkinHost, index: usize| { let table = table(host); (table.totals_functions[index].clone(), table.totals_labels[index].clone()) };
+    send(&host, 6, enter(13, 2, "All customers")).unwrap();
+    assert_eq!((total(&host, 1), text(&host, 13, 2)), ((None, Some("All customers".into())), "All customers".into()));
+    for (id, typed, function) in [(7, "=SUBTOTAL(109,[Amount])", "sum"), (8, "=subtotal(104, Jobs[Amount])", "max")] {
+        send(&host, id, enter(13, 4, typed)).unwrap();
+        assert_eq!(total(&host, 3), (Some(function.into()), None), "{typed}");
+        assert!(formula(&host, 13, 4).contains("Jobs[Amount]"));
+    }
+    let shown = text(&host, 13, 4);
+    let again = open(saved(&host));
+    assert_eq!((text(&again, 13, 4), text(&again, 13, 2), text(&again, 4, 4)), (shown, "All customers".into(), "Amount".into()));
+    send(&host, 9, clear(13, 4)).unwrap();
+    assert_eq!((total(&host, 3), text(&host, 13, 4)), ((None, None), String::new()));
+    // Other formulas have no place in the table yet (dc-p1ef1.2).
+    assert!(send(&host, 10, enter(13, 4, "=MAX([Amount])/2")).is_err());
+}
+
 /// What a new row of the jobs list has of its columns' formats, as in Excel 16.0.20625 (24 December 2026): the format
 /// given to a whole column, and none that the file only shows in the cells.
 #[test]
