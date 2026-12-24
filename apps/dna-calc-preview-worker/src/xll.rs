@@ -58,7 +58,7 @@ impl XllAddins {
         let start = self.start.ok_or("This page cannot run add-ins.")?;
         let addin = PageXll::open(name, start(package.as_deref().unwrap_or(bytes))?)?;
         let own = addin.functions()?;
-        if let Err(why) = crate::provider::join(&mut functions, &own) {
+        if let Err(why) = calc_skin_host::join_functions(&mut functions, &own) {
             addin.close();
             return Err(why);
         }

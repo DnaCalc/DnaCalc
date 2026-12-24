@@ -27,6 +27,8 @@ mod embedded;
 mod engine;
 #[cfg(any(windows, feature = "window"))]
 mod fetch;
+#[cfg(any(windows, feature = "window", test))]
+mod office;
 mod agent_door;
 mod carrier;
 #[cfg(any(windows, feature = "window", test))]

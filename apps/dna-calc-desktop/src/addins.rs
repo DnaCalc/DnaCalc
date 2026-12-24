@@ -6,10 +6,10 @@ use calc_addin_host::{AddinHost, RtdClient};
 use calc_host::{CallableTable, HostSession, ProjectedValue, ProjectionRequest, automation::HostRuntime};
 use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_macro_security::{MacroPolicy, MacroSecurity, VbaPolicy};
-use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay};
+use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay, WorkbookId};
 use calc_skin_host::{
-    AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, MacroCarrier, addin_kind, vba_addin_features,
-    vba_addin_grant,
+    AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, MacroCarrier, OfficeAddins, SkinHost,
+    vba_addin_features, vba_addin_grant,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -158,6 +158,8 @@ pub(crate) trait AddinProgram {
     fn publish(&self, functions: CallableTable) -> Result<(), String>;
     /// Call `with` with the open workbook, when nothing else holds it.
     fn with_workbook(&self, with: &mut dyn FnMut(&mut HostSession));
+    /// Call `with` with what serves the open workbook's page, when nothing else holds it.
+    fn with_page(&self, with: &mut dyn FnMut(&SkinHost));
     /// Connect or disconnect a registered COM add-in.
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String>;
 }
@@ -166,6 +168,7 @@ pub(crate) struct Addins {
     pub(crate) desk: Rc<AddinDesk>,
     runtime: Rc<HostRuntime>,
     vba: RefCell<VbaAddins>,
+    pub(crate) office: RefCell<OfficeAddins>,
     kept: RefCell<KeptList>,
     /// The XLLs whose functions are withdrawn, and since when.
     leaving: RefCell<BTreeMap<String, Instant>>,
@@ -189,7 +192,7 @@ fn routes(com: bool) -> Vec<AddinRoute> {
                 refused("COM add-ins run with all your rights, so they are listed and loaded only when macro security is Unguarded.")
             },
         },
-        AddinRoute { kind: AddinKind::Office, way: refused("The DNA Calc program cannot load Office Add-ins yet.") },
+        AddinRoute { kind: AddinKind::Office, way: AddinWay::Browse },
     ]
 }
 
@@ -250,7 +253,7 @@ impl Addins {
         }
         let listed: Vec<_> = desk.list().addins.into_iter().map(|addin| addin.id).collect();
         for line in kept.addins.iter_mut().filter(|line| !listed.contains(&line.place)) {
-            let Some(kind) = addin_kind(&line.place) else { continue };
+            let Some(kind) = crate::office::kind(&line.place) else { continue };
             let mut entry = summary(kind, &line.place, AddinOrigin::File, AddinState::NotLoaded);
             if std::mem::take(&mut line.trying) {
                 // It took the program down. The person can try it again, and it stays on the list.
@@ -265,7 +268,8 @@ impl Addins {
                 desk.ask(load, policy).expect("it was just listed");
             }
         }
-        Self { desk, runtime, vba: RefCell::new(vba), kept: RefCell::new(kept), leaving: RefCell::default() }
+        let office = RefCell::new(crate::office::addins());
+        Self { desk, runtime, vba: RefCell::new(vba), office, kept: RefCell::new(kept), leaving: RefCell::default() }
     }
 
     /// Carry out the next thing the person asked for. The caller holds nothing of a workbook, and no macro waits.
@@ -301,10 +305,16 @@ impl Addins {
         }
     }
 
-    /// Every add-in's functions: the XLLs' and the VBA add-ins'.
+    /// The functions of the XLLs and the Office Add-ins.
+    fn beside_vba(&self, program: &dyn AddinProgram) -> Result<CallableTable, String> {
+        let mut functions = program.native().try_borrow().map_err(|_| BUSY)?.callables()?;
+        self.office.borrow().add_to(&mut functions);
+        Ok(functions)
+    }
+
+    /// Every add-in's functions: the XLLs', the Office Add-ins' and the VBA add-ins'.
     fn functions(&self, program: &dyn AddinProgram) -> Result<CallableTable, String> {
-        let native = program.native().try_borrow().map_err(|_| BUSY)?.callables()?;
-        self.vba.borrow().functions(&native)
+        self.vba.borrow().functions(&self.beside_vba(program)?)
     }
 
     fn publish(&self, program: &dyn AddinProgram) -> Result<(), String> {
@@ -346,7 +356,7 @@ impl Provider<'_> {
         };
         let place = &load.addin.place;
         let loaded = (|| {
-            let base = self.program.native().try_borrow().map_err(|_| BUSY)?.callables()?;
+            let base = self.addins.beside_vba(self.program)?;
             load_vba(&mut self.addins.vba.borrow_mut(), &self.addins.runtime, Path::new(place), &grant, &base)
         })();
         if let Err(why) = loaded {
@@ -404,6 +414,49 @@ impl Provider<'_> {
         let functions = self.program.native().try_borrow().map(|set| set.xll_functions()).unwrap_or_default();
         let own = functions.into_iter().find(|(held, _)| held == path).map(|(_, names)| names).unwrap_or_default();
         AddinLoaded::Loaded { features: AddinFeatures::of(own, false), notes: Vec::new() }
+    }
+
+    /// An Office Add-in runs in an engine without files or a network, and its pages in a frame of the page, so
+    /// Guarded admits it.
+    fn load_office(&mut self, load: &AddinLoad<'_>, origin: FileOrigin) -> AddinLoaded {
+        if load.policy.level() == MacroSecurity::Off {
+            return AddinLoaded::Failed("Macro security is Off. Open Macros, choose Guarded, then load the add-in.".into());
+        }
+        if let Some(block) = origin.block().filter(|_| !load.approved) {
+            return AddinLoaded::Held(format!(
+                "{}. The add-in can read and change your workbook, but it reaches neither your files nor the network. \
+                 Load it only if you trust where it came from.",
+                block.origin_description()
+            ));
+        }
+        let id = &load.addin.id;
+        let loaded = crate::office::files(Path::new(&load.addin.place)).and_then(|files| {
+            let beside = self.addins.beside_vba(self.program)?;
+            self.addins.office.borrow_mut().load_files(id, files, beside)
+        });
+        let gives = match loaded {
+            Ok(gives) => gives,
+            Err(why) => return AddinLoaded::Failed(why),
+        };
+        if let Err(why) = self.addins.publish(self.program) {
+            // No workbook has its functions, so nothing is left of it.
+            drop(self.addins.office.borrow_mut().take(id));
+            return AddinLoaded::Failed(why);
+        }
+        AddinLoaded::Loaded { features: AddinFeatures::of(gives.functions, false).with_commands(gives.commands), notes: gives.notes }
+    }
+
+    /// The panes close first, then the functions leave the workbooks, and then the scripts end.
+    fn unload_office(&mut self, addin: &AddinSummary) -> AddinUnloaded {
+        let Some(taken) = self.addins.office.borrow_mut().take(&addin.id) else {
+            return AddinUnloaded::Refused("The add-in is not loaded.".into());
+        };
+        self.program.with_page(&mut |page| {
+            page.unload_provider(&addin.id);
+        });
+        let notes = self.addins.publish(self.program).err().into_iter().collect();
+        drop(taken);
+        AddinUnloaded::Unloaded { notes }
     }
 
     /// An XLL ends in two steps. Its functions leave the workbooks first, whose cells then calculate without
@@ -470,8 +523,12 @@ impl AddinProvider for Provider<'_> {
     fn browse(&mut self) -> Result<Option<AddinSummary>, String> {
         let Some(path) = self.program.choose_file()? else { return Ok(None) };
         let place = place(&path)?;
-        let kind = addin_kind(&place).filter(|kind| matches!(kind, AddinKind::Xll | AddinKind::Vba)).ok_or_else(|| {
-            format!("{} is not an add-in file. Choose a file that ends in .xll, .xlam or .xla.", path.display())
+        let kind = crate::office::kind(&place).filter(|kind| *kind != AddinKind::Com).ok_or_else(|| {
+            format!(
+                "{} is not an add-in file. Choose a file that ends in {}.xlam or .xla, or an Office Add-in's .zip or manifest.",
+                path.display(),
+                if cfg!(windows) { ".xll, " } else { ".xll, .so, " }
+            )
         })?;
         Ok(Some(summary(kind, &place, AddinOrigin::File, AddinState::NotLoaded)))
     }
@@ -494,6 +551,7 @@ impl AddinProvider for Provider<'_> {
         let origin = calc_platform_desktop::origin::file_origin(Path::new(&addin.place));
         let outcome = match addin.kind {
             AddinKind::Vba => self.load_vba(&load, origin),
+            AddinKind::Office => self.load_office(&load, origin),
             _ => self.load_native(&load, origin),
         };
         if keep {
@@ -512,12 +570,29 @@ impl AddinProvider for Provider<'_> {
                 Err(why) => AddinUnloaded::Refused(why),
             },
             AddinKind::Vba => self.unload_vba(addin),
+            AddinKind::Office => self.unload_office(addin),
             _ => self.unload_native(addin),
         };
         if matches!(outcome, AddinUnloaded::Unloaded { .. }) && addin.origin == AddinOrigin::File {
             self.addins.kept.borrow_mut().change(&addin.place, |kept| kept.loaded = false);
         }
         outcome
+    }
+
+    fn run(&mut self, addin: &AddinSummary, command: &str, workbook: WorkbookId) -> Result<(), String> {
+        if addin.kind != AddinKind::Office {
+            return Err(format!("This program cannot run {command}."));
+        }
+        let pane = self.addins.office.borrow().pane(&addin.id, command).ok_or("The add-in is not loaded.")?;
+        let mut opened = Err("DNA Calc is busy. Try again.".to_owned());
+        self.program.with_page(&mut |page| {
+            opened = if page.workbook() == workbook {
+                page.open_office_pane(pane.clone())
+            } else {
+                Err("The workbook it was asked for is closed.".into())
+            };
+        });
+        opened
     }
 
     fn removed(&mut self, addin: &AddinSummary) {
