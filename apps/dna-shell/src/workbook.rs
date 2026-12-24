@@ -686,7 +686,7 @@ fn tip_path_changed(
     };
     request_animation_frame(move || {
         if session.key_tip_path().as_ref() != Some(&path)
-            || !stage.as_ref().is_some_and(|stage| stage.matches(":focus").unwrap_or(false))
+            || !stage.as_ref().is_some_and(|stage| stage.matches(":focus-within").unwrap_or(false))
         {
             return;
         }
