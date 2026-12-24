@@ -676,6 +676,17 @@ fn filled_after(host: &HostState, area: GridArea, pending: &[CellEdit]) -> BTree
     }
     filled
 }
+/// Whether a dynamic array fills a cell of `area` once `pending` is made: one whose formula goes takes its cells along.
+fn spilled_after(host: &HostState, area: GridArea, pending: &[CellEdit]) -> bool {
+    let gone = |anchor: CellKey| pending.iter().any(|edit| match edit {
+        CellEdit::Clear { area } => area.contains(anchor),
+        CellEdit::Set { at, input } => *at == anchor && !matches!(input, calc_doc_model::CellInput::Formula(_)),
+        _ => false,
+    });
+    host.engine.spills().map(|spill| spill.area())
+        .chain(host.model().definitions().arrays_meeting(area).filter(|array| array.kind() != calc_doc_model::ArrayKind::Legacy).map(|array| array.area()))
+        .any(|spilled| overlaps(area, spilled) && !gone(spilled.first()))
+}
 /// Checks where each pivot of the cache will sit. A hard problem (protection, the source, a table, an array, a
 /// spill, merged cells) is an error; the protection of the sheet `let_through` was asked for this change already. Output that would grow over another pivot or over nonblank cells is not: Excel
 /// lets the pivot take one cell, so those pivots are returned with the reason, for [`collapse`].
@@ -724,20 +735,16 @@ fn preflight_output_collapsing(
             .tables()
             .iter()
             .any(|t| overlaps(area, t.area))
-            || host
-                .model()
-                .definitions()
-                .arrays_meeting(area)
-                .next()
-                .is_some()
-            || host.engine.spills().any(|s| overlaps(area, s.area()))
+            || host.model().definitions().arrays_meeting(area).any(|array| array.kind() == calc_doc_model::ArrayKind::Legacy)
         {
             return Err(fail(
                 "Pivot output cannot overwrite a table or array result",
             ));
         }
-        if host.merged_areas(area.sheet()).iter().any(|merged| overlaps(area, *merged)) {
-            return Err(fail("Pivot output cannot cross merged cells"));
+        // Merged cells, also empty ones, and a spilled array are no room either (Excel 16.0.20625, dc-2y7n7).
+        if host.merged_areas(area.sheet()).iter().any(|merged| overlaps(area, *merged)) || spilled_after(host, area, pending) {
+            blocked.push((table.part.clone(), fail("Merged cells or a spilled array stand in the way of this pivot")));
+            continue;
         }
         if changed
             .iter()
@@ -1315,16 +1322,29 @@ pub(crate) fn prepare_set_layout(
             }
         }
         changed.data_fields = data_fields;
-        // Sorts and filters by a value field name it by its place.
+        // Sorts and filters by a value field name it by its place. They go with the value field that is taken off, and
+        // do not come back with it (Excel 16.0.20625, dc-2y7n7).
         let place = |measure: u32| {
-            values.iter().flatten().position(|value| value.existing == Some(measure))
-                .and_then(|place| u32::try_from(place).ok())
-                .ok_or_else(|| fail("Clear the sorts and filters by a value field before you take it off the PivotTable (dc-2y7n7)"))
+            values.iter().flatten().position(|value| value.existing == Some(measure)).and_then(|place| u32::try_from(place).ok())
         };
-        for measure in changed.fields.iter_mut().filter_map(|field| field.sort_measure.as_mut())
-            .chain(changed.filters.iter_mut().filter_map(|filter| filter.measure.as_mut()))
-        {
-            *measure = place(*measure)?;
+        for field in changed.fields.iter_mut() {
+            let Some(measure) = field.sort_measure else { continue };
+            field.sort_measure = place(measure);
+            if field.sort_measure.is_none() {
+                field.attributes.remove("sortType");
+            }
+        }
+        changed.filters.retain_mut(|filter| match filter.measure {
+            Some(measure) => {
+                filter.measure = place(measure);
+                filter.measure.is_some()
+            }
+            None => true,
+        });
+        for (index, field) in changed.fields.iter_mut().enumerate() {
+            if !changed.filters.iter().any(|filter| filter.field as usize == index && filter.measure.is_some()) {
+                field.attributes.remove("measureFilter");
+            }
         }
     }
     // A filter goes along to the other axis and waits while its field is off the table; the page area removes it, but
@@ -1455,51 +1475,75 @@ pub(crate) fn prepare_move(
     if revision != host.revision().get() {
         return Err(fail("The workbook changed before moving the pivot"));
     }
-    let before = host.model().definitions().pivots();
-    let selected = before
+    let (from, to, corner) = moved_extent(host, sheet, part, destination)?;
+    let mut edits = move_table(host, sheet, part, corner, &[])?;
+    crate::copy::move_outside_references(host, from, to, host.model().definitions(), &mut edits);
+    Ok(edits)
+}
+
+/// Where Excel's Location puts the pivot `part`: the cells it leaves, those they go to, with the report filters, and the
+/// table's own corner. The filters stand above the cell; without room for them the table moves down.
+fn moved_extent(host: &HostState, sheet: SheetId, part: &str, destination: &str) -> Result<(GridArea, GridArea, CellKey), String> {
+    let selected = host.model().definitions().pivots()
         .sheet(sheet)
         .and_then(|s| s.tables.iter().find(|t| t.part == part))
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
     let destination = match host.resolve_reference_text(selected.area.first(), destination) {
         calc_fml::reference::TextReference::Area(area) if area.cell_count() == 1 => area.first(),
-        _ => {
-            return Err(fail(
-                "Enter one destination cell, including its sheet when needed",
-            ));
-        }
+        _ => return Err(fail("Enter one destination cell, including its sheet when needed")),
     };
-    move_table(host, sheet, part, destination)
+    let corner = below_pages(destination, selected.page_places(selected.page_fields.len() as u32).1.0)?;
+    let from = output_extent(selected);
+    let above = selected.area.first().row() - from.first().row();
+    let past = |_| fail("The pivot would reach past the end of the worksheet");
+    let first = CellKey::new(corner.sheet(), corner.row() - above, corner.column()).map_err(past)?;
+    let last = CellKey::new(corner.sheet(), first.row() + from.row_count() - 1, first.column() + from.column_count() - 1).map_err(past)?;
+    Ok((from, GridArea::new(first, last).map_err(|_| fail("Invalid pivot range"))?, corner))
 }
 
-/// The edits of a cut of `from` pasted at `to`, when `from` holds a pivot. The corner of the report filters goes to the
-/// place that `to` gives it, so a pivot without room above it is no matter here (Excel 16.0.20625, dc-2y7n7).
-/// `None` when no pivot stands in `from`.
-pub(crate) fn prepare_cut(host: &HostState, from: GridArea, to: CellKey) -> Result<Option<Vec<CellEdit>>, crate::copy::CopyRefusal> {
+/// How the cells that Excel's Location moves change their places: formulas that read them follow (Excel 16.0.20625,
+/// dc-2y7n7).
+pub(crate) fn location_coordinates(host: &HostState, sheet: SheetId, part: &str, destination: &str) -> Option<calc_fml::reference::StructuralEdit> {
+    let (from, to, _) = moved_extent(host, sheet, part, destination).ok()?;
+    Some(crate::copy::move_coordinates(host, from, to.first()))
+}
+
+/// A cut of `from` pasted at `to`, when `from` holds a pivot: the edits that move the pivot, and the cells it goes to.
+/// The corner of the report filters goes to the place that `to` gives it, what stands there goes, and the other cells of
+/// `from` are for the ordinary cut to move (Excel 16.0.20625, dc-2y7n7). `None` when no pivot stands in `from`.
+pub(crate) fn prepare_cut(host: &HostState, from: GridArea, to: GridArea) -> Result<Option<PivotCut>, crate::copy::CopyRefusal> {
     use crate::copy::CopyRefusal;
     let state = host.model().definitions().pivots();
     let held: Vec<&PivotTable> = state.tables().filter(|table| overlaps(output_extent(table), from)).collect();
     let Some(&table) = held.first() else { return Ok(None) };
-    let refuse = |reason: &str| Err(CopyRefusal::Pivot(reason.into()));
     let extent = output_extent(table);
-    if !from.contains(extent.first()) || !from.contains(extent.last()) {
+    if held.iter().any(|table| !from.contains(output_extent(table).first()) || !from.contains(output_extent(table).last())) {
         return Err(CopyRefusal::PartOfPivot);
     }
-    if held.len() > 1 || host.model().cells(from).into_iter().flatten().any(|(at, _)| !extent.contains(at)) {
-        return refuse("Moving a PivotTable together with other cells is not modelled (dc-2y7n7); move the PivotTable by itself");
+    if held.len() > 1 {
+        return Err(CopyRefusal::Pivot("Moving several PivotTables at once is not modelled (dc-2y7n7); move them one by one".into()));
     }
-    let place = |at: CellKey| CellKey::new(to.sheet(), to.row() + at.row() - from.first().row(), to.column() + at.column() - from.first().column());
-    let (Ok(first), Ok(last), Ok(corner)) = (place(extent.first()), place(extent.last()), place(table.area.first())) else {
-        return Err(CopyRefusal::PastTheGrid);
+    let place = |at: CellKey| {
+        CellKey::new(to.sheet(), to.first().row() + at.row() - from.first().row(), to.first().column() + at.column() - from.first().column())
+            .map_err(|_| CopyRefusal::PastTheGrid)
     };
-    let target = GridArea::new(first, last).map_err(|_| CopyRefusal::PastTheGrid)?;
-    if host.model().cells(target).into_iter().flatten().any(|(at, _)| !extent.contains(at)) {
-        return refuse("Moving a PivotTable over cells that hold something is not modelled (dc-2y7n7); clear them first");
-    }
-    move_table(host, table.area.sheet(), &table.part, corner).map(Some).map_err(CopyRefusal::Pivot)
+    let target = GridArea::new(place(extent.first())?, place(extent.last())?).map_err(|_| CopyRefusal::PastTheGrid)?;
+    let mut edits = vec![CellEdit::Clear { area: from }, CellEdit::Clear { area: to }];
+    edits.extend(move_table(host, table.area.sheet(), &table.part, place(table.area.first())?, &edits).map_err(CopyRefusal::Pivot)?);
+    Ok(Some(PivotCut { edits, from: extent, to: target }))
 }
 
-/// Draws the pivot `part` on `sheet` with its first cell at `destination`, and empties its old cells.
-fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey) -> Result<Vec<CellEdit>, String> {
+/// What a cut that holds a pivot does with it.
+pub(crate) struct PivotCut {
+    pub(crate) edits: Vec<CellEdit>,
+    /// The pivot's cells, with its report filters, before and after.
+    pub(crate) from: GridArea,
+    pub(crate) to: GridArea,
+}
+
+/// Draws the pivot `part` on `sheet` with its first cell at `destination`, on any worksheet, and empties its old cells.
+/// `pending` are edits of cells that go before it.
+fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey, pending: &[CellEdit]) -> Result<Vec<CellEdit>, String> {
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
     let revision = host.revision().get();
     let before = host.model().definitions().pivots();
@@ -1511,12 +1555,11 @@ fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey
         .and_then(|s| s.tables.iter().find(|t| t.part == part))
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
     if destination.sheet() != sheet {
-        return Err(unmeasured(
-            "Moving a pivot to another worksheet is not modelled",
-        ));
+        crate::can_edit(host, selected.area.first())?;
+        if host.loaded().sheet(destination.sheet()).is_some_and(|target| target.is_macro_sheet()) || host.sheet_edit_refused(destination.sheet()) {
+            return Err(fail("The destination worksheet must be editable"));
+        }
     }
-    // The filters stand above the cell. Without room for them the table moves down (Excel 16.0.20625, dc-2y7n7).
-    let destination = below_pages(destination, selected.page_places(selected.page_fields.len() as u32).1.0)?;
     if !selected.unsupported.is_empty() {
         return Err(fail(
             "Moving a pivot with unsupported metadata is not modelled",
@@ -1555,12 +1598,13 @@ fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey
         .collect();
     let (area, cache) = layout_cache(host, cache, revision, selected.area.first(), axis_fields)?;
     let mut after = (**before).clone();
-    let moved = after
-        .sheets
-        .get_mut(&sheet)
-        .and_then(|s| s.tables.iter_mut().find(|t| t.part == part))
-        .ok_or_else(|| fail("The selected pivot is unavailable"))?;
-    moved.area = GridArea::cell(destination);
+    let tables = &mut after.sheets.get_mut(&sheet).ok_or_else(|| fail("The selected pivot is unavailable"))?.tables;
+    let place = tables.iter().position(|t| t.part == part).ok_or_else(|| fail("The selected pivot is unavailable"))?;
+    tables[place].area = GridArea::cell(destination);
+    if destination.sheet() != sheet {
+        let moved = tables.remove(place);
+        after.sheets.entry(destination.sheet()).or_default().tables.push(moved);
+    }
     after.caches.caches.insert(cache.id, cache.clone());
     let mut formats = BTreeMap::new();
     for tables in after.sheets.values_mut() {
@@ -1588,8 +1632,8 @@ fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey
             "Moving a pivot over part of another pivot is not modelled",
         ));
     }
-    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, &[])?;
-    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, &[])?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, pending)?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, pending)?;
     if blocked.iter().any(|(blocked, _)| blocked.as_str() != part) {
         return Err(unmeasured(
             "A move that leaves another pivot of the cache without room is not modelled",
@@ -1597,9 +1641,6 @@ fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey
     }
     collapse(&mut after, &blocked);
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
-    host.loaded()
-        .check_pivot_state(&after)
-        .map_err(|e| e.to_string())?;
     let mut edits = before
         .tables()
         .filter(|t| t.cache_id == cache.id)
@@ -1607,6 +1648,16 @@ fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey
         .collect::<Vec<_>>();
     edits.extend(page_edits);
     append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), None, &mut edits)?;
+    // A file holds a pivot with its worksheet, so on another one it becomes a part of its own.
+    if destination.sheet() != sheet {
+        let name = host.loaded().available_part_name("pivotTables/dnaPivot", "xml", &part_names(before));
+        for table in after.sheets.values_mut().flat_map(|sheet| &mut sheet.tables).filter(|table| table.part == part) {
+            table.part = name.clone();
+        }
+    }
+    host.loaded()
+        .check_pivot_state(&after)
+        .map_err(|e| e.to_string())?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -2009,7 +2060,11 @@ fn general_values(host: &HostState, before: &PivotTable, after: &PivotTable, for
 /// The edits that bring back the pivots that show #SPILL!, when `edits` clear the cells in their way. Excel 16.0.20625
 /// does so at once, without a refresh (dc-2y7n7).
 pub(crate) fn returning(host: &HostState, edits: &[CellEdit]) -> Vec<CellEdit> {
-    let cleared = |sheet| edits.iter().any(|edit| matches!(edit, CellEdit::Clear { area } if area.sheet() == sheet));
+    let cleared = |sheet| edits.iter().any(|edit| match edit {
+        CellEdit::Clear { area } => area.sheet() == sheet,
+        CellEdit::Set { at, .. } => at.sheet() == sheet,
+        _ => false,
+    });
     let state = host.model().definitions().pivots();
     let waiting: Vec<&PivotTable> = state.tables().filter(|table| table.collapsed && cleared(table.area.sheet())).collect();
     // An edit that changes more than cells decides about the pivots itself.
@@ -2194,8 +2249,8 @@ fn page_block_edits(
         filled_after(host, new, pending).into_iter().any(|at| !old.iter().any(|old| old.contains(at)) && !before.area.contains(at))
             || after.tables().any(|t| t.part != before.part && overlaps(t.area, new))
             || definitions.tables().iter().any(|t| overlaps(t.area, new))
-            || definitions.arrays_meeting(new).next().is_some()
-            || host.engine.spills().any(|s| overlaps(new, s.area()))
+            || definitions.arrays_meeting(new).any(|array| array.kind() == calc_doc_model::ArrayKind::Legacy)
+            || spilled_after(host, new, pending)
             || host.merged_areas(new.sheet()).iter().any(|merged| overlaps(new, *merged))
     };
     if new.iter().any(|&area| taken(area)) {

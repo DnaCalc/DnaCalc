@@ -1883,6 +1883,9 @@ impl HostSession {
                         insert: *insert,
                     }),
                     crate::WorkbookCommand::Paste(plan) => plan.coordinates(),
+                    crate::WorkbookCommand::PivotMove { sheet, part, destination, .. } => {
+                        crate::pivot::location_coordinates(&self.host, *sheet, part, destination)
+                    }
                     _ => None,
                 };
                 let after_selection = match &command {
