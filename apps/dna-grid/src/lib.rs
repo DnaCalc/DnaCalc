@@ -927,7 +927,7 @@ impl Walk {
                     Self::Right => LimitedKey::Tab,
                     Self::Left => LimitedKey::BackTab,
                 }));
-            } else if matches!(self, Self::Right) && selection.active.is_some_and(|at| tables::add_row_after(session, stamp, at)) {
+            } else if matches!(self, Self::Right) && selection.active.is_some_and(|at| tables::next_row(session, stamp, at, layout)) {
                 tab_run.set_value(None);
             } else if let (Some(at), Some(stamp)) = (selection.active, stamp) {
                 let workbook = stamp.workbook;

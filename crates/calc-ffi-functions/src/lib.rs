@@ -37,7 +37,10 @@ pub fn refused(why: impl ToString) -> Fault {
     Fault(REFUSED, why.to_string())
 }
 
+/// Later fields go at the end, with zero for the default: `read_settings` then takes a caller's older or newer struct.
+/// Leave no padding at the end, because a caller's padding is not always zero.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Settings {
     size: u32,
     date_1904: u32,
@@ -311,6 +314,27 @@ pub extern "system" fn dna_version() -> u32 {
     1
 }
 
+/// The size of the first version of `dna_settings`. It never changes.
+const FIRST_SETTINGS: usize = std::mem::offset_of!(Settings, seed) + size_of::<u64>();
+
+/// The settings of a caller that was compiled with this header, an older one or a newer one. Fields the caller does
+/// not know are zero. Fields this library does not know must be zero, or something was asked that it cannot do.
+unsafe fn read_settings(given: *const Settings) -> Result<Settings, i32> {
+    let size = unsafe { (&raw const (*given).size).read() } as usize;
+    if !(FIRST_SETTINGS..=4096).contains(&size) {
+        return Err(BAD_ARGUMENT);
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(given.cast::<u8>(), size) };
+    if bytes.iter().skip(size_of::<Settings>()).any(|byte| *byte != 0) {
+        return Err(REFUSED);
+    }
+    // All bytes zero is a valid `Settings`: numbers and a null pointer.
+    let mut settings = unsafe { std::mem::zeroed::<Settings>() };
+    let known = size.min(size_of::<Settings>());
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), (&raw mut settings).cast::<u8>(), known) };
+    Ok(settings)
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_engine_new(
     settings: *const Settings,
@@ -324,13 +348,13 @@ pub unsafe extern "system" fn dna_engine_new(
     let given = if settings.is_null() {
         None
     } else {
-        let size = unsafe { (&raw const (*settings).size).read() } as usize;
-        if size != size_of::<Settings>() {
-            return BAD_ARGUMENT;
+        match unsafe { read_settings(settings) } {
+            Ok(given) => Some(given),
+            Err(status) => return status,
         }
-        Some(unsafe { &*settings })
     };
     let locale = match given
+        .as_ref()
         .filter(|given| !given.locale.is_null())
         .map(|given| unsafe { text(given.locale) })
     {
