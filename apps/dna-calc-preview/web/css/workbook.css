@@ -1267,8 +1267,6 @@
 .dna-workbook .dna-ribbon-tabs button:hover { background: var(--dna-paper); }
 .dna-workbook .dna-ribbon[data-folded=false] .dna-ribbon-tabs [aria-selected=true] { border-block-end-color: var(--dna-accent-ink); font-weight: 600; }
 .dna-workbook .dna-ribbon-tabs .dna-ribbon-fold { margin-inline-start: auto; padding: 0.3rem 0.5rem; }
-.dna-ribbon-panel { display: flex; flex-wrap: wrap; padding-block: 0.15rem; }
-.dna-ribbon-panel > .dna-ribbon-group { max-inline-size: 100%; padding-inline: 0.35rem; border-inline-end: 1px solid var(--dna-line); }
 /* A light line between the groups. */
 .dna-workbook .dna-book-bars .dna-bar-separator { border-color: var(--dna-line); }
 /* Room at the start of a menu for its marks and pictures. */
@@ -1778,78 +1776,22 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-bar-menu .dna-bar-menu[data-side=end] { inset-inline: auto 100%; }
 .dna-bar-menu [data-kind="menu"] > .dna-bar-item::after { content: "▸"; margin-inline-start: 1rem; }
 
-/* A ribbon group: a toolbar in blocks of one, two or three lines, all as tall as the group, over its name. */
-.dna-ribbon-group { position: relative; display: inline-flex; flex-direction: column; min-inline-size: 0; }
-.dna-ribbon-group .dna-bar { position: static; flex: 1; flex-wrap: wrap; align-items: stretch; min-block-size: 4.5rem; }
-/* It lies over the corner where the group keeps its dialog button, so it lets a press through. */
-.dna-ribbon-group-label { pointer-events: none; padding-inline: 1rem; font-size: 0.75rem; opacity: 0.7; text-align: center; white-space: nowrap; }
-.dna-ribbon-block { display: flex; flex-direction: column; }
-.dna-ribbon-block[data-form=two] { justify-content: space-evenly; }
-.dna-ribbon-block[data-form=plain] { justify-content: center; }
-.dna-ribbon-line { display: flex; align-items: center; }
-.dna-ribbon-block[data-form=three] > .dna-ribbon-line { block-size: 1.5rem; }
-.dna-workbook .dna-ribbon-block[data-form=three] > .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { padding-block: 0.1rem; }
-.dna-ribbon-line > [data-kind=menu] > .dna-bar-item::after { content: "▾"; margin-inline-start: 0.25em; font-size: 0.75em; }
-/* A tall button: its picture, its name in one or two lines, and a split's arrow under both. */
-.dna-ribbon-block[data-form=tall] > .dna-ribbon-line, .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex: 1; align-items: stretch; }
-.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex-direction: column; }
-.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { flex: 1; padding-inline: 0.35rem; text-align: center; }
-.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label > span:not(:last-child) { display: block; }
-.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { display: block; inline-size: 1.75rem; block-size: 1.75rem; margin: 0 auto 0.2rem; }
-.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label { margin-inline-start: 0; }
-/* The pictures of a group's tall buttons stand on one line, whatever their names need below them. */
-.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item:has(> .dna-bar-icon) { display: flex; flex-direction: column; justify-content: start; padding-block-start: 0.35rem; }
-/* A check box says by its tick whether it is on, not by the look of a pressed button. */
-.dna-bar-item:not([aria-pressed=true]) .dna-bar-tick { display: none; }
-.dna-workbook .dna-book-bars .dna-bar-item[aria-pressed=true]:has(.dna-bar-tick):not(:hover, :focus-visible) { border-color: transparent; background: none; }
-/* The button that opens the group's dialog, in the corner beside the name. */
-.dna-ribbon-block[data-form=corner] { position: absolute; inset-block-end: 0; inset-inline-end: 0.1rem; }
-.dna-workbook .dna-ribbon-block[data-form=corner] .dna-bar-item[data-pictured] { padding: 0.1rem 0.2rem; font-size: 0.7rem; }
-/* A tab's groups stand in one row. A group the window has no room for is one button with its name
-   (command_bar::ribbon_with decides which); the button opens the whole group below it. When even the buttons
-   have no room, the row goes on in a second one. */
+/* A ribbon tab is one CalcForms form (dna-kit's ribbon_form.rs). Over it the page draws what opens from it. */
+.dna-ribbon-panel .dna-bar, .dna-ribbon-panel .dna-ribbon-form { position: relative; min-block-size: 0; padding: 0; border: 0; background: none; }
 /* Every tab is as high as the highest, so the worksheet stays where it is when the tab changes. */
-.dna-ribbon-panel { box-sizing: border-box; min-block-size: 7.35rem; flex-wrap: nowrap; overflow-x: clip; }
-.dna-ribbon-panel[data-crowded=true] { flex-wrap: wrap; }
-.dna-ribbon-panel > .dna-ribbon-group { flex: none; }
-.dna-workbook .dna-ribbon-group-button { display: flex; flex: 1; flex-direction: column; align-items: center; min-block-size: 1.7rem; padding: 0.35rem 0.6rem; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: default; }
-.dna-ribbon-group-button > .dna-bar-icon { inline-size: 1.75rem; block-size: 1.75rem; margin-block-end: 0.2rem; }
-.dna-ribbon-group-button::after { content: "▾"; font-size: 0.75em; }
-.dna-workbook .dna-ribbon-group-button:is(:hover, [aria-expanded=true]) { background: var(--dna-paper-2); }
-.dna-ribbon-flyout { position: absolute; inset-block-start: 100%; z-index: 30; display: flex; flex-direction: column; padding: 0.25rem 0.35rem; border: 1px solid var(--dna-line); background: var(--dna-paper); box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
+.dna-ribbon-panel { box-sizing: border-box; min-block-size: 96px; padding-block: 2px; }
+.dna-ribbon-anchor { position: absolute; display: block; pointer-events: none; }
+.dna-ribbon-anchor > * { pointer-events: auto; }
+/* The choices of a box, unseen over the arrow that the form draws. */
+.dna-workbook .dna-ribbon-choices { position: absolute; box-sizing: border-box; inline-size: 16px; min-block-size: 0; margin: 0; padding: 0; border: 0; opacity: 0; }
+.dna-ribbon-flyout { position: absolute; inset-block-start: 100%; z-index: 30; inline-size: max-content; padding: 2px; border: 1px solid var(--dna-line); background: var(--dna-bg); box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
 .dna-ribbon-flyout[data-side=start] { inset-inline-start: 0; }
 .dna-ribbon-flyout[data-side=end] { inset-inline-end: 0; }
-/* The reduced forms a group takes before it is one button (dna_skin_runtime::ribbon::fit). They are on the
-   group's own bar only: opened from its button, a group is drawn in full.
-   stack: large buttons become small ones with their captions, one below the other, three to a column. */
-.dna-ribbon-group[data-form~=stack] > .dna-bar { display: grid; grid-template-rows: repeat(3, 1.5rem); grid-auto-flow: column; justify-items: start; align-content: start; }
-.dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block:not([data-form=tall], [data-form=corner]) { grid-row: 1 / span 3; }
-.dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] { justify-content: center; }
-.dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex-direction: row; }
-.dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { flex-direction: row; align-items: center; padding-block: 0.1rem; text-align: start; white-space: nowrap; }
-.dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { display: inline-block; inline-size: 1rem; block-size: 1rem; margin: 0 0.3rem 0 0; }
-.dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label > span:not(:last-child) { display: inline; }
-/* bare: a caption goes where a picture stands for it. With stack, the large buttons' captions go too. */
-.dna-ribbon-group[data-form~=bare] > .dna-bar > .dna-ribbon-block:not([data-form=tall]) .dna-ribbon-line > .dna-bar-entry > .dna-bar-item:has(> .dna-bar-icon):not(:has(.dna-bar-tick)) > .dna-bar-label { display: none; }
-.dna-ribbon-group[data-form~=bare][data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item:has(> .dna-bar-icon) > .dna-bar-label { display: none; }
-/* slim: boxes get narrower. */
-.dna-ribbon-group[data-form~=slim] > .dna-bar .dna-bar-box { inline-size: 3.4rem; }
-.dna-ribbon-group[data-form~=slim] > .dna-bar .dna-bar-box[data-wide=true] { inline-size: 6.2rem; }
-/* A low window has no room for three lines: every group is one line there, without its name. */
+/* A low window has no room for three lines (LOW_WINDOW in command_bar.rs). */
 @media (max-height: 38rem) {
     .dna-ribbon-panel { min-block-size: 0; }
-    .dna-ribbon-panel .dna-bar { min-block-size: 1.7rem; }
-    .dna-ribbon-panel .dna-ribbon-line > [data-unbuilt], .dna-ribbon-panel > .dna-ribbon-group:not(:has(.dna-ribbon-line > :not([data-unbuilt]))) { display: none; }
     .dna-workbook .dna-ribbon-tabs button { padding: 0.15rem 0.5rem; }
-    .dna-ribbon-panel .dna-ribbon-group-label { display: none; }
-    .dna-ribbon-panel .dna-ribbon-block { flex-direction: row; align-items: center; }
-    .dna-ribbon-panel .dna-ribbon-block[data-form=corner] { position: static; }
-    .dna-ribbon-panel .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex-direction: row; }
-    .dna-ribbon-panel .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { display: inline-block; inline-size: 1rem; block-size: 1rem; margin: 0 0.3rem 0 0; }
-    .dna-ribbon-panel .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label > span:not(:last-child) { display: inline; }
-    .dna-ribbon-panel .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { padding-block: 0.1rem; }
 }
-.dna-book-deck .dna-ribbon-group .dna-bar { border: 0; padding: 0; background: none; }
 /* The ribbon of a view whose profile has one, under the shell's own buttons. */
 .dna-deck-ribbon { flex: 1 0 100%; padding: 0; border: 0; background: none; }
 

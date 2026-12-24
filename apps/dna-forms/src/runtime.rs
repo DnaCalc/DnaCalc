@@ -3,10 +3,11 @@
 //! [`Board`] is one form in it. It holds the [`Form`] as CalcForms has it, so that the next one
 //! costs only its differences.
 
-use crate::form::{Control, Event, FONT, FONT_SIZE, Form, Kind, Look, Pick, Value};
+use crate::form::{Arrow, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, Pick, Value};
 use calc_form_drawing::PageLetters;
 use calcforms_calcvba_adapter::{extra, office};
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
+use calcforms_pal::picture::Picture;
 use calcforms_pal::scene::{FontFace, TextKey, TextShaper};
 use calcvba_hal::adapters::builder::HostBuilder;
 use calcvba_hal::callbacks::HostCallbacks;
@@ -17,7 +18,7 @@ use calcvba_runtime::Variant;
 use calcvba_symbol::manifest as m;
 use leptos::prelude::{ArcRwSignal, Get, Set};
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -139,6 +140,13 @@ fn whole(value: i32) -> Variant {
 fn red_last(color: u32) -> i32 {
     (color.swap_bytes() >> 8) as i32
 }
+fn arrow_code(arrow: Arrow) -> i32 {
+    match arrow {
+        Arrow::None => 0,
+        Arrow::Whole => 1,
+        Arrow::Split => 2,
+    }
+}
 fn flag(value: bool) -> Variant {
     Variant::from_bool(value)
 }
@@ -225,6 +233,8 @@ pub(crate) struct Board {
     form: Form,
     /// The number of the drawing that was taken last.
     taken: Option<u64>,
+    /// The pictures that the page has.
+    sent: BTreeSet<u64>,
 }
 
 impl Drop for Board {
@@ -237,7 +247,9 @@ impl Drop for Board {
 impl Control {
     /// Whether `other` differs only in what a control can change while it is on a form.
     fn is_same_control(&self, other: &Self) -> bool {
-        (&self.id, &self.kind, self.key, self.bold, self.is_drawn()) == (&other.id, &other.kind, other.key, other.bold, other.is_drawn())
+        let same_kind = self.kind == other.kind
+            || matches!((&self.kind, &other.kind), (Kind::RibbonButton { .. }, Kind::RibbonButton { .. }));
+        same_kind && (&self.id, self.key, self.bold, self.is_drawn()) == (&other.id, other.key, other.bold, other.is_drawn())
     }
 
     fn is_drawn(&self) -> bool {
@@ -249,7 +261,7 @@ impl Control {
     }
 
     fn takes_focus(&self) -> bool {
-        self.enabled && self.shown && !matches!(self.kind, Kind::Label { .. } | Kind::Group | Kind::Spin)
+        self.enabled && self.shown && !matches!(self.kind, Kind::Label { .. } | Kind::Group | Kind::Spin | Kind::RibbonGroup)
     }
 }
 
@@ -257,7 +269,7 @@ impl Board {
     pub fn open(form: &Form, look: Look) -> Result<Self> {
         let runtime = runtime()?;
         let id = runtime.next.replace(runtime.next.get() + 1);
-        let mut board = Self { runtime, id, form: Form::default(), taken: None };
+        let mut board = Self { runtime, id, form: Form::default(), taken: None, sent: BTreeSet::new() };
         board.build(form, look)?;
         // The first control has the focus already, before anyone asks for it.
         if let Some(first) = board.focused()?
@@ -319,6 +331,10 @@ impl Board {
                 Kind::Combo => ("ComboBox", String::new()),
                 Kind::Spin => ("SpinButton", String::new()),
                 Kind::Tabs => ("TabStrip", String::new()),
+                Kind::RibbonButton { large, arrow } => {
+                    ("RibbonButton", format!("{}{}", arrow_code(*arrow), if *large { " large" } else { "" }))
+                }
+                Kind::RibbonGroup => ("RibbonGroup", String::new()),
             };
             let [x, y, w, h] = placed(form, control);
             self.runtime.call(
@@ -340,6 +356,7 @@ impl Board {
             )?;
             self.fill(control)?;
             self.set(control)?;
+            self.picture(control)?;
             if !control.enabled {
                 self.runtime.call("SetEnabled", &[text(&control.id), flag(false)])?;
             }
@@ -389,9 +406,17 @@ impl Board {
         self.runtime.call("SetItems", &[text(&control.id), text(&rows.join("\n"))]).map(drop)
     }
 
+    fn picture(&self, control: &Control) -> Result<()> {
+        let Some(source) = &control.picture else { return Ok(()) };
+        // The button scales it to its own size. An SVG file by itself has no text color to take over.
+        let source = source.replace("currentColor", &format!("#{:06X}", self.runtime.look.get().ink));
+        let (_, picture) = Picture::keep_svg(&source, 24.0, 24.0);
+        self.runtime.call("SetPicture", &[text(&control.id), text(&picture.text())]).map(drop)
+    }
+
     fn set(&self, control: &Control) -> Result<()> {
         let value = match (&control.kind, &control.value) {
-            (Kind::Label { .. } | Kind::Group | Kind::Button { .. } | Kind::Spin | Kind::Hole, _) | (_, Value::None) => return Ok(()),
+            (Kind::Label { .. } | Kind::Group | Kind::Button { .. } | Kind::Spin | Kind::Hole | Kind::RibbonGroup, _) | (_, Value::None) => return Ok(()),
             (_, Value::Text(value)) => value.replace('\n', "\r\n"),
             (_, Value::Flag(value)) => value.map_or("", |value| if value { "1" } else { "0" }).to_owned(),
             (Kind::Drop | Kind::Tabs | Kind::List { many: false, .. }, Value::Rows(rows)) => {
@@ -405,6 +430,10 @@ impl Board {
             }
             .to_string(),
             (_, Value::Rows(rows)) => rows.iter().map(usize::to_string).collect::<Vec<_>>().join(","),
+            (_, Value::Face(face)) => {
+                let is = |yes: bool| if yes { "1" } else { "0" };
+                format!("{},{},{}", is(face.on == Some(true)), is(face.open), face.mark.map_or(-1, i64::from))
+            }
         };
         self.runtime.call("SetValue", &[text(&control.id), text(&value)]).map(drop)
     }
@@ -418,9 +447,8 @@ impl Board {
             let focused = self.focused().ok().flatten();
             let selection = self.selection().ok().flatten();
             self.build(form, look)?;
-            if let Some(focused) = focused
-                && form.controls.iter().any(|control| control.id == focused && control.takes_focus())
-            {
+            let Some(focused) = focused else { return self.leave().map(drop) };
+            if form.controls.iter().any(|control| control.id == focused && control.takes_focus()) {
                 // The person goes on typing where they were.
                 self.focus_at(&focused, selection.unwrap_or((0, -1)))?;
             }
@@ -439,6 +467,9 @@ impl Board {
                 continue;
             }
             let id = || text(&new.id);
+            if let (Kind::RibbonButton { large, arrow }, true) = (&new.kind, old.kind != new.kind) {
+                self.runtime.call("SetFace", &[id(), flag(*large), whole(arrow_code(*arrow))])?;
+            }
             let place = placed(form, new);
             if placed(&self.form, &old) != place {
                 let [x, y, w, h] = place.map(number);
@@ -459,6 +490,9 @@ impl Board {
                 if let Some(length) = line_length(new).filter(|_| whole) {
                     self.focus_at(&new.id, (0, length))?;
                 }
+            }
+            if old.picture != new.picture {
+                self.picture(new)?;
             }
             if old.enabled != new.enabled {
                 self.runtime.call("SetEnabled", &[id(), flag(new.enabled)])?;
@@ -485,6 +519,19 @@ impl Board {
     pub fn list_open(&self) -> Result<bool> {
         self.choose()?;
         Ok(!self.runtime.ask("ListOpen")?.is_empty())
+    }
+
+    /// No control has the focus until one gets it again.
+    pub fn leave(&mut self) -> Result<Vec<Event>> {
+        self.choose()?;
+        self.runtime.call("Leave", &[])?;
+        self.take()
+    }
+
+    /// The next drawing is one for a page that has none of this form's yet.
+    pub fn show_anew(&mut self) {
+        self.taken = None;
+        self.sent.clear();
     }
 
     /// A text field that gets the focus has its whole text chosen, so that typing replaces it.
@@ -658,6 +705,10 @@ impl Board {
                     events.push(Event::Pressed { id: id.into() });
                     continue;
                 }
+                "unfold" => {
+                    events.push(Event::Unfolded { id: id.into() });
+                    continue;
+                }
                 "step" => {
                     events.push(Event::Stepped { id: id.into(), up: value == "1" });
                     continue;
@@ -702,8 +753,16 @@ impl Board {
         if self.taken.replace(scene.frame_hash) == Some(scene.frame_hash) {
             return Ok(None);
         }
+        // The page keeps the pictures, so each travels once.
+        let mut pictures = serde_json::Map::new();
+        for picture in calc_form_drawing::pictures(&scene) {
+            if self.sent.insert(picture.handle.0) {
+                pictures.insert(picture.handle.0.to_string(), calc_form_drawing::data_url(&picture).into());
+            }
+        }
         Ok(Some(serde_json::json!({
             "width": self.form.width, "height": self.form.height, "steps": calc_form_drawing::steps(&scene),
+            "pictures": pictures,
         })))
     }
 
@@ -730,6 +789,14 @@ impl Board {
                     entry["secret"] = (*secret).into();
                 }
                 Kind::List { many, .. } => entry["many"] = (*many).into(),
+                Kind::RibbonButton { large, arrow } => {
+                    entry["caption"] = control.caption.replace('\n', " ").into();
+                    // A split button is two buttons: the element of the arrow is told apart.
+                    if *arrow == Arrow::Split {
+                        entry["split"] = if *large { "below" } else { "beside" }.into();
+                        entry["arrowMarks"] = serde_json::json!(control.arrow_marks);
+                    }
+                }
                 _ => {}
             }
             if !matches!(control.kind, Kind::Label { .. }) {
@@ -740,6 +807,9 @@ impl Board {
                 Value::Text(value) => entry["value"] = value.as_str().into(),
                 Value::Flag(value) => entry["value"] = (*value).into(),
                 Value::Rows(rows) => entry["value"] = rows.clone().into(),
+                Value::Face(face) => {
+                    entry["value"] = face.on.into();
+                }
                 Value::Color(pick) => {
                     entry["value"] = palette_rows(control).iter().position(|row| row.0 == *pick).into_iter().collect::<Vec<_>>().into();
                 }
@@ -809,6 +879,8 @@ fn kind_word(kind: &Kind) -> &'static str {
         Kind::Combo => "combo",
         Kind::Spin => "spin",
         Kind::Tabs => "tabs",
+        Kind::RibbonButton { .. } => "ribbon",
+        Kind::RibbonGroup => "ribbon-group",
         Kind::Hole => "hole",
     }
 }
@@ -828,7 +900,7 @@ pub(crate) fn placed(form: &Form, control: &Control) -> [f64; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Place;
+    use crate::{Face, Place};
 
     fn control(id: &str, kind: Kind, x: f64, y: f64, w: f64, h: f64) -> Control {
         Control { caption: id.into(), ..Control::new(id, kind, Place { x, y, w, h }) }
@@ -1037,6 +1109,64 @@ mod tests {
         }
         board.focus("open").unwrap();
         assert!(!board.list_open().unwrap());
+    }
+
+    #[test]
+    fn a_ribbon_button_says_what_was_pressed_and_keeps_the_focus_where_it_was() {
+        let picture = |color: &str| Some(format!("<svg xmlns='http://www.w3.org/2000/svg'><path fill='{color}' d='M0 0h9v9H0z'/></svg>").into());
+        let button = |id: &str, large, arrow, x| Control {
+            picture: picture("red"),
+            value: Value::Face(Face::default()),
+            ..control(id, Kind::RibbonButton { large, arrow }, x, 0.0, 40.0, 54.0)
+        };
+        let off = Control { enabled: false, parent: Some("group".into()), ..button("paste", true, Arrow::Split, 150.) };
+        let mut form = Form {
+            title: "Home".into(),
+            width: 300.0,
+            height: 90.0,
+            controls: vec![
+                control("group", Kind::RibbonGroup, 0.0, 0.0, 200.0, 69.0),
+                button("bold", true, Arrow::None, 0.0),
+                button("fill", true, Arrow::Split, 50.0),
+                button("menu", true, Arrow::Whole, 100.0),
+                off,
+                control("text", Kind::Text { lines: false, secret: false, locked: false, most: 0 }, 210.0, 5.0, 60.0, 18.0),
+            ],
+        };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        board.focus("text").unwrap();
+        let drawing = board.drawing().unwrap().unwrap();
+        assert_eq!(drawing["pictures"].as_object().unwrap().len(), 1);
+        let press = |board: &mut Board, x, y| {
+            let mut events = board.mouse("mousedown", x, y, 1, 0).unwrap();
+            events.extend(board.mouse("mouseup", x, y, 1, 0).unwrap());
+            events
+        };
+        assert_eq!(press(&mut board, 20, 20), [Event::Pressed { id: "bold".into() }]);
+        assert_eq!(press(&mut board, 70, 20), [Event::Pressed { id: "fill".into() }]);
+        assert_eq!(press(&mut board, 70, 48), [Event::Unfolded { id: "fill".into() }]);
+        assert_eq!(press(&mut board, 120, 20), [Event::Unfolded { id: "menu".into() }]);
+        assert_eq!(board.focused().unwrap().as_deref(), Some("text"));
+        board.leave().unwrap();
+        assert_eq!(board.focused().unwrap(), None);
+        let before = board.drawing().unwrap().unwrap();
+        form.controls[1].value = Value::Face(Face { on: Some(true), open: false, mark: Some(0xFF0000) });
+        form.controls[2].picture = picture("blue");
+        form.controls[4].enabled = true;
+        board.update(&form, Look::default()).unwrap();
+        assert_eq!(board.focused().unwrap(), None);
+        let after = board.drawing().unwrap().unwrap();
+        assert_ne!(before["steps"], after["steps"]);
+        // Only the new picture travels.
+        assert_eq!(after["pictures"].as_object().unwrap().len(), 1);
+        let described = board.described().unwrap();
+        assert_eq!((&described[1]["split"], &described[2]["split"]), (&serde_json::Value::Null, &serde_json::json!("below")));
+        // A button gives way to a small one without a new form.
+        form.controls[2].kind = Kind::RibbonButton { large: false, arrow: Arrow::Split };
+        form.controls[2].place = Place { x: 50.0, y: 0.0, w: 50.0, h: 18.0 };
+        board.update(&form, Look::default()).unwrap();
+        assert_eq!(press(&mut board, 60, 9), [Event::Pressed { id: "fill".into() }]);
+        assert_eq!(press(&mut board, 95, 9), [Event::Unfolded { id: "fill".into() }]);
     }
 
     #[test]

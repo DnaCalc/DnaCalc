@@ -2420,7 +2420,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             let started = Instant::now();
             while !here() && started.elapsed() < settle() {
                 for at in 1..=16 {
-                    let button = format!("[role=tabpanel] > [data-narrow=true]:nth-child({at}) > button");
+                    let button = format!("[role=tabpanel] [data-narrow=true]:nth-child({at}) > [class~=dna-ribbon-group-button]");
                     let Ok(element) = session.element(&button) else { continue };
                     if session.post(&format!("/element/{element}/click"), json!({})).is_err() {
                         continue;

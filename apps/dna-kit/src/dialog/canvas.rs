@@ -123,7 +123,7 @@ fn hole(session: Session, host: Host, family: &'static Family, handle: Handle, r
 }
 
 /// Compiles the forms library after `wait`, so that a dialog opens at once. It holds the page for a moment.
-pub(super) fn warm_after(wait: std::time::Duration, failed: impl FnOnce(String) + 'static) {
+pub(crate) fn warm_after(wait: std::time::Duration, failed: impl FnOnce(String) + 'static) {
     set_timeout(move || {
         if !untrack(dna_forms::ready)
             && let Err(reason) = dna_forms::warm()

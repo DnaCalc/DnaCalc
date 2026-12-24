@@ -10,6 +10,7 @@ use crate::commands::{CommandId, Invocation};
 use crate::view::PartContext;
 use crate::Live;
 use crate::dialogs::colors;
+use crate::ribbon_form::{self, Group, Room};
 use crate::{functions, shapes};
 use crate::style_gallery::{self, Gallery};
 use calc_skin::{BorderLine, StyleChoices, ThemeSwatch, ViewToolbar, query};
@@ -19,7 +20,7 @@ use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, COMMAND_NODES, Region};
 use dna_skin_runtime::commands::{Reading, StateValue};
 use dna_skin_runtime::ribbon::context::{self, ContextTabs};
 use dna_skin_runtime::ribbon::fit;
-use dna_skin_runtime::nodes::{self, Appearance, CommandNode, MenuNav, NavKey, NavOutcome, NodeKind, NodeLine};
+use dna_skin_runtime::nodes::{self, Appearance, CommandNode, MenuNav, NavKey, NavOutcome, NodeKind};
 use leptos::leptos_dom::helpers::{request_animation_frame, window_event_listener};
 use leptos::{prelude::*, wasm_bindgen::{JsCast, closure::Closure}, web_sys};
 use serde_json::{Value, json};
@@ -91,13 +92,13 @@ impl BarKind {
 const MORE_PX: i32 = 64;
 
 #[derive(Clone, Copy)]
-struct Bar {
+pub(crate) struct Bar {
     session: Session,
     kind: BarKind,
     checked: StoredValue<Checked, LocalStorage>,
     nav: RwSignal<MenuNav>,
-    shown: Memo<Vec<CommandNode>>,
-    shortcuts: StoredValue<BTreeMap<String, String>>,
+    pub(crate) shown: Memo<Vec<CommandNode>>,
+    pub(crate) shortcuts: StoredValue<BTreeMap<String, String>>,
     /// What was last chosen from a split's menu, by the split, where its entries run the split's own command.
     last: RwSignal<BTreeMap<String, Value>>,
     /// The entry last chosen from a split that remembers it, by the split.
@@ -105,9 +106,11 @@ struct Bar {
     /// The menu the pointer opened by passing over it.
     passed: StoredValue<Option<String>>,
     /// Runs the node with this placement identifier.
-    invoke: Callback<String>,
+    pub(crate) invoke: Callback<String>,
     /// Runs a list or combo node with the chosen or typed value.
-    choose: Callback<(String, Value)>,
+    pub(crate) choose: Callback<(String, Value)>,
+    /// Closes what is open and gives the keys back to where they came from.
+    pub(crate) leave: Callback<()>,
     /// Whether this bar is counted among those that read states from the workbook ([`Bar::reads`]).
     counted: StoredValue<bool>,
 }
@@ -127,7 +130,7 @@ impl Bar {
         state
     }
 
-    fn look(self, node: &CommandNode) -> Appearance {
+    pub(crate) fn look(self, node: &CommandNode) -> Appearance {
         let mut look = nodes::appearance(node, &|id| self.reads(&CommandId::from(id)));
         if let Some(checked) = self.checked.with_value(|of| of(node)) {
             look.checked = Reading::Known(checked);
@@ -147,16 +150,36 @@ impl Bar {
     }
 
     /// What a split that remembers its last entry shows and runs: that entry, or its own command until then.
-    fn faced(self, node: &CommandNode) -> CommandNode {
+    pub(crate) fn faced(self, node: &CommandNode) -> CommandNode {
         let taken = node.remember.then(|| self.taken.with(|taken| taken.get(&node.id).cloned())).flatten();
         taken.and_then(|id| find(&node.children, &id).cloned()).unwrap_or_else(|| node.clone())
     }
 
     /// The arguments a press of this node sends.
-    fn args(self, node: &CommandNode) -> Value {
+    pub(crate) fn args(self, node: &CommandNode) -> Value {
         self.last.with(|last| last.get(&node.id).cloned()).unwrap_or_else(|| node.args.clone())
     }
+
+    /// Opens or closes the node's menu, for a click on a menu or on a split's arrow.
+    pub(crate) fn flip(self, id: &str) {
+        let tree = self.shown.get_untracked();
+        let was_open = untrack(|| menu_open(self, id));
+        self.nav.update(|nav| {
+            nav.focus_node(&tree, id);
+            if !was_open {
+                nav.descend(&tree);
+            }
+        });
+    }
 }
+
+/// Whether the node's menu is open.
+pub(crate) fn menu_open(bar: Bar, id: &str) -> bool {
+    bar.nav.with(|nav| nav.open_path(&bar.shown.get()).contains(&id))
+}
+
+/// Draws the inside of a bar in place of the entries side by side.
+type Inside = Box<dyn FnOnce(Bar) -> AnyView>;
 
 /// What was chosen last from the splits of a window, by the place of the split.
 #[derive(Clone, Copy, Default)]
@@ -265,7 +288,7 @@ fn with_theme(tree: &[CommandNode], theme: &[Vec<ThemeSwatch>]) -> Vec<CommandNo
 }
 
 /// The digits of the color that a color command's arguments state.
-fn color_shown(args: &str) -> Option<String> {
+pub(crate) fn color_shown(args: &str) -> Option<String> {
     let color = args.rsplit(':').next().filter(|_| args.starts_with("theme:")).map_or_else(|| args.to_owned(), |rgb| format!("#{rgb}"));
     is_color(&color).then_some(color)
 }
@@ -307,7 +330,7 @@ pub fn command_bar(session: Session, id: String, kind: BarKind, label: String, t
 pub fn command_bar_with(
     session: Session, id: String, kind: BarKind, label: String, tree: Vec<CommandNode>, checked: Checked,
 ) -> AnyView {
-    bar_view(session, id, kind, label, tree, checked, None)
+    bar_view(session, id, kind, label, tree, checked, None, None)
 }
 
 /// The menu a view declares for something that was right-clicked, while it is open.
@@ -384,7 +407,7 @@ pub fn context_menu(
         <div class="dna-context-menu" data-dnacalc="view-context-menu" data-menu=name
             style:left=format!("{x}px") style:top=format!("{y}px")
             on:contextmenu=|event| event.prevent_default()>
-            {bar_view(session, id, BarKind::Context, label, vec![root], std::rc::Rc::new(|_| None), Some(closed))}
+            {bar_view(session, id, BarKind::Context, label, vec![root], std::rc::Rc::new(|_| None), Some(closed), None)}
         </div>
     }
     .into_any()
@@ -392,7 +415,7 @@ pub fn context_menu(
 
 fn bar_view(
     session: Session, id: String, kind: BarKind, label: String, tree: Vec<CommandNode>, checked: Checked,
-    closed: Option<Callback<()>>,
+    closed: Option<Callback<()>>, inside: Option<Inside>,
 ) -> AnyView {
     let checked = StoredValue::new_local(checked);
     let all = StoredValue::new(tree);
@@ -463,12 +486,12 @@ fn bar_view(
     let recent = session.local::<functions::Recent>().0;
     let shown = Memo::new(move |_| {
         all.with_value(|tree| match kind {
-            BarKind::Group if functions => recent.with(|recent| functions::with_functions(tree, recent)),
             BarKind::Toolbar | BarKind::Quick => nodes::overflow(&mount, tree, fit.get()),
-            BarKind::Group => styles.with(|styles| styles.iter().fold(
-                theme.with(|theme| with_theme(tree, theme)),
-                |tree, (gallery, styles)| style_gallery::with_styles(&tree, *gallery, styles),
-            )),
+            BarKind::Group => {
+                let filled = functions.then(|| recent.with(|recent| functions::with_functions(tree, recent)));
+                let themed = theme.with(|theme| with_theme(filled.as_deref().unwrap_or(tree), theme));
+                styles.with(|styles| styles.iter().fold(themed, |tree, (gallery, styles)| style_gallery::with_styles(&tree, *gallery, styles)))
+            }
             BarKind::Menu | BarKind::ViewMenu | BarKind::Context => tree.clone(),
         })
     });
@@ -526,7 +549,7 @@ fn bar_view(
     });
     let counted = StoredValue::new(false);
     on_cleanup(move || session.bar_gone(counted.try_get_value().unwrap_or(false)));
-    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, taken, passed: StoredValue::new(None), invoke, choose, counted };
+    let bar = Bar { session, kind, checked, nav, shown, shortcuts, last, taken, passed: StoredValue::new(None), invoke, choose, leave: Callback::new(move |()| give_back()), counted };
 
     let focus_node = move |id: &str| {
         let node = root.get_untracked()
@@ -809,7 +832,10 @@ fn bar_view(
                     {all.with_value(|tree| tree.iter().map(measured).collect_view())}
                 </div>
             })}
-            {move || if kind.grouped() { group_blocks(bar, shown.get()) } else { level(bar, shown.get(), false) }}
+            {match inside {
+                Some(inside) => inside(bar),
+                None => (move || level(bar, shown.get(), false)).into_any(),
+            }}
         </div>
     }
     .into_any()
@@ -828,21 +854,6 @@ fn kind_name(kind: NodeKind) -> &'static str {
 }
 
 /// The label with its mnemonic underlined.
-/// The name a ribbon's button shows: without the dots that say a dialog follows, which only a menu shows.
-fn face(label: &str) -> &str {
-    label.trim_end_matches("...")
-}
-
-/// The name of a tall button in two lines, divided where the longer one is shortest. A name of one word has one.
-fn tall_lines(label: &str) -> (&str, Option<&str>) {
-    let size = |text: &str| text.chars().count();
-    label
-        .match_indices(' ')
-        .map(|(at, _)| (&label[..=at], &label[at + 1..]))
-        .min_by_key(|(first, second)| size(first.trim_end()).max(size(second)))
-        .map_or((label, None), |(first, second)| (first, Some(second)))
-}
-
 fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
     let at = mnemonic.and_then(|letter| {
         let lower = letter.to_lowercase().to_string();
@@ -967,7 +978,7 @@ fn wide(node: &CommandNode) -> String {
 
 /// What a box shows for its command's value: the label of the choice that has it, or the value written as
 /// the choices are (`110%` beside `100%`).
-fn shown_value(node: &CommandNode, value: &StateValue) -> String {
+pub(crate) fn shown_value(node: &CommandNode, value: &StateValue) -> String {
     let text = match value {
         StateValue::Text(text) => text.clone(),
         StateValue::Number(number) => number.to_string(),
@@ -988,57 +999,8 @@ fn level(bar: Bar, entries: Vec<CommandNode>, in_menu: bool) -> AnyView {
     entries.into_iter().map(|node| entry(bar, node, in_menu)).collect_view().into_any()
 }
 
-/// A part of a ribbon group: controls side by side on one line or on several.
-#[derive(Debug, PartialEq)]
-struct GroupBlock {
-    /// `tall`, `three`, `two`, `corner`, or `plain` for controls that name no line.
-    form: &'static str,
-    lines: Vec<Vec<CommandNode>>,
-}
-
-/// Divides a group's controls into its blocks, in their order. A control whose line lies above the line before
-/// it begins the next block, so three times three small buttons are three columns.
-fn blocks_of(entries: Vec<CommandNode>) -> Vec<GroupBlock> {
-    let mut blocks: Vec<GroupBlock> = Vec::new();
-    let mut last = 0;
-    for node in entries {
-        let (form, line) = match node.line {
-            None => ("plain", 0),
-            Some(NodeLine::Tall) => ("tall", 0),
-            Some(NodeLine::Corner) => ("corner", 0),
-            Some(NodeLine::FirstOfThree) => ("three", 0),
-            Some(NodeLine::SecondOfThree) => ("three", 1),
-            Some(NodeLine::ThirdOfThree) => ("three", 2),
-            Some(NodeLine::FirstOfTwo) => ("two", 0),
-            Some(NodeLine::SecondOfTwo) => ("two", 1),
-        };
-        match blocks.last_mut() {
-            Some(block) if block.form == form && form != "tall" && line == last => {
-                if let Some(held) = block.lines.last_mut() {
-                    held.push(node);
-                }
-            }
-            Some(block) if block.form == form && line > last => block.lines.push(vec![node]),
-            _ => blocks.push(GroupBlock { form, lines: vec![vec![node]] }),
-        }
-        last = line;
-    }
-    blocks
-}
-
-fn group_blocks(bar: Bar, entries: Vec<CommandNode>) -> AnyView {
-    blocks_of(entries)
-        .into_iter()
-        .map(|block| {
-            let lines = block.lines.into_iter().map(|line| view! { <div class="dna-ribbon-line">{level(bar, line, false)}</div> }).collect_view();
-            view! { <div class="dna-ribbon-block" data-form=block.form>{lines}</div> }
-        })
-        .collect_view()
-        .into_any()
-}
-
 /// Whether nothing is built for a node: not its own command and, for a menu, none of its entries.
-fn is_unbuilt(node: &CommandNode) -> bool {
+pub(crate) fn is_unbuilt(node: &CommandNode) -> bool {
     match node.kind {
         NodeKind::Separator => false,
         NodeKind::Menu => node.children.iter().filter(|child| child.kind != NodeKind::Separator).all(is_unbuilt),
@@ -1141,9 +1103,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             };
             view! {
                 <span class="dna-bar-field" data-kind="combo" data-unbuilt=unbuilt title=move || look().reason.unwrap_or_else(|| stored.with_value(|node| node.label.clone()))>
-                    // Boxes under each other, such as Width, Height and Scale, say what they are.
-                    {(in_menu || matches!(node.line, Some(NodeLine::FirstOfThree | NodeLine::SecondOfThree | NodeLine::ThirdOfThree)))
-                        .then(|| view! { <span class="dna-bar-caption">{node.label.clone()}</span> })}
+                    {in_menu.then(|| view! { <span class="dna-bar-caption">{node.label.clone()}</span> })}
                     <span class="dna-bar-box" data-wide=wide(&node)>
                         <input type="text" node_ref=field data-node=id data-command=node.command.clone() tabindex=tab_index
                             aria-label=node.label.clone() placeholder=node.label.clone() disabled=move || !look().enabled
@@ -1205,20 +1165,9 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 (false, _) => "button",
             };
             let shortcut = node.command.as_ref().and_then(|command| bar.shortcuts.with_value(|all| all.get(command).cloned()));
-            // Opening or closing the node's menu, for a click on a menu or on a split's arrow.
             let flip = {
                 let id = id.clone();
-                let open = open.clone();
-                move || {
-                    let tree = bar.shown.get_untracked();
-                    let was_open = untrack(&open);
-                    bar.nav.update(|nav| {
-                        nav.focus_node(&tree, &id);
-                        if !was_open {
-                            nav.descend(&tree);
-                        }
-                    });
-                }
+                move || bar.flip(&id)
             };
             // While one menu of a menu bar is open, the pointer opens the others by passing over them.
             let pass = {
@@ -1248,23 +1197,13 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                     }
                 }
             };
-            let children = StoredValue::new(node.children.clone());
-            let menu_label = node.label.clone();
-            let palette = is_palette(&node);
-            let gallery = Gallery::of(&node).map(Gallery::name).or_else(|| shapes::fills(&node).then_some("shapes"));
-            let in_group = |line: NodeLine| bar.kind.grouped() && !in_menu && node.line == Some(line);
-            let corner = in_group(NodeLine::Corner);
-            let pictured = if corner {
-                Some(view! { <span aria-hidden="true">"↘"</span> }.into_any())
-            } else {
-                picture(&node)
-            };
+            let pictured = picture(&node);
             let pictured = match pictured {
                 Some(_) if node.remember => Some((move || stored.with_value(|node| picture(&bar.faced(node)).or_else(|| picture(node)))).into_any()),
                 pictured => pictured,
             };
-            // A toolbar shows only the picture, except on a ribbon's tall button and where the node asks for its label, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)));
+            // A toolbar shows only the picture, except where the node asks for its label, and says the rest when the pointer rests on it.
+            let bare = pictured.is_some() && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {
@@ -1275,7 +1214,6 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let color = move || stored.with_value(|node| {
                 split.then(|| bar.args(node).as_str().and_then(color_shown)).flatten()
             });
-            let tall = in_group(NodeLine::Tall);
             // Protect Sheet is called Unprotect Sheet while the sheet is protected.
             let called = {
                 let look = look.clone();
@@ -1283,17 +1221,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 Memo::new(move |_| look().caption.map_or_else(|| label.clone(), str::to_owned))
             };
             let mnemonic = node.mnemonic;
-            let named = move || {
-                let label = called.get();
-                if tall {
-                    let (first, second) = tall_lines(face(&label));
-                    view! { <span>{first.to_owned()}</span>{second.map(|second| view! { <span>{second.to_owned()}</span> })} }.into_any()
-                } else if bar.kind.grouped() && !in_menu {
-                    caption(face(&label), mnemonic)
-                } else {
-                    caption(&label, mnemonic)
-                }
-            };
+            let named = move || caption(&called.get(), mnemonic);
             let open_for_menu = open.clone();
             let open_for_main = open.clone();
             view! {
@@ -1329,23 +1257,29 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                                 on:click=move |_| flip()>"▾"</button>
                         }
                     })}
-                    {move || open_for_menu().then(|| {
-                        let menu = NodeRef::<leptos::html::Div>::new();
-                        let room = with_room(menu);
-                        // A menu that opens no other one can scroll.
-                        let long = gallery.is_none() && children.with_value(|children| children.len() > 30 && children.iter().all(|child| child.children.is_empty()));
-                        view! {
-                            <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") data-gallery=gallery aria-label=menu_label.clone()
-                                data-long=long.then_some("true") data-side=move || room.get().0 style:translate=move || room.get().1 node_ref=menu>
-                                {level(bar, children.get_value(), true)}
-                            </div>
-                        }
-                    })}
+                    {move || open_for_menu().then(|| stored.with_value(|node| menu_of(bar, node)))}
                 </span>
             }
             .into_any()
         }
     }
+}
+
+/// The open menu of a node, below it or beside it.
+pub(crate) fn menu_of(bar: Bar, node: &CommandNode) -> AnyView {
+    let palette = is_palette(node);
+    let gallery = Gallery::of(node).map(Gallery::name).or_else(|| shapes::fills(node).then_some("shapes"));
+    let menu = NodeRef::<leptos::html::Div>::new();
+    let room = with_room(menu);
+    // A menu that opens no other one can scroll.
+    let long = gallery.is_none() && node.children.len() > 30 && node.children.iter().all(|child| child.children.is_empty());
+    view! {
+        <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") data-gallery=gallery aria-label=node.label.clone()
+            data-long=long.then_some("true") data-side=move || room.get().0 style:translate=move || room.get().1 node_ref=menu>
+            {level(bar, node.children.clone(), true)}
+        </div>
+    }
+    .into_any()
 }
 
 /// Where an open menu goes when it would leave the window: `end` once it has been drawn past the edge, and as far
@@ -1456,9 +1390,8 @@ fn mount_ribbon_group(part: PartContext) -> AnyView {
         Ok((label, nodes)) => {
             let label = text("label").unwrap_or(label);
             view! {
-                <div class="dna-ribbon-group" data-dnacalc="ribbon-group" data-group=group>
-                    {command_bar(part.session, part.id, BarKind::Group, label.clone(), nodes)}
-                    <span class="dna-ribbon-group-label" aria-hidden="true">{label}</span>
+                <div class="dna-ribbon-panel" data-dnacalc="ribbon-group" data-group=group>
+                    {tab_bar(part.session, part.id, label.clone(), vec![(label, nodes)], Room::enough())}
                 </div>
             }
             .into_any()
@@ -1498,11 +1431,6 @@ pub const FOLD_RIBBON: &str = "shell.toggle-ribbon";
 
 /// A window lower than this many pixels draws a ribbon's groups in one line (the page's rule: 38rem).
 const LOW_WINDOW: f64 = 608.0;
-/// A first guess at the width of a group drawn as one button, before one has been measured: its edges and
-/// each letter of its name, in pixels.
-const BUTTON_EDGE: f64 = 28.0;
-const BUTTON_LETTER: f64 = 7.0;
-
 /// The tab each ribbon shows, by the ribbon's mount.
 #[derive(Clone, Copy, Default)]
 struct RibbonTabs(RwSignal<BTreeMap<String, String>>);
@@ -1575,8 +1503,6 @@ pub fn ribbon_with(
     unfold: Callback<()>,
 ) -> AnyView {
     let steps = StoredValue::new(steps);
-    // The level each tab's groups were at when it was last drawn, so that coming back to a tab draws it so at once.
-    let kept_levels = StoredValue::new(BTreeMap::<String, Vec<usize>>::new());
     let state = session.local::<RibbonTabs>().0;
     let lasting = session.local::<RibbonLasting>().0;
     let opening = opening_tab(&tabs).map(|tab| tab.id.clone()).unwrap_or_default();
@@ -1616,6 +1542,24 @@ pub fn ribbon_with(
             choose(id);
         }
     });
+    // The room for the groups, which is that of the whole ribbon.
+    let frame = NodeRef::<leptos::html::Div>::new();
+    let (width, low) = (RwSignal::new(0f64), RwSignal::new(false));
+    let measure = move || {
+        let Some(frame) = frame.try_get_untracked().flatten() else { return };
+        let height = web_sys::window().and_then(|window| window.inner_height().ok()).and_then(|height| height.as_f64());
+        let is_low = height.is_some_and(|height| height < LOW_WINDOW);
+        if low.get_untracked() != is_low {
+            low.set(is_low);
+        }
+        let wide = f64::from(frame.client_width());
+        if width.get_untracked() != wide {
+            width.set(wide);
+        }
+    };
+    Effect::new(move |_| if frame.get().is_some() { measure() });
+    let resized = window_event_listener(leptos::ev::resize, move |_| measure());
+    on_cleanup(move || resized.remove());
     let strip = NodeRef::<leptos::html::Div>::new();
     let on_key = move |event: leptos::ev::KeyboardEvent| {
         if event.is_composing() || event.ctrl_key() || event.alt_key() || event.meta_key() || event.shift_key() {
@@ -1644,7 +1588,7 @@ pub fn ribbon_with(
         }
     };
     view! {
-        <div class="dna-ribbon" data-dnacalc="ribbon" data-folded=move || folded.get().to_string()>
+        <div class="dna-ribbon" data-dnacalc="ribbon" node_ref=frame data-folded=move || folded.get().to_string()>
             <div class="dna-ribbon-tabs">
                 {tabs.get_value().into_iter().filter_map(|tab| {
                     let command = CommandId::from(tab.command?.as_str());
@@ -1691,169 +1635,77 @@ pub fn ribbon_with(
                 let id = shown.get();
                 let tab = every().into_iter().map(|(tab, _)| tab).find(|tab| tab.id == id)?;
                 let groups = ribbon_groups(&tab.items);
-                let count = groups.len();
-                // The steps by which this tab's groups give way, and the level each group is at: 0 in full.
-                let plan = StoredValue::new(steps.with_value(|steps| fit::Plan::of(&group_keys(&tab.items), steps.get(&tab.id).map(Vec::as_slice))));
-                let tab_id = StoredValue::new(tab.id.clone());
-                let before = kept_levels.with_value(|kept| kept.get(&tab.id).filter(|levels| levels.len() == count).cloned());
-                let levels = RwSignal::new(before.unwrap_or_else(|| vec![0; count]));
+                let plan = fit::Plan::of(&group_keys(&tab.items), steps.with_value(|steps| steps.get(&tab.id).cloned()).as_deref());
                 let flyout = RwSignal::new(None::<usize>);
-                let crowded = RwSignal::new(false);
-                let panel = NodeRef::<leptos::html::Div>::new();
-                // Whether the window was low when the widths were measured, and each group's width by level.
-                let measured = StoredValue::new((None::<bool>, vec![BTreeMap::<usize, f64>::new(); count]));
-                let names = StoredValue::new(groups.iter().map(|(label, _)| label.chars().count()).collect::<Vec<usize>>());
-                let refit = move || {
-                    let Some(panel) = panel.try_get_untracked().flatten() else { return };
-                    let low = web_sys::window().and_then(|window| window.inner_height().ok()).and_then(|height| height.as_f64()).is_some_and(|height| height < LOW_WINDOW);
-                    if measured.with_value(|(was, _)| was.is_some_and(|was| was != low)) {
-                        // The groups have another height now, and with it other widths: measure all again from full.
-                        measured.set_value((Some(low), vec![BTreeMap::new(); count]));
-                        if levels.with_untracked(|levels| levels.iter().any(|level| *level != 0)) {
-                            levels.set(vec![0; count]);
-                            return;
-                        }
-                    }
-                    let drawn = panel.children();
-                    let group = |at: usize| drawn.item(at as u32).and_then(|group| group.dyn_into::<web_sys::HtmlElement>().ok());
-                    let now = levels.get_untracked();
-                    let room = f64::from(panel.client_width());
-                    let fitted = measured.try_update_value(|(was, widths)| {
-                        *was = Some(low);
-                        for (at, level) in now.iter().enumerate() {
-                            if let Some(group) = group(at) {
-                                widths[at].insert(*level, f64::from(group.offset_width()));
-                            }
-                        }
-                        let mut width = |at: usize, level: usize| -> f64 {
-                            if let Some(wide) = widths[at].get(&level) {
-                                return *wide;
-                            }
-                            let full = widths[at].get(&0).copied().unwrap_or(0.0);
-                            let (button, is_button) = plan.with_value(|plan| (plan.is_button(at, level), plan.is_button(at, now[at])));
-                            if button {
-                                // Not drawn as a button yet: a guess, never wider than the group in full.
-                                return (BUTTON_EDGE + BUTTON_LETTER * names.with_value(|names| names[at]) as f64).min(full);
-                            }
-                            let Some(group) = group(at).filter(|_| !is_button) else { return full };
-                            // A form not drawn yet: draw it for this moment and measure it.
-                            let held = group.get_attribute("data-form").unwrap_or_default();
-                            let _ = group.set_attribute("data-form", &plan.with_value(|plan| plan.form(at, level).to_owned()));
-                            let wide = f64::from(group.offset_width());
-                            let _ = group.set_attribute("data-form", &held);
-                            widths[at].insert(level, wide);
-                            wide
-                        };
-                        let next = plan.with_value(|plan| plan.levels(room, &mut width));
-                        let taken: f64 = next.iter().enumerate().map(|(at, level)| width(at, *level)).sum();
-                        (next, taken)
-                    });
-                    let Some((next, taken)) = fitted else { return };
-                    // Every step is taken and the row is still too wide: it goes on in a second row.
-                    let over = taken > room + 0.5;
-                    if crowded.get_untracked() != over {
-                        crowded.set(over);
-                    }
-                    if levels.with_untracked(|levels| *levels != next) {
-                        kept_levels.update_value(|kept| drop(kept.insert(tab_id.get_value(), next.clone())));
-                        levels.set(next);
-                    }
-                };
-                // After each drawing and each change of the window's size.
-                Effect::new(move |_| {
-                    levels.track();
-                    request_animation_frame(refit);
-                });
-                let resized = window_event_listener(leptos::ev::resize, move |_| refit());
                 let away = window_event_listener(leptos::ev::pointerdown, move |event| {
-                    let Some(open) = flyout.get_untracked() else { return };
-                    let inside = panel.get_untracked().and_then(|panel| panel.children().item(open as u32))
-                        .zip(element(event.target())).is_some_and(|(group, target)| group.contains(Some(&target)));
-                    if !inside {
+                    if flyout.get_untracked().is_some() && !in_flyout(element(event.target()).as_ref()) {
                         flyout.set(None);
                     }
                 });
-                on_cleanup(move || {
-                    resized.remove();
-                    away.remove();
-                });
+                on_cleanup(move || away.remove());
                 on_escape_elsewhere(move |focused| {
-                    let Some(open) = flyout.get_untracked() else { return false };
-                    let inside = panel.get_untracked().and_then(|panel| panel.children().item(open as u32))
-                        .zip(focused).is_some_and(|(group, focused)| group.contains(Some(focused)));
-                    if !inside {
+                    let close = flyout.get_untracked().is_some() && !in_flyout(focused);
+                    if close {
                         flyout.set(None);
                     }
-                    !inside
+                    close
                 });
-                let groups = groups.into_iter().enumerate().map(|(index, (label, nodes))| {
-                    let bar = format!("{}/{}/{index}", mount.get_value(), tab.id);
-                    let named = if label.is_empty() { tab.label.clone() } else { label.clone() };
-                    let group = label.clone();
-                    let level = Memo::new(move |_| levels.with(|levels| levels.get(index).copied().unwrap_or(0)));
-                    let is_narrow = Memo::new(move |_| plan.with_value(|plan| plan.is_button(index, level.get())));
-                    let form = move || plan.with_value(|plan| plan.form(index, level.get()).to_owned());
-                    let open = Memo::new(move |_| flyout.get() == Some(index));
-                    let whole = StoredValue::new((bar, named, nodes, label));
-                    let full = move || whole.with_value(|(bar, named, nodes, label)| view! {
-                        {command_bar(session, bar.clone(), BarKind::Group, named.clone(), nodes.clone())}
-                        <span class="dna-ribbon-group-label" aria-hidden="true">{label.clone()}</span>
-                    });
-                    view! {
-                        <div class="dna-ribbon-group" data-dnacalc="ribbon-group" data-group=group
-                            data-narrow=move || is_narrow.get().to_string() data-form=form
-                            on:keydown=move |event| {
-                                if event.key() == "Escape" && untrack(|| open.get()) {
-                                    flyout.set(None);
-                                    event.stop_propagation();
-                                }
-                            }>
-                            {move || if is_narrow.get() {
-                                let (name, picture) = whole.with_value(|(_, named, nodes, _)| (named.clone(), first_picture(nodes)));
-                                view! {
-                                    <button type="button" class="dna-ribbon-group-button" aria-haspopup="true"
-                                        aria-expanded=move || open.get().to_string()
-                                        on:mousedown=move |event| event.prevent_default()
-                                        on:click=move |_| flyout.update(|now| *now = if *now == Some(index) { None } else { Some(index) })>
-                                        {picture}<span class="dna-ribbon-group-name">{name}</span>
-                                    </button>
-                                    {move || open.get().then(|| {
-                                        // Towards the side with room: a group in the right half opens leftwards.
-                                        let side = panel.get_untracked().zip(panel.get_untracked().and_then(|panel| panel.children().item(index as u32)))
-                                            .and_then(|(panel, group)| Some((panel.get_bounding_client_rect(), group.get_bounding_client_rect())))
-                                            .map_or("start", |(panel, group)| if group.left() - panel.left() > panel.width() / 2.0 { "end" } else { "start" });
-                                        // It closes when a command has run: after a press that leaves no menu open and
-                                        // no box being typed in.
-                                        let ran = move |_| request_animation_frame(move || {
-                                            let Some(group) = panel.try_get_untracked().flatten().and_then(|panel| panel.children().item(index as u32)) else { return };
-                                            let menu = group.query_selector("[data-open=true]").ok().flatten().is_some();
-                                            let typing = document().active_element()
-                                                .is_some_and(|active| group.contains(Some(&active)) && matches!(active.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA"));
-                                            if !menu && !typing && flyout.get_untracked() == Some(index) {
-                                                flyout.set(None);
-                                            }
-                                        });
-                                        view! { <div class="dna-ribbon-flyout" data-side=side on:click=ran>{full()}</div> }
-                                    })}
-                                }.into_any()
-                            } else {
-                                full().into_any()
-                            }}
-                        </div>
-                    }
-                }).collect_view();
-                Some(view! { <div class="dna-ribbon-panel" role="tabpanel" aria-label=tab.label.clone() data-crowded=move || crowded.get().to_string() node_ref=panel>{groups}</div> })
+                let bar = format!("{}/{}", mount.get_value(), tab.id);
+                let room = Room { plan: StoredValue::new(plan), width: width.into(), low: low.into(), flyout };
+                Some(view! {
+                    <div class="dna-ribbon-panel" role="tabpanel" aria-label=tab.label.clone()
+                        on:keydown=move |event| {
+                            if event.key() == "Escape" && flyout.get_untracked().is_some() {
+                                flyout.set(None);
+                                event.stop_propagation();
+                            }
+                        }>
+                        {tab_bar(session, bar, tab.label.clone(), groups, room)}
+                    </div>
+                })
             }).flatten()}
         </div>
     }
     .into_any()
 }
 
-/// The picture of a group drawn as one button: that of its first command that has one.
-fn first_picture(nodes: &[CommandNode]) -> Option<AnyView> {
-    nodes.iter().find_map(|node| node.icon.as_deref().and_then(crate::icons::picture).map(|inside| view! {
-        <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>
-    }.into_any()).or_else(|| first_picture(&node.children)))
+/// Whether an element stands in an open group of the ribbon, or on the button that opens and closes it.
+fn in_flyout(element: Option<&web_sys::Element>) -> bool {
+    element.is_some_and(|element| element.closest(".dna-ribbon-flyout, .dna-ribbon-group-button").ok().flatten().is_some())
+}
+
+/// The groups of a tab, or one group by itself, as a bar whose controls are one form.
+fn tab_bar(session: Session, id: String, label: String, groups: Vec<(String, Vec<CommandNode>)>, room: Room) -> AnyView {
+    let held = StoredValue::new(groups.clone());
+    let parts = groups.iter().map(|(label, nodes)| Group { label: label.clone(), count: nodes.len() }).collect();
+    let nodes = groups.into_iter().flat_map(|(_, nodes)| nodes).collect();
+    let (kept, title) = (id.clone(), label.clone());
+    let inside: Inside = Box::new(move |bar| {
+        let name = kept.clone();
+        // A group that gave way opens in full below its button. It closes when a command has run: after a press
+        // that leaves no menu open and no box being typed in.
+        let full = move |at: usize| {
+            let Some(group) = held.with_value(|groups| groups.get(at).cloned()) else { return ().into_any() };
+            let inside = NodeRef::<leptos::html::Div>::new();
+            let ran = move |_| request_animation_frame(move || {
+                let Some(group) = inside.try_get_untracked().flatten() else { return };
+                let menu = group.query_selector("[data-open=true]").ok().flatten().is_some();
+                let typing = document().active_element()
+                    .is_some_and(|active| group.contains(Some(&active)) && matches!(active.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA"));
+                if !menu && !typing && room.flyout.get_untracked() == Some(at) {
+                    room.flyout.set(None);
+                }
+            });
+            view! {
+                <div node_ref=inside on:click=ran>
+                    {tab_bar(session, format!("{name}/{at}"), group.0.clone(), vec![group], Room::enough())}
+                </div>
+            }
+            .into_any()
+        };
+        ribbon_form::view(bar, title, parts, room, kept, full)
+    });
+    bar_view(session, id, BarKind::Group, label, nodes, std::rc::Rc::new(|_| None), None, Some(inside))
 }
 
 fn mount_ribbon(part: PartContext) -> AnyView {
@@ -1922,43 +1774,6 @@ mod tests {
         assert!(is_unbuilt(&missing("a")) && is_unbuilt(&menu));
         menu.children.push(CommandNode::of("c", NodeKind::Button, "x"));
         assert!(!is_unbuilt(&menu));
-    }
-
-    #[test]
-    fn dc_xsjc1__a_tall_buttons_name_stands_in_two_lines() {
-        assert_eq!(tall_lines("Conditional Formatting"), ("Conditional ", Some("Formatting")));
-        assert_eq!(tall_lines("Sort & Filter"), ("Sort & ", Some("Filter")));
-        assert_eq!(tall_lines("Page Break Preview"), ("Page Break ", Some("Preview")));
-        assert_eq!(tall_lines("Paste"), ("Paste", None));
-        assert_eq!((face("Selection Pane..."), face("Paste")), ("Selection Pane", "Paste"));
-    }
-
-    #[test]
-    fn dc_xsjc1__a_group_stands_in_blocks_of_one_two_or_three_lines() {
-        use NodeLine::{Corner, FirstOfThree, FirstOfTwo, SecondOfThree, SecondOfTwo, Tall, ThirdOfThree};
-        let named = |lines: &[Option<NodeLine>]| {
-            let nodes = lines.iter().enumerate().map(|(index, line)| {
-                let mut node = CommandNode::of(&index.to_string(), NodeKind::Button, "x");
-                node.line = *line;
-                node
-            });
-            blocks_of(nodes.collect())
-                .iter()
-                .map(|block| {
-                    let ids = |line: &Vec<CommandNode>| line.iter().map(|node| node.id.clone()).collect::<String>();
-                    format!("{} {}", block.form, block.lines.iter().map(ids).collect::<Vec<_>>().join("/"))
-                })
-                .collect::<Vec<_>>()
-        };
-        // The clipboard group: a tall button, a column of three and the corner.
-        assert_eq!(named(&[Some(Tall), Some(FirstOfThree), Some(SecondOfThree), Some(ThirdOfThree), Some(Corner)]), ["tall 0", "three 1/2/3", "corner 4"]);
-        // A toolbar of two lines, and the next one beside it.
-        assert_eq!(named(&[Some(FirstOfTwo), Some(FirstOfTwo), Some(SecondOfTwo), Some(FirstOfTwo)]), ["two 01/2", "two 3"]);
-        // Tall buttons each have their own block; a second column begins where the lines go up again.
-        assert_eq!(named(&[Some(Tall), Some(Tall), Some(FirstOfThree), Some(SecondOfThree), Some(FirstOfThree)]), ["tall 0", "tall 1", "three 2/3", "three 4"]);
-        // A group of a view's own that names no lines is one line.
-        assert_eq!(named(&[None, None]), ["plain 01"]);
-        assert_eq!(named(&[]), [""; 0]);
     }
 
     fn faults(root: Value) -> Vec<String> {

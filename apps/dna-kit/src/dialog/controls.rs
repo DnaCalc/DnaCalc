@@ -336,7 +336,7 @@ pub(super) fn form(state: &State, layout: &Layout, usable: &dyn Fn(FieldId) -> b
 
 /// What the person asked for with an event of the form.
 pub(super) fn asked(state: &State, event: &Event) -> Option<Asked> {
-    let (Event::Changed { id, .. } | Event::Pressed { id } | Event::Stepped { id, .. } | Event::Opened { id, .. }
+    let (Event::Changed { id, .. } | Event::Pressed { id } | Event::Stepped { id, .. } | Event::Opened { id, .. } | Event::Unfolded { id }
         | Event::EnteredHole { id, .. }) = event;
     match (id.as_str(), event) {
         (OK, Event::Pressed { .. }) => return Some(Asked::Accept),

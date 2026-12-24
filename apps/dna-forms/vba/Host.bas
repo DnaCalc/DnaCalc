@@ -67,12 +67,21 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
     Dim Button As MSForms.CommandButton, Toggle As MSForms.ToggleButton, List As MSForms.ListBox
     Dim Drop As MSForms.ComboBox, Arrows As MSForms.SpinButton, Strip As MSForms.TabStrip, Group As MSForms.Frame
     Dim Own As Object, Palette As CalcFormsExtra.ColorPalette, Words() As String
+    Dim Part As CalcFormsExtra.RibbonGroup, Face As CalcFormsExtra.RibbonButton
     Glyph = Kind
     If Kind = "Drop" Then Glyph = "ComboBox"
     If Kind = "ColorPalette" Then
         Set Palette = New CalcFormsExtra.ColorPalette
         mForm.Controls.AddControl Palette, Name
         Set Made = Palette
+    ElseIf Kind = "RibbonButton" Then
+        Set Face = New CalcFormsExtra.RibbonButton
+        mForm.Controls.AddControl Face, Name
+        Set Made = Face
+    ElseIf Kind = "RibbonGroup" Then
+        Set Part = New CalcFormsExtra.RibbonGroup
+        mForm.Controls.AddControl Part, Name
+        Set Made = Part
     Else
         Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
     End If
@@ -161,6 +170,13 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             Palette.MoreCaption = Words(4)
             Palette.DropDown = (Words(5) = "true")
             Watcher.OnPalette Palette
+        Case "RibbonButton"
+            Face.Large = (InStr(Extra, "large") > 0)
+            Face.Arrow = Val(Extra)
+            Face.Caption = Caption
+            Watcher.OnFace Face
+        Case "RibbonGroup"
+            Part.Caption = Caption
         Case "Frame"
             Set Group = Made
             Group.Caption = Caption
@@ -186,7 +202,25 @@ Public Sub Resize(ByVal Width As Double, ByVal Height As Double)
 End Sub
 
 Public Sub SetCaption(ByVal Name As String, ByVal Caption As String)
-    mForm.ControlByName(Name).Core.DisplayText = Caption
+    Dim X As MSForms.IOxControl, Face As CalcFormsExtra.RibbonButton
+    Set X = mForm.ControlByName(Name)
+    If TypeOf X Is CalcFormsExtra.RibbonButton Then
+        Set Face = X
+        Face.Caption = Caption
+    Else
+        X.Core.DisplayText = Caption
+    End If
+End Sub
+
+Public Sub SetFace(ByVal Name As String, ByVal Large As Boolean, ByVal Arrow As Long)
+    Dim Face As CalcFormsExtra.RibbonButton
+    Set Face = mForm.ControlByName(Name)
+    Face.Large = Large
+    Face.Arrow = Arrow
+End Sub
+
+Public Sub SetPicture(ByVal Name As String, ByVal Picture As String)
+    mForm.ControlByName(Name).Core.SetPicture Picture
 End Sub
 
 Public Sub SetEnabled(ByVal Name As String, ByVal Value As Boolean)
@@ -241,11 +275,21 @@ Public Sub SetValue(ByVal Name As String, ByVal Value As String)
     Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
     Dim Toggle As MSForms.ToggleButton, List As MSForms.ListBox, Drop As MSForms.ComboBox, Strip As MSForms.TabStrip
     Dim R As Long, Wanted As Boolean, Palette As CalcFormsExtra.ColorPalette
+    Dim Face As CalcFormsExtra.RibbonButton, Words() As String
     Set X = mForm.ControlByName(Name)
     mSetting = True
     If TypeOf X Is CalcFormsExtra.ColorPalette Then
         Set Palette = X
         Palette.Value = CLng(Value)
+        mSetting = False
+        Exit Sub
+    End If
+    If TypeOf X Is CalcFormsExtra.RibbonButton Then
+        Set Face = X
+        Words = Split(Value, ",")
+        Face.Value = (Words(0) = "1")
+        Face.MenuOpen = (Words(1) = "1")
+        Face.MarkColor = CLng(Words(2))
         mSetting = False
         Exit Sub
     End If
@@ -327,6 +371,12 @@ Public Sub Focus(ByVal Name As String, ByVal Start As Long, ByVal Length As Long
         Case Else
             Exit Sub
     End Select
+    mForm.Render 96, 96
+End Sub
+
+' No control has the focus until one gets it again.
+Public Sub Leave()
+    mReducer.CloseFocus True
     mForm.Render 96, 96
 End Sub
 
