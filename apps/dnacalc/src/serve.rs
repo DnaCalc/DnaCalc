@@ -120,7 +120,7 @@ fn read_page(dir: &Path) -> Result<Assets, String> {
             ));
         }
     }
-    Assets::parse(&assets::pack(&files))
+    Assets::parse(assets::pack(&files))
 }
 
 /// One listener; every WebSocket relays to the one owner thread's runtime and its channels are released on disconnect.
@@ -1228,7 +1228,7 @@ mod tests {
 
     pub(super) fn runner() -> Runner {
         Runner::bind(
-            Assets::parse(&assets::pack(&[
+            Assets::parse(assets::pack(&[
                 (
                     "index.html".into(),
                     b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
@@ -2080,7 +2080,7 @@ End Sub
         let addin = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/office-addin/manifest.xml");
         let runner = Runner::bind_with_addins(
-            Assets::parse(&assets::pack(&[("index.html".into(), b"<title>test</title>".to_vec())])).unwrap(),
+            Assets::parse(assets::pack(&[("index.html".into(), b"<title>test</title>".to_vec())])).unwrap(),
             0,
             vec![addin.display().to_string()],
             MacroPolicy::pinned_for_serve(MacroSecurity::Guarded),
@@ -2321,7 +2321,7 @@ End Sub
     fn serve_office_pane_resources_are_scoped() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/office-addin/manifest.xml");
-        let page = Assets::parse(&assets::pack(&[(
+        let page = Assets::parse(assets::pack(&[(
             "index.html".into(),
             b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
         )])).unwrap();

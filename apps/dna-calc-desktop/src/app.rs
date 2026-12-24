@@ -28,7 +28,7 @@ use crate::file_import::LocalFiles;
 use calc_addin_host::{AddinHost, Document};
 use calc_platform_desktop::{
     Shell, ThreadMessage, TimerWatch, WebView, WebViewOptions,
-    run_message_loop, split_message,
+    run_message_loop, split_message, start_time::note,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -560,9 +560,11 @@ impl App {
             return;
         }
         if is_skin_handshake(message) {
+            note("the page connects");
             self.com.page_connects();
             match self.open_skin_primary() {
                 Ok(wire) => {
+                    note("workbook open");
                     self.skin.borrow_mut().set_primary(wire);
                     self.skin_tick.set(Instant::now());
                     self.bind_classic_automation();
@@ -711,6 +713,7 @@ impl App {
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
+    note("program runs");
     let o = options(args)?;
     let opening = o.open.as_deref().map(read_open_file).transpose()?;
     #[cfg(not(windows))]
@@ -754,6 +757,7 @@ Open the download page now?"
             shell.show(o.size.0, o.size.1);
         }
     }
+    note("window");
     let user_data = calc_platform_desktop::folders::page_data();
     let mut browser_args = o.webview_args.clone();
     if let Some(port) = o.debug_port {
@@ -808,6 +812,7 @@ Open the download page now?"
         Some(web)
     };
 
+    note("page prepared");
     // The provisional workbook, which COM clients and the add-ins see until Classic's page connects:
     // with the desktop's fetch route, add-ins and RTD, as each workbook Classic opens has them.
     let settings = calc_platform_desktop::macro_security::default_folder();
@@ -827,6 +832,7 @@ Open the download page now?"
     session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(macro_policy.level()));
     let session = Rc::new(RefCell::new(session));
     let provisional_book = runtime.adopt(session.clone());
+    note("blank workbook");
     // The add-in set always exists: the page loads add-ins into it whenever the person asks.
     let mut functions = None;
     let mut vba_addins = calc_host_vba::VbaAddins::default();
@@ -870,6 +876,7 @@ Open the download page now?"
         }
         (set, rtd)
     };
+    note("add-ins and COM");
     drop(session);
     let provisional = calc_skin_host::SkinHost::attach(
         runtime.clone(),
@@ -955,6 +962,7 @@ Open the download page now?"
             calc_platform_desktop::page_url(HOST, "index.html")
         };
         app.bind_sheets();
+        note("asks for the page");
         web.navigate(&target)?;
     } else {
         // Headless: the runtime is the app. The COM server is published now, over the workbook
@@ -973,6 +981,7 @@ Open the download page now?"
             weak.upgrade().is_none_or(|app| app.may_close())
         })));
     }
+    note("waits for messages");
     let timer = TimerWatch::start(TICK_ID, TICK_MS)?;
     // The loop ends when the page asks (the probe), when the person closes the window, or when a
     // COM client's Application.Quit is not cancelled (dc-4ov5z).

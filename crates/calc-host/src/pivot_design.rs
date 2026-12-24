@@ -631,5 +631,6 @@ pub fn prepare_pivot_source(host: &HostState, at: CellKey, records: impl Into<Pi
         return Err("Only a PivotTable of worksheet cells can take another source (dc-2y7n7)".into());
     }
     (changed.source_sheet, changed.source_range, changed.source_name) = records.into().of(host)?.1;
+    changed.source_part = None;
     refresh_from(host, &state, table.area.sheet(), &table.part)
 }

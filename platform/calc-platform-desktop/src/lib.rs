@@ -41,6 +41,7 @@ pub mod loopback;
 pub mod macro_security;
 pub mod origin;
 pub mod page_origin;
+pub mod start_time;
 pub mod surrogate;
 #[cfg(windows)]
 mod background;
