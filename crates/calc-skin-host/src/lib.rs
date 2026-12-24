@@ -33,6 +33,7 @@ mod pace;
 mod palette;
 mod properties;
 mod picture;
+mod pivot_facts;
 mod pivot_rule;
 mod objects;
 mod office_connection;
@@ -840,10 +841,10 @@ impl SkinHost {
     }
 
     /// Whether the workbook still has pending calculation slices to advance.
-    /// None is due while a macro waits at a prompt or for a time.
+    /// None is due while a macro waits at a prompt or for a time. A macro that runs in slices is such work too.
     pub fn has_pending_calculation(&self) -> bool {
         let state = self.state.borrow();
-        !state.runtime.macro_waits() && state.session().has_pending_calculation()
+        state.macro_runs() || !state.runtime.macro_waits() && state.session().has_pending_calculation()
     }
 
     /// What the calculation in progress is at, in words for a diagnostic log; empty while there is none. The
@@ -877,6 +878,11 @@ impl SkinHost {
 
     fn advance_within(&self, budget: Option<calc_host::WorkBudget>) -> bool {
         let mut state = self.state.borrow_mut();
+        if state.take_turn() {
+            drop(state);
+            self.show_waiting_prompt();
+            return self.has_pending_calculation();
+        }
         if state.runtime.macro_waits() {
             return false;
         }

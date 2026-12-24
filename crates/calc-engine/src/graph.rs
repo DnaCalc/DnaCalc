@@ -194,6 +194,27 @@ impl Prerequisite {
         }
     }
 
+    /// The shared read the reverse index files this prerequisite as; `None` for a name and for one
+    /// cell, whose readers it keeps with the cell.
+    pub(crate) fn group(self) -> Option<ReadGroup> {
+        match self {
+            Prerequisite::Name(_) | Prerequisite::Cell(_) => None,
+            Prerequisite::Area(area) => Some(ReadGroup::Rect(area.sheet(), Rect::of(area))),
+            Prerequisite::AxisValue(interval) => {
+                let (sheet, first, last) = (interval.sheet(), interval.first(), interval.last());
+                Some(match interval.axis() {
+                    Axis::Rows => ReadGroup::Rows(sheet, first, last),
+                    Axis::Columns => ReadGroup::Columns(sheet, first, last),
+                })
+            }
+            Prerequisite::SheetSpan(span) => Some(ReadGroup::Span(
+                span.first(),
+                span.last(),
+                Rect::of(span.target()),
+            )),
+        }
+    }
+
     pub(crate) fn sheets(self) -> impl Iterator<Item = SheetId> {
         match self {
             Prerequisite::Name(_) => [None, None],
@@ -343,6 +364,15 @@ pub(crate) enum ReadGroup {
 }
 
 impl ReadGroup {
+    /// Whether the prerequisite this group is of [`Prerequisite::covers`] the cell `at`, one of the
+    /// cells the group covers: a 3-D span does so on the sheets of its two endpoints only.
+    pub(crate) fn placed_covers(self, at: CellKey) -> bool {
+        match self {
+            ReadGroup::Rect(..) | ReadGroup::Rows(..) | ReadGroup::Columns(..) => true,
+            ReadGroup::Span(first, last, _) => first == at.sheet() || last == at.sheet(),
+        }
+    }
+
     /// The cells the group's readers read on one sheet: the rectangle, or the whole rows or columns;
     /// `None` for a 3-D span, whose cells lie on several sheets.
     pub(crate) fn subject(self) -> Option<GridArea> {

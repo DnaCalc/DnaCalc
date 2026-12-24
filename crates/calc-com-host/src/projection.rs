@@ -1,6 +1,6 @@
 //! The Rust COM projection: identity/ABI translation plus the COM-owned Office composition.
 use crate::{
-    application::ApplicationServices,
+    application::{ApplicationServices, WorksheetAddins},
     events::Connections,
     office::{AddinMode, Office},
     runtime,
@@ -12,7 +12,6 @@ use calc_object_model::{
     profile::{ApplicationHost, values_only::ValuesOnly},
 };
 use calc_value::CalcValue;
-use calc_xll_host::XllHost;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -28,7 +27,7 @@ use windows::{
 pub(crate) struct State {
     pub apartment: Arc<runtime::Apartment>,
     pub hwnd: usize,
-    pub host: Rc<XllHost>,
+    pub host: Rc<dyn WorksheetAddins>,
     pub model: RefCell<Rc<dyn ObjectModel>>,
     pub office: Office,
     pub connections: Connections,
@@ -36,6 +35,7 @@ pub(crate) struct State {
     pub application_wrapper: RefCell<Option<IDispatch>>,
     foreign: RefCell<HashMap<u64, Foreign>>,
     next_foreign: Cell<u64>,
+    unused: RefCell<Option<Rc<dyn Fn()>>>,
 }
 struct Foreign {
     dispatch: IDispatch,
@@ -96,6 +96,16 @@ impl Drop for ArgumentScope<'_> {
     }
 }
 impl State {
+    /// A client let go of an object. When none holds any more, tell the program (see [`Projection::when_unused`]).
+    pub fn tell_if_unused(&self) {
+        let unused = self.unused.borrow().clone();
+        let Some(unused) = unused else { return };
+        let only_application = self.wrappers.borrow().len() == 1
+            && self.application_wrapper.borrow().as_ref().is_some_and(runtime::only_own_reference);
+        if only_application {
+            unused();
+        }
+    }
     pub fn argument_scope(&self) -> ArgumentScope<'_> {
         ArgumentScope {
             state: self,
@@ -255,7 +265,7 @@ pub struct Projection {
     services: Rc<ApplicationServices>,
 }
 impl Projection {
-    pub fn new(hwnd: usize, host: Rc<XllHost>) -> Result<Self, String> {
+    pub fn new(hwnd: usize, host: Rc<dyn WorksheetAddins>) -> Result<Self, String> {
         let services = Rc::new(ApplicationServices {
             hwnd,
             host: host.clone(),
@@ -274,8 +284,14 @@ impl Projection {
             application_wrapper: RefCell::default(),
             foreign: RefCell::default(),
             next_foreign: Cell::new(1),
+            unused: RefCell::default(),
         });
         Ok(Self { state, services })
+    }
+    /// Call `tell` each time a client in this process lets go of the last object it holds. A server in the client's
+    /// process then drops this projection, and with it the application.
+    pub fn when_unused(&self, tell: Rc<dyn Fn()>) {
+        self.state.unused.replace(Some(tell));
     }
     pub fn application_host(&self) -> Rc<dyn ApplicationHost> {
         self.services.clone()
@@ -615,7 +631,7 @@ mod legacy_events {
     #[test]
     fn legacy_sheet_change_uses_the_bound_model_and_releases_each_acquisition() {
         let _apartment = crate::tests::Apartment::new();
-        let projection = Projection::new(1, Rc::new(XllHost::new(1))).unwrap();
+        let projection = Projection::new(1, Rc::new(calc_xll_host::XllHost::new(1))).unwrap();
         let model = Rc::new(Model {
             calls: RefCell::default(),
             released: RefCell::default(),

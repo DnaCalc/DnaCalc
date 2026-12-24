@@ -137,6 +137,10 @@ pub struct Placement {
     /// Its line in the group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<NodeLine>,
+    /// The definition whose command and state this place has, where the same control does something else here: Banded
+    /// Rows on a PivotTable's tab is not that of a table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub does: Option<String>,
     /// A label for this place alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
@@ -152,7 +156,7 @@ pub struct Placement {
 
 impl Placement {
     fn at(key: &str, def: &str) -> Self {
-        Self { key: key.to_owned(), def: def.to_owned(), keytip: None, line: None, label: None, hidden: false, launcher: false, children: Vec::new() }
+        Self { key: key.to_owned(), def: def.to_owned(), keytip: None, line: None, does: None, label: None, hidden: false, launcher: false, children: Vec::new() }
     }
 }
 
@@ -458,6 +462,9 @@ impl RibbonProfile {
                     }
                 }
             }
+            if let Some(does) = place.does.as_ref().filter(|does| !self.nodes.contains_key(*does)) {
+                faults.push(Fault { path: format!("{path}.does"), reason: format!("Place {} names the unknown definition {does}", place.key) });
+            }
             if place.keytip.as_ref().is_some_and(|tip| tip.split(' ').any(str::is_empty) || tip != &tip.to_uppercase()) {
                 faults.push(Fault { path: format!("{path}.keytip"), reason: format!("Place {} needs an upper-case key tip with one space between keys", place.key) });
             }
@@ -480,6 +487,7 @@ impl RibbonProfile {
     fn resolve_places(&self, places: &[Placement], section: &Section, parent: Option<&str>, keys: Option<&str>, depth: usize, out: &mut Vec<Control>) {
         for (order, place) in places.iter().enumerate() {
             let Some(def) = self.nodes.get(&place.def) else { continue };
+            let does = place.does.as_ref().and_then(|does| self.nodes.get(does)).unwrap_or(def);
             let path = place.keytip.as_ref().map(|tip| match keys {
                 Some(before) => format!("{before} {tip}"),
                 None => tip.clone(),
@@ -499,15 +507,15 @@ impl RibbonProfile {
                 hidden: place.hidden,
                 launcher: place.launcher,
                 uncaptioned: def.uncaptioned && place.label.is_none(),
-                command: def.command.clone(),
-                args: def.args.clone(),
-                state: def.state.clone(),
+                command: does.command.clone(),
+                args: does.args.clone(),
+                state: does.state.clone(),
                 visible_when: def.visible_when.clone(),
                 image: def.image.clone(),
                 captioned: def.captioned,
                 choices: def.choices.clone(),
                 remember: def.remember,
-                missing: def.missing.clone(),
+                missing: does.missing.clone(),
                 has_children: !place.children.is_empty(),
             });
             // A place without a key tip is passed through: its children are reached from its parent's keys.
@@ -940,7 +948,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 334);
+        assert_eq!(profile.office_ids().len(), 356);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1133,6 +1141,9 @@ mod tests {
         assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 8 + 4 + 4);
         let (pictures, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPictureToolsFormat/"));
         assert_eq!(pictures.len(), 11 + 9 + 8 + 4);
+        // The PivotTable styles that are drawn.
+        let (pivots, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPivotTableToolsDesign/GroupPivotTableStyles/"));
+        assert_eq!(pivots.len(), 5 + 5 + 3);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 1 + 7 * 10 + 9 + 3);
         // Check boxes on a contextual tab stand three high.

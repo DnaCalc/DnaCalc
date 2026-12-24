@@ -104,6 +104,8 @@ pub enum DialogQuestion {
     Until { time: f64 },
     /// A modal UserForm waits for the person's next input, which its own window brings.
     FormInput,
+    /// The run has used up a slice of steps and goes on at the host's next turn. Nobody is asked.
+    NextTurn,
 }
 
 /// The help file and context number a prompt's Help button opens.
@@ -136,6 +138,10 @@ pub enum DialogReply {
     TimeReached,
     /// The form's window has input.
     FormInput,
+    /// The host's next turn has come.
+    NextTurn,
+    /// It has, and the person wants the run to stop: VBA's error 18.
+    Interrupt,
     /// Cancel, which VBA gets as empty text from its own `InputBox`.
     Cancelled,
     /// The prompt could not be shown: the call fails as it does where there are no dialogs.
@@ -236,7 +242,8 @@ fn ask(
                 DialogReply::Files(paths) => Some(DialogAnswer::File(Some(paths.join(";")))),
                 DialogReply::Confirmed => Some(DialogAnswer::Text("confirmed".into())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
-                DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed | DialogReply::TimeReached | DialogReply::FormInput => None,
+                DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed | DialogReply::TimeReached
+                | DialogReply::FormInput | DialogReply::NextTurn | DialogReply::Interrupt => None,
             };
             record(&mut exchange, answer);
             return match reply {
@@ -381,6 +388,26 @@ pub fn confirm(text: &str, accept: &str, reason: &'static str) -> Option<Result<
 scoped_tls_hkt::scoped_thread_local!(static ACTIVE: for<'a> (
     &'a DialogAnswers, &'a RefCell<Vec<DialogCall>>
 ));
+
+/// The steps of a run between two turns of its host: some hundredths of a second of plain VBA.
+pub(crate) const SLICE: u64 = 200_000;
+
+impl Exchange {
+    /// Run a slice that starts, or goes on with `reply`. Code that cannot wait has `max_steps`.
+    pub(crate) fn slice<T>(exchange: &RefCell<Self>, max_steps: u64, call: impl FnOnce() -> T) -> T {
+        let _slices = wait::slices(SLICE, max_steps);
+        // They answer no call.
+        let turn = exchange.borrow_mut().reply.take_if(|reply| matches!(reply, DialogReply::NextTurn | DialogReply::Interrupt));
+        if let Some(DialogReply::Interrupt) = turn {
+            wait::interrupt();
+        }
+        let result = exchanging(exchange, call);
+        if wait::take_sliced() {
+            exchange.borrow_mut().question = Some(DialogQuestion::NextTurn);
+        }
+        result
+    }
+}
 
 impl DialogAnswers {
     /// Supply answers for this call and return a record of each dialog it reached.

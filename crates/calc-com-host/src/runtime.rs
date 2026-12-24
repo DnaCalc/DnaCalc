@@ -1,4 +1,4 @@
-//! Raw COM identity and generated x64 ABI entry points. No member semantics live here.
+//! Raw COM identity and generated ABI entry points. No member semantics live here.
 use crate::{dispatch::decode_slot, projection::State, typeinfo};
 use calc_object_model::{AutoError, Descriptor, InterfaceId, ObjectKey, ObjectRef};
 use std::{
@@ -173,7 +173,8 @@ pub(crate) unsafe fn query_raw(this: *mut Wrapper, iid: &GUID, out: *mut *mut c_
     let mut interface = Some(wrapper.target.interface);
     let mut matches = *iid == IUnknown::IID || *iid == IDispatch::IID;
     while let Some(at) = interface {
-        matches |= generated_vtable(at).is_some() && *iid == guid(at);
+        // DNA Calc's own library describes every interface as a dispatch interface.
+        matches |= generated_vtable(at).is_some() && *iid == guid(at) || *iid == typeinfo::own_iid(guid(at));
         interface = descriptor
             .ty(at)
             .base
@@ -217,10 +218,14 @@ unsafe extern "system" fn add_ref(this: *mut Wrapper) -> u32 {
 }
 unsafe extern "system" fn release(this: *mut Wrapper) -> u32 {
     let wrapper = unsafe { &*this };
+    let here = unsafe { GetCurrentThreadId() } == wrapper.apartment.thread;
+    let state = (here && wrapper.apartment.connected.load(Ordering::Acquire))
+        .then(|| wrapper.state.upgrade())
+        .flatten();
     let count = wrapper.references.fetch_sub(1, Ordering::Release) - 1;
     if count == 0 {
         std::sync::atomic::fence(Ordering::Acquire);
-        if unsafe { GetCurrentThreadId() } == wrapper.apartment.thread {
+        if here {
             let _ = catch_unwind(AssertUnwindSafe(|| unsafe { destroy(this) }));
         } else {
             wrapper
@@ -231,7 +236,18 @@ unsafe extern "system" fn release(this: *mut Wrapper) -> u32 {
                 .push(this as usize);
         }
     }
+    // The last thing this call does: the application may end, and this object with it.
+    if count <= 1
+        && let Some(state) = state
+    {
+        let _ = catch_unwind(AssertUnwindSafe(|| state.tell_if_unused()));
+    }
     count
+}
+/// Whether the application's own reference is the only one to it.
+pub(crate) fn only_own_reference(application: &IDispatch) -> bool {
+    let wrapper = unsafe { &*application.as_raw().cast::<Wrapper>() };
+    wrapper.references.load(Ordering::Acquire) == 1
 }
 unsafe fn destroy(this: *mut Wrapper) {
     let wrapper = unsafe { Box::from_raw(this) };

@@ -108,6 +108,8 @@ pub use name_change::{
 };
 mod pinned;
 mod random;
+#[cfg(test)]
+mod random_workbook;
 mod read;
 mod recalc;
 mod result;
@@ -116,6 +118,7 @@ pub use results::ResultStorageStats;
 #[cfg(feature = "schedule-trace")]
 mod schedule_trace;
 mod slots;
+mod span_memo;
 mod spill;
 mod state;
 mod structural;

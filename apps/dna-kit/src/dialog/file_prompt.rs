@@ -3,8 +3,10 @@
 //! A browser page has no path to give. What the person chooses goes to the host as granted content or a granted
 //! name, and the macro finds it in a file system of its own.
 
-use super::prompt::{Asked, frame};
+use super::prompt::{Asked, CANCEL, Drawn, asks, choice, frame};
+use super::question::{Button, Field, Question, marks};
 use calc_skin::{FileFilter, FileKind, FilePrompt, GrantedFile, SurfaceAnswer};
+use dna_forms::{Event, Handle, Value};
 use leptos::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -68,73 +70,77 @@ pub(super) fn view(asked: Asked, prompt: FilePrompt) -> impl IntoView {
     let last = filters.len().saturating_sub(1);
     let chosen = RwSignal::new((filter_index.max(1) as usize - 1).min(last));
     let busy = RwSignal::new(false);
-    let cancel = move || asked.answer(SurfaceAnswer::Cancelled);
     let filters = StoredValue::new(filters);
     let filter = move || filters.with_value(|filters| filters.get(chosen.get()).cloned());
-    let kinds = filters.with_value(|filters| {
-        (!filters.is_empty()).then(|| view! {
-            <label>"File type "
-                <select data-dnacalc="file-prompt-type"
-                    on:change=move |event| chosen.set(event_target_value(&event).parse().unwrap_or_default())>
-                    {filters.iter().enumerate().map(|(index, filter)| view! {
-                        <option value=index.to_string() selected=index == chosen.get_untracked()>{filter.label.clone()}</option>
-                    }).collect_view()}
-                </select>
-            </label>
-        })
+    // A macro may suggest a whole path; only its last part is a name here.
+    let suggested = suggested_name.as_deref().and_then(|name| name.rsplit(['\\', '/']).next()).unwrap_or_default().to_owned();
+    let name = RwSignal::new(suggested);
+    let title = title.unwrap_or_else(|| if opens { "Open" } else { "Save As" }.into());
+    let question = Signal::derive(move || {
+        let rows: Vec<String> = filters.with_value(|filters| filters.iter().map(|filter| filter.label.clone()).collect());
+        let kinds = (!rows.is_empty()).then(|| Field {
+            label: "File type",
+            value: Value::Rows(vec![chosen.get()]),
+            rows,
+            marks: marks([("data-dnacalc", "file-prompt-type")]),
+        });
+        let (text, go) = match (opens, multi_select) {
+            (true, true) => ("A macro asks for one or more files. It can read only the files you choose.", choice("choose", "Choose files…")),
+            (true, false) => ("A macro asks for a file. It can read only the file you choose.", choice("choose", "Choose a file…")),
+            (false, _) => ("A macro asks where to save a file. The browser downloads it under this name when the macro writes it.", choice("ok", "Save")),
+        };
+        Question {
+            title: title.clone(),
+            texts: vec![asks(text)],
+            entry: (!opens).then(|| Field {
+                label: "File name",
+                value: Value::Text(name.get()),
+                marks: marks([("data-prompt-text", "")]),
+                ..Field::default()
+            }),
+            kinds,
+            buttons: vec![Button { off: busy.get(), ..go }, choice(CANCEL, "Cancel")],
+            ..Question::default()
+        }
     });
-    let body = if opens {
-        let input = NodeRef::<leptos::html::Input>::new();
-        view! {
-            <p id="dna-prompt-text">
-                {if multi_select { "A macro asks for one or more files. It can read only the files you choose." }
-                    else { "A macro asks for a file. It can read only the file you choose." }}
-            </p>
-            {kinds}
+    let cancel = move || asked.answer(SurfaceAnswer::Cancelled);
+    let input = NodeRef::<leptos::html::Input>::new();
+    let on_event = move |event| match event {
+        Event::Changed { value: Value::Text(text), .. } => name.set(text),
+        Event::Changed { value: Value::Rows(rows), .. } => {
+            if let Some(row) = rows.first() {
+                chosen.set(*row);
+            }
+        }
+        Event::Pressed { id } if id == CANCEL => cancel(),
+        Event::Pressed { .. } if opens => {
+            if let Some(input) = input.get_untracked() {
+                input.click();
+            }
+        }
+        Event::Pressed { .. } => {
+            let typed = name.get_untracked();
+            if typed.trim().is_empty() {
+                asked.error.set(Some("Type a file name.".into()));
+            } else {
+                give(asked, busy, vec![(save_name(&typed, untrack(filter).as_ref()), None)]);
+            }
+        }
+        _ => {}
+    };
+    let kind = if opens { "open-file" } else { "save-file" };
+    let drawn = Drawn { kind, position: None, question, handle: Handle::default(), icon: None, on_event, key: |_: &str| false };
+    view! {
+        {frame(asked, drawn, cancel)}
+        {opens.then(|| view! {
             <input type="file" hidden=true multiple=multi_select accept=move || accept(filter().as_ref()) node_ref=input
                 data-dnacalc="file-prompt-input"
                 on:change=move |event| crate::files::read(asked.session, &event, move |read| match read {
                     Ok(files) => give(asked, busy, files.into_iter().map(|(name, bytes)| (name, Some(bytes))).collect()),
                     Err(why) => { asked.error.try_set(Some(why)); }
                 })/>
-            <footer>
-                <button type="button" autofocus data-default="" data-prompt-button="choose" disabled=move || busy.get()
-                    on:click=move |_| if let Some(input) = input.get_untracked() { input.click() }>
-                    {if multi_select { "Choose files…" } else { "Choose a file…" }}
-                </button>
-                <button type="button" data-prompt-button="cancel" on:click=move |_| cancel()>"Cancel"</button>
-            </footer>
-        }.into_any()
-    } else {
-        let field = NodeRef::<leptos::html::Input>::new();
-        Effect::new(move |_| if let Some(field) = field.get() { field.select() });
-        // A macro may suggest a whole path; only its last part is a name here.
-        let suggested = suggested_name.as_deref().and_then(|name| name.rsplit(['\\', '/']).next()).unwrap_or_default().to_owned();
-        let submit = move |event: leptos::ev::SubmitEvent| {
-            event.prevent_default();
-            let typed = field.get_untracked().map(|field| field.value()).unwrap_or_default();
-            if typed.trim().is_empty() {
-                asked.error.set(Some("Type a file name.".into()));
-            } else {
-                give(asked, busy, vec![(save_name(&typed, untrack(filter).as_ref()), None)]);
-            }
-        };
-        view! {
-            <form on:submit=submit>
-                <p id="dna-prompt-text">"A macro asks where to save a file. The browser downloads it under this name when the macro writes it."</p>
-                <label>"File name "
-                    <input type="text" node_ref=field data-prompt-text autofocus value=suggested/>
-                </label>
-                {kinds}
-                <footer>
-                    <button type="submit" data-prompt-button="ok" data-default="" disabled=move || busy.get()>"Save"</button>
-                    <button type="button" data-prompt-button="cancel" on:click=move |_| cancel()>"Cancel"</button>
-                </footer>
-            </form>
-        }.into_any()
-    };
-    let title = title.unwrap_or_else(|| if opens { "Open" } else { "Save As" }.into());
-    frame(asked, if opens { "open-file" } else { "save-file" }, Some(title), None, cancel, |_| false, body)
+        })}
+    }
 }
 
 #[cfg(test)]

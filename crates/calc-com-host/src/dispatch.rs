@@ -207,7 +207,7 @@ pub(crate) unsafe fn decode_slot(
     this: *mut Wrapper,
     interface: InterfaceId,
     slot: u16,
-    raw: &[usize],
+    raw: &[u64],
 ) -> HRESULT {
     let wrapper = unsafe { &*this };
     let state = match wrapper.state() {
@@ -225,6 +225,7 @@ pub(crate) unsafe fn decode_slot(
         let mut retval = None;
         for (param, &value) in member.params.iter().zip(raw) {
             if param.has(ParamFlag::Retval) {
+                let value = value as usize;
                 if value == 0 {
                     return Err(AutoError::Status(E_POINTER.0));
                 }
@@ -235,6 +236,7 @@ pub(crate) unsafe fn decode_slot(
             } else if param.has(ParamFlag::Lcid) {
                 lcid = value as u32;
             } else if param.has(ParamFlag::Out) && !param.has(ParamFlag::In) {
+                let value = value as usize;
                 if value == 0 {
                     return Err(AutoError::Status(E_POINTER.0));
                 }
@@ -270,7 +272,9 @@ pub(crate) unsafe fn decode_slot(
     }
 }
 
-unsafe fn read_abi(state: &Rc<State>, raw: usize, ty: &TypeRef) -> Result<AutoValue, AutoError> {
+/// `value` holds the argument's bits, or for a by-value VARIANT and every pointer an address.
+unsafe fn read_abi(state: &Rc<State>, value: u64, ty: &TypeRef) -> Result<AutoValue, AutoError> {
+    let raw = value as usize;
     Ok(match ty.underlying() {
         TypeRef::Base(base) => match base.as_str() {
             "VARIANT" => {
@@ -283,10 +287,10 @@ unsafe fn read_abi(state: &Rc<State>, raw: usize, ty: &TypeRef) -> Result<AutoVa
             "I2" => AutoValue::I2(raw as i16),
             "BOOL" => AutoValue::Bool(raw as i16 != 0),
             "I4" | "INT" => AutoValue::I4(raw as i32),
-            "R4" => AutoValue::R4(f32::from_bits(raw as u32)),
-            "R8" => AutoValue::R8(f64::from_bits(raw as u64)),
-            "DATE" => AutoValue::Date(f64::from_bits(raw as u64)),
-            "CY" => AutoValue::Currency(raw as i64),
+            "R4" => AutoValue::R4(f32::from_bits(value as u32)),
+            "R8" => AutoValue::R8(f64::from_bits(value)),
+            "DATE" => AutoValue::Date(f64::from_bits(value)),
+            "CY" => AutoValue::Currency(value as i64),
             _ => return values::mismatch(),
         },
         TypeRef::Pointer(inner) => {
@@ -331,7 +335,7 @@ unsafe fn read_abi(state: &Rc<State>, raw: usize, ty: &TypeRef) -> Result<AutoVa
                 TypeRef::Base(base) if base == "CY" => {
                     AutoValue::Currency(unsafe { *(raw as *const i64) })
                 }
-                TypeRef::Pointer(_) => unsafe { read_abi(state, *(raw as *const usize), &inner)? },
+                TypeRef::Pointer(_) => unsafe { read_abi(state, *(raw as *const usize) as u64, &inner)? },
                 TypeRef::SafeArray(_) => unsafe {
                     values::from_array(state, *(raw as *const *mut SAFEARRAY))?
                 },
@@ -352,7 +356,9 @@ unsafe fn zero_out(raw: usize, ty: &TypeRef) -> Result<(), AutoError> {
         TypeRef::Base(base) if base == "VARIANT" => size_of::<VARIANT>(),
         TypeRef::Base(base) if base == "BOOL" || base == "I2" => 2,
         TypeRef::Base(base) if ["I4", "INT", "R4", "ERROR"].contains(&base.as_str()) => 4,
-        _ => 8,
+        TypeRef::Base(base) if ["R8", "DATE", "CY"].contains(&base.as_str()) => 8,
+        // A text or an object.
+        _ => size_of::<usize>(),
     };
     unsafe { ptr::write_bytes(raw as *mut u8, 0, size) };
     Ok(())

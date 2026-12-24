@@ -64,8 +64,9 @@ enum Step {
     ZoomAndReturn(i64),
     /// Enter a slow formula and scroll while it is calculated.
     ScrollWhileCalculating,
-    /// Open a dialog with its keys, press Tab this often, and leave with Escape.
-    Dialog { key: String, tabs: u64 },
+    /// Opens a dialog, with Control and a key or by the ribbon's places, uses what `turns` picks in it, and leaves
+    /// it with Escape. A turn of 0 is the Tab key.
+    Dialog { open: String, turns: Vec<u64> },
 }
 
 const TEXTS: &[&str] = &[
@@ -73,12 +74,15 @@ const TEXTS: &[&str] = &[
     "=1/0", "10%", "=REPT(\"wide \",12)", "=A1&\" and more\"",
 ];
 
+/// A key for Control, or places on the ribbon.
+const DIALOGS: &[&str] = &["1", "h", "g", "f", "h-f-n", "h-f-a", "h-f-m"];
+
 /// The cast's workbooks that a case may start with.
 const BOOKS: &[&str] = &["Budget", "ClassicTable", "ClassicNotes", "ClassicCharts", "Sales", "Stock", "StockTicked", "Inherited"];
 
 fn step(choices: &mut Choices) -> Step {
     let press = |with: &str, key: &str, times: u64| Step::Press { with: with.to_owned(), key: key.to_owned(), times };
-    match choices.below(25) {
+    match choices.below(26) {
         0..=4 => Step::Click { across: choices.below(1000), down: choices.below(1000), extend: choices.below(4) == 0 },
         5..=7 => Step::Enter((*choices.pick(TEXTS)).to_owned()),
         8 | 9 => {
@@ -105,7 +109,10 @@ fn step(choices: &mut Choices) -> Step {
         20 => Step::ScrollAndReturn(*choices.pick(&[120, 613, 5000, 90_000])),
         21 => Step::ZoomAndReturn(*choices.pick(&[1, 4, -3])),
         22 => Step::ScrollWhileCalculating,
-        23 => Step::Dialog { key: (*choices.pick(&["1", "h", "g", "f"])).to_owned(), tabs: choices.below(12) },
+        23 | 24 => Step::Dialog {
+            open: (*choices.pick(DIALOGS)).to_owned(),
+            turns: (0..choices.below(8)).map(|_| if choices.below(4) == 0 { 0 } else { choices.below(1000) + 1 }).collect(),
+        },
         _ => press("\u{E009}", "9", 1),
     }
 }
@@ -165,15 +172,15 @@ const last = (key, along) => {
     return new Set([...ends].filter(([, cell]) => free(cell)).map(([at]) => at));
 };
 const rows = last('row', 0), columns = last('column', 1);
-cells = cells.filter(cell => rows.has(cell.row) && columns.has(cell.column)).map(({row, column, edges}) => ({row, column, edges}));
+cells = cells.filter(cell => rows.has(cell.row) && columns.has(cell.column)).map(({row, column, edges, e}) => ({row, column, edges, merged: e.colSpan > 1 || e.rowSpan > 1}));
 // The picture of the new grid stands over the page's cells: both have to agree where a cell is.
 let misdrawn = null;
-if (own?.painted) for (const {row, column, edges: [left, top, right, bottom]} of cells) {
+if (own?.painted) for (const {row, column, merged, edges: [left, top, right, bottom]} of cells) {
     const block = own.blocks.find(b => b.rows.some(r => r[0] === row) && b.columns.some(c => c[0] === column));
     if (!block) continue;
     const [, y, height] = block.rows.find(r => r[0] === row), [, x, width] = block.columns.find(c => c[0] === column);
     const drawn = [x, y, x + width, y + height];
-    if ([left, top, right, bottom].some((edge, i) => Math.abs(edge - drawn[i]) > 2)) {
+    if ([left, top, right, bottom].some((edge, i) => (i < 2 || !merged) && Math.abs(edge - drawn[i]) > 2)) {
         misdrawn = `row ${row}, column ${column} is drawn at ${drawn.map(v => v.toFixed(1))} and stands in the page at ${[left, top, right, bottom].map(v => v.toFixed(1))}`;
         break;
     }
@@ -201,12 +208,71 @@ return {
 };
 "#;
 
+/// One control of a form that CalcForms draws: the unseen page element over it.
+#[derive(Clone, Debug, Deserialize)]
+struct Control {
+    name: String,
+    /// The element's type, role or tag.
+    kind: String,
+    at: [f64; 2],
+    /// The other control that takes a click in the middle of this one.
+    covered: Option<String>,
+    value: Value,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Form {
+    controls: Vec<Control>,
+    fault: Option<String>,
+    /// Whether the keyboard is in the dialog, on the form or on a page element that stands in it.
+    focused: bool,
+}
+
+/// `PLACE` is what the form stands in.
+const FORM: &str = r#"
+const form = [...document.querySelectorAll(PLACE + ' .dna-form')].filter(e => e.getClientRects().length).pop();
+if (!form) return null;
+const canvas = form.querySelector('canvas'), layer = form.querySelector('.dna-form-controls');
+let fault = form.querySelector('.dna-form-failure')?.textContent ?? null;
+const [c, l] = [canvas, layer].map(e => e.getBoundingClientRect());
+if (['left', 'top', 'width', 'height'].some(side => Math.abs(c[side] - l[side]) > 1)) fault ??= 'the picture and the controls are not in the same place';
+if (canvas.width && canvas.height) {
+    const points = new Uint32Array(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.buffer);
+    if (points.every(point => point === points[0])) fault ??= 'the form is empty';
+} else fault ??= 'the form has no size';
+const controls = [];
+for (const e of layer.querySelectorAll('button, input, select, textarea')) {
+    const r = e.getBoundingClientRect(), [x, y] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+    if (e.disabled || getComputedStyle(e).visibility === 'hidden' || r.width < 1 || r.height < 1) continue;
+    const hit = document.elementFromPoint(x, y), name = one => one.closest('[data-control]')?.dataset.control ?? one.className;
+    controls.push({
+        name: e.getAttribute('role') === 'tab' ? `${name(e)} ${e.textContent}` : name(e),
+        kind: e.getAttribute('role') ?? (e.tagName === 'INPUT' ? e.type : e.tagName === 'SELECT' && e.size > 1 ? 'list' : e.tagName.toLowerCase()),
+        at: [x, y],
+        covered: hit && e.contains(hit) ? null : hit ? name(hit) || hit.tagName : 'nothing: it is outside the window',
+        value: e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.getAttribute('role') === 'tab' ? e.getAttribute('aria-selected') === 'true' : e.value,
+    });
+}
+return {controls, fault, focused: !!form.closest(PLACE).contains(document.activeElement)};
+"#;
+
 #[derive(Clone, Debug)]
 struct Broken {
     rule: &'static str,
     detail: String,
     /// Two pictures that should be the same.
     pictures: Vec<Vec<u8>>,
+}
+
+impl Broken {
+    /// Its pictures: what is expected and what was seen, or the window alone.
+    fn save(&self, folder: &Path) -> Result<(), String> {
+        fs::create_dir_all(folder).map_err(|why| why.to_string())?;
+        for (picture, name) in self.pictures.iter().rev().zip(["seen.png", "expected.png"]) {
+            fs::write(folder.join(name), picture).map_err(|why| why.to_string())?;
+        }
+        Ok(())
+    }
 }
 
 /// Why a step ended: a broken rule, or the browser failed.
@@ -241,7 +307,7 @@ impl Page<'_> {
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(20) {
             rest(self.session)?;
-            if self.session.script("return window.__dnaProbe?.()?.seam === 'idle' && window.dnacalcGrid?.report?.()?.settled !== false;")? == json!(true) {
+            if self.session.script("return window.__dnaProbe?.()?.seam === 'idle' && window.dnacalcGrid?.report?.()?.settled !== false && document.querySelector('[data-dnacalc=calculation]')?.dataset.running !== 'true';")? == json!(true) {
                 return Ok(());
             }
         }
@@ -314,6 +380,79 @@ impl Page<'_> {
         }
     }
 
+    /// Clicks on the ribbon's places. A button is off while something is typed, and not there in a narrow window.
+    fn ribbon<'p>(&self, mut places: impl Iterator<Item = &'p str>) -> Result<bool, Stop> {
+        if places.all(|place| point(self.session, &Press::Click, &Place::Css(format!("[data-node='{place}']"))).is_ok()) {
+            return Ok(true);
+        }
+        self.press("", ESCAPE, 2)?;
+        Ok(false)
+    }
+
+    /// The form in a place of the page, when CalcForms draws one there, after the rules that hold for it at rest.
+    fn form_in(&self, place: &str, rules: [&'static str; 2], focused: bool) -> Result<Option<Form>, Stop> {
+        let script = FORM.replace("PLACE", &json!(place).to_string());
+        let wrong = |form: &Form| {
+            let covered = form.controls.iter().find_map(|one| Some((&one.name, one.covered.as_ref()?)));
+            form.fault.as_ref().map(|fault| (rules[0], fault.clone()))
+                .or_else(|| covered.map(|(name, over)| (rules[1], format!("a click on {name} meets {over}"))))
+                .or_else(|| (focused && !form.focused).then(|| ("the keyboard is in the open dialog", "it is elsewhere".to_owned())))
+        };
+        let started = Instant::now();
+        loop {
+            let form = self.session.script(&script)?;
+            let form: Option<Form> = serde_json::from_value(form.clone()).map_err(|why| Stop::Browser(format!("{why}: {form}")))?;
+            let Some(form) = form else { return Ok(None) };
+            match wrong(&form) {
+                None => return Ok(Some(form)),
+                Some((rule, detail)) if started.elapsed() > Duration::from_secs(2) => return Err(broken(rule, detail)),
+                Some(_) => thread::sleep(Duration::from_millis(100)),
+            }
+        }
+    }
+
+    fn form(&self) -> Result<Option<Form>, Stop> {
+        self.form_in(".dna-dialog", ["a dialog is drawn", "a dialog's controls can be clicked"], true)
+    }
+
+    /// Uses one control of the open dialog, or presses Tab, and checks that it took it.
+    fn turn(&self, turn: u64) -> Result<(), Stop> {
+        let Some(form) = self.form()? else { return Ok(()) };
+        // Buttons may finish the dialog, so they are left alone.
+        let useful: Vec<_> = form.controls.iter().filter(|one| one.kind != "button").collect();
+        if turn == 0 || useful.is_empty() {
+            self.press("", "\u{E004}", 1)?;
+            return self.form().map(drop);
+        }
+        let control = useful[turn as usize % useful.len()];
+        let now = || -> Result<Option<Control>, Stop> {
+            Ok(self.form()?.and_then(|form| form.controls.into_iter().find(|one| one.name == control.name)))
+        };
+        self.pointer(control.at[0], control.at[1], true)?;
+        self.settle()?;
+        let took = |rule: &'static str, right: &dyn Fn(&Control) -> bool| match now()? {
+            Some(after) if right(&after) => Ok(()),
+            after => Err(broken(rule, format!("{} {}: before {}, after {:?}", control.kind, control.name, control.value, after.map(|one| one.value)))),
+        };
+        match control.kind.as_str() {
+            "checkbox" => took("a click changes a check box", &|after| after.value != control.value),
+            "radio" | "tab" => took("a click chooses an option or a tab", &|after| after.value == json!(true)),
+            "text" | "textarea" | "combobox" => {
+                self.press("", "7", 1)?;
+                took("a clicked field takes what is typed", &|after| after.value.as_str().is_some_and(|text| text.contains('7')))
+            }
+            "select" => {
+                self.press("", ESCAPE, 1)?;
+                if self.look()?.dialog {
+                    Ok(())
+                } else {
+                    Err(broken("Escape closes an open list before its dialog", control.name.clone()))
+                }
+            }
+            _ => self.form().map(drop),
+        }
+    }
+
     /// Does the step and checks the rules. Says whether it did anything, as most keys do not everywhere.
     fn take(&self, step: &Step) -> Result<bool, Stop> {
         let before = self.look()?;
@@ -321,6 +460,11 @@ impl Page<'_> {
             Step::Click { across, down, extend } => {
                 let Some(cell) = before.pointed(*across, *down) else { return Ok(false) };
                 let [left, top, right, bottom] = cell.edges;
+                // A chart or a shape over the cell takes the click.
+                let over = format!("return !!document.elementFromPoint({}, {})?.closest('.dna-sheet-objects');", (left + right) / 2.0, (top + bottom) / 2.0);
+                if self.session.script(&over)? == json!(true) {
+                    return Ok(false);
+                }
                 let hold = |kind: &str| json!({"actions":[{"type":"key","id":"hold","actions":[{"type":kind,"value":SHIFT.to_string()}]}]});
                 if *extend {
                     self.session.post("/actions", hold("keyDown"))?;
@@ -357,12 +501,8 @@ impl Page<'_> {
                 keys(self.session, "", ["\u{E00A}", "w", "f", "f"].into_iter().map(str::to_owned))?;
             }
             Step::Ribbon(places) => {
-                for place in places {
-                    // A button is off while something is typed, and not there in a narrow window.
-                    if point(self.session, &Press::Click, &Place::Css(format!("[data-node='{place}']"))).is_err() {
-                        self.press("", ESCAPE, 2)?;
-                        return Ok(false);
-                    }
+                if !self.ribbon(places.iter().map(String::as_str))? {
+                    return Ok(false);
                 }
             }
             Step::Open(name) => open(self.session, name)?,
@@ -417,22 +557,36 @@ impl Page<'_> {
                     thread::sleep(Duration::from_millis(30));
                 }
             }
-            Step::Dialog { key, tabs } => {
-                self.press(&CTRL.to_string(), key, 1)?;
+            Step::Dialog { open, turns } => {
+                if open.len() == 1 {
+                    self.press(&CTRL.to_string(), open, 1)?;
+                } else if !self.ribbon(open.split(' '))? {
+                    return Ok(false);
+                }
+                self.settle()?;
                 if !self.look()?.dialog {
                     self.press("", ESCAPE, 1)?;
                     return Ok(false);
                 }
-                self.press("", "\u{E004}", *tabs)?;
+                self.form()?;
+                for turn in turns {
+                    self.turn(*turn)?;
+                }
                 self.press("", ESCAPE, 1)?;
                 // The first Escape may have closed an open list.
                 if self.look()?.dialog {
                     self.press("", ESCAPE, 1)?;
                 }
                 let after = self.look()?;
-                let opened = key.replace('1', "Format Cells").replace('h', "Replace").replace('g', "Go To").replace('f', "Find");
+                let opened = match open.as_str() {
+                    "1" => "Format Cells",
+                    "h" => "Replace",
+                    "g" => "Go To",
+                    "f" => "Find",
+                    other => other,
+                };
                 if after.dialog {
-                    return Err(broken("Escape leaves a dialog", format!("{opened} is still open after {tabs} Tabs and two Escapes")));
+                    return Err(broken("Escape leaves a dialog", format!("{opened} is still open after two Escapes")));
                 }
                 if after.revision != before.revision {
                     return Err(broken("a dialog left with Escape changes nothing", format!("{opened} changed the workbook")));
@@ -456,6 +610,9 @@ impl Page<'_> {
             return Err(broken("the page does not fail", wrong.join("; ")));
         }
         let seen = self.look()?;
+        if !seen.dialog {
+            self.form_in("[role=tabpanel]", ["the ribbon is drawn", "the ribbon's controls can be clicked"], false)?;
+        }
         if let Some(detail) = seen.misplaced_box() {
             return Err(broken("the selection box fits its cells", detail));
         }
@@ -596,7 +753,7 @@ fn kind(step: &Step) -> String {
             '\u{E000}'..='\u{F8FF}' => format!("{:X}", u32::from(c)),
             _ => c.to_string(),
         }).collect::<String>()),
-        Step::Dialog { key, .. } => format!("Dialog {key}"),
+        Step::Dialog { open, .. } => format!("Dialog {open}"),
         Step::Ribbon(places) => format!("Ribbon {}", places.last().map_or("", String::as_str)),
         _ => format!("{step:?}").split([' ', '(']).next().unwrap_or_default().to_owned(),
     }
@@ -638,7 +795,15 @@ impl Run<'_> {
                     *times += 1;
                     *effects += u64::from(did);
                 }
-                Err(Stop::Broken(broken)) => return Ok((done, Some(broken))),
+                Err(Stop::Broken(mut broken)) => {
+                    // One picture is the window as it stands.
+                    if broken.pictures.is_empty() {
+                        let path = format!("/session/{}/screenshot", self.page.session.id);
+                        let shot = webdriver(self.page.session.port, "GET", &path, None)?;
+                        broken.pictures.extend(shot.as_str().map(decoded).transpose()?);
+                    }
+                    return Ok((done, Some(broken)));
+                }
                 Err(Stop::Browser(why)) => return Err(format!("{why} (at {step:?})")),
             }
         }
@@ -693,13 +858,10 @@ impl Run<'_> {
             println!("Broken after {} s: {}", began.elapsed().as_secs(), broken.rule);
             let (steps, broken) = self.smaller(steps, broken)?;
             let folder = out.join(broken.rule.replace(' ', "-"));
-            fs::create_dir_all(&folder).map_err(|why| why.to_string())?;
+            broken.save(&folder)?;
             let case = json!({"rule": broken.rule, "detail": broken.detail, "seed": seed, "steps": steps});
             let text = serde_json::to_string_pretty(&case).map_err(|why| why.to_string())?;
             fs::write(folder.join("case.json"), text + "\n").map_err(|why| why.to_string())?;
-            for (picture, name) in broken.pictures.iter().zip(["expected.png", "seen.png"]) {
-                fs::write(folder.join(name), picture).map_err(|why| why.to_string())?;
-            }
             println!("BROKEN {}\n  {}\n  {steps:?}\n  {}", broken.rule, broken.detail, folder.display());
         }
         println!("Steps, and how many did something: {:?}", self.tally.borrow());
@@ -709,13 +871,16 @@ impl Run<'_> {
         Ok(seen.is_empty())
     }
 
-    fn replay(&self, file: &Path) -> Result<bool, String> {
+    fn replay(&self, file: &Path, out: &Path) -> Result<bool, String> {
         let text = fs::read_to_string(file).map_err(|why| format!("{}: {why}", file.display()))?;
         let case: Value = serde_json::from_str(&text).map_err(|why| why.to_string())?;
         let steps: Vec<Step> = serde_json::from_value(case["steps"].clone()).map_err(|why| why.to_string())?;
         let (done, broken) = self.steps(steps.into_iter())?;
         match &broken {
-            Some(broken) => println!("BROKEN {} at step {}: {}", broken.rule, done.len(), broken.detail),
+            Some(broken) => {
+                println!("BROKEN {} at step {}: {}", broken.rule, done.len(), broken.detail);
+                broken.save(&out.join(broken.rule.replace(' ', "-")))?;
+            }
             None => println!("holds: {}", file.display()),
         }
         Ok(broken.is_none())
@@ -750,7 +915,7 @@ pub(super) fn run(ws: &Workspace, app: &App, raw: &[String]) -> ExitCode {
         fs::create_dir_all(&downloads).map_err(|why| why.to_string())?;
         let (_driver, session) = open_attached(&BROWSERS[0], &downloads, None, None, None)?;
         let run = Run { page: Page { app, session: &session }, address: format!("http://127.0.0.1:{port}/index.html"), tally: RefCell::default() };
-        let done = replay.map_or_else(|| run.fuzz(seconds, seed, &out), |file| run.replay(&file));
+        let done = replay.map_or_else(|| run.fuzz(seconds, seed, &out), |file| run.replay(&file, &out));
         session.end();
         done
     };

@@ -2794,6 +2794,227 @@
    "kind": "button",
    "command": "grid.clear-validation-circles"
   },
+  "InsertPivotTableDropdown": {
+   "kind": "split",
+   "command": "classic.insert-pivot"
+  },
+  "CreatePivotTableFromTableRange": {
+   "kind": "button",
+   "command": "classic.insert-pivot"
+  },
+  "PivotFieldListShowHide": {
+   "kind": "toggle",
+   "command": "grid.pivot-field-list",
+   "state": "pivot-field-list"
+  },
+  "PivotTableSelectEntireTable": {
+   "kind": "button",
+   "command": "grid.pivot-select-table",
+   "state": "pivot"
+  },
+  "PivotTableSubtotalsDoNotShow": {
+   "kind": "button",
+   "command": "grid.pivot-subtotals-hidden",
+   "state": "pivot"
+  },
+  "PivotTableSubtotalsOnBottom": {
+   "kind": "button",
+   "command": "grid.pivot-subtotals-bottom",
+   "state": "pivot"
+  },
+  "PivotTableSubtotalsOnTop": {
+   "kind": "button",
+   "command": "grid.pivot-subtotals-top",
+   "state": "pivot"
+  },
+  "PivotTableGrandTotalsOffForRowsAndColumns": {
+   "kind": "button",
+   "command": "grid.pivot-grand-totals-off",
+   "state": "pivot"
+  },
+  "PivotTableGrandTotalsOnForRowsAndColumns": {
+   "kind": "button",
+   "command": "grid.pivot-grand-totals-on",
+   "state": "pivot"
+  },
+  "PivotTableGrandTotalsOnForRowsOnly": {
+   "kind": "button",
+   "command": "grid.pivot-grand-totals-rows",
+   "state": "pivot"
+  },
+  "PivotTableGrandTotalsOnForColumnsOnly": {
+   "kind": "button",
+   "command": "grid.pivot-grand-totals-columns",
+   "state": "pivot"
+  },
+  "PivotTableLayoutShowInCompactForm": {
+   "kind": "button",
+   "command": "grid.pivot-form-compact",
+   "state": "pivot"
+  },
+  "PivotTableLayoutShowInOutlineForm": {
+   "kind": "button",
+   "command": "grid.pivot-form-outline",
+   "state": "pivot"
+  },
+  "PivotTableLayoutShowInTabularForm": {
+   "kind": "button",
+   "command": "grid.pivot-form-tabular",
+   "state": "pivot"
+  },
+  "PivotTableRepeatItemLabels": {
+   "kind": "button",
+   "command": "grid.pivot-repeat-labels",
+   "state": "pivot"
+  },
+  "PivotTableDoNotRepeatItemLabels": {
+   "kind": "button",
+   "command": "grid.pivot-no-repeat-labels",
+   "state": "pivot"
+  },
+  "PivotTableBlankRowsInsert": {
+   "kind": "button",
+   "command": "grid.pivot-blank-rows",
+   "state": "pivot"
+  },
+  "PivotTableBlankRowsRemove": {
+   "kind": "button",
+   "command": "grid.pivot-no-blank-rows",
+   "state": "pivot"
+  },
+  "TableStyleRowHeaders": {
+   "kind": "toggle",
+   "command": "grid.pivot-row-headers",
+   "state": "pivot-row-headers"
+  },
+  "TableStyleColumnHeaders": {
+   "kind": "toggle",
+   "command": "grid.pivot-column-headers",
+   "state": "pivot-column-headers"
+  },
+  "dna:pivot-banded-rows": {
+   "kind": "toggle",
+   "label": "Banded Rows",
+   "command": "grid.pivot-banded-rows",
+   "state": "pivot-banded-rows"
+  },
+  "dna:pivot-banded-columns": {
+   "kind": "toggle",
+   "label": "Banded Columns",
+   "command": "grid.pivot-banded-columns",
+   "state": "pivot-banded-columns"
+  },
+  "dna:pivot-style.clear": {
+   "kind": "button",
+   "label": "Clear",
+   "command": "grid.pivot-style-clear",
+   "state": "pivot"
+  },
+  "dna:pivot-style.light-1": {
+   "kind": "button",
+   "label": "Pivot Style Light 1",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleLight1",
+   "state": "pivot"
+  },
+  "dna:pivot-style.light-8": {
+   "kind": "button",
+   "label": "Pivot Style Light 8",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleLight8",
+   "state": "pivot"
+  },
+  "dna:pivot-style.light-12": {
+   "kind": "button",
+   "label": "Pivot Style Light 12",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleLight12",
+   "state": "pivot"
+  },
+  "dna:pivot-style.light-16": {
+   "kind": "button",
+   "label": "Pivot Style Light 16",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleLight16",
+   "state": "pivot"
+  },
+  "dna:pivot-style.light-21": {
+   "kind": "button",
+   "label": "Pivot Style Light 21",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleLight21",
+   "state": "pivot"
+  },
+  "dna:pivot-style.medium-1": {
+   "kind": "button",
+   "label": "Pivot Style Medium 1",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleMedium1",
+   "state": "pivot"
+  },
+  "dna:pivot-style.medium-2": {
+   "kind": "button",
+   "label": "Pivot Style Medium 2",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleMedium2",
+   "state": "pivot"
+  },
+  "dna:pivot-style.medium-9": {
+   "kind": "button",
+   "label": "Pivot Style Medium 9",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleMedium9",
+   "state": "pivot"
+  },
+  "dna:pivot-style.medium-14": {
+   "kind": "button",
+   "label": "Pivot Style Medium 14",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleMedium14",
+   "state": "pivot"
+  },
+  "dna:pivot-style.medium-28": {
+   "kind": "button",
+   "label": "Pivot Style Medium 28",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleMedium28",
+   "state": "pivot"
+  },
+  "dna:pivot-style.dark-1": {
+   "kind": "button",
+   "label": "Pivot Style Dark 1",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleDark1",
+   "state": "pivot"
+  },
+  "dna:pivot-style.dark-6": {
+   "kind": "button",
+   "label": "Pivot Style Dark 6",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleDark6",
+   "state": "pivot"
+  },
+  "dna:pivot-style.dark-11": {
+   "kind": "button",
+   "label": "Pivot Style Dark 11",
+   "command": "grid.pivot-style",
+   "args": "PivotStyleDark11",
+   "state": "pivot"
+  },
+  "PivotTableName": {
+   "kind": "combo",
+   "command": "grid.pivot-name",
+   "state": "pivot-name"
+  },
+  "PivotTableMove": {
+   "kind": "button",
+   "command": "classic.move-pivot"
+  },
+  "PivotClearAll": {
+   "kind": "button",
+   "command": "grid.pivot-clear",
+   "state": "pivot"
+  },
   "RefreshAllMenu": {
    "kind": "split",
    "command": "calc.refresh-all"
@@ -7588,6 +7809,113 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "key": "TabSetPivotTableTools",
+   "label": "PivotTable Tools",
+   "when": "target:pivot-table",
+   "tabs": [
+    {
+     "key": "pivot-table",
+     "ref": "TabPivotTableToolsOptions"
+    },
+    {
+     "key": "pivot-table-design",
+     "ref": "TabPivotTableToolsDesign",
+     "children": [
+      {
+       "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyleOptions",
+       "ref": "GroupPivotTableStyleOptions",
+       "children": [
+        {
+         "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyleOptions.TableStyleBandedRows",
+         "ref": "TableStyleBandedRows",
+         "does": "dna:pivot-banded-rows"
+        },
+        {
+         "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyleOptions.TableStyleBandedColumns",
+         "ref": "TableStyleBandedColumns",
+         "does": "dna:pivot-banded-columns"
+        }
+       ]
+      },
+      {
+       "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles",
+       "ref": "GroupPivotTableStyles",
+       "children": [
+        {
+         "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery",
+         "ref": "PivotTableStylesGallery",
+         "children": [
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.light-1",
+           "ref": "dna:pivot-style.light-1"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.light-8",
+           "ref": "dna:pivot-style.light-8"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.light-12",
+           "ref": "dna:pivot-style.light-12"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.light-16",
+           "ref": "dna:pivot-style.light-16"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.light-21",
+           "ref": "dna:pivot-style.light-21"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.medium-1",
+           "ref": "dna:pivot-style.medium-1"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.medium-2",
+           "ref": "dna:pivot-style.medium-2"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.medium-9",
+           "ref": "dna:pivot-style.medium-9"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.medium-14",
+           "ref": "dna:pivot-style.medium-14"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.medium-28",
+           "ref": "dna:pivot-style.medium-28"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.dark-1",
+           "ref": "dna:pivot-style.dark-1"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.dark-6",
+           "ref": "dna:pivot-style.dark-6"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.dark-11",
+           "ref": "dna:pivot-style.dark-11"
+          },
+          {
+           "key": "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.TableStyleClear",
+           "ref": "TableStyleClear",
+           "does": "dna:pivot-style.clear"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "TabSetPivotTableTools.TabPivotTableToolsDesignDeprecated",
+     "ref": "TabPivotTableToolsDesignDeprecated",
+     "hidden": true
     }
    ]
   },

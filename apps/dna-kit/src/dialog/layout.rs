@@ -29,7 +29,8 @@ const MARK: f32 = 12. * ACROSS;
 const ARROW: f32 = 12. * ACROSS;
 /// The space on both sides of the text in a box, together.
 const INSET: f32 = 6. * ACROSS;
-const SWATCH: f32 = 10. * DOWN;
+/// How many colors stand side by side in an open palette.
+pub(super) const PALETTE_COLUMNS: usize = 10;
 /// Above the controls of a group box and at its other edges.
 const GROUP: (f32, f32) = (11. * DOWN, 6. * ACROSS);
 
@@ -93,10 +94,10 @@ pub enum Part {
     ComboList,
     Button,
     Toggle,
-    /// A color of a palette.
-    Swatch(String),
-    /// More Colors, which opens the color dialog.
-    MoreColors,
+    /// A box in the chosen color that opens the colors.
+    Color,
+    /// The colors to choose from, always open.
+    Palette,
     Note,
     /// Room that the frame leaves free, for a field that the page draws.
     Hole,
@@ -192,6 +193,15 @@ fn beside(field: &Field, sizes: Sizes<'_>) -> bool {
     hole(field, sizes).is_none() && matches!(field.kind, Kind::Edit { .. } | Kind::Password { .. } | Kind::Spin { .. } | Kind::DropDown(_) | Kind::Color { .. })
 }
 
+/// The room of a palette with so many colors under each heading and so many rows with a caption, as CalcForms'
+/// ColorPalette lays them out.
+fn palette_size(sections: &[usize], rows: usize) -> (f32, f32) {
+    const PITCH: f32 = 15.75;
+    const EDGE: f32 = 4.5;
+    let colors: f32 = sections.iter().map(|count| 15. + count.div_ceil(PALETTE_COLUMNS) as f32 * PITCH).sum();
+    (PALETTE_COLUMNS as f32 * PITCH - 3. + 2. * EDGE, colors + rows as f32 * 18. + 2. * EDGE)
+}
+
 /// How wide a control wants to be, without a label beside it.
 fn natural(field: &Field, sizes: Sizes<'_>) -> f32 {
     if let Some((width, _)) = hole(field, sizes) {
@@ -203,7 +213,7 @@ fn natural(field: &Field, sizes: Sizes<'_>) -> f32 {
         Kind::Options(choices) => MARK + widest(choices, sizes),
         Kind::DropDown(choices) => (widest(choices, sizes) + 2. * INSET + ARROW).clamp(60., 220.),
         Kind::Color { automatic } => {
-            STANDARD_COLORS.iter().map(|(_, name)| (sizes.text)(name)).fold((sizes.text)(automatic), f32::max) + INSET + ARROW + GAP.0 + BUTTON.0
+            ((sizes.text)(automatic) + 2. * INSET + ARROW).max(90.)
         }
         Kind::List(choices, _) => (widest(choices, sizes) + 2. * INSET + ARROW).clamp(120., 280.),
         Kind::Combo(choices) => (widest(choices, sizes) + 2. * INSET + ARROW).clamp(80., 220.),
@@ -211,7 +221,7 @@ fn natural(field: &Field, sizes: Sizes<'_>) -> f32 {
         Kind::Edit { .. } | Kind::Password { .. } => 140.,
         Kind::Multiline { .. } | Kind::Custom => HOLE.0,
         Kind::Spin { .. } => 48.,
-        Kind::Palette { .. } => 10. * SWATCH + 9. * 2.,
+        Kind::Palette { .. } => palette_size(&[], 0).0,
         Kind::Button | Kind::Toggle => BUTTON.0.max(text + 2. * INSET),
         Kind::Note => text.min(WIDEST),
     }
@@ -334,11 +344,7 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
                 }
                 Kind::Edit { .. } | Kind::Password { .. } => out.push(plain(id, Part::Edit, Rect::new(left, y, own.min(wide), BOX))),
                 Kind::Spin { .. } => out.push(plain(id, Part::Spin, Rect::new(left, y, own.min(wide), BOX))),
-                Kind::Color { .. } => {
-                    let list = (own.min(wide) - BUTTON.0 - GAP.0).max(0.);
-                    out.push(plain(id, Part::DropDown, Rect::new(left, y, list, BOX)));
-                    out.push(titled(Some(id), Part::MoreColors, Rect::new(left + list + GAP.0, y, BUTTON.0, BOX), "More Colors"));
-                }
+                Kind::Color { .. } => out.push(plain(id, Part::Color, Rect::new(left, y, own.min(wide), BOX))),
                 _ => out.push(plain(id, Part::DropDown, Rect::new(left, y, own.min(wide), BOX))),
             }
             y + BOX
@@ -364,27 +370,10 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
         }
         Kind::Palette { none, theme } => {
             above(&mut y, out);
-            if !none.is_empty() {
-                out.push(titled(Some(id), Part::Option("none".into()), Rect::new(x, y, MARK + (sizes.text)(none), CHECK), none));
-                y += CHECK + GAP.1;
-            }
-            let standard: Vec<_> = STANDARD_COLORS[2..].iter().map(|(rgb, name)| Choice::new(*rgb, *name)).collect();
-            for (title, colors) in [("Theme Colors", theme), ("Standard Colors", &standard)] {
-                if colors.is_empty() {
-                    continue;
-                }
-                out.push(titled(Some(id), Part::Note, Rect::new(x, y, width, LINE), title));
-                y += LINE + LABEL.1;
-                for (at, color) in colors.iter().enumerate() {
-                    let (row, column) = (at / 10, at % 10);
-                    let place = Rect::new(x + column as f32 * (SWATCH + 2.), y + row as f32 * (SWATCH + 2.), SWATCH, SWATCH);
-                    out.push(Placed { lines: vec![color.label.clone()], ..plain(id, Part::Swatch(color.value.clone()), place) });
-                }
-                y += colors.len().div_ceil(10) as f32 * (SWATCH + 2.) - 2. + GAP.1;
-            }
-            let wide = BUTTON.0.max((sizes.text)("More Colors") + 2. * INSET);
-            out.push(titled(Some(id), Part::MoreColors, Rect::new(x, y, wide, BUTTON.1), "More Colors"));
-            y + BUTTON.1
+            // Room for one color from outside the palette, under a heading of its own.
+            let (own, high) = palette_size(&[theme.len(), STANDARD_COLORS.len() - 2, 1], usize::from(!none.is_empty()) + 1);
+            out.push(plain(id, Part::Palette, Rect::new(x, y, own, high)));
+            y + high
         }
         Kind::Note => {
             let lines = wrapped(field.label, width, sizes);

@@ -5675,6 +5675,180 @@ End Function
     }
 }
 
+/// A workbook whose first sheet, `Sheet1` in VBA, holds the ActiveX `controls`: name, class ID, the state
+/// that Excel keeps beside the class ID, and the `controlPr` attributes.
+#[cfg(not(target_arch = "wasm32"))]
+fn workbook_with_controls(sheet_code: &str, module: &str, cells: &str, controls: &[(&str, &str, &[u8], &str)]) -> Vec<u8> {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package_for_sheets};
+    use support::{RawEntry, build_zip, d1::part_text, parse_zip};
+    const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const PACKAGE: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+    let package = source_vba_package_for_sheets(
+        &["Controls", "Other"],
+        &[
+            SourceModule { name: "Sheet1", kind: SourceModuleKind::Worksheet, source: sheet_code },
+            SourceModule { name: "Api", kind: SourceModuleKind::Standard, source: module },
+        ],
+    )
+    .unwrap();
+    // Its parts are stored, not compressed.
+    let package = vba_project::replace_sources(&package, &[("Sheet1", sheet_code)]);
+    let (mut own, mut links, mut types) = (String::new(), String::new(), String::new());
+    let mut parts = Vec::new();
+    for (index, (name, class, state, properties)) in controls.iter().enumerate() {
+        let n = index + 1;
+        own.push_str(&format!(r#"<control shapeId="{}" name="{name}" r:id="ocx{n}"><controlPr {properties}><anchor><from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{n}</xdr:row><xdr:rowOff>0</xdr:rowOff></from><to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></to></anchor></controlPr></control>"#, 1024 + n, n + 1));
+        links.push_str(&format!(r#"<Relationship Id="ocx{n}" Type="{RELATIONSHIPS}/control" Target="../activeX/activeX{n}.xml"/>"#));
+        types.push_str(&format!(r#"<Override PartName="/xl/activeX/activeX{n}.xml" ContentType="application/vnd.ms-office.activeX+xml"/><Override PartName="/xl/activeX/activeX{n}.bin" ContentType="application/vnd.ms-office.activeX"/>"#));
+        parts.push((format!("xl/activeX/activeX{n}.xml"), format!(r#"<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" xmlns:r="{RELATIONSHIPS}" ax:classid="{{{class}}}" ax:persistence="persistStreamInit" r:id="rId1"/>"#).into_bytes()));
+        parts.push((format!("xl/activeX/_rels/activeX{n}.xml.rels"), format!(r#"<Relationships xmlns="{PACKAGE}"><Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2006/relationships/activeXControlBinary" Target="activeX{n}.bin"/></Relationships>"#).into_bytes()));
+        let digits = class.replace('-', "");
+        let mut id: Vec<u8> = (0..16).map(|at| u8::from_str_radix(&digits[2 * at..2 * at + 2], 16).unwrap()).collect();
+        id[..4].reverse();
+        id[4..6].reverse();
+        id[6..8].reverse();
+        id.extend(*state);
+        parts.push((format!("xl/activeX/activeX{n}.bin"), id));
+    }
+    let sheet = part_text(&package, "xl/worksheets/sheet1.xml").replace("<sheetData/>", &format!("<sheetData>{cells}</sheetData>")).replace(
+        "</worksheet>",
+        &format!(r#"<controls xmlns:r="{RELATIONSHIPS}" xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing">{own}</controls></worksheet>"#),
+    );
+    assert!(sheet.contains(cells));
+    let zip = parse_zip(&package);
+    let types = String::from_utf8_lossy(zip.entry("[Content_Types].xml").payload(&package)).replace("</Types>", &format!("{types}</Types>"));
+    parts.push(("[Content_Types].xml".into(), types.into_bytes()));
+    parts.push(("xl/worksheets/sheet1.xml".into(), sheet.into_bytes()));
+    parts.push(("xl/worksheets/_rels/sheet1.xml.rels".into(), format!(r#"<Relationships xmlns="{PACKAGE}">{links}</Relationships>"#).into_bytes()));
+    let mut entries: Vec<_> = zip
+        .entries
+        .into_iter()
+        .filter(|entry| parts.iter().all(|(name, _)| *name != entry.name))
+        .map(|entry| RawEntry::stored(&entry.name, entry.payload(&package)))
+        .collect();
+    entries.extend(parts.iter().map(|(name, bytes)| RawEntry::stored(name, bytes)));
+    build_zip(&entries)
+}
+
+/// The controls on a sheet are CalcForms controls: members of the sheet's module with their saved state,
+/// their events and their linked cells (dc-etcxb).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn sheet_activex_controls_run_on_calcforms() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    const SHEET_CODE: &str = r#"
+Option Explicit
+Private Clicks As Long
+Private Sub RunButton_Click()
+    Me.Range("A1").Value2 = Me.Range("A1").Value2 + 1
+End Sub
+Private Sub Flag_Click()
+    Clicks = Clicks + 1
+    Me.Range("B1").Value2 = Clicks
+End Sub
+Public Sub BareDefault()
+    Flag = False
+    runbutton.Caption = "Go"
+End Sub
+Public Sub OddName()
+    Odd.Value = 1
+End Sub
+"#;
+    const API: &str = r#"
+Option Explicit
+Public Function Saved() As String
+    With Sheet1
+        Saved = TypeName(.Flag) & "|" & .Flag.Caption & "|" & .Flag.Value & "|" & .Flag & "|" & .Pick.ListCount & "|" & .Pick.List(1) & "|" & .Pick.Value
+    End With
+End Function
+Public Function LateBound() As String
+    Dim Sheet As Object
+    Set Sheet = ThisWorkbook.Worksheets("Controls")
+    Sheet.flag.Caption = "Late"
+    LateBound = Sheet.Flag.Caption & "|" & Sheet1.Flag.Caption & "|" & VBA.CallByName(Sheet, "Flag", VBA.vbGet).Value & "|" & (Sheet.Flag Is Sheet1.Flag)
+End Function
+Public Function Pressed() As String
+    Sheet1.BareDefault
+    Sheet1.RunButton.Value = True
+    Sheet1.Flag.Value = True
+    Pressed = Sheet1.RunButton.Caption & "|" & Sheet1.Flag & "|" & Sheet1.Range("A1").Value2 & "|" & Sheet1.Range("B1").Value2
+End Function
+Public Function Linked() As String
+    Sheet1.Flag.Value = False
+    Linked = Sheet1.Range("C1").Value2 & "|"
+    Sheet1.Range("C1").Value2 = True
+    Linked = Linked & Sheet1.Flag.Value & "|" & Sheet1.Range("B1").Value2 & "|"
+    Sheet1.Pick.ListIndex = 2
+    Linked = Linked & Sheet1.Range("E1").Value2 & "|"
+    Sheet1.Range("D3").Value2 = "plum"
+    Linked = Linked & Sheet1.Pick.List(2)
+End Function
+Public Sub Stops()
+    End
+End Sub
+Public Sub WrongSheet()
+    Sheet2.RunButton.Caption = "Run"
+End Sub
+"#;
+    // MS-OFORMS 2.2.5: DisplayStyle 4, a size, the value "1" and the caption "Ready", then TextProps.
+    let mut flag = vec![0u8, 2, 40, 0];
+    flag.extend((1u64 << 6 | 1 << 8 | 1 << 22 | 1 << 23 | 1 << 31).to_le_bytes());
+    flag.extend([4, 0, 0, 0]);
+    flag.extend(0x8000_0001u32.to_le_bytes());
+    flag.extend(0x8000_0005u32.to_le_bytes());
+    flag.extend(2540i32.to_le_bytes());
+    flag.extend(847i32.to_le_bytes());
+    flag.extend(b"1\0\0\0Ready\0\0\0");
+    flag.extend([0, 2, 4, 0, 0, 0, 0, 0]);
+    let cells = concat!(
+        r#"<row r="1"><c r="C1" t="b"><v>1</v></c><c r="D1" t="inlineStr"><is><t>apple</t></is></c><c r="E1" t="inlineStr"><is><t>pear</t></is></c></row>"#,
+        r#"<row r="2"><c r="D2" t="inlineStr"><is><t>pear</t></is></c></row><row r="3"><c r="D3" t="inlineStr"><is><t>fig</t></is></c></row>"#,
+    );
+    let bytes = workbook_with_controls(SHEET_CODE, API, cells, &[
+        ("RunButton", "D7053240-CE69-11CD-A777-00DD01143C57", &[], ""),
+        ("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &flag, r#"linkedCell="C1""#),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], r#"linkedCell="E1" listFillRange="Controls!D1:D3""#),
+        ("Odd", "8E27C92B-1264-101C-8A2F-040224009C02", &[], ""),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    for backend in backends() {
+        let mut session = opened(&bytes, name);
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime)
+            .with_context(calc_vba::LoadContext::default().with_calcforms());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, Some(backend))
+            .unwrap()
+            .unwrap();
+        let mut told = Vec::new();
+        for entry in ["Saved", "LateBound", "Pressed", "Linked", "Stops", "Saved"] {
+            told.push(match project.run_procedure(&mut session, &format!("Api.{entry}"), &[]).outcome {
+                Outcome::Success(ProcedureResult::Text(text)) => format!("{entry}: {text}"),
+                other => format!("{entry}: {other:?}"),
+            });
+        }
+        assert_eq!(
+            told,
+            [
+                "Saved: CheckBox|Ready|True|True|3|pear|pear",
+                "LateBound: Late|Late|True|True",
+                "Pressed: Go|True|1|2",
+                "Linked: False|True|3|fig|plum",
+                "Stops: Failed(\"backend: the run ended with End or the debugger's Reset\")",
+                "Saved: CheckBox|Ready|True|True|3|pear|fig",
+            ],
+            "{backend:?}",
+        );
+        // A control that CalcForms doesn't have.
+        let outcome = project.run_procedure(&mut session, "Sheet1.OddName", &[]).outcome;
+        assert!(matches!(&outcome, Outcome::Refused { reason, .. }
+            if reason.contains("Odd") && reason.contains("dc-9zeyv")), "{backend:?}: {outcome:?}");
+        let wrong_sheet = project.run_procedure(&mut session, "Api.WrongSheet", &[]).outcome;
+        assert!(matches!(&wrong_sheet, Outcome::Failed(reason) if reason.contains("RunButton"))
+            || matches!(wrong_sheet, Outcome::RuntimeError { number: 438, .. }), "{wrong_sheet:?}");
+    }
+}
+
 /// Excel indexes a parameterless Variant result once and diagnoses indexing a Long before the procedure runs.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

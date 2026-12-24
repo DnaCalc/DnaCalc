@@ -2,6 +2,8 @@
 //! owner answers with the next [`Form`]. Places are in points from the form's upper left corner,
 //! or from the upper left corner inside the group box that holds the control.
 
+use std::sync::Arc;
+
 /// A rectangle in points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Place {
@@ -37,6 +39,8 @@ pub struct Control {
     /// Whether the Tab key stops at it, when it can take the focus at all.
     pub tab_stop: bool,
     pub bold: bool,
+    /// An SVG file as text, for a [`Kind::RibbonButton`].
+    pub picture: Option<Arc<str>>,
     /// The rows of a list, a drop-down or a tab strip, with one text for each column.
     pub items: Vec<Vec<String>>,
     /// A name for each row, which its page element has as its value. Without names it is the row's first text.
@@ -45,6 +49,8 @@ pub struct Control {
     /// Attributes of the page element that stands for the control, for screen readers and tests:
     /// `("data-field", "replace")`.
     pub marks: Vec<(String, String)>,
+    /// The same for the arrow of a [`Kind::RibbonButton`] with [`Arrow::Split`].
+    pub arrow_marks: Vec<(String, String)>,
 }
 
 impl Control {
@@ -61,10 +67,12 @@ impl Control {
             shown: true,
             tab_stop: true,
             bold: false,
+            picture: None,
             items: Vec::new(),
             names: Vec::new(),
             value: Value::None,
             marks: Vec::new(),
+            arrow_marks: Vec::new(),
         }
     }
 }
@@ -96,6 +104,10 @@ pub enum Kind {
     Palette { columns: u32, automatic: String, automatic_color: u32, none: String, more: String, drop: bool },
     /// Two arrows, up and down.
     Spin,
+    /// A picture with its caption beside it, or below it when `large`. A click leaves the focus where it was.
+    RibbonButton { large: bool, arrow: Arrow },
+    /// A part of a ribbon around other controls: its caption at the bottom and a line at its right edge.
+    RibbonGroup,
     Tabs,
     /// Nothing is drawn here: the owner's own page elements stand in this place. One that is not shown stays in
     /// the page and is only invisible.
@@ -114,6 +126,29 @@ pub enum Value {
     Rows(Vec<usize>),
     /// The choice of a [`Kind::Palette`].
     Color(Pick),
+    /// How a [`Kind::RibbonButton`] looks.
+    Face(Face),
+}
+
+/// The arrow of a [`Kind::RibbonButton`], which asks for a menu with [`Event::Unfolded`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Arrow {
+    #[default]
+    None,
+    /// The whole button asks for the menu.
+    Whole,
+    /// The arrow asks for the menu; the rest of the button is pressed.
+    Split,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Face {
+    /// Whether what it switches is on, for a button that switches something.
+    pub on: Option<bool>,
+    /// Whether its menu is open.
+    pub open: bool,
+    /// A color under the picture, as 0xRRGGBB.
+    pub mark: Option<u32>,
 }
 
 /// What is chosen in a [`Kind::Palette`].
@@ -134,6 +169,8 @@ pub enum Event {
     Changed { id: String, value: Value },
     /// A button was pressed.
     Pressed { id: String },
+    /// The arrow of a [`Kind::RibbonButton`] was pressed: the owner opens its menu.
+    Unfolded { id: String },
     /// An arrow of a [`Kind::Spin`] was pressed.
     Stepped { id: String, up: bool },
     /// A row of a list was double-clicked.

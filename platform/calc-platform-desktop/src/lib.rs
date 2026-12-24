@@ -13,7 +13,6 @@
 //! - [`dialogs`]: the native file open and save dialogs (`dialogs.rs`);
 //! - [`characters`]: a worksheet's characters, drawn by Windows as Excel's are (`characters.rs`);
 //! - [`origin`]: a file's Mark of the Web and whether its path is on the network (`origin.rs`).
-//! - [`com_registration`]: mode 1 COM registration, the per-user keys that let `CreateObject("DnaCalc.Application")` start the desktop (`com_registration.rs`).
 //! - [`deployment`]: the installation's own statement of what its windows show (`deployment.rs`);
 //! - [`loopback`]: requests of other programs on this computer, over HTTP on the loopback address (`loopback.rs`);
 //! - [`macro_security`]: the per-user macro security level both applications store (`macro_security.rs`).
@@ -26,7 +25,6 @@ compile_error!(
 );
 
 pub mod assets;
-pub mod com_registration;
 pub mod deployment;
 // Its dependencies are not for wasm32, whose refusal is the compile_error above.
 #[cfg(not(target_arch = "wasm32"))]

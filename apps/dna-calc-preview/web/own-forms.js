@@ -36,7 +36,8 @@
     });
   }
 
-  function open(client, canvas, layer, receive) {
+  // `quiet`: only a field takes the focus on a click, and the keys at the other controls are the owner's.
+  function open(client, canvas, layer, receive, quiet) {
     // After `close` nobody listens, but a timer or the end of a click can still come.
     function send(message) { if (receive) { receive(message); } }
     var shown = new Map(), order = "", focused = "", placing = false, composing = false, latest = [];
@@ -53,7 +54,7 @@
       switch (control.kind) {
         case "text": return document.createElement(control.lines ? "textarea" : "input");
         case "check": case "choice": case "combo": return document.createElement("input");
-        case "button": case "toggle": return document.createElement("button");
+        case "button": case "toggle": case "ribbon": return document.createElement("button");
         case "list": case "drop": case "palette": return document.createElement("select");
         default: return document.createElement("div");
       }
@@ -64,19 +65,20 @@
       var writes = kind === "text" || kind === "combo";
       node.tabIndex = -1;
       node.setAttribute("data-control", control.name);
-      if (kind !== "group") { node.style.opacity = "0"; }
+      if (kind !== "group" && kind !== "ribbon-group") { node.style.opacity = "0"; }
+      if (kind === "ribbon-group") { node.setAttribute("role", "group"); node.style.pointerEvents = "none"; }
       if (kind === "group") { node.className = "dna-form-group"; node.setAttribute("role", "group"); node.style.pointerEvents = "none"; }
       if (kind === "text" && !control.lines) { node.type = control.secret ? "password" : "text"; }
       if (kind === "check") { node.type = "checkbox"; }
       if (kind === "choice") { node.type = "radio"; node.name = group + control.group; }
-      if (kind === "button" || kind === "toggle") { node.type = "button"; }
+      if (kind === "button" || kind === "toggle" || kind === "ribbon") { node.type = "button"; }
       if (kind === "list") { node.multiple = control.many; node.size = 4; }
       if (kind === "combo") { node.setAttribute("role", "combobox"); node.setAttribute("aria-expanded", "false"); }
       if (kind === "tabs") { node.setAttribute("role", "tablist"); }
       if (kind === "spin") { node.setAttribute("role", "presentation"); }
       if (writes) { node.autocomplete = "off"; node.spellcheck = false; }
       node.addEventListener("focus", function () {
-        if (!placing && control.name !== focused && kind !== "group" && kind !== "label") { send("enter\t" + control.name); }
+        if (!placing && control.name !== focused && kind !== "group" && kind !== "ribbon-group" && kind !== "label") { send("enter\t" + control.name); }
       });
       // A test, or a reader's own way to choose: the native element changed by itself.
       if (kind === "list" || kind === "drop" || kind === "palette") {
@@ -93,16 +95,44 @@
       return Array.from(node.children);
     }
 
+    // The owner's attributes, without those of last time that it no longer names.
+    function attributes(node, pairs, before) {
+      var names = pairs.map(function (pair) { return pair[0]; });
+      (before || []).forEach(function (name) { if (names.indexOf(name) < 0) { node.removeAttribute(name); } });
+      pairs.forEach(function (pair) { mark(node, pair[0], pair[1]); });
+      return names;
+    }
+
+    // The arrow of a split button is a button of its own, over the first one.
+    function arrow(entry, control) {
+      if (!control.split && entry.arrow) { entry.arrow.remove(); entry.arrow = null; }
+      if (!control.split) { return; }
+      if (!entry.arrow) {
+        entry.arrow = document.createElement("button");
+        entry.arrow.type = "button";
+        entry.arrow.tabIndex = -1;
+        entry.arrow.style.opacity = "0";
+      }
+      var below = control.split === "below", x = control.place[0], y = control.place[1], w = control.place[2], h = control.place[3];
+      if (below) { box(entry.arrow, x, y + 31.5, w, h - 31.5); } else { box(entry.arrow, x + w - 11.25, y, 11.25, h); }
+      entry.arrow.style.visibility = entry.node.style.visibility;
+      entry.arrowMarks = attributes(entry.arrow, control.arrowMarks, entry.arrowMarks);
+      if (entry.arrow.previousSibling !== entry.node && entry.node.parentNode) { entry.node.after(entry.arrow); }
+    }
+
     function tell(entry, control) {
       var node = entry.node, kind = control.kind;
       entry.control = control;
       box(node, control.place[0], control.place[1], control.place[2], control.place[3]);
       node.style.visibility = control.shown ? "" : "hidden";
-      control.marks.forEach(function (pair) { mark(node, pair[0], pair[1]); });
-      if ("disabled" in node) { node.disabled = !control.enabled; }
+      entry.marks = attributes(node, control.marks, entry.marks);
+      if (kind === "ribbon") {
+        mark(node, "aria-disabled", control.enabled ? "false" : "true");
+        arrow(entry, control);
+      } else if ("disabled" in node) { node.disabled = !control.enabled; }
       else { mark(node, "aria-disabled", control.enabled ? null : "true"); }
       if (kind === "label") { words(node, control.caption); return; }
-      if (kind === "button" || kind === "toggle") { words(node, control.caption); }
+      if (kind === "button" || kind === "toggle" || kind === "ribbon") { words(node, control.caption); }
       else if (kind !== "spin") { mark(node, "aria-label", control.label || null); }
       mark(node, "title", control.tip || null);
       if (kind === "check") {
@@ -112,6 +142,7 @@
         node.checked = control.value === true;
       } else if (kind === "toggle") {
         mark(node, "aria-pressed", control.value === true ? "true" : "false");
+
       } else if (kind === "list" || kind === "drop" || kind === "palette") {
         parts(node, (control.rows || []).length, "option").forEach(function (option, at) {
           var row = control.rows[at];
@@ -171,7 +202,12 @@
         if (!entry) { entry = make(control); shown.set(control.name, entry); }
         tell(entry, control);
       });
-      shown.forEach(function (entry, name) { if (!names.has(name)) { entry.node.remove(); shown.delete(name); } });
+      shown.forEach(function (entry, name) {
+        if (names.has(name)) { return; }
+        entry.node.remove();
+        if (entry.arrow) { entry.arrow.remove(); }
+        shown.delete(name);
+      });
       // Moving an element takes the focus from it, so they move only when their order changed.
       var now = controls.map(function (control) { return control.name + "\t" + (control.parent || ""); }).join("\n");
       if (now !== order) {
@@ -180,13 +216,15 @@
         controls.forEach(function (control) {
           if (control.kind === "hole") { return; }
           var parent = shown.get(control.parent);
-          (parent ? parent.node : layer).appendChild(shown.get(control.name).node);
+          var entry = shown.get(control.name);
+          (parent ? parent.node : layer).appendChild(entry.node);
+          if (entry.arrow) { entry.node.after(entry.arrow); }
         });
         placing = false;
       }
       var holder = controls.find(function (control) { return control.focused; });
       focused = holder ? holder.name : "";
-      if (holds && document.activeElement !== target()) { focus(); }
+      if (holds && document.activeElement !== target() && !(quiet && !focused)) { focus(); }
     }
 
     // The mouse. The elements over the canvas get its events; the runtime gets the place.
@@ -231,9 +269,10 @@
       event.preventDefault();
       pressed = true;
       move();
-      if (!layer.contains(document.activeElement)) { focus(); }
+      if (!quiet && !layer.contains(document.activeElement)) { focus(); }
       // As in Windows, the second press of a double click comes in place of a mousedown.
       mouse(event.detail && event.detail % 2 === 0 ? "dblclick" : "mousedown", event);
+      if (quiet && event.target.matches("input") && !event.target.disabled) { focus(); }
       window.addEventListener("mouseup", up, true);
     });
     layer.addEventListener("click", function (event) {
@@ -292,7 +331,13 @@
         send("set\t" + entry.control.name + "\t" + entry.node.value);
       }
     });
+    if (quiet) {
+      layer.addEventListener("focusout", function (event) {
+        if (!placing && !layer.contains(event.relatedTarget)) { send("leave"); }
+      });
+    }
     function key(event) {
+      if (quiet && !event.target.matches("input")) { return; }
       event.stopPropagation();
       if (composes(event)) { return; }
       var chord = shift(event) & 6, down = event.type === "keydown";
@@ -316,7 +361,19 @@
         canvas.style.width = layer.style.width = state.width * ZOOM + "px";
         canvas.style.height = layer.style.height = state.height * ZOOM + "px";
       }
-      window.__dnacalcCalcForms.draw(canvas, state.steps, scale, new Map());
+      // The pictures by their number. Each comes once, with the first drawing that has it.
+      Object.keys(state.pictures || {}).forEach(function (id) {
+        var image = new Image();
+        image.onload = function () { if (drawn) { paint(); } };
+        image.src = state.pictures[id];
+        pictures.set(id, image);
+      });
+      drawn = state;
+      paint();
+    }
+    var pictures = new Map(), drawn = null;
+    function paint() {
+      window.__dnacalcCalcForms.draw(canvas, drawn.steps, ZOOM * (window.devicePixelRatio || 1), pictures);
     }
     return { describe: describe, draw: draw, focus: focus, close: function () { receive = null; } };
   }

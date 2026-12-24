@@ -62,6 +62,8 @@ mod outline;
 mod paging;
 mod painted;
 mod pivot_detail;
+mod pivot_design;
+mod pivot_fields;
 mod point_edge;
 mod comments_pane;
 mod navigation_pane;
@@ -1951,6 +1953,8 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.push(comments_pane::command(view, session));
     commands.push(watch_pane::command(view, session));
     commands.push(navigation_pane::command(view, session));
+    commands.extend(pivot_fields::commands(view, session));
+    commands.extend(pivot_design::commands(view, session));
     commands.extend(checkboxes::commands(view, session));
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));
@@ -2893,6 +2897,29 @@ fn worksheet(
             }
         });
         let at_active = Memo::new(move |_| held.with(|held| held.as_ref()?.1.clone()));
+        let pivot = session.local::<dna_kit::pivots::ActivePivot>().0;
+        let pivot_watch = session.following::<query::PivotAt>();
+        let pivot_asked = Memo::new(move |_| {
+            let at = session.active()?;
+            let Live::Ready(geometry) = session.worksheet_geometry() else { return None };
+            // The report filters stand in the rows above the table.
+            let near = |area: &Area| (area.0.3..=area.1.3.max(area.0.3 + 1)).contains(&at.3) && at.2 <= area.1.2;
+            geometry.body.pivot_tables.iter().any(near).then_some(query::PivotAt { at })
+        });
+        let pivot_active = Memo::new(move |before: Option<&Option<std::sync::Arc<calc_skin::PivotFacts>>>| match pivot_asked.get() {
+            None => None,
+            asked => match pivot_watch.at(asked) {
+                Live::Ready(answer) => answer.body.clone().map(std::sync::Arc::new),
+                Live::Refused(_) => None,
+                // The tabs and the field list stay while the next answer is on its way.
+                _ => before.cloned().flatten(),
+            },
+        });
+        let pivot_view = session.local::<dna_kit::pivots::FieldListDisplay>().view;
+        Effect::new(move |_| {
+            pivot.set(pivot_active.get());
+            pivot_view.set(Some(session.view()));
+        });
         Effect::new(move |_| sparkline.set(at_active.get()));
         Effect::new(move |_| {
             let kinds = session.selection().and_then(|selection| {
@@ -2926,17 +2953,19 @@ fn worksheet(
             }
             let cell = || at_active.with(Option::is_some).then(|| "sparkline".to_owned());
             // Excel shows the tabs of a sparkline in a table beside the table's.
+            let pivot = || pivot_active.with(Option::is_some).then(|| "pivot-table".to_owned());
             let table = || {
                 let at = session.active()?;
                 let Live::Ready(geometry) = session.worksheet_geometry() else { return None };
                 geometry.body.table_at(at).map(|_| "table".to_owned())
             };
-            let cells = || table().into_iter().chain(cell()).collect();
+            let cells = || table().into_iter().chain(pivot()).chain(cell()).collect();
             session.set_selection_targets(kinds.unwrap_or_else(cells));
         });
         on_cleanup(move || {
             session.set_selection_targets(Vec::new());
             sparkline.set(None);
+            pivot.set(None);
             chart.set(None);
         });
     }
@@ -3131,6 +3160,8 @@ fn worksheet(
                 if session.mode() == InputMode::Ready {
                     let _ = session.command(if event.delta_y() < 0.0 { "grid.zoom-in" } else { "grid.zoom-out" });
                 }
+            } else if editable && !event.ctrl_key() {
+                paging::wheel(session, &event);
             }
         },
     );

@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "72eb33be64b99d19",
+      "revision": "bc6445050f36ea56",
       "tabs": [
         {
           "command": "file.page",
@@ -2675,14 +2675,11 @@
               "captioned": true,
               "children": [
                 {
+                  "command": "classic.insert-pivot",
                   "id": "TabInsert.GroupInsertTablesExcel.InsertPivotTableDropdown.CreatePivotTableFromTableRange",
                   "keytip": "T",
                   "kind": "button",
-                  "label": "From Table/Range",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "From Table/Range"
                 },
                 {
                   "id": "TabInsert.GroupInsertTablesExcel.InsertPivotTableDropdown.CreatePivotTableFromExternalDataSource",
@@ -2705,10 +2702,11 @@
                   }
                 }
               ],
+              "command": "classic.insert-pivot",
               "icon": "pivot-table",
               "id": "TabInsert.GroupInsertTablesExcel.InsertPivotTableDropdown",
               "keytip": "V",
-              "kind": "menu",
+              "kind": "split",
               "label": "PivotTable",
               "line": "tall"
             },
