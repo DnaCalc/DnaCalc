@@ -244,7 +244,7 @@
 .dna-sheet-painted > [data-colour=error] { color: var(--dna-red-ink); }
 .dna-sheet-painted > [data-colour=frozen] { color: var(--dna-ink-2); }
 .dna-sheet-reach { position: absolute; inline-size: 1px; block-size: 1px; visibility: hidden; }
-.dna-sheet-objects, .dna-sheet-selection { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
+.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
 /* The selection (selection_layer): Excel darkens every selected cell but the active one, text and grid lines too. */
 .dna-sheet-selection > * { position: absolute; box-sizing: border-box; }
 .dna-selection-shade { background: var(--dna-selection-shade, color-mix(in srgb, var(--dna-ink) 22%, transparent)); }
@@ -252,10 +252,25 @@
 .dna-selection-inside { border: 0 solid var(--dna-paper); }
 .dna-selection-handle { background: var(--dna-accent-ink); box-shadow: -1px -1px var(--dna-paper); }
 /* Pinned drawings stay above their own pane's sticky cells. */
-:is(.dna-sheet-objects, .dna-sheet-selection):is([data-object-pane="corner"], [data-object-pane="top"], [data-object-pane="left"]) {
+:is(.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames):is([data-object-pane="corner"], [data-object-pane="top"], [data-object-pane="left"]) {
     z-index: 7;
 }
-:is(.dna-sheet-objects, .dna-sheet-selection)[data-object-pane="corner"] { z-index: 9; }
+:is(.dna-sheet-objects, .dna-sheet-selection, .dna-pivot-frames)[data-object-pane="corner"] { z-index: 9; }
+.dna-pivot-frame { position: absolute; box-sizing: border-box; overflow: hidden; border: 1px solid #a6a6a6; background: var(--dna-paper); }
+.dna-pivot-frame-body {
+    box-sizing: border-box; padding: 29px 5px 0; transform-origin: 0 0;
+    color: var(--dna-ink); font-size: 14px; line-height: 20px; text-align: center;
+}
+.dna-pivot-frame-name {
+    box-sizing: border-box; block-size: 25px; margin: 0 18px 10px; border: 2px solid #a6a6a6;
+    overflow: hidden; color: #8c8c8c; line-height: 21px; text-overflow: ellipsis; white-space: nowrap;
+}
+.dna-pivot-frame-body p { margin: 0 0 40px; }
+.dna-pivot-frame-body svg { inline-size: 166px; max-inline-size: 100%; fill: none; stroke: none; }
+.dna-pivot-frame-body .sheet { fill: color-mix(in srgb, var(--dna-accent-ink) 12%, var(--dna-paper)); stroke: var(--dna-accent-ink); }
+.dna-pivot-frame-body .head { fill: var(--dna-accent-ink); }
+.dna-pivot-frame-body .line { stroke: #8c8c8c; stroke-width: 2; }
+.dna-pivot-frame-body .arrow { stroke: var(--dna-accent-ink); stroke-width: 3; }
 .dna-sheet-object {
     position: absolute;
     display: block;
