@@ -206,8 +206,8 @@ impl Draft {
     /// Adds a view under a free ID and offers it. The answer is the ID it has now, or `None` for a view that is
     /// there already.
     pub fn add(&mut self, now: &WindowArrangement, mut view: ViewManifest, deployment: Option<&Deployment>) -> Option<ViewId> {
-        let given = deployment.map_or(&[][..], |given| &given.bundled_views);
-        if given.iter().chain(&self.views).any(|held| *held == view) {
+        let given: Vec<&ViewManifest> = deployment.into_iter().flat_map(Deployment::came).collect();
+        if given.iter().copied().chain(&self.views).any(|held| *held == view) {
             return None;
         }
         view.id = self.free_id(&view.id, deployment);
@@ -221,9 +221,9 @@ impl Draft {
 
     /// This ID, or one like it that no view has.
     pub fn free_id(&self, wanted: &ViewId, deployment: Option<&Deployment>) -> ViewId {
-        let given = deployment.map_or(&[][..], |given| &given.bundled_views);
+        let given: Vec<&ViewManifest> = deployment.into_iter().flat_map(Deployment::came).collect();
         let taken = |id: &ViewId| {
-            Arrangement::BUILT_IN.contains(&id.0.as_str()) || given.iter().chain(&self.views).any(|held| held.id == *id)
+            Arrangement::BUILT_IN.contains(&id.0.as_str()) || given.iter().copied().chain(&self.views).any(|held| held.id == *id)
         };
         let numbered = (2..).map(|number| ViewId(format!("{}-{number}", wanted.0)));
         std::iter::once(wanted.clone()).chain(numbered).find(|id| !taken(id)).expect("numbers do not end")

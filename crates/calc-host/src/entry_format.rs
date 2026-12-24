@@ -36,6 +36,14 @@ pub struct TypedEntry {
     pub route: EntryRoute,
 }
 
+/// What the edits of an entry put in the cell `at`, or `None` when they empty it.
+pub fn entered(edits: &[CellEdit], at: CellKey) -> Option<&CellInput> {
+    edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Set { at: cell, input } if *cell == at => Some(input),
+        _ => None,
+    })
+}
+
 /// A built-in number format by what it shows. An entry of one kind over a cell of another changes the format;
 /// a date typed over another date keeps it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

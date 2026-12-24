@@ -102,7 +102,7 @@ fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
             _ => studio::EDIT_VIEW,
         });
         let copy = CommandNode::button("views.copy", &format!("Make a new view that starts as {name}…"), studio::COPY_VIEW);
-        let mut ways = match document.is_some() || grid {
+        let mut ways = match document.is_some() || grid || dna_kit::arrange::as_it_came(session, &view).is_some() {
             true => vec![itself, copy],
             false => vec![later(itself), later(copy)],
         };

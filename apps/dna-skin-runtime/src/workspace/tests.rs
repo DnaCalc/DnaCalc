@@ -18,7 +18,7 @@ fn chosen(views: &[&str]) -> Arrangement {
 }
 
 fn deployment(arrangement: Arrangement, locked: bool) -> Deployment {
-    Deployment { schema: DeploymentSchema::V1, revision: "7".into(), arrangement: Some(arrangement), locked, bundled_views: Vec::new() }
+    Deployment { schema: DeploymentSchema::V1, revision: "7".into(), arrangement: Some(arrangement), locked, bundled_views: Vec::new(), built_in: Vec::new() }
 }
 
 fn own(arrangement: Arrangement, deployment: Option<&str>) -> Workspace {
