@@ -264,6 +264,7 @@
       if (now !== order) {
         order = now;
         placing = true;
+        var before = holds ? document.activeElement : null;
         controls.forEach(function (control) {
           if (control.kind === "hole") { return; }
           var parent = shown.get(control.parent);
@@ -271,6 +272,7 @@
           (parent ? parent.node : layer).appendChild(entry.node);
           if (entry.arrow) { entry.node.after(entry.arrow); }
         });
+        if (before && before !== document.activeElement && layer.contains(before)) { before.focus({ preventScroll: true }); }
         placing = false;
       }
       var holder = controls.find(function (control) { return control.focused; });

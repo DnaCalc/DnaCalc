@@ -52,6 +52,40 @@ pub fn words(id: &str, text: impl Into<String>, room: Room, top: f64) -> Control
     Control { caption, ..Control::new(id, Kind::Label { wrap: true }, Place { x: room.left, y: top, w: room.width, h: height }) }
 }
 
+/// Places controls from the top down.
+pub struct Column {
+    pub width: f64,
+    /// The room at both sides, and above the first control.
+    pub edge: f64,
+    /// Where the next control goes.
+    pub top: f64,
+    pub controls: Vec<Control>,
+}
+
+impl Column {
+    pub fn new(width: f64, edge: f64) -> Self {
+        Self { width, edge, top: edge, controls: Vec::new() }
+    }
+
+    /// A text between `left` and the right edge, as high as it needs. Gives its lower edge.
+    pub fn text(&mut self, id: String, text: &str, left: f64, bold: bool, marks: Vec<(String, String)>) -> f64 {
+        let width = (self.width - left - self.edge).max(40.);
+        let height = dna_forms::text_size(text, bold, Some(width)).1.max(12.);
+        self.controls.push(Control {
+            caption: text.to_owned(),
+            bold,
+            marks,
+            ..Control::new(id, Kind::Label { wrap: true }, Place { x: left, y: self.top, w: width, h: height })
+        });
+        self.top + height
+    }
+
+    /// The form, which is at least as high as its place and scrolls when it is higher.
+    pub fn form(self, title: &str, height: f64) -> Form {
+        Form { title: title.into(), width: self.width, height: height.max(self.top), controls: self.controls }
+    }
+}
+
 /// The id of the field of [`search`].
 pub const SEARCH: &str = "search";
 /// How much room [`search`] takes.

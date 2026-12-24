@@ -415,7 +415,9 @@ pub(super) fn view(session: Session, draft: RwSignal<Draft>, leave: Callback<boo
             draft.check(&row, on);
         }),
         Event::Expanded { row, open, .. } => if let Some(node) = row.strip_prefix(DATE).and_then(|node| node.parse().ok()) {
-            draft.update(|draft| drop(draft.open.insert(node, open)));
+            draft.update(|draft| {
+                draft.open.insert(node, open);
+            });
         },
         Event::Pressed { id } if id == "ok" => apply(),
         Event::Pressed { .. } => cancel(),

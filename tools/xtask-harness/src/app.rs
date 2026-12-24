@@ -1876,6 +1876,14 @@ fn capture_print_pdf(
 }
 
 fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<(), String> {
+    // The print preview keeps the last pages on the screen while it fetches new ones, and takes no change until then.
+    if let Action::Click(name) | Action::Choose(name, _) | Action::Into(name, _) | Action::Keys(name, _) = action
+        && name.starts_with("print-")
+    {
+        let there = serde_json::to_string(&select(app, name)).expect("a serializable selector");
+        let ready = format!("return !document.querySelector('[data-dnacalc=classic-print-preview][aria-busy=true]') && !!document.querySelector({there});");
+        wait_skin(session, &ready, &format!("The print preview does not offer {name}"))?;
+    }
     match action {
 
         Action::FormulaLink(fragment) => {

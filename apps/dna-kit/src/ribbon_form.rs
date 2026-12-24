@@ -383,10 +383,17 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
             bar.choose.run((id.to_owned(), value));
         }
     };
+    // How often the pointer has clicked in a row: some commands stay on after the second click.
+    let clicks = StoredValue::new(0);
     let on_event = Callback::new(move |event: Event| match event {
         Event::Changed { id, value: Shown::Text(text) } => typed.update(|typed| drop(typed.insert(id, text))),
         Event::Pressed { id } if node(&id).is_some_and(|node| layout::is_arrow(&node)) => bar.flip(&id),
-        Event::Pressed { id } => bar.invoke.run(id),
+        Event::Pressed { id } => {
+            let clicks = clicks.try_update_value(std::mem::take).unwrap_or_default();
+            if !node(&id).is_some_and(|node| bar.clicked_again(&node, clicks)) {
+                bar.invoke.run(id);
+            }
+        }
         Event::Unfolded { id } => match id.strip_prefix(GROUP_BUTTON).and_then(|at| at.parse().ok()) {
             Some(at) => room.flyout.update(|now| *now = if *now == Some(at) { None } else { Some(at) }),
             None => bar.flip(&id),
@@ -468,7 +475,7 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
     let ready = Memo::new(move |_| made.with(|(form, _)| !form.controls.is_empty()));
     let form = Memo::new(move |_| made.with(|(form, _)| form.clone()));
     view! {
-        <div class="dna-ribbon-form"
+        <div on:mousedown=move |event| clicks.set_value(event.detail()) class="dna-ribbon-form"
             on:focusout=move |event: leptos::ev::FocusEvent| {
                 // A box that is left shows what the selection has.
                 let id = event.target().and_then(|target| {

@@ -42,6 +42,9 @@ pub use document_chrome::bar_shown;
 use proposals::Proposals;
 use studio::Studio;
 
+/// How many changed cells the review of an edit names.
+const REVIEWED: usize = 100;
+
 /// The digit of each view's switching chord (decision D12). App has only the Alt+Shift alias:
 /// Excel uses Ctrl+Alt+5.
 const VIEW_DIGITS: [(&str, &str, bool); 5] = [
@@ -1317,7 +1320,12 @@ pub fn workbook(
                         <span class="dna-book-seam" role="alert" data-dnacalc="seam-review">
                             <span>{format!("{} {} changed", preview.writes.len(),
                                 if preview.writes.len() == 1 { "cell entry" } else { "cell entries" })}</span>
-                            {preview.writes.into_iter().map(|write| view! {
+                            {command_button(session, "edit.apply-review", "Apply")}
+                            {command_button(session, "edit.cancel", "Cancel")}
+                            <span class="dna-book-review-list">
+                            {let more = preview.writes.len().saturating_sub(REVIEWED);
+                            (more > 0).then(|| view! { <span class="dna-book-review-write">{format!("The first {REVIEWED} and {more} more: ")}</span> })}
+                            {preview.writes.into_iter().take(REVIEWED).map(|write| view! {
                                 <span class="dna-book-review-write">
                                     <strong>{a1(write.at)}</strong>
                                     <code>{write.before}</code>" → "<code>{write.after}</code>
@@ -1328,8 +1336,7 @@ pub fn workbook(
                             }).collect_view()}
                             {preview.effects.into_iter().map(|effect| effect_line(session, effect)).collect_view()}
                             {preview.warnings.join(" · ")}
-                            {command_button(session, "edit.apply-review", "Apply")}
-                            {command_button(session, "edit.cancel", "Cancel")}
+                            </span>
                         </span>
                     }),
                     _ => None,

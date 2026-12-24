@@ -19,8 +19,10 @@ use dna_kit::dialogs::page_setup::{
 use dna_kit::services::{self, ServiceKind};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+mod controls;
 
 pub const OPEN: &str = "classic.print-preview";
 pub const SELECTION: &str = "classic.print-selection";
@@ -51,7 +53,20 @@ struct Preview {
     document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, Scope)>>,
     /// The macro waiting for the shown document.
     job: RwSignal<Option<Job>>,
+    /// New pages are on their way. The last ones stay on the screen meanwhile, and nothing can be printed or changed.
+    renewing: RwSignal<bool>,
+    /// The pages on the screen: the document once the window shows its revision.
+    shown: RwSignal<Option<Shown>>,
+    /// What was entered in the controls and is not in the worksheet, under each control's name.
+    entered: RwSignal<BTreeMap<String, String>>,
+    errors: RwSignal<BTreeMap<&'static str, String>>,
+    /// The parts of the controls that are open.
+    sections: RwSignal<BTreeSet<&'static str>>,
+    /// How many pictures of the shown pages are still loading, and whether one failed.
+    images: RwSignal<Option<(RwSignal<usize>, RwSignal<bool>)>>,
 }
+
+type Shown = (Stamp, Arc<WorksheetPrint>, Scope);
 
 /// `Worksheet.PrintOut` or `PrintPreview` in a macro.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,9 +76,42 @@ struct Job {
 }
 
 impl Preview {
+    /// Whether the pages on the screen are those of the workbook as the window shows it.
+    fn is_current(self, session: Session) -> bool {
+        !self.renewing.get() && self.document.with(|document| document.as_ref().is_some_and(|(stamp, ..)| session.stamp() == Some(*stamp)))
+    }
+
+    /// The pages to print.
+    fn range(self, count: usize) -> Option<std::ops::RangeInclusive<usize>> {
+        self.entered.with(|entered| {
+            let text = |id: &str| entered.get(id).map_or("", String::as_str);
+            page_range(text("print-from"), text("print-to"), count)
+        })
+    }
+
+    fn is_ready(self, session: Session, count: usize) -> bool {
+        let loaded = self.images.get().is_some_and(|(pending, failed)| pending.get() == 0 && !failed.get());
+        loaded && self.is_current(session) && self.range(count).is_some()
+    }
+
+    /// Show other pages of the same workbook.
+    fn rescope(self, session: Session, scope: Scope) -> Result<(), String> {
+        let (stamp, ..) = self.document.get_untracked().ok_or("The preview is being renewed.")?;
+        open_at(session, scope, stamp)
+    }
+
+    fn begin(self) {
+        self.zoom.set("100".into());
+        self.show_margins.set(false);
+        self.sections.set(BTreeSet::new());
+        self.entered.set(BTreeMap::new());
+        self.errors.set(BTreeMap::new());
+    }
+
     /// Take the document away and tell the macro waiting for it.
     fn finish(self, session: Session, outcome: ServiceOutcome) {
         self.document.try_set(None);
+        self.renewing.try_set(false);
         if let Some(job) = self.job.try_update(Option::take).flatten() {
             services::answer(session, job.id, SurfaceAnswer::Service(outcome));
         }
@@ -76,8 +124,7 @@ fn serve_macros(session: Session, preview: Preview) {
         let Service::PrintSheet { sheet, preview: only_preview, .. } = service else {
             return refuse(Refusal::NotModelled { owner: "dc-rti9g".into(), what: "Printing separate areas".into() });
         };
-        preview.zoom.set("100".into());
-        preview.show_margins.set(false);
+        preview.begin();
         preview.document.set(None);
         preview.generation.update(|value| *value = value.wrapping_add(1));
         session.ask_once_with_budget(query::PrintPreviewOf { sheet }, BUDGET, move |result| {
@@ -159,8 +206,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 
 fn open(session: Session, scope: Scope) -> Result<(), String> {
     let stamp = session.stamp().ok_or("Open a workbook to print.")?;
     let preview = session.mounted::<Preview>();
-    preview.zoom.set("100".into());
-    preview.show_margins.set(false);
+    preview.begin();
     open_at(session, scope, stamp)
 }
 
@@ -177,21 +223,28 @@ fn open_at(session: Session, scope: Scope, stamp: Stamp) -> Result<(), String> {
     preview.document.set(None);
     let selected = (scope == Scope::Selection).then(|| super::selected_areas(session));
     if selected.as_ref().is_some_and(Vec::is_empty) {
+        preview.renewing.set(false);
         return Err("Select worksheet cells to print.".into());
     }
+    preview.renewing.set(true);
     let requested = selected.clone();
     // The carrier may return the preview before the matching frame. In
     // that case store it under the accepted stamp. The view and Print
     // button both require that exact stamp before it can be used.
     let sending = session.stamp();
     let complete = move |result: Result<calc_skin::Answer<WorksheetPrint>, Refusal>| {
+        if preview.generation.try_get_untracked() != Some(ticket) {
+            return;
+        }
         let current = session.stamp();
-        if preview.generation.get_untracked() != ticket
-            || (current != Some(stamp) && current != sending)
+        if (current != Some(stamp) && current != sending)
             || session.active().map(|k| Sheet(k.0, k.1)) != Some(sheet)
             || requested.as_ref().is_some_and(|areas| &super::selected_areas(session) != areas)
         {
-            return;
+            return preview.renewing.set(false);
+        }
+        if !matches!(&result, Ok(answer) if answer.stamp == stamp && answer.coverage == Coverage::Complete && check(&answer.body).is_ok()) {
+            preview.renewing.set(false);
         }
         match result {
             Ok(answer) if answer.stamp == stamp && answer.coverage == Coverage::Complete => {
@@ -661,19 +714,25 @@ fn edit_preview(
         return Err("Refresh the preview after changing the selection.".into());
     }
     let Some((batch, next)) = change(&target, scope, &doc)? else { return Ok(()) };
-    // The old print button and page limits no longer describe the requested pages.
-    cancel(session);
-    let ticket = preview.generation.get_untracked();
+    // The pages stay on the screen, but they are no longer the ones to print.
+    let ticket = preview.generation.get_untracked().wrapping_add(1);
+    preview.generation.set(ticket);
+    preview.renewing.set(true);
     let view = session.view();
     session.submit_then_with_stamp(batch, move |accepted| {
-        if preview.generation.get_untracked() == ticket && session.view() == view
-            && accepted.workbook == stamp.workbook
+        if preview.generation.try_get_untracked() != Some(ticket) {
+            return;
+        }
+        if session.view() == view && accepted.workbook == stamp.workbook
             && session.stamp().is_some_and(|current| current == stamp || current == accepted)
             && session.active().map(|k| Sheet(k.0, k.1)) == Some(target.sheet)
             && (scope != Scope::Selection || super::selected_areas(session) == target.areas)
-            && let Err(reason) = open_at(session, next, accepted)
         {
-            session.refuse(Refusal::Invalid { reason });
+            if let Err(reason) = open_at(session, next, accepted) {
+                session.refuse(Refusal::Invalid { reason });
+            }
+        } else {
+            cancel(session);
         }
     });
     Ok(())
@@ -681,7 +740,8 @@ fn edit_preview(
 
 /// Whether a print preview is on the stage.
 pub fn is_open(session: Session) -> bool {
-    session.mounted::<Preview>().document.with_untracked(Option::is_some)
+    let preview = session.mounted::<Preview>();
+    preview.renewing.get_untracked() || preview.document.with_untracked(Option::is_some)
 }
 
 pub fn cancel(session: Session) -> bool {
@@ -694,8 +754,9 @@ pub fn cancel(session: Session) -> bool {
         Some(Job { preview: true, .. }) => ServiceOutcome::Previewed { pages: pages.unwrap_or(0) as u32 },
         _ => ServiceOutcome::Cancelled,
     };
+    let renewing = preview.renewing.try_get_untracked().unwrap_or_default();
     preview.finish(session, closed);
-    pages.is_some()
+    pages.is_some() || renewing
 }
 
 fn header_context<'a>(doc: &'a WorksheetPrint, index: usize, date: &'a str, time: &'a str) -> HeaderContext<'a> {
@@ -1143,602 +1204,153 @@ fn page_label(position: usize, number: u32, body: Option<calc_skin::grid::Area>)
     }
 }
 
-fn setup_choice(
-    session: Session,
-    name: &'static str,
-    label: &'static str,
-    current: Option<String>,
-    custom: &'static str,
-    choices: impl Iterator<Item = (String, &'static str)>,
-    change: fn(Session, &str) -> Result<(), String>,
-) -> impl IntoView {
-    let options = choices.map(|(id, text)| {
-        let selected = current.as_ref() == Some(&id);
-        view! { <option value=id selected=selected>{text}</option> }
-    }).collect_view();
-    let unknown = current.is_none();
-    view! {
-        <select data-dnacalc=name aria-label=label
-            disabled=move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle)
-            on:change=move |event| {
-                let select = event_target::<web_sys::HtmlSelectElement>(&event);
-                if let Err(reason) = change(session, &select.value()) {
-                    select.set_value(current.as_deref().unwrap_or(""));
-                    session.refuse(Refusal::Invalid { reason });
-                }
-            }>
-            {unknown.then(|| view! { <option value="" disabled selected>{custom}</option> })}
-            {options}
-        </select>
-    }
-}
-
-fn setup_checkbox(
-    session: Session,
-    name: &'static str,
-    label: &'static str,
-    checked: bool,
-    change: fn(Session, bool) -> Result<(), String>,
-) -> impl IntoView {
-    view! {
-        <label><input type="checkbox" data-dnacalc=name checked=checked
-            disabled=move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle)
-            on:change=move |event| {
-                let input = event_target::<web_sys::HtmlInputElement>(&event);
-                if let Err(reason) = change(session, input.checked()) {
-                    input.set_checked(checked);
-                    session.refuse(Refusal::Invalid { reason });
-                }
-            }/>" "{label}</label>
-    }
-}
-
-fn scaling_forms(session: Session, settings: &calc_skin::print::PageSettings) -> impl IntoView + use<> {
-    // A fitted page has no authored percentage. Show its effective scale
-    // in the preview summary only, so submitting 100 can leave fit mode.
-    let percent = adjusted_percent(settings).map(|p| p.to_string()).unwrap_or_default();
-    let [width, height] = fit_targets(settings).unwrap_or_default()
-        .map(|n| if n == 0. { String::new() } else { n.to_string() });
-    let input = NodeRef::<leptos::html::Input>::new();
-    let wide = NodeRef::<leptos::html::Input>::new();
-    let tall = NodeRef::<leptos::html::Input>::new();
-    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
-    view! {
-        <form on:submit=move |event| {
-            event.prevent_default();
-            if let Some(input) = input.get_untracked()
-                && let Err(reason) = set_print_percentage(session, &input.value())
-            {
-                session.refuse(Refusal::Invalid { reason });
-            }
-        }>
-            <label>"Adjust to " <input node_ref=input data-dnacalc="print-percent" type="number" min="10" max="400"
-                required disabled=disabled value=percent placeholder="Fit" />"% "</label>
-            <button type="submit" data-dnacalc="print-apply-percent" disabled=disabled>"Apply"</button>
-        </form>
-        <form on:submit=move |event| {
-            event.prevent_default();
-            if let (Some(w), Some(h)) = (wide.get_untracked(), tall.get_untracked())
-                && let Err(reason) = set_print_fit(session, &w.value(), &h.value())
-            {
-                session.refuse(Refusal::Invalid { reason });
-            }
-        }>
-            <label>"Fit to " <input node_ref=wide data-dnacalc="print-wide" type="number" min="1" max=MAX_PRINT_PAGES
-                disabled=disabled value=width placeholder="Auto" />" pages wide "</label>
-            <label>"by " <input node_ref=tall data-dnacalc="print-tall" type="number" min="1" max=MAX_PRINT_PAGES
-                disabled=disabled value=height placeholder="Auto" />" tall "</label>
-            <button type="submit" data-dnacalc="print-apply-fit" disabled=disabled>"Fit"</button>
-        </form>
-    }
-}
-
-fn numbering_form(session: Session, settings: &calc_skin::print::PageSettings) -> impl IntoView + use<> {
-    let first = NodeRef::<leptos::html::Input>::new();
-    let scale = NodeRef::<leptos::html::Input>::new();
-    let align = NodeRef::<leptos::html::Input>::new();
-    let error = RwSignal::new(String::new());
-    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
-    view! {
-        <details class="dna-print-options">
-            <summary data-dnacalc="print-edit-numbering">"Page numbers and headers/footers"</summary>
-            <form on:submit=move |event| {
-                event.prevent_default();
-                error.set(String::new());
-                if let (Some(first), Some(scale), Some(align)) =
-                    (first.get_untracked(), scale.get_untracked(), align.get_untracked())
-                    && let Err(reason) = set_print_numbering(session, &first.value(), scale.checked(), align.checked())
-                {
-                    error.set(reason);
-                }
-            }>
-                <label>"First page number " <input node_ref=first data-dnacalc="print-first-page"
-                    value=current_first_page(settings).to_owned() size="10" placeholder="Auto" disabled=disabled /></label>
-                <label><input node_ref=scale data-dnacalc="print-scale-headers" type="checkbox" disabled=disabled
-                    checked=settings.flag("headerFooter", "scaleWithDoc", true) />"Scale with document"</label>
-                <label><input node_ref=align data-dnacalc="print-align-headers" type="checkbox" disabled=disabled
-                    checked=settings.flag("headerFooter", "alignWithMargins", true) />"Align with page margins"</label>
-                <button type="submit" data-dnacalc="print-apply-numbering" disabled=disabled>"Apply"</button>
-            </form>
-            <span data-dnacalc="print-numbering-error" role="alert">{move || error.get()}</span>
-        </details>
-    }
-}
-
-fn header_form(session: Session, settings: &calc_skin::print::PageSettings) -> impl IntoView + use<> {
-    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
-    let inputs = [(); 6].map(|_| NodeRef::<leptos::html::Textarea>::new());
-    let first = NodeRef::<leptos::html::Input>::new();
-    let even = NodeRef::<leptos::html::Input>::new();
-    let error = RwSignal::new(String::new());
-    let fields = HEADER_FIELDS.into_iter().zip(inputs).map(|((key, label), input)| {
-        view! {
-            <label>{label}<textarea node_ref=input data-dnacalc=format!("print-{key}") rows="2"
-                prop:value=header_text(settings, key) disabled=disabled /></label>
-        }
-    }).collect_view();
-    view! {
-        <details class="dna-print-options dna-print-headers">
-            <summary data-dnacalc="print-edit-headers">"Edit headers and footers"</summary>
-            <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
-                event.prevent_default();
-                if let (Some(first), Some(even)) = (first.get_untracked(), even.get_untracked()) {
-                    let text = inputs.map(|input| input.get_untracked().expect("mounted header field").value());
-                    if let Err(reason) = set_print_headers(session, text.each_ref().map(String::as_str), first.checked(), even.checked()) {
-                        error.set(reason);
-                    }
-                }
-            }>
-                <label><input node_ref=first data-dnacalc="print-different-first" type="checkbox" disabled=disabled
-                    checked=settings.flag("headerFooter", "differentFirst", false) />"Different first page"</label>
-                <label><input node_ref=even data-dnacalc="print-different-even" type="checkbox" disabled=disabled
-                    checked=settings.flag("headerFooter", "differentOddEven", false) />"Different odd and even pages"</label>
-                <span>"Use &L for left, &C for center, &R for right, &P for page, &N for total pages and && for an ampersand."</span>
-                {fields}
-                <button type="submit" data-dnacalc="print-apply-headers" disabled=disabled>"Apply headers and footers"</button>
-                <span data-dnacalc="print-headers-error" role="alert">{move || error.get()}</span>
-            </form>
-        </details>
-    }
-}
-
-fn area_form(session: Session, saved: String) -> impl IntoView {
-    let error = RwSignal::new(String::new());
-    let input = NodeRef::<leptos::html::Input>::new();
-    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
-    let selection = untrack(|| dna_kit::dialog::Target::selection(session)).ok()
-        .map(|target| selected_print_area(&target)).filter(|area| !area.is_empty());
-    let unavailable = selection.is_none();
-    view! {
-        <details class="dna-print-options">
-            <summary data-dnacalc="print-edit-area">"Edit print area"</summary>
-            <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
-                event.prevent_default();
-                if let Some(input) = input.get_untracked()
-                    && let Err(reason) = set_print_area(session, &input.value())
-                {
-                    error.set(reason);
-                }
-            }>
-                <label>"Print area "<input node_ref=input data-dnacalc="print-area" disabled=disabled value=saved /></label>
-                <button type="button" data-dnacalc="print-use-selection" disabled=move || unavailable || disabled()
-                    on:click=move |_| {
-                        if let (Some(input), Some(area)) = (input.get_untracked(), &selection) {
-                            input.set_value(area);
-                            error.set(String::new());
-                        }
-                    }>"Use selected cells"</button>
-                <span>"Separate ranges with commas. Leave blank to clear the print area."</span>
-                <button type="submit" data-dnacalc="print-apply-area" disabled=disabled>"Apply print area"</button>
-                <span data-dnacalc="print-area-error" role="alert">{move || error.get()}</span>
-            </form>
-        </details>
-    }
-}
-
-enum SheetBands<'a> {
-    Titles(&'a str),
-    Breaks(&'a calc_skin::print::PageSettings),
-}
-
-fn band_form(session: Session, bands: SheetBands<'_>) -> impl IntoView + use<> {
-    let error = RwSignal::new(String::new());
-    let rows = NodeRef::<leptos::html::Input>::new();
-    let columns = NodeRef::<leptos::html::Input>::new();
-    let apply: fn(Session, &str, &str) -> Result<(), String>;
-    let (name, label, button, row_label, col_label, help, [row_text, col_text]) = match bands {
-        SheetBands::Titles(saved) => {
-            apply = set_print_titles;
-            ("title", "Repeat rows and columns", "Apply print titles", "Rows to repeat at top ", "Columns to repeat at left ",
-                "Enter ranges such as $1:$2 and $A:$B. Clear a box to stop repeating that band.",
-                title_bands(saved).map(Ok))
-        }
-        SheetBands::Breaks(settings) => {
-            apply = set_print_breaks;
-            let text = |lines: &[_], limit| {
-                stored_breaks(lines, limit).map(|numbers| numbers.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))
-            };
-            ("break", "Manual page breaks", "Apply page breaks", "Before rows ", "Before columns ",
-                "Enter worksheet numbers separated by commas. Clear a box to remove those breaks.",
-                [text(&settings.row_breaks, super::LAST_ROW), text(&settings.column_breaks, super::LAST_COLUMN)])
-        }
-    };
-    let fitted = matches!(bands, SheetBands::Breaks(settings) if fit_targets(settings).is_some());
-    let invalid = row_text.as_ref().err().or(col_text.as_ref().err()).copied();
-    let disabled = move || invalid.is_some() || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
-    let target = untrack(|| dna_kit::dialog::Target::selection(session)).ok();
-    let break_buttons = matches!(bands, SheetBands::Breaks(_)).then(|| {
-        [
-            (PageBreakEdit::Insert, "print-insert-break", "Insert at selection"),
-            (PageBreakEdit::Remove, "print-remove-break", "Remove at selection"),
-            (PageBreakEdit::Reset, "print-reset-breaks", "Reset all breaks"),
-        ].into_iter().map(|(edit, id, label)| {
-            let target = target.clone().filter(|target| edit.available(target));
-            let unavailable = target.is_none();
-            view! {
-                <button type="button" data-dnacalc=id disabled=move || unavailable || disabled()
-                    on:click=move |_| {
-                        let (Some(target), Some(rows), Some(columns)) =
-                            (&target, rows.get_untracked(), columns.get_untracked()) else { return };
-                        if edit == PageBreakEdit::Reset {
-                            rows.set_value("");
-                            columns.set_value("");
-                        } else {
-                            let parse = |value: &str, axis| manual_break_lines(value, axis).map_err(|why| error.set(why));
-                            let Ok(r) = parse(&rows.value(), true) else { return };
-                            let Ok(c) = parse(&columns.value(), false) else { return };
-                            let patch = edit.patch(target, Some(r), Some(c));
-                            for (input, lines) in [(rows, patch.row_breaks), (columns, patch.column_breaks)] {
-                                if let Some(lines) = lines {
-                                    input.set_value(&lines.iter().map(u32::to_string).collect::<Vec<_>>().join(", "));
-                                }
-                            }
-                        }
-                        error.set(String::new());
-                    }>{label}</button>
-            }
-        }).collect_view()
-    });
-    let selection_buttons = matches!(bands, SheetBands::Titles(_)).then(|| {
-        [(true, "rows", rows), (false, "columns", columns)].into_iter().map(|(axis, name, input)| {
-            let band = target.as_ref().and_then(|target| selected_title_band(target, axis));
-            let unavailable = band.is_none();
-            view! {
-                <button type="button" data-dnacalc=format!("print-use-{name}") disabled=move || unavailable || disabled()
-                    on:click=move |_| {
-                        if let (Some(field), Some(text)) = (input.get_untracked(), &band) {
-                            field.set_value(text);
-                            error.set(String::new());
-                        }
-                    }>{format!("Use selected {name}")}</button>
-            }
-        }).collect_view()
-    });
-    view! {
-        <details class="dna-print-options">
-            <summary data-dnacalc=format!("print-edit-{name}s")>{label}</summary>
-            <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
-                event.prevent_default();
-                if let (Some(rows), Some(columns)) = (rows.get_untracked(), columns.get_untracked())
-                    && let Err(reason) = apply(session, &rows.value(), &columns.value())
-                {
-                    error.set(reason);
-                }
-            }>
-                <label>{row_label}<input node_ref=rows data-dnacalc=format!("print-{name}-rows") disabled=disabled
-                    value=row_text.unwrap_or_default() /></label>
-                <label>{col_label}<input node_ref=columns data-dnacalc=format!("print-{name}-columns") disabled=disabled
-                    value=col_text.unwrap_or_default() /></label>
-                {selection_buttons}
-                {break_buttons}
-                <span>{help}</span>
-                {fitted.then_some("Fit to ignores manual breaks. Choose No Scaling or a percentage to use them.")}
-                <button type="submit" data-dnacalc=format!("print-apply-{name}s") disabled=disabled>{button}</button>
-                <span data-dnacalc=format!("print-{name}s-error") role="alert">{move || invalid.map(String::from).unwrap_or_else(|| error.get())}</span>
-            </form>
-        </details>
-    }
-}
-
-fn margin_form(session: Session, current: PageMargins) -> impl IntoView {
-    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
-    let error = RwSignal::new(String::new());
-    let inputs = [(); 6].map(|_| NodeRef::<leptos::html::Input>::new());
-    let values = |m: PageMargins| [m.left, m.right, m.top, m.bottom, m.header, m.footer];
-    let fields = ["Left", "Right", "Top", "Bottom", "Header", "Footer"]
-        .into_iter().zip(inputs).zip(values(current)).map(|((name, input), value)| {
-            view! {
-                <label>{name}" "<input node_ref=input data-dnacalc=format!("print-margin-{}", name.to_lowercase())
-                    type="number" min="0" max="100" step="any" required disabled=disabled value=value.to_string()/></label>
-            }
-        }).collect_view();
-    view! {
-        <details class="dna-print-options dna-print-margin-editor">
-            <summary data-dnacalc="print-edit-margins">"Custom margins (inches)"</summary>
-            <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
-                event.prevent_default();
-                let text = inputs.map(|input| input.get_untracked().map(|field| field.value()).unwrap_or_default());
-                if let Err(reason) = set_print_margins(session, text.each_ref().map(String::as_str)) {
-                    error.set(reason);
-                }
-            }>
-                {fields}
-                <button type="button" data-dnacalc="print-normal-margins" disabled=disabled on:click=move |_| {
-                    error.set(String::new());
-                    for (input, value) in inputs.into_iter().zip(values(PageMargins::NORMAL)) {
-                        if let Some(field) = input.get_untracked() {
-                            field.set_value(&value.to_string());
-                        }
-                    }
-                }>"Use Normal margins"</button>
-                <button type="submit" data-dnacalc="print-apply-margins" disabled=disabled>"Apply margins"</button>
-            </form>
-            <span data-dnacalc="print-margin-error" role="alert">{move || error.get()}</span>
-        </details>
-    }
-}
-
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.mounted::<Preview>();
     serve_macros(session, preview);
     on_cleanup(move || preview.finish(session, ServiceOutcome::Cancelled));
-    move || {
-        let (stamp, doc, scope) = preview.document.get()?;
+    // The new pages take the place of the last ones when the window shows their revision.
+    Effect::new(move |_| {
+        let Some((stamp, doc, scope)) = preview.document.get() else {
+            if !preview.renewing.get() {
+                preview.shown.set(None);
+            }
+            return;
+        };
         if session.stamp() != Some(stamp) {
-            return None;
+            return;
         }
-        let plan = &doc.plan;
-        if paper_rule(plan.paper_width, plan.paper_height).is_none() {
-            session.refuse(Refusal::Invalid {
-                reason: "The browser could not apply the print paper size.".into(),
-            });
-            cancel(session);
-            return None;
+        // A change that the workbook refused leaves the pages as they were.
+        if matches!(session.seam(), dna_kit::Seam::Idle) && preview.renewing.get() {
+            preview.renewing.set(false);
         }
-        let cells = doc
-            .cells
-            .cells
-            .iter()
-            .map(|c| (c.at, c))
-            .collect::<BTreeMap<_, _>>();
-        let now = web_sys::js_sys::Date::new_0();
-        let date = now
-            .to_locale_date_string("default", &web_sys::js_sys::Object::new())
-            .as_string()
-            .unwrap_or_default();
-        let time = now
-            .to_locale_time_string("default")
-            .as_string()
-            .unwrap_or_default();
-        let count = plan.page_count();
-        let from = RwSignal::new(String::new());
-        let to = RwSignal::new(String::new());
-        let pages = Memo::new(move |_| page_range(&from.get(), &to.get(), count));
-        let pending = RwSignal::new(0usize);
-        let failed = RwSignal::new(false);
-        let ready = Memo::new(move |_| pages.get().is_some() && pending.get() == 0 && !failed.get());
+        let known = preview.shown.with_untracked(|shown| shown.as_ref().is_some_and(|(_, now, _)| Arc::ptr_eq(now, &doc)));
+        if !known {
+            preview.entered.set(BTreeMap::new());
+            preview.errors.set(BTreeMap::new());
+            preview.shown.set(Some((stamp, doc, scope)));
+        }
+    });
+    let open = Memo::new(move |_| preview.shown.with(Option::is_some) && (preview.renewing.get() || preview.is_current(session)));
+    let count = move || preview.shown.with_untracked(|shown| shown.as_ref().map_or(0, |(_, doc, _)| doc.plan.page_count()));
+    let print = move || {
+        if !untrack(|| preview.is_ready(session, count())) {
+            return;
+        }
         let job = preview.job.get_untracked();
-        let print = move || {
-            if !ready.get_untracked() || session.stamp() != Some(stamp) {
-                return;
-            }
-            let printed = window().print().is_ok();
-            if !printed {
-                session.refuse(Refusal::NotAvailableHere { capability: calc_skin::Capability::Printing, route: None });
-            }
-            // The browser does not say whether the person printed or cancelled its own dialog.
-            if job.is_some_and(|job| preview.job.get_untracked() == Some(job)) {
-                let pages = pages.get_untracked().map_or(0, Iterator::count) as u32;
-                preview.finish(session, if printed { ServiceOutcome::Printed { pages } } else { ServiceOutcome::Cancelled });
-            }
-        };
-        // PrintOut asks for no preview: the browser's dialog opens once the pages are drawn.
-        if job.is_some_and(|job| !job.preview) {
-            Effect::new(move |asked: Option<bool>| {
-                let ready = ready.get();
-                if ready && asked != Some(true) {
-                    request_animation_frame(move || set_timeout(print, std::time::Duration::ZERO));
-                }
-                ready || asked == Some(true)
-            });
+        let printed = window().print().is_ok();
+        if !printed {
+            session.refuse(Refusal::NotAvailableHere { capability: calc_skin::Capability::Printing, route: None });
         }
-        let paper = (0..count).map(|_| NodeRef::<leptos::html::Article>::new()).collect::<Vec<_>>();
-        let jump_options = (0..count).map(|index| {
-            let position = index + 1;
-            let label = page_label(position, plan.page_number(index), plan.pages.get(index).map(|p| p.body));
-            view! { <option value=position.to_string()
-                disabled=move || !pages.get().is_some_and(|range| range.contains(&position))>{label}</option> }
-        }).collect_view();
-        let zoom = preview.zoom;
-        let show_margins = preview.show_margins;
-        let current_zoom = zoom.get_untracked();
-        let [left, right, top, bottom, header_top, footer_bottom] = plan.margins;
-        let mut texts = doc.notes.iter().zip(&doc.note_marks);
-        // The labels of every notes page are as wide as the widest one on the sheet.
-        let comments = doc.note_marks.iter().flat_map(|marks| &marks.labels).any(|(_, label)| label == "Comment:");
-        let sheets = (0..count).map(|index| {
-            let body = if let Some(page) = plan.pages.get(index) {
-                let regions = page.regions.iter().map(|r|region(&doc,r,&cells,pending,failed)).collect_view();
-                view! { <div class="dna-print-body" style:left=px(page.offset_x) style:top=px(page.offset_y)
-                    style:transform=format!("scale({})",plan.scale)>{regions}</div> }.into_any()
-            } else {
-                let notes = plan.note_pages[index - plan.pages.len()].iter().map(|at| {
-                    let (text, marks) = texts.next().expect("checked note count");
-                    let address = (!marks.continued).then(|| view! {
-                        <span>"Cell:"</span><span>{address::address(at.2, at.3)}</span>
-                    });
-                    let lines = (0..).zip(text.split('\n')).map(|(line, text)| {
-                        let label = marks.labels.iter().find(|(at, _)| *at == line).map(|(_, label)| label.clone());
-                        let text = if marks.times.contains(&line) { note_time(text) } else { text.to_owned() };
-                        view! { <span>{label}</span><span>{text}</span> }
-                    }).collect_view();
-                    view! { <div class="dna-print-note" class:dna-print-comments=comments>{address}{lines}</div> }
-                }).collect_view();
-                view! { <div class="dna-print-body" style:left=px(plan.margins[0])
-                    style:top=px(plan.margins[2])>{notes}</div> }.into_any()
-            };
-            view! { <article node_ref=paper[index] class="dna-print-paper" data-print-page=plan.page_number(index)
-                hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
-                style:width=px(plan.paper_width) style:height=px(plan.paper_height)
-                class:dna-print-monochrome=doc.settings.flag("pageSetup","blackAndWhite",false)>
-                {header(&doc,index,false,&date,&time)}
-                // Margins are measured from the paper edges, independently
-                // of sheet scale, centering and the size of the printed area.
-                <div class="dna-print-guides" aria-hidden="true">
-                    <div class="dna-guide-sides" style:left=px(left) style:right=px(right)></div>
-                    <div class="dna-guide-body" style:top=px(top) style:bottom=px(bottom)></div>
-                    <div class="dna-guide-headings" style:top=px(header_top) style:bottom=px(footer_bottom)></div>
-                </div>
-                {body}
-                {header(&doc,index,true,&date,&time)}
-            </article> }
-        }).collect_view();
-        let preset = current_scaling(&doc.settings);
-        let selection_available = !untrack(|| super::selected_areas(session)).is_empty();
-        let change_scope = move |next| {
-            if let Err(reason) = open_at(session, next, stamp) {
-                session.refuse(Refusal::Invalid { reason });
-            }
-        };
-        let close = NodeRef::<leptos::html::Button>::new();
-        close.on_load(|button| {
-            let _ = button.focus();
-        });
-        Some(view! {
+        // The browser does not say whether the person printed or cancelled its own dialog.
+        if job.is_some() && preview.job.get_untracked() == job {
+            let pages = untrack(|| preview.range(count())).map_or(0, Iterator::count) as u32;
+            preview.finish(session, if printed { ServiceOutcome::Printed { pages } } else { ServiceOutcome::Cancelled });
+        }
+    };
+    // PrintOut asks for no preview: the browser's dialog opens once the pages are drawn.
+    Effect::new(move |asked: Option<Option<SurfaceId>>| {
+        let asked = asked.flatten();
+        let job = preview.job.get().filter(|job| !job.preview)?;
+        let count = preview.shown.with(|shown| shown.as_ref().map(|(_, doc, _)| doc.plan.page_count()))?;
+        if asked != Some(job.id) && preview.is_ready(session, count) {
+            request_animation_frame(move || set_timeout(print, std::time::Duration::ZERO));
+            return Some(job.id);
+        }
+        asked
+    });
+    view! {
+        <Show when=move || open.get()>
             <section class="dna-print-preview" data-dnacalc="classic-print-preview" role="dialog" aria-label="Print preview"
+                aria-busy=move || preview.renewing.get().to_string()
                 on:keydown=move |event| {
                     event.stop_propagation();
-                    if event.key()=="Escape" {event.prevent_default();cancel(session);}
+                    if event.key() == "Escape" {
+                        event.prevent_default();
+                        cancel(session);
+                    }
                 }>
-                <div class="dna-print-actions">
-                    <button node_ref=close on:click=move |_| {cancel(session);}>"Close preview"</button>
-                    <button data-dnacalc="classic-print" disabled=move || !ready.get() on:click=move |_| print()>"Print…"</button>
-                    // A macro waits for this document, and the workbook takes no change until it goes on.
-                    {job.is_none().then(|| view! {
-                    {[
-                        ("print-setup", "Page Setup…", dna_kit::dialogs::page_setup::OPEN),
-                        ("print-titles", "Print Titles…", dna_kit::dialogs::page_setup::PRINT_TITLES),
-                    ].into_iter().map(move |(id, label, command)| view! {
-                        <button data-dnacalc=id disabled=move || session.context().read_only
-                            on:click=move |_| {
-                                cancel(session);
-                                let _ = session.command(command);
-                            }>{label}</button>
-                    }).collect_view()}
-                    <select data-dnacalc="print-scope" aria-label="What to print"
-                        on:change=move |event| {
-                            change_scope(if event_target_value(&event) == "selection" { Scope::Selection } else { Scope::Sheet });
-                        }>
-                        <option value="sheet" selected=scope != Scope::Selection>"Print Active Sheet"</option>
-                        <option value="selection" selected=scope == Scope::Selection disabled=!selection_available>"Print Selection"</option>
-                    </select>
-                    {(scope != Scope::Selection).then(|| {
-                        let ignoring = scope == Scope::IgnoreArea;
-                        view! {
-                            <button data-dnacalc="print-ignore-area" aria-pressed=ignoring.to_string()
-                                on:click=move |_| change_scope(if ignoring { Scope::Sheet } else { Scope::IgnoreArea })>
-                                {if ignoring { "Use Print Area" } else { "Ignore Print Area" }}
-                            </button>
-                        }
-                    })}
-                    {scope.area_edits().iter().map(move |&(id, edit)| {
-                        view! {
-                            <button data-dnacalc=id
-                                disabled=move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle)
-                                on:click=move |_| {
-                                    if let Err(reason) = edit_print_area(session, edit) {
-                                        session.refuse(Refusal::Invalid { reason });
-                                    }
-                                }>{edit.label()}</button>
-                        }
-                    }).collect_view()}
-                    })}
-                    <span>{format!("{} · {} pages · Print scale {:.0}%",doc.sheet,count,plan.scale*100.)}</span>
-                    {job.is_none().then(|| view! {
-                    {setup_choice(session, "print-orientation", "Page orientation",
-                        Some(current_orientation(&doc.settings).into()), "",
-                        ORIENTATIONS.into_iter().map(|(id, label, _)| (id.into(), label)), set_orientation)}
-                    {setup_choice(session, "print-paper", "Paper size",
-                        current_paper(&doc.settings).map(|id| id.to_string()), "Custom Size",
-                        PAPERS.iter().map(|&(id, label)| (id.to_string(), label)), set_paper)}
-                    {setup_choice(session, "print-scaling", "Change sheet scaling",
-                        preset.map(String::from), "Custom Scaling",
-                        SCALING.into_iter().map(|(id, label, _)| (id.into(), label)), set_scaling)}
-                    {scaling_forms(session, &doc.settings)}
-                    {margin_form(session, current_margins(&doc.settings))}
-                    {numbering_form(session, &doc.settings)}
-                    {header_form(session, &doc.settings)}
-                    {(scope != Scope::Selection).then(|| area_form(session, doc.print_area.clone()))}
-                    {band_form(session, SheetBands::Titles(&doc.print_titles))}
-                    {band_form(session, SheetBands::Breaks(&doc.settings))}
-                    {setup_choice(session, "print-order", "Page order",
-                        Some(current_page_order(&doc.settings).into()), "",
-                        PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}
-                    <label>"Cell errors as "
-                        {setup_choice(session, "print-errors", "Cell errors as",
-                            Some(print_error_id(current_errors(&doc.settings)).into()), "",
-                            PRINT_ERRORS.into_iter().map(|(id, label, _)| (id.into(), label)), set_errors)}
-                    </label>
-                    {setup_checkbox(session, "print-gridlines", "Print gridlines",
-                        doc.settings.print_gridlines(), set_gridlines)}
-                    {setup_checkbox(session, "print-headings", "Print row and column headings",
-                        doc.settings.flag("printOptions", "headings", false), set_headings)}
-                    {setup_checkbox(session, "print-notes", "Print notes at end of sheet",
-                        notes_at_end(&doc.settings), set_notes_at_end)}
-                    {setup_checkbox(session, "print-black-white", "Black and white",
-                        doc.settings.flag("pageSetup", "blackAndWhite", false), set_black_and_white)}
-                    {setup_checkbox(session, "print-draft-quality", "Draft quality",
-                        doc.settings.flag("pageSetup", "draft", false), set_draft_quality)}
-                    {setup_checkbox(session, "print-center-horizontal", "Center horizontally",
-                        doc.settings.flag("printOptions", "horizontalCentered", false), center_horizontally)}
-                    {setup_checkbox(session, "print-center-vertical", "Center vertically",
-                        doc.settings.flag("printOptions", "verticalCentered", false), center_vertically)}
-                    })}
-                    <select data-dnacalc="print-jump" aria-label="Go to preview page"
-                        disabled=move || pages.get().is_none()
-                        on:change=move |event| {
-                            let select = event_target::<web_sys::HtmlSelectElement>(&event);
-                            if let Ok(position) = select.value().parse::<usize>()
-                                && pages.get_untracked().is_some_and(|range| range.contains(&position))
-                                && let Some(page) = paper[position - 1].get_untracked()
-                            {
-                                page.scroll_into_view();
-                            }
-                            select.set_value("");
-                        }>
-                        <option value="">"Go to page…"</option>
-                        {jump_options}
-                    </select>
-                    <label>"Preview zoom " <select data-dnacalc="print-zoom"
-                        on:change=move |event| zoom.set(event_target_value(&event))>
-                        {[50, 75, 100, 125, 150, 200].into_iter().map(|value| view! {
-                            <option value=value.to_string() selected=value.to_string()==current_zoom>{format!("{value}%")}</option>
-                        }).collect_view()}
-                    </select></label>
-                    <label><input type="checkbox" data-dnacalc="print-margins" checked=show_margins.get_untracked()
-                        on:change=move |event| show_margins.set(event_target_checked(&event))/>" Show margins"</label>
-                    <label>"Pages from " <input data-dnacalc="print-from" inputmode="numeric" size="3"
-                        placeholder="1" on:input=move |ev| from.set(event_target_value(&ev))/></label>
-                    <label>"to " <input data-dnacalc="print-to" inputmode="numeric" size="3"
-                        placeholder=count.to_string() on:input=move |ev| to.set(event_target_value(&ev))/></label>
-                    <span role="status">{move || pages.get().is_none()
-                        .then(|| format!("Choose pages from 1 to {count} in ascending order."))}</span>
-                    <span role="status">{move || if failed.get() {
-                        Some("An image could not be loaded. Close the preview and try again.")
-                    } else {
-                        (pending.get() > 0).then_some("Loading images…")
-                    }}</span>
-                    {doc.settings.flag("pageSetup", "draft", false).then(|| view! {
-                        <span data-dnacalc="print-draft">"Draft prints the values only, without graphics, fills and borders. Choose printer quality in the print dialog."</span>
-                    })}
-                    {doc.circular_holds.then_some("Includes values held by circular references.")}
-                    {doc.external_caches.then_some("Includes values from saved external links.")}
+                {controls::view(session, preview, Callback::new(move |()| print()))}
+                <div class="dna-sheet dna-print-pages" class:dna-show-margins=move || preview.show_margins.get()
+                    style:--preview-zoom=move || format!("{}%", preview.zoom.get())>
+                    {move || preview.shown.get().map(|(_, doc, _)| pages(session, preview, &doc))}
                 </div>
-                <div class="dna-sheet dna-print-pages" class:dna-show-margins=move || show_margins.get()
-                    style:--preview-zoom=move || format!("{}%", zoom.get())>{sheets}</div>
             </section>
-        })
+        </Show>
     }
+}
+
+fn pages(session: Session, preview: Preview, doc: &Arc<WorksheetPrint>) -> AnyView {
+    let plan = &doc.plan;
+    if paper_rule(plan.paper_width, plan.paper_height).is_none() {
+        session.refuse(Refusal::Invalid {
+            reason: "The browser could not apply the print paper size.".into(),
+        });
+        request_animation_frame(move || {
+            cancel(session);
+        });
+        return ().into_any();
+    }
+    let cells = doc
+        .cells
+        .cells
+        .iter()
+        .map(|c| (c.at, c))
+        .collect::<BTreeMap<_, _>>();
+    let now = web_sys::js_sys::Date::new_0();
+    let date = now
+        .to_locale_date_string("default", &web_sys::js_sys::Object::new())
+        .as_string()
+        .unwrap_or_default();
+    let time = now
+        .to_locale_time_string("default")
+        .as_string()
+        .unwrap_or_default();
+    let count = plan.page_count();
+    let pages = Memo::new(move |_| preview.range(count));
+    let (pending, failed) = (RwSignal::new(0usize), RwSignal::new(false));
+    let [left, right, top, bottom, header_top, footer_bottom] = plan.margins;
+    let mut texts = doc.notes.iter().zip(&doc.note_marks);
+    // The labels of every notes page are as wide as the widest one on the sheet.
+    let comments = doc.note_marks.iter().flat_map(|marks| &marks.labels).any(|(_, label)| label == "Comment:");
+    let sheets = (0..count).map(|index| {
+        let body = if let Some(page) = plan.pages.get(index) {
+            let regions = page.regions.iter().map(|r|region(doc,r,&cells,pending,failed)).collect_view();
+            view! { <div class="dna-print-body" style:left=px(page.offset_x) style:top=px(page.offset_y)
+                style:transform=format!("scale({})",plan.scale)>{regions}</div> }.into_any()
+        } else {
+            let notes = plan.note_pages[index - plan.pages.len()].iter().map(|at| {
+                let (text, marks) = texts.next().expect("checked note count");
+                let address = (!marks.continued).then(|| view! {
+                    <span>"Cell:"</span><span>{address::address(at.2, at.3)}</span>
+                });
+                let lines = (0..).zip(text.split('\n')).map(|(line, text)| {
+                    let label = marks.labels.iter().find(|(at, _)| *at == line).map(|(_, label)| label.clone());
+                    let text = if marks.times.contains(&line) { note_time(text) } else { text.to_owned() };
+                    view! { <span>{label}</span><span>{text}</span> }
+                }).collect_view();
+                view! { <div class="dna-print-note" class:dna-print-comments=comments>{address}{lines}</div> }
+            }).collect_view();
+            view! { <div class="dna-print-body" style:left=px(plan.margins[0])
+                style:top=px(plan.margins[2])>{notes}</div> }.into_any()
+        };
+        view! { <article class="dna-print-paper" data-print-page=plan.page_number(index)
+            hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
+            style:width=px(plan.paper_width) style:height=px(plan.paper_height)
+            class:dna-print-monochrome=doc.settings.flag("pageSetup","blackAndWhite",false)>
+            {header(doc,index,false,&date,&time)}
+            // Margins are measured from the paper edges, independently
+            // of sheet scale, centering and the size of the printed area.
+            <div class="dna-print-guides" aria-hidden="true">
+                <div class="dna-guide-sides" style:left=px(left) style:right=px(right)></div>
+                <div class="dna-guide-body" style:top=px(top) style:bottom=px(bottom)></div>
+                <div class="dna-guide-headings" style:top=px(header_top) style:bottom=px(footer_bottom)></div>
+            </div>
+            {body}
+            {header(doc,index,true,&date,&time)}
+        </article> }
+    }).collect_view();
+    preview.images.set(Some((pending, failed)));
+    sheets.into_any()
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ use calc_skin::query::PropertiesOf;
 use calc_skin::{Answer, WorkbookProperties, WorkbookPropertyKind};
 use dna_forms::{Control, Event, Face, Form, FormView, Handle, Kind, Place, Value};
 use dna_kit::files::{self, Section};
-use dna_kit::pane_form::{self, KeyInput, mark};
+use dna_kit::pane_form::{self, Column, KeyInput, mark};
 use dna_kit::{Focus, Live, Session};
 use leptos::prelude::*;
 
@@ -225,39 +225,8 @@ fn inside(session: Session, leave: impl Fn() + Copy + Send + Sync + 'static) -> 
     }
 }
 
-/// Places controls from the top down.
-struct Column {
-    width: f64,
-    top: f64,
-    controls: Vec<Control>,
-}
-
-impl Column {
-    fn new((width, _): (f64, f64)) -> Self {
-        Self { width, top: EDGE, controls: Vec::new() }
-    }
-
-    /// A text between `left` and the right edge, as high as it needs. Gives its lower edge.
-    fn text(&mut self, id: String, text: &str, left: f64, bold: bool, marks: Vec<(String, String)>) -> f64 {
-        let width = (self.width - left - EDGE).max(40.);
-        let height = dna_forms::text_size(text, bold, Some(width)).1.max(12.);
-        self.controls.push(Control {
-            caption: text.to_owned(),
-            bold,
-            marks,
-            ..Control::new(id, Kind::Label { wrap: true }, Place { x: left, y: self.top, w: width, h: height })
-        });
-        self.top + height
-    }
-
-    fn line(&mut self, id: &str, text: &str, bold: bool) {
-        self.top = self.text(id.to_owned(), text, EDGE, bold, vec![mark("data-file", id)]) + GAP;
-    }
-
-    /// The form, which is at least as high as its place and scrolls when it is higher.
-    fn form(self, title: &str, height: f64) -> Form {
-        Form { title: title.into(), width: self.width, height: height.max(self.top), controls: self.controls }
-    }
+fn line(column: &mut Column, id: &str, text: &str, bold: bool) {
+    column.top = column.text(id.to_owned(), text, EDGE, bold, vec![mark("data-file", id)]) + GAP;
 }
 
 /// What is inside the picture of an item.
@@ -275,7 +244,7 @@ fn picture(id: &str) -> &'static str {
 }
 
 fn items(session: Session, size: (f64, f64)) -> Form {
-    let mut column = Column::new(size);
+    let mut column = Column::new(size.0, EDGE);
     let button = |id: &str, caption: &str, y: f64| Control {
         caption: caption.into(),
         picture: Some(dna_kit::icons::file(picture(id))),
@@ -305,22 +274,22 @@ fn items(session: Session, size: (f64, f64)) -> Form {
 }
 
 fn info(session: Session, size: (f64, f64), properties: Live<Answer<WorkbookProperties>>) -> Form {
-    let mut column = Column::new(size);
-    column.line("name", &session.summary().map(|book| book.name).unwrap_or_default(), true);
-    column.line("condition", condition(session).unwrap_or_default(), false);
-    column.line("place", place(session), false);
+    let mut column = Column::new(size.0, EDGE);
+    line(&mut column, "name", &session.summary().map(|book| book.name).unwrap_or_default(), true);
+    line(&mut column, "condition", condition(session).unwrap_or_default(), false);
+    line(&mut column, "place", place(session), false);
     column.top += GAP;
-    column.line("heading", "Properties", true);
+    line(&mut column, "heading", "Properties", true);
     let stated = match properties {
         Live::Ready(answer) => stated(answer.body),
         other => {
             let text = if let Live::Refused(why) = other { dna_kit::refusal_text(why) } else { "Reading the file's properties…".into() };
-            column.line("properties", &text, false);
+            line(&mut column, "properties", &text, false);
             return column.form("Workbook", size.1);
         }
     };
     let empty = stated.is_empty();
-    column.line("properties", if empty { "The file states no title, author or other properties." } else { "As the file had them when it was opened." }, false);
+    line(&mut column, "properties", if empty { "The file states no title, author or other properties." } else { "As the file had them when it was opened." }, false);
     let names = stated.iter().map(|(name, _)| dna_forms::text_size(name, false, None).0).fold(0., f64::max);
     let left = EDGE + names.min(size.0 / 3.) + 2. * EDGE;
     for (at, (name, value)) in stated.iter().enumerate() {
@@ -332,8 +301,8 @@ fn info(session: Session, size: (f64, f64), properties: Live<Answer<WorkbookProp
 
 fn options_part(session: Session, size: (f64, f64)) -> Form {
     const BUTTON: f64 = 132.;
-    let mut column = Column::new(size);
-    column.line("heading", "Options", true);
+    let mut column = Column::new(size.0, EDGE);
+    line(&mut column, "heading", "Options", true);
     for (id, label, what) in options(session) {
         let hint = session.chords_for(&dna_kit::commands::CommandId::new(id)).first().map(ToString::to_string).unwrap_or_default();
         column.controls.push(Control {

@@ -1325,6 +1325,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
     gap: var(--dna-gap-2);
 }
 .dna-book-bridge:has([data-dnacalc="seam-review"]) { flex-wrap: wrap; }
+.dna-book-review-list { display: block; max-block-size: 7rem; overflow: auto; }
 .dna-inspector-form { display: grid; justify-items: start; gap: var(--dna-gap-2); margin-block: var(--dna-gap-2); }
 .dna-inspector-form label, .dna-inspector-form :is(input, textarea) { width: min(100%, 46rem); }
 .dna-inspector-form textarea {
@@ -1415,26 +1416,11 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
     position: fixed;
     inset: 0;
     z-index: 100;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
     background: var(--dna-bg);
 }
-.dna-print-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: .75rem;
-    padding: .75rem;
-    max-height: 50vh;
-    overflow-y: auto;
-}
-.dna-print-options summary { cursor: pointer; }
-.dna-print-options form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: .5rem; }
-.dna-print-headers[open] { flex-basis: 100%; }
-.dna-print-headers form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
-.dna-print-headers span { grid-column: 1 / -1; }
-.dna-print-headers textarea { display: block; width: 100%; box-sizing: border-box; }
-.dna-print-margin-editor input { width: 5rem; }
+.dna-print-actions { overflow: hidden auto; border-inline-end: 1px solid var(--dna-line); }
 .dna-sheet.dna-print-pages { overflow: auto; color: black; background: var(--dna-paper-2); }
 .dna-print-guides { display: none; }
 /* Zoom and guides are screen aids. Printed dimensions belong to Page Setup. */

@@ -140,7 +140,7 @@ impl Bar {
     }
 
     /// Runs a command that asks how often it was clicked with the second click of two. Returns whether it did.
-    fn clicked_again(self, node: &CommandNode, clicks: i32) -> bool {
+    pub(crate) fn clicked_again(self, node: &CommandNode, clicks: i32) -> bool {
         let Some(command) = node.command.as_deref().filter(|_| clicks > 1 && untrack(|| self.look(node)).enabled) else { return false };
         let counts = self.session.command_descriptors().into_iter()
             .any(|known| known.id == command && known.args_schema["properties"].get("click_count").is_some());
@@ -751,7 +751,7 @@ fn bar_view(
             return false;
         }
         match key {
-            "Escape" => nav.update(|nav| drop(nav.open.pop())),
+            "Escape" => nav.update(|nav| nav.open.truncate(nav.open.len().saturating_sub(1))),
             // The keys come into the open menu, at its first entry or its last.
             "ArrowDown" | "ArrowUp" => {
                 let tree = shown.get_untracked();
