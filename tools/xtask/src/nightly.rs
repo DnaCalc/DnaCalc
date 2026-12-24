@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
-pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --calcvba\n       (--calcvba only tests CalcVBA and puts the result in the newest night)";
+pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --commit <commit> [--hold] | --publish | --calcvba\n       (--commit takes that commit of master instead of its tip and repairs nothing; --hold packs and\n       tries the site but leaves the publish to --publish; --calcvba only tests CalcVBA; both of these\n       put their result in the newest night)";
 const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba";
 const FREE_GB: u64 = 30;
 /// CalcVBA's build output was 18 GB with debug information, which this build leaves out.
@@ -280,22 +280,37 @@ needs.",
         }
     }
 
-    /// Packs dnacalc.com from the green commit and publishes it. The result is the release, and
-    /// what a visitor would see differently.
-    fn publish(&self, sha: &str) -> Result<String, String> {
+    /// Packs dnacalc.com from the green commit and opens it in a browser. The result is the release.
+    fn prepare(&self, sha: &str) -> Result<String, String> {
         git(&self.root, &["checkout", "-q", "--detach", sha])?;
         let result = self.site(&["pack", "content"]).and_then(|()| {
             let release = newest_release(&self.root.join("target/site/content"))?;
+            self.site(&["smoke", "content", "--release", &release.to_string_lossy(), "--quick"])?;
+            Ok(release.file_name().unwrap_or_default().to_string_lossy().into_owned())
+        });
+        git(&self.root, &["checkout", "-q", "master"])?;
+        result
+    }
+
+    /// Publishes the release `prepare` made. The result is the release, and what a visitor would
+    /// see differently.
+    fn publish(&self, sha: &str) -> Result<String, String> {
+        git(&self.root, &["checkout", "-q", "--detach", sha])?;
+        let result = newest_release(&self.root.join("target/site/content")).and_then(|release| {
             let path = release.to_string_lossy().into_owned();
-            self.site(&["smoke", "content", "--release", &path, "--quick"])?;
             let nights = self.dir.join("nights.tsv").to_string_lossy().into_owned();
             self.site(&["publish", "content", "--release", &path, "--local", "--checked", &nights])?;
             let seen = self.site(&["verify", "content", "--url", "https://dnacalc.com/", "--release", &path]);
             Ok((release.file_name().unwrap_or_default().to_string_lossy().into_owned(), seen.is_ok()))
         });
-        // The record of what is live is the only file a publish changes.
+        // The record of what is live is the only file a publish changes. Master may have a newer
+        // one than the commit, so it is carried over by hand.
+        let record = self.root.join("deploy/site/published.json");
+        let live = fs::read(&record).map_err(|e| e.to_string())?;
+        git(&self.root, &["checkout", "-q", "--", "deploy/site/published.json"])?;
         git(&self.root, &["checkout", "-q", "master"])?;
         if let Ok((release, _)) = &result {
+            fs::write(&record, live).map_err(|e| e.to_string())?;
             git(&self.root, &["add", "deploy/site/published.json"])?;
             let message = format!(
                 "dc-ysl: dnacalc.com serves {release} (nightly build)\n\nAgent-Log: dna-koderbot:{}",
@@ -313,7 +328,7 @@ needs.",
         })
     }
 
-    fn night(&mut self, repair: bool, publish: bool) -> Result<(), String> {
+    fn night(&mut self, commit: Option<&str>, repair: bool, publish: bool, hold: bool) -> Result<(), String> {
         let nights = self.dir.join("nights.tsv");
         if git(&self.root, &["branch", "--show-current"])? != "master"
             || !git(&self.root, &["status", "--porcelain"])?.is_empty()
@@ -328,6 +343,12 @@ needs.",
         }
         git(&self.root, &["pull", "--no-rebase", "--no-edit", "-q"])?;
         let mut sha = git(&self.root, &["rev-parse", "HEAD"])?;
+        if let Some(commit) = commit {
+            sha = git(&self.root, &["rev-parse", "--verify", &format!("{commit}^{{commit}}")])?;
+            git(&self.root, &["merge-base", "--is-ancestor", &sha, "origin/master"])
+                .map_err(|_| format!("{commit} is not on origin/master"))?;
+            git(&self.root, &["checkout", "-q", "--detach", &sha])?;
+        }
         self.night.commit = short(&sha).into();
         let mut report = self.check("check.log")?;
         let mut green = report.passed;
@@ -357,6 +378,9 @@ needs.",
                 self.drop_repair(&sha)?;
             }
         }
+        if commit.is_some() {
+            git(&self.root, &["checkout", "-q", "master"])?;
+        }
         self.night.result = if green { "green" } else { "red" }.into();
         if !green {
             self.night.note = names(&report);
@@ -364,8 +388,10 @@ needs.",
         self.night.minutes = self.clock.elapsed().as_secs() / 60;
         record(&nights, &self.night, true)?;
         if green && publish {
-            self.night.published = match self.publish(&sha) {
-                Ok(release) => release,
+            let prepared = self.prepare(&sha);
+            self.night.published = match prepared {
+                Ok(release) if hold => format!("ready, not published: {release}"),
+                Ok(_) => self.publish(&sha).unwrap_or_else(|e| format!("not published: {e}")),
                 Err(e) => format!("not published: {e}"),
             };
             record(&nights, &self.night, false)?;
@@ -519,6 +545,20 @@ fn start(raw: &[String]) -> Result<(), String> {
         println!("NIGHTLY calcvba {}", night.calcvba);
         return record(&nights, &night, false);
     }
+    if raw.iter().any(|a| a == "--publish") {
+        let night = read_nights(&nights)?.pop().ok_or("no night is recorded")?;
+        if night.result != "green" || !night.published.starts_with("ready") {
+            return Err("the newest night has no release that is ready".into());
+        }
+        git(&root, &["pull", "--no-rebase", "--no-edit", "-q"])?;
+        let sha = git(&root, &["rev-parse", &night.commit])?;
+        let mut run = Run { night, root, dir, clock: Instant::now() };
+        let result = run.publish(&sha);
+        run.night.published = result.clone().unwrap_or_else(|e| format!("not published: {e}"));
+        println!("NIGHTLY published {}", run.night.published);
+        record(&nights, &run.night, false)?;
+        return result.map(|_| ());
+    }
     let date = cargo::output(Command::new("date").arg("+%F"))?;
     let mut run = Run {
         night: Night {
@@ -534,12 +574,17 @@ fn start(raw: &[String]) -> Result<(), String> {
         clock: Instant::now(),
     };
     let has = |flag: &str| raw.iter().any(|a| a == flag);
-    let result = run.night(!has("--no-repair"), !has("--no-publish"));
+    let commit = raw.iter().skip_while(|a| *a != "--commit").nth(1).map(String::as_str);
+    let hold = has("--hold");
+    let result = run.night(commit, !has("--no-repair") && commit.is_none(), !has("--no-publish"), hold);
     if let Err(e) = &result {
         run.night.result = "error".into();
         run.night.note = e.clone();
         run.night.minutes = run.clock.elapsed().as_secs() / 60;
         record(&nights, &run.night, true)?;
+    }
+    if hold {
+        return result; // --publish needs the packed release; the next night removes it
     }
     // Build output is 16 to 45 GB and the host has little room.
     let _ = fs::remove_dir_all(run.root.join("target"));
@@ -550,10 +595,15 @@ fn start(raw: &[String]) -> Result<(), String> {
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
-    if raw
-        .iter()
-        .any(|a| !["--no-repair", "--no-publish", "--calcvba"].contains(&a.as_str()))
-    {
+    let args: Vec<&str> = raw.iter().map(String::as_str).collect();
+    let known = match args.as_slice() {
+        ["--calcvba"] | ["--publish"] => true,
+        ["--commit", commit, rest @ ..] => {
+            commit.len() >= 9 && commit.chars().all(|c| c.is_ascii_hexdigit()) && matches!(rest, [] | ["--hold"])
+        }
+        rest => rest.iter().all(|a| ["--no-repair", "--no-publish"].contains(a)),
+    };
+    if !known {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }

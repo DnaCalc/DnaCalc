@@ -599,7 +599,9 @@ fn pack(
     let entries = if site.key == "content" {
         let explorer = stage_app(ws, &APPS[0], &staged_assets.join("explorer"))?;
         let calc = stage_app(ws, site.app, &staged_assets.join("calc"))?;
-        classic_preview = Some(stage_app(ws, &APPS[1], &staged_assets.join("classic-preview"))?);
+        // /app/preview/ is the same app at a second address, so it uses the same files. A second copy made
+        // the release larger than the host's receiver takes (2026-12-24).
+        classic_preview = Some(calc.clone());
         marketing::stage_assets(ws, &staged_assets)?;
         (calc, Some(explorer))
     } else {
@@ -637,7 +639,7 @@ fn pack(
         }
     }
     if let Some(page) = classic_preview {
-        let page = app_page(page, &format!("{prefix}/classic-preview"))?;
+        let page = app_page(page, &format!("{prefix}/calc"))?;
         let page = marketing::with_site_metadata(page, &prefix);
         write_nested(&dir.join("app/preview/index.html"), page.as_bytes())?;
     }
