@@ -630,7 +630,7 @@ Defined in `crates/calc-skin/src/query.rs`.
 | Variant | Carries | Since | Feature | What |
 |---|---|---|---|---|
 | `Done` |  | 1.0 |  | Every formula is current. |
-| `Pending` |  | 1.0 |  | Formulas are waiting: in Manual mode until the person calculates, otherwise until the running pass ends. |
+| `Pending` |  | 1.0 |  | Formulas are waiting: until the running calculation ends, or until the person calculates. |
 
 ### CalcMode
 
