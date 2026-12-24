@@ -46,7 +46,7 @@ Defined in `crates/calc-skin/src/wire.rs`.
 | Variant | Carries | Since | Feature | What |
 |---|---|---|---|---|
 | `Hello` | `major: u32`, `minor: u32`, `features?: Vec<String>` | 1.0 |  | The first request on a connection: the contract version and features the client speaks. |
-| `Open` | `name: String` | 1.0 |  |  |
+| `Open` | `name: String` | 1.0 |  | Open the workbook in the packet's bytes. |
 | `SaveCopy` | `workbook: WorkbookId` | 1.0 |  | Serialize a copy of the open workbook. |
 | `BlankWorkbook` |  | 1.11 |  | Make an empty workbook to open with [`WorkbookRequest::Open`]. |
 | `Ask` | `query: WorkbookQuery`, `budget: Budget` | 1.0 |  |  |
@@ -390,7 +390,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `ContractMismatch` | `expected: u32`, `received: u32` | 1.0 |  | The two sides speak different contract majors. |
 | `NotNegotiated` | `what: String`, `minor: u32`, `feature?: Option<String>` | 1.0 |  | The message holds a variant this connection did not negotiate: it needs contract minor `minor` and, when named, `feature`. |
 | `SurfaceRefused` | `id: SurfaceId`, `why: SurfaceFault` | 1.1 | surfaces | An answer or input for a surface was not taken, and resumed nothing. |
-| `PasswordNeeded` |  | 1.20 |  | The sheet or the workbook's structure is protected with a password, and none came. |
+| `PasswordNeeded` |  | 1.20 |  | The sheet or the workbook's structure is protected with a password, or a file needs one to open, and none came. |
 | `WrongPassword` |  | 1.20 |  | The password is not the one it is protected with. |
 
 ## Capabilities
@@ -3489,7 +3489,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `PivotArrangement` | `rows: Vec<PivotPlace>`, `columns: Vec<PivotPlace>`, `filters: Vec<u32>`, `values: Vec<PivotValue>` | `crates/calc-skin/src/pivot.rs` |
 | `PivotBaseField` | `field: u32`, `name: String`, `items: Vec<(u32, String)>` | `crates/calc-skin/src/pivot.rs` |
 | `PivotCacheFacts` | `name: String`, `source?: Option<Area>`, `saved_refresh?: Option<String>`, `observed_refresh_unix_ms?: Option<u64>`, `freshness: PivotFreshness`, `unavailable?: Option<String>` | `crates/calc-skin/src/instruments.rs` |
-| `PivotCell` | `value?: Option<u32>`, `label?: Option<u32>`, `sort?: Option<PivotCellSort>` | `crates/calc-skin/src/pivot.rs` |
+| `PivotCell` | `value?: Option<u32>`, `heading?: bool`, `shown?: Option<PivotCalculation>`, `label?: Option<u32>`, `sort?: Option<PivotCellSort>` | `crates/calc-skin/src/pivot.rs` |
 | `PivotCellSort` | `field: u32`, `content: FilterContent`, `sorted?: Option<bool>` | `crates/calc-skin/src/pivot.rs` |
 | `PivotDetailColumns` | `headers: AutoFitContents`, `rows: AutoFitContents`, `empty: bool` | `crates/calc-skin/src/workbook.rs` |
 | `PivotFacts` | `name: String`, `area: Area`, `source?: Option<String>`, `fields: Vec<PivotFieldFacts>`, `arrangement: PivotArrangement`, `style?: Option<String>`, `options?: Vec<PivotOption>`, `fixed?: Option<String>` | `crates/calc-skin/src/pivot.rs` |
