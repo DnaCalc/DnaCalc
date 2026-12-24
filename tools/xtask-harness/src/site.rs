@@ -767,7 +767,7 @@ fn add_small_copies(staged: &Path) -> Result<(), String> {
             .iter()
             .map(|(name, bytes)| {
                 scope.spawn(move || {
-                    let small = brotli_copy(bytes).map_err(|e| format!("{name}: {e}"))?;
+                    let small = small_copy::brotli_copy(bytes).map_err(|e| format!("{name}: {e}"))?;
                     println!("SITE {name}: {} bytes, {} as sent", bytes.len(), small.len());
                     write(&staged.join(format!("{name}{}", app::BROTLI)), &small)
                 })
@@ -777,22 +777,6 @@ fn add_small_copies(staged: &Path) -> Result<(), String> {
             .into_iter()
             .try_for_each(|one| one.join().map_err(|_| "compressing an asset panicked".to_owned())?)
     })
-}
-
-/// `bytes` compressed with Brotli, read back and compared.
-fn brotli_copy(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let params = brotli::enc::BrotliEncoderParams {
-        quality: 11,
-        // The largest window every browser reads.
-        lgwin: 24,
-        size_hint: bytes.len(),
-        ..Default::default()
-    };
-    let mut small = Vec::new();
-    brotli::BrotliCompress(&mut &bytes[..], &mut small, &params).map_err(|e| e.to_string())?;
-    let mut back = Vec::with_capacity(bytes.len());
-    brotli::BrotliDecompress(&mut &small[..], &mut back).map_err(|e| e.to_string())?;
-    if back == bytes { Ok(small) } else { Err("the compressed copy does not give the file back".to_owned()) }
 }
 
 fn copy_assets(staged: &Path, release: &Path) -> Result<String, String> {
@@ -1898,13 +1882,6 @@ mod tests {
     }
 
     /// Native-only: reads the repository's own snippet from the file system.
-    #[test]
-    fn a_large_asset_gets_a_copy_that_reads_back() {
-        let text = "the same line again and again\n".repeat(4000);
-        let small = brotli_copy(text.as_bytes()).unwrap();
-        assert!(small.len() < 200, "{}", small.len());
-    }
-
     #[test]
     fn the_snippet_gives_each_path_its_headers() {
         let text = include_str!("../../../deploy/caddy/headers.caddy");

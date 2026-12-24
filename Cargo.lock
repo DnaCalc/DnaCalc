@@ -5805,6 +5805,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "small-copy"
+version = "0.1.0"
+dependencies = [
+ "brotli",
+]
+
+[[package]]
 name = "small_btree"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7458,7 +7465,6 @@ dependencies = [
 name = "xtask-harness"
 version = "0.1.0"
 dependencies = [
- "brotli",
  "calc-catalogue",
  "calc-doc",
  "calc-engine",
@@ -7485,6 +7491,7 @@ dependencies = [
  "pulldown-cmark",
  "serde",
  "serde_json",
+ "small-copy",
  "smart-fuzz",
  "syn 3.0.9",
  "touchstone-client",

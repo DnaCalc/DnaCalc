@@ -1,0 +1,15 @@
+[package]
+name = "small-copy"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The ready-compressed copy `cargo xtask site pack` puts beside each large program of a site."
+
+[package.metadata.dnacalc]
+portability = "portable"
+
+# A package of its own so that the workspace's development profile can optimize it: the compressor's generic code is
+# compiled here, and takes four times as long without.
+[dependencies]
+brotli = "=9.1.6"
