@@ -123,8 +123,13 @@ pub trait Excel {
     fn settings(&self) -> &Value;
     /// Whether an easy question is answered at once. If not, the machine is under load and no question is to blame.
     fn quick(&mut self) -> bool;
-    /// How often a question kept Excel busy past its deadline or ended it in the last hour, earlier runs included.
-    fn misses(&self) -> usize;
+    /// How often a question, of `function` if one is given, kept Excel busy past its deadline or ended it in the last
+    /// hour, earlier runs included.
+    fn misses(&self, function: Option<&str>) -> usize;
+    /// Whether the hour has room for `more` misses with questions of `function`.
+    fn room(&self, function: &str, more: usize) -> bool {
+        self.misses(Some(function)) + more <= super::MISSES && self.misses(None) + more <= super::ALL_MISSES
+    }
     /// The seconds of Excel's time used so far.
     fn spent(&self) -> f64;
 }
@@ -139,8 +144,8 @@ pub struct Live {
     misses: Misses,
 }
 
-/// When questions kept Excel busy or ended it, in seconds since 1970, one a line of a file that the next run reads:
-/// the service counts them for an hour, whoever asks.
+/// When questions kept Excel busy or ended it, in seconds since 1970, and of which function they were, one a line of
+/// a file that the next run reads: the service counts them for an hour, whoever asks.
 pub struct Misses(pub PathBuf);
 
 impl Misses {
@@ -148,17 +153,19 @@ impl Misses {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
     }
 
-    fn add(&self) {
+    fn add(&self, function: &str) {
         use std::io::Write;
         let file = std::fs::OpenOptions::new().create(true).append(true).open(&self.0);
-        if let Err(why) = file.and_then(|mut file| writeln!(file, "{}", Self::now())) {
+        if let Err(why) = file.and_then(|mut file| writeln!(file, "{} {function}", Self::now())) {
             eprintln!("{}: {why}", self.0.display());
         }
     }
 
-    fn last_hour(&self) -> usize {
+    fn last_hour(&self, function: Option<&str>) -> usize {
         let text = std::fs::read_to_string(&self.0).unwrap_or_default();
-        text.lines().filter_map(|line| line.parse::<u64>().ok()).filter(|at| at + 3600 > Self::now()).count()
+        let lines = text.lines().map(|line| line.split_once(' ').unwrap_or((line, "")));
+        let recent = lines.filter(|(at, _)| at.parse::<u64>().is_ok_and(|at| at + 3600 > Self::now()));
+        recent.filter(|(_, of)| function.is_none_or(|function| function == *of)).count()
     }
 }
 
@@ -189,11 +196,11 @@ impl Live {
         Ok(Self { client, settings, holds, spent: 0.0, misses })
     }
 
-    /// What went wrong with a question that took `took`; a missed deadline is counted.
-    fn failed(&mut self, why: Failure, took: Duration) -> Failure {
+    /// What went wrong with a question of `function` that took `took`; a missed deadline is counted.
+    fn failed(&self, function: &str, why: Failure, took: Duration) -> Failure {
         let why = barred(why, took);
         if matches!(why, Failure::Deadline(_) | Failure::ExcelEnded(_)) {
-            self.misses.add();
+            self.misses.add(function);
         }
         why
     }
@@ -229,7 +236,8 @@ impl Excel for Live {
         let started = Instant::now();
         let reply = ask_sheet(&self.client, &cells, &formulas, WAIT);
         self.spent += started.elapsed().as_secs_f64();
-        let (answers, environment) = reply.map_err(|why| self.failed(why, started.elapsed()))?;
+        let function = cases.first().map_or("", |case| &case.function);
+        let (answers, environment) = reply.map_err(|why| self.failed(function, why, started.elapsed()))?;
         if other_settings(&environment, &self.settings).is_some() {
             return Ok(vec![Err("an Excel with other settings answered".to_owned()); cases.len()]);
         }
@@ -244,7 +252,8 @@ impl Excel for Live {
         let started = Instant::now();
         let reading = ask(&self.client, &[Question { cells, formula }], WAIT).remove(0);
         self.spent += started.elapsed().as_secs_f64();
-        let reading = reading.map_err(|why| self.failed(why, started.elapsed()))?;
+        let function = formula.trim_start_matches('=').split_once('(').map_or("", |(name, _)| name);
+        let reading = reading.map_err(|why| self.failed(function, why, started.elapsed()))?;
         match other_settings(&reading.environment, &self.settings) {
             Some(other) => Err(other),
             None => Ok(reading),
@@ -256,8 +265,8 @@ impl Excel for Live {
         self.alone(&Map::new(), &unlike("1")).is_ok() && started.elapsed() < Duration::from_secs(5)
     }
 
-    fn misses(&self) -> usize {
-        self.misses.last_hour()
+    fn misses(&self, function: Option<&str>) -> usize {
+        self.misses.last_hour(function)
     }
 
     fn settings(&self) -> &Value {
@@ -331,9 +340,9 @@ mod tests {
     #[test]
     fn a_missed_deadline_counts_for_an_hour() {
         let misses = Misses(std::env::temp_dir().join(format!("smart-fuzz-misses-{}", std::process::id())));
-        std::fs::write(&misses.0, format!("{}\n{}\n", Misses::now() - 3700, Misses::now() - 3000)).unwrap();
-        misses.add();
-        assert_eq!(misses.last_hour(), 2);
+        std::fs::write(&misses.0, format!("{} SUM\n{}\n", Misses::now() - 3700, Misses::now() - 3000)).unwrap();
+        misses.add("SUM");
+        assert_eq!((misses.last_hour(None), misses.last_hour(Some("SUM")), misses.last_hour(Some("MAX"))), (2, 1, 0));
         std::fs::remove_file(&misses.0).unwrap();
     }
 

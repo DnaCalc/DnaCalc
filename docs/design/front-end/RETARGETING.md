@@ -71,6 +71,8 @@ Two settings of `FormView` serve such a form. With `quiet` a click on a button l
 
 An open menu of rows is a form of its own (`menu_form.rs` in `dna-kit`, with CalcForms' `MenuList`). The owner keeps which menus are open and where the keys are. The keys go to the unseen element of a row, and the menu marks the row that has them. The pointer's part comes back as events: a row was chosen, a row wants its submenu, the submenu was left. The bars, the cell menu, the menus of the sheet tabs, of objects, of the status bar and of filter arrows use it. A menu that the mouse opened leaves the keys where they were; the first Up or Down brings them into it.
 
+In a narrow window a toolbar's More menu takes in boxes to type in, such as Font and Zoom. Each has a line of its own between the rows, and the same rules as in the ribbon (`Boxes` in `ribbon_form.rs`).
+
 A menu that offers colors, lines, shapes or styles has a gallery between its rows (`Kind::Gallery`, CalcForms' `Gallery`). `samples.rs` in `dna-kit` makes each picture as an SVG file. The arrow keys go to the nearest picture in their direction.
 
 The list of values of a filter arrow is a second form below the entries (`filter_list.rs` in `dna-grid`). Its rows are a `Kind::Tree`, of which only those near the view have page elements, because a filter can have 10,000 values. The arrow keys go from one form to the other.
@@ -99,10 +101,9 @@ A panel is a form as wide as its place in the dock (`pane_form.rs` in `dna-kit`)
 
 All forms share one drawing surface, and a form that has not changed does not draw again. So a form that wants its drawing compares the number of its own last one with the surface's, and draws in full when another form drew since.
 
-### What still draws with page elements, in the order to move it
+### What still draws with page elements
 
 1. The view editor.
-2. Menus with boxes to type in, outside the ribbon.
 
 The formula bar and the Name Box stay the page's own text fields for now. A CalcForms field gets its keys through an unseen page field, and typing a formula, with input methods and dictation, is where a detour costs most and gains least.
 

@@ -178,6 +178,7 @@ MOD	other		functions/sweep-MOD-20261223T0551-1 0005	=MOD(POWER(2,-1022)*(1+POWER
 N	other	dc-mdn6p.20	functions/stats-r13-ov1 0014	=MDETERM(VSTACK(N(A1)))	{"spill":null,"value":"error:Num"}	{"spill":null,"value":"0x7ff1ccf385ebc8a0"}
 PERCENTILE	other		functions/fuzz-20261223T2342-1 0001	=PERCENTILE(B1:F4,0.95)	{"spill":null,"value":"0x7fefffffffffffff"}	{"spill":null,"value":"error:Num"}
 PERCENTILE.INC	other		functions/fuzz-20261223T2342-3 0000	=PERCENTILE.INC(B1:D3,0.95)	{"spill":null,"value":"0x7fefffffffffffff"}	{"spill":null,"value":"error:Num"}
+PERCENTRANK.EXC	last-bit		functions/fuzz-20261224T0733-1 0000	=PERCENTRANK.EXC(B1:B3,18.2,300)	{"spill":null,"value":"0x3fe0000000000000"}	{"spill":null,"value":"0x3fe0000000000009"}
 PHONETIC	other		functions/region-ja-JP 0144	=PHONETIC(Z1)	{"spill":null,"value":"error:NA"}	{"spill":null,"value":"fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(202.12), argument: None }))"}
 PROPER	other		functions/region-tr-TR 0139	=PROPER("istanbul irmak")	{"spill":null,"value":"text:İstanbul İrmak"}	{"spill":null,"value":"text:Istanbul Irmak"}
 RANDARRAY	other	dc-mdn6p.4	functions/OVERFLOW-WHOLE-FRESH 0080	=RANDARRAY(1,1,1,E2,TRUE)	{"spill":null,"value":"0xc000000000000000"}	{"spill":null,"value":"fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(106.3), argument: Some(3) }))"}

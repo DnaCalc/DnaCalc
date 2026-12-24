@@ -3,11 +3,11 @@
 //! marked; the form tells the owner what the pointer does.
 
 use crate::command_bar::{Bar, is_unbuilt, menu_of};
-use crate::ribbon_form::{POINT, picture};
+use crate::ribbon_form::{Boxes, POINT, picture};
 use crate::{samples, style_gallery};
-use dna_forms::{Captions, Control, Form, FormView, Handle, Kind, Place};
+use dna_forms::{Captions, Control, Form, FormView, Handle, KeyFilter, Kind, Place};
 pub use dna_forms::{Event, MenuItem, MenuRow};
-use dna_skin_runtime::commands::Reading;
+use dna_skin_runtime::commands::{KeyInput, Reading};
 use dna_skin_runtime::nodes::{CommandNode, NodeKind};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
 
@@ -15,13 +15,17 @@ fn mark(name: &str, value: impl Into<String>) -> (String, String) {
     (name.into(), value.into())
 }
 
-fn row(bar: Bar, node: &CommandNode, open: bool) -> Option<Row> {
+fn row(bar: Bar, boxes: Boxes, node: &CommandNode, open: bool) -> Option<Row> {
     if node.kind == NodeKind::Separator {
-        return Some(if node.label.is_empty() { MenuRow::Line } else { MenuRow::Heading(node.label.clone()) }.into());
+        return Some(Row::Plain(if node.label.is_empty() { MenuRow::Line } else { MenuRow::Heading(node.label.clone()) }));
     }
     let look = bar.look(node);
     if look.hidden {
         return None;
+    }
+    if matches!(node.kind, NodeKind::Combo | NodeKind::List) {
+        let width = if crate::command_bar::wide(node) { 114. } else { 60. };
+        return Some(Row::Box { label: node.label.clone(), field: Box::new(boxes.control(node)), width });
     }
     let shortcut = node.command.as_ref().and_then(|command| bar.shortcuts.with_value(|all| all.get(command).cloned()));
     let toggle = node.kind == NodeKind::Toggle;
@@ -55,24 +59,21 @@ fn row(bar: Bar, node: &CommandNode, open: bool) -> Option<Row> {
         ..MenuItem::new(&node.id, caption)
     };
     Some(match size {
-        Some(size) => Row { row: MenuRow::Picture(item), size: Some(size) },
-        None => MenuRow::Item(item).into(),
+        Some(size) => Row::Picture(MenuRow::Picture(item), size),
+        None => Row::Plain(MenuRow::Item(item)),
     })
 }
 
 /// The mark of an entry with a picture of what it offers, with a word for its kind.
 const PICTURED: &str = "data-picture";
 
-/// One row, with the size of its picture where the picture says it all.
-struct Row {
-    row: MenuRow,
-    size: Option<(f64, f64)>,
-}
-
-impl From<MenuRow> for Row {
-    fn from(row: MenuRow) -> Self {
-        Self { row, size: None }
-    }
+/// One row of a menu.
+enum Row {
+    Plain(MenuRow),
+    /// A picture that says it all, of this size.
+    Picture(MenuRow, (f64, f64)),
+    /// A box to type in, with its name before it.
+    Box { label: String, field: Box<Control>, width: f64 },
 }
 
 const MENU: &str = "menu";
@@ -106,56 +107,102 @@ fn columns(size: (f64, f64), across: usize) -> usize {
     }
 }
 
-/// The form of a menu that can have pictures too: they stand in galleries between the rows. `across`: how many
-/// colors stand side by side.
-fn pictured_form(title: &str, rows: Vec<Row>, across: usize) -> Form {
+/// What stands from one edge to the other of a menu.
+enum Part {
+    Rows(Option<(f64, f64)>, Vec<MenuRow>),
+    Box { label: String, field: Box<Control>, width: f64 },
+}
+
+/// The form of a menu that can have pictures and boxes too: pictures stand in galleries, and each box in a line of
+/// its own, between the rows. `across`: how many colors stand side by side.
+fn mixed_form(title: &str, rows: Vec<Row>, across: usize) -> Form {
     /// The room around a picture in a gallery.
     const AROUND: f64 = 4.5;
-    if rows.iter().all(|row| row.size.is_none()) {
-        return form(title, rows.into_iter().map(|row| row.row).collect());
+    /// A line with a box: how high it is, and the room above the box, before its name (as before the names of the
+    /// other rows) and after the box.
+    const LINE: f64 = 24.;
+    const ABOVE: f64 = 3.;
+    const BEFORE: f64 = 21.5;
+    const AFTER: f64 = 8.;
+    if rows.iter().all(|row| matches!(row, Row::Plain(_))) {
+        let plain = |row| match row {
+            Row::Plain(row) | Row::Picture(row, _) => Some(row),
+            Row::Box { .. } => None,
+        };
+        return form(title, rows.into_iter().filter_map(plain).collect());
     }
     // A heading or a line goes along with what follows it.
-    let mut parts: Vec<(Option<(f64, f64)>, Vec<MenuRow>)> = Vec::new();
+    let mut parts: Vec<Part> = Vec::new();
     let mut waiting = Vec::new();
-    for Row { row, size } in rows {
+    for row in rows {
+        let (row, size) = match row {
+            Row::Plain(row) => (row, None),
+            Row::Picture(row, size) => (row, Some(size)),
+            Row::Box { label, field, width } => {
+                // The edge between two parts is a line already.
+                if waiting != [MenuRow::Line] && !waiting.is_empty() {
+                    parts.push(Part::Rows(None, std::mem::take(&mut waiting)));
+                }
+                waiting.clear();
+                parts.push(Part::Box { label, field, width });
+                continue;
+            }
+        };
         waiting.push(row);
         if matches!(waiting.last(), Some(MenuRow::Heading(_) | MenuRow::Line)) {
             continue;
         }
-        match parts.last_mut().filter(|part| part.0 == size) {
-            Some(part) => part.1.append(&mut waiting),
-            None => {
-                // The edge between two parts is a line already.
+        match parts.last_mut() {
+            Some(Part::Rows(same, rows)) if *same == size => rows.append(&mut waiting),
+            _ => {
                 if !parts.is_empty() && waiting.first() == Some(&MenuRow::Line) {
                     waiting.remove(0);
                 }
-                parts.push((size, std::mem::take(&mut waiting)));
+                parts.push(Part::Rows(size, std::mem::take(&mut waiting)));
             }
         }
     }
-    let sized = |(size, rows): &(Option<(f64, f64)>, Vec<MenuRow>)| match *size {
-        Some(size) => dna_forms::gallery_size(rows, columns(size, across), size.0 + AROUND, size.1 + AROUND),
-        None => dna_forms::menu_size(rows),
+    let sized = |part: &Part| match part {
+        Part::Rows(Some(size), rows) => dna_forms::gallery_size(rows, columns(*size, across), size.0 + AROUND, size.1 + AROUND),
+        Part::Rows(None, rows) => dna_forms::menu_size(rows),
+        Part::Box { label, width, .. } => (BEFORE + dna_forms::text_size(label, false, None).0 + width + 2. * AFTER, LINE),
     };
     let sizes: Vec<_> = parts.iter().map(sized).collect();
+    let pictured = |part: &Part| matches!(part, Part::Rows(Some(_), _));
     let window_height = window().inner_height().ok().and_then(|height| height.as_f64()).unwrap_or(f64::INFINITY);
     let most = (window_height * 0.85 * POINT).floor();
     let over = (sizes.iter().map(|size| size.1).sum::<f64>() - most).max(0.);
     // The highest gallery gives up what the window hasn't got, and scrolls.
-    let highest = (0..parts.len()).filter(|at| parts[*at].0.is_some()).max_by(|a, b| sizes[*a].1.total_cmp(&sizes[*b].1));
+    let highest = (0..parts.len()).filter(|at| pictured(&parts[*at])).max_by(|a, b| sizes[*a].1.total_cmp(&sizes[*b].1));
     let bar = if over > 0. { dna_forms::SCROLL_BAR } else { 0. };
-    let width = parts.iter().zip(&sizes).map(|(part, size)| size.0 + if part.0.is_some() { bar } else { 0. }).fold(0., f64::max);
+    let width = parts.iter().zip(&sizes).map(|(part, size)| size.0 + if pictured(part) { bar } else { 0. }).fold(0., f64::max);
     let mut top = 0.;
-    let controls = parts.into_iter().zip(sizes).enumerate().map(|(at, ((size, rows), (_, height)))| {
+    let mut controls = Vec::new();
+    for (at, (part, (_, height))) in parts.into_iter().zip(sizes).enumerate() {
         let height = if Some(at) == highest { (height - over).max(48.) } else { height };
-        let kind = size.map_or(Kind::Menu, |size| Kind::Gallery {
-            columns: columns(size, across), width: size.0 + AROUND, height: size.1 + AROUND, captions: Captions::None,
-        });
         let place = Place { x: 0., y: top, w: width, h: height };
-        // Two edges next to each other are one line.
-        top += height - 0.75;
-        Control { menu: rows, marks: vec![mark("aria-label", title)], ..Control::new(format!("{MENU} {at}"), kind, place) }
-    }).collect();
+        let id = format!("{MENU} {at}");
+        match part {
+            Part::Rows(size, rows) => {
+                let kind = size.map_or(Kind::Menu, |size| Kind::Gallery {
+                    columns: columns(size, across), width: size.0 + AROUND, height: size.1 + AROUND, captions: Captions::None,
+                });
+                controls.push(Control { menu: rows, marks: vec![mark("aria-label", title)], ..Control::new(id, kind, place) });
+                // Two edges next to each other are one line.
+                top += height - 0.75;
+            }
+            Part::Box { label, field, width: wide } => {
+                let name = dna_forms::text_size(&label, false, None);
+                controls.push(Control {
+                    caption: label,
+                    ..Control::new(id, Kind::Label { wrap: false }, Place { x: BEFORE, y: top + (height - name.1) / 2., w: name.0 + 2., h: name.1 })
+                });
+                let place = Place { x: width - wide - AFTER, y: top + ABOVE, w: wide, h: height - 2. * ABOVE };
+                controls.push(Control { place, ..*field });
+                top += height;
+            }
+        }
+    }
     Form { title: title.to_owned(), width, height: top + 0.75, controls }
 }
 
@@ -199,10 +246,14 @@ pub(crate) fn step_picture(event: &leptos::ev::KeyboardEvent) -> bool {
 
 /// Draws it, as soon as the forms library is there.
 pub fn drawn(form: Signal<Form>, on_event: Callback<Event>) -> impl IntoView {
+    drawn_with(form, on_event, None)
+}
+
+fn drawn_with(form: Signal<Form>, on_event: Callback<Event>, on_key: Option<KeyFilter>) -> impl IntoView {
     crate::dialog::canvas::warm_after(std::time::Duration::ZERO, |_| {});
     let ready = Memo::new(|_| dna_forms::ready());
     view! {
-        <Show when=move || ready.get()><FormView form=form handle=Handle::default() on_event=on_event quiet=true/></Show>
+        <Show when=move || ready.get()><FormView form=form handle=Handle::default() on_event=on_event on_key=on_key.unwrap_or_else(|| Callback::new(|_| false)) quiet=true/></Show>
     }
 }
 
@@ -222,24 +273,30 @@ pub(crate) fn view(bar: Bar, node: &CommandNode) -> AnyView {
         })))
     };
     let open = Memo::new(move |_| place.get().filter(|place| place.2).and_then(|(_, at, _)| children.with_value(|children| children.get(at).cloned())));
+    let boxes = Boxes::new(bar, Callback::new(move |id: String| {
+        children.with_value(|children| children.iter().find(|child| child.id == id).cloned())
+    }));
+    let is_line = |row: &Row| matches!(row, Row::Plain(MenuRow::Line));
     let shown = Memo::new(move |_| {
         let open = open.with(|open| open.as_ref().map(|node| node.id.clone()));
         let mut rows: Vec<Row> = Vec::new();
         children.with_value(|children| for child in children {
-            let Some(row) = row(bar, child, open.as_ref() == Some(&child.id)) else { continue };
+            let Some(row) = row(bar, boxes, child, open.as_ref() == Some(&child.id)) else { continue };
             // What is left out now takes a line beside it along.
-            if row.row != MenuRow::Line || rows.last().is_some_and(|last| last.row != MenuRow::Line) {
+            if !is_line(&row) || rows.last().is_some_and(|last| !is_line(last)) {
                 rows.push(row);
             }
         });
-        if rows.last().is_some_and(|last| last.row == MenuRow::Line) {
+        if rows.last().is_some_and(is_line) {
             rows.pop();
         }
-        pictured_form(&title, rows, across)
+        mixed_form(&title, rows, across)
     });
     // Where the row with the open submenu stands. The menu says so when the pointer or a click opened it.
     let top = RwSignal::new(None::<(String, f64)>);
+    let on_key = Callback::new(move |(input, id): (KeyInput, Option<String>)| boxes.key(&input, id, shown.into()));
     let on_event = Callback::new(move |event: Event| match event {
+        event if boxes.hear(&event) => {}
         Event::Chosen { row, .. } => bar.invoke.run(row),
         Event::Submenu { id, row, top: at, .. } => {
             let part = shown.with_untracked(|form| form.controls.iter().find(|control| control.id == id).map(|control| control.place.y));
@@ -265,8 +322,15 @@ pub(crate) fn view(bar: Bar, node: &CommandNode) -> AnyView {
         }));
         format!("{}px", at.unwrap_or_default() / POINT)
     };
+    let place = move |id: &str| shown.with(|form| {
+        let place = form.controls.iter().find(|control| control.id == id)?.place;
+        Some([place.x, place.y, place.w, place.h].map(|side| side / POINT))
+    });
     view! {
-        {drawn(shown.into(), on_event)}
+        <div class="dna-menu-form" on:focusout=move |event| boxes.left(&event)>
+            {drawn_with(shown.into(), on_event, Some(on_key))}
+            {boxes.lists(shown.into(), place)}
+        </div>
         {move || open.get().map(|node| {
             let id = node.id.clone();
             view! { <div class="dna-bar-entry dna-menu-anchor" data-open="true" style:top=move || height(&id)>{menu_of(bar, &node)}</div> }

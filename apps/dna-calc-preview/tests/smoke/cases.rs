@@ -21035,8 +21035,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             // A narrow window folds each bar on its own, and View hides them.
             Action::Window(520, 800),
             Action::Wait(Check::Rendered("[data-node='custom.retro/formatting.overflow']", true)),
+            // A box that no longer fits works in the More menu.
+            Action::Wait(Check::Absent(".dna-ribbon-form [data-node='standard.zoom']")),
+            Action::Click("[data-node='custom.retro/standard.overflow']"),
+            Action::Wait(Check::Value(".dna-bar-menu [data-node='standard.zoom']", "75%")),
+            Action::Click(".dna-bar-menu [data-node='standard.zoom']"),
+            Action::Keys(".dna-bar-menu [data-node='standard.zoom']", "\u{e015}\u{e007}"),
+            Action::Wait(Check::Absent(".dna-bar-menu")),
             Action::Window(1280, 900),
             Action::Wait(Check::Absent("[data-node='custom.retro/formatting.overflow']")),
+            Action::Wait(Check::Value("[data-node='standard.zoom']", "50%")),
             Action::Click("[data-node='view']"),
             Action::Click("[data-node='view.toolbars']"),
             Action::Click("[data-node='view.toolbars.formatting']"),
