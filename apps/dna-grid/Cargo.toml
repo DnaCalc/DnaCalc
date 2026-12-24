@@ -16,6 +16,7 @@ dna-formula-ui = { path = "../dna-formula-ui" }
 dna-forms = { path = "../dna-forms" }
 dna-kit = { path = "../dna-kit" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
+dna-strand = { path = "../dna-strand" }
 js-sys = "=0.3.94"
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 serde_json = "=1.0.154"

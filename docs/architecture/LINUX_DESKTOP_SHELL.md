@@ -24,6 +24,8 @@ cargo run -p dna-calc-desktop --features window -- --app --assets target/page
   dialogs, the question on closing, a chart, copy and paste with another program, print preview and the system's print
   window, a macro that opens a form. Under Wayland (weston without a screen) it starts and draws; keys and clicks were not
   tried there. Not tried: a real graphics card, input methods, screens of other scales.
+- It adapts to the desktop it runs on: the theme and corners of Omarchy, no title bar where windows are tiled
+  ([OMARCHY.md](../plan/OMARCHY.md)). `dna-calc --desktop` prints what it found.
 - To drive it without a screen: `Xvfb :9 &`, a window manager (`openbox`), `xdotool` for keys, `import -window root` for pictures.
 
 The rest of this note is the reasoning of November.
