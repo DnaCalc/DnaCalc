@@ -259,6 +259,12 @@ impl Board {
         let id = runtime.next.replace(runtime.next.get() + 1);
         let mut board = Self { runtime, id, form: Form::default(), taken: None };
         board.build(form, look)?;
+        // The first control has the focus already, before anyone asks for it.
+        if let Some(first) = board.focused()?
+            && let Some(length) = board.control(&first).and_then(line_length)
+        {
+            board.focus_at(&first, (0, length))?;
+        }
         Ok(board)
     }
 
@@ -447,14 +453,11 @@ impl Board {
             // New rows leave no row chosen.
             if old.value != new.value || old.items != new.items {
                 // A text that is chosen as a whole stays so: the person is about to replace it.
-                let length = |control: &Control| match &control.value {
-                    Value::Text(text) if !text.contains('\n') => text.encode_utf16().count() as i32,
-                    _ => -1,
-                };
-                let whole = length(new) >= 0 && self.focused()?.as_deref() == Some(&new.id) && self.selection()? == Some((0, length(&old)));
+                let whole = line_length(new).is_some() && self.focused()?.as_deref() == Some(&new.id)
+                    && self.selection()? == line_length(&old).map(|length| (0, length));
                 self.set(new)?;
-                if whole {
-                    self.focus_at(&new.id, (0, length(new)))?;
+                if let Some(length) = line_length(new).filter(|_| whole) {
+                    self.focus_at(&new.id, (0, length))?;
                 }
             }
             if old.enabled != new.enabled {
@@ -759,6 +762,14 @@ impl Board {
     }
 }
 
+/// The length of a text that stands in one line, as CalcForms counts it.
+fn line_length(control: &Control) -> Option<i32> {
+    match (&control.kind, &control.value) {
+        (Kind::Text { lines: false, .. } | Kind::Combo, Value::Text(text)) => Some(text.encode_utf16().count() as i32),
+        _ => None,
+    }
+}
+
 /// What CalcForms' tab strip adds to the width of each tab's text.
 const TAB_PADDING: f64 = 9.0;
 
@@ -980,6 +991,15 @@ mod tests {
             board.drawing().unwrap();
         }
         println!("compiled {compiled:?}, opened {:?}, a click {:?}", opened - compiled, (at.elapsed() - opened) / 10);
+    }
+
+    #[test]
+    fn a_form_opens_with_the_text_of_its_first_field_chosen() {
+        let kind = Kind::Text { lines: false, secret: false, locked: false, most: 0 };
+        let field = Control { value: Value::Text("100".into()), ..control("percent", kind, 9.0, 9.0, 80.0, 18.0) };
+        let form = Form { width: 100.0, height: 60.0, controls: vec![field], ..Form::default() };
+        let board = Board::open(&form, Look::default()).unwrap();
+        assert_eq!((board.focused().unwrap().as_deref(), board.selection().unwrap()), (Some("percent"), Some((0, 3))));
     }
 
     #[test]
