@@ -16,7 +16,7 @@ calc-vba = { path = "../calc-vba" }
 # For wasm32 the crate gives its own refusal, before the agent's native code fails there. The agent's
 # JIT would also be switched on for every wasm32 package that shares its host crate (dc-251t0).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-calcvba-debug-agent = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "b19ab088cf74da254d6abb38da2a7c170dbb9174" }
+calcvba-debug-agent = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c4dce4045b2eb0328cba01e8e9788803c99eacdd" }
 
 [dev-dependencies]
 calc-doc = { path = "../calc-doc" }
@@ -29,9 +29,9 @@ calc-value = { path = "../calc-value" }
 cfb = "=0.10.0"
 miniz_oxide = "=0.8.9"
 # The adapter DNA Kode starts (`calcvba-cli dap`), run in the test's own process.
-calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "b19ab088cf74da254d6abb38da2a7c170dbb9174" }
+calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c4dce4045b2eb0328cba01e8e9788803c99eacdd" }
 # The rendezvous file the agent writes.
-calcvba-debug-wire = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "b19ab088cf74da254d6abb38da2a7c170dbb9174" }
+calcvba-debug-wire = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "c4dce4045b2eb0328cba01e8e9788803c99eacdd" }
 serde_json = "=1.0.154"
 
 [[test]]
