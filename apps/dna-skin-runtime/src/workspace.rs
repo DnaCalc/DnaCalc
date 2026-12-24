@@ -364,7 +364,12 @@ fn documents<'a>(deployment: Option<&'a Deployment>, workspace: Option<&'a Works
     views
 }
 
-fn stages(registered: &Registered<'_>, documents: &[&ViewManifest], mut fault: impl FnMut(&ViewManifest, String)) -> Vec<InstalledStage> {
+fn stages(
+    registered: &Registered<'_>,
+    deployment: Option<&Deployment>,
+    documents: &[&ViewManifest],
+    mut fault: impl FnMut(&ViewManifest, String),
+) -> Vec<InstalledStage> {
     let built_in = registered.stages.iter().map(|id| InstalledStage {
         id: id.clone(),
         // A stage that Default does not name is offered after the ones it does.
@@ -374,7 +379,15 @@ fn stages(registered: &Registered<'_>, documents: &[&ViewManifest], mut fault: i
     let mut stages: Vec<_> = built_in.collect();
     for view in documents {
         if stages.iter().any(|stage| stage.id == view.id) {
-            fault(view, "A built-in view has this ID".into());
+            // The person's version of one of DNA Calc's own views opens in that view's place in the list. One
+            // that does not open leaves the view as it came.
+            if deployment.is_some_and(|given| given.built_in.iter().any(|came| came.id == view.id)) {
+                if let Err(reason) = (registered.custom)(view) {
+                    fault(view, format!("{reason}. It is shown as it came."));
+                }
+            } else {
+                fault(view, "A built-in view has this ID".into());
+            }
             continue;
         }
         let opens = (registered.custom)(view);
@@ -393,7 +406,7 @@ pub fn resolve(deployment: Option<&Deployment>, workspace: Option<&Workspace>, r
     let mut notes = Vec::new();
     let locked = deployment.is_some_and(|given| given.locked);
     let documents = documents(deployment, workspace, &mut notes);
-    let stages = stages(registered, &documents, |view, reason| notes.push(format!("{} · {reason}", view.id.0)));
+    let stages = stages(registered, deployment, &documents, |view, reason| notes.push(format!("{} · {reason}", view.id.0)));
     let given = deployment.and_then(|given| given.arrangement.as_ref().map(|arrangement| (given, arrangement)));
     let own = workspace.and_then(|own| own.arrangement.as_ref().map(|arrangement| (own, arrangement)));
     let (source, arrangement) = match (given, own) {
@@ -428,7 +441,7 @@ pub fn refused(reason: String) -> WindowArrangement {
 pub fn check(workspace: &Workspace, deployment: Option<&Deployment>, registered: &Registered<'_>) -> Result<(), String> {
     let mut faults = repeated(&workspace.views, "views");
     if let Some(arrangement) = &workspace.arrangement {
-        let stages = stages(registered, &documents(deployment, Some(workspace), &mut Vec::new()), |_, _| {});
+        let stages = stages(registered, deployment, &documents(deployment, Some(workspace), &mut Vec::new()), |_, _| {});
         if let Err(issues) = check_arrangement(arrangement, &Installation { stages: &stages, tools: registered.tools, locked: false }) {
             faults.extend(issues.iter().map(|issue| format!("arrangement.{issue}")));
         }
