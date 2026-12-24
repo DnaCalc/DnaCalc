@@ -41,12 +41,28 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    | `edge` | The last range at the sheet's last column, most often shorter than the others, so that what is read runs off the sheet |
    | `related` | Values that showed a difference in any function, in arguments of the same meaning |
 
+   | `alive` | An everyday call whose numbers are moved to where the answer moves with them. Far out a probability is 0 or 1 whatever the digits |
+   | `pair` | An everyday call with two kinds of value put in two single arguments: small whole numbers, nothing, an empty cell, a text, an error |
+
    Half of every round is everyday cases whatever they reach, because a wrong number can come from code that has
-   been reached a thousand times.
+   been reached a thousand times. A sixth is what only the function's traits call new.
+
+   **Traits** (`traits.rs`) say what makes a function hard. They are measured on our own code with 200 everyday calls, not
+   listed by hand, and a function can have several:
+
+   | Trait | When | What it adds |
+   |---|---|---|
+   | numerics | Many answers have more digits than a person types | Each new size of an argument or answer is something to settle; the way `alive` |
+   | combinations | Two or more single arguments | Each new pair of kinds in two arguments is something to settle; the way `pair` |
+   | tables | It takes a range or an array | The ways `block` and `shape`, which go by its arguments |
+   | text | It takes or gives text | Shown only; the ways for text go by its arguments |
+
+   Whether a function follows the region is measured apart, by comparing our answers under eight regions, the usual one included (`region` below).
 4. **Functions learn from each other.** An arm is rated by new differences and new behaviours for each second. A function
    without a record of its own is rated as others are. A difference in one function brings its relatives (same
    source file or family) forward in the queue and gives them its values. The queue also counts use, changed code, time since
-   the last visit and behaviour not yet settled.
+   the last visit, behaviour not yet settled, and what a second of Excel's time gave in the function's last three visits,
+   drawn towards that of functions with the same traits. One visit in four goes to the function that has waited longest.
 5. **Excel is asked sheets of up to 128 cases** (32 after a deadline missed within the hour, 16 after a second), behind all
    other work, and never a case with a record of stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet misses its
    deadline an easy question shows whether the machine is under load; then no case is blamed and the run waits.
@@ -98,6 +114,29 @@ DNA Calc does not copy the behaviour: the list holds its own answer where the fo
 `target/covered/release/xtask-harness`, copied before the fault is put in. A build with an old fault put back asks, and the build without it answers. A finding with
 the property "same answer as Excel" that shows the fault means that the fuzzer's questions reach it. No Excel is used, so
 this says nothing of what Excel does and neither build knows.
+
+**Old against new, 24 December 2026.** Traits were compared with the fuzzer before them in two ways, without Excel.
+
+- *Narrow differences on Excel's side.* A program between the two builds changed the answer wherever one argument lay
+  within 3% of a value, or two arguments had two given values. The places were drawn from questions kept from earlier years,
+  so neither fuzzer chose them. Each function was visited twice:
+
+  | Differences | Old met | New met | At 60,000 questions each |
+  |---|---|---|---|
+  | 149, looked at while the fuzzer was changed | 63, with 61,000 questions | 97, with 122,000 | 63 and 76 |
+  | 148 more, not looked at | 53, with 61,000 questions | 88, with 122,000 | 53 and 68 |
+
+  Within the first 40,000 questions the old one is a little ahead (46 to 41), as its visits are shorter and it comes to more functions.
+- *Faults in our own code*, a constant or a border changed by program: of 60, both found the same number, 41. The rest showed in
+  no answer. So traits help with what is narrow, not with what any everyday call shows.
+
+This covers 105 functions, mostly numeric, financial and date functions. It says nothing of text and tables.
+
+## Other regions
+
+`fuzz smart region --culture de-DE --out SET` writes questions for the functions whose answers follow the region (62 on 24 December
+2026), as a cell-context set. The service's Excel has the PC's own region, so the set is asked in an Excel started under
+the other one, as in `docs/research/locale-regions-2026-12-23`.
 
 ## The hourly run
 
