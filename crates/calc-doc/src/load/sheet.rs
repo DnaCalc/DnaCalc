@@ -26,6 +26,7 @@ use std::sync::Arc;
 pub(super) struct Context<'a> {
     pub(super) shared_strings: &'a [ExcelText],
     pub(super) cell_formats: u32,
+    pub(super) date1904: bool,
     pub(super) metadata: &'a Metadata,
 }
 
@@ -333,6 +334,12 @@ impl Sheet<'_> {
                 self.text(units).map(CachedValue::Text)
             }
             Some("str") => self.text(decode(text)).map(CachedValue::Text),
+            Some("d") => super::iso_date::serial(text, self.context.date1904)
+                .and_then(FiniteNumber::new)
+                .map(CachedValue::Number)
+                .ok_or(CellError::Malformed {
+                    detail: "a date that is not an ISO 8601 date of the workbook's date system",
+                }),
             Some("b") => match collapsed(text) {
                 "0" | "false" => Ok(CachedValue::Logical(false)),
                 "1" | "true" => Ok(CachedValue::Logical(true)),
@@ -512,7 +519,7 @@ impl Sheet<'_> {
         let kind = element.attribute("t").map(str::to_owned);
         if let Some(kind) = kind
             .as_deref()
-            .filter(|kind| !matches!(*kind, "n" | "s" | "str" | "b" | "e" | "inlineStr"))
+            .filter(|kind| !matches!(*kind, "n" | "s" | "str" | "b" | "e" | "d" | "inlineStr"))
         {
             return Err(fail(CellError::UnsupportedType {
                 kind: kind.to_owned(),
@@ -701,17 +708,12 @@ impl Sheet<'_> {
                     detail: "an is element in a cell that is not an inline string",
                 }));
             }
-            (Some("str"), _, None) => {
-                return Err(fail(CellError::Malformed {
-                    detail: "a formula string cell without a formula",
-                }));
-            }
-            (None | Some("n"), None, None) => None,
-            (_, None, None) => {
-                return Err(fail(CellError::Malformed {
-                    detail: "a shared string, logical or error cell without a value",
-                }));
-            }
+            // The type says how to read the value: without one the cell is blank (ClosedXML writes
+            // `<c t="s"/>` for a cell it cleared).
+            (_, None, None) => None,
+            // So is one whose value is empty (`<v/>`), except that of `str`: the empty text.
+            (kind, Some(text), None) if kind != Some("str") && collapsed(&text).is_empty() => None,
+            // `t="str"` without a formula is a text constant, as many programs write one.
             (kind, Some(text), None) => match self.cached(kind, &text, vm).map_err(fail)? {
                 Ok(CachedValue::Number(number)) => Some(CellInput::Number(opened(number))),
                 Ok(CachedValue::Text(text)) => Some(CellInput::Text(text)),
