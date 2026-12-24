@@ -11,13 +11,13 @@ portability = "portable"
 
 [dependencies]
 calc-form-drawing = { path = "../../crates/calc-form-drawing" }
-calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "ac07808b0628bb1590d6a67a16f9b0261f13f2e6", default-features = false }
-calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "ac07808b0628bb1590d6a67a16f9b0261f13f2e6" }
-calcvba-com = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "030592048d5cd71af98b51e1d21168991abb361b" }
-calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "030592048d5cd71af98b51e1d21168991abb361b" }
-calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "030592048d5cd71af98b51e1d21168991abb361b", default-features = false }
-calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "030592048d5cd71af98b51e1d21168991abb361b" }
-calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "030592048d5cd71af98b51e1d21168991abb361b" }
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "d62e3a454aa44537c6f989a6996a0162278af7b1", default-features = false }
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "d62e3a454aa44537c6f989a6996a0162278af7b1" }
+calcvba-com = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "49a912b4e4618808e9773dc8c8a3ea4d27206e11" }
+calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "49a912b4e4618808e9773dc8c8a3ea4d27206e11" }
+calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "49a912b4e4618808e9773dc8c8a3ea4d27206e11", default-features = false }
+calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "49a912b4e4618808e9773dc8c8a3ea4d27206e11" }
+calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "49a912b4e4618808e9773dc8c8a3ea4d27206e11" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
 js-sys = "=0.3.94"
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
