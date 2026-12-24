@@ -259,6 +259,12 @@ impl Board {
         let id = runtime.next.replace(runtime.next.get() + 1);
         let mut board = Self { runtime, id, form: Form::default(), taken: None };
         board.build(form, look)?;
+        // The first control has the focus already, before anyone asks for it.
+        if let Some(first) = board.focused()?
+            && let Some(length) = board.control(&first).and_then(line_length)
+        {
+            board.focus_at(&first, (0, length))?;
+        }
         Ok(board)
     }
 
@@ -446,7 +452,13 @@ impl Board {
             }
             // New rows leave no row chosen.
             if old.value != new.value || old.items != new.items {
+                // A text that is chosen as a whole stays so: the person is about to replace it.
+                let whole = line_length(new).is_some() && self.focused()?.as_deref() == Some(&new.id)
+                    && self.selection()? == line_length(&old).map(|length| (0, length));
                 self.set(new)?;
+                if let Some(length) = line_length(new).filter(|_| whole) {
+                    self.focus_at(&new.id, (0, length))?;
+                }
             }
             if old.enabled != new.enabled {
                 self.runtime.call("SetEnabled", &[id(), flag(new.enabled)])?;
@@ -501,7 +513,7 @@ impl Board {
         let own_group = from.and_then(|at| group_of(&controls[at]));
         let is_stop = |at: usize| {
             let control = &controls[at];
-            let Some(group) = group_of(control) else { return control.takes_focus() };
+            let Some(group) = group_of(control) else { return control.takes_focus() && control.tab_stop };
             if !control.takes_focus() || own_group.as_ref() == Some(&group) {
                 return false;
             }
@@ -750,6 +762,14 @@ impl Board {
     }
 }
 
+/// The length of a text that stands in one line, as CalcForms counts it.
+fn line_length(control: &Control) -> Option<i32> {
+    match (&control.kind, &control.value) {
+        (Kind::Text { lines: false, .. } | Kind::Combo, Value::Text(text)) => Some(text.encode_utf16().count() as i32),
+        _ => None,
+    }
+}
+
 /// What CalcForms' tab strip adds to the width of each tab's text.
 const TAB_PADDING: f64 = 9.0;
 
@@ -837,6 +857,7 @@ mod tests {
                     value: Value::Rows(vec![1]),
                     ..control("list", Kind::List { columns: vec![40.0, 40.0], many: false, marks: false }, 9.0, 130.0, 100.0, 50.0)
                 },
+                Control { tab_stop: false, ..control("passed", Kind::Check, 200.0, 130.0, 60.0, 15.0) },
                 control("hole", Kind::Hole, 120.0, 130.0, 50.0, 50.0),
                 Control {
                     items: rows(&["red", "green"]),
@@ -904,6 +925,16 @@ mod tests {
         assert_eq!(board.selection().unwrap(), Some((0, 3)), "typing replaces the text");
         board.key("keydown", 35, 0).unwrap();
         assert_eq!(board.character("d").unwrap(), [Event::Changed { id: "text".into(), value: Value::Text("abcd".into()) }]);
+        // The owner fills a field whose text is chosen.
+        board.focus("ok").unwrap();
+        board.focus("text").unwrap();
+        let mut filled = board.form.clone();
+        filled.controls.iter_mut().find(|control| control.id == "text").unwrap().value = Value::Text("filled".into());
+        board.update(&filled, look).unwrap();
+        assert_eq!(board.selection().unwrap(), Some((0, 6)));
+        filled.controls.iter_mut().find(|control| control.id == "text").unwrap().value = Value::Text("abcd".into());
+        board.update(&filled, look).unwrap();
+        board.key("keydown", 35, 0).unwrap();
         // One control fewer, and the person types on.
         let mut fewer = board.form.clone();
         fewer.controls.retain(|control| control.id != "unseen");
@@ -960,6 +991,15 @@ mod tests {
             board.drawing().unwrap();
         }
         println!("compiled {compiled:?}, opened {:?}, a click {:?}", opened - compiled, (at.elapsed() - opened) / 10);
+    }
+
+    #[test]
+    fn a_form_opens_with_the_text_of_its_first_field_chosen() {
+        let kind = Kind::Text { lines: false, secret: false, locked: false, most: 0 };
+        let field = Control { value: Value::Text("100".into()), ..control("percent", kind, 9.0, 9.0, 80.0, 18.0) };
+        let form = Form { width: 100.0, height: 60.0, controls: vec![field], ..Form::default() };
+        let board = Board::open(&form, Look::default()).unwrap();
+        assert_eq!((board.focused().unwrap().as_deref(), board.selection().unwrap()), (Some("percent"), Some((0, 3))));
     }
 
     #[test]
