@@ -295,11 +295,13 @@ mod tests {
             standalone: standalone.iter().map(|area| area.0).collect(),
             ports: vec![],
             port_count: 0,
+            values: Vec::new(),
+            value_count: 0,
         }
     }
 
     fn port(name: &str, area: Area) -> NamedPort {
-        NamedPort { name: name.into(), scope: NameScope::Workbook, area }
+        NamedPort { name: name.into(), scope: NameScope::Workbook, area, spill: false }
     }
 
     fn graph(reads: &[(Area, Area)]) -> Dependencies {

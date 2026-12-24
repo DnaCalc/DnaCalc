@@ -144,6 +144,19 @@ pub struct Structure {
     pub ports: Vec<NamedPort>,
     #[serde(default)]
     pub port_count: u64,
+    /// Visible names that calculate a value and stand for no cells, at most 200: the workbook's, and those of
+    /// the scope's worksheets. A function (LAMBDA) is not among them. Read one with `NameValue`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<ValueName>,
+    #[serde(default)]
+    pub value_count: u64,
+}
+
+/// A defined name that calculates a value with no cell behind it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValueName {
+    pub name: String,
+    pub scope: NameScope,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +164,10 @@ pub struct NamedPort {
     pub name: String,
     pub scope: NameScope,
     pub area: Area,
+    /// The name stands for a spilled result (`=Sheet1!$A$7#`): `area` is its first cell, and how far it goes
+    /// changes with the calculation. `NameValue` gives its rows and columns.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spill: bool,
 }
 
 /// An exact source interval in equals-prefixed formula text, in UTF-16 code units.

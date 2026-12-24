@@ -588,7 +588,10 @@ impl State {
                     expects.push(batch::source_area(GridArea::cell(cell(*at)?)));
                 }
                 Change::Model(ModelChange::EnterBound { bound, .. }) => {
-                    expects.push(batch::source_area(GridArea::cell(query::bound_cell(self, bound)?)));
+                    // A name with no cell has no area to watch: its change needs the current revision.
+                    if let query::BoundSlot::Cell(at) = query::bound_slot(self, bound)? {
+                        expects.push(batch::source_area(GridArea::cell(at)));
+                    }
                 }
                 Change::Model(ModelChange::ClearContents { areas }
                     | ModelChange::Clear { areas, .. }

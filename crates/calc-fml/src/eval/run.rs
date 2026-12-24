@@ -1604,6 +1604,16 @@ impl Run<'_, '_> {
                         self.stack.push(value);
                         Ok(())
                     }
+                    Instruction::ImplicitName => {
+                        let value = self.stack.pop().expect("an operand");
+                        let array = matches!(value.core_ref(), CoreRef::Array(_)) && value.callable_value().is_none();
+                        self.stack.push(if array {
+                            refops::implicit(&value, instance.anchor.cell())
+                        } else {
+                            value
+                        });
+                        Ok(())
+                    }
                     Instruction::ImplicitResult => {
                         let value = self.stack.pop().expect("an operand");
                         let one_error = lifted_array(&value).is_some_and(|array| {
