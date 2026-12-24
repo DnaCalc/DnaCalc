@@ -3131,6 +3131,8 @@ fn worksheet(
                 if session.mode() == InputMode::Ready {
                     let _ = session.command(if event.delta_y() < 0.0 { "grid.zoom-in" } else { "grid.zoom-out" });
                 }
+            } else if editable && !event.ctrl_key() {
+                paging::wheel(session, &event);
             }
         },
     );

@@ -1,4 +1,8 @@
 //! Worksheet paging uses the visible body of the worksheet, beyond its pinned headings and panes.
+mod wheel;
+
+pub(super) use wheel::wheel;
+
 use calc_skin::{
     WorkbookId, WorksheetGeometry,
     grid::{Area, Direction, Key, Sheet},
