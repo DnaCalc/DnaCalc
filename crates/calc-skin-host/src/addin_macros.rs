@@ -23,10 +23,12 @@ pub struct AddinMacros {
 
 impl AddinMacros {
     /// Run `command`, which `name` calls, on the workbook of `host`: `run` enters the add-in's code with it. All
-    /// it changes is one step of the workbook's history, as a VBA macro's changes are.
+    /// it changes is one step of the workbook's history, as a VBA macro's changes are. `addin` is the add-in's
+    /// number in the program's list, whose panes the command may show.
     pub fn run(
         &self,
         host: &SkinHost,
+        addin: Option<&str>,
         name: &str,
         run: impl FnOnce(Rc<dyn MacroWorkbook>) -> Result<(), String>,
     ) -> Result<(), String> {
@@ -39,13 +41,17 @@ impl AddinMacros {
             return Err("Macro security is Off. Open Macros, choose Guarded, then run the command.".into());
         }
         let before = state.stamp();
+        let panes = addin.map(|addin| state.addin_panes(addin));
         let model = self.model(&state, before.workbook, level);
-        let workbook = Rc::new(AddinWorkbook::new(model.clone(), self.objects.clone()));
+        let workbook = Rc::new(AddinWorkbook::new(model.clone(), self.objects.clone(), panes.clone()));
         let ran = state.session_mut().with_macro_history(format!("add-in:{name}"), name, |session| {
             model.with_event_session(session, false, || run(workbook))
         });
         state.record_macro_changes(before, name);
         drop(state);
+        if let Some((addin, panes)) = addin.zip(panes) {
+            host.show_form_panes(addin, &panes);
+        }
         host.show_waiting_prompt();
         ran
     }
