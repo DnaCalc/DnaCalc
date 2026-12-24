@@ -497,7 +497,6 @@ fn bar_view(
         })
     });
     let root = NodeRef::<leptos::html::Div>::new();
-    let measure = NodeRef::<leptos::html::Div>::new();
     // Where the keys were before they came into the bar, to give them back.
     let came_from = StoredValue::new_local(None::<web_sys::HtmlElement>);
     let shortcuts = StoredValue::new(
@@ -773,15 +772,8 @@ fn bar_view(
     if kind.folds() {
         // It runs a frame late, when the bar may already be gone: opening a workbook draws the bars anew.
         let refit = move || {
-            let (Some(Some(bar)), Some(Some(row))) = (root.try_get_untracked(), measure.try_get_untracked()) else {
-                return;
-            };
-            let entries = row.children();
-            let widths: Vec<i32> = (0..entries.length())
-                .filter_map(|index| entries.item(index))
-                .filter_map(|entry| entry.dyn_into::<web_sys::HtmlElement>().ok())
-                .map(|entry| entry.offset_width())
-                .collect();
+            let Some(Some(bar)) = root.try_get_untracked() else { return };
+            let Some(widths) = all.with_value(|tree| untrack(|| ribbon_form::toolbar_widths(tree))) else { return };
             if kind == BarKind::Quick {
                 // The bar asks for the room of all its entries and gives way when its row is too narrow for
                 // them; the width it is left with is the room it has.
@@ -810,7 +802,7 @@ fn bar_view(
             }
         };
         Effect::new(move |_| {
-            if measure.get().is_some() {
+            if root.get().is_some() && dna_forms::ready() {
                 request_animation_frame(refit);
             }
         });
@@ -842,19 +834,15 @@ fn bar_view(
     }
 
     let role = if kind.menus() { "menubar" } else { "toolbar" };
+    let (title, name) = (label.clone(), id.clone());
     view! {
         <div class="dna-bar" role=role aria-label=label data-dnacalc=kind.component() data-bar=id
             data-dna-key-component=kind.component() node_ref=root
             on:keydown=on_key on:focusin=on_focus_in>
-            {kind.folds().then(|| view! {
-                // The whole toolbar at its natural width, out of sight, to measure what fits.
-                <div class="dna-bar-measure" aria-hidden="true" node_ref=measure>
-                    {all.with_value(|tree| tree.iter().map(measured).collect_view())}
-                </div>
-            })}
             {match inside {
                 Some(inside) => inside(bar),
-                None => (move || level(bar, shown.get(), false)).into_any(),
+                None if kind.menus() => (move || level(bar, shown.get(), false)).into_any(),
+                None => ribbon_form::toolbar(bar, title, format!("toolbar:{name}")),
             }}
         </div>
     }
@@ -976,23 +964,6 @@ fn is_sample(icon: &str) -> bool {
 
 fn is_color(text: &str) -> bool {
     text.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
-}
-
-/// A toolbar's entry as wide as it will be, to measure.
-fn measured(node: &CommandNode) -> AnyView {
-    let arrow = (node.kind == NodeKind::Split).then(|| view! { <span class="dna-bar-arrow">"▾"</span> });
-    match node.kind {
-        NodeKind::Separator => view! { <span class="dna-bar-separator"></span> }.into_any(),
-        NodeKind::Combo => view! {
-            <span class="dna-bar-field" data-kind="combo"><span class="dna-bar-box" data-wide=wide(node)></span></span>
-        }.into_any(),
-        _ => match picture(node) {
-            Some(picture) => view! { <span class="dna-bar-entry"><span class="dna-bar-item" data-pictured="true">{picture}</span>{arrow}</span> }.into_any(),
-            None => view! {
-                <span class="dna-bar-entry"><span class="dna-bar-item" data-kind=kind_name(node.kind)>{node.label.clone()}</span>{arrow}</span>
-            }.into_any(),
-        },
-    }
 }
 
 /// A box for names is wider than one for numbers.
@@ -1698,7 +1669,7 @@ pub fn ribbon_with(
                     close
                 });
                 let bar = format!("{}/{}", mount.get_value(), tab.id);
-                let room = Room { plan: StoredValue::new(plan), width: width.into(), low: low.into(), flyout };
+                let room = Room { plan: StoredValue::new(plan), width: width.into(), low: low.into(), flyout, toolbar: false };
                 Some(view! {
                     <div class="dna-ribbon-panel" role="tabpanel" aria-label=tab.label.clone()
                         on:keydown=move |event| {

@@ -25164,7 +25164,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::ContextClick("[data-command='classic.hyperlink']", false),
             Action::Wait(Check::Rendered("[data-node='toolbar.add']", true)),
             Action::Click("[data-node='toolbar.add']"),
-            Action::Wait(Check::Js("the ribbon's command is on the toolbar", "document.querySelectorAll('[data-dnacalc=quick-access] .dna-bar:not(.dna-bar-measure) [data-command=\"classic.hyperlink\"]').length >= 1")),
+            Action::Wait(Check::Js("the ribbon's command is on the toolbar", "document.querySelectorAll('[data-dnacalc=quick-access] [data-command=\"classic.hyperlink\"]').length >= 1")),
             Action::ContextClick("[data-dnacalc=quick-access] [data-node='file.print']", false),
             Action::Wait(Check::Rendered("[data-node='toolbar.remove']", true)),
             Action::Click("[data-node='toolbar.remove']"),

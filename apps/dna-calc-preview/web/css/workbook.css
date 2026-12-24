@@ -1664,16 +1664,6 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
     min-inline-size: 0;
     overflow: visible;
 }
-.dna-bar-measure {
-    position: absolute;
-    inset-inline-start: 0;
-    inset-block-start: 0;
-    display: flex;
-    gap: 0.15rem;
-    visibility: hidden;
-    pointer-events: none;
-    white-space: nowrap;
-}
 .dna-bar-entry { position: relative; display: inline-flex; flex: none; }
 .dna-bar-item { white-space: nowrap; padding: 0.3rem 0.55rem; text-align: start; }
 /* An entry with a picture. A toolbar shows the picture alone. */
@@ -1794,9 +1784,15 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
    the bar then moves what does not fit under More. */
 .dna-quick-access { display: inline-flex; align-items: center; min-width: 4rem; flex: 0 1000 auto; }
 /* It gives way before the workbook's name does. Its measuring row takes no room in the title bar. */
-.dna-quick-access .dna-bar-measure { inline-size: 0; overflow: hidden; }
-.dna-quick-access .dna-bar-measure > * { flex: none; }
 .dna-quick-access .dna-bar { border: 0; padding: 0; background: none; flex: 0 1 auto; inline-size: var(--dna-bar-natural, auto); min-width: 0; }
+.dna-quick-access .dna-ribbon-form { position: relative; }
+/* On the title bar the controls have its colors. What opens from them is paper again. */
+.dna-book-mast .dna-quick-access .dna-ribbon-form > .dna-form {
+    --dna-bg: var(--dna-chrome);
+    --dna-paper: var(--dna-chrome);
+    --dna-ink: var(--dna-chrome-ink);
+    --dna-ink-2: var(--dna-chrome-ink-2);
+}
 .dna-quick-access[data-position=below] { flex: 1 0 100%; }
 /* The picture of the toolbar's own menu is an arrow already. */
 .dna-quick-access .dna-ribbon-line > [data-kind=menu] > [data-node=toolbar]::after { content: none; }

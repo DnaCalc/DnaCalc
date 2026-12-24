@@ -229,6 +229,7 @@ impl Runtime {
 pub(crate) struct Board {
     runtime: Rc<Runtime>,
     id: i32,
+    look: Look,
     /// The form as CalcForms has it now.
     form: Form,
     /// The number of the drawing that was taken last.
@@ -269,7 +270,7 @@ impl Board {
     pub fn open(form: &Form, look: Look) -> Result<Self> {
         let runtime = runtime()?;
         let id = runtime.next.replace(runtime.next.get() + 1);
-        let mut board = Self { runtime, id, form: Form::default(), taken: None, sent: BTreeSet::new() };
+        let mut board = Self { runtime, id, look, form: Form::default(), taken: None, sent: BTreeSet::new() };
         board.build(form, look)?;
         // The first control has the focus already, before anyone asks for it.
         if let Some(first) = board.focused()?
@@ -281,9 +282,8 @@ impl Board {
     }
 
     fn build(&mut self, form: &Form, look: Look) -> Result<()> {
-        if self.runtime.look.get() != look {
-            self.runtime.set_look(look)?;
-        }
+        self.look = look;
+        self.use_look()?;
         self.runtime.call(
             "Begin",
             &[whole(self.id), text(&form.title), number(form.width), number(form.height), whole(red_last(look.ground))],
@@ -371,8 +371,17 @@ impl Board {
         Ok(())
     }
 
+    /// The forms library draws with one set of colors at a time, and another form can have others.
+    fn use_look(&self) -> Result<()> {
+        if self.runtime.look.get() != self.look {
+            self.runtime.set_look(self.look)?;
+        }
+        Ok(())
+    }
+
     /// Makes this the form that the calls act on. The drawing on the surface can still be another form's.
     fn choose(&self) -> Result<()> {
+        self.use_look()?;
         if self.runtime.current.replace(self.id) != self.id {
             self.runtime.call("Use", &[whole(self.id)])?;
         }
@@ -480,7 +489,7 @@ impl Board {
         let same = self.form.title == form.title
             && self.form.controls.len() == form.controls.len()
             && self.form.controls.iter().zip(&form.controls).all(|(old, new)| old.is_same_control(new));
-        if !same || self.runtime.look.get() != look {
+        if !same || self.look != look {
             let focused = self.focused().ok().flatten();
             let selection = self.selection().ok().flatten();
             self.build(form, look)?;
