@@ -93,6 +93,7 @@ namespace DnaCalc.Forms
         public double Width { get; internal set; }
         /// <summary>How much the pane shows without scrolling. The form can be higher.</summary>
         public double Height { get; set; }
+        internal double Lowest { get; private set; }
 
         public void Label(string id, string caption, double x, double y, double w, double h, bool bold = false, bool wrap = false) =>
             Add("label", id, x, y, w, h, ("caption", caption), ("bold", bold), ("wrap", wrap));
@@ -111,6 +112,7 @@ namespace DnaCalc.Forms
         /// <summary>Any control that apps/dna-forms/src/wire.rs reads, with its own members.</summary>
         public void Add(string kind, string id, double x, double y, double w, double h, params (string Name, object Value)[] members)
         {
+            Lowest = Math.Max(Lowest, y + h);
             if (_controls.Length > 0) _controls.Append(',');
             _controls.Append("{\"kind\":");
             Write(_controls, kind);
@@ -200,6 +202,14 @@ namespace DnaCalc.Forms
             var form = new FormDrawing { Width = _width, Height = _height };
             Draw(form);
             _host.Show(form.Finish(_title));
+        }
+
+        /// <summary>How high the form is when the pane gives it no room to fill.</summary>
+        double NeededHeight()
+        {
+            var form = new FormDrawing { Width = _width };
+            Draw(form);
+            return Math.Max(form.Height, form.Lowest);
         }
 
         public void Close()
@@ -318,11 +328,24 @@ namespace DnaCalc.Forms
                     object control = Marshal.GetObjectForIUnknown(_control);
                     _taskPane = ExcelDna.Integration.CustomUI.CustomTaskPaneFactory.CreateCustomTaskPane(control, _pane._title);
                     _making = false;
-                    _taskPane.Width = 300;
+                    _taskPane.Width = OpenWidth;
                     // Excel hides a pane that the person closes.
                     _taskPane.VisibleStateChange += pane => { if (!pane.Visible) _pane.Closed(); };
+                    // Excel floats a pane too small for most forms. The size can't change while Excel tells of it.
+                    _taskPane.DockPositionStateChange += _ => ExcelAsyncUtil.QueueAsMacro(FitFloating);
                 }
                 if (!_taskPane.Visible) _taskPane.Visible = true;
+            }
+
+            // The task pane counts in pixels of 1/96 inch, with its title and borders.
+            const int OpenWidth = 300, Title = 45, Highest = 700;
+
+            void FitFloating()
+            {
+                if (_taskPane == null || _taskPane.DockPosition != ExcelDna.Integration.CustomUI.MsoCTPDockPosition.msoCTPDockPositionFloating) return;
+                if (_taskPane.Width < OpenWidth) _taskPane.Width = OpenWidth;
+                int height = Math.Min(Highest, (int)(_pane.NeededHeight() * 96 / 72) + Title);
+                if (_taskPane.Height < height) _taskPane.Height = height;
             }
 
             public override bool IsOpen => _taskPane != null && _taskPane.Visible;

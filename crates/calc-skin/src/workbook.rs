@@ -1978,12 +1978,16 @@ pub enum ModelChange {
     /// Insert > PivotTable: an empty PivotTable over the records of `source`, whose first row has the names of the
     /// fields. Its first cell is `to`, or with none A3 of a new worksheet before the sheet of `source`. New in 1.60.
     InsertPivot { source: Area, to: Option<Key> },
+    /// As `InsertPivot`, over a table, a defined name or a range as typed in the cell `at`. New in 1.69.
+    InsertPivotFrom { source: String, at: Key, to: Option<Key> },
     /// Give the PivotTable at `at` these fields in its four areas. New in 1.60.
     ArrangePivot { at: Key, arrangement: crate::PivotArrangement },
     /// Change the layout, the style or the name of the PivotTable at `at`. New in 1.60.
     ChangePivot { at: Key, change: crate::PivotEdit },
     /// Move PivotTable: the first cell of the PivotTable at `at` becomes `to`. New in 1.60.
     MovePivot { at: Key, to: Key },
+    /// Move PivotTable to a new worksheet before its own. New in 1.69.
+    MovePivotToNewSheet { at: Key },
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },

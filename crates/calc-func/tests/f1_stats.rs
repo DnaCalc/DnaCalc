@@ -4080,6 +4080,27 @@ fn ets_gaps_of_very_many_steps() {
     error(forecast(&[1.0, 2.0, 3.0, 1e12, 2e12]), Num);
 }
 
+/// The interval has no value within a thousandth of a step of the last time, whatever the confidence,
+/// and a calendar timeline has no such margin (Excel 16.0.20625, dc-mdn6p.12).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_interval_beside_the_last_time() {
+    let interval = |target: f64, readings: &[f64], times: &[f64], confidence: f64| {
+        call("FORECAST.ETS.CONFINT", vec![n(target), col(readings), col(times), n(confidence), n(0.0)])
+    };
+    let steps = [1.0, 2.0, 3.0, 4.0, 5.0];
+    for confidence in [0.0, 1e-100, 0.95] {
+        error(interval(5.0005, &[1.2, 2.7, 3.1, 4.4, 5.3], &steps, confidence), Num);
+    }
+    let years = [42005.0, 42370.0, 42736.0, 43101.0];
+    let yearly = |target| interval(target, &[10.0, 20.0, 15.0, 30.0], &years, 0.95);
+    exact(yearly(43101.25), f64::from_bits(0x3fcb13fe01b2b1d3));
+    exact(yearly(43465.75), f64::from_bits(0x402029314d955a28));
+    exact(yearly(43466.0), f64::from_bits(0x40202a9c33c7bfab));
+    exact(yearly(43100.75), 0.0);
+    exact(yearly(42736.25), 0.0);
+}
+
 /// The step of a timeline can be below the smallest normal number (Excel 16.0.20625, dc-mdn6p.12).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

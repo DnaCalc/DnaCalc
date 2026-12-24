@@ -9,6 +9,14 @@ description = "The native-only package for the desktop platform adapter: native 
 [package.metadata.dnacalc]
 portability = "native-only"
 
+[features]
+# The desktop window on Linux (src/window): it needs WebKitGTK 4.1 and its headers (Ubuntu: libwebkit2gtk-4.1-dev), which
+# a build of the other packages does without. Windows builds have their window always.
+window = [
+    "dep:serde_json", "dep:wry", "dep:gtk", "dep:soup", "dep:webkit2gtk", "dep:block2", "dep:objc2", "dep:objc2-app-kit",
+    "dep:objc2-foundation", "dep:objc2-uniform-type-identifiers",
+]
+
 # The macro security level the two desktop applications store (macro_security.rs, dc-15dk).
 [dependencies]
 # What a page asks of characters and gets back (characters.rs, dc-bh2hz).
@@ -19,6 +27,8 @@ calc-surrogate-wire = { path = "../../crates/calc-surrogate-wire" }
 
 # Requests of other programs on this computer (loopback.rs, dc-h4a7g).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The computer's font files (fonts.rs), in the version that calc-grid-draw's painter has.
+fontdb = "0.24.0"
 getrandom = "=0.4.3"
 httparse = "=1.10.1"
 
@@ -51,3 +61,22 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+serde_json = { version = "=1.0.154", optional = true }
+wry = { version = "=0.58.2", default-features = false, features = ["os-webview"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "=0.6.2", optional = true }
+objc2 = { version = "=0.6.5", optional = true }
+objc2-app-kit = { version = "=0.3.2", features = ["objc2-uniform-type-identifiers"], optional = true }
+objc2-foundation = { version = "=0.3.2", optional = true }
+objc2-uniform-type-identifiers = { version = "=0.3.2", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "=0.19.0", optional = true }
+soup = { package = "soup3", version = "=0.9.0", optional = true }
+webkit2gtk = { version = "=3.1.0", optional = true }

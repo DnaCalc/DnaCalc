@@ -1,0 +1,130 @@
+//! The program without COM, which only Windows has: it stands in for `com.rs` and `classic_com.rs`. Rebuilt native
+//! add-ins reach the workbook through the C API alone here.
+use super::App;
+use calc_addin_host::AddinHost;
+use calc_host::automation::HostRuntime;
+use calc_macro_security::MacroSecurity;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+pub(super) struct Com {
+    /// The workbook the program held before Classic's page connected.
+    provisional: Cell<Option<u64>>,
+    /// Lets the add-ins' waiting macros change the workbook.
+    macros: calc_skin_host::AddinMacros,
+    /// The workbook and the sheet names that the add-ins were told of.
+    sheets: RefCell<Option<(calc_skin::WorkbookId, Vec<String>)>>,
+}
+
+impl Com {
+    pub(super) fn bind(
+        _: &AddinHost,
+        _: &Rc<RefCell<calc_host::HostSession>>,
+        _: &Rc<HostRuntime>,
+        book: u64,
+        _: bool,
+    ) -> Result<Self, String> {
+        calc_chart_render::install();
+        Ok(Self { provisional: Cell::new(Some(book)), macros: Default::default(), sheets: RefCell::default() })
+    }
+
+    pub(super) fn page_connects(&self) {}
+
+    pub(super) fn waits_for_page(&self) -> bool {
+        false
+    }
+
+    pub(super) fn workbook_renamed(&self) {
+        self.sheets.replace(None);
+    }
+}
+
+pub(super) fn started(_by_person: bool, _page: bool) {}
+
+pub(super) fn quit_asked() -> bool {
+    false
+}
+
+pub(super) fn admit(_: &AddinHost, _: MacroSecurity) -> Result<(), String> {
+    Ok(())
+}
+
+pub(super) fn refuse_calls(_: crate::vba_debug::Stopped, _: &mut bool) {}
+
+impl App {
+    /// Classic's workbook has opened: the one the program held until then goes.
+    pub(super) fn bind_classic_automation(&self) {
+        drop(self.provisional.replace(None));
+        if let Some(book) = self.com.provisional.take() {
+            HostRuntime::thread_default().release_session(book);
+        }
+    }
+
+    /// Tell the add-ins' C API the sheets of the workbook on show, when they have changed.
+    pub(super) fn sync_classic_automation(&self) {
+        let Some(session) = self.classic_workbook.get().and_then(|book| HostRuntime::thread_default().session_of(book))
+        else {
+            return;
+        };
+        let (Ok(session), Ok(addins)) = (session.try_borrow(), self.addins.try_borrow()) else { return };
+        let names = session.host().sheets().iter().map(|sheet| sheet.name().text().to_string_lossy().to_string());
+        let seen = (session.host().skin_stamp().workbook, names.collect::<Vec<_>>());
+        if self.com.sheets.borrow().as_ref() == Some(&seen) {
+            return;
+        }
+        let full = session.file_full_name();
+        let book = full.rsplit(['/', '\\']).next().unwrap_or(full);
+        let active = session.selection().active.map(|at| at.sheet());
+        for (sheet, name) in session.host().sheets().iter().zip(&seen.1) {
+            addins.native().set_sheet(sheet.id(), format!("[{book}]{name}"), Some(sheet.id()) == active);
+        }
+        self.com.sheets.replace(Some(seen));
+    }
+
+    pub(super) fn bind_sheets(&self) {}
+
+    pub(super) fn publish_workbook(&self) {}
+
+    pub(super) fn publish_automation(&self) -> Result<(), String> {
+        Err("this program needs its page: it serves no COM clients".into())
+    }
+
+    pub(super) fn start_com_addins_when_workbook_ready(&self) {}
+
+    pub(super) fn update_ribbon(&self, _: Option<u64>) {}
+
+    pub(super) fn admit_com_addins(&self, _: MacroSecurity) {}
+
+    /// Once per tick, with no workbook held: the macros that native add-ins queued, which Excel runs when it is idle.
+    pub(super) fn run_addin_macros(&self) {
+        let Ok(addins) = self.addins.try_borrow() else { return };
+        let calculating = || self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(true);
+        if !addins.native().has_queued_macros() || calculating() {
+            return;
+        }
+        self.sync_classic_automation();
+        let ran = self.with_shown_host(|host| {
+            self.com.macros.run(host, None, "an add-in's macro", |workbook| {
+                let before = addins.native().set_macro_workbook(Some(workbook));
+                let ran = addins.native().run_queued_macros();
+                addins.native().set_macro_workbook(before);
+                ran.map(drop)
+            })
+        });
+        if let Some(Err(why)) = ran {
+            eprintln!("dna-calc-desktop: an add-in's macro failed: {why}");
+        }
+        self.post_primary_packets();
+    }
+
+    pub(super) fn connect_com_addin(&self, _: &str, _: bool) -> Result<(), String> {
+        Err("COM add-ins need Windows.".into())
+    }
+
+    /// Only a program that a COM client started ends with its clients.
+    pub(super) fn nobody_left(&self) -> bool {
+        false
+    }
+}

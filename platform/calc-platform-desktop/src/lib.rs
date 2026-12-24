@@ -13,6 +13,9 @@
 //! - [`dialogs`]: the native file open and save dialogs (`dialogs.rs`);
 //! - [`characters`]: a worksheet's characters, drawn by Windows as Excel's are (`characters.rs`);
 //! - [`origin`]: a file's Mark of the Web and whether its path is on the network (`origin.rs`).
+//!
+//! With the feature `window`, a Linux build has the same shell over GTK and WebKitGTK (`window/`).
+//! - [`folders`]: where a person's settings and the page's data are kept (`folders.rs`);
 //! - [`deployment`]: the installation's own statement of what its windows show (`deployment.rs`);
 //! - [`loopback`]: requests of other programs on this computer, over HTTP on the loopback address (`loopback.rs`);
 //! - [`macro_security`]: the per-user macro security level both applications store (`macro_security.rs`).
@@ -25,7 +28,13 @@ compile_error!(
 );
 
 pub mod assets;
+mod bridge;
 pub mod deployment;
+#[cfg(any(windows, feature = "window"))]
+mod dialog_choices;
+pub mod folders;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fonts;
 // Its dependencies are not for wasm32, whose refusal is the compile_error above.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod loopback;
@@ -47,8 +56,16 @@ mod startup_paint;
 mod timer_watch;
 #[cfg(windows)]
 mod webview;
+#[cfg(all(unix, feature = "window"))]
+mod window;
 #[cfg(windows)]
 pub mod winhttp;
+
+pub use bridge::{SEPARATOR, base64, proposed_name, split_message, unbase64};
+#[cfg(all(unix, feature = "window"))]
+pub use window::*;
+#[cfg(windows)]
+pub use winhttp as http;
 
 #[cfg(windows)]
 pub use background::{Background, WM_BACKGROUND};
@@ -61,9 +78,16 @@ pub use shell::{
 pub use timer_watch::TimerWatch;
 #[cfg(windows)]
 pub use webview::{
-    RUNTIME_DOWNLOAD, SEPARATOR, ThreadMessage, ThreadTimer, WebView, WebViewOptions, base64,
-    per_monitor_dpi_aware, proposed_name, run_message_loop, runtime_version, split_message, unbase64,
+    RUNTIME_DOWNLOAD, ThreadMessage, ThreadTimer, WebView, WebViewOptions, per_monitor_dpi_aware, run_message_loop,
+    runtime_version,
 };
+
+/// The address of `file` of the page that the program itself serves ([`WebView::serve_assets`]).
+#[cfg(any(windows, feature = "window"))]
+pub fn page_url(host: &str, file: &str) -> String {
+    let scheme = if cfg!(windows) { "https" } else { "dnacalc" };
+    format!("{scheme}://{host}/{file}")
+}
 
 /// The most threads a native host's recalculation uses by default (dc-dxm): past eight the
 /// Ofgem workbooks measured no gain, on a machine of eight cores.
@@ -111,6 +135,17 @@ pub fn local_serial_clock() -> Option<f64> {
         + f64::from(t.wSecond)
         + f64::from(t.wMilliseconds) / 1000.0;
     Some(days as f64 + 25_569.0 + seconds / 86_400.0)
+}
+
+/// The machine's local wall clock as a 1900-system Excel serial, as on Windows.
+#[cfg(unix)]
+pub fn local_serial_clock() -> Option<f64> {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+    let seconds = since.as_secs() as libc::time_t;
+    let mut local = std::mem::MaybeUninit::<libc::tm>::zeroed();
+    // SAFETY: localtime_r fills the `tm` it is given, whose zeroes are a valid one already.
+    let ahead = unsafe { (!libc::localtime_r(&seconds, local.as_mut_ptr()).is_null()).then(|| local.assume_init().tm_gmtoff) }?;
+    Some((since.as_secs_f64() + ahead as f64) / 86_400.0 + 25_569.0)
 }
 
 /// The cores Windows lists for this process's processor group.
@@ -184,7 +219,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod clock_tests {
     use super::*;
 

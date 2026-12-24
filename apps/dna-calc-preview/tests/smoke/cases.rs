@@ -26189,8 +26189,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("dialog")),
             Action::WaitWorkbook(Check::Text("[data-cell=E6]", "40")),
+            // To a worksheet of its own, from A3 on.
+            Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotActions.PivotTableMove"]),
+            Action::Wait(Check::Rendered("[data-dialog='move-pivot'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='insert-pivot.location']", "Out!$B$2")),
+            Action::Click("[data-field='insert-pivot.place'] [value='new']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=D7]", "40")),
+            Action::Wait(Check::Text("[data-cell=A3]", "Sum of Amount")),
         ],
-        checks: &[Check::Text("[data-cell=D5]", ""), Check::Absent("[data-dnacalc=refusal]")],
+        checks: &[Check::Text("[data-cell=C6]", ""), Check::Value("name-box", "A3"), Check::Absent("[data-dnacalc=refusal]")],
     },
     // dc-a6y26: Alt was dropped before a cell had the keys, and while an entry was on its way.
     Case {

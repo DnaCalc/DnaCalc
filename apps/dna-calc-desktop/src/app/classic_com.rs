@@ -23,7 +23,7 @@ impl App {
             .session_of(workbook)
             .ok_or("the runtime does not hold Classic's workbook")?;
         // The workbook the model was bound to before: the provisional one, or a Classic page loaded earlier.
-        let previous = self.automation.borrow().workbook_identity().ok();
+        let previous = self.com.automation.borrow().workbook_identity().ok();
         let (model, observer) = {
             let addins = self.addins.try_borrow().map_err(|_| "an add-in is loading")?;
             crate::automation::bind_automation(
@@ -37,19 +37,16 @@ impl App {
             .try_borrow_mut()
             .map_err(|_| "Classic's workbook is busy")?
             .set_workbook_event_observer(Some(observer.clone()));
-        let replaced = std::mem::replace(&mut *self.automation.borrow_mut(), model);
-        *self.automation_observer.borrow_mut() = observer;
+        let replaced = std::mem::replace(&mut *self.com.automation.borrow_mut(), model);
+        *self.com.observer.borrow_mut() = observer;
         drop(replaced);
         if let Some(previous) = previous.filter(|previous| *previous != workbook) {
             runtime.release_session(previous);
         }
         drop(self.provisional.replace(None));
-        self.classic_seen.replace(None);
-        if self.publish_automation.get() {
-            let projection = self.addins.try_borrow().map_err(|_| "an add-in is loading")?.projection_handle();
-            self.publish_automation.set(false);
-            *self.automation_server.borrow_mut() =
-                Some(calc_com_host::LocalAutomation::publish(projection)?);
+        self.com.seen.replace(None);
+        if self.com.publish.get() {
+            self.publish_automation()?;
         }
         self.sync_classic_automation();
         self.start_com_addins_when_workbook_ready();
@@ -77,7 +74,7 @@ impl App {
                 .collect::<Vec<_>>();
             (held.host().skin_stamp().workbook, sheets)
         };
-        let previous = self.classic_seen.borrow().clone();
+        let previous = self.com.seen.borrow().clone();
         if previous.as_ref() == Some(&seen) {
             return;
         }
@@ -85,19 +82,19 @@ impl App {
         if previous.as_ref().is_some_and(|(shown, _)| *shown != seen.0)
             && let Ok(mut held) = session.try_borrow_mut()
         {
-            held.set_workbook_event_observer(Some(self.automation_observer.borrow().clone()));
+            held.set_workbook_event_observer(Some(self.com.observer.borrow().clone()));
         }
         if let Ok(held) = session.try_borrow() {
-            self.automation.borrow().context_changed(&held);
+            self.com.automation.borrow().context_changed(&held);
         }
-        *self.classic_seen.borrow_mut() = Some(seen);
+        *self.com.seen.borrow_mut() = Some(seen);
         self.publish_workbook();
     }
 
     /// The workbook on show as the COM registration names it: the identity the runtime issued for it
     /// (the object model's) and its file (or name).
     pub(super) fn shown_registration(&self) -> Option<(u64, std::path::PathBuf)> {
-        let workbook = self.automation.borrow().workbook_identity().ok()?;
+        let workbook = self.com.automation.borrow().workbook_identity().ok()?;
         let file = self.with_shown_host(|host| host.file()).flatten()?;
         Some((workbook, std::path::PathBuf::from(file.location.unwrap_or(file.name))))
     }
