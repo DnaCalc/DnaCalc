@@ -4,6 +4,8 @@ use calc_doc_model::value::{CellKey, ExcelText, GridArea, MAX_COLUMNS, MAX_ROWS}
 use calc_doc_model::{CellInput, FormulaText};
 use std::collections::{BTreeMap, BTreeSet};
 
+const NOT_MODELLED: &str = "Shifting cells with merged, array, table, rule, chart, hidden or unloaded metadata is not modelled (dc-971p); nothing changed";
+
 /// Prepares a single command. Rich layout metadata is refused before any edit is submitted.
 pub fn shift_cell_edits(
     host: &HostState,
@@ -82,14 +84,28 @@ fn prepare_shift(
         return prepared;
     }
     let pivots_checked = crate::pivot::cell_shift_beside_pivots(host, area, tail, down, table)?;
-    if model
-        .definitions()
-        .all_conditional_rules()
-        .any(|(_, r)| !r.is_empty())
-        || host.loaded().sheets().iter().any(|s| {
-            !s.conditional_formats().is_empty()
-                || !s.validations().is_empty()
-                || !s.charts().charts.is_empty()
+    // A new first row or column of a table is like the one after it, not like the header or the cells outside.
+    let from_after = from_after || insert && table.is_some_and(|table| {
+        if down {
+            area.first().row() == table.area.first().row() + table.header_rows
+        } else {
+            area.first().column() == table.area.first().column()
+        }
+    });
+    // Only a table's command takes rules along: what Excel does with those of other shifted cells is not measured.
+    let rules = match table {
+        Some(_) => shifted_rules(host, area, down, insert, from_after)?,
+        None if model.definitions().all_conditional_rules().any(|(_, rules)| !rules.is_empty())
+            || host.loaded().sheets().iter().any(|s| !s.conditional_formats().is_empty() || !s.validations().is_empty()) =>
+        {
+            return Err(NOT_MODELLED.into());
+        }
+        None => Vec::new(),
+    };
+    // Whole merged areas and other tables under a table go down or up with its rows; its command moves their tables.
+    let follows = |other: GridArea| table.is_some() && down && tail.contains(other.first()) && tail.contains(other.last());
+    if host.loaded().sheets().iter().any(|s| {
+            !s.charts().charts.is_empty()
                 || s.charts().unread != 0
                 || s.is_macro_sheet()
         })
@@ -114,22 +130,15 @@ fn prepare_shift(
                 host.loaded().cell_shift_metadata_supported(s.id())
             })
         })
-        || loaded.is_some_and(|s| {
-            !s.conditional_formats().is_empty()
-                || !s.validations().is_empty()
-                || !s.charts().charts.is_empty()
-                || s.charts().unread != 0
-                || s.is_macro_sheet()
-        })
         || host
             .merged_areas(area.sheet())
             .iter()
-            .any(|a| intersects(*a, tail))
+            .any(|a| intersects(*a, tail) && !follows(*a))
         || model
             .definitions()
             .tables()
             .iter()
-            .any(|t| table.is_none_or(|selected| selected.part != t.part) && intersects(t.area, tail))
+            .any(|t| table.is_none_or(|selected| selected.part != t.part) && intersects(t.area, tail) && !follows(t.area))
         || model.definitions().arrays_meeting(tail).next().is_some()
         || host.engine.spills().any(|s| intersects(s.area(), tail))
         || model.definitions().unloaded_in(tail).next().is_some()
@@ -144,7 +153,7 @@ fn prepare_shift(
                         .is_some_and(|filter| filter.filtered_rows.contains(&row))
             })
     {
-        return Err("Shifting cells with merged, array, table, rule, chart, hidden or unloaded metadata is not modelled (dc-971p); nothing changed".into());
+        return Err(NOT_MODELLED.into());
     }
     let edit = calc_fml::reference::StructuralEdit::ShiftCells { area, down, insert };
     let mut positions: BTreeSet<CellKey> = model
@@ -241,6 +250,12 @@ fn prepare_shift(
         CellEdit::Styles(std::sync::Arc::new(table)),
         CellEdit::Clear { area: tail },
     ];
+    edits.extend(rules);
+    let merged = host.merged_areas(area.sheet());
+    if merged.iter().any(|merge| intersects(*merge, tail)) {
+        let areas = merged.iter().map(|merge| if intersects(*merge, tail) { moved_rows(*merge, area, insert) } else { Ok(*merge) });
+        edits.push(CellEdit::Merges { sheet: area.sheet(), areas: areas.collect::<Result<_, _>>()? });
+    }
     let mut styles: BTreeMap<CellKey, Option<u32>> = BTreeMap::new();
     for at in positions {
         styles.insert(at, None);
@@ -343,6 +358,183 @@ fn prepare_shift(
     }
     Ok(edits)
 }
+
+/// The part of a rule that keeps one text through a shift: one of its cells before the shift, where that cell stands
+/// after it, and the area that the part covers then.
+struct Piece {
+    was: CellKey,
+    now: CellKey,
+    area: GridArea,
+}
+
+/// Where the cells of `source` stand after the shift of `area`. Inserted cells are like the ones before them, or after
+/// them with `from_after`. A source that reaches past the shifted rows or columns comes apart at the shift (Excel
+/// 16.0.20625, dc-2cy35).
+fn shifted_area(source: GridArea, area: GridArea, down: bool, insert: bool, from_after: bool) -> Vec<Piece> {
+    let limit = if down { MAX_ROWS } else { MAX_COLUMNS };
+    let line = |at: CellKey| if down { at.row() } else { at.column() };
+    let key = |at: CellKey, line: u32| {
+        if down { CellKey::new(at.sheet(), line, at.column()) } else { CellKey::new(at.sheet(), at.row(), line) }.expect("a cell of the sheet")
+    };
+    let span = |of: GridArea, first: u32, last: u32| GridArea::new(key(of.first(), first), key(of.last(), last)).expect("an area of the sheet");
+    let still = |area: GridArea| Piece { was: area.first(), now: area.first(), area };
+    let (edge, end) = (line(area.first()), line(area.last()));
+    let count = end - edge + 1;
+    let (top, bottom) = (line(source.first()), line(source.last()));
+    let inherits = insert && if from_after { (top..=bottom).contains(&edge) } else { (top..=bottom).contains(&(edge - 1)) };
+    let Some(inside) = source.intersection(span(area, 1, limit)).filter(|_| bottom >= edge || inherits) else {
+        return vec![still(source)];
+    };
+    let mut pieces = Vec::new();
+    let mut moving = inside;
+    if inside != source && top < edge {
+        pieces.push(still(span(source, top, bottom.min(edge - 1))));
+        if bottom < edge {
+            // Only the new cells are added to what stands before them.
+            moving = span(inside, edge - 1, edge - 1);
+            pieces.push(Piece { was: moving.first(), now: moving.first(), area: span(inside, edge, end) });
+            return pieces;
+        }
+        moving = span(inside, edge, bottom);
+    }
+    let (top, bottom) = (line(moving.first()), line(moving.last()));
+    let moved = if insert {
+        let now = if top >= edge { top + count } else { top };
+        let first = if top == edge && inherits { edge } else { now };
+        (first <= limit && now <= limit).then_some((top, now, first, if bottom >= edge || inherits { bottom.saturating_add(count).min(limit) } else { bottom }))
+    } else {
+        let was = if (edge..=end).contains(&top) { end + 1 } else { top };
+        let first = if top > end { top - count } else { top.min(edge) };
+        let last = if bottom > end { bottom - count } else { bottom.min(edge - 1) };
+        (first <= last).then_some((was, first, first, last))
+    };
+    pieces.extend(moved.map(|(was, now, first, last)| Piece {
+        was: key(moving.first(), was),
+        now: key(moving.first(), now),
+        area: span(moving, first, last),
+    }));
+    let beside = if pieces.first().is_some_and(|piece| piece.now == source.first() && piece.area != inside) && line(source.first()) < edge {
+        span(source, edge, line(source.last()))
+    } else {
+        source
+    };
+    pieces.extend(crate::copy_metadata::subtract(beside, span(area, 1, limit)).into_iter().map(still));
+    pieces
+}
+
+/// The data validation and conditional formats of every worksheet after the shift. A rule whose cells no longer agree
+/// on one text becomes several, so that each cell keeps its condition.
+fn shifted_rules(host: &HostState, area: GridArea, down: bool, insert: bool, from_after: bool) -> Result<Vec<CellEdit>, String> {
+    let model = host.model();
+    let formula = |text: &str| {
+        FormulaText::new(ExcelText::from_utf16_code_units(text.encode_utf16().collect())).map_err(|error| error.to_string())
+    };
+    let relocated = |text: &str, from: CellKey, to: CellKey| -> Result<String, String> {
+        if from == to {
+            return Ok(text.to_owned());
+        }
+        let moved = calc_engine::relocate_formula(model, &formula(text)?, from, to).ok_or("A rule's formula cannot be moved")?;
+        Ok(moved.text().to_string_lossy().trim_start_matches('=').to_owned())
+    };
+    // The areas and texts of a rule with `areas` and `texts`, one entry for each rule it becomes.
+    let shifted = |sheet: calc_doc_model::value::SheetId, areas: &[GridArea], texts: &[String]| -> Result<Vec<(Vec<GridArea>, Vec<String>)>, String> {
+        let Some(origin) = areas.first().map(|area| area.first()) else { return Ok(Vec::new()) };
+        let pieces: Vec<Piece> = if sheet == area.sheet() {
+            areas.iter().flat_map(|&source| shifted_area(source, area, down, insert, from_after)).collect()
+        } else {
+            areas.iter().map(|&area| Piece { was: area.first(), now: area.first(), area }).collect()
+        };
+        let mut out: Vec<(Vec<GridArea>, Vec<String>)> = Vec::new();
+        for piece in pieces {
+            let own = texts.iter().map(|text| {
+                let text = relocated(text, origin, piece.was)?;
+                let rewritten = calc_engine::shift_formula(model, &text, piece.was, area, down, insert, false).map_err(str::to_owned)?;
+                let text = rewritten.map_or(text, |text| text.trim_start_matches('=').to_owned());
+                relocated(&text, piece.now, piece.area.first())
+            }).collect::<Result<Vec<String>, String>>()?;
+            let mut same = None;
+            for (index, (areas, texts)) in out.iter().enumerate() {
+                let here = texts.iter().map(|text| relocated(text, areas[0].first(), piece.area.first())).collect::<Result<Vec<_>, _>>()?;
+                if here == own {
+                    same = Some(index);
+                    break;
+                }
+            }
+            match same {
+                Some(index) => out[index].0.push(piece.area),
+                None => out.push((vec![piece.area], own)),
+            }
+        }
+        Ok(out)
+    };
+    let mut edits = Vec::new();
+    for (sheet, rules) in model.definitions().all_validations() {
+        let mut next = Vec::with_capacity(rules.len());
+        for rule in rules {
+            let areas = crate::copy_metadata::areas(rule, sheet);
+            if areas.len() != rule.areas.len() {
+                return Err(NOT_MODELLED.into());
+            }
+            let texts: Vec<String> = rule.formula1.iter().chain(&rule.formula2).cloned().collect();
+            for (areas, texts) in shifted(sheet, &areas, &texts)? {
+                let mut rule = rule.clone();
+                rule.areas = crate::copy_metadata::tuples(&areas);
+                for (slot, text) in rule.formula1.iter_mut().chain(&mut rule.formula2).zip(texts) {
+                    *slot = text;
+                }
+                next.push(rule);
+            }
+        }
+        if next != rules {
+            edits.push(CellEdit::Validations { sheet, rules: next });
+        }
+    }
+    for (sheet, rules) in model.definitions().all_conditional_rules() {
+        if !rules.is_empty() && host.loaded().sheet(sheet).is_some_and(|s| s.conditional_formats().iter().any(|format| format.unread_container)) {
+            return Err(NOT_MODELLED.into());
+        }
+        let mut next = Vec::with_capacity(rules.len());
+        for rule in rules {
+            let texts: Vec<String> = rule.formulas.iter().chain(&rule.threshold_formulas).cloned().collect();
+            let mut parts = shifted(sheet, &rule.areas, &texts)?;
+            let unchanged = matches!(&parts[..], [(areas, own)] if *areas == rule.areas && *own == texts);
+            if unchanged {
+                next.push(rule.clone());
+                continue;
+            }
+            let parsed = calc_doc::conditional_rule(rule).map_err(|_| NOT_MODELLED)?;
+            // A color scale or a top ten counts over all of its cells, and an extension record has its own copy.
+            if parsed.extension_id.is_some() || parts.len() > 1 && !rule.threshold_formulas.is_empty() {
+                return Err(NOT_MODELLED.into());
+            }
+            for (areas, mut texts) in parts.drain(..) {
+                let mut rule = rule.clone();
+                rule.areas = areas;
+                rule.threshold_formulas = texts.split_off(rule.formulas.len());
+                rule.formulas = texts;
+                next.push(rule);
+            }
+        }
+        if next != rules {
+            edits.push(CellEdit::ConditionalRules { sheet, rules: next });
+        }
+    }
+    Ok(edits)
+}
+
+/// The place of `other`, which stands whole under the first row of `area`, after its rows are inserted or deleted.
+pub(crate) fn moved_rows(other: GridArea, area: GridArea, insert: bool) -> Result<GridArea, String> {
+    let count = area.row_count();
+    let to = |at: CellKey| {
+        let row = if insert { at.row().checked_add(count) } else { at.row().checked_sub(count) };
+        row.and_then(|row| CellKey::new(at.sheet(), row, at.column()).ok()).ok_or("There is no room to move the cells below")
+    };
+    if !insert && other.first().row() <= area.last().row() {
+        return Err(NOT_MODELLED.into());
+    }
+    GridArea::new(to(other.first())?, to(other.last())?).map_err(|_| NOT_MODELLED.into())
+}
+
 fn intersects(a: GridArea, b: GridArea) -> bool {
     a.sheet() == b.sheet()
         && a.first().row() <= b.last().row()

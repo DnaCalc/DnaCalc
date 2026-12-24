@@ -14,6 +14,7 @@
 mod blocks;
 mod case;
 mod excel;
+pub use excel::ours_alone;
 mod explore;
 mod fitting;
 mod make;
@@ -21,7 +22,7 @@ mod ordinary;
 mod queue;
 mod shrink;
 mod stand_in;
-mod store;
+pub mod store;
 pub(crate) mod table;
 mod visit;
 
@@ -350,6 +351,7 @@ fn keep(root: &Path, options: &Options) -> Result<(), String> {
         store.publish(&records.iter().map(|r| r.finding.signature.clone()).collect::<Vec<_>>())?;
         println!("{} findings in {file}, here and in the evidence repository", records.len());
     }
+    crate::excel_hangs::keep(root, &store.folder, &store.findings())?;
     let mut open: BTreeMap<String, u64> = BTreeMap::new();
     for (record, _) in still_open(&store) {
         *open.entry(record.function).or_default() += 1;
