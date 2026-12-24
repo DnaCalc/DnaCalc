@@ -10,8 +10,9 @@ use calc_skin::query;
 use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, Stamp, ViewId, address};
 use dna_kit::session::ViewCause;
 use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
+use dna_kit::session::key_input;
 use dna_kit::{
-    DockSide, Focus, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
+    DockSide, Focus, Live, Registry, Seam, Session, Slot, View, Watch,
 };
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 use std::rc::Rc;
@@ -361,7 +362,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             _ => None,
         };
         let notice = entry.map(|(verb, entry)| format!("{verb} · {}", entry.label));
-        session.operate(operation, notice);
+        session.operate_in_turn(operation, notice);
     };
     // While a draft is open Ctrl+Z and Ctrl+Y are the editor's, as in Excel.
     session.register(spec("edit.undo", "Undo", "!editing"), move |_| {
@@ -782,17 +783,6 @@ pub fn command_state_probe(session: Session) -> serde_json::Value {
     serde_json::Value::Array(states)
 }
 
-fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
-    KeyInput {
-        key: event.key(),
-        ctrl: event.ctrl_key(),
-        alt: event.alt_key(),
-        shift: event.shift_key(),
-        meta: event.meta_key(),
-        alt_graph: event.get_modifier_state("AltGraph"),
-        composing: event.is_composing(),
-    }
-}
 
 fn focus_of(event: &leptos::ev::KeyboardEvent) -> Focus {
     let Some(element) = event

@@ -128,6 +128,8 @@ pub struct Field {
     pub group: &'static str,
     /// Where the field stands after the one before it.
     pub flow: Flow,
+    /// The dialog opens with the focus here and not in its first field.
+    pub begins: bool,
 }
 
 /// Where a field stands after the one before it.
@@ -149,7 +151,13 @@ impl Field {
             kind,
             group: "",
             flow: Flow::Under,
+            begins: false,
         }
+    }
+
+    pub fn begins(mut self) -> Self {
+        self.begins = true;
+        self
     }
 
     pub fn beside(mut self) -> Self {

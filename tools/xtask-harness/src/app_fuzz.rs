@@ -191,7 +191,8 @@ if (own?.painted) for (const {row, column, merged, edges: [left, top, right, bot
 const chosen = [...grid.querySelectorAll('td[data-cell][aria-selected=true]')].map(e => /^([A-Z]+)(\d+)$/.exec(e.dataset.cell)).filter(Boolean)
     .map(name => [Number(name[2]), number(name[1])]);
 const ends = (pick, axis) => pick(...chosen.map(at => at[axis]));
-const range = (chosen.length ? [ends(Math.min, 0), ends(Math.min, 1), ends(Math.max, 0), ends(Math.max, 1)] : null);
+// A window of very many cells is shown by the picture alone: which of its cells are selected can't be read here.
+const range = (chosen.length && !grid.querySelector('td.dna-waiting') ? [ends(Math.min, 0), ends(Math.min, 1), ends(Math.max, 0), ends(Math.max, 1)] : null);
 const shown = r => r.width > 0 && r.height > 0;
 const editor = [...grid.querySelectorAll('.dna-inline-editor')].map(e => e.getBoundingClientRect()).find(shown);
 const bar = a => document.querySelector(`[data-sheet-scroll=${a}]`);

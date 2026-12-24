@@ -157,14 +157,15 @@ fn go_or_name(session: Session, text: String) {
         Ok(target) if names => target,
         _ => return session.go_to_typed(text),
     };
-    session.ask_once(query::Resolve { address: text.clone() }, move |answer| {
+    // What is typed next goes into the cell this ends at.
+    session.ask_once(query::Resolve { address: text.clone() }, session.before_next_input(move |answer: Result<calc_skin::Answer<_>, _>| {
         if let Ok(answer) = answer {
             return session.navigate(calc_skin::Target::Typed(answer.body));
         }
         if super::protection::sheet_protected(session) {
             return;
         }
-        session.ask_once(query::Inventory { kinds: vec![InventoryKind::Names] }, move |answer| {
+        session.ask_once(query::Inventory { kinds: vec![InventoryKind::Names] }, session.before_next_input(move |answer: Result<calc_skin::Answer<Vec<InventoryItem>>, _>| {
             let taken = answer.is_ok_and(|answer| answer.body.iter().any(|item| {
                 matches!(item, InventoryItem::Name { name, .. } if name.eq_ignore_ascii_case(&text))
             }));
@@ -179,8 +180,8 @@ fn go_or_name(session: Session, text: String) {
                 // The name is there and stands for no cells: the workbook says so.
                 _ => session.go_to(text),
             }
-        });
-    });
+        }));
+    }));
 }
 
 fn commit(state: &State, target: &Target) -> Result<Commit, String> {
