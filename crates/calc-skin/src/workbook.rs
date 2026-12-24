@@ -892,6 +892,9 @@ pub struct AutoFitSample {
     /// A conditional format's icon stands beside the text and needs room of its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub icon: bool,
+    /// The CSS pixels to add to the text's width for a filter arrow in the cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrow: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

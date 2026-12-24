@@ -244,6 +244,7 @@ fn pivot_detail(host: &HostState, at: CellKey, meter: &mut QueryWork) -> Result<
             borders: Default::default(),
             wrap_width: None,
             icon: false,
+            arrow: None,
         }).collect(),
     };
     let headers = detail.columns.iter().zip(1..).map(|(name, band)| (band, name.clone())).collect();
@@ -2796,7 +2797,6 @@ fn fit_contents(
                 || alignment.indent.as_deref().is_some_and(|indent| indent != "0")
                 || matches!(alignment.horizontal.as_deref(), Some("fill" | "justify" | "distributed"))
         });
-        // A header's filter arrow gets no room of its own (dc-l3q7i asks Excel).
         if aligned || (!wrap && cell.text.contains('\n'))
             || crate::cell_format::has_unmeasured_font(host, cell.style)
             || matches!(cell.shown.value, RawValue::Other { .. })
@@ -2810,6 +2810,16 @@ fn fit_contents(
             }
             return Err(unsupported(&format!("{label} for this cell's display format")));
         }
+        // Excel 16.0 widens a header with a filter arrow by 12 points, a centred one by 24, and covers the end of one
+        // at the right (dc-l3q7i).
+        let arrow = calc_host::filter_header_area(host, at).and_then(|_| {
+            let horizontal = host.cell_alignment(at).and_then(|alignment| alignment.horizontal.clone());
+            match (horizontal.as_deref().unwrap_or("general"), &cell.shown.value) {
+                ("right", _) | ("general", RawValue::Number { .. }) => None,
+                ("center" | "centerContinuous", _) | ("general", RawValue::Logical(_) | RawValue::Error(_)) => Some(32),
+                _ => Some(16),
+            }
+        });
         let sample = AutoFitSample {
             band: if rows { at.row() } else { at.column() },
             text: cell.text,
@@ -2818,6 +2828,7 @@ fn fit_contents(
             borders: cell.borders,
             wrap_width: wrap.then(|| metrics.width(at.column())),
             icon: !rows && look.is_some_and(|look| look.icon.is_some()),
+            arrow: if rows { None } else { arrow },
         };
         meter.charge_bytes(&sample)?;
         samples.push(sample);

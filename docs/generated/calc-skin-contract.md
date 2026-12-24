@@ -3306,7 +3306,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `ArrayPosition` | `row: usize`, `column: usize` | `crates/calc-skin/src/formula.rs` |
 | `AsSavedFormula` | `entry: String`, `value: RawValue` | `crates/calc-skin/src/query.rs` |
 | `AutoFitContents` | `default_row_height: f64`, `normal_face?: Option<CellFace>`, `samples: Vec<AutoFitSample>` | `crates/calc-skin/src/workbook.rs` |
-| `AutoFitSample` | `band: u32`, `text: String`, `font: CellFontEffects`, `face?: Option<Box<CellFace>>`, `borders: CellBorders`, `wrap_width?: Option<f64>`, `icon?: bool` | `crates/calc-skin/src/workbook.rs` |
+| `AutoFitSample` | `band: u32`, `text: String`, `font: CellFontEffects`, `face?: Option<Box<CellFace>>`, `borders: CellBorders`, `wrap_width?: Option<f64>`, `icon?: bool`, `arrow?: Option<u32>` | `crates/calc-skin/src/workbook.rs` |
 | `Batch` | `id: String`, `workbook?: Option<WorkbookId>`, `base?: Option<Revision>`, `expects: Vec<SourceRef>`, `selection_seq?: Option<u64>`, `label?: Option<String>`, `changes: Vec<Change>` | `crates/calc-skin/src/workbook.rs` |
 | `BindingRead` | `bound: Bound`, `kind: BindingKind` | `crates/calc-skin/src/snapshot.rs` |
 | `BindingSample` | `request: BindingRead`, `value: Result<BindingValue, Refusal>` | `crates/calc-skin/src/snapshot.rs` |

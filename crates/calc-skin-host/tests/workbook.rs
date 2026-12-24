@@ -12046,3 +12046,33 @@ fn dc_1eqyi_a_page_binds_to_a_name_without_a_cell_and_changes_its_constant() {
     assert_eq!(input(4, "Hours"), facts("10", true));
     assert_eq!(named(3, "Tax"), [number(20.)]);
 }
+
+/// Excel 16.0.20625: 12 points for a header at the left, 24 for a centred one, none for one at the right or without
+/// the table's arrows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_l3q7i__autofit_leaves_room_for_a_filter_arrow() {
+    use calc_skin::{HorizontalAlignment, TableEdit, TableOption};
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let rooms = |rows| {
+        let fit = query::AutoFitContentsFor { area: Area(at(1, 1), at(2, 3)), rows, bands: vec![] };
+        ask(&operator, fit).samples.iter().map(|sample| sample.arrow).collect::<Vec<_>>()
+    };
+    let texts = (1..=2).flat_map(|row| ["Item", "Cost", "Note"].iter().zip(1..).map(move |(text, column)| (row, column, *text)));
+    operator.commit(batch(1, texts.map(|(row, column, text)| enter(at(row, column), text)).collect())).unwrap();
+    for (id, column, horizontal) in [(2, 2, HorizontalAlignment::Center), (3, 3, HorizontalAlignment::Right)] {
+        let formatting = CellFormatting { horizontal: Some(horizontal), ..Default::default() };
+        operator.commit(format_cells(id, stamp(), vec![Area(at(1, column), at(2, column))], formatting)).unwrap();
+    }
+    assert_eq!(rooms(false), [None; 6]);
+    let table = ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 3)), headers: true, style: None };
+    operator.commit(revised(4, stamp(), table)).unwrap();
+    assert_eq!(rooms(false), [Some(16), Some(32), None, None, None, None]);
+    assert_eq!(rooms(true), [None; 6]);
+    let off = TableEdit::Set { option: TableOption::FilterButton, on: false };
+    operator.commit(revised(5, stamp(), ModelChange::ChangeTable { at: at(2, 1), change: off })).unwrap();
+    assert_eq!(rooms(false), [None; 6]);
+}
