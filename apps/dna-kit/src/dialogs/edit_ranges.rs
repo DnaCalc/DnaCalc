@@ -7,7 +7,7 @@ use super::protection::Password;
 use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, open_with_target};
 use crate::{Live, Session};
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::{EditRange, EditRangeChange, Operation, PASSWORD_LIMIT, Refusal, SheetSummary, SourceRef};
+use calc_skin::{EditRange, EditRangeChange, Operation, PASSWORD_LIMIT, Refusal, SheetSummary, SourceRef, Stamp};
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.edit-ranges";
@@ -51,11 +51,13 @@ struct Held {
     name: StoredValue<Option<String>, LocalStorage>,
     /// The change whose password is being confirmed.
     plan: StoredValue<Option<Plan>, LocalStorage>,
+    /// The change of the workbook that the list has to show.
+    changed: StoredValue<Option<Stamp>, LocalStorage>,
 }
 
 impl Default for Held {
     fn default() -> Self {
-        Self { name: StoredValue::new_local(None), plan: StoredValue::new_local(None) }
+        Self { name: StoredValue::new_local(None), plan: StoredValue::new_local(None), changed: StoredValue::new_local(None) }
     }
 }
 
@@ -126,6 +128,13 @@ pub static FAMILY: Family = {
             Field::new(PROTECT, "Pr&otect Sheet...", Kind::Button),
         ]),
         |session, target, state| {
+            let (now, changed) = (session.summary_stamp(), held(session).changed.get_value());
+            let late = |now: Stamp| changed.is_some_and(|changed| {
+                changed.workbook == now.workbook && (now.model < changed.model || now.view < changed.view)
+            });
+            if now.is_none_or(late) {
+                return Live::Loading;
+            }
             held(session).name.set_value(None);
             let ranges = ranges(session, target.sheet);
             state.set_choices(RANGES, ranges.iter().map(|range| Choice::new(range.name.clone(), format!("{}  {}", range.name, cells(range)))).collect());
@@ -274,7 +283,8 @@ fn run(session: Session, target: Target, range: Option<String>, to: Option<EditR
     let (workbook, sheet) = (target.workbook, target.sheet);
     let make = move |credential| Operation::ChangeEditRange { workbook, sheet, range, to, credential };
     session.operate_with_secret_then(password.map(Password::take), make, move |done| {
-        if done.is_ok() {
+        if let Ok(stamp) = done {
+            held(session).changed.set_value(Some(stamp));
             let _ = open_with_target(session, &FAMILY, || Ok(target));
         }
     });

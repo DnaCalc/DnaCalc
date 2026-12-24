@@ -6683,6 +6683,53 @@ fn dc_piw0_10__q14_ids_and_names_are_not_reused_in_a_session_but_the_lowest_free
     assert_eq!(text(&model, &reopened, "Name"), "Table1");
 }
 
+/// `Shapes(n)` counts the drawing from its bottom to its top (Excel 16.0.20625, dc-jfzn3): objects made in the
+/// order oval, chart, rectangle, line are 1 to 4, over the form controls a file already holds, and so they are in the
+/// file opened again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_jfzn3_shapes_are_counted_in_drawing_order() {
+    let names = |model: &WorkbookAutomation| {
+        let sheet = obj(invoke(model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        let shapes = obj(invoke(model, &sheet, "Shapes", vec![]).unwrap());
+        (1..=count(model, &shapes))
+            .map(|n| {
+                let shape = invoke_kind(model, &shapes, "Item", InvokeKind::Method, vec![AutoValue::I4(n)]);
+                let shape = obj(shape.unwrap());
+                assert_eq!(i4(model, &shape, "ZOrderPosition"), n);
+                text(model, &shape, "Name")
+            })
+            .collect::<Vec<_>>()
+    };
+    let controls = include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").to_vec();
+    for package in [blank_package(), controls] {
+        let session = HostSession::open(
+            Arc::new(MemorySource::new(package)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        );
+        let (host, model) = setup_session(session.unwrap());
+        let held = names(&model);
+        let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
+        let place = |left: f64| [left, 200.0, 40.0, 30.0].map(AutoValue::R8);
+        let add = |member: &str, first: Vec<AutoValue>, left: f64| {
+            let args = first.into_iter().chain(place(left)).collect();
+            let made = obj(invoke_kind(&model, &shapes, member, InvokeKind::Method, args).unwrap());
+            text(&model, &made, "Name")
+        };
+        let made = [
+            add("AddShape", vec![AutoValue::I4(9)], 10.0),
+            add("AddChart2", vec![AutoValue::I4(201), AutoValue::I4(51)], 60.0),
+            add("AddShape", vec![AutoValue::I4(1)], 110.0),
+            add("AddLine", vec![], 160.0),
+        ];
+        let all: Vec<_> = held.iter().cloned().chain(made).collect();
+        assert_eq!(names(&model), all);
+        assert_eq!(names(&reopen_formatting(&host)), all, "after save and reopen");
+    }
+}
+
 /// Q15 (excel-answers.md, run1 q15): every run Excel writes carries the machine's install/regional language
 /// (`a:rPr lang="en-ZA"` there), while `c:lang` stays en-US; defRPr carries no lang. The host's locale stands in
 /// for the machine's, `en-US` without one.

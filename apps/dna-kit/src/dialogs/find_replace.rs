@@ -92,7 +92,8 @@ fn spec(id: &'static str, title: &'static str) -> Spec {
                     Choice::new("sheet", "Sheet"),
                     Choice::new("workbook", "Workbook"),
                 ]))
-                .in_group("Options"),
+                .in_group("Options")
+                .beside(),
                 Field::new("find.search", "&Search:", Kind::DropDown(vec![
                     Choice::new("rows", "By Rows"),
                     Choice::new("columns", "By Columns"),
@@ -106,10 +107,10 @@ fn spec(id: &'static str, title: &'static str) -> Spec {
                 .in_group("Options"),
                 Field::new("find.match-case", "Match &case", Kind::Check).in_group("Options"),
                 Field::new("find.entire", "Match entire cell c&ontents", Kind::Check).in_group("Options"),
-                Field::new(EVERY, "Replace &All", Kind::Button).in_group("Actions"),
+                Field::new(EVERY, "Replace &All", Kind::Button).in_group("Actions").beside(),
                 Field::new(ONE, "&Replace", Kind::Button).in_group("Actions"),
                 Field::new(ALL, "F&ind All", Kind::Button).in_group("Actions"),
-                Field::new(RESULTS, "", Kind::Custom),
+                Field::new(RESULTS, "", Kind::Custom).beside(),
             ],
         }],
     }

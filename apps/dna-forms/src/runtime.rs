@@ -410,11 +410,13 @@ impl Board {
             && self.form.controls.iter().zip(&form.controls).all(|(old, new)| old.is_same_control(new));
         if !same || self.runtime.look.get() != look {
             let focused = self.focused().ok().flatten();
+            let selection = self.selection().ok().flatten();
             self.build(form, look)?;
             if let Some(focused) = focused
                 && form.controls.iter().any(|control| control.id == focused && control.takes_focus())
             {
-                self.focus(&focused)?;
+                // The person goes on typing where they were.
+                self.focus_at(&focused, selection.unwrap_or((0, -1)))?;
             }
             return Ok(());
         }
@@ -467,12 +469,24 @@ impl Board {
         Ok(Some(self.runtime.ask("Focused")?).filter(|name| !name.is_empty()))
     }
 
+    /// A text field that gets the focus has its whole text chosen, so that typing replaces it.
     pub fn focus(&mut self, id: &str) -> Result<Vec<Event>> {
+        self.focus_at(id, (0, -1))
+    }
+
+    /// Where the insertion point of the text field with the focus is, and how much of the text is chosen.
+    fn selection(&self) -> Result<Option<(i32, i32)>> {
+        let listed = calc_form_drawing::controls(&self.runtime.ask("Described")?)?;
+        let focused = listed.as_array().and_then(|list| list.iter().find(|entry| entry["focused"] == true && entry["name"] != ""));
+        Ok(focused.and_then(|entry| Some((entry["start"].as_i64()? as i32, entry["length"].as_i64()? as i32))))
+    }
+
+    fn focus_at(&mut self, id: &str, (start, length): (i32, i32)) -> Result<Vec<Event>> {
         self.choose()?;
         if self.control(id).is_some_and(|control| control.kind == Kind::Hole) {
             return Ok(vec![Event::EnteredHole { id: id.into(), forwards: true }]);
         }
-        self.runtime.call("Focus", &[text(id)])?;
+        self.runtime.call("Focus", &[text(id), whole(start), whole(length)])?;
         self.take()
     }
 
@@ -528,9 +542,45 @@ impl Board {
             let focused = self.focused()?;
             return self.focus_beside(focused.as_deref(), shift & 1 == 0);
         }
+        let step = match code {
+            37 | 38 => Some(false),
+            39 | 40 => Some(true),
+            _ => None,
+        };
+        if let Some(forwards) = step.filter(|_| shift & 7 == 0)
+            && let Some(at) = self.focused()?.and_then(|id| self.form.controls.iter().position(|control| control.id == id))
+            && let Kind::Choice { group } = self.form.controls[at].kind.clone()
+        {
+            return if kind == "keydown" { self.choose_beside(at, &group, forwards) } else { Ok(Vec::new()) };
+        }
         self.choose()?;
         self.runtime.call("Key", &[text(kind), Variant::from_i16(code), Variant::from_i16(shift)])?;
         self.take()
+    }
+
+    /// The arrow keys go round the options of a set and choose the one they come to.
+    fn choose_beside(&mut self, at: usize, group: &str, forwards: bool) -> Result<Vec<Event>> {
+        let count = self.form.controls.len();
+        let next = (1..count).map(|step| if forwards { at + step } else { at + count - step } % count).find(|at| {
+            let control = &self.form.controls[*at];
+            control.takes_focus() && matches!(&control.kind, Kind::Choice { group: of } if of == group)
+        });
+        let Some(next) = next else { return Ok(Vec::new()) };
+        for control in &mut self.form.controls {
+            if matches!(&control.kind, Kind::Choice { group: of } if of == group) {
+                control.value = Value::Flag(Some(false));
+            }
+        }
+        let value = Value::Flag(Some(true));
+        self.form.controls[next].value = value.clone();
+        let id = self.form.controls[next].id.clone();
+        self.choose()?;
+        self.set(&self.form.controls[next])?;
+        let mut events = self.focus(&id)?;
+        self.runtime.call("Render", &[])?;
+        events.retain(|event| !matches!(event, Event::Changed { .. }));
+        events.push(Event::Changed { id, value });
+        Ok(events)
     }
 
     pub fn character(&mut self, letter: &str) -> Result<Vec<Event>> {
@@ -842,11 +892,23 @@ mod tests {
         assert_eq!(click(&mut board, "kind=b"), [Event::Changed { id: "kind=b".into(), value: Value::Flag(Some(true)) }]);
         assert_eq!(board.control("kind=a").unwrap().value, Value::Flag(Some(false)));
 
+        // The arrow keys go round the options.
+        assert_eq!(board.key("keydown", 38, 0).unwrap(), [Event::Changed { id: "kind=a".into(), value: Value::Flag(Some(true)) }]);
+        assert_eq!(board.focused().unwrap().as_deref(), Some("kind=a"));
+        assert_eq!(board.key("keydown", 37, 0).unwrap(), [Event::Changed { id: "kind=b".into(), value: Value::Flag(Some(true)) }]);
+        assert_eq!(board.control("kind=a").unwrap().value, Value::Flag(Some(false)));
+
         // Tab: from the options to the text field, past the label; then typing.
         assert_eq!(board.key("keydown", 9, 0).unwrap(), []);
         assert_eq!(board.focused().unwrap().as_deref(), Some("text"));
+        assert_eq!(board.selection().unwrap(), Some((0, 3)), "typing replaces the text");
         board.key("keydown", 35, 0).unwrap();
         assert_eq!(board.character("d").unwrap(), [Event::Changed { id: "text".into(), value: Value::Text("abcd".into()) }]);
+        // One control fewer, and the person types on.
+        let mut fewer = board.form.clone();
+        fewer.controls.retain(|control| control.id != "unseen");
+        board.update(&fewer, look).unwrap();
+        assert_eq!(board.selection().unwrap(), Some((4, 0)));
         // The spin arrows take no focus; after the list comes the hole.
         board.focus("list").unwrap();
         assert_eq!(board.key("keydown", 40, 0).unwrap(), [Event::Changed { id: "list".into(), value: Value::Rows(vec![2]) }]);
@@ -866,7 +928,6 @@ mod tests {
                 "text" => control.value = Value::Text("owner".into()),
                 "check" => control.enabled = false,
                 "list" => control.items.push(vec!["r4".into(), "w".into()]),
-                "unseen" => control.shown = true,
                 _ => {}
             }
         }
