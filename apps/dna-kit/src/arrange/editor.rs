@@ -237,10 +237,19 @@ pub fn undo_all_customization(session: Session) -> Result<(), String> {
 pub fn duplicate(session: Session, view: &ViewId) -> Result<(), String> {
     let mut copy = document(session, view)?;
     copy.name = format!("{} copy", copy.name);
+    // The copy of one of DNA Calc's own views is a view of the person's own, with an ID of that kind.
+    if !copy.id.0.starts_with("custom.") {
+        copy.id = dna_skin_runtime::starters::wanted_id(&copy.name);
+    }
     add(session, copy, Vec::new())
 }
 
 fn add(session: Session, view: ViewManifest, mut said: Vec<String>) -> Result<(), String> {
+    // A file with the bare ID of one of DNA Calc's own views is somebody's version of that view. It does not
+    // come in as a view of the person's own, and this window changes such a view with Customize.
+    if !view.id.0.starts_with("custom.") {
+        return Err(format!("{} is a version of a view that comes with DNA Calc. Give it an ID that starts with custom. to add it as a view of your own.", view.name));
+    }
     let given = held(session, |held| Ok(held.given().cloned()))?;
     step(session, |draft, now| {
         let (wanted, name) = (view.id.clone(), view.name.clone());

@@ -168,7 +168,10 @@ fn dc_ukuui__a_view_that_opens_first_goes_only_after_another_is_chosen() {
     editor::duplicate(session, &id("custom.ledger")).unwrap();
     editor::rename(session, &id("custom.ledger-3"), " Third ").unwrap();
     assert!(editor::rename(session, &id("custom.ledger-3"), " ").is_err());
-    assert!(editor::duplicate(session, &id("map")).is_err());
+    // The grid with its ribbon has no document to copy here: its copy is the Excel Ribbon starting point.
+    assert!(editor::duplicate(session, &id("classic")).is_err());
+    // A file under the bare ID of one of DNA Calc's own views does not come in as a view of the person's own.
+    assert!(editor::import(session, &ledger("Mine").replace("custom.ledger", "map")).is_err());
     let own = |session| shown(session).rows.into_iter().filter(|row| row.id.0.starts_with("custom.")).map(|row| row.name).collect::<Vec<_>>();
     assert_eq!(own(session), ["Grid - Retro", "Ledger", "Other ledger", "Third"]);
     let text = editor::export(session, Some(&id("custom.ledger-3"))).unwrap();

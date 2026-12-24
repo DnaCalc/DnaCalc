@@ -72,9 +72,11 @@ impl Default for Suggesting {
 
 impl Held {
     pub(super) fn known(&self) -> Vec<&ViewManifest> {
-        let came = self.deployment.as_ref().ok().and_then(Option::as_ref).into_iter().flat_map(|given| given.came());
+        // DNA Calc's own views are not among them: a workbook brings and takes views of the installation and
+        // of the person only.
+        let bundled = self.deployment.as_ref().ok().and_then(Option::as_ref).map_or(&[][..], |given| &given.bundled_views);
         let own = self.settings.current().map_or(&[][..], |own| &own.views);
-        came.chain(own).collect()
+        bundled.iter().chain(own).collect()
     }
 
     /// The person's settings as they would be with a suggestion in them.
