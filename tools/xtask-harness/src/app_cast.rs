@@ -1144,8 +1144,10 @@ fn stock_clock(linked: bool) -> BuildResult {
     w.edits.push(WorkbookOp::SetIteration(IterationSettings::new(true, 1, 0.001)));
     // The tick and both stock readings live in one scalar so a pass cannot see
     // half an update. Same-tick recalculation returns the old scalar verbatim.
+    // It stands above the readings: an iterated calculation goes in cell order,
+    // so a reading above it would show the state of the pass before.
     let [guarded, current, previous] = calc_host::ClockBalance {
-        state: w.at(0, 11, 2),
+        state: w.at(0, 9, 2),
         tick: w.at(0, 8, 2),
         reset: w.at(0, 7, 2),
         opening: w.at(0, 2, 2),
@@ -1153,14 +1155,14 @@ fn stock_clock(linked: bool) -> BuildResult {
     }.formulas().expect("clock and stock are authored on the same worksheet");
     for (row, label, formula) in [
         (8, "Tick", r#"RTD("DnaCalc.Clock",,"Stock","tick",B4,B5,B6,B7)"#),
-        (9, "Stock", &current),
-        (10, "Stock at previous tick", &previous),
-        (11, "Tick, stock and previous stock", &guarded),
+        (9, "Tick, stock and previous stock", &guarded),
+        (10, "Stock", &current),
+        (11, "Stock at previous tick", &previous),
     ] {
         w.text(0, row, 1, label);
         w.formula(0, row, 2, formula);
     }
-    for (name, row) in [("Stock.Tick", 8), ("Stock.OnHand", 9), ("Prev.Stock", 10), ("Stock.State", 11)] {
+    for (name, row) in [("Stock.Tick", 8), ("Stock.State", 9), ("Stock.OnHand", 10), ("Prev.Stock", 11)] {
         w.edits.push(WorkbookOp::SetNameFormula {
             scope: NameScope::Workbook,
             name: name.into(),
@@ -1393,16 +1395,16 @@ mod tests {
             settle();
         };
         let expect = |tick: u64, current: f64, previous: f64| {
-            let read = Cells { interest: Interest::Area(Area(at(8), at(10))) };
-            let answer = Cells::decode(port.ask(read.request(), budget).unwrap()).unwrap();
-            for (cell, expected) in answer.body.cells.iter().zip([tick as f64, current, previous]) {
+            for (row, expected) in [(8, tick as f64), (10, current), (11, previous)] {
+                let read = Cells { interest: Interest::Area(Area(at(row), at(row))) };
+                let answer = Cells::decode(port.ask(read.request(), budget).unwrap()).unwrap();
+                let [cell] = answer.body.cells.as_slice() else { panic!("Expected one cell in row {row}") };
                 assert!(matches!(cell.shown.provenance, Provenance::Calculated { .. }));
-                assert_eq!(cell.shown.value, RawValue::Number { bits: expected.to_bits() });
+                assert_eq!(cell.shown.value, RawValue::Number { bits: expected.to_bits() }, "row {row}");
             }
-            assert_eq!(answer.body.cells.len(), 3);
             let report = CalcIteration::decode(port.ask(CalcIteration.request(), budget).unwrap()).unwrap();
             let Evidence::Observed { body, .. } = report.body else { panic!("Expected observed iteration") };
-            assert_eq!(body.clock_delays, [ClockDelay { state: at(11), clock: at(8), tick }]);
+            assert_eq!(body.clock_delays, [ClockDelay { state: at(9), clock: at(8), tick }]);
         };
 
         settle();
