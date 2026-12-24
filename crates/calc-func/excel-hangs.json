@@ -363,8 +363,7 @@
   },
   {
    "answers_nearby": [
-    "PERMUT(100000,10000) is #NUM! in 0.2 s",
-    "COMBIN, COMBINA, PERMUTATIONA and FACT with such numbers"
+    "PERMUT(100000,10000) is #NUM! in 0.2 s"
    ],
    "avoid": "The answer is #NUM! long before: PERMUT passes the largest number after a few hundred factors. Use GAMMALN(n+1)-GAMMALN(n-k+1) for its logarithm.",
    "bead": "dc-067ka",
@@ -586,7 +585,7 @@
      "date": "2026-12-17",
      "excel": "16.0.20625.20206",
      "how": "service, alone",
-     "note": "four times in all, with TEXTBEFORE; ten Windows records on the 16th and 17th with a fault raised in an Office library",
+     "note": "four times alone, three of them with TEXTBEFORE; eleven Windows records on the 16th and 17th with a fault raised in an Office library",
      "outcome": "excel-ended"
     },
     {
@@ -767,6 +766,142 @@
    ],
    "status": "repeated",
    "title": "counts near 1E+300"
+  },
+  {
+   "answers_nearby": [
+    "ordinary orders"
+   ],
+   "avoid": "The value is 0 for any ordinary x and such an order. Test n first.",
+   "bead": "dc-gev3i.2",
+   "formula": "=BESSELJ(0.1,10000000)",
+   "functions": [
+    "BESSELJ"
+   ],
+   "id": "besselj-huge-order",
+   "likely_cause": "One step for each order up to n. Where the time passes a few seconds, and whether it ends, has not been measured.",
+   "ours": "0x0000000000000000",
+   "outcome": "slow",
+   "pattern": "An order n of 10 million. x can be small, ordinary or as near to 0 as a number gets. Asked again and again over two weeks with the same outcome.",
+   "readings": [
+    {
+     "date": "2026-12-01",
+     "excel": "16.0.20625.20142",
+     "how": "service, alone",
+     "limit_seconds": 5,
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-09",
+     "excel": "16.0.20625.20174",
+     "how": "service, alone",
+     "limit_seconds": 5,
+     "note": "x of 2 and of 1E-300",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "an order of 10 million"
+  },
+  {
+   "answers_nearby": [
+    "ordinary counts"
+   ],
+   "avoid": "The answer is #NUM! long before: the result passes the largest number. Use GAMMALN(n+1)-GAMMALN(k+1)-GAMMALN(n-k+1) for its logarithm.",
+   "bead": "dc-gev3i.2",
+   "formula": "=COMBIN(2147483646,1073741823)",
+   "functions": [
+    "COMBIN",
+    "COMBINA"
+   ],
+   "id": "combin-a-billion",
+   "likely_cause": "One multiplication for each number chosen, as with PERMUT. If so, it does end.",
+   "ours": "error:Num",
+   "outcome": "slow",
+   "pattern": "Hundreds of millions chosen from a larger number, for example 445 million from 1.9 billion, and COMBINA(536870912,536870912).",
+   "readings": [
+    {
+     "date": "2026-11-22",
+     "excel": "16.0.20527.20196",
+     "how": "service, alone",
+     "limit_seconds": 5,
+     "note": "numbers beside the ones shown, with fractions, which are cut off",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-21",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "eight COMBIN and COMBINA questions",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "hundreds of millions chosen"
+  },
+  {
+   "answers_nearby": [
+    "ordinary bonds"
+   ],
+   "avoid": "Check the dates: a date typed without its separators, such as 1514125, is a day in the year 6045.",
+   "bead": "dc-gev3i.2",
+   "formula": "=ODDFYIELD(45351,1514125,61,909102,0.1,309868.3,0.5,4)",
+   "functions": [
+    "ODDFYIELD"
+   ],
+   "id": "oddfyield-far-dates",
+   "likely_cause": "The yield is searched for, and each trial adds up every coupon.",
+   "ours": "0xbf479230a31b4e6e",
+   "outcome": "slow",
+   "pattern": "A maturity or first coupon thousands of years after the issue date, with quarterly or half-yearly coupons.",
+   "readings": [
+    {
+     "date": "2026-12-15",
+     "excel": "16.0.20625.20206",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "note": "three such questions with other dates, on the 15th and 16th",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-21",
+     "excel": "16.0.20625.20232",
+     "how": "service, alone",
+     "limit_seconds": 20,
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "dates thousands of years apart"
+  },
+  {
+   "answers_nearby": [
+    "arrays of a few million cells"
+   ],
+   "avoid": "Work with the rows that hold data, not with whole columns or sheets.",
+   "bead": "dc-gev3i.2",
+   "formula": "=SEQUENCE(10000,10000)",
+   "functions": [
+    "SEQUENCE",
+    "EXPAND"
+   ],
+   "id": "array-of-a-whole-sheet",
+   "likely_cause": "The time and memory for the cells. How much of each has not been measured.",
+   "ours": "fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(310.1), argument: None }))",
+   "outcome": "slow",
+   "pattern": "An array of about 100 million cells or more that Excel can still make.",
+   "readings": [
+    {
+     "date": "2026-11-25",
+     "excel": "16.0",
+     "how": "service, alone",
+     "limit_seconds": 5,
+     "note": "the update of Excel is not on record; SEQUENCE and EXPAND from 100 million to 17 billion cells",
+     "outcome": "no-answer"
+    }
+   ],
+   "status": "repeated",
+   "title": "an array of 100 million cells or more"
   }
  ],
  "format": "dnacalc-excel-hangs/1"
