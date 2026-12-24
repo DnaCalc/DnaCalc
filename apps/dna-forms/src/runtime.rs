@@ -834,13 +834,16 @@ mod tests {
         Control { caption: id.into(), ..Control::new(id, kind, Place { x, y, w, h }) }
     }
 
+    fn rows(rows: &[&str]) -> Vec<Vec<String>> {
+        rows.iter().map(|row| row.split('|').map(String::from).collect()).collect()
+    }
+
     fn sample() -> Form {
         let choice = |id: &str, y: f64, on: bool| Control {
             parent: Some("kind".into()),
             value: Value::Flag(Some(on)),
             ..control(id, Kind::Choice { group: "kind".into() }, 6.0, y, 70.0, 15.0)
         };
-        let rows = |rows: &[&str]| rows.iter().map(|row| row.split('|').map(String::from).collect()).collect();
         Form {
             title: "Sample".into(),
             width: 300.0,
