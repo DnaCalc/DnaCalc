@@ -305,6 +305,14 @@ fn column_formulas_follow(host: &HostState, tables: &mut [Table], own: usize, ce
                 *source = next.trim_start_matches('=').to_owned();
             }
         }
+        // The cells of a total row that shows are shifted with the others.
+        for (index, slot) in table.totals_formulas.iter_mut().enumerate().filter(|_| table.totals_rows == 0) {
+            let Some(source) = slot else { continue };
+            let under = CellKey::new(sheet, table.area.last().row(), left + index as u32).unwrap();
+            if let Some(next) = calc_engine::shift_formula(host.model(), source, under, cells, down, insert, false).map_err(str::to_owned)? {
+                *source = next.trim_start_matches('=').to_owned();
+            }
+        }
     }
     Ok(())
 }
@@ -856,6 +864,7 @@ pub(crate) fn prepare(
                         return Err(refusal("Clear the table's filters before shifting its rows"));
                     }
                     column_formulas_follow(host, &mut tables, index, cells, true, insert)?;
+                    table.totals_formulas = tables[index].totals_formulas.clone();
                     let first = old.area.first();
                     let last = old.area.last();
                     let data_last = last.row() - old.totals_rows;
@@ -921,6 +930,7 @@ pub(crate) fn prepare(
                         return Err(refusal("This table's imported metadata prevents shifting columns"));
                     }
                     column_formulas_follow(host, &mut tables, index, cells, false, inserting_column)?;
+                    table.totals_formulas = tables[index].totals_formulas.clone();
                     let first = old.area.first();
                     let last = old.area.last();
                     let column = cells.first().column();
@@ -2048,10 +2058,13 @@ pub(crate) fn axis_compatible(
     {
         return false;
     }
+    // The total row's own formulas follow in its cells while it shows.
+    let hidden_totals = table.totals_formulas.iter().enumerate().filter(|_| table.totals_rows == 0);
     table
         .column_formulas
         .iter()
         .enumerate()
+        .chain(hidden_totals)
         .all(|(index, formula)| {
             let Some(formula) = formula else {
                 return true;
