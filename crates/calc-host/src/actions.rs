@@ -2821,15 +2821,6 @@ fn sort_rows(
                 "a partial table or its header/total cells; select the complete data body",
             ));
         }
-        if table.opaque
-            || table.axis_opaque
-            || table.column_formulas.iter().any(Option::is_some)
-            || table.filter.as_ref().is_some_and(|f| f.unsupported)
-        {
-            return Err(unavailable(
-                "tables with unread filter settings or unread/calculated table metadata",
-            ));
-        }
     }
     // Excel Data Sort leaves hidden rows in place. Outline groups have separate rules.
     let mut fixed_rows: BTreeSet<u32> = host
@@ -3023,8 +3014,19 @@ fn sort_rows(
     {
         return Err(unavailable("AutoFilter ranges with unread settings"));
     }
-    if !host.loaded.cell_sort_metadata_supported(area.sheet()) {
+    let notes_move = host.model().definitions().review_notes(area.sheet()).iter().any(|note| data.contains(note.at));
+    if !host.loaded.cell_sort_metadata_supported(area.sheet(), notes_move) {
         return Err(unavailable("source cell decorations or worksheet objects"));
+    }
+    let Some(places) = host.loaded.sheet_places(area.sheet()) else {
+        return Err(unavailable("a sheet with drawings or settings that could not be read"));
+    };
+    // Excel moves an object along that lies within one row; a larger one can't follow its rows, and stays.
+    if host.current_areas(area.sheet(), &places.objects).iter().any(|object| object.row_count() == 1 && data.contains(object.first()) && data.contains(object.last())) {
+        return Err(unavailable("rows with a picture, shape or control in them"));
+    }
+    if host.current_areas(area.sheet(), &places.settings).iter().filter_map(|range| range.intersection(data)).any(|part| part.row_count() != data.row_count()) {
+        return Err(unavailable("a part of a range with validation rules or sparklines"));
     }
     if host.axis_edits.iter().any(|e| e.sheet() == area.sheet())
         && host
@@ -3181,6 +3183,18 @@ fn sort_rows(
         );
     }
     crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
+    // A table remembers its last sort (Excel draws it on the header's arrows, and Reapply repeats it).
+    if !matches!(order, RowOrder::Given(_)) {
+        let plain = matches!(order, RowOrder::Values) && !options.case_sensitive && options.custom_orders.iter().all(Vec::is_empty);
+        let mut tables = host.model().definitions().tables().to_vec();
+        for table in tables.iter_mut().filter(|table| table.area.intersection(data).is_some()) {
+            let left = table.area.first().column();
+            table.sorted = keys.iter().filter(|_| plain).map(|key| (key.column - left, key.descending)).collect();
+        }
+        if tables != host.model().definitions().tables() {
+            edits.push(CellEdit::Tables(tables));
+        }
+    }
     Ok((edits, rows))
 }
 

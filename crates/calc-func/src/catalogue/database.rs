@@ -466,6 +466,17 @@ fn database(
             return fail(code);
         }
     }
+    // A database or criteria in a closed workbook is #VALUE!, as for SUMIF, while SUM reads the values the
+    // file keeps (Excel 16.0.20625.20232, 2026-12-24: DSUM, DCOUNTA, DGET and DAVERAGE, either or both closed).
+    let closed = [&a[0], &a[2]].into_iter().filter_map(|value| value.as_reference()).any(|reference| {
+        reference
+            .areas()
+            .iter()
+            .any(|area| sv.host().is_some_and(|host| host.is_external_sheet(area.sheet())))
+    });
+    if closed {
+        return fail(W::Value);
+    }
     for value in [&a[0], &a[2]] {
         let one_area = match value.as_reference().filter(|_| value.callable_value().is_none()) {
             Some(reference) => match reference.areas() {

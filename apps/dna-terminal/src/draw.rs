@@ -34,6 +34,11 @@ pub fn draw(window: &Window, frame: &mut Frame) {
         put(out, 0, 0, area.width, "Make this window larger.", Style::new());
         return;
     }
+    if window.in_app() {
+        let caret = app(window, out, area);
+        status_bar(window, out, area.width, area.height - 1);
+        return over(window, frame, caret);
+    }
     let layout = window.layout();
     let mut caret = formula_bar(window, out, area.width);
     if let Some(layout) = &layout {
@@ -53,6 +58,13 @@ pub fn draw(window: &Window, frame: &mut Frame) {
         }
     }
     status_bar(window, out, area.width, area.height - 1);
+    over(window, frame, caret);
+}
+
+/// What is open over the sheet or the App, and the caret.
+fn over(window: &Window, frame: &mut Frame, mut caret: Option<(u16, u16)>) {
+    let area = frame.area();
+    let out = frame.buffer_mut();
     if let Some(ask) = window.view(|view| view.ask.clone()) {
         caret = question(window, out, area, &ask);
     } else if let Some(preview) = window.peek(|client| match client.seam() {
@@ -75,6 +87,38 @@ pub fn draw(window: &Window, frame: &mut Frame) {
     if let Some((x, y)) = caret {
         frame.set_cursor_position(Position::new(x.min(area.width - 1), y));
     }
+}
+
+/// The lines of the App's frame: its title, the line of keys and the status bar.
+pub(crate) const APP_FRAME: u16 = 3;
+
+/// The workbook's App in place of the sheet.
+fn app(window: &Window, out: &mut Buffer, area: Rect) -> Option<(u16, u16)> {
+    let height = area.height - APP_FRAME;
+    let (title, laid) = match window.laid_app(area.width) {
+        Ok(laid) => laid,
+        Err(reason) => {
+            put(out, 0, 1, area.width, &reason, QUIET);
+            return None;
+        }
+    };
+    put(out, 0, 0, area.width, &title, Style::new().add_modifier(Modifier::BOLD));
+    let from = window.app_from(&laid, height);
+    let line = |y: u16| y.checked_sub(from).filter(|y| *y < height).map(|y| y + 1);
+    for piece in &laid.pieces {
+        if let Some(y) = line(piece.y) {
+            put(out, piece.x, y, piece.width, &piece.text, piece.style);
+        }
+    }
+    let mut keys = String::from("Tab next  Enter edits  / commands");
+    if window.view(|view| view.app.as_ref().is_some_and(|app| !app.alone)) {
+        keys.push_str("  Esc the sheet");
+    }
+    if laid.height > from + height {
+        keys.push_str("  PgDn more");
+    }
+    put(out, 0, area.height - 2, area.width, &keys, QUIET);
+    laid.caret.and_then(|(x, y)| Some((x, line(y)?)))
 }
 
 impl Window {

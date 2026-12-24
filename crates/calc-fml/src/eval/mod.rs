@@ -326,11 +326,6 @@ impl CompiledPlan {
         }
         let mut limit = None;
         for instruction in self.blocks.iter().flatten() {
-            if let Instruction::Function(target) = instruction
-                && target.0.traits().volatile
-            {
-                return None;
-            }
             if let Instruction::UserCall { binding, .. } = instruction {
                 let next = functions.max_parallel_calls((*binding)?);
                 if next <= 1 {
@@ -577,6 +572,18 @@ impl CompiledPlan {
             })
     }
 
+    /// Every catalogue entry the plan names as a value and does not call itself, for a function such
+    /// as MAP or a LET name to call (`=MAP(A1:A3,WEBSERVICE)`), in defined names' formulas included.
+    pub fn function_values(&self) -> impl Iterator<Item = FunctionCallTarget<'static>> + '_ {
+        self.blocks
+            .iter()
+            .flatten()
+            .filter_map(|instruction| match instruction {
+                Instruction::Function(target) => Some(target.0),
+                _ => None,
+            })
+    }
+
     /// The innermost defined-name body that owns `block`, as its first block; `None` for the
     /// formula's own blocks.
     fn name_owner(&self, block: usize) -> Option<usize> {
@@ -591,9 +598,9 @@ impl CompiledPlan {
         self.blocks.iter().enumerate().any(|(index, block)| {
             keep(self.name_owner(index))
                 && block.iter().any(|instruction| match instruction {
-                    Instruction::Call { target, .. } | Instruction::LazyCall { target, .. } => {
-                        target.0.traits().volatile
-                    }
+                    Instruction::Call { target, .. }
+                    | Instruction::LazyCall { target, .. }
+                    | Instruction::Function(target) => target.0.traits().volatile,
                     _ => false,
                 })
         })
@@ -602,7 +609,8 @@ impl CompiledPlan {
     /// Whether the formula itself carries Excel's volatile token: it calls RAND, RANDBETWEEN,
     /// RANDARRAY, NOW, TODAY, OFFSET, INDIRECT, CELL, INFO, SHEET, SHEETS or FORMULATEXT
     /// (VOLATILITY.md P1). The catalogue also sets this token for WEBSERVICE, pending an Excel
-    /// measurement. A syntactic call counts even if a lazy function never asks for it.
+    /// measurement. A syntactic call counts even if a lazy function never asks for it, and so does
+    /// the function handed on by name (`=LET(f,RAND,f())`, VOLATILITY.md section 3).
     /// Running a volatile defined name supplies an event
     /// ([`CompiledPlan::name_body_volatile`]).
     pub fn volatile(&self) -> bool {

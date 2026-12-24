@@ -8,7 +8,7 @@ use dna_kit::{Session, ViewCommand};
 use leptos::prelude::WithUntracked;
 use serde_json::json;
 
-use super::{formatting, model_batch, selected_areas};
+use super::{model_batch, selected_areas};
 
 const KINDS: [(&str, &str, SparklineKind); 3] = [
     ("grid.sparkline-line", "Line", SparklineKind::Line),
@@ -58,7 +58,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     };
     let color = |id: &'static str, label: &'static str, point| {
         ViewCommand::new(view, id, label, &[], move |invocation| {
-            submit(session, label, SparklineEdit::Color { point, color: formatting::color(&invocation.args)? })
+            submit(session, label, SparklineEdit::Color { point, color: dna_kit::edits::color(&invocation.args)? })
         })
         .when("mode:ready && writable")
         .args(Args::Schema(json!({ "type": "string" })))
@@ -73,7 +73,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     commands.push(color("grid.sparkline-color", "Sparkline Color", None));
     commands.push(
         ViewCommand::new(view, "grid.sparkline-style", "Sparkline Style", &[], move |invocation| {
-            let style = formatting::number(&invocation.args).filter(|style| (1.0..=36.0).contains(style) && style.fract() == 0.0)
+            let style = dna_kit::edits::number(&invocation.args).filter(|style| (1.0..=36.0).contains(style) && style.fract() == 0.0)
                 .ok_or("Give a style from 1 to 36.")?;
             submit(session, "Sparkline Style", SparklineEdit::Style(style as u8))
         })
@@ -83,7 +83,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     );
     commands.push(
         ViewCommand::new(view, "grid.sparkline-weight", "Sparkline Weight", &[], move |invocation| {
-            let points = formatting::number(&invocation.args).filter(|points| (0.0..=1584.0).contains(points))
+            let points = dna_kit::edits::number(&invocation.args).filter(|points| (0.0..=1584.0).contains(points))
                 .ok_or("Give a weight from 0 to 1584 points.")?;
             submit(session, "Sparkline Weight", SparklineEdit::Weight(points))
         })

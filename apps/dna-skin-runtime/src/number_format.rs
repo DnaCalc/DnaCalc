@@ -1,4 +1,4 @@
-//! The Number tab of Format Cells: Excel's categories and the format codes their options make.
+//! Number formats: Excel's categories, the format codes their options make, and a code with a decimal more or less.
 //!
 //! The codes are the ones Excel for Windows (en-US) writes for each choice. A code that no
 //! choice composes belongs to Custom, which is also where every code can be read and edited.
@@ -243,6 +243,89 @@ impl Choices {
     }
 }
 
+/// The most decimals Format Cells offers.
+const MAX_DECIMALS: usize = 30;
+
+/// A format code with one decimal more or less. `shown` is what General shows of the active cell, from which
+/// General counts. A code with no decimals of its own (a date, a fraction, text) stays as it is.
+pub fn stepped(code: &str, shown: &str, more: bool) -> String {
+    let fixed = |places: usize| match places {
+        0 => "0".to_owned(),
+        _ => format!("0.{}", "0".repeat(places)),
+    };
+    if code.eq_ignore_ascii_case("General") {
+        let places = shown
+            .split(['E', 'e'])
+            .next()
+            .and_then(|digits| digits.rsplit_once(['.', ',']))
+            .map_or(0, |(_, after)| after.chars().take_while(char::is_ascii_digit).count());
+        return fixed(if more { (places + 1).min(MAX_DECIMALS) } else { places.saturating_sub(1) });
+    }
+    let mut known = Choices::of(code);
+    if known.kind.is_none() && known.code().as_deref() == Some(code) && code != "@" {
+        known.decimals = if more { (known.decimals + 1).min(MAX_DECIMALS as u8) } else { known.decimals.saturating_sub(1) };
+        return known.code().expect("only its decimals changed");
+    }
+    sections(code).into_iter().map(|section| step_section(section, more)).collect::<Vec<_>>().join(";")
+}
+
+/// The characters of a code that are not literal text, spacing or a bracketed condition.
+fn active(code: &str) -> Vec<(usize, char)> {
+    let mut found = Vec::new();
+    let mut letters = code.char_indices();
+    while let Some((at, letter)) = letters.next() {
+        match letter {
+            '"' => drop(letters.by_ref().find(|(_, each)| *each == '"')),
+            '[' => drop(letters.by_ref().find(|(_, each)| *each == ']')),
+            '\\' | '_' | '*' => drop(letters.next()),
+            _ => found.push((at, letter)),
+        }
+    }
+    found
+}
+
+fn sections(code: &str) -> Vec<&str> {
+    let mut from = 0;
+    let mut parts = Vec::new();
+    for (at, _) in active(code).into_iter().filter(|(_, letter)| *letter == ';') {
+        parts.push(&code[from..at]);
+        from = at + 1;
+    }
+    parts.push(&code[from..]);
+    parts
+}
+
+fn step_section(section: &str, more: bool) -> String {
+    let live = active(section);
+    let digit = |letter: &char| matches!(letter, '0' | '#' | '?');
+    let mantissa: Vec<(usize, char)> = live.iter().copied().take_while(|(_, letter)| !matches!(letter, 'E' | 'e')).collect();
+    let dated = live.iter().any(|(_, letter)| matches!(letter.to_ascii_lowercase(), 'y' | 'm' | 'd' | 'h' | 's' | '/' | '@'));
+    let Some(&(last, pad)) = mantissa.iter().rfind(|(_, letter)| digit(letter)).filter(|_| !dated) else {
+        return section.to_owned();
+    };
+    let point = mantissa.iter().find(|(_, letter)| *letter == '.').map(|(at, _)| *at);
+    let places = point.map_or(0, |point| mantissa.iter().filter(|(at, letter)| *at > point && digit(letter)).count());
+    // The dash of an accounting zero stands as far from the edge as the decimals beside it.
+    let padding = mantissa.iter().all(|(_, letter)| *letter == '?');
+    let mut text = section.to_owned();
+    match (more, point) {
+        (true, _) if padding => text.insert(last + 1, '?'),
+        (false, _) if padding => drop(text.remove(last)),
+        (true, _) if places >= MAX_DECIMALS => {}
+        (true, Some(point)) if last > point => text.insert(last + 1, pad),
+        (true, Some(point)) => text.insert(point + 1, '0'),
+        (true, None) => text.insert_str(last + 1, ".0"),
+        (false, Some(point)) if places > 0 => {
+            text.remove(last);
+            if places == 1 {
+                text.remove(point);
+            }
+        }
+        (false, _) => {}
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +407,34 @@ mod tests {
         assert_eq!(labels, ["-1,234.10", "1,234.10 (red)", "(1,234.10)", "(1,234.10) (red)"]);
         assert_eq!(Choices { decimals: 0, ..Choices::defaults(NUMBER) }.negative_labels()[0], "-1234");
         assert_eq!(Choices { decimals: 3, ..Choices::defaults(CURRENCY) }.negative_labels()[2], "($1,234.100)");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_ellhu__decimals_step_in_every_section_that_has_them() {
+        for (code, more, less) in [
+            ("0", "0.0", "0"),
+            ("#,##0.00", "#,##0.000", "#,##0.0"),
+            ("0.0%", "0.00%", "0%"),
+            ("0.00E+00", "0.000E+00", "0.0E+00"),
+            ("$#,##0.00_);($#,##0.00)", "$#,##0.000_);($#,##0.000)", "$#,##0.0_);($#,##0.0)"),
+            (COMMA_STYLE,
+                r#"_(* #,##0.000_);_(* (#,##0.000);_(* "-"???_);_(@_)"#,
+                r#"_(* #,##0.0_);_(* (#,##0.0);_(* "-"?_);_(@_)"#),
+            // As a file writes it, and with text and a condition around the digits.
+            (r#"_(* \(#,##0.00\);_(* "-"??_)"#, r#"_(* \(#,##0.000\);_(* "-"???_)"#, r#"_(* \(#,##0.0\);_(* "-"?_)"#),
+            (r#"[<0.5]"0.0; "0.0" kg";#"#, r#"[<0.5]"0.0; "0.00" kg";#.0"#, r#"[<0.5]"0.0; "0" kg";#"#),
+            ("d-mmm-yy", "d-mmm-yy", "d-mmm-yy"),
+            ("0.0;[Red]-0.00;0", "0.00;[Red]-0.000;0.0", "0;[Red]-0.0;0"),
+            ("mm:ss.0", "mm:ss.0", "mm:ss.0"),
+            ("# ?/?", "# ?/?", "# ?/?"),
+            ("@", "@", "@"),
+        ] {
+            assert_eq!(stepped(code, "", true), more, "{code}");
+            assert_eq!(stepped(code, "", false), less, "{code}");
+        }
+        for (shown, more, less) in [("12.345", "0.0000", "0.00"), ("5", "0.0", "0"), ("", "0.0", "0"), ("1.5E+20", "0.00", "0")] {
+            assert_eq!((stepped("General", shown, true).as_str(), stepped("General", shown, false).as_str()), (more, less));
+        }
     }
 }

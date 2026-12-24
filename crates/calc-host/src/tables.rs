@@ -689,6 +689,7 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         column_formulas: vec![None; columns.len()],
         column_formats: vec![None; columns.len()],
         totals_formulas: vec![None; columns.len()],
+        sorted: Vec::new(),
         columns,
         style: TableStyle {
             name: Some("TableStyleMedium2".into()),
@@ -955,7 +956,14 @@ pub(crate) fn prepare(
                             table.totals_functions.insert(index, None);
                             table.totals_labels.insert(index, None);
                         }
+                        for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column >= start as u32) {
+                            *column += count;
+                        }
                     } else {
+                        table.sorted.retain(|(column, _)| !gone.contains(&(*column as usize)));
+                        for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column as usize >= gone.end) {
+                            *column -= count;
+                        }
                         table.columns.drain(gone.clone());
                         table.column_formulas.drain(gone.clone());
                         table.column_formats.drain(gone.clone());
@@ -2088,12 +2096,28 @@ pub(crate) fn validate_cells(
                         .unwrap();
                         let expected = calculated_input(host, table, index, row)?;
                         let proposed = proposed_at(at).unwrap_or(host.model().cell(at));
-                        let same = match (proposed, &expected) {
-                            // Whether a formula handles arrays is the cell's own; the table keeps only the text.
+                        // Whether a formula handles arrays is the cell's own; the table keeps only the text.
+                        let same = |own: Option<&CellInput>, rule: &CellInput| match (own, rule) {
                             (Some(CellInput::Formula(own)), CellInput::Formula(rule)) => own.text() == rule.text(),
                             (own, rule) => own == Some(rule),
                         };
-                        if !same {
+                        if !same(proposed, &expected) {
+                            // A cell that held something of its own keeps it where its row goes.
+                            if let Some(old) = old.filter(|old| old.column_formulas.get(index).is_some_and(Option::is_some)) {
+                                let own = |table: &Table, input: &dyn Fn(CellKey) -> Option<CellInput>| -> Result<usize, String> {
+                                    let mut count = 0;
+                                    for row in table.area.first().row() + table.header_rows..=table.area.last().row() - table.totals_rows {
+                                        let at = CellKey::new(table.sheet, row, table.area.first().column() + index as u32).unwrap();
+                                        count += usize::from(!same(input(at).as_ref(), &calculated_input(host, table, index, row)?));
+                                    }
+                                    Ok(count)
+                                };
+                                let before = own(old, &|at| host.model().cell(at).cloned())?;
+                                let after = own(table, &|at| proposed_at(at).unwrap_or(host.model().cell(at)).cloned())?;
+                                if after <= before {
+                                    break;
+                                }
+                            }
                             return Err(refusal(
                                 "Calculated-column metadata and its data formulas must change together",
                             ));
@@ -2161,7 +2185,17 @@ pub(crate) fn validate_cells(
                 };
                 if metadata_changed {
                     let next = proposed.unwrap_or(host.model().cell(at));
-                    if next != expected.as_ref() && (header || !is_total(table, index, next)) {
+                    // A total cell that said something else than its definition goes along as it is.
+                    let own = !header && old.is_some_and(|t| {
+                        let was = CellKey::new(t.sheet, t.area.last().row(), at.column()).ok().and_then(|at| host.model().cell(at));
+                        t.totals_rows > 0
+                            && t.totals_functions.get(index) == table.totals_functions.get(index)
+                            && t.totals_labels.get(index) == table.totals_labels.get(index)
+                            && t.totals_formulas.get(index) == table.totals_formulas.get(index)
+                            && was != total_input(t, index).as_ref()
+                            && !is_total(t, index, was)
+                    });
+                    if !own && next != expected.as_ref() && (header || !is_total(table, index, next)) {
                         return Err(refusal(
                             "Table definitions and header or total cells must change together",
                         ));

@@ -4,8 +4,7 @@
 //! on any other range, as Excel's do.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
-use crate::{Session, ViewCommand};
-use calc_skin::grid::Area;
+use crate::{Session, ViewCommand, edits};
 use calc_skin::{DeleteShift, InsertShift, ModelChange};
 
 pub const INSERT: &str = "classic.insert";
@@ -17,8 +16,6 @@ pub const INSERT_COLUMNS: &str = "classic.insert-columns";
 pub const DELETE_ROWS: &str = "classic.delete-rows";
 pub const DELETE_COLUMNS: &str = "classic.delete-columns";
 
-const MAX_ROWS: u32 = 1_048_576;
-const MAX_COLUMNS: u32 = 16_384;
 const SHIFT: FieldId = "shift";
 
 pub static INSERT_FAMILY: Family = Family {
@@ -122,17 +119,8 @@ fn one_area(session: Session) -> Result<Target, String> {
     Ok(target)
 }
 
-/// A range with more rows than columns shifts sideways by default; any other shifts vertically.
 fn taller(target: &Target) -> bool {
-    target.areas.first().is_some_and(|Area(first, last)| last.2 - first.2 > last.3 - first.3)
-}
-
-fn whole_rows(area: &Area) -> bool {
-    area.0.3 == 1 && area.1.3 == MAX_COLUMNS
-}
-
-fn whole_columns(area: &Area) -> bool {
-    area.0.2 == 1 && area.1.2 == MAX_ROWS
+    target.areas.first().is_some_and(edits::shifts_sideways)
 }
 
 fn insert(target: &Target, shift: InsertShift) -> calc_skin::Batch {
@@ -145,60 +133,21 @@ fn delete(target: &Target, shift: DeleteShift) -> calc_skin::Batch {
 
 /// Insert and Delete shortcuts and the ribbon's explicit whole-row and whole-column commands.
 pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
+    let edit = |id, label, chords: &[&'static str]| edits::command(view, session, id, label, chords);
     vec![
-        ViewCommand::new(view, INSERT, "Insert", &["Ctrl+Shift+=", "Ctrl+Shift++", "Ctrl++"], move |_| {
-            let target = one_area(session)?;
-            let area = target.areas[0];
-            if whole_rows(&area) && !whole_columns(&area) {
-                session.submit(insert(&target, InsertShift::EntireRow));
-            } else if whole_columns(&area) && !whole_rows(&area) {
-                session.submit(insert(&target, InsertShift::EntireColumn));
-            } else {
-                session.command(INSERT_CELLS).map_err(|error| format!("{error:?}"))?;
-            }
-            Ok(())
-        })
-        .when("mode:ready && writable"),
-        ViewCommand::new(view, DELETE, "Delete", &["Ctrl+-"], move |_| {
-            let target = one_area(session)?;
-            let area = target.areas[0];
-            if whole_rows(&area) && !whole_columns(&area) {
-                session.submit(delete(&target, DeleteShift::EntireRow));
-            } else if whole_columns(&area) && !whole_rows(&area) {
-                session.submit(delete(&target, DeleteShift::EntireColumn));
-            } else {
-                session.command(DELETE_CELLS).map_err(|error| format!("{error:?}"))?;
-            }
-            Ok(())
-        })
-        .when("mode:ready && writable"),
-        ViewCommand::new(view, INSERT_ROWS, "Insert Sheet Rows", &[], move |_| {
-            session.submit(insert(&one_area(session)?, InsertShift::EntireRow));
-            Ok(())
-        })
-        .when("mode:ready && writable"),
-        ViewCommand::new(view, INSERT_COLUMNS, "Insert Sheet Columns", &[], move |_| {
-            session.submit(insert(&one_area(session)?, InsertShift::EntireColumn));
-            Ok(())
-        })
-        .when("mode:ready && writable"),
-        ViewCommand::new(view, DELETE_ROWS, "Delete Sheet Rows", &[], move |_| {
-            session.submit(delete(&one_area(session)?, DeleteShift::EntireRow));
-            Ok(())
-        })
-        .when("mode:ready && writable"),
-        ViewCommand::new(view, DELETE_COLUMNS, "Delete Sheet Columns", &[], move |_| {
-            session.submit(delete(&one_area(session)?, DeleteShift::EntireColumn));
-            Ok(())
-        })
-        .when("mode:ready && writable"),
+        edit(INSERT, "Insert", &["Ctrl+Shift+=", "Ctrl+Shift++", "Ctrl++"]),
+        edit(DELETE, "Delete", &["Ctrl+-"]),
+        edit(INSERT_ROWS, "Insert Sheet Rows", &[]),
+        edit(INSERT_COLUMNS, "Insert Sheet Columns", &[]),
+        edit(DELETE_ROWS, "Delete Sheet Rows", &[]),
+        edit(DELETE_COLUMNS, "Delete Sheet Columns", &[]),
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use calc_skin::grid::{Key, Sheet};
+    use calc_skin::grid::{Area, Key, Sheet};
     use calc_skin::{Change, Revision, WorkbookId};
 
     fn target(first: (u32, u32), last: (u32, u32)) -> Target {
@@ -259,8 +208,5 @@ mod tests {
             selected: tall.areas[0],
             shift: DeleteShift::EntireRow,
         })]);
-        assert!(whole_rows(&Area(Key(0, 1, 3, 1), Key(0, 1, 4, MAX_COLUMNS))));
-        assert!(whole_columns(&Area(Key(0, 1, 1, 2), Key(0, 1, MAX_ROWS, 2))));
-        assert!(!whole_rows(&tall.areas[0]) && !whole_columns(&tall.areas[0]));
     }
 }

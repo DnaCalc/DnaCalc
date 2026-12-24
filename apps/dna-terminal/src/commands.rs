@@ -1,28 +1,31 @@
-//! What each command does in this window. Its name, its condition and its keys are the installation's: a command that
-//! is not here is known all the same, and says that the terminal cannot do it yet.
+//! What each command does in this window. One that is an edit of the selection does what `dna_skin_runtime::edits` says;
+//! the others are here. Its name, its condition and its keys are the installation's: a command that has no handler is
+//! known all the same, and says that the terminal cannot do it yet.
 
-use crate::clipboard::special;
 use crate::window::{TabRun, Window};
-use calc_skin::address::address;
 use calc_skin::grid::{Area, Direction, Key, Sheet, expand_for_merges};
 use calc_skin::{
-    BorderSide, BorderStroke, CalculationMode, CellFormatting, ClearWhat, DeleteShift, FillDirection, FindLookIn, FindOptions,
-    FindOrder, FindScope, FindWithin, FreezeBand, InsertShift, Interest, LimitedKey, ModelChange, NumberFormatShortcut,
-    Operation, PastePart, Provenance, RawValue, RowSort, Selection, SheetBoundary, SourceRef, SpecialCells, Stamp, Target,
-    UnderlineStyle, ValueKinds, query,
+    CellFormatting, Coverage, DeleteShift, FindLookIn, FindOptions, FindOrder, FindScope, FindWithin,
+    InsertShift, Interest, LimitedKey, ModelChange, Operation, PasteContents, Provenance, RawValue, RowSort, Selection,
+    SheetBoundary, SpecialCells, Target, query,
 };
 use dna_skin_runtime::client::{Changes, Client, Seam};
 use dna_skin_runtime::commands::{About, CommandId, CommandSpec, CommandTable, Keymap, Layer, When};
+use dna_skin_runtime::edits::{self, Edit, Given, Merge, Plan, Rule};
 use dna_skin_runtime::movement::{
-    LAST_COLUMN, LAST_ROW, Walk, column_selection_rows, merge_at, next_cell, rectangle, row_selection_columns, shift_corner,
+    Walk, column_selection_rows, merge_at, next_cell, rectangle, row_selection_columns, shift_corner,
 };
+use dna_skin_runtime::totals::{self, Place};
 use dna_skin_runtime::view::Installed;
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The command that opens the palette.
 pub(crate) const PALETTE: &str = "shell.search";
 
 type Run = Box<dyn Fn(&Window) -> Result<(), String>>;
+/// The same for a command with an argument.
+type Edits = Box<dyn Fn(&Window, &Value) -> Done>;
 type Done = Result<(), String>;
 
 /// Every command and key of the installation, with what this window does for them.
@@ -37,11 +40,16 @@ pub(crate) fn installed(window: &Window, installed: &Installed) -> (CommandTable
             state: None,
             about: About { args: installed.commands[id].clone(), ..About::default() },
         };
-        match handlers.remove(id.as_str()) {
+        let label = about.label.clone();
+        let handler = handlers.remove(id.as_str()).map(|run| Box::new(move |window: &Window, _: &Value| run(window)) as Edits)
+            .or_else(|| shared(id, label));
+        match handler {
             Some(run) => {
                 // Not a clone of the window: the window owns the table.
                 let window = window.downgrade();
-                commands.register(spec, move |_| window.upgrade().map_or(Ok(()), |window| run(&window)));
+                commands.register(spec, move |invocation| {
+                    window.upgrade().map_or(Ok(()), |window| run(&window, &invocation.args))
+                });
             }
             None => commands.declare(spec),
         }
@@ -60,6 +68,53 @@ pub(crate) fn installed(window: &Window, installed: &Installed) -> (CommandTable
         keymap.bind(Layer::View, When::parse("mode:ready").expect("a condition"), chord, CommandId::from(PALETTE));
     }
     (commands, keymap)
+}
+
+/// What the tables of all windows say of a command.
+fn shared(id: &str, label: String) -> Option<Edits> {
+    if let Some(rule) = edits::rule(id) {
+        let step = edits::step_name(id, &label).to_owned();
+        let after = unseen(id).map(|when| format!("{label}: done. {when}"));
+        return Some(Box::new(move |window, args| {
+            window.edit(&step, &rule, args)?;
+            if let Some(after) = &after {
+                window.say(after);
+            }
+            Ok(())
+        }));
+    }
+    let run: Run = if let Some(kind) = edits::special_cells(id) {
+        Box::new(move |window| {
+            let active = window.active().ok_or(NO_CELL)?;
+            window.ask(query::SpecialCellsOf { areas: window.areas(), active, kind: kind.clone() }, |window, found| {
+                window.select(found.body.active, found.body.areas);
+            });
+            Ok(())
+        })
+    } else if let Some(function) = totals::function(id) {
+        Box::new(move |window| window.total(function))
+    } else if let Some(contents) = edits::pasted(id) {
+        Box::new(move |window| window.paste_part(&label, contents))
+    } else if let Some(merge) = edits::merge(id) {
+        Box::new(move |window| window.merge(merge))
+    } else {
+        return None;
+    };
+    Some(Box::new(move |window, _| run(window)))
+}
+
+/// Where a change shows that a terminal does not draw.
+fn unseen(id: &str) -> Option<&'static str> {
+    match id {
+        "grid.zoom" | "grid.zoom-in" | "grid.zoom-out" | "grid.toggle-gridlines" | "grid.toggle-headings" | "grid.toggle-outline-symbols"
+        | "grid.view-normal" | "grid.view-page-layout" | "grid.view-page-break-preview" => Some("It shows in a window, not in the terminal."),
+        "classic.page-portrait" | "classic.page-landscape" | "classic.margins-normal" | "classic.margins-wide" | "classic.margins-narrow"
+        | "classic.paper-size" | "classic.fit-width" | "classic.fit-height" | "classic.print-scale" | "classic.print-gridlines"
+        | "classic.print-headings" | "classic.set-print-area" | "classic.add-print-area" | "classic.clear-print-area" => {
+            Some("It shows when the sheet is printed.")
+        }
+        _ => None,
+    }
 }
 
 fn handlers() -> BTreeMap<&'static str, Run> {
@@ -148,27 +203,6 @@ fn moving(add: &mut dyn FnMut(&'static str, Run)) {
         let next = corners.into_iter().cycle().skip(at + 1).take(4).find(|corner| *corner != active);
         told(window.select(next.unwrap_or(active), areas))
     }));
-    const ALL: ValueKinds = ValueKinds { numbers: true, text: true, logicals: true, errors: true };
-    for (id, kind) in [
-        ("grid.select-all", SpecialCells::CurrentRegionOrSheet),
-        ("grid.select-current-region", SpecialCells::CurrentRegion),
-        ("grid.select-visible", SpecialCells::VisibleCellsOnly),
-        ("grid.select-formulas", SpecialCells::Formulas(ALL)),
-        ("grid.select-constants", SpecialCells::Constants(ALL)),
-        ("grid.select-notes", SpecialCells::Notes),
-        ("grid.select-direct-precedents", SpecialCells::Precedents { all_levels: false }),
-        ("grid.select-all-precedents", SpecialCells::Precedents { all_levels: true }),
-        ("grid.select-direct-dependents", SpecialCells::Dependents { all_levels: false }),
-        ("grid.select-all-dependents", SpecialCells::Dependents { all_levels: true }),
-    ] {
-        add(id, Box::new(move |window| {
-            let active = window.active().ok_or(NO_CELL)?;
-            window.ask(query::SpecialCellsOf { areas: window.areas(), active, kind }, |window, found| {
-                window.select(found.body.active, found.body.areas);
-            });
-            Ok(())
-        }));
-    }
     add("sheet.next", Box::new(|window| window.step_sheet(true)));
     add("sheet.previous", Box::new(|window| window.step_sheet(false)));
     add("classic.go-to", Box::new(|window| {
@@ -216,139 +250,28 @@ fn editing(add: &mut dyn FnMut(&'static str, Run)) {
     add("grid.anchor-reference", Box::new(|window| told(window.cycle_reference())));
     add("grid.copy-formula-above", Box::new(|window| window.copy_from_above(false)));
     add("grid.copy-value-above", Box::new(|window| window.copy_from_above(true)));
-    add("grid.clear-contents", Box::new(|window| {
-        window.submit("Clear Contents", vec![ModelChange::ClearContents { areas: window.some_areas()? }])
-    }));
-    for (id, label, what) in [
-        ("grid.clear-all", "Clear All", ClearWhat::All),
-        ("grid.clear-formats", "Clear Formats", ClearWhat::Formats),
-    ] {
-        add(id, Box::new(move |window| window.submit(label, vec![ModelChange::Clear { areas: window.some_areas()?, what }])));
-    }
-    for (id, label, direction) in [
-        ("grid.fill-down", "Fill Down", FillDirection::Down),
-        ("grid.fill-right", "Fill Right", FillDirection::Right),
-        ("grid.fill-up", "Fill Up", FillDirection::Up),
-        ("grid.fill-left", "Fill Left", FillDirection::Left),
-    ] {
-        add(id, Box::new(move |window| window.submit(label, vec![ModelChange::FillRange { selected: window.one_area()?, direction }])));
-    }
-    add("grid.flash-fill", Box::new(|window| {
-        let batch = window.batch("Flash Fill", vec![ModelChange::FlashFill { selected: window.one_area()? }])?;
-        told(window.update(|client| client.submit_for_review(batch)))
-    }));
-    for (id, function) in [
-        ("grid.auto-sum", "SUM"),
-        ("grid.auto-average", "AVERAGE"),
-        ("grid.auto-count", "COUNT"),
-        ("grid.auto-max", "MAX"),
-        ("grid.auto-min", "MIN"),
-    ] {
-        add(id, Box::new(move |window| window.total(function)));
-    }
     add("classic.copy-cells", Box::new(Window::copy));
     add("classic.cut-cells", Box::new(Window::cut));
-    for (id, label, part, transpose) in [
-        ("classic.paste-all", "Paste", PastePart::All, false),
-        ("classic.paste-values", "Paste Values", PastePart::Values, false),
-        ("classic.paste-formulas", "Paste Formulas", PastePart::Formulas, false),
-        ("classic.paste-formatting", "Paste Formatting", PastePart::Formats, false),
-        ("classic.paste-transpose", "Paste Transpose", PastePart::All, true),
-    ] {
-        add(id, Box::new(move |window| {
-            if window.paste_cells(label, special(part, transpose))? { Ok(()) } else { Err("Copy worksheet cells before pasting.".into()) }
-        }));
-    }
     add("classic.paste-special", Box::new(|window| {
-        const CHOICES: [(&str, PastePart, bool); 6] = [
-            ("All", PastePart::All, false),
-            ("Values", PastePart::Values, false),
-            ("Formulas", PastePart::Formulas, false),
-            ("Number formats and values", PastePart::ValuesAndNumberFormats, false),
-            ("Look: the formats only", PastePart::Formats, false),
-            ("Transpose", PastePart::All, true),
+        // The parts by the commands that paste them.
+        const CHOICES: [(&str, &str); 8] = [
+            ("All", "classic.paste-all"),
+            ("Values", "classic.paste-values"),
+            ("Formulas", "classic.paste-formulas"),
+            ("Values and number formats", "classic.paste-values-number-formats"),
+            ("Formulas and number formats", "classic.paste-formulas-number-formats"),
+            ("Look: the formats only", "classic.paste-formatting"),
+            ("All except borders", "classic.paste-no-borders"),
+            ("Transpose", "classic.paste-transpose"),
         ];
-        window.ask_choice("Paste Special", &CHOICES.map(|(label, ..)| label), 1, |window, chosen| {
-            let (_, part, transpose) = CHOICES[chosen];
-            if window.paste_cells("Paste Special", special(part, transpose))? { Ok(()) } else { Err("Copy worksheet cells before pasting.".into()) }
+        window.ask_choice("Paste Special", &CHOICES.map(|(label, _)| label), 1, |window, chosen| {
+            window.paste_part("Paste Special", edits::pasted(CHOICES[chosen].1).expect("a command that pastes"))
         });
         Ok(())
     }));
 }
 
 fn formatting(add: &mut dyn FnMut(&'static str, Run)) {
-    for (id, label, code, number_shortcut) in [
-        ("grid.format-general", "Apply General Format", "General", None),
-        ("grid.format-number", "Apply Number Format", "#,##0.00", None),
-        ("grid.format-percentage", "Apply Percentage Format", "0%", None),
-        ("grid.format-scientific", "Apply Scientific Format", "0.00E+00", None),
-        ("grid.format-currency", "Apply Currency Format", "$#,##0.00_);($#,##0.00)", Some(NumberFormatShortcut::Currency)),
-        ("grid.format-date", "Apply Date Format", "d-mmm-yy", Some(NumberFormatShortcut::Date)),
-        ("grid.format-time", "Apply Time Format", "h:mm AM/PM", Some(NumberFormatShortcut::Time)),
-    ] {
-        add(id, Box::new(move |window| {
-            window.format(label, CellFormatting { number_format: Some(code.into()), number_shortcut, ..Default::default() })
-        }));
-    }
-    type Toggle = fn(&CellFormatting) -> Option<CellFormatting>;
-    let toggles: [(&'static str, &'static str, Toggle); 5] = [
-        ("grid.bold", "Bold", |now| Some(CellFormatting { bold: Some(!now.bold?), ..Default::default() })),
-        ("grid.italic", "Italic", |now| Some(CellFormatting { italic: Some(!now.italic?), ..Default::default() })),
-        ("grid.underline", "Underline", |now| {
-            let line = if now.underline? == UnderlineStyle::None { UnderlineStyle::Single } else { UnderlineStyle::None };
-            Some(CellFormatting { underline: Some(line), ..Default::default() })
-        }),
-        ("grid.strikethrough", "Strikethrough", |now| {
-            Some(CellFormatting { strikethrough: Some(!now.strikethrough?), ..Default::default() })
-        }),
-        ("grid.wrap-text", "Wrap Text", |now| Some(CellFormatting { wrap: Some(!now.wrap?), ..Default::default() })),
-    ];
-    for (id, label, toggle) in toggles {
-        add(id, Box::new(move |window| {
-            let (areas, active) = (window.some_areas()?, window.active().ok_or(NO_CELL)?);
-            window.ask(query::CellFormatFor { areas, active }, move |window, answer| {
-                // Where the cells differ, all of them get the opposite of the active one, as in Excel.
-                let facts = answer.body;
-                let next = toggle(&facts.common).or_else(|| facts.active_format.as_deref().and_then(toggle));
-                if let Some(Err(reason)) = next.map(|format| window.format(label, format)) {
-                    window.say(reason);
-                }
-            });
-            Ok(())
-        }));
-    }
-    type Border = fn(Area) -> ModelChange;
-    let borders: [(&'static str, &'static str, Border); 8] = [
-        ("grid.all-borders", "All Borders", |selected| ModelChange::SetAllBorders { selected }),
-        ("grid.outline-border", "Outline Border", |selected| ModelChange::SetOutlineBorder { selected }),
-        ("grid.no-border", "No Border", |selected| ModelChange::ClearBorders { selected }),
-        ("grid.top-border", "Top Border", |selected| ModelChange::SetSideBorder { selected, side: BorderSide::Top }),
-        ("grid.bottom-border", "Bottom Border", |selected| ModelChange::SetSideBorder { selected, side: BorderSide::Bottom }),
-        ("grid.left-border", "Left Border", |selected| ModelChange::SetSideBorder { selected, side: BorderSide::Left }),
-        ("grid.right-border", "Right Border", |selected| ModelChange::SetSideBorder { selected, side: BorderSide::Right }),
-        ("grid.top-double-bottom-border", "Top and Double Bottom Border", |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: true, bottom: BorderStroke::Double }
-        }),
-    ];
-    for (id, label, border) in borders {
-        add(id, Box::new(move |window| window.submit(label, vec![border(window.one_area()?)])));
-    }
-    for (id, label, rows, hidden) in [
-        ("grid.hide-rows", "Hide Rows", true, true),
-        ("grid.unhide-rows", "Unhide Rows", true, false),
-        ("grid.hide-columns", "Hide Columns", false, true),
-        ("grid.unhide-columns", "Unhide Columns", false, false),
-    ] {
-        add(id, Box::new(move |window| {
-            let sheet = window.active_sheet().ok_or(NO_CELL)?;
-            let bands = window.bands(rows)?;
-            window.submit(label, vec![if rows {
-                ModelChange::SetRowsHidden { sheet, bands, hidden }
-            } else {
-                ModelChange::SetColumnsHidden { sheet, bands, hidden }
-            }])
-        }));
-    }
     add("classic.column-width", Box::new(|window| {
         let (layout, at) = (window.layout().ok_or(LOADING)?, window.active().ok_or(NO_CELL)?);
         window.ask_line("Column width in characters", layout.width(at.3).saturating_sub(1).to_string(), |window, text| {
@@ -358,51 +281,23 @@ fn formatting(add: &mut dyn FnMut(&'static str, Run)) {
         });
         Ok(())
     }));
-    for (id, band) in [
-        ("grid.freeze-panes", None),
-        ("grid.freeze-top-row", Some(FreezeBand::TopRow)),
-        ("grid.freeze-first-column", Some(FreezeBand::FirstColumn)),
+    for (id, label) in [
+        ("classic.group-cells", "Group"),
+        ("classic.ungroup-cells", "Ungroup"),
+        ("classic.show-detail-cells", "Show Detail"),
+        ("classic.hide-detail-cells", "Hide Detail"),
     ] {
         add(id, Box::new(move |window| {
-            let (at, stamp) = window.here()?;
-            let off_origin = window.layout().ok_or(LOADING)?.first != (1, 1);
-            let workbook = stamp.workbook;
-            told(window.operate(match band {
-                Some(band) => Operation::FreezeLeadingBand { workbook, at, band, off_origin },
-                None => Operation::ToggleFreezePanes { workbook, at, off_origin },
-            }))
+            let area = window.one_area()?;
+            window.ask_choice(label, &["Rows", "Columns"], 0, move |window, chosen| {
+                window.submit(label, vec![edits::outlined(id, area, chosen == 0).expect("a question about rows or columns")])
+            });
+            Ok(())
         }));
     }
-    add("grid.toggle-formulas", Box::new(|window| {
-        let (at, stamp) = window.here()?;
-        told(window.operate(Operation::ToggleFormulas { workbook: stamp.workbook, sheet: Sheet(at.0, at.1) }))
-    }));
-    add("grid.toggle-filter", Box::new(|window| {
-        window.submit("Toggle Filter", vec![ModelChange::ToggleAutoFilter { selected: window.one_area()? }])
-    }));
 }
 
 fn workbook(add: &mut dyn FnMut(&'static str, Run)) {
-    add("calc.calculate", Box::new(|window| told(window.operate(Operation::Calculate { scope: SourceRef::Workbook }))));
-    add("calc.calculate-sheet", Box::new(|window| {
-        let scope = SourceRef::Sheet(window.active_sheet().ok_or(NO_CELL)?);
-        told(window.operate(Operation::Calculate { scope }))
-    }));
-    add("calc.calculate-full", Box::new(|window| told(window.operate(Operation::CalculateFull))));
-    add("calc.calculate-rebuild", Box::new(|window| told(window.operate(Operation::CalculateRebuild))));
-    for (id, mode) in [
-        ("calc.automatic", CalculationMode::Automatic),
-        ("calc.partial", CalculationMode::ExceptTables),
-        ("calc.manual", CalculationMode::Manual),
-    ] {
-        add(id, Box::new(move |window| told(window.operate(Operation::SetCalculation(mode)))));
-    }
-    add("grid.insert-worksheet", Box::new(|window| {
-        window.submit("Insert Worksheet", vec![ModelChange::InsertWorksheetBefore { before: window.active_sheet().ok_or(NO_CELL)? }])
-    }));
-    add("grid.new-worksheet", Box::new(|window| {
-        window.submit("Insert Worksheet", vec![ModelChange::InsertWorksheetAfter { after: window.active_sheet().ok_or(NO_CELL)? }])
-    }));
     add("sheet.rename", Box::new(|window| {
         let sheet = window.active_sheet().ok_or(NO_CELL)?;
         let name = window.summary().and_then(|book| book.sheets.into_iter().find(|each| each.sheet == sheet)).map(|each| each.name);
@@ -418,19 +313,13 @@ fn workbook(add: &mut dyn FnMut(&'static str, Run)) {
         });
         Ok(())
     }));
-    for (id, shift) in [("classic.insert-rows", InsertShift::EntireRow), ("classic.insert-columns", InsertShift::EntireColumn)] {
-        add(id, Box::new(move |window| window.submit("Insert", vec![ModelChange::InsertCells { selected: window.one_area()?, shift }])));
-    }
-    for (id, shift) in [("classic.delete-rows", DeleteShift::EntireRow), ("classic.delete-columns", DeleteShift::EntireColumn)] {
-        add(id, Box::new(move |window| window.submit("Delete", vec![ModelChange::DeleteCells { selected: window.one_area()?, shift }])));
-    }
-    add("classic.insert", Box::new(|window| {
+    add("classic.insert-cells", Box::new(|window| {
         const SHIFTS: [InsertShift; 4] = [InsertShift::Right, InsertShift::Down, InsertShift::EntireRow, InsertShift::EntireColumn];
         window.shift_cells("Insert", ["Shift cells right", "Shift cells down", "Entire row", "Entire column"], |selected, chosen| {
             ModelChange::InsertCells { selected, shift: SHIFTS[chosen] }
         })
     }));
-    add("classic.delete", Box::new(|window| {
+    add("classic.delete-cells", Box::new(|window| {
         const SHIFTS: [DeleteShift; 4] = [DeleteShift::Left, DeleteShift::Up, DeleteShift::EntireRow, DeleteShift::EntireColumn];
         window.shift_cells("Delete", ["Shift cells left", "Shift cells up", "Entire row", "Entire column"], |selected, chosen| {
             ModelChange::DeleteCells { selected, shift: SHIFTS[chosen] }
@@ -439,6 +328,12 @@ fn workbook(add: &mut dyn FnMut(&'static str, Run)) {
     for (id, label, descending) in [("classic.sort-ascending", "Sort Ascending", false), ("classic.sort-descending", "Sort Descending", true)] {
         add(id, Box::new(move |window| window.sort(label, descending)));
     }
+    add("view.app", Box::new(|window| if window.in_app() { Ok(()) } else { window.open_app(false) }));
+    for id in ["view.classic", "view.back-to-grid"] {
+        add(id, Box::new(|window| told(window.close_app())));
+    }
+    add("app.apply-inputs", Box::new(Window::apply_app));
+    add("app.discard-inputs", Box::new(|window| told(window.discard_app())));
     add(PALETTE, Box::new(|window| told(window.open(crate::ask::Ask::Palette { text: String::new(), selected: 0 }))));
     add("shell.help", Box::new(|window| told(window.open(crate::ask::Ask::Help { from: 0 }))));
     add("file.save", Box::new(|window| match window.host(|host| host.location()) {
@@ -489,10 +384,6 @@ impl Window {
         Ok(())
     }
 
-    fn here(&self) -> Result<(Key, Stamp), String> {
-        Ok((self.active().ok_or(NO_CELL)?, self.stamp().ok_or("The workbook is unavailable.")?))
-    }
-
     fn some_areas(&self) -> Result<Vec<Area>, String> {
         Some(self.areas()).filter(|areas| !areas.is_empty()).ok_or_else(|| "Select worksheet cells first.".into())
     }
@@ -509,8 +400,80 @@ impl Window {
         Ok(self.some_areas()?.iter().map(|area| if rows { (area.0.2, area.1.2) } else { (area.0.3, area.1.3) }).collect())
     }
 
+    /// Makes an edit of the table that all windows share.
+    fn edit(&self, label: &str, rule: &Rule, args: &Value) -> Done {
+        let make = match rule {
+            Rule::Make(make) => make,
+            Rule::Format(format) => return self.format(label, format.clone()),
+            Rule::Step(step) => return self.step_format(label, *step),
+            Rule::Operate(operation) => return told(self.operate(operation.clone())),
+        };
+        let given = Given {
+            workbook: self.stamp().ok_or("The workbook is unavailable.")?.workbook,
+            sheet: self.active_sheet(),
+            at: self.active(),
+            selected: &self.areas(),
+            args,
+            geometry: &|| self.geometry(),
+            off_origin: self.layout().map(|layout| layout.first != (1, 1)),
+        };
+        match make(&given)? {
+            Edit::Nothing => Ok(()),
+            Edit::Ask(command) => self.command_result(command),
+            Edit::Change(change) => self.submit(label, vec![change]),
+            Edit::Review(change) => {
+                let batch = self.batch(label, vec![change])?;
+                told(self.update(|client| client.submit_for_review(batch)))
+            }
+            Edit::Operate(operation) => told(self.operate(operation)),
+        }
+    }
+
+    fn paste_part(&self, label: &str, contents: PasteContents) -> Done {
+        if self.paste_cells(label, contents)? { Ok(()) } else { Err("Copy worksheet cells before pasting.".into()) }
+    }
+
+    /// Merges or splits the selected cells. A merge that loses values asks first.
+    fn merge(&self, merge: Merge) -> Done {
+        let (areas, active) = (self.some_areas()?, self.active().ok_or(NO_CELL)?);
+        let done = |window: &Self, merge: Merge, areas: &[Area]| window.submit(merge.label(), vec![merge.change(areas.to_vec())]);
+        self.ask(query::CellFormatFor { areas: areas.clone(), active }, move |window, answer| match edits::plan(merge, &answer.body) {
+            Plan::Nothing => {}
+            Plan::Apply(merge) => {
+                if let Err(reason) = done(window, merge, &areas) {
+                    window.say(reason);
+                }
+            }
+            Plan::Ask(merge) => {
+                window.say(edits::MERGE_WARNING);
+                window.ask_choice("Discard the other values?", &["Cancel", merge.label()], 0, move |window, chosen| {
+                    if chosen == 1 { done(window, merge, &areas) } else { Ok(()) }
+                });
+            }
+        });
+        Ok(())
+    }
+
     fn format(&self, label: &str, format: CellFormatting) -> Done {
-        self.submit(label, vec![ModelChange::FormatCells { areas: self.some_areas()?, format: Box::new(format) }])
+        let areas = Some(self.areas()).filter(|areas| !areas.is_empty()).ok_or(edits::TO_FORMAT)?;
+        self.submit(label, vec![ModelChange::FormatCells { areas, format: Box::new(format) }])
+    }
+
+    fn step_format(&self, label: &str, step: edits::Step) -> Done {
+        let (areas, active) = (self.some_areas()?, self.active().ok_or(NO_CELL)?);
+        let label = label.to_owned();
+        self.ask(query::CellFormatFor { areas, active }, move |window, answer| {
+            // A step that finds nothing to change makes no step in the undo list.
+            let done = match edits::next_format(step, &answer.body) {
+                Some(format) if format == CellFormatting::default() => Ok(()),
+                Some(format) => window.format(&label, format),
+                None => Err(format!("{label} cannot tell what these cells have, because they differ.")),
+            };
+            if let Err(reason) = done {
+                window.say(reason);
+            }
+        });
+        Ok(())
     }
 
     fn end_mode(&self) -> bool {
@@ -738,50 +701,39 @@ impl Window {
         Ok(())
     }
 
-    /// AutoSum on one cell: a total of the numbers above it, or else of those to its left, to look at and enter.
+    /// AutoSum and its relatives: drafts the total for one cell, and enters those of a selected line of blank cells.
     fn total(&self, function: &'static str) -> Done {
-        const FARTHEST: u32 = 512;
-        let at = self.active().ok_or(NO_CELL)?;
-        if self.areas().iter().any(|area| area.0 != area.1) {
-            return Err("AutoSum in the terminal takes one cell: select the one for the total.".into());
+        let undone = |what: &str| format!("{what} cannot be done yet.");
+        match Place::of(self.active().ok_or(NO_CELL)?, &self.areas()).map_err(undone)? {
+            Place::Cell(at) => {
+                let areas: Vec<Area> = [true, false].into_iter().filter_map(|vertical| totals::before(at, vertical)).collect();
+                if areas.is_empty() {
+                    return told(self.begin(Some(totals::formula(function, at, 0, 0))));
+                }
+                self.ask(query::Cells { interest: Interest::Areas(areas) }, move |window, answer| {
+                    let count = |vertical| totals::count(at, vertical, &answer.body.cells);
+                    window.begin(Some(totals::formula(function, at, count(true), count(false))));
+                });
+            }
+            Place::Line(line) => {
+                self.ask(query::Cells { interest: Interest::Area(line.reads()) }, move |window, answer| {
+                    let totals = if answer.coverage == Coverage::Complete {
+                        line.totals(function, &answer.body.cells)
+                    } else {
+                        Err("AutoSum over so many cells")
+                    };
+                    if let Err(reason) = totals.map_err(undone).and_then(|changes| window.submit("AutoSum", changes)) {
+                        window.say(reason);
+                    }
+                });
+            }
         }
-        let back = move |vertical: bool, by: u32| if vertical { Key(at.0, at.1, at.2 - by, at.3) } else { Key(at.0, at.1, at.2, at.3 - by) };
-        let (above, left) = ((at.2 - 1).min(FARTHEST), (at.3 - 1).min(FARTHEST));
-        let areas: Vec<Area> = [(true, above), (false, left)].into_iter().filter(|(_, most)| *most > 0)
-            .map(|(vertical, most)| Area(back(vertical, most), back(vertical, 1))).collect();
-        if areas.is_empty() {
-            self.begin(Some(format!("={function}()")));
-            return Ok(());
-        }
-        self.ask(query::Cells { interest: Interest::Areas(areas) }, move |window, answer| {
-            let number = |key: Key| answer.body.cells.iter().any(|cell| {
-                cell.at == key && matches!(cell.shown.value, RawValue::Number { .. })
-                    && matches!(cell.shown.provenance, Provenance::Literal | Provenance::Calculated { .. })
-            });
-            let run = |vertical: bool, most: u32| (1..=most).take_while(|by| number(back(vertical, *by))).last();
-            let range = run(true, above).map(|count| (true, count)).or_else(|| run(false, left).map(|count| (false, count)));
-            let range = range.map_or_else(String::new, |(vertical, count)| {
-                let (first, last) = (back(vertical, count), back(vertical, 1));
-                format!("{}:{}", address(first.2, first.3), address(last.2, last.3))
-            });
-            window.begin(Some(format!("={function}({range})")));
-        });
         Ok(())
     }
 
-    /// Insert and Delete ask which way the cells shift, except for whole rows and columns.
+    /// Asks which way the cells shift.
     fn shift_cells(&self, label: &'static str, choices: [&str; 4], change: impl Fn(Area, usize) -> ModelChange + 'static) -> Done {
         let selected = self.one_area()?;
-        let whole = if (selected.0.3, selected.1.3) == (1, LAST_COLUMN) {
-            Some(2)
-        } else if (selected.0.2, selected.1.2) == (1, LAST_ROW) {
-            Some(3)
-        } else {
-            None
-        };
-        if let Some(whole) = whole {
-            return self.submit(label, vec![change(selected, whole)]);
-        }
         self.ask_choice(label, &choices, 1, move |window, chosen| window.submit(label, vec![change(selected, chosen)]));
         Ok(())
     }
@@ -824,7 +776,9 @@ impl Window {
         if its_own || !self.host(|host| host.exists(&path)) {
             return self.save_to(&path);
         }
-        self.ask_choice(&format!("{path} exists. Replace it?"), &["Cancel", "Replace"], 0, move |window, chosen| {
+        // The name alone: a whole path is often longer than the line.
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
+        self.ask_choice(&format!("{name} exists. Replace it?"), &["Cancel", "Replace"], 0, move |window, chosen| {
             if chosen == 1 { window.save_to(&path) } else { Ok(()) }
         });
         Ok(())
@@ -863,8 +817,13 @@ impl Window {
                 view.offered_path = None;
             });
             self.host(|host| host.opened(&path));
+            self.view(|view| view.app = None);
             self.tick(std::time::Duration::ZERO);
             self.show_active();
+            // The author asked for the App to open first.
+            if self.view_part().and_then(|part| part.preferred).is_some_and(|view| view.0 == crate::app::VIEW) {
+                let _ = self.open_app(false);
+            }
         }
     }
 

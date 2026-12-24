@@ -1128,6 +1128,7 @@ mod tests {
             column_formulas: vec![],
             column_formats: vec![],
             totals_formulas: vec![],
+            sorted: vec![],
             name: "T".into(),
             display_name: "T".into(),
             part: "t".into(),
@@ -1244,12 +1245,19 @@ fn edit_table_columns(
             cut(&mut table.column_formulas, a, b);
             cut(&mut table.column_formats, a, b);
             cut(&mut table.totals_formulas, a, b);
+            table.sorted.retain(|(column, _)| !(a as u32..=b as u32).contains(column));
+            for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column > b as u32) {
+                *column -= (b - a + 1) as u32;
+            }
         }
         crate::op::AxisChange::Insert => {
             if !(left < edit.first() && edit.first() <= right) {
                 return inserted;
             }
             let at = (edit.first() - left) as usize;
+            for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column >= at as u32) {
+                *column += edit.count();
+            }
             for k in 0..edit.count() as usize {
                 // Excel names a new table column after the column on its left (measured, m7-names).
                 let name = crate::table_names::added_column_name(&table.columns, at + k);

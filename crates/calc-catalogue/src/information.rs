@@ -1,4 +1,5 @@
 //! Declaration data for the existing information worksheet functions.
+use super::ContextFacility as Uses;
 use super::{
     ArgumentDemand, Availability, EntryKind, FunctionId, Notation, Parameter, ResultForm,
     WorksheetDeclaration,
@@ -88,35 +89,59 @@ const fn unary(
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
 /// Worksheet declarations in this family's member order.
 pub const ENTRIES: &[WorksheetDeclaration] = &[
-    unary(ISBLANK, "ISBLANK", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    unary(ISERR, "ISERR", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    unary(ISERROR, "ISERROR", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    unary(ISNA, "ISNA", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    unary(ISNUMBER, "ISNUMBER", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    unary(ISTEXT, "ISTEXT", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    unary(ISNONTEXT, "ISNONTEXT", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    unary(ISLOGICAL, "ISLOGICAL", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    unary(ISEVEN, "ISEVEN", NUMBER).with_three_d(super::ThreeD::new(None, Some(&[]), None))
+    unary(ISBLANK, "ISBLANK", VALUE)
+        .with_context(&[])
+        .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    unary(ISERR, "ISERR", VALUE)
+        .with_context(&[])
+        .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    unary(ISERROR, "ISERROR", VALUE)
+        .with_context(&[])
+        .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    unary(ISNA, "ISNA", VALUE)
+        .with_context(&[])
+        .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    unary(ISNUMBER, "ISNUMBER", VALUE)
+        .with_context(&[])
+        .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    unary(ISTEXT, "ISTEXT", VALUE)
+        .with_context(&[])
+        .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    unary(ISNONTEXT, "ISNONTEXT", VALUE)
+        .with_context(&[])
+        .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    unary(ISLOGICAL, "ISLOGICAL", VALUE)
+        .with_context(&[])
+        .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    unary(ISEVEN, "ISEVEN", NUMBER)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators])
+        .with_three_d(super::ThreeD::new(None, Some(&[]), None))
         .with_traits(super::EntryTraits::NONE.lift_dynamic_references()),
-    unary(ISODD, "ISODD", NUMBER).with_three_d(super::ThreeD::new(None, Some(&[]), None))
+    unary(ISODD, "ISODD", NUMBER)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators])
+        .with_three_d(super::ThreeD::new(None, Some(&[]), None))
         .with_traits(super::EntryTraits::NONE.lift_dynamic_references()),
     unary(ISREF, "ISREF", ISREF_VALUE)
+        .with_context(&[])
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(super::EntryTraits::NONE.take_reference_array()),
     // dc-b1l (Touchstone 2026-11-16, reference-arrays): ISFORMULA runs once per reference of an
     // array of references; TYPE reads each held reference as #VALUE! (the array is of type 64).
-    unary(ISFORMULA, "ISFORMULA", REFERENCE).with_context(&[super::ContextFacility::Host])
+    unary(ISFORMULA, "ISFORMULA", REFERENCE)
+        .with_context(&[Uses::Host])
         .with_three_d(super::ThreeD::new(None, Some(&[]), None))
         .with_traits(super::EntryTraits::NONE.lift_dynamic_references().lift_computed_array().shaped_by_reference()),
     unary(TYPE, "TYPE", TYPE_VALUE)
+        .with_context(&[Uses::Cells])
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(super::EntryTraits::NONE.value_error_references()),
     unary(N, "N", N_VALUE)
+        .with_context(&[Uses::Cells])
         .with_three_d(super::ThreeD::new(None, Some(&[]), None))
         .with_traits(super::EntryTraits::NONE.lift_dynamic_references()),
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: None,
+        context_facilities: Some(&[]),
         id: NA,
         spelling: "NA",
         notation: Notation::Call,
@@ -129,7 +154,9 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         demand: ArgumentDemand::Eager,
         traits: super::EntryTraits::NONE,
     },
-    unary(ERROR_TYPE, "ERROR.TYPE", ERROR_VAL).with_three_d(super::ThreeD::new(
+    unary(ERROR_TYPE, "ERROR.TYPE", ERROR_VAL)
+        .with_context(&[])
+        .with_three_d(super::ThreeD::new(
         None,
         None,
         Some(&[]),

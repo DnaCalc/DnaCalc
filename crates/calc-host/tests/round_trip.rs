@@ -24215,7 +24215,7 @@ fn dc_p1ef1_15__worksheet_rows_and_columns_go_into_tables_with_calculated_column
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let xml = part_text(&saved, &part);
     assert!(xml.contains(">C3*2</calculatedColumnFormula>"), "{xml}");
-    assert!(xml.contains(r#"<sortState ref="A4:C6"><sortCondition ref="C4:C6"/></sortState>"#), "{xml}");
+    assert!(xml.contains(r#"ref="A3:C6"><sortCondition ref="C3:C6"/></sortState>"#), "{xml}");
     assert!(xml.contains(r#"altText="Sales of the week""#), "{xml}");
     let again = session(&saved);
     let read = &again.host().model().definitions().tables()[0];
@@ -24225,12 +24225,166 @@ fn dc_p1ef1_15__worksheet_rows_and_columns_go_into_tables_with_calculated_column
     }
     assert_eq!(held(&book), before);
     assert_eq!(formula(&book, "A3"), "B3*2");
-    // A column that a formula names by its table can't be deleted yet; another one can.
-    assert!(enter(&mut book, at(s, "F1"), "=SUM(Sales[Amount])").accepted());
-    let refused = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 2, 1).unwrap()));
-    assert!(format!("{refused:?}").contains("TablePart"), "{refused:?}");
     step(&mut book, Axis::Columns, AxisChange::Delete, 1, 1);
     assert_eq!(held(&book).columns, ["Amount"]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_16__a_table_with_a_calculated_column_is_sorted_and_the_file_says_how() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, part) = create_test_table(&mut book);
+    let filled = table_action(&mut book, calc_host::TableChange::CalculatedColumn { part: part.clone(), column: 1, formula: Some("=[@Amount]*2".into()) });
+    assert!(filled.accepted(), "{filled:?}");
+    let sort = |book: &mut HostSession, descending| {
+        let revision = book.host().revision().get();
+        let done = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::SortRows {
+            area: GridArea::new(at(s, "A1"), at(s, "B3")).unwrap(),
+            keys: vec![calc_host::SortKey { column: 2, descending }],
+            header: true,
+            revision,
+        }));
+        assert!(done.accepted(), "{done:?}");
+    };
+    let shown = |book: &HostSession| ["A2", "B2", "A3", "B3"].map(|a| calculated(book.host(), at(s, a)));
+    let number = |value| Some(CalcValue::number(value));
+    sort(&mut book, true);
+    assert_eq!(shown(&book)[0], number(18.));
+    assert_eq!(shown(&book)[2], number(10.));
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, &part);
+    assert!(xml.contains(r#"ref="A2:B3"><sortCondition descending="1" ref="B2:B3"/></sortState><tableColumns"#), "{xml}");
+    let mut again = session(&saved);
+    let table = again.host().model().definitions().tables()[0].clone();
+    assert_eq!(table.sorted, [(1, true)]);
+    assert_eq!(table.column_formulas[0].as_deref(), Some("Sales[[#This Row],[Amount]]*2"));
+    // A column in front of the key moves the record along, a longer table holds more rows, and another sort takes its place.
+    let s2 = again.host().sheets()[0].id();
+    assert!(again.dispatch(SkinIntent::EditAxis(AxisEdit::new(s2, Axis::Columns, AxisChange::Insert, 2, 1).unwrap())).accepted());
+    assert_eq!(again.host().model().definitions().tables()[0].sorted, [(2, true)]);
+    assert!(again.dispatch(SkinIntent::Undo).accepted());
+    let longer = calc_host::TableChange::Resize { part: part.clone(), area: GridArea::new(at(s2, "A1"), at(s2, "B4")).unwrap() };
+    assert!(table_action(&mut again, longer).accepted());
+    let mut longer = Vec::new();
+    again.save(&SavePolicy::default(), &mut longer).unwrap();
+    assert!(part_text(&longer, &part).contains(r#"ref="A2:B4"><sortCondition descending="1" ref="B2:B4"/>"#), "{}", part_text(&longer, &part));
+    sort(&mut book, false);
+    assert_eq!(book.host().model().definitions().tables()[0].sorted, [(1, false)]);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert!(book.host().model().definitions().tables()[0].sorted.is_empty());
+    assert_eq!(shown(&book)[0], number(10.));
+}
+
+/// The worksheet column of a table's column goes: what named it says `#REF!`, in the cells and in the calculated column
+/// (Excel 16.0.20625, dc-p1ef1.16).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_16__a_deleted_table_column_leaves_ref_where_it_was_named() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (a, text) in [("A1", "Item"), ("B1", "Amount"), ("C1", "Twice"), ("A2", "x"), ("B2", "5"), ("A3", "y"), ("B3", "9")] {
+        assert!(enter(&mut book, at(s, a), text).accepted());
+    }
+    let area = GridArea::new(at(s, "A1"), at(s, "C3")).unwrap();
+    assert!(table_action(&mut book, calc_host::TableChange::Create { area, name: "Sales".into() }).accepted());
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    let fill = calc_host::TableChange::CalculatedColumn { part: part.clone(), column: 3, formula: Some("=[@Amount]*2".into()) };
+    assert!(table_action(&mut book, fill).accepted());
+    assert!(enter(&mut book, at(s, "F1"), "=SUM(Sales[Amount])").accepted());
+    assert!(enter(&mut book, at(s, "F2"), "=SUM(Sales[[Item]:[Amount]])").accepted());
+    assert!(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 2, 1).unwrap())).accepted());
+    let text = |book: &HostSession, a| calc_host::search::entry_text(book.host().model().cell(at(s, a)));
+    let held = |book: &HostSession| ["B2", "B3", "E1", "E2"].map(|a| text(book, a));
+    let wanted = ["=#REF!*2", "=#REF!*2", "=SUM(#REF!)", "=SUM(#REF!)"];
+    assert_eq!(held(&book), wanted);
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert!(part_text(&saved, &part).contains(">#REF!*2</calculatedColumnFormula>"), "{}", part_text(&saved, &part));
+    let again = session(&saved);
+    assert_eq!(held(&again), wanted);
+    assert_eq!(again.host().model().definitions().tables()[0].columns, ["Item", "Twice"]);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(text(&book, "F1"), "=SUM(Sales[Amount])");
+}
+
+/// The chart, link and note of a table go with its rows, and a formula over whole columns, a hidden row below and a sheet
+/// of notes don't stand in the way.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_16__table_rows_move_with_a_chart_a_link_and_a_note() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, part) = create_test_table(&mut book);
+    let command = |book: &mut HostSession, command| {
+        let done = book.dispatch(SkinIntent::Command(command));
+        assert!(done.accepted(), "{done:?}");
+    };
+    let revision = book.host().revision().get();
+    command(&mut book, calc_host::WorkbookCommand::ChartCreate {
+        revision,
+        area: GridArea::new(at(s, "A1"), at(s, "B3")).unwrap(),
+        kind: "column".into(),
+        rows: false,
+        headers: true,
+        categories: true,
+    });
+    let note = calc_host::ReviewAction::Create {
+        parent: None,
+        threaded: false,
+        author: "Local".into(),
+        text: "Check this".into(),
+        timestamp: String::new(),
+    };
+    assert!(review_action(&mut book, at(s, "B3"), note).accepted());
+    let link = calc_doc_model::ReviewLink {
+        area: GridArea::cell(at(s, "A3")),
+        source: None,
+        target: Some("https://example.com/second".into()),
+        location: None,
+        display: None,
+        tooltip: None,
+    };
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::ReviewLinks { sheet: s, links: vec![link] }] }).accepted());
+    assert!(enter(&mut book, at(s, "J1"), "=SUM(A:B)").accepted());
+    // Hidden by hand, far under the table.
+    let hidden = calc_doc_model::AxisFormat::default().with_hidden(true);
+    let hide = CellEdit::AxisFormat(calc_host::AxisFormatEdit::new(s, Axis::Rows, 40, hidden).unwrap());
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![hide] }).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+
+    // As made, and as opened from its file.
+    for mut book in [book, session(&saved)] {
+        let held = |book: &HostSession| {
+            let definitions = book.host().model().definitions();
+            let formulas: Vec<String> = definitions.charts(s)[0].clone().formulas_mut().map(|text| text.clone()).collect();
+            (formulas.join(" "), definitions.review_links(s)[0].area.first(), definitions.review_notes(s)[0].at, definitions.tables()[0].area.last())
+        };
+        let before = held(&book);
+        assert!(before.0.contains("$B$2:$B$3"), "{before:?}");
+        let row = GridArea::new(at(s, "A3"), at(s, "B3")).unwrap();
+        let insert = calc_host::TableChange::ShiftRow { part: part.clone(), cells: row, insert: true };
+        let done = table_action(&mut book, insert);
+        assert!(done.accepted(), "{done:?}");
+        let after = held(&book);
+        assert!(after.0.contains("$B$2:$B$4") && !after.0.contains("$B$3"), "{after:?}");
+        assert_eq!((after.1, after.2, after.3), (at(s, "A4"), at(s, "B4"), at(s, "B4")));
+        assert_eq!(calculated(book.host(), at(s, "J1")), Some(CalcValue::number(16.)));
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let again = session(&saved);
+        assert_eq!(held(&again), after);
+        assert!(again.host().model().definitions().hidden_rows(s, 40, 40).next().is_some());
+        // The link and the note of a deleted row go with it, and one Undo brings them back.
+        let delete = calc_host::TableChange::ShiftRow { part: part.clone(), cells: GridArea::new(at(s, "A4"), at(s, "B4")).unwrap(), insert: false };
+        assert!(table_action(&mut book, delete).accepted());
+        assert!(book.host().model().definitions().review_links(s).is_empty() && book.host().model().definitions().review_notes(s).is_empty());
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(held(&book), after);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(held(&book), before);
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -26088,7 +26242,7 @@ fn dc_971p_38__unknown_legacy_drawing_namespace_keeps_shift_and_sort_refusals() 
     let mut book = session(&bytes);
     let s = book.host().sheets()[0].id();
     assert!(!book.host().loaded().cell_shift_metadata_supported(s, false));
-    assert!(!book.host().loaded().cell_sort_metadata_supported(s));
+    assert!(book.host().loaded().sheet_places(s).is_none());
     assert!(enter(&mut book, at(s, "A1"), "2").accepted());
     assert!(enter(&mut book, at(s, "A2"), "1").accepted());
     let held = (book.host().revision(), book.history_depth());
@@ -26165,7 +26319,10 @@ fn dc_971p_38__complete_table_data_sort_keeps_headers_totals_and_saved_definitio
         Some(&calc_host::interpret_entry("Second").unwrap().unwrap())
     );
     assert_eq!(book.host().model().cell(at(s, "B2")), Some(&number(9.)));
-    assert_eq!(book.host().model().definitions().tables(), tables);
+    // The table is as before, with its last sort (dc-p1ef1.16).
+    let mut remembered = tables.clone();
+    remembered[0].sorted = vec![(1, true)];
+    assert_eq!(book.host().model().definitions().tables(), remembered);
     assert_eq!(
         calculated(book.host(), at(s, "B4")),
         Some(CalcValue::number(14.))
@@ -26179,7 +26336,14 @@ fn dc_971p_38__complete_table_data_sort_keeps_headers_totals_and_saved_definitio
     assert!(book.dispatch(SkinIntent::Redo).accepted());
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
-    assert_eq!(part_text(&saved, &part), part_text(&before, &part));
+    let written = |bytes: &[u8]| {
+        let xml = part_text(bytes, &part);
+        let (from, to) = (xml.find("<sortState").unwrap(), xml.find("</sortState>").unwrap() + "</sortState>".len());
+        (xml[from..to].to_owned(), format!("{}{}", &xml[..from], &xml[to..]))
+    };
+    let (first_sort, rest) = written(&saved);
+    assert!(first_sort.contains(r#"ref="A2:B3"><sortCondition descending="1" ref="B2:B3"/>"#), "{first_sort}");
+    assert_eq!(rest, part_text(&before, &part));
     let mut reopened = session(&saved);
     let r = reopened.host().sheets()[0].id();
     let done = sort(
@@ -26197,11 +26361,14 @@ fn dc_971p_38__complete_table_data_sort_keeps_headers_totals_and_saved_definitio
         assert!(!bad.accepted(), "{bad:?}");
         assert_eq!(held, (reopened.host().revision(), reopened.history_depth()));
         assert_eq!(reopened.host().model().cell(at(r, "B2")), Some(&number(5.)));
-        assert_eq!(reopened.host().model().definitions().tables(), tables);
+        remembered[0].sorted = vec![(1, false)];
+        assert_eq!(reopened.host().model().definitions().tables(), remembered);
     }
     let mut twice = Vec::new();
     reopened.save(&SavePolicy::default(), &mut twice).unwrap();
-    assert_eq!(part_text(&twice, &part), part_text(&saved, &part));
+    let (second_sort, same) = written(&twice);
+    assert!(second_sort.contains(r#"<sortCondition ref="B2:B3"/>"#), "{second_sort}");
+    assert_eq!(same, rest);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -26221,7 +26388,6 @@ fn dc_971p_38__table_source_identities_relationships_and_unread_fields_refuse_at
             "<table ",
             "<table xmlns:v=\"urn:retained\" v:rowOrigin=\"2\" ",
         ),
-        ("</table>", "<sortState ref=\"A2:B3\"/></table>"),
         (" id=\"2\"", " id=\"1\""),
     ] {
         inputs.push(package_with_part_from(&saved, &part, |xml| {
@@ -26282,6 +26448,16 @@ fn dc_971p_38__table_source_identities_relationships_and_unread_fields_refuse_at
             header: true,
             revision: held.0.get(),
         }));
+        // A query's own part names its fields and no cell, so its table sorts.
+        if existing_wire_support::parse_zip(&bytes).entries.iter().any(|entry| entry.name == "xl/queryTables/retained.xml") {
+            assert!(result.accepted(), "{result:?}");
+            let mut kept = Vec::new();
+            book.save(&SavePolicy::default(), &mut kept).unwrap();
+            for part in [rels.as_str(), "xl/queryTables/retained.xml"] {
+                assert_eq!(part_text(&kept, part), part_text(&bytes, part));
+            }
+            continue;
+        }
         assert!(!result.accepted(), "{result:?}");
         assert_eq!(held, (book.host().revision(), book.history_depth()));
         assert_eq!(book.host().model().cell(at(s, "B2")), Some(&number(5.)));
@@ -26362,14 +26538,24 @@ fn dc_971p_38__existing_excel_table_revision_identities_survive_sorting() {
             Some(&calc_host::interpret_entry(label).unwrap().unwrap())
         );
     }
-    assert_eq!(book.host().model().definitions().tables(), tables);
+    let mut remembered = tables.clone();
+    remembered[0].sorted = vec![(1, false)];
+    assert_eq!(book.host().model().definitions().tables(), remembered);
     let mut kept = Vec::new();
     book.save(&SavePolicy::default(), &mut kept).unwrap();
-    assert_eq!(part_text(&kept, &part), source);
+    // The table part says how it was sorted, and nothing else in it changes (dc-p1ef1.16).
+    let written = part_text(&kept, &part);
+    let (from, to) = (written.find("<sortState").unwrap(), written.find("</sortState>").unwrap() + "</sortState>".len());
+    assert!(written[from..to].contains(r#"<sortCondition ref="B2:B4"/>"#), "{written}");
+    let elements = |xml: &str| xml.split('<').map(|element| element.trim_end().to_owned()).collect::<Vec<_>>();
+    assert_eq!(elements(&format!("{}{}", &written[..from], &written[to..])).len(), elements(&source).len());
+    for identity in source.match_indices("uid=\"").map(|(at, _)| &source[at..at + 44]) {
+        assert!(written.contains(identity), "{identity}");
+    }
     let reopened = session(&kept);
     let s = reopened.host().sheets()[0].id();
     assert_eq!(reopened.host().model().cell(at(s, "B2")), Some(&number(2.)));
-    assert_eq!(reopened.host().model().definitions().tables(), tables);
+    assert_eq!(reopened.host().model().definitions().tables(), remembered);
 }
 
 /// The blank package carries Excel's CompatibilityVersion 2 extension (dc-e0vif); these cases set their own.
@@ -35397,6 +35583,204 @@ fn array_form_review__stored_text_keeps_the_answers() {
         }
     }
     assert!(wrong.is_empty(), "{}\n{part}", wrong.join("\n"));
+}
+
+/// A volatile function handed on by name makes its formula volatile, as a call of it does: every calculation and
+/// every unrelated edit draws a new number, and the saved file marks the cell (Excel 16.0.20625.20232, 2026-12-24,
+/// docs/architecture/VOLATILITY.md section 3).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h25d7_7__a_volatile_function_handed_on_by_name_is_volatile() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let volatile = [
+        ("C1", "=LET(f,RAND,f())"),
+        ("D1", "=LET(f,RANDBETWEEN,f(1,1000000000))"),
+        ("E1", "=LET(f,RANDARRAY,f())"),
+        ("F1", "=LAMBDA(g,g())(RAND)"),
+        ("G1", "=MAP(A1:A3,LAMBDA(x,RAND()))"),
+        ("H1", "=C1+1"),
+    ];
+    for (cell, text) in [("A1", "1"), ("A2", "2"), ("A3", "3"), ("I1", "=MAP(A1:A3,LAMBDA(x,x))")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    enter(&mut book, at(s, "B1"), "=LET(f,ABS,f(A1))");
+    for (cell, text) in volatile {
+        enter(&mut book, at(s, cell), text);
+    }
+    let read = |book: &HostSession| {
+        volatile.map(|(cell, _)| session_calculated(book, at(s, cell)).unwrap().as_number().unwrap())
+    };
+    let changed = |before: [f64; 6], book: &HostSession, when: &str| {
+        let after = read(book);
+        for ((cell, text), (old, new)) in volatile.iter().zip(before.iter().zip(&after)) {
+            assert_ne!(old, new, "{cell} {text} {when}");
+        }
+        after
+    };
+    let first = read(&book);
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    let second = changed(first, &book, "after a calculation");
+    enter(&mut book, at(s, "Z30"), "1");
+    changed(second, &book, "after an unrelated edit");
+
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    let marked: Vec<_> = xml
+        .split("<c ")
+        .skip(1)
+        .filter(|cell| cell.contains(" ca=\"1\""))
+        .map(|cell| cell.split('"').nth(1).unwrap())
+        .collect();
+    assert_eq!(marked, ["C1", "D1", "E1", "F1", "G1", "H1"], "{xml}");
+    assert!(xml.contains("_xleta.RAND)"), "{xml}");
+}
+
+/// Which cells Excel marks volatile (`ca="1"`) when a volatile function is named but not called, or comes through a
+/// defined name (Excel 16.0.20625.20232, 2026-12-24, docs/architecture/VOLATILITY.md sections 3 and 5): one written in
+/// the cell's own formula marks it even in a branch not taken, one in a name's body once the name is evaluated.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h25d7_7__volatile_functions_behind_names_follow_excel() {
+    use calc_host::value::NameScope;
+    use calc_host::{NameEdit, WorkbookCommand};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (name, formula) in [
+        ("NmEta", "=RAND"),
+        ("NmLet", "=LET(f,RAND,f())"),
+        ("NmLam", "=LAMBDA(RAND())"),
+    ] {
+        assert!(
+            book.dispatch(SkinIntent::Command(WorkbookCommand::Name(NameEdit {
+                id: None,
+                version: None,
+                scope: NameScope::Workbook,
+                name: name.into(),
+                formula: Some(formula.into()),
+            })))
+            .accepted(),
+            "{name}"
+        );
+    }
+    // The formula, whether its value changes at every calculation, whether Excel marks it.
+    let cases = [
+        ("C1", "=LET(f,RAND,1)", false, true),
+        ("C5", "=IF(TRUE,1,LET(f,RAND,f()))", false, true),
+        ("C9", "=NmEta()", true, true),
+        ("C13", "=LET(f,NmEta,f())", true, true),
+        ("C17", "=MAP(A1:A3,LAMBDA(x,NmEta()))", true, true),
+        ("C21", "=NmLet", true, true),
+        ("C25", "=NmLam()", true, true),
+        ("C29", "=IF(TRUE,1,NmLet)", false, false),
+        ("C33", "=IF(TRUE,1,NmEta())", false, false),
+        ("C37", "=LET(f,NmEta,1)", false, true),
+        ("C41", "=RAND()", true, true),
+        ("C45", "=LET(f,ABS,f(-1))", false, false),
+        ("C49", "=IF(TRUE,1,RAND())", false, true),
+        ("C53", "=IF(TRUE,1,NmLam())", false, false),
+        ("C57", "=LET(f,NmLam,1)", false, true),
+    ];
+    for (cell, text) in [("A1", "1"), ("A2", "2"), ("A3", "3")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    for (cell, text, ..) in cases {
+        enter(&mut book, at(s, cell), text);
+    }
+    let read = |book: &HostSession| {
+        cases.map(|(cell, ..)| session_calculated(book, at(s, cell)).unwrap().as_number().unwrap())
+    };
+    let first = read(&book);
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    let second = read(&book);
+    enter(&mut book, at(s, "Z30"), "1");
+    let third = read(&book);
+    for (i, (cell, text, changes, _)) in cases.into_iter().enumerate() {
+        assert_eq!(first[i] != second[i], changes, "{cell} {text} after a calculation");
+        assert_eq!(second[i] != third[i], changes, "{cell} {text} after an unrelated edit");
+    }
+
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    for (cell, text, _, marked) in cases {
+        let from = xml.find(&format!("<c r=\"{cell}\"")).unwrap();
+        let written = &xml[from..from + xml[from..].find("</c>").unwrap()];
+        assert_eq!(written.contains(" ca=\"1\""), marked, "{text}: {written}");
+    }
+    let workbook = part_text(&saved, "xl/workbook.xml");
+    for body in [
+        ">_xleta.RAND<",
+        ">_xlfn.LET(_xlpm.f,_xleta.RAND,_xlpm.f())<",
+        ">_xlfn.LAMBDA(RAND())<",
+    ] {
+        assert!(workbook.contains(body), "{body}: {workbook}");
+    }
+}
+
+/// A name use in a branch that a cell switches: the cell is volatile, and marked in the file, only while its last
+/// evaluation used the name, also after the file is opened again (Excel 16.0.20625.20232, 2026-12-24,
+/// docs/architecture/VOLATILITY.md section 5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h25d7_7__a_condition_switches_a_volatile_name_as_in_excel() {
+    use calc_host::value::NameScope;
+    use calc_host::{NameEdit, WorkbookCommand};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    assert!(
+        book.dispatch(SkinIntent::Command(WorkbookCommand::Name(NameEdit {
+            id: None,
+            version: None,
+            scope: NameScope::Workbook,
+            name: "NmLet".into(),
+            formula: Some("=LET(f,RAND,f())".into()),
+        })))
+        .accepted()
+    );
+    // The formula, and whether Excel marks it while Z1 is TRUE; while Z1 is FALSE it marks all four.
+    let cases = [
+        ("C1", "=IF(Z1,1,NmLet)", false),
+        ("C3", "=IF(Z1,1,RAND())", true),
+        ("C5", "=IF(Z1,1,LET(f,RAND,f()))", true),
+        ("C7", "=CHOOSE(IF(Z1,1,2),1,NmLet)", false),
+    ];
+    enter(&mut book, at(s, "Z1"), "TRUE");
+    for (cell, text, _) in cases {
+        enter(&mut book, at(s, cell), text);
+    }
+    // Sets Z1, checks the values over a calculation and the marks, and returns the saved file.
+    let step = |book: &mut HostSession, condition: bool| {
+        let s = book.host().sheets()[0].id();
+        enter(book, at(s, "Z1"), if condition { "TRUE" } else { "FALSE" });
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+        let read = |book: &HostSession| {
+            cases.map(|(cell, ..)| session_calculated(book, at(s, cell)).unwrap().as_number().unwrap())
+        };
+        let before = read(book);
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        let after = read(book);
+        for (i, (cell, text, always)) in cases.into_iter().enumerate() {
+            assert_eq!(before[i] != after[i], !condition, "{text} with Z1 {condition}");
+            let from = xml.find(&format!("<c r=\"{cell}\"")).unwrap();
+            let written = &xml[from..from + xml[from..].find("</c>").unwrap()];
+            assert_eq!(
+                written.contains(" ca=\"1\""),
+                always || !condition,
+                "{text} with Z1 {condition}: {written}"
+            );
+        }
+        saved
+    };
+    for condition in [true, false, true, false] {
+        step(&mut book, condition);
+    }
+    let saved = step(&mut book, true);
+    let mut again = session(&saved);
+    step(&mut again, false);
 }
 
 /// As Excel does (docs/architecture/VOLATILITY.md, X6 and X7), a saved file marks the volatile formulas and all that

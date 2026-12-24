@@ -190,14 +190,14 @@ impl DeclarationRef {
             Self::Other(x) => x.localized_names,
         }
     }
-    /// An absent value means the complete service set has not been classified.
+    /// Every facility the entry's kernel may use; absent when calc-func runs no kernel for the entry.
     pub const fn context_facilities(self) -> Option<&'static [crate::ContextFacility]> {
         match self {
             Self::Worksheet(x) => x.context_facilities,
             Self::Other(x) => x.context_facilities,
         }
     }
-    /// Whether the classified facilities include the requested one.
+    /// Whether the entry's kernel may use `facility`; an entry without a kernel uses none itself.
     pub fn uses_context(self, facility: crate::ContextFacility) -> bool {
         self.context_facilities()
             .is_some_and(|facilities| facilities.contains(&facility))

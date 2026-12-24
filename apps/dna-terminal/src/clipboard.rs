@@ -5,6 +5,7 @@ use crate::window::Window;
 use calc_skin::clipboard::{COPY_CELL_LIMIT, Separator, decode_text, encode};
 use calc_skin::grid::{Area, Key};
 use calc_skin::{Interest, ModelChange, Operation, PasteContents, PastePart, Refusal, Revision, WorkbookId, query};
+use dna_skin_runtime::edits::special;
 use dna_skin_runtime::client::{Changes, Seam};
 
 #[derive(Default)]
@@ -23,10 +24,6 @@ struct Cut {
     workbook: WorkbookId,
     revision: Revision,
     from: Area,
-}
-
-pub(crate) fn special(part: PastePart, transpose: bool) -> PasteContents {
-    PasteContents::Special { part, transpose, skip_blanks: false, arithmetic: None }
 }
 
 impl Window {
@@ -101,7 +98,7 @@ impl Window {
                 self.refuse(Refusal::StaleSelection);
                 return Ok(true);
             }
-            if contents != special(PastePart::All, false) {
+            if contents != special(PastePart::All) {
                 return Err("Paste the cut cells before using Paste Special.".into());
             }
             let Area(first, last) = cut.from;
@@ -120,7 +117,7 @@ impl Window {
 
     /// Enter on a sheet with copied cells pastes them once, as in Excel.
     pub(crate) fn paste_once(&self) -> Result<bool, String> {
-        if self.peek(|client| client.copy_mark().is_none()) || !self.paste_cells("Paste", special(PastePart::All, false))? {
+        if self.peek(|client| client.copy_mark().is_none()) || !self.paste_cells("Paste", special(PastePart::All))? {
             return Ok(false);
         }
         self.forget_copy();
@@ -147,7 +144,7 @@ impl Window {
         }
         let ends = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n").trim_end_matches('\n').to_owned();
         let ours = self.view(|view| view.clipboard.given.as_deref().is_some_and(|given| ends(given) == ends(text)));
-        if ours && self.paste_cells("Paste", special(PastePart::All, false))? {
+        if ours && self.paste_cells("Paste", special(PastePart::All))? {
             return Ok(());
         }
         let rows = decode_text(text);

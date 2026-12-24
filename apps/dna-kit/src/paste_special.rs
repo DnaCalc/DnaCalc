@@ -3,6 +3,7 @@
 use crate::dialog::{
     self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value,
 };
+use crate::edits::{pasted, special};
 use crate::{Live, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{
@@ -27,26 +28,8 @@ const TRANSPOSE: FieldId = "paste.transpose";
 const LINK_BUTTON: FieldId = "paste.link";
 const LINK_REQUESTED: FieldId = "paste.link-requested";
 const COPY: FieldId = "paste.copy";
-const PASTE_ALL: PasteContents = PasteContents::Special {
-    part: PastePart::All,
-    transpose: false,
-    skip_blanks: false,
-    arithmetic: None,
-};
-
-const PASTE_FORMATS: PasteContents = PasteContents::Special {
-    part: PastePart::Formats,
-    transpose: false,
-    skip_blanks: false,
-    arithmetic: None,
-};
-
-const PAINT: PasteContents = PasteContents::Special {
-    part: PastePart::Painted,
-    transpose: false,
-    skip_blanks: false,
-    arithmetic: None,
-};
+const PASTE_ALL: PasteContents = special(PastePart::All);
+const PAINT: PasteContents = special(PastePart::Painted);
 
 /// Cut and Paste also work while worksheet objects are selected.
 const WITH_OBJECTS: &str = "!editing && !mode:key-tips && !mode:notebook-command && writable";
@@ -794,7 +777,8 @@ fn paste_batch(target: &Target, copy: u64, label: &str, contents: PasteContents)
 
 pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14] {
     let clipboard = session.local::<Clipboard>();
-    let paste = |id, label, chords: &[&'static str], contents| {
+    let paste = |id, label, chords: &[&'static str]| {
+        let contents = pasted(id).expect("a command that pastes");
         ViewCommand::new(view, id, label, chords, move |invocation| {
             if contents == PASTE_ALL && dialog::open(session) != Some(FAMILY.id) {
                 use crate::system_clipboard::{ERROR_ARG, TABLE_ARG, TEXT_ARG, UNREAD_ARG, read_then_paste};
@@ -832,12 +816,6 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14
             .args(crate::commands::Args::Any)
         .when(if contents == PASTE_ALL { WITH_OBJECTS } else { "mode:ready && writable" })
     };
-    let special = |part| PasteContents::Special {
-        part,
-        transpose: false,
-        skip_blanks: false,
-        arithmetic: None,
-    };
     [
         ViewCommand::new(
             view,
@@ -861,49 +839,14 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14
         .when("mode:ready && writable"),
         ViewCommand::new(view, PAINT_FORMATS, "Paint formats", &[], move |_| clipboard.paint(session))
             .when("mode:ready && writable"),
-        paste(
-            "classic.paste-values",
-            "Paste Values",
-            &["Ctrl+Shift+V"],
-            PasteContents::Values,
-        ),
-        paste(
-            "classic.paste-formulas",
-            "Paste Formulas",
-            &[],
-            PasteContents::Formulas,
-        ),
-        paste(
-            "classic.paste-transpose",
-            "Paste Transpose",
-            &[],
-            PasteContents::AllTransposed,
-        ),
-        paste("classic.paste-all", "Paste", &["Ctrl+V"], PASTE_ALL),
-        paste(
-            "classic.paste-values-number-formats",
-            "Paste Values and Number Formatting",
-            &[],
-            special(PastePart::ValuesAndNumberFormats),
-        ),
-        paste(
-            "classic.paste-formulas-number-formats",
-            "Paste Formulas and Number Formatting",
-            &[],
-            special(PastePart::FormulasAndNumberFormats),
-        ),
-        paste(
-            "classic.paste-formatting",
-            "Paste Formatting",
-            &[],
-            PASTE_FORMATS,
-        ),
-        paste(
-            "classic.paste-no-borders",
-            "Paste No Borders",
-            &[],
-            special(PastePart::AllExceptBorders),
-        ),
+        paste("classic.paste-values", "Paste Values", &["Ctrl+Shift+V"]),
+        paste("classic.paste-formulas", "Paste Formulas", &[]),
+        paste("classic.paste-transpose", "Paste Transpose", &[]),
+        paste("classic.paste-all", "Paste", &["Ctrl+V"]),
+        paste("classic.paste-values-number-formats", "Paste Values and Number Formatting", &[]),
+        paste("classic.paste-formulas-number-formats", "Paste Formulas and Number Formatting", &[]),
+        paste("classic.paste-formatting", "Paste Formatting", &[]),
+        paste("classic.paste-no-borders", "Paste No Borders", &[]),
         ViewCommand::new(
             view,
             SELECT_VALUES,
@@ -918,7 +861,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14
             },
         )
         .when("mode:ready && writable"),
-        paste(LINK, "Paste Link", &[], PasteContents::Link),
+        paste(LINK, "Paste Link", &[]),
     ]
 }
 
