@@ -226,7 +226,8 @@ pub fn relocate_formula(
 
 /// CalcFml's move of the cells of `area` so that its top-left cell is `to`, with the two sheets'
 /// names from `root`; `None` when `root` holds either sheet no more.
-fn move_edit(root: &ModelRoot, area: GridArea, to: CellKey) -> Option<StructuralEdit> {
+/// The move of the cells of `area` to `to` with the names of their sheets, for [`move_references`] and [`move_name`].
+pub fn move_edit(root: &ModelRoot, area: GridArea, to: CellKey) -> Option<StructuralEdit> {
     let name = |sheet| {
         root.sheet_by_id(sheet)
             .map(|entry| entry.name().text().to_string_lossy())
@@ -249,14 +250,13 @@ pub fn move_references(
     root: &ModelRoot,
     formula: &FormulaText,
     at: CellKey,
-    area: GridArea,
-    to: CellKey,
+    edit: &StructuralEdit,
 ) -> Option<FormulaText> {
     let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
     let moved = transform_formula(
         &text,
         at,
-        &move_edit(root, area, to)?,
+        edit,
         &SnapshotCatalog::new(root).for_formula(formula),
     )?;
     formula
@@ -272,8 +272,7 @@ pub fn move_name(
     root: &ModelRoot,
     formula: &str,
     scope: NameScope,
-    area: GridArea,
-    to: CellKey,
+    edit: &StructuralEdit,
 ) -> Option<String> {
     let sheet = match scope {
         NameScope::Sheet(sheet) => sheet,
@@ -283,7 +282,7 @@ pub fn move_name(
     transform_name(
         text,
         sheet,
-        &move_edit(root, area, to)?,
+        edit,
         &SnapshotCatalog::new(root),
     )
 }

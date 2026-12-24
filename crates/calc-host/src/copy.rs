@@ -1216,6 +1216,7 @@ pub(crate) fn move_outside_references(
     host: &HostState,
     from: GridArea,
     to: GridArea,
+    moving: &calc_fml::reference::StructuralEdit,
     definitions: &calc_doc_model::Definitions,
     edits: &mut Vec<CellEdit>,
 ) {
@@ -1236,7 +1237,7 @@ pub(crate) fn move_outside_references(
                 continue;
             }
             if let Some(moved) =
-                calc_engine::move_references(model, formula, at, from, to.first())
+                calc_engine::move_references(model, formula, at, moving)
             {
                 if let Some(array) = definitions
                     .array_containing(at)
@@ -1259,7 +1260,7 @@ pub(crate) fn move_outside_references(
     let mut moved_names: Vec<(String, calc_doc_model::NameScope, String)> = Vec::new();
     for name in definitions.name_table().definitions() {
         if let Some(formula) =
-            calc_engine::move_name(model, &name.formula, name.scope, from, to.first())
+            calc_engine::move_name(model, &name.formula, name.scope, moving)
         {
             moved_names.push((name.name.clone(), name.scope, formula.clone()));
             edits.push(CellEdit::SetName {
@@ -1465,10 +1466,11 @@ fn copy_edits_from(
             }
         }
     }
+    let moving = move_coordinates(host, from, to.first());
     let formula_text = |source: CellKey, target: CellKey, formula| {
         if cut {
             Some(
-                calc_engine::move_references(model, formula, source, from, to.first())
+                calc_engine::move_references(model, formula, source, &moving)
                     .unwrap_or_else(|| formula.clone()),
             )
         } else {
@@ -1816,7 +1818,7 @@ fn copy_edits_from(
         }
     }
     if cut {
-        move_outside_references(host, from, to, definitions, &mut edits);
+        move_outside_references(host, from, to, &moving, definitions, &mut edits);
     }
     if spliced_table.cell_formats.len() != styles_before {
         // Replaces a restored-table edit, which the mixed table extends.

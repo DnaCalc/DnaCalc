@@ -181,7 +181,7 @@
     {"args":null,"does":"Merges each selected area into one cell and centers it; over cells that are merged it splits them. Asks first when a merge would discard a value.","enabled_when":"block:grid && mode:ready && writable","id":"classic.merge-center","idMso":["MergeCenter","MergeCenterMenu"],"label":"Merge & Center"},
     {"args":null,"does":"Opens a dialog that puts the selected chart on a chart sheet of its own or on another worksheet.","enabled_when":"block:grid && !editing && writable","id":"classic.move-chart","idMso":["ChartPlacement"],"label":"Move Chart","state_binding":"chart"},
     {"args":null,"does":"Opens Move or Copy for the active sheet: where it goes, and whether as a copy.","enabled_when":"block:grid && mode:ready && writable","id":"classic.move-copy-sheet","idMso":["SheetMoveOrCopy"],"label":"Move or Copy"},
-    {"args":null,"does":"Opens Move PivotTable, which gives the PivotTable at the active cell another first cell.","enabled_when":"block:grid && mode:ready && writable","id":"classic.move-pivot","idMso":["PivotTableMove"],"label":"Move PivotTable"},
+    {"args":null,"does":"Opens Move PivotTable, which gives the PivotTable at the active cell another place, also on a new worksheet.","enabled_when":"block:grid && mode:ready && writable","id":"classic.move-pivot","idMso":["PivotTableMove"],"label":"Move PivotTable"},
     {"args":null,"chords":[{"chord":"Ctrl+F3","layer":"view","when":"block:grid && mode:ready"},{"chord":"Ctrl+F3","layer":"editor","when":"block:grid && mode:ready && editing"}],"does":"Opens the Name Manager on the workbook's defined names.","enabled_when":"block:grid && mode:ready","id":"classic.name-manager","idMso":["NameManager"],"label":"Name Manager"},
     {"args":null,"does":"Opens Style, which makes a cell style from the active cell's format, with the parts of it that are ticked. It then stands under Custom in Cell Styles.","enabled_when":"block:grid && mode:ready && writable","id":"classic.new-cell-style","idMso":["CellStyleNew"],"label":"New Cell Style"},
     {"args":null,"does":"Sets whether the outline's summary rows are below or above their detail, and its summary columns right or left of it.","enabled_when":"block:grid && mode:ready && writable","id":"classic.outline-settings","idMso":["OutlineSettings"],"label":"Group and Outline Settings"},
@@ -979,7 +979,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.68",
+  "contract": "1.69",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

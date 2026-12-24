@@ -223,7 +223,8 @@ fn moved(
     ))
     .map_err(|_| CopyRefusal::Unrelocatable { at })?;
     Ok(
-        calc_engine::move_references(model, &formula, at, from, to.first())
+        calc_engine::move_edit(model, from, to.first())
+            .and_then(|edit| calc_engine::move_references(model, &formula, at, &edit))
             .unwrap_or(formula)
             .text()
             .to_string_lossy(),

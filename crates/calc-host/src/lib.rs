@@ -396,7 +396,7 @@ mod table_look;
 pub use table_look::{StyleLook, TableLooks};
 
 pub use pivot::{
-    PivotCacheInspection, PivotDataReference, PivotFields, PivotSheet, data_reference as pivot_data_reference,
+    PivotCacheInspection, PivotDataReference, PivotFields, PivotRecords, PivotSheet, data_reference as pivot_data_reference,
     inspect_cache as inspect_pivot_cache,
     source_fields as pivot_source_fields,
 };
