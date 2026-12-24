@@ -53,13 +53,14 @@ pub(crate) fn cell(host: &HostState, at: CellKey, sorts: bool) -> Option<PivotCe
         },
         sorted: sort.sorted,
     }));
-    Some(PivotCell { value: held.value, sort })
+    Some(PivotCell { value: held.value, label: held.label, sort })
 }
 
 pub(crate) fn value_facts(host: &HostState, at: CellKey, value: u32) -> Option<PivotValueFacts> {
     let look = calc_host::pivot_value_look(host, at, value)?;
     let (show, field, item) = look.show;
     Some(PivotValueFacts {
+        number_format: look.number_format,
         shown: PivotShown {
             calculation: CALCULATIONS.iter().find(|(_, own)| *own == show).map_or(PivotCalculation::None, |(own, _)| *own),
             field,
@@ -192,11 +193,11 @@ pub(crate) fn reference(host: &HostState, at: CellKey) -> Result<String, Refusal
 pub(crate) fn change(host: &HostState, at: CellKey, change: &PivotEdit) -> Result<Vec<CellEdit>, Refusal> {
     let design = match change {
         PivotEdit::Name(name) => return calc_host::prepare_pivot_rename(host, at, name).map_err(crate::invalid),
-        PivotEdit::Value { value, summary, caption, shown } => {
+        PivotEdit::Value { value, summary, caption, shown, number_format } => {
             let change = PivotValueChange {
                 subtotal: summary.map(|summary| token(summary).to_owned()),
                 caption: caption.clone(),
-                number_format: None,
+                number_format: number_format.clone(),
                 show: shown.map(|shown| (
                     CALCULATIONS.iter().find(|(own, _)| *own == shown.calculation).map_or(PivotShowAs::Normal, |(_, show)| *show),
                     shown.field,

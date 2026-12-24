@@ -2198,19 +2198,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "[data-inspector='trace-result']",
                 "128450",
             )),
-            Action::Click("[data-command='inspector.enlarge']"),
         ],
         checks: &[
             Check::Js(
-                "enlarging the dock keeps the same cell on the Inspector stage",
-                "window.__dnaProbe().view === 'inspector' && window.__dnaProbe().active.slice(2).join(',') === '5,2'",
+                "the moved panel keeps the same cell",
+                "window.__dnaProbe().view === 'classic' && window.__dnaProbe().active.slice(2).join(',') === '5,2'",
             ),
             Check::Text(
                 "[data-inspector='trace-coverage']",
                 "25000 inspected · 126 match · 0 undetermined",
             ),
             Check::TextContains("[data-inspector='trace-result']", "128450"),
-            Check::Absent("[data-inspector-dock]"),
+            Check::Rendered("[data-inspector-dock='bottom']", true),
         ],
     },
     Case {
@@ -2264,8 +2263,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Js(
-                "undo leaves Inspector on stage",
-                "window.__dnaProbe().view === 'inspector'",
+                "undo leaves the Inspector panel open",
+                "!!document.querySelector('[data-inspector-dock]')",
             ),
             Check::Absent("[data-inspector='trace-filter']"),
             Check::TextContains("[data-inspector='trace-result']", "128450"),
@@ -2287,13 +2286,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("name-box", "Summary!F18"),
             Action::Keys("name-box", "\u{e007}"),
             Action::Wait(Check::Value("formula-bar", "=SUM(Revenue.Window)")),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Click("[data-command='inspector.details']"),
             Action::Wait(Check::TextContains(
                 "[data-inspector='saved-formula']",
                 "2401300",
             )),
-            Action::Click("[data-command='calc.calculate']"),
+            // F9: beside the grid the panel has no Calculate button of the window's bar.
+            Action::KeyChord("", "\u{e039}"),
             Action::WaitWorkbook(Check::TextContains(
                 "[data-inspector='issues-count']",
                 "1 error",
@@ -2359,7 +2359,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A1]", "5")),
             Action::Wait(Check::Value("name-box", "A2")),
             Action::Click("[data-cell=A1]"),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Click("[data-command='inspector.live']"),
             Action::Click("[data-command='inspector.record']"),
             Action::Wait(Check::TextContains(
@@ -2372,7 +2372,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A1]", "9")),
             Action::Wait(Check::Value("name-box", "A2")),
             Action::Click("[data-cell=A1]"),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
         ],
         checks: &[
             Check::TextContains("[data-inspector='recording-last']", "Last 9"),
@@ -2389,7 +2389,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A1]", "12")),
             Action::Wait(Check::Value("name-box", "A2")),
             Action::Click("[data-cell=A1]"),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Wait(Check::TextContains(
                 "[data-inspector='recording-last']",
                 "Last 9",
@@ -2417,7 +2417,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("name-box", "A2")),
             Action::Click("[data-cell=A1]"),
             Action::Wait(Check::Value("formula-bar", "=B1")),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Click("[data-command='inspector.calculation']"),
             Action::Wait(Check::Count("[data-inspector-tab='Calculation'] ol > li", 2)),
             Action::Wait(Check::TextContains(
@@ -4622,10 +4622,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "Down reaches the next child",
                 "document.activeElement.matches('[role=treeitem][aria-level=\"2\"][aria-selected=true]') && document.activeElement === document.querySelectorAll('[role=treeitem][aria-level=\"2\"]')[1]",
             )),
-            Action::Click("[data-command='inspector.enlarge']"),
             Action::Wait(Check::Js(
-                "Enlarging preserves the selected child and its open branch",
-                "window.__dnaProbe().view === 'inspector' && document.querySelector('[role=treeitem][aria-level=\"1\"][aria-expanded=true]') && document.querySelector('[role=treeitem][aria-level=\"2\"][aria-selected=true]') === document.querySelectorAll('[role=treeitem][aria-level=\"2\"]')[1]",
+                "The panel keeps the selected child and its open branch",
+                "window.__dnaProbe().view === 'classic' && document.querySelector('[role=treeitem][aria-level=\"1\"][aria-expanded=true]') && document.querySelector('[role=treeitem][aria-level=\"2\"][aria-selected=true]') === document.querySelectorAll('[role=treeitem][aria-level=\"2\"]')[1]",
             )),
             Action::Keys("[role='treeitem'][tabindex='0']", "\u{e007}"),
             Action::Wait(Check::Js(
@@ -4704,7 +4703,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("formula-bar", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=C1]", "4")),
             Action::Click("[data-cell=C1]"),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Click("[data-command='inspector.precedents']"),
             Action::Click("[data-command='inspector.trace']"),
             Action::Wait(Check::Text("[data-inspector='trace-coverage']", "2 inspected · 1 match · 0 undetermined")),
@@ -4726,7 +4725,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("formula-bar", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=D1]", "4")),
             Action::Click("[data-cell=D1]"),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Click("[data-command='inspector.precedents']"),
             Action::Click("[data-command='inspector.trace']"),
         ],
@@ -4746,7 +4745,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "The PivotTable workbook opened",
                 "[...document.querySelectorAll('.dna-book-sheets button')].some(button => button.textContent === 'Src')",
             )),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Click("[data-command='inspector.overview']"),
             Action::Click("[data-command='inspector.inspect-pivot']"),
             Action::Wait(Check::TextContains(
@@ -4759,7 +4758,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("formula-bar", "999"),
             Action::Keys("formula-bar", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=D3]", "999")),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Stale cache")),
             Action::Click("[data-command='calc.refresh-pivot']"),
             Action::WaitWorkbook(Check::TextContains("[data-inspector='pivot-freshness']", "Refresh read")),
@@ -11827,8 +11826,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::ContextClick("[data-cell=A2]", false),
             Action::Click("[data-command='grid.cell-menu-filter']"),
             Action::Wait(Check::Focused("[data-command='grid.filter-cell-value']")),
-            Action::Click("[data-command='view.inspector']"),
-            Action::Wait(Check::Js("the grid unmounts", "__dnaProbe().view === 'inspector'")),
+            Action::Click("[data-command='view.map']"),
+            Action::Wait(Check::Js("the grid unmounts", "__dnaProbe().view === 'map'")),
             Action::Click("[data-command='view.classic']"),
             Action::Wait(Check::Text("[data-cell=A2]", "Apple")),
         ],
@@ -20353,8 +20352,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc='status-chooser']", true)),
             Action::Click("[data-dnacalc='status-chooser'] [data-figure='average']"),
             Action::Keys("[data-dnacalc='status-chooser'] [data-figure='average']", "\u{e00c}"),
-            Action::Click("[data-command='view.inspector']"),
-            Action::Wait(Check::Js("Inspector is on the stage", "__dnaProbe().view === 'inspector'")),
+            Action::Click("[data-command='view.map']"),
+            Action::Wait(Check::Js("the Model map is on the stage", "__dnaProbe().view === 'map'")),
             Action::Wait(Check::Rendered("strip", true)),
             Action::Wait(Check::Absent("zoom-slider")),
             Action::Click("[data-command='shell.search']"),
@@ -20870,11 +20869,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.arrange']"),
             Action::Wait(Check::Rendered("arrange-views", true)),
-            Action::Keys("[id='arrange-notebook-up']", "\u{e007}"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Grid - Retro, Notebook, Inspector")),
+            Action::Keys("[id='arrange-map-up']", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Grid - Retro, Model map, Notebook")),
             Action::Click("[id='arrange-classic-offer']"),
             Action::Wait(Check::Js("the keys are on the question", "document.activeElement?.id === 'arrange-ask'")),
-            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[2] === 'inspector' && window.__dnaProbe().arranging.asks === 'classic'")),
+            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[2] === 'notebook' && window.__dnaProbe().arranging.asks === 'classic'")),
             Action::Click("[data-arrange=replace]"),
             Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Grid - Retro")),
             Action::Keys("[id='arrange-notebook-down']", "\u{e00c}"),
@@ -21407,25 +21406,21 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("classic-print-preview", true)),
             Action::KeyChord("", "\u{e00c}"),
             Action::Wait(Check::Absent("classic-print-preview")),
-            // A view beside it follows the selection and leaves the keys where they are.
-            Action::Click("[data-node='views']"),
-            Action::Click("[data-node='views.beside']"),
-            Action::Click("[data-node='views.beside.inspector']"),
-            Action::Wait(Check::Js("the Inspector is beside the page", "!!document.querySelector('[data-slot=companion]')")),
+            // The Inspector panel beside it follows the selection and leaves the keys where they are.
+            INSPECTOR,
             // Rows are drawn above the view as well; this one is in it.
             Action::Click("[data-dnacalc=grid] tbody tr:nth-child(18) td:nth-of-type(3)"),
             Action::KeyChord("", "\u{e015}"),
             Action::Wait(Check::Js("the Inspector names the new cell and the page has the keys", r#"(() => {
                 const cell = document.querySelector('[data-dnacalc=grid] td.dna-active')?.dataset.cell;
-                return !!cell && document.querySelector('[data-slot=companion]').textContent.includes(cell)
-                    && __dnaProbe().view === 'custom.board' && !document.activeElement.closest('[data-slot=companion]');
+                return !!cell && document.querySelector('[data-inspector-dock]').textContent.includes(cell)
+                    && __dnaProbe().view === 'custom.board' && !document.activeElement.closest('[data-inspector-dock]');
             })()"#)),
             // Going to the sheet makes it the active one, in the page's worksheet too.
             Action::Click("sheet-stage-show"),
             Action::Wait(Check::Js("the first sheet is active", "__dnaProbe().active[0] === 0")),
-            Action::Click("[data-node='views']"),
-            Action::Click("[data-node='views.beside']"),
-            Action::Click("[data-node='views.close-beside']"),
+            Action::Click("[data-inspector-dock] [data-command='inspector.dock']"),
+            Action::Wait(Check::Absent("[data-inspector-dock]")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.classic']"),
         ],
@@ -21700,8 +21695,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("formula-bar", "5"),
             Action::Keys("formula-bar", "\u{e009}\u{e007}\u{e000}"),
             Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A37")),
-            Action::Click("[data-command='inspector.enlarge']"),
-            Action::Wait(Check::Js("Inspector is the view", "__dnaProbe().view === 'inspector'")),
             Action::Wait(Check::Text("[data-inspector=readers]", "Read bySheet1!A37")),
             Action::Click("[data-inspector=readers] [data-command='inspector.reveal']"),
             Action::Wait(Check::Text("[data-inspector=reads]", "ReadsSheet1!A15Sheet1!A22")),
@@ -25925,7 +25918,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "The PivotTable workbook opened",
                 "[...document.querySelectorAll('.dna-book-sheets button')].some(button => button.textContent === 'Src')",
             )),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Click("[data-command='inspector.overview']"),
             Action::Click("[data-command='inspector.inspect-pivot']"),
             Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")),
@@ -25935,14 +25928,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("formula-bar", "999"),
             Action::Keys("formula-bar", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=D3]", "999")),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Stale cache")),
             Action::Click("[data-command='view.classic']"),
             Action::Ribbon("a", &[
                 "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu",
                 "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshAll",
             ]),
-            Action::Click("[data-command='view.inspector']"),
+            INSPECTOR,
             Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Refresh read")),
         ],
         checks: &[Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")],
@@ -26108,6 +26101,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the dialog has the choice", "__dnaProbe().dialog.fields['pivot-value.shown'] === 'none'")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
+            // Summarize Values By marks the way it sums up now, and the label row follows. Remove names the field.
+            Action::ContextClick("[data-cell=E6]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-summarize']"),
+            Action::Wait(Check::Attr("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-summarize-sum']", "aria-checked", "true")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-summarize-count']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=E6]", "4")),
+            Action::ContextClick("[data-cell=E6]", false),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-remove-field']", "Remove \u{201c}Count of Amount\u{201d}")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
+            Action::ContextClick("[data-cell=C3]", false),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-remove-field']", "Remove \u{201c}Quarter\u{201d}")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-remove-field']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=E6]", "")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
+            // The number format of the whole value field, in every cell of it.
+            Action::ContextClick("[data-cell=C4]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-number-format']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-value'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Rendered("[data-field='number.category']", true)),
+            Action::Choose("[data-field='number.category']", "Currency"),
+            Action::Wait(Check::Text("[data-dnacalc=format-sample]", "$12.00")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=E6]", "$62.00")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
             // Without the last record.
             Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableData.PivotTableEditDataSource"]),
@@ -26479,6 +26501,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
 ];
+
+/// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
+/// case that reads it has it beside the grid.
+const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", r#"(() => {
+    if (document.querySelector('[data-inspector-dock]')) return true;
+    const entry = document.querySelector("[data-node='views.tool.inspector.trace']");
+    (entry ?? document.querySelector("[data-dnacalc=view-menu] [data-node='views']")).click();
+    return false;
+})()"#));
 
 /// The dialog and recovery cases at the end of the suite.
 const DIALOG_CASES: usize = 692;

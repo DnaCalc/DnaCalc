@@ -68,10 +68,10 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Grid");
     assert_eq!(
         entries(session),
-        ["*Grid", "Grid - Retro", "Inspector", "Notebook", "Model map", "App", "App builder", "Side by side with", "Explore formula", "Inspector panel", "Customize Grid", "New view…", "Colors and spacing…", "Manage views…"]
+        ["*Grid", "Grid - Retro", "Notebook", "Model map", "App", "App builder", "Side by side with", "Explore formula", "Inspector", "Customize Grid", "New view…", "Colors and spacing…", "Manage views…"]
     );
     session.command("view.map").unwrap();
-    assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[4].clone()), ("Model map".into(), "*Model map".into()));
+    assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[3].clone()), ("Model map".into(), "*Model map".into()));
     let ledger = serde_json::from_value(json!({
         "schema": "dna.view/1", "id": "custom.ledger", "name": "Ledger", "stage": { "id": "main", "block": "grid" },
     })).unwrap();

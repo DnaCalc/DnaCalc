@@ -2,7 +2,8 @@
 
 use super::worksheet_menu::{focus_grid, focus_item_in};
 use calc_skin::{CellFilter, ModelChange, PivotCell, Refusal, address, grid::Key, query};
-use dna_kit::{InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{define_name, format_cells, hyperlink, insert_delete, protection, review}};
+use dna_kit::{worksheet_menu::Row, InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{define_name, format_cells, hyperlink, insert_delete, protection, review}};
+use std::borrow::Cow;
 use leptos::{
     ev::{MouseEvent, PointerEvent},
     leptos_dom::helpers::request_animation_frame,
@@ -14,8 +15,11 @@ use leptos::{
 const COMPONENT: &str = "worksheet-cell-menu";
 const COPY: &str = "classic.copy-cells";
 type Item = (&'static str, &'static str);
+/// An entry whose label can name what the cell shows.
+pub(super) type Entry = (&'static str, Cow<'static, str>);
 const FILTER: &str = "grid.cell-menu-filter";
 const SORT: &str = "grid.cell-menu-sort";
+const SUMMARIZE: &str = "grid.cell-menu-summarize";
 const CLEAR: &str = "grid.clear-column-filter";
 const REAPPLY: &str = "grid.reapply-filter";
 const FILTER_ITEMS: [(Item, CellFilter); 4] = [
@@ -106,8 +110,18 @@ struct Submenu {
 }
 
 impl Submenu {
-    fn items(self, session: Session) -> Vec<Item> {
-        if let Some(cell) = pivot(session) {
+    fn title(self) -> &'static str {
+        match self.parent {
+            FILTER => "Filter",
+            SUMMARIZE => "Summarize Values By",
+            _ => "Sort",
+        }
+    }
+
+    fn items(self, session: Session) -> Vec<Entry> {
+        let items = if self.parent == SUMMARIZE {
+            super::pivot_menu::summaries()
+        } else if let Some(cell) = pivot(session) {
             super::pivot_menu::sorts(&cell)
         } else if self.parent == FILTER {
             let mut items = vec![(CLEAR, "Clear Filter"), (REAPPLY, "Reapply")];
@@ -115,8 +129,15 @@ impl Submenu {
             items
         } else {
             SORT_ITEMS.to_vec()
-        }
+        };
+        items.into_iter().map(|(command, label)| (command, label.into())).collect()
     }
+}
+
+/// The entries as the menu shows them.
+fn rows(session: Session, items: impl IntoIterator<Item = Entry>) -> Vec<Row> {
+    let current = pivot(session).and_then(|cell| super::pivot_menu::summary(session, &cell));
+    items.into_iter().map(|(command, label)| Row { command, label, off: disabled(session, command), checked: Some(command) == current }).collect()
 }
 
 /// What the PivotTable says of the cell whose menu is open.
@@ -143,7 +164,7 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
                     insert_delete::DELETE => !allowed.delete_rows && !allowed.delete_columns,
                     format_cells::OPEN => !allowed.format_cells,
                     hyperlink::OPEN => menu.locked || !allowed.insert_hyperlinks,
-                    super::pivot_menu::REFRESH => true,
+                    super::pivot_menu::REFRESH | super::pivot_menu::REMOVE | SUMMARIZE => true,
                     paste_special::OPEN | "grid.clear-contents" | super::column_entries::OPEN | define_name::OPEN => menu.locked,
                     _ => false,
                 };
@@ -176,7 +197,7 @@ fn expand(session: Session, parent: &'static str, keyboard: bool) {
     {
         return;
     }
-    if !matches!(parent, FILTER | SORT) {
+    if !matches!(parent, FILTER | SORT | SUMMARIZE) {
         if !keyboard && branch.get_untracked().is_some() {
             branch.set(None);
             focus_item_in(COMPONENT, parent);
@@ -243,7 +264,7 @@ fn collapse(session: Session) -> bool {
     true
 }
 
-fn current_items(session: Session) -> Vec<Item> {
+fn current_items(session: Session) -> Vec<Entry> {
     if let Some(open) = session.mounted::<CellMenu>().1.get_untracked()
         && focused().is_some_and(|id| open.items(session).iter().any(|&(command, _)| command == id))
     {
@@ -252,8 +273,8 @@ fn current_items(session: Session) -> Vec<Item> {
     items(session).collect()
 }
 
-fn items(session: Session) -> impl Iterator<Item = (&'static str, &'static str)> {
-    let pivot = pivot(session).map(|cell| super::pivot_menu::items(session, &cell, COPY, SORT));
+fn items(session: Session) -> impl Iterator<Item = Entry> {
+    let pivot = pivot(session).map(|cell| super::pivot_menu::items(session, &cell, COPY, SORT, SUMMARIZE));
     let read_only = session
         .summary()
         .is_some_and(|book| book.capabilities.read_only);
@@ -263,13 +284,13 @@ fn items(session: Session) -> impl Iterator<Item = (&'static str, &'static str)>
         .with_untracked(|menu| menu.as_ref().and_then(|menu| menu.threaded));
     let notes = protection::sheet_allowance(session).is_none_or(|allowed| allowed.objects);
     pivot
-        .unwrap_or_else(|| ITEMS.to_vec())
+        .unwrap_or_else(|| ITEMS.map(|(command, label)| (command, label.into())).to_vec())
         .into_iter()
         .filter_map(move |(command, label)| {
             if command == review::NOTE.command {
                 return match threaded {
                     Some(true) => None,
-                    Some(false) => Some((command, "Edit Note")),
+                    Some(false) => Some((command, "Edit Note".into())),
                     None if !notes => None,
                     None => Some((command, label)),
                 };
@@ -277,7 +298,7 @@ fn items(session: Session) -> impl Iterator<Item = (&'static str, &'static str)>
             if command == review::COMMENT.command {
                 return match threaded {
                     Some(false) => None,
-                    Some(true) => Some((command, "Reply")),
+                    Some(true) => Some((command, "Reply".into())),
                     None => Some((command, label)),
                 };
             }
@@ -511,7 +532,7 @@ fn choose(session: Session, action: &'static str) -> Result<(), String> {
     if disabled(session, action).is_some() {
         return Ok(());
     }
-    if matches!(action, FILTER | SORT) {
+    if matches!(action, FILTER | SORT | SUMMARIZE) {
         expand(session, action, true);
         return Ok(());
     }
@@ -705,26 +726,21 @@ pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet
                 COMPONENT,
                 "Worksheet cell commands",
                 (menu.x, menu.y),
-                move || items(session).map(move |item| (item, disabled(session, item.0))),
+                move || rows(session, items(session)),
                 run,
                 move |id| {
-                    matches!(id, FILTER | SORT)
+                    matches!(id, FILTER | SORT | SUMMARIZE)
                         .then(|| branch.get().is_some_and(|open| open.parent == id))
                 },
                 move |id| expand(session, id, false),
             );
             let child = move || {
                 branch.get().map(|open| {
-                    let title = if open.parent == FILTER {
-                        "Filter"
-                    } else {
-                        "Sort"
-                    };
                     dna_kit::worksheet_menu::panel_with_submenus(
                         COMPONENT,
-                        title,
+                        open.title(),
                         (open.x, open.y),
-                        move || open.items(session).into_iter().map(move |item| (item, disabled(session, item.0))),
+                        move || rows(session, open.items(session)),
                         run,
                         |_| None,
                         |_| {},

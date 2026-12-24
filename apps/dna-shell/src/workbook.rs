@@ -634,6 +634,11 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
                 session.request_view(id.clone(), ViewCause::Person)
             },
         );
+        // A view that is a panel only keeps its digit: the chord opens and closes the panel.
+        let command = match view.dock().filter(|_| calc_skin::Arrangement::PANEL_ONLY.contains(&name.as_str())) {
+            Some(dock) => CommandId::from(dock.command.as_ref()),
+            None => command,
+        };
         if let Some((_, digit, ctrl_alt)) = VIEW_DIGITS.iter().find(|(view, ..)| *view == name) {
             if *ctrl_alt {
                 session.bind(Layer::Shell, When::ALWAYS, &format!("Ctrl+Alt+{digit}"), command.clone());
