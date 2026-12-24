@@ -295,6 +295,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "Operation", variant: "ControlInput", minor: 61, feature: None },
     Added { family: "ControlInput", variant: "*", minor: 61, feature: None },
     Added { family: "ControlMouse", variant: "*", minor: 61, feature: None },
+    Added { family: "Operation", variant: "UseObject", minor: 63, feature: None },
+    Added { family: "ObjectUse", variant: "*", minor: 63, feature: None },
     Added { family: "WorkbookQuery", variant: "PivotCell", minor: 64, feature: None },
     Added { family: "WorkbookQuery", variant: "PivotValue", minor: 64, feature: None },
     Added { family: "ModelChange", variant: "SortPivotFrom", minor: 64, feature: None },
