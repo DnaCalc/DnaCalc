@@ -23,7 +23,9 @@ fn the_plugin_named_in_the_ini_loads_and_the_log_rotates() {
     // SAFETY: set before the add-in set starts any thread of its own.
     unsafe {
         std::env::set_var("PYTHONPATH", &package);
-        std::env::set_var("PYTHONEXECUTABLE", "/usr/bin/python3");
+        if std::env::var_os("PYTHONEXECUTABLE").is_none() {
+            std::env::set_var("PYTHONEXECUTABLE", "/usr/bin/python3");
+        }
     }
     let work = std::env::temp_dir().join(format!("dc-vengg-plugins-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);

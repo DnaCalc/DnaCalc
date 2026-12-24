@@ -14,4 +14,4 @@ gcc $OPT -fPIC -fshort-wchar -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -w $EXTRA -I 
 wlibc16_obj; wstring_obj
 g++ $LINKFLAGS -o $OUT/libxloil_core.so $O/*.o $OUT/wlibc16.o $OUT/wstring_inst.o 2> $O/link.err; echo "core link rc=$?"; head -c 4000 $O/link.err
 g++ $COMMON $LINKFLAGS -o $OUT/xloil_udf_test.so $SHIM/xloil_udf_test.cpp $OUT/wlibc16.o $OUT/wstring_inst.o \
-  -L$OUT -lxloil_core -Wl,-rpath,$OUT 2> $O/udf.err; echo "udf rc=$?"; head -c 3000 $O/udf.err
+  -L$OUT -lxloil_core '-Wl,-rpath,$ORIGIN' 2> $O/udf.err; echo "udf rc=$?"; head -c 3000 $O/udf.err

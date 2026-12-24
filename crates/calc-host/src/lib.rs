@@ -271,7 +271,7 @@ pub use save_calculation::{
     begin_calculated_save,
 };
 pub use session::{
-    CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, HostDelta, HostSession,
+    BeforePaste, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, HostDelta, HostSession,
     INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay,
 };
@@ -352,7 +352,7 @@ pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, Re
 
 mod table_formats;
 mod tables;
-pub use tables::{TableChange, follow_edges, total_choices};
+pub use tables::{TableChange, follow_edges, total_choices, totals_give_way};
 /// DrawingML colour modifiers.
 pub mod shape_colour;
 mod shapes;
@@ -386,8 +386,8 @@ mod pivot_style;
 pub use pivot_cell::{PivotCell, PivotCellSort, pivot_cell, prepare_pivot_sort_from};
 pub use pivot_expand::{PivotLabel, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
 pub use pivot_design::{
-    PivotBaseItem, PivotDesign, PivotFieldLook, PivotFieldSubtotals, PivotForm, PivotLook, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_field_look, pivot_look, prepare_pivot_field, pivot_value_at,
-    pivot_value_look, prepare_pivot_design, prepare_pivot_rename, prepare_pivot_source, prepare_pivot_value,
+    PivotBaseItem, PivotDesign, PivotFieldLook, PivotFieldSubtotals, PivotForm, PivotLook, PivotSettings, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_field_look, pivot_look, prepare_pivot_field, pivot_value_at,
+    pivot_value_look, prepare_pivot_design, prepare_pivot_rename, pivot_settings, prepare_pivot_settings, prepare_pivot_source, prepare_pivot_value,
 };
 pub use pivot_detail::{DetailRefusal, DetailSheet, PivotDetail, PivotDetailSheet, pivot_detail};
 pub use calc_doc_model::pivot::{PivotCondition, PivotTest, PivotTop};

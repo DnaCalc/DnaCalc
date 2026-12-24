@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use calc_skin::{FilterContent, ModelChange, PivotCalculation, PivotCell, PivotEdit, PivotFacts, PivotFieldSettings, PivotFieldSubtotals, PivotPlace, PivotShown, PivotSummary, query};
 use dna_kit::commands::{PivotState, StateBinding};
-use dna_kit::dialogs::{format_cells, pivot_field, pivot_sort, pivot_value};
+use dna_kit::dialogs::{format_cells, pivot_field, pivot_options, pivot_sort, pivot_value};
 use dna_kit::pivots::{ActivePivot, FieldArea, FieldListDisplay, Slot, automatic_caption, removed};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -126,6 +126,7 @@ pub(super) fn items(session: Session, cell: &PivotCell, [copy, sort, summarize, 
         }
         items.push((SETTINGS, "Value Field Settings…".into()));
     }
+    items.push((pivot_options::OPTIONS, "PivotTable Options…".into()));
     let shown = session.local::<FieldListDisplay>().beside(&session.view());
     items.push((FIELD_LIST, if shown { "Hide Field List" } else { "Show Field List" }.into()));
     items

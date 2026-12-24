@@ -4031,14 +4031,14 @@ fn dc_piw0__a_macro_builds_a_report_through_object_model_members() {
     assert_eq!(text(&model, &second_column, "Name"), "Q1");
     let rows = obj(invoke(&model, &table, "ListRows", vec![]).unwrap());
     invoke_kind(&model, &rows, "Add", InvokeKind::Method, vec![]).unwrap();
-    // The shape that stands on the cells under the table goes down with them (Excel 16.0.20625). The wider one, which
-    // reaches past the table, and the chart beside it stay.
+    // The shapes that begin on the cells under the table go down with them, also the one that reaches past the table; the
+    // chart beside it stays (Excel 16.0.20625).
     let top = |object: &_| match invoke(&model, object, "Top", vec![]).unwrap() {
         AutoValue::R4(top) => f64::from(top),
         AutoValue::R8(top) => top,
         other => panic!("{other:?}"),
     };
-    assert_eq!((top(&second), top(&first), top(&frame)), (315.0, 200.0, 20.0));
+    assert_eq!((top(&second), top(&first), top(&frame)), (315.0, 215.0, 20.0));
     assert!(matches!(
         invoke(&model, &rows, "Count", vec![]).unwrap(),
         AutoValue::I4(3)
