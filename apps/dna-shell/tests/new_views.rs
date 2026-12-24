@@ -264,6 +264,16 @@ fn dc_1eqyi__the_model_map_is_copied_changed_in_place_and_put_back() {
     assert_eq!(session.view(), map);
     assert!(session.offers_command("map.inventory"));
 
+    // Manage views has one row for it, though it is a view of the code and has a document as it came.
+    all(&page, &[("arrange.open", Value::Null)]);
+    // Also when the list leaves it out and it stands below, to be added.
+    arrange::editor::follow(session, Some(calc_skin::Arrangement::classic_only())).unwrap();
+    page.settle();
+    let rows = dna_shell::workbook::probe(session)["arranging"]["rows"].clone();
+    let ids: Vec<&str> = rows.as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
+    assert_eq!(ids.iter().filter(|id| **id == "map").count(), 1, "{ids:?}");
+    all(&page, &[("arrange.cancel", Value::Null)]);
+
     // A view of DNA Calc's own with no document to go back to cannot be replaced by a file.
     let mut notebook = came.clone();
     notebook.id = ViewId("notebook".into());

@@ -125,8 +125,12 @@ pub fn shown(session: Session) -> Option<Shown> {
     let mut rows: Vec<Row> = would.resolved.entries.iter().map(|entry| row(&entry.id)).collect();
     // The rest of what is installed stands below, to be added.
     let known = stages.iter().chain(given.iter().chain(&draft.views).map(|view| &view.id));
-    let rest: Vec<Row> = known.filter(|id| !rows.iter().any(|row| row.id == **id)).map(row).collect();
-    rows.extend(rest);
+    // One of DNA Calc's own views is among the stages and has a document as it came: one row all the same.
+    for id in known {
+        if !rows.iter().any(|row| row.id == *id) {
+            rows.push(row(id));
+        }
+    }
     let docks = session.docks();
     let tools = tools.into_iter().map(|command| {
         let label = docks.iter().find(|dock| dock.command == command).map_or_else(|| command.clone(), |dock| dock.label.to_string());
