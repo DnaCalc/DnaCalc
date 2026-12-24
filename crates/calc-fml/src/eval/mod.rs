@@ -326,11 +326,6 @@ impl CompiledPlan {
         }
         let mut limit = None;
         for instruction in self.blocks.iter().flatten() {
-            if let Instruction::Function(target) = instruction
-                && target.0.traits().volatile
-            {
-                return None;
-            }
             if let Instruction::UserCall { binding, .. } = instruction {
                 let next = functions.max_parallel_calls((*binding)?);
                 if next <= 1 {
@@ -603,9 +598,9 @@ impl CompiledPlan {
         self.blocks.iter().enumerate().any(|(index, block)| {
             keep(self.name_owner(index))
                 && block.iter().any(|instruction| match instruction {
-                    Instruction::Call { target, .. } | Instruction::LazyCall { target, .. } => {
-                        target.0.traits().volatile
-                    }
+                    Instruction::Call { target, .. }
+                    | Instruction::LazyCall { target, .. }
+                    | Instruction::Function(target) => target.0.traits().volatile,
                     _ => false,
                 })
         })
@@ -614,7 +609,8 @@ impl CompiledPlan {
     /// Whether the formula itself carries Excel's volatile token: it calls RAND, RANDBETWEEN,
     /// RANDARRAY, NOW, TODAY, OFFSET, INDIRECT, CELL, INFO, SHEET, SHEETS or FORMULATEXT
     /// (VOLATILITY.md P1). The catalogue also sets this token for WEBSERVICE, pending an Excel
-    /// measurement. A syntactic call counts even if a lazy function never asks for it.
+    /// measurement. A syntactic call counts even if a lazy function never asks for it, and so does
+    /// the function handed on by name (`=LET(f,RAND,f())`, VOLATILITY.md section 3).
     /// Running a volatile defined name supplies an event
     /// ([`CompiledPlan::name_body_volatile`]).
     pub fn volatile(&self) -> bool {

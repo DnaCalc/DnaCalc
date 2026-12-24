@@ -35399,6 +35399,58 @@ fn array_form_review__stored_text_keeps_the_answers() {
     assert!(wrong.is_empty(), "{}\n{part}", wrong.join("\n"));
 }
 
+/// A volatile function handed on by name makes its formula volatile, as a call of it does: every calculation and
+/// every unrelated edit draws a new number, and the saved file marks the cell (Excel 16.0.20625.20232, 2026-12-24,
+/// docs/architecture/VOLATILITY.md section 3).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h25d7_7__a_volatile_function_handed_on_by_name_is_volatile() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let volatile = [
+        ("C1", "=LET(f,RAND,f())"),
+        ("D1", "=LET(f,RANDBETWEEN,f(1,1000000000))"),
+        ("E1", "=LET(f,RANDARRAY,f())"),
+        ("F1", "=LAMBDA(g,g())(RAND)"),
+        ("G1", "=MAP(A1:A3,LAMBDA(x,RAND()))"),
+        ("H1", "=C1+1"),
+    ];
+    for (cell, text) in [("A1", "1"), ("A2", "2"), ("A3", "3"), ("I1", "=MAP(A1:A3,LAMBDA(x,x))")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    enter(&mut book, at(s, "B1"), "=LET(f,ABS,f(A1))");
+    for (cell, text) in volatile {
+        enter(&mut book, at(s, cell), text);
+    }
+    let read = |book: &HostSession| {
+        volatile.map(|(cell, _)| session_calculated(book, at(s, cell)).unwrap().as_number().unwrap())
+    };
+    let changed = |before: [f64; 6], book: &HostSession, when: &str| {
+        let after = read(book);
+        for ((cell, text), (old, new)) in volatile.iter().zip(before.iter().zip(&after)) {
+            assert_ne!(old, new, "{cell} {text} {when}");
+        }
+        after
+    };
+    let first = read(&book);
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    let second = changed(first, &book, "after a calculation");
+    enter(&mut book, at(s, "Z30"), "1");
+    changed(second, &book, "after an unrelated edit");
+
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    let marked: Vec<_> = xml
+        .split("<c ")
+        .skip(1)
+        .filter(|cell| cell.contains(" ca=\"1\""))
+        .map(|cell| cell.split('"').nth(1).unwrap())
+        .collect();
+    assert_eq!(marked, ["C1", "D1", "E1", "F1", "G1", "H1"], "{xml}");
+    assert!(xml.contains("_xleta.RAND)"), "{xml}");
+}
+
 /// As Excel does (docs/architecture/VOLATILITY.md, X6 and X7), a saved file marks the volatile formulas and all that
 /// read them, new or not. A sheet with such formulas sorts after it is opened, and the marks follow the cells.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

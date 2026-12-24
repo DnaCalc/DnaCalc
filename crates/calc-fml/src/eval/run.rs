@@ -6742,6 +6742,8 @@ mod tests {
             ("=IF(FALSE,Plain(),TurnOn())", 1, true, false),
             ("=IFERROR(VolFailure(),7)", 1, true, false),
             ("=IF(TRUE,Plain(),RAND())", 1, false, true),
+            ("=Plain()+LET(f,RAND,f())", 1, false, true),
+            ("=Plain()+LET(f,ABS,f(1))", 1, false, false),
             ("=1", 0, false, false),
         ] {
             let plan = crate::compile_with_functions(
@@ -6783,9 +6785,12 @@ mod tests {
                 | "=TurnOn()+Plain()"
                 | "=IF(FALSE,Plain(),TurnOn())"
                 | "=IFERROR(VolFailure(),7)" => Set(true),
-                "=Plain()" | "=IF(TRUE,Plain(),TurnOn())" | "=IF(TRUE,Plain(),RAND())" | "=1" => {
-                    NoRequest
-                }
+                "=Plain()"
+                | "=IF(TRUE,Plain(),TurnOn())"
+                | "=IF(TRUE,Plain(),RAND())"
+                | "=Plain()+LET(f,RAND,f())"
+                | "=Plain()+LET(f,ABS,f(1))"
+                | "=1" => NoRequest,
                 other => panic!("{other}: no expected request"),
             };
             assert_eq!(effects.volatility(), request, "{formula}");
@@ -8241,11 +8246,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
             || !plan.name_bindings.is_empty()
             || plan.has_user_calls()
             || plan.volatile()
-            || plan.blocks.iter().flatten().any(|i| match i {
-                Instruction::Name(_) => true,
-                Instruction::Function(target) => target.0.traits().volatile,
-                _ => false,
-            })
+            || plan.blocks.iter().flatten().any(|i| matches!(i, Instruction::Name(_)))
         {
             return Err(self.refuse_by(
                 "EVALUATE with references, names, user calls or volatile functions",
