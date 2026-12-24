@@ -906,7 +906,7 @@ mod tests {
         while events.next_event().unwrap().is_some() {}
         let mut invalid = after;
         invalid.fonts[0].name = Some("Replaced".into());
-        assert!(rewrite(&xml, &before, &invalid, None).is_err());
+        assert!(rewrite(&xml, &before, &invalid, NewCheckboxes::default()).is_err());
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

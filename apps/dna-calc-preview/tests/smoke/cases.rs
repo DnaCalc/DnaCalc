@@ -23488,6 +23488,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("h", &["h-i"]),
             Action::Wait(Check::Rendered("[data-command='grid.insert-table-rows']", false)),
             // Tab in the last cell adds a row and goes to its first cell; what stands below moves down.
+            Action::Keys("body", "\u{e00c}"),
             Action::Click("[data-cell=B3]"),
             Action::Keys("grid", "9\u{e004}"),
             Action::WaitWorkbook(Check::Text("[data-cell=A5]", "c")),

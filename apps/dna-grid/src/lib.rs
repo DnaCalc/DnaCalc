@@ -912,7 +912,8 @@ impl Walk {
         }
     }
 
-    fn navigate(self, session: Session, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
+    /// `stamp` is the workbook's newest revision, which the page may not show yet after an entry.
+    fn navigate(self, session: Session, stamp: Option<Stamp>, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
         if let Some(mut selection) = session.selection() {
             if self.in_selection(&mut selection, merges) {
                 tab_run.set_value(None);
@@ -925,10 +926,9 @@ impl Walk {
                     Self::Right => LimitedKey::Tab,
                     Self::Left => LimitedKey::BackTab,
                 }));
-            } else if let Some(first) = selection.active.filter(|_| matches!(self, Self::Right)).and_then(|at| tables::row_after(session, at)) {
+            } else if matches!(self, Self::Right) && selection.active.is_some_and(|at| tables::add_row_after(session, stamp, at)) {
                 tab_run.set_value(None);
-                select_cell_or_merge(session, first, merges);
-            } else if let (Some(at), Some(stamp)) = (selection.active, session.stamp()) {
+            } else if let (Some(at), Some(stamp)) = (selection.active, stamp) {
                 let workbook = stamp.workbook;
                 let run = tab_run.get_value().filter(|run| (run.workbook, run.current) == (workbook, at));
                 let start_column = run.map_or(at.3, |run| run.start_column);
@@ -1151,8 +1151,8 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     };
     let walk = |id, label, chord, direction: Walk| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
-            let advance = move || axes.with_untracked(|(layout, merges)| {
-                direction.navigate(session, tab_run, layout, merges);
+            let advance = move |stamp| axes.with_untracked(|(layout, merges)| {
+                direction.navigate(session, stamp, tab_run, layout, merges);
             });
             if session.mode().editing() {
                 if matches!(direction, Walk::Down) {
@@ -1160,9 +1160,9 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
                 }
                 let selection = session.selection();
                 let view = session.view();
-                session.commit_edit_then(move || {
+                session.commit_edit_then_with_stamp(move |stamp| {
                     if selection.is_some_and(|original| selection_unchanged(session, original)) && session.view() == view {
-                        advance();
+                        advance(Some(stamp));
                     }
                 });
             } else if matches!(direction, Walk::Down) && session.consume_end_mode() {
@@ -1173,7 +1173,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             {
                 tab_run.set_value(None);
             } else {
-                advance();
+                advance(session.stamp());
             }
             Ok(())
         })
