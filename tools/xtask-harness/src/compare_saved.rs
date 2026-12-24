@@ -118,9 +118,13 @@ pub(crate) fn reference(
             json!("Excel application/version metadata does not agree with the attested save");
         return Ok((record, info));
     }
+    let clock = clock(bytes);
+    info["clock"] = json!(clock);
+    info["culture"] = origin["culture"].clone();
     let mut caches = BTreeMap::new();
     let mut excluded = BTreeSet::new();
     let mut opaque = BTreeSet::new();
+    let mut formulas = BTreeMap::new();
     for sheet in host.loaded().sheets() {
         let xml = package
             .read_xml(sheet.part().name())
@@ -129,6 +133,10 @@ pub(crate) fn reference(
         let mut kind = None;
         let mut value = None;
         let mut reading = false;
+        let mut text: Option<String> = None;
+        let mut group = None;
+        let mut dirty = false;
+        let mut shared = BTreeMap::<String, String>::new();
         let mut reader = xml.reader();
         while let Some(event) = reader.next_event().map_err(|e| e.to_string())? {
             match event {
@@ -152,10 +160,33 @@ pub(crate) fn reference(
                     }
                 }
                 XmlEvent::Start(e) if e.name.local == "f" => {
-                    if e.attribute("ca").is_some_and(|v| v == "1" || v == "true")
-                        || e.attribute("t") == Some("dataTable")
-                    {
+                    if e.attribute("t") == Some("dataTable") {
                         excluded.extend(cell);
+                    }
+                    dirty = e.attribute("ca").is_some_and(|v| v == "1" || v == "true");
+                    text = Some(String::new());
+                    group = (e.attribute("t") == Some("shared"))
+                        .then(|| e.attribute("si").unwrap_or("").to_owned());
+                }
+                XmlEvent::End(e) if e.local == "f" => {
+                    let mut own = text.take().unwrap_or_default();
+                    if let Some(group) = group.take() {
+                        if own.is_empty() {
+                            own = shared.get(&group).cloned().unwrap_or_default();
+                        } else {
+                            shared.insert(group, own.clone());
+                        }
+                    }
+                    if let Some(cell) = cell {
+                        if dirty && !saved_volatile_is_comparable(&own, clock.is_some()) {
+                            excluded.insert(cell);
+                        }
+                        formulas.insert(cell, own);
+                    }
+                }
+                XmlEvent::Text(t) if text.is_some() => {
+                    if let Some(f) = &mut text {
+                        f.push_str(&t);
                     }
                 }
                 XmlEvent::Start(e) if e.name.local == "v" => {
@@ -187,7 +218,11 @@ pub(crate) fn reference(
     // Use the application's bound graph, including names and dynamic reads.
     // Exclude every reader of a volatile or explicitly dirty source, rather
     // than inspecting only the target's formula text.
-    excluded.extend(host.volatile_formula_cells());
+    excluded.extend(host.volatile_formula_cells().into_iter().filter(|at| {
+        !formulas
+            .get(at)
+            .is_some_and(|text| saved_volatile_is_comparable(text, clock.is_some()))
+    }));
     excluded.extend(opaque.iter().copied());
     let mut pending: VecDeque<_> = excluded.iter().copied().collect();
     while let Some(at) = pending.pop_front() {
@@ -253,6 +288,93 @@ pub(crate) fn reference(
     info["reference_cells"] = json!(record.observations.len());
     info["excluded"] = json!(reasons);
     Ok((record, info))
+}
+
+/// The serial date and time the calculation that filled the saved values read, from the values saved
+/// for cells whose whole formula is `NOW()` or, without one, `TODAY()`. Excel recalculates every
+/// volatile formula in every automatic calculation, so they all hold one instant; `None` where there
+/// is no such cell or they disagree (a manual workbook calculated in parts).
+pub(crate) fn clock(bytes: &[u8]) -> Option<f64> {
+    let document = calc_doc::open(
+        Arc::new(MemorySource::new(bytes.to_vec())),
+        &OpenPolicy::default(),
+    )
+    .ok()?;
+    let package = document.package();
+    let (mut now, mut today, mut dates_from_1904) = (Vec::new(), Vec::new(), false);
+    for part in package.parts() {
+        let name = part.name().to_string();
+        let workbook = name.ends_with("xl/workbook.xml");
+        if !workbook && !(name.contains("xl/worksheets/") && name.ends_with(".xml")) {
+            continue;
+        }
+        let Ok(xml) = package.read_xml(part.name()) else {
+            continue;
+        };
+        let (mut formula, mut value, mut field) = (String::new(), String::new(), String::new());
+        let mut reader = xml.reader();
+        while let Ok(Some(event)) = reader.next_event() {
+            match event {
+                XmlEvent::Start(e) => {
+                    field = e.name.local.to_string();
+                    if workbook && field == "workbookPr" {
+                        dates_from_1904 |= matches!(e.attribute("date1904"), Some("1" | "true"));
+                    }
+                    if field == "c" {
+                        formula.clear();
+                        value.clear();
+                    }
+                }
+                XmlEvent::Text(t) if field == "f" => formula.push_str(&t),
+                XmlEvent::Text(t) if field == "v" => value.push_str(&t),
+                XmlEvent::End(e) => {
+                    field.clear();
+                    if e.local == "c"
+                        && let Ok(number) = value.parse::<f64>()
+                    {
+                        let formula = formula.trim().trim_start_matches('+');
+                        if formula.eq_ignore_ascii_case("NOW()") {
+                            now.push(number);
+                        } else if formula.eq_ignore_ascii_case("TODAY()") {
+                            today.push(number);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let clock = *now.first().or(today.first())?;
+    let agree = now.iter().all(|n| *n == clock) && today.iter().all(|t| *t == clock.floor());
+    // The engine's clock counts from 1900 whatever the workbook's date system.
+    let since_1900 = if dates_from_1904 { 1462.0 } else { 0.0 };
+    agree.then_some(clock + since_1900)
+}
+
+/// Whether the saved value of a volatile formula can be compared: OFFSET and INDIRECT depend on the
+/// workbook alone, NOW and TODAY on the clock the workbook shows. RAND and its kin, CELL and INFO
+/// depend on what the file does not hold, and so may a formula volatile through a name or an add-in.
+fn saved_volatile_is_comparable(formula: &str, clock: bool) -> bool {
+    let mut known = false;
+    let upper = formula.to_ascii_uppercase();
+    let mut word = String::new();
+    for c in upper.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '.' {
+            word.push(c);
+            continue;
+        }
+        if c == '(' {
+            match word.as_str() {
+                "OFFSET" | "INDIRECT" => known = true,
+                "NOW" | "TODAY" if clock => known = true,
+                "NOW" | "TODAY" | "RAND" | "RANDBETWEEN" | "RANDARRAY" | "_XLFN.RANDARRAY"
+                | "CELL" | "INFO" => return false,
+                _ => {}
+            }
+        }
+        word.clear();
+    }
+    known
 }
 
 fn a1(text: &str) -> Option<(u32, u32)> {

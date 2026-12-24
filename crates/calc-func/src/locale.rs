@@ -82,6 +82,24 @@ pub enum LocaleId {
     ZhCn,
     /// Hungarian (Hungary).
     HuHu,
+    /// Swedish (Sweden).
+    SvSe,
+    /// Danish (Denmark).
+    DaDk,
+    /// Spanish (Mexico).
+    EsMx,
+    /// Romanian (Romania).
+    RoRo,
+    /// Greek (Greece).
+    ElGr,
+    /// Croatian (Croatia).
+    HrHr,
+    /// Slovenian (Slovenia).
+    SlSi,
+    /// Ukrainian (Ukraine).
+    UkUa,
+    /// Bulgarian (Bulgaria).
+    BgBg,
     /// Host-regional-settings placeholder. This is not a stable locale identity;
     /// callers that need reproducible locale-keyed behavior should use an
     /// explicit locale identifier.
@@ -124,6 +142,15 @@ impl LocaleId {
             LocaleId::KoKr => "ko-KR",
             LocaleId::ZhCn => "zh-CN",
             LocaleId::HuHu => "hu-HU",
+            LocaleId::SvSe => "sv-SE",
+            LocaleId::DaDk => "da-DK",
+            LocaleId::EsMx => "es-MX",
+            LocaleId::RoRo => "ro-RO",
+            LocaleId::ElGr => "el-GR",
+            LocaleId::HrHr => "hr-HR",
+            LocaleId::SlSi => "sl-SI",
+            LocaleId::UkUa => "uk-UA",
+            LocaleId::BgBg => "bg-BG",
             LocaleId::CurrentExcelHost => "current-excel-host",
         }
     }
@@ -158,6 +185,7 @@ impl LocaleId {
             ("nb", _) => Some(LocaleId::NbNo),
             ("nn", _) => Some(LocaleId::NnNo),
             ("fr", _) => Some(LocaleId::FrFr),
+            ("es", "mx" | "us" | "419") => Some(LocaleId::EsMx),
             ("es", _) => Some(LocaleId::EsEs),
             ("pt", "") | ("pt", "pt") => Some(LocaleId::PtPt),
             ("pt", "br") => Some(LocaleId::PtBr),
@@ -168,6 +196,14 @@ impl LocaleId {
             ("ja", _) => Some(LocaleId::JaJp),
             ("ko", _) => Some(LocaleId::KoKr),
             ("hu", _) => Some(LocaleId::HuHu),
+            ("sv", _) => Some(LocaleId::SvSe),
+            ("da", _) => Some(LocaleId::DaDk),
+            ("ro", _) => Some(LocaleId::RoRo),
+            ("el", _) => Some(LocaleId::ElGr),
+            ("hr", _) => Some(LocaleId::HrHr),
+            ("sl", _) => Some(LocaleId::SlSi),
+            ("uk", _) => Some(LocaleId::UkUa),
+            ("bg", _) => Some(LocaleId::BgBg),
             _ => None,
         }
     }
@@ -208,6 +244,15 @@ impl LocaleId {
             LocaleId::KoKr => 0x0412,
             LocaleId::ZhCn => 0x0804,
             LocaleId::HuHu => 0x040E,
+            LocaleId::SvSe => 0x041D,
+            LocaleId::DaDk => 0x0406,
+            LocaleId::EsMx => 0x080A,
+            LocaleId::RoRo => 0x0418,
+            LocaleId::ElGr => 0x0408,
+            LocaleId::HrHr => 0x041A,
+            LocaleId::SlSi => 0x0424,
+            LocaleId::UkUa => 0x0422,
+            LocaleId::BgBg => 0x0402,
             LocaleId::CurrentExcelHost => return None,
         })
     }
@@ -237,7 +282,7 @@ impl LocaleId {
             0x0414 => Some(LocaleId::NbNo),
             0x0814 => Some(LocaleId::NnNo),
             0x040C | 0x080C | 0x0C0C | 0x100C => Some(LocaleId::FrFr),
-            0x040A | 0x080A | 0x0C0A => Some(LocaleId::EsEs),
+            0x040A | 0x0C0A => Some(LocaleId::EsEs),
             0x0816 => Some(LocaleId::PtPt),
             0x0410 => Some(LocaleId::ItIt),
             0x0413 | 0x0813 => Some(LocaleId::NlNl),
@@ -247,13 +292,22 @@ impl LocaleId {
             0x0412 => Some(LocaleId::KoKr),
             0x0804 | 0x1004 | 0x0404 | 0x0C04 => Some(LocaleId::ZhCn),
             0x040E => Some(LocaleId::HuHu),
+            0x041D => Some(LocaleId::SvSe),
+            0x0406 => Some(LocaleId::DaDk),
+            0x080A => Some(LocaleId::EsMx),
+            0x0418 => Some(LocaleId::RoRo),
+            0x0408 => Some(LocaleId::ElGr),
+            0x041A => Some(LocaleId::HrHr),
+            0x0424 => Some(LocaleId::SlSi),
+            0x0422 => Some(LocaleId::UkUa),
+            0x0402 => Some(LocaleId::BgBg),
             _ => None,
         }
     }
 }
 
 /// Built-in locale identities with canonical profiles.
-pub const CANONICAL_LOCALE_IDS: [LocaleId; 32] = [
+pub const CANONICAL_LOCALE_IDS: [LocaleId; 41] = [
     LocaleId::EnUs,
     LocaleId::EnGb,
     LocaleId::EnIe,
@@ -286,10 +340,19 @@ pub const CANONICAL_LOCALE_IDS: [LocaleId; 32] = [
     LocaleId::KoKr,
     LocaleId::ZhCn,
     LocaleId::HuHu,
+    LocaleId::SvSe,
+    LocaleId::DaDk,
+    LocaleId::EsMx,
+    LocaleId::RoRo,
+    LocaleId::ElGr,
+    LocaleId::HrHr,
+    LocaleId::SlSi,
+    LocaleId::UkUa,
+    LocaleId::BgBg,
 ];
 
 /// Every locale identity, including the current Excel host.
-pub const ALL_LOCALE_IDS: [LocaleId; 33] = [
+pub const ALL_LOCALE_IDS: [LocaleId; 42] = [
     LocaleId::EnUs,
     LocaleId::EnGb,
     LocaleId::EnIe,
@@ -322,6 +385,15 @@ pub const ALL_LOCALE_IDS: [LocaleId; 33] = [
     LocaleId::KoKr,
     LocaleId::ZhCn,
     LocaleId::HuHu,
+    LocaleId::SvSe,
+    LocaleId::DaDk,
+    LocaleId::EsMx,
+    LocaleId::RoRo,
+    LocaleId::ElGr,
+    LocaleId::HrHr,
+    LocaleId::SlSi,
+    LocaleId::UkUa,
+    LocaleId::BgBg,
     LocaleId::CurrentExcelHost,
 ];
 
@@ -466,6 +538,7 @@ const fn short_date_order(id: LocaleId) -> DateComponentOrder {
         | LocaleId::KoKr
         | LocaleId::ZhCn
         | LocaleId::HuHu
+        | LocaleId::SvSe
         | LocaleId::CurrentExcelHost => DateComponentOrder::Ymd,
         _ => DateComponentOrder::Dmy,
     }
@@ -475,10 +548,10 @@ const fn short_date_pattern(id: LocaleId) -> &'static str {
     match id {
         LocaleId::EnUs | LocaleId::EnPh => "M/d/yyyy",
         LocaleId::EnGb | LocaleId::EnIe | LocaleId::EnIn => "dd/MM/yyyy",
-        LocaleId::EnAu | LocaleId::EsEs => "d/M/yyyy",
+        LocaleId::EnAu | LocaleId::EsEs | LocaleId::ElGr => "d/M/yyyy",
         LocaleId::EnNz => "d/MM/yyyy",
         LocaleId::EnZa => "yyyy/MM/dd",
-        LocaleId::EnCa | LocaleId::LtLt => "yyyy-MM-dd",
+        LocaleId::EnCa | LocaleId::LtLt | LocaleId::SvSe => "yyyy-MM-dd",
         LocaleId::DeDe
         | LocaleId::DeCh
         | LocaleId::RuRu
@@ -486,13 +559,17 @@ const fn short_date_pattern(id: LocaleId) -> &'static str {
         | LocaleId::LvLv
         | LocaleId::CsCz
         | LocaleId::NbNo
-        | LocaleId::NnNo => "dd.MM.yyyy",
+        | LocaleId::NnNo
+        | LocaleId::RoRo
+        | LocaleId::UkUa => "dd.MM.yyyy",
+        LocaleId::HrHr => "dd.MM.yyyy.",
+        LocaleId::SlSi => "d. MM. yyyy",
         LocaleId::FiFi => "d.M.yyyy",
-        LocaleId::TrTr => "d.MM.yyyy",
+        LocaleId::TrTr | LocaleId::BgBg => "d.MM.yyyy",
         LocaleId::PlPl => "d.MM.yyyy",
         LocaleId::SkSk => "d. M. yyyy",
-        LocaleId::FrFr | LocaleId::PtPt | LocaleId::ItIt | LocaleId::PtBr => "dd/MM/yyyy",
-        LocaleId::NlNl => "dd-MM-yyyy",
+        LocaleId::FrFr | LocaleId::PtPt | LocaleId::ItIt | LocaleId::PtBr | LocaleId::EsMx => "dd/MM/yyyy",
+        LocaleId::NlNl | LocaleId::DaDk => "dd-MM-yyyy",
         LocaleId::JaJp => "yyyy/MM/dd",
         LocaleId::KoKr => "yyyy. M. d.",
         LocaleId::ZhCn => "yyyy/M/d",
@@ -552,6 +629,14 @@ const fn currency_placement(id: LocaleId) -> CurrencyPlacement {
         | LocaleId::PtPt
         | LocaleId::ItIt
         | LocaleId::PlPl
+        | LocaleId::SvSe
+        | LocaleId::DaDk
+        | LocaleId::RoRo
+        | LocaleId::ElGr
+        | LocaleId::HrHr
+        | LocaleId::SlSi
+        | LocaleId::UkUa
+        | LocaleId::BgBg
         | LocaleId::HuHu => CurrencyPlacement::After,
         _ => CurrencyPlacement::Before,
     }
@@ -578,6 +663,14 @@ const fn currency_spacing(id: LocaleId) -> CurrencySpacing {
         | LocaleId::NlNl
         | LocaleId::PlPl
         | LocaleId::PtBr
+        | LocaleId::SvSe
+        | LocaleId::DaDk
+        | LocaleId::RoRo
+        | LocaleId::ElGr
+        | LocaleId::HrHr
+        | LocaleId::SlSi
+        | LocaleId::UkUa
+        | LocaleId::BgBg
         | LocaleId::HuHu => CurrencySpacing::Space,
         _ => CurrencySpacing::None,
     }
@@ -1235,6 +1328,195 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
             thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "Ft",
+            date_separator: ".",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::SvSe => FormatProfile {
+            id,
+            decimal_separator: ",",
+            thousands_separator: " ",
+            list_separator: ";",
+            currency_symbol: "kr",
+            date_separator: "-",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::DaDk => FormatProfile {
+            id,
+            decimal_separator: ",",
+            thousands_separator: ".",
+            list_separator: ";",
+            currency_symbol: "kr.",
+            date_separator: "-",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::EsMx => FormatProfile {
+            id,
+            decimal_separator: ".",
+            thousands_separator: ",",
+            list_separator: ",",
+            currency_symbol: "$",
+            date_separator: "/",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::RoRo => FormatProfile {
+            id,
+            decimal_separator: ",",
+            thousands_separator: ".",
+            list_separator: ";",
+            currency_symbol: "RON",
+            date_separator: ".",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::ElGr => FormatProfile {
+            id,
+            decimal_separator: ",",
+            thousands_separator: ".",
+            list_separator: ";",
+            currency_symbol: "\u{20AC}",
+            date_separator: "/",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::HrHr => FormatProfile {
+            id,
+            decimal_separator: ",",
+            thousands_separator: ".",
+            list_separator: ";",
+            currency_symbol: "\u{20AC}",
+            date_separator: ".",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::SlSi => FormatProfile {
+            id,
+            decimal_separator: ",",
+            thousands_separator: ".",
+            list_separator: ";",
+            currency_symbol: "\u{20AC}",
+            date_separator: ".",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::UkUa => FormatProfile {
+            id,
+            decimal_separator: ",",
+            thousands_separator: " ",
+            list_separator: ";",
+            currency_symbol: "\u{20B4}",
+            date_separator: ".",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::BgBg => FormatProfile {
+            id,
+            decimal_separator: ",",
+            thousands_separator: " ",
+            list_separator: ";",
+            currency_symbol: "\u{20AC}",
             date_separator: ".",
             time_separator: ":",
             currency_decimals: 2,

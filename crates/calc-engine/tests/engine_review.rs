@@ -376,6 +376,31 @@ fn b1__a_trimmed_column_is_read_from_its_own_formula() {
     );
 }
 
+/// A running balance: a row opens with the total of the row above, and its total sums the
+/// row's cells from Opening to In. No row waits for itself, and an entry moves the rows below it.
+#[test]
+fn a_range_of_this_row_reads_only_this_row() {
+    let (ids, entries) = sheets(&["F"]);
+    let f = ids[0];
+    let mut cells: Cells = vec![
+        (at(f, 1, 1), text("Opening")),
+        (at(f, 1, 2), text("In")),
+        (at(f, 1, 3), text("Total")),
+        (at(f, 2, 1), number(100.0)),
+        (at(f, 3, 1), formula("C2")),
+        (at(f, 4, 1), formula("C3")),
+    ];
+    for row in 2..5 {
+        cells.push((at(f, row, 2), number(f64::from(row))));
+        cells.push((at(f, row, 3), formula("SUM(Book[[#This Row],[Opening]:[In]])")));
+    }
+    let tables = vec![table(1, "Book", area(f, 1, 1, 4, 3), &["Opening", "In", "Total"])];
+    let root = root(entries, cells, Definitions::new(vec![], vec![], tables, []));
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root);
+    assert_eq!([2, 3, 4].map(|row| value(&state, at(f, row, 3))), [n(102.0), n(105.0), n(109.0)]);
+}
+
 /// B2: this-row selectors down two tables, and an edit in the second one.
 #[test]
 fn b2__this_row_selectors_stay_in_their_table() {
