@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20261224T0733-1 0000":{"names":{},"sheets":[{"cells":{"B1":"0x3fc999999999999a","B2":"0x433ffffff0d0f600","B3":"0x0000000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=PERCENTRANK.EXC(B1:B3,18.2,300)","function":"PERCENTRANK.EXC","id":"fuzz-20261224T0733-1 0000","layout":"fuzz-20261224T0733-1 0000","layout_sha":"be7b452c63fb2e9f0098056971c0d01ce902e3ca86df401717152475d995a6b4"}
+]}
