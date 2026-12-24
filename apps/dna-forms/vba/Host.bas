@@ -67,12 +67,26 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
     Dim Button As MSForms.CommandButton, Toggle As MSForms.ToggleButton, List As MSForms.ListBox
     Dim Drop As MSForms.ComboBox, Arrows As MSForms.SpinButton, Strip As MSForms.TabStrip, Group As MSForms.Frame
     Dim Own As Object, Palette As CalcFormsExtra.ColorPalette, Words() As String
+    Dim Part As CalcFormsExtra.RibbonGroup, Face As CalcFormsExtra.RibbonButton
+    Dim Menu As CalcFormsExtra.MenuList
     Glyph = Kind
     If Kind = "Drop" Then Glyph = "ComboBox"
     If Kind = "ColorPalette" Then
         Set Palette = New CalcFormsExtra.ColorPalette
         mForm.Controls.AddControl Palette, Name
         Set Made = Palette
+    ElseIf Kind = "RibbonButton" Then
+        Set Face = New CalcFormsExtra.RibbonButton
+        mForm.Controls.AddControl Face, Name
+        Set Made = Face
+    ElseIf Kind = "RibbonGroup" Then
+        Set Part = New CalcFormsExtra.RibbonGroup
+        mForm.Controls.AddControl Part, Name
+        Set Made = Part
+    ElseIf Kind = "MenuList" Then
+        Set Menu = New CalcFormsExtra.MenuList
+        mForm.Controls.AddControl Menu, Name
+        Set Made = Menu
     Else
         Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
     End If
@@ -161,9 +175,18 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             Palette.MoreCaption = Words(4)
             Palette.DropDown = (Words(5) = "true")
             Watcher.OnPalette Palette
+        Case "RibbonButton"
+            Face.Large = (InStr(Extra, "large") > 0)
+            Face.Arrow = Val(Extra)
+            Face.Caption = Caption
+            Watcher.OnFace Face
+        Case "RibbonGroup"
+            Part.Caption = Caption
         Case "Frame"
             Set Group = Made
             Group.Caption = Caption
+        Case "MenuList"
+            Watcher.OnMenu Menu
     End Select
     Place Name, L, T, W, H
     mWatches.Add Watcher
@@ -186,7 +209,25 @@ Public Sub Resize(ByVal Width As Double, ByVal Height As Double)
 End Sub
 
 Public Sub SetCaption(ByVal Name As String, ByVal Caption As String)
-    mForm.ControlByName(Name).Core.DisplayText = Caption
+    Dim X As MSForms.IOxControl, Face As CalcFormsExtra.RibbonButton
+    Set X = mForm.ControlByName(Name)
+    If TypeOf X Is CalcFormsExtra.RibbonButton Then
+        Set Face = X
+        Face.Caption = Caption
+    Else
+        X.Core.DisplayText = Caption
+    End If
+End Sub
+
+Public Sub SetFace(ByVal Name As String, ByVal Large As Boolean, ByVal Arrow As Long)
+    Dim Face As CalcFormsExtra.RibbonButton
+    Set Face = mForm.ControlByName(Name)
+    Face.Large = Large
+    Face.Arrow = Arrow
+End Sub
+
+Public Sub SetPicture(ByVal Name As String, ByVal Picture As String)
+    mForm.ControlByName(Name).Core.SetPicture Picture
 End Sub
 
 Public Sub SetEnabled(ByVal Name As String, ByVal Value As Boolean)
@@ -241,11 +282,21 @@ Public Sub SetValue(ByVal Name As String, ByVal Value As String)
     Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
     Dim Toggle As MSForms.ToggleButton, List As MSForms.ListBox, Drop As MSForms.ComboBox, Strip As MSForms.TabStrip
     Dim R As Long, Wanted As Boolean, Palette As CalcFormsExtra.ColorPalette
+    Dim Face As CalcFormsExtra.RibbonButton, Words() As String
     Set X = mForm.ControlByName(Name)
     mSetting = True
     If TypeOf X Is CalcFormsExtra.ColorPalette Then
         Set Palette = X
         Palette.Value = CLng(Value)
+        mSetting = False
+        Exit Sub
+    End If
+    If TypeOf X Is CalcFormsExtra.RibbonButton Then
+        Set Face = X
+        Words = Split(Value, ",")
+        Face.Value = (Words(0) = "1")
+        Face.MenuOpen = (Words(1) = "1")
+        Face.MarkColor = CLng(Words(2))
         mSetting = False
         Exit Sub
     End If
@@ -287,6 +338,13 @@ End Sub
 Public Sub Scroll(ByVal Name As String, ByVal Rows As Long)
     Dim X As MSForms.IOxControl, List As MSForms.ListBox, Top As Long
     Set X = mForm.ControlByName(Name)
+    If TypeOf X Is CalcFormsExtra.MenuList Then
+        Dim Menu As CalcFormsExtra.MenuList
+        Set Menu = X
+        Menu.ScrollTop = Menu.ScrollTop + Rows * 16.5
+        mForm.Render 96, 96
+        Exit Sub
+    End If
     If X.Core.Kind <> oxControlListBox Then Exit Sub
     Set List = X
     Top = List.TopIndex + Rows
@@ -330,6 +388,12 @@ Public Sub Focus(ByVal Name As String, ByVal Start As Long, ByVal Length As Long
     mForm.Render 96, 96
 End Sub
 
+' No control has the focus until one gets it again.
+Public Sub Leave()
+    mReducer.CloseFocus True
+    mForm.Render 96, 96
+End Sub
+
 Public Sub Mouse(ByVal Kind As String, ByVal X As Long, ByVal Y As Long, ByVal Button As Integer, ByVal Shift As Integer)
     mReducer.Dispatch Kind, X, Y, Button, Shift
 End Sub
@@ -354,6 +418,21 @@ Public Function Focused() As String
     Focused = mReducer.FocusName
 End Function
 
+' Whether the control with the focus has its list open. Enter and Escape are then the list's.
+Public Function ListOpen() As String
+    Dim X As Object, List As MSForms.IOxDropDown, Palette As CalcFormsExtra.ColorPalette
+    If Len(mReducer.FocusName) = 0 Then Exit Function
+    Set X = mForm.Controls(mReducer.FocusName)
+    If TypeOf X Is CalcFormsExtra.ColorPalette Then
+        Set Palette = X
+        If Palette.DropDownOpen Then ListOpen = "1"
+        Exit Function
+    End If
+    If Not TypeOf X Is MSForms.IOxDropDown Then Exit Function
+    Set List = X
+    If List.DropDownOpen Then ListOpen = "1"
+End Function
+
 Public Function TakeChanges() As String
     TakeChanges = mChanges
     mChanges = ""
@@ -363,6 +442,17 @@ Public Sub Render()
     mForm.Render 96, 96
 End Sub
 
+' Draws the form if it has changed, and gives the number of its last drawing.
+Public Function Drawn() As String
+    mForm.Render 96, 96
+    Drawn = mForm.LastSceneToken
+End Function
+
+' Draw the whole form next time, also when nothing in it has changed.
+Public Sub Repaint()
+    mForm.Repaint
+End Sub
+
 Public Function Described() As String
     Described = mReducer.AccessibilitySnapshot
 End Function
@@ -370,3 +460,62 @@ End Function
 Public Sub Look(ByVal Colors As String)
     OxUseLook Colors
 End Sub
+
+' The milliseconds after which a press that is held acts again, 0 for never.
+Public Function RepeatDelay() As Long
+    RepeatDelay = mReducer.RepeatDelay
+End Function
+
+' --- Menus ---
+' One line for each row: "-" is a line, "h" with a caption is a heading, and "r" is a row with its key,
+' caption, shortcut and letters for what it is: d off, c checked, s with a submenu, o whose submenu is open,
+' and its picture.
+Public Sub SetMenu(ByVal Name As String, ByVal Items As String)
+    Dim Menu As CalcFormsExtra.MenuList, Rows() As String, Cells() As String, R As Long, Marked As Long, Top As Single
+    Set Menu = mForm.ControlByName(Name)
+    mSetting = True
+    Marked = Menu.ListIndex
+    Top = Menu.ScrollTop
+    Menu.Clear
+    Rows = Split(Items, vbLf)
+    For R = 0 To UBound(Rows)
+        Cells = Split(Rows(R), vbTab)
+        Select Case Cells(0)
+            Case "-"
+                Menu.AddLine
+            Case "h"
+                Menu.AddHeading Cells(1)
+            Case "r"
+                Menu.AddRow Cells(1), Cells(2), Cells(3), Cells(5)
+                If InStr(Cells(4), "d") > 0 Then Menu.RowEnabled(R) = False
+                If InStr(Cells(4), "c") > 0 Then Menu.RowChecked(R) = True
+                If InStr(Cells(4), "s") > 0 Then Menu.HasSubmenu(R) = True
+                If InStr(Cells(4), "o") > 0 Then Menu.SubmenuRow = R
+        End Select
+    Next R
+    If Marked >= 0 And Marked < Menu.RowCount Then Menu.ListIndex = Marked
+    Menu.ScrollTop = Top
+    mSetting = False
+End Sub
+
+Public Sub OpenSubmenu(ByVal Name As String, ByVal Row As Long)
+    Dim Menu As CalcFormsExtra.MenuList
+    Set Menu = mForm.ControlByName(Name)
+    Menu.SubmenuRow = Row
+End Sub
+
+Public Sub MarkRow(ByVal Name As String, ByVal Row As Long)
+    Dim Menu As CalcFormsExtra.MenuList
+    Set Menu = mForm.ControlByName(Name)
+    mSetting = True
+    Menu.ListIndex = Row
+    mSetting = False
+End Sub
+
+' The marked row, how far the rows are scrolled and the size that they want, in hundredths of a point.
+Public Function MenuState(ByVal Name As String) As String
+    Dim Menu As CalcFormsExtra.MenuList
+    Set Menu = mForm.ControlByName(Name)
+    MenuState = CStr(Menu.ListIndex) & "," & CStr(CLng(Menu.ScrollTop * 100)) & "," & _
+        CStr(CLng(Menu.BestWidth * 100)) & "," & CStr(CLng(Menu.BestHeight * 100))
+End Function

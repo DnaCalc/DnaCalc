@@ -145,22 +145,24 @@ impl SheetTabMenu {
         move || {
             self.0.get().map(|target| {
                 // Excel's tab menu, in its order. View Code is left out: there is no VBA editor in this view yet.
-                let hidden = session.summary().is_some_and(|book| book.sheets.iter().any(|entry| entry.can_unhide()));
-                let choices = [
-                    (INSERT, "Insert..."),
-                    (sheet_tabs::DELETE, "Delete"),
-                    (COMMAND, "Rename"),
-                    (sheet_tabs::MOVE_COPY, "Move or Copy..."),
-                    (protection::SHEET, protection::sheet_caption(session)),
-                    (sheet_tabs::TAB_COLOR, "Tab Color"),
-                    (sheet_tabs::HIDE, "Hide"),
-                    (sheet_tabs::UNHIDE, "Unhide..."),
-                    (sheet_tabs::SELECT_ALL, "Select All Sheets"),
-                ].map(|choice| {
-                    let none = (choice.0 == sheet_tabs::UNHIDE && !hidden).then_some("No sheets are hidden.");
-                    (choice, protection::limit(session, choice.0).or(none))
-                });
-                worksheet_menu::panel_with_submenus(
+                let choices = move || {
+                    let hidden = session.summary().is_some_and(|book| book.sheets.iter().any(|entry| entry.can_unhide()));
+                    [
+                        (INSERT, "Insert..."),
+                        (sheet_tabs::DELETE, "Delete"),
+                        (COMMAND, "Rename"),
+                        (sheet_tabs::MOVE_COPY, "Move or Copy..."),
+                        (protection::SHEET, protection::sheet_caption(session)),
+                        (sheet_tabs::TAB_COLOR, "Tab Color"),
+                        (sheet_tabs::HIDE, "Hide"),
+                        (sheet_tabs::UNHIDE, "Unhide..."),
+                        (sheet_tabs::SELECT_ALL, "Select All Sheets"),
+                    ].map(|choice| {
+                        let none = (choice.0 == sheet_tabs::UNHIDE && !hidden).then_some("No sheets are hidden.");
+                        (choice, protection::limit(session, choice.0).or(none))
+                    })
+                };
+                let panel = worksheet_menu::panel_with_submenus(
                     MENU,
                     "Worksheet tab commands",
                     (target.x, target.y),
@@ -182,7 +184,8 @@ impl SheetTabMenu {
                     },
                     |_| None,
                     |_| {},
-                )
+                );
+                view! { <div on:keydown=move |event| worksheet_menu::step_focus(MENU, &event)>{panel}</div> }
             })
         }
     }

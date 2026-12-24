@@ -93,9 +93,11 @@ const LAST_COLUMN: u32 = 16_384;
 const HELD_ROWS: u32 = 32;
 /// The rows of one block of the layers over the cells ([`objects`], [`selection_layer`]).
 const LAYER_ROWS: u32 = 64;
-/// The cells one window of the grid may ask for: the visible body and a window's margin on
-/// each axis, on a large screen too.
-const GRID_BUDGET: calc_skin::Budget = calc_skin::Budget { cells: 16_384, ..dna_kit::PAGE_BUDGET };
+/// The cells one window of the grid may ask for: all in view on a large screen at a very small zoom.
+const GRID_BUDGET: calc_skin::Budget = calc_skin::Budget { cells: 262_144, bytes: 32 * 1024 * 1024, millis: 2_000, ..dna_kit::PAGE_BUDGET };
+/// The cells the table can hold: the visible body and a window's margin on each axis at any usual zoom. A window with
+/// more has no margin, and only the picture shows its cells ([`paging::draws_large`]).
+const TABLE_CELLS: u64 = 16_384;
 
 #[derive(Clone, Copy, Default)]
 struct ViewportScroll {
@@ -2801,7 +2803,7 @@ fn worksheet(
             let block = ((band.0 - 1) / HELD_ROWS * HELD_ROWS + 1, (band.1.div_ceil(HELD_ROWS) * HELD_ROWS).min(LAST_ROW));
             let columns: u64 = column_bands.iter().map(|&(left, right)| u64::from(right - left + 1)).sum();
             let above = if row_bands.len() > 1 { frozen_rows + 1 } else { 1 };
-            if u64::from(block.1 - block.0 + 1 + frozen_rows) * columns <= GRID_BUDGET.cells {
+            if u64::from(block.1 - block.0 + 1 + frozen_rows) * columns <= TABLE_CELLS {
                 *band = (block.0.max(above), block.1);
             }
         }
@@ -2842,7 +2844,10 @@ fn worksheet(
             _ => Some(rows::Frame::of(shown)),
         }
     }));
-    let desk = editable.then(painted::Desk::new);
+    let desk = editable.then(|| painted::Desk::new(move || paging::moves(session)));
+    if let Some(desk) = desk {
+        Effect::new(move |_| paging::draws_large(session, desk.covers()));
+    }
     // The number of each frame drawn, so that no row of one is taken for the same row of the next.
     let frames = StoredValue::new(0_u64);
     // Long text that starts left of the first scrolled column still runs into view, as in Excel.
@@ -3076,6 +3081,7 @@ fn worksheet(
     let scroll = session.mounted::<ViewportScroll>();
     if editable {
         scroll.scrolled.set(false);
+        paging::watch_presses(session);
         // A cell that becomes active is scrolled into view, as Excel's arrow keys, Enter and Tab
         // do: the grid's scroll position is kept when the drawn window changes (dc-necv1).
         Effect::new(move |previous: Option<Option<Key>>| {
@@ -3084,7 +3090,12 @@ fn worksheet(
                 && previous != Some(at)
                 && !session.scroll_lock()
             {
-                if previous.is_some_and(|previous| (previous.0, previous.1) == (at.0, at.1)) {
+                let same_sheet = previous.is_some_and(|previous| (previous.0, previous.1) == (at.0, at.1));
+                if same_sheet && paging::has_the_view(session) {
+                    paging::keep(session, at);
+                    return Some(at);
+                }
+                if same_sheet {
                     paging::release(session, at);
                 }
                 scroll.reveal_active.set(Some(at));
@@ -3129,6 +3140,7 @@ fn worksheet(
                 );
                 if delta != 0 {
                     grid.set_scroll_top(grid.scroll_top().saturating_add(delta));
+                    paging::shifted(session, (0.0, f64::from(delta)));
                 }
             }
             if !cell.matches(".dna-frozen-column").unwrap_or(false) {
@@ -3141,6 +3153,7 @@ fn worksheet(
                 );
                 if delta != 0 {
                     grid.set_scroll_left(grid.scroll_left().saturating_add(delta));
+                    paging::shifted(session, (f64::from(delta), 0.0));
                 }
             }
         });
@@ -3437,15 +3450,17 @@ fn worksheet(
                 };
                 let each_row = {
                     let frame = frame.clone();
+                    let column_count = columns.len() as u64;
                     let waiting = StoredValue::new(rows::Waiting::default());
                     let filled = session.mounted::<rows::Filled>().0;
                     move || {
                         let (area, mut rows) = drawn_rows.get();
                         let pace = desk.and_then(painted::Desk::pace);
+                        let whole = rows.len() as u64 * column_count <= TABLE_CELLS;
                         let waits = untrack(|| {
                             let at = active.get().filter(|at| Sheet(at.0, at.1) == sheet).map(|at| at.2);
                             let editing = inline_edit.get().map(|at| at.2);
-                            waiting.try_update_value(|waiting| waiting.mark(&mut rows, pace, |row| {
+                            waiting.try_update_value(|waiting| waiting.mark(&mut rows, pace, whole, |row| {
                                 // A merged cell takes its place from the rows it spans, and a frozen row stays anyway.
                                 row.row <= frozen_rows || desk.is_some_and(|desk| desk.points_at(row.row)) || Some(row.row) == at || Some(row.row) == editing || !row.content.slots.is_empty()
                             }))

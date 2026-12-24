@@ -100,6 +100,11 @@ pub trait FormView {
     fn show_pointer(&self, _pointer: i32) -> Result<(), String> {
         Ok(())
     }
+    /// The press that the person holds down repeats, as on a scroll bar's arrow: send a mouse turn
+    /// `repeat` for it, the first after five times `delay` milliseconds and the next ones after `delay`.
+    fn repeat(&self, _delay: i32) -> Result<(), String> {
+        Ok(())
+    }
     /// Wait for the person's next input on the form (JSON, see `view`); `None` when the window
     /// closed. A window without controls only waits until it closes.
     fn next_input(&self) -> Result<Option<String>, String> {

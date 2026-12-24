@@ -1,7 +1,7 @@
 //! Worksheet paging uses the visible body of the worksheet, beyond its pinned headings and panes.
 mod wheel;
 
-pub(super) use wheel::wheel;
+pub(super) use wheel::{has_the_view, shifted, watch_presses, wheel};
 
 use calc_skin::{
     WorkbookId, WorksheetGeometry,
@@ -58,6 +58,8 @@ struct Paging {
     used: RwSignal<Option<(WorkbookId, Sheet, (u32, u32))>>,
     /// The workbook revision whose cells in use were asked for.
     used_asked: RwSignal<Option<(WorkbookId, Sheet, calc_skin::Revision)>>,
+    /// Whether a window may have more cells than the table can hold.
+    large: RwSignal<bool>,
     /// A scroll bar is held: its reach does not shrink under the pointer.
     held: RwSignal<bool>,
     /// The cells Zoom to Selection shows once the sheet is drawn at the zoom it chose.
@@ -195,6 +197,22 @@ pub(super) fn release(session: Session, at: Key) {
             model.pending.set(None);
         }
         model.current.set(None);
+        wheel::stop(session);
+    }
+}
+
+/// `at` has become active while the wheel moves the view: the window stays where it is.
+pub(super) fn keep(session: Session, at: Key) {
+    let model = session.mounted::<Paging>();
+    let on_sheet = |page: &Page| (page.area.0.0, page.area.0.1) == (at.0, at.1);
+    let page = model.current.get_untracked().filter(on_sheet).or_else(|| {
+        let (workbook, area) = model.shown.get_untracked()?;
+        let grid = session.mounted::<super::autofit::GridElement>().0.get_untracked()?;
+        Some(Page { workbook, area, scroll: window_scroll(session, &grid), stationary: None, follow: false, exact: true })
+            .filter(on_sheet)
+    });
+    if let Some(page) = page {
+        model.current.set(Some(Page { stationary: Some(at), ..page }));
     }
 }
 
@@ -204,12 +222,15 @@ pub(super) fn release(session: Session, at: Key) {
 pub(super) fn projected(session: Session, at: Key) -> Area {
     let workbook = session.stamp().map(|stamp| stamp.workbook);
     let viewport = session.mounted::<Paging>().current.get();
+    // Until [`keep`] has said so to the page.
+    let kept = |area: Area| (area.0.0, area.0.1) == (at.0, at.1) && wheel::has_the_view(session);
     let paged = viewport
-        .filter(|page| workbook == Some(page.workbook) && (page.stationary == Some(at) || shows(session, page.area, at)))
+        .filter(|page| workbook == Some(page.workbook)
+            && (page.stationary == Some(at) || shows(session, page.area, at) || kept(page.area)))
         .map(|page| window_of(session, page));
     let drawn = || {
         session.mounted::<Drawn>().0.get_value()
-            .filter(|(shown, area)| workbook == Some(*shown) && shows(session, *area, at))
+            .filter(|(shown, area)| workbook == Some(*shown) && (shows(session, *area, at) || kept(*area)))
             .map(|(_, area)| area)
     };
     paged.or_else(drawn).unwrap_or_else(|| fill_viewport(session, super::page_of(at)))
@@ -230,13 +251,19 @@ pub(super) fn draw(session: Session, at: Key) -> Area {
 fn fill_viewport(session: Session, area: Area) -> Area {
     let size = session.mounted::<super::GridViewport>().0.get();
     match session.worksheet_geometry() {
-        Live::Ready(answer) => fill(area, &answer.body, size),
+        Live::Ready(answer) => fill(area, &answer.body, size, session.mounted::<Paging>().large.get()),
         _ => area,
     }
 }
 
+/// How many bands are read for a window from `first` to `last`: the frozen ones are there wherever it stands.
+fn read(first: u32, last: u32, frozen: u32) -> u64 {
+    u64::from(last - first + 1) + u64::from(frozen.min(first - 1))
+}
+
 /// [`fill_viewport`] for a grid of this client size.
-pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i32, i32)) -> Area {
+/// `large` when it may have more cells than the table can hold.
+pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i32, i32), large: bool) -> Area {
     let Area(first, last) = area;
     let measures = super::display_metrics(geometry);
     let scale = super::column_display_scale(geometry.show_formulas);
@@ -246,15 +273,28 @@ pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i
     let rows = measures.row_at(measures.row_start(first.2) + 2.0 * f64::from(height.max(0)), super::LAST_ROW);
     let columns = measures.col_at(measures.col_start(first.3) + 1.5 * f64::from(width.max(0)) / scale, super::LAST_COLUMN);
     let (mut last_row, mut last_column) = (last.2.max(rows), last.3.max(columns));
-    let budget = super::GRID_BUDGET.cells;
-    let span = |first: u32, last: u32| u64::from(last - first + 1);
-    if span(first.2, last_row) * span(first.3, last_column) > budget {
-        let fit = (budget / span(first.3, last_column)).max(1) as u32;
-        last_row = last.2.max(first.2 + fit - 1).min(last_row);
+    let frozen = (geometry.frozen_rows.min(super::PAGE_ROWS), geometry.frozen_columns.min(super::PAGE_COLUMNS));
+    let rows = |last: u32| read(first.2, last, frozen.0);
+    let columns = |last: u32| read(first.3, last, frozen.1);
+    let mut budget = super::TABLE_CELLS;
+    if large {
+        // All in view, also when that is more than the table can hold.
+        let view = (
+            measures.row_at(measures.row_start(first.2) + f64::from(height.max(0)), super::LAST_ROW).max(last.2),
+            measures.col_at(measures.col_start(first.3) + f64::from(width.max(0)) / scale, super::LAST_COLUMN).max(last.3),
+        );
+        if rows(view.0) * columns(view.1) > budget {
+            (last_row, last_column) = view;
+            budget = super::GRID_BUDGET.cells;
+        }
     }
-    if span(first.2, last_row) * span(first.3, last_column) > budget {
-        let fit = (budget / span(first.2, last_row)).max(1) as u32;
-        last_column = last.3.max(first.3 + fit - 1).min(last_column);
+    if rows(last_row) * columns(last_column) > budget {
+        let over = rows(last_row).saturating_sub((budget / columns(last_column)).max(1)) as u32;
+        last_row = last_row.saturating_sub(over).max(last.2);
+    }
+    if rows(last_row) * columns(last_column) > budget {
+        let over = columns(last_column).saturating_sub((budget / rows(last_row)).max(1)) as u32;
+        last_column = last_column.saturating_sub(over).max(last.3);
     }
     Area(first, Key(last.0, last.1, last_row, last_column))
 }
@@ -416,6 +456,7 @@ pub(super) fn scroll_band(session: Session, direction: Direction) -> Result<(), 
 }
 
 fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: bool) -> Result<(), String> {
+    wheel::stop(session);
     let at = session.active().ok_or("Select a worksheet cell first.")?;
     let workbook = session
         .stamp()
@@ -605,6 +646,8 @@ struct Position {
     shown: Area,
     rows: Span,
     columns: Span,
+    /// Whether a window may have more cells than the table can hold.
+    large: bool,
 }
 
 impl Position {
@@ -654,7 +697,7 @@ impl Position {
             &|row| measures.row_start(row));
         let columns = span(first.3, last.3, frozen_columns, left, grid.client_width(), heading_width,
             &|column| measures.col_start(column) * column_scale);
-        Some(Self { at, workbook, measures, column_scale, shown, rows, columns })
+        Some(Self { at, workbook, measures, column_scale, shown, rows, columns, large: session.mounted::<Paging>().large.get_untracked() })
     }
 
     fn row_start(&self, row: u32) -> f64 {
@@ -730,7 +773,9 @@ impl Position {
 
     /// The rows and columns to draw for a body at `offset`: those in view, and `around` (columns, rows) of what is in
     /// view on each side, so a scroll has room while the next window loads. A frozen pane's bands are drawn anyway.
-    fn window(&self, offset: (f64, f64), around: (f64, f64)) -> Area {
+    /// `keep` are the columns drawn already, where they are to stay, so that only rows are drawn; the window has others
+    /// when it could not be read whole with them.
+    fn window(&self, offset: (f64, f64), around: (f64, f64), keep: Option<(u32, u32)>) -> Area {
         let (width, height) = (self.columns.available, self.rows.available);
         let within = |(x, y): (f64, f64)| {
             let row = |at: f64| self.row_at(at);
@@ -743,14 +788,22 @@ impl Position {
             let right = column(offset.0 + (1.0 + x) * width);
             Area(Key(self.at.0, self.at.1, top, left), Key(self.at.0, self.at.1, bottom, right))
         };
-        let cells = |Area(first, last): Area| u64::from(last.2 - first.2 + 1) * u64::from(last.3 - first.3 + 1);
+        let frozen = (self.rows.first_scrolling - 1, self.columns.first_scrolling - 1);
+        let columns = |Area(first, last): Area| read(first.3, last.3, frozen.1);
+        let cells = |area: Area| read(area.0.2, area.1.2, frozen.0) * columns(area);
         // A very large screen, or a very small zoom, has less room around it than one request may ask for.
-        [1.0, 0.5, 0.2].into_iter().map(|part| within((around.0 * part, around.1 * part)))
-            .find(|&area| cells(area) <= super::GRID_BUDGET.cells)
+        let parts = || [1.0, 0.5, 0.2].into_iter().map(|part| within((around.0 * part, around.1 * part)));
+        let kept = keep.into_iter().flat_map(|(left, right)| parts().map(move |mut area| {
+            (area.0.3, area.1.3) = (left, right);
+            area
+        }));
+        kept.chain(parts())
+            .find(|&area| cells(area) <= super::TABLE_CELLS)
             .unwrap_or_else(|| {
                 let mut area = within((0.0, 0.0));
-                let columns = u64::from(area.1.3 - area.0.3 + 1);
-                area.1.2 = area.1.2.min(area.0.2 + (super::GRID_BUDGET.cells / columns).max(1) as u32 - 1);
+                let most = if self.large { super::GRID_BUDGET.cells } else { super::TABLE_CELLS };
+                let rows = (most / columns(area)).saturating_sub(u64::from(frozen.0)).max(1) as u32;
+                area.1.2 = area.1.2.min(area.0.2 + rows - 1);
                 area
             })
     }
@@ -790,12 +843,9 @@ impl Position {
             self.row_start(first.2.max(self.rows.first_scrolling)) + page.scroll.1,
         );
         let area = if self.holds(offset) { self.shown } else {
-            let mut area = self.window(offset, (0.0, 0.0));
-            // Rows that move under the same columns keep them, so that only rows are drawn.
-            if self.holds((offset.0, self.rows.offset)) {
-                (area.0.3, area.1.3) = (self.shown.0.3, self.shown.1.3);
-            }
-            area
+            // Rows that move under the same columns keep them.
+            let same = self.holds((offset.0, self.rows.offset));
+            self.window(offset, (0.0, 0.0), same.then_some((self.shown.0.3, self.shown.1.3)))
         };
         Page { area, scroll: self.scroll_in(area, offset), exact: true, ..page }
     }
@@ -812,10 +862,7 @@ impl Position {
     /// and [`restore`] stands the new window at its place before the frame is painted.
     fn follow(&self, session: Session, offset: (f64, f64), columns: bool) {
         let model = session.mounted::<Paging>();
-        let mut area = self.window(offset, AROUND);
-        if !columns {
-            (area.0.3, area.1.3) = (self.shown.0.3, self.shown.1.3);
-        }
+        let area = self.window(offset, AROUND, (!columns).then_some((self.shown.0.3, self.shown.1.3)));
         if area == self.shown {
             return;
         }
@@ -858,6 +905,20 @@ const JUMP_MS: f64 = 100.0;
 
 pub(super) fn now() -> f64 {
     leptos::web_sys::window().and_then(|window| window.performance()).map_or(0.0, |clock| clock.now())
+}
+
+/// Whether a picture shows the cells, which can be more then than the table can hold.
+pub(super) fn draws_large(session: Session, large: bool) {
+    let held = session.mounted::<Paging>().large;
+    if held.get_untracked() != large {
+        held.set(large);
+        follow(session);
+    }
+}
+
+/// Whether the wheel still moves the view, or a window for it is still to come.
+pub(super) fn moves(session: Session) -> bool {
+    wheel::moves(session) || session.mounted::<Paging>().pending.get_untracked().is_some()
 }
 
 /// The table the grid has just drawn, for [`follow`].
@@ -938,6 +999,7 @@ pub(super) fn first_band(session: Session, rows: bool) -> Option<String> {
 
 /// A scroll bar moved to `offset` on its axis: the window there is drawn.
 pub(super) fn scroll_to(session: Session, rows: bool, offset: f64) {
+    wheel::stop(session);
     let Some(position) = Position::read(session) else { return };
     let current = (position.columns.offset, position.rows.offset);
     let target = if rows { (current.0, offset) } else { (offset, current.1) };
@@ -1154,6 +1216,7 @@ mod tests {
             shown,
             rows: span(shown.0.2, shown.1.2, offset.1, 20.0 * measures.row_height),
             columns: span(shown.0.3, shown.1.3, offset.0, 10.0 * measures.width(1)),
+            large: true,
             measures,
         }
     }
@@ -1164,7 +1227,7 @@ mod tests {
         let shown = Area(Key(1, 1, 1, 1), Key(1, 1, 40, 20));
         let at = |row: u32| {
             let still = position(shown, (0.0, 0.0));
-            position(shown, (0.0, still.row_start(row))).window((0.0, still.row_start(row)), AROUND)
+            position(shown, (0.0, still.row_start(row))).window((0.0, still.row_start(row)), AROUND, None)
         };
         assert_eq!((at(1).0.2, at(1).0.3), (1, 1));
         let middle = at(1000);
@@ -1172,6 +1235,40 @@ mod tests {
         assert!((985..=988).contains(&middle.0.2) && (1031..=1036).contains(&middle.1.2), "{middle:?}");
         assert_eq!((middle.0.2 % STEP, middle.1.2 % STEP), (0, 0));
         assert_eq!(at(super::super::LAST_ROW - 5).1.2, super::super::LAST_ROW);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_a_window_with_frozen_rows_and_kept_columns_can_be_read_whole() {
+        // 41% on a screen of 1265 x 719: 84 columns drawn, 90 rows in view, one row frozen.
+        let shown = Area(Key(1, 1, 1, 1), Key(1, 1, 188, 84));
+        let mut at = position(shown, (0.0, 0.0));
+        at.rows.available = 90.0 * at.measures.row_height;
+        at.columns.available = 49.0 * at.measures.width(1);
+        for frozen in [1, 20] {
+            at.rows.first_scrolling = frozen + 1;
+            for row in [80, 400] {
+                let Area(first, last) = at.window((0.0, at.row_start(row)), AROUND, Some((1, 84)));
+                assert_eq!((first.3, last.3), (1, 84));
+                assert!(read(first.2, last.2, frozen) * 84 <= super::super::TABLE_CELLS, "{first:?} {last:?}");
+                assert!(first.2 <= row && last.2 >= row + 89, "{first:?} {last:?}");
+            }
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_a_picture_shows_all_in_view_at_the_smallest_zoom() {
+        // 10% on a screen of 1920 x 1080: 318 columns and 400 rows in view.
+        let mut at = position(Area(Key(1, 1, 1, 1), Key(1, 1, 400, 318)), (0.0, 0.0));
+        at.rows.available = 400.0 * at.measures.row_height;
+        at.columns.available = 318.0 * at.measures.width(1);
+        let Area(first, last) = at.window((0.0, at.row_start(1000)), AROUND, None);
+        assert!(first.2 <= 1000 && last.2 >= 1399 && last.3 >= 318, "{first:?} {last:?}");
+        // Without a picture the table must hold the window.
+        at.large = false;
+        let Area(first, last) = at.window((0.0, at.row_start(1000)), AROUND, None);
+        assert!(read(first.2, last.2, 0) * read(first.3, last.3, 0) <= super::super::TABLE_CELLS, "{first:?} {last:?}");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1201,7 +1298,7 @@ mod tests {
     fn the_window_of_a_smaller_zoom_is_too_large_after_zooming_in() {
         let small = position(Area(Key(1, 1, 1, 1), Key(1, 1, 60, 30)), (0.0, 0.0));
         assert!(!small.too_large());
-        let next = small.window((0.0, 0.0), AROUND);
+        let next = small.window((0.0, 0.0), AROUND, None);
         assert!(!position(next, (0.0, 0.0)).too_large());
         assert!(position(Area(Key(1, 1, 1, 1), Key(1, 1, 60, 200)), (0.0, 0.0)).too_large());
         assert!(position(Area(Key(1, 1, 1, 1), Key(1, 1, 400, 20)), (0.0, 0.0)).too_large());

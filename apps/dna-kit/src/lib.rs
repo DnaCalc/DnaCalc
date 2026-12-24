@@ -33,6 +33,8 @@ pub mod office_panes;
 pub mod page;
 pub mod paste_special;
 pub mod range_pick;
+mod menu_form;
+mod ribbon_form;
 pub mod recovery;
 pub mod search;
 pub mod services;

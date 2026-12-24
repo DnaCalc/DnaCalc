@@ -258,7 +258,7 @@ impl WorkbookEvents {
             let progress = owner.begin(session, entry);
             return owner.started(progress).map(|_| ()).map_err(|error| format!("{name}: {}", error.description()));
         }
-        let (result, _) = self.automation.with_event_session(session, self.file_project, || {
+        let (result, _) = self.lend(session, || {
             self.project.run_procedure_recorded(&entry.module, &entry.name, &[], self.max_steps)
         });
         result.map(|_| ()).map_err(|error| format!("{}.Auto_Open: {error:?}", entry.module))
@@ -321,7 +321,7 @@ impl WorkbookEvents {
         saved_toolbar: bool,
     ) -> Result<(), String> {
         let entry = self.resolve(callback)?;
-        self.automation.with_event_session(session, self.file_project, || {
+        self.lend(session, || {
             // Excel can assign an ordinary workbook macro to a saved toolbar button.
             if saved_toolbar && entry.parameters.is_empty() {
                 return self.project.run_procedure(&entry.module, &entry.name, &[], self.max_steps);
@@ -341,7 +341,7 @@ impl WorkbookEvents {
         arguments: &[ProcedureArg],
     ) -> Result<ProcedureResult, String> {
         let entry = self.resolve(callback)?;
-        self.automation.with_event_session(session, self.file_project, || {
+        self.lend(session, || {
             self.project.run_object_getter(
                 &entry.module, &entry.name, model, target, arguments, self.max_steps,
             )
@@ -389,7 +389,7 @@ impl WorkbookEvents {
             let _ = audit.drain();
         }
         let _ = session.drain_formula_audit();
-        let progress = self.automation.with_event_session(session, self.file_project, || {
+        let progress = self.lend(session, || {
             self.project.run_procedure_waiting(&entry.module, &entry.name, &[], self.max_steps)
         });
         self.macro_progress(session, entry, progress)
@@ -653,7 +653,7 @@ impl WorkbookEvents {
                 }
                 let _ = session.drain_formula_audit();
                 let mut execute = || {
-                    self.automation.with_event_session(session, self.file_project, || {
+                    self.lend(session, || {
                         let call = || self.project.run_procedure_recorded(
                             &entry.module, &entry.name, arguments, self.max_steps,
                         );

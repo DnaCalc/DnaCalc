@@ -221,14 +221,18 @@
 .dna-dialog form { display: grid; gap: var(--dna-gap-3); }
 /* A dialog that CalcForms draws is as large as its form. */
 .dna-workbook-dialog.dna-dialog.dna-dialog-drawn { inline-size: max-content; max-inline-size: calc(100vw - 2rem); padding: 0; }
+/* A strip beside the page's content is as wide as that content. */
+.dna-workbook-dialog.dna-dialog.dna-dialog-drawn.dna-dialog-docked { inline-size: auto; max-inline-size: none; }
 .dna-dialog-drawn h2 { margin: 0; padding: 0.45rem 0.6rem 0.2rem; font-size: 1rem; }
 /* A title can be wider than its form: the frame has the form's color, so no strip shows beside it. */
-dialog.dna-dialog-drawn, .dna-dialog-drawn { background: var(--dna-bg); }
+.dna-workbook-dialog.dna-dialog.dna-dialog-drawn { background: var(--dna-bg); }
 .dna-dialog-form { position: relative; min-inline-size: 142pt; min-block-size: 45pt; }
 .dna-dialog-lines { position: absolute; display: grid; align-content: center; overflow: hidden; font-size: 9pt; line-height: 11pt; pointer-events: none; }
 .dna-dialog-lines p { margin: 0; }
 .dna-dialog-hole { box-sizing: border-box; min-inline-size: 0; margin: 0; padding: 0; border: 0; font-size: 9pt; }
 .dna-dialog-hole-inside { inline-size: max-content; min-inline-size: 100%; max-inline-size: 45rem; }
+/* Only the browser's color dialog that it opens is seen, below the field. */
+.dna-dialog-more-colors { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .dna-dialog-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-block-end: 1px solid var(--dna-line); }
 .dna-dialog.dna-dialog .dna-dialog-tabs [role="tab"] {
     border: 1px solid transparent;
@@ -273,15 +277,17 @@ dialog.dna-dialog-drawn, .dna-dialog-drawn { background: var(--dna-bg); }
 .dna-dialog-check:not([hidden]) { display: flex; align-items: center; gap: var(--dna-gap-2); }
 .dna-dialog-options { border: 0; margin: 0; padding: 0; }
 .dna-dialog-options label { display: flex; align-items: center; gap: var(--dna-gap-2); }
-.dna-dialog-color:not([hidden]) { grid-template-columns: 1fr auto; align-items: end; }
-.dna-dialog-color .dna-dialog-caption { grid-column: 1 / -1; }
 .dna-dialog-toggle[aria-pressed="true"] { outline: 2px solid var(--dna-ink); outline-offset: -2px; }
 .dna-dialog-toggle[aria-pressed="mixed"] { border-style: dashed; }
 .dna-dialog-caption u { text-decoration: underline; text-underline-offset: 2px; }
+/* Its place does not follow what it shows: a sample in letters of 400 points is cut. */
 .dna-dialog-sample {
-    display: block;
-    min-block-size: 2.5rem;
-    padding: var(--dna-gap-2);
+    display: grid;
+    align-items: center;
+    box-sizing: border-box;
+    contain: inline-size;
+    block-size: 3.5rem;
+    padding-inline: var(--dna-gap-2);
     border: 1px solid var(--dna-line);
     overflow: hidden;
     white-space: nowrap;
@@ -309,21 +315,14 @@ dialog.dna-dialog-drawn, .dna-dialog-drawn { background: var(--dna-bg); }
 .dna-dialog-status:empty, .dna-dialog-message:empty { display: none; }
 .dna-dialog-message { color: var(--dna-danger, #b3261e); margin: 0; }
 .dna-dialog footer { display: flex; justify-content: end; gap: var(--dna-gap-2); }
-.dna-prompt { max-inline-size: min(36rem, 90vw); }
-.dna-prompt #dna-prompt-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.dna-prompt-body { display: flex; align-items: start; gap: var(--dna-gap-3); margin-block-end: var(--dna-gap-3); }
 .dna-prompt-icon {
-    flex: 0 0 auto; display: grid; place-items: center; inline-size: 2rem; block-size: 2rem;
+    display: grid; place-items: center; inline-size: 24pt; block-size: 24pt;
     border-radius: 50%; font-weight: 700; color: #fff; background: #0067c0;
 }
 .dna-prompt-icon[data-prompt-icon="critical"] { background: #b3261e; }
 .dna-prompt-icon[data-prompt-icon="exclamation"] { background: #ffc83d; color: #1b1b1b; border-radius: 4px; }
-.dna-prompt footer { flex-wrap: wrap; }
-.dna-prompt footer button { min-inline-size: 5rem; }
-.dna-prompt footer button[data-default] { outline: 1px solid var(--dna-ink); }
 /* Over the worksheet, whose cells it lets the person pick. */
 .dna-prompt-picks[open] { position: fixed; inset: 5rem 2rem auto auto; margin: 0; z-index: 40; box-shadow: 0 8px 28px rgb(0 0 0 / 32%); }
-.dna-prompt input[data-prompt-text] { inline-size: 100%; box-sizing: border-box; }
 
 /* The recovery bar (dna_kit::recovery): not modal, and over no cell. */
 .dna-recovery {

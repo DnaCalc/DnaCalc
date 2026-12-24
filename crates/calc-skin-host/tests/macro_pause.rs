@@ -1367,3 +1367,56 @@ fn a_long_loop_runs_to_its_end() {
     assert_eq!(run.error, None);
     assert_eq!(bench.cell(1, 1), "100000");
 }
+
+/// dc-jpzps: a run that takes long shows a box that stops it. `Application.EnableCancelKey` decides how, as Esc does.
+#[test]
+fn a_long_run_can_be_stopped() {
+    let bench = Bench::timed(
+        "Public Sub Endless()\r\n Range(\"A1\").Value2 = \"before\"\r\n Do\r\n Loop\r\nEnd Sub\r\n\
+         Public Sub Handled()\r\n Application.EnableCancelKey = xlErrorHandler\r\n On Error GoTo Stopped\r\n Do\r\n Loop\r\n\
+         Stopped:\r\n Range(\"A2\").Value2 = Err.Number\r\nEnd Sub\r\n",
+        || Some(46_000.0 + AHEAD.get()),
+    );
+    let boxes = || bench.packets().iter().any(|(_, message)| matches!(message, Message::Surface(_)));
+    let long_run = |procedure: &str| {
+        AHEAD.set(0.0);
+        let (run, reply) = bench.start(procedure);
+        assert!(reply.is_none(), "{reply:?}");
+        assert!(bench.host.has_pending_calculation() && bench.host.advance());
+        assert!(!boxes(), "no box yet");
+        assert!(bench.enter(5, 5, "1").is_err(), "the macro has the workbook");
+        AHEAD.set(1.0);
+        assert!(bench.host.advance());
+        let shown = bench.prompt();
+        let SurfaceBody::Alert(alert) = &shown.body else { panic!("{shown:?}") };
+        assert_eq!(alert.text, format!("Module1.{procedure} is running. Press Esc to stop it."));
+        assert!(bench.host.advance() && !boxes(), "one box");
+        bench.choose(&shown, 0);
+        bench.settle();
+        assert!(!bench.runtime.macro_waits() && bench.host.open_surfaces().is_empty());
+        run
+    };
+    let run = long_run("Endless");
+    let stopped = bench.finished(run);
+    assert!(matches!(&stopped, Err(Refusal::Excel { reason }) if reason == "Module1.Endless was stopped."), "{stopped:?}");
+    let run = long_run("Handled");
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!((bench.cell(1, 1), bench.cell(2, 1)), ("before".into(), "18".into()));
+    assert!(bench.enter(5, 5, "1").is_ok());
+}
+
+/// The handler of an edit takes as many turns as it needs.
+#[test]
+fn a_long_handler_runs_to_its_end() {
+    let bench = Bench::trusted(
+        "",
+        "Private Sub Worksheet_Change(ByVal Target As Range)\r\n Dim r As Long\r\n If Target.Address <> \"$D$1\" Then Exit Sub\r\n \
+         For r = 1 To 8000000\r\n Next r\r\n Range(\"A1\").Value2 = r\r\nEnd Sub\r\n",
+        "",
+    );
+    bench.enter(1, 4, "1").unwrap();
+    assert!(bench.runtime.macro_waits() && bench.host.has_pending_calculation(), "{:?} {}", bench.failures(), bench.cell(1, 1));
+    bench.settle();
+    assert_eq!((bench.cell(1, 1), bench.failures()), ("8000001".into(), Vec::new()));
+    assert!(!bench.runtime.macro_waits());
+}
