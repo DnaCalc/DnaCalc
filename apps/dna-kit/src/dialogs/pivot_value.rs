@@ -174,8 +174,8 @@ pub static FAMILY: Family = Family {
         let ((facts, at), summary) = held(state).zip(summary(state)).ok_or("Choose how to summarize the values.")?;
         let name = state.text(NAME).trim();
         // Excel refuses the name of a field of the source, whatever its case.
-        let taken = facts.fields.iter().map(|field| &field.name)
-            .chain(facts.arrangement.values.iter().enumerate().filter(|(other, _)| *other != at).map(|(_, value)| &value.caption))
+        let taken = facts.fields.iter().flat_map(|field| [field.name.as_str(), field.source_name()])
+            .chain(facts.arrangement.values.iter().enumerate().filter(|(other, _)| *other != at).map(|(_, value)| value.caption.as_str()))
             .any(|other| other.to_lowercase() == name.to_lowercase());
         if name.is_empty() || taken {
             return Err(if taken { "PivotTable field name already exists." } else { "Type a name for the field." }.into());
@@ -202,7 +202,7 @@ pub static FAMILY: Family = Family {
 /// The field of the source whose values it sums up.
 static ABOUT: Own = Own::drawn(|session| {
     let name = chosen(session).and_then(|(facts, at)| {
-        facts.fields.get(facts.arrangement.values[at].field as usize).map(|field| field.name.clone())
+        facts.fields.get(facts.arrangement.values[at].field as usize).map(|field| field.source_name().to_owned())
     });
     about("Source Name:", &name.unwrap_or_default(), "pivot-value-source")
 });
@@ -283,7 +283,7 @@ mod tests {
     fn dc_sei2d__a_value_fields_own_name_follows_its_summary() {
         let facts = PivotFacts {
             name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 9, 2)), source: None, style: None, options: Vec::new(), fixed: None,
-            fields: ["Region", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false }).to_vec(),
+            fields: ["Region", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false, source: None, settings: Default::default() }).to_vec(),
             arrangement: PivotArrangement {
                 rows: vec![PivotPlace::Field(0)],
                 values: vec![PivotValue { held: Some(0), field: 1, summary: PivotSummary::Sum, caption: "Sum of Amount".into() }],

@@ -48,7 +48,7 @@ static void WINAPI told(void *context, const wchar_t *event) {
     }
 }
 
-static HWND sheet, pane;
+static HWND sheet, pane, status, ribbon;
 static LRESULT CALLBACK frame(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_SIZE && pane) {
         int x = LOWORD(l), y = HIWORD(l);
@@ -69,11 +69,19 @@ int wmain(int count, wchar_t **words) {
     Attach attach = (Attach)(void *)GetProcAddress(atl, "AtlAxAttachControl");
     WNDCLASSW class = {0};
     class.lpfnWndProc = frame;
-    class.lpszClassName = L"Frame";
+    class.lpszClassName = L"XLMAIN";
     class.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     RegisterClassW(&class);
-    HWND top = CreateWindowW(L"Frame", L"Container", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VISIBLE, 20, 20, 640, 460, 0, 0, 0, 0);
-    sheet = CreateWindowW(L"EDIT", L"The sheet", WS_CHILD | WS_VISIBLE | ES_MULTILINE, 0, 0, 340, 420, top, 0, 0, 0);
+    HWND top = CreateWindowW(L"XLMAIN", L"Container", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN | WS_VISIBLE, 20, 20, 640, 460, 0, 0, 0, 0);
+    // As in Excel, F6 goes from the pane by the status bar and the ribbon to the sheet.
+    WNDCLASSW cells;
+    GetClassInfoW(NULL, L"EDIT", &cells);
+    cells.lpszClassName = L"EXCEL7";
+    cells.hInstance = GetModuleHandleW(NULL);
+    RegisterClassW(&cells);
+    status = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 1, 1, top, 0, 0, 0);
+    ribbon = CreateWindowW(L"EDIT", L"", WS_CHILD, 0, 0, 1, 1, top, 0, 0, 0);
+    sheet = CreateWindowW(L"EXCEL7", L"The sheet", WS_CHILD | WS_VISIBLE | ES_MULTILINE, 0, 0, 340, 420, top, 0, 0, 0);
     DWORD from = GetTickCount();
     HRESULT hr = create(told, NULL, &control);
     wprintf(L"create %08lx\n", hr);
@@ -96,6 +104,12 @@ int wmain(int count, wchar_t **words) {
     while (GetMessageW(&message, NULL, 0, 0) > 0) {
         if (message.message >= WM_KEYFIRST && message.message <= WM_KEYLAST
             && IOleInPlaceActiveObject_TranslateAccelerator(active, &message) == S_OK) continue;
+        if (message.message == WM_KEYDOWN && message.wParam == VK_F6) {
+            HWND focus = GetFocus();
+            wprintf(L"F6\n");
+            SetFocus(focus == status ? ribbon : focus == ribbon ? sheet : status);
+            continue;
+        }
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }

@@ -4,7 +4,7 @@ use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotTable};
 use calc_host::{CellEdit, HostState, PivotBaseItem, PivotDesign, PivotShowAs, PivotValueChange, PivotValueField};
 use calc_host::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
-use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotForm, PivotOption, PivotPlace, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
+use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotFieldSettings, PivotFieldSubtotals, PivotForm, PivotOption, PivotPlace, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
 
 /// The place of the value fields' names in a file's list of row or column fields.
 const VALUES: i32 = -2;
@@ -139,10 +139,12 @@ pub(crate) fn facts(host: &HostState, at: CellKey) -> Option<PivotFacts> {
         area: Area::of(table.area),
         source,
         fields: cache.fields.iter().enumerate().map(|(at, field)| PivotFieldFacts {
-            name: field.name.clone(),
+            name: own_name(table, at).unwrap_or(&field.name).clone(),
+            source: own_name(table, at).map(|_| field.name.clone()),
             numeric: numeric(cache, at),
             filtered: table.fields.get(at).is_some_and(|field| field.items.iter().any(|item| item.hidden))
                 || table.filters.iter().any(|filter| filter.field as usize == at),
+            settings: PivotFieldSettings { caption: own_name(table, at).unwrap_or(&field.name).clone(), ..settings(table, at) },
         }).collect(),
         arrangement: PivotArrangement {
             rows: places(&table.row_fields),
@@ -160,6 +162,40 @@ pub(crate) fn facts(host: &HostState, at: CellKey) -> Option<PivotFacts> {
         fixed: (!table.unsupported.is_empty() || cache.source_type != "worksheet")
             .then(|| "The fields of this PivotTable cannot be moved here.".to_owned()),
     })
+}
+
+fn own_name(table: &PivotTable, field: usize) -> Option<&String> {
+    table.fields.get(field)?.attributes.get("name")
+}
+
+fn settings(table: &PivotTable, field: usize) -> PivotFieldSettings {
+    let Some(look) = calc_host::pivot_field_look(table, field) else { return PivotFieldSettings::default() };
+    PivotFieldSettings {
+        caption: String::new(),
+        subtotals: match look.subtotals {
+            calc_host::PivotFieldSubtotals::Automatic => PivotFieldSubtotals::Automatic,
+            calc_host::PivotFieldSubtotals::Off => PivotFieldSubtotals::None,
+            calc_host::PivotFieldSubtotals::Chosen(chosen) => PivotFieldSubtotals::Custom(
+                SUMMARIES.iter().filter(|(_, token)| chosen.contains(token)).map(|(summary, _)| *summary).collect()),
+        },
+        form: match look.form {
+            calc_host::PivotForm::Compact => PivotForm::Compact,
+            calc_host::PivotForm::Outline => PivotForm::Outline,
+            calc_host::PivotForm::Tabular => PivotForm::Tabular,
+        },
+        subtotals_on_top: look.subtotals_on_top,
+        repeat_labels: look.repeats_labels,
+        blank_rows: look.blank_rows,
+        show_empty: look.shows_empty,
+    }
+}
+
+fn host_form(form: PivotForm) -> calc_host::PivotForm {
+    match form {
+        PivotForm::Compact => calc_host::PivotForm::Compact,
+        PivotForm::Outline => calc_host::PivotForm::Outline,
+        PivotForm::Tabular => calc_host::PivotForm::Tabular,
+    }
 }
 
 /// One attribute of a PivotTable's style.
@@ -213,11 +249,23 @@ pub(crate) fn change(host: &HostState, at: CellKey, change: &PivotEdit) -> Resul
         PivotEdit::Source(source) => {
             return calc_host::prepare_pivot_source(host, at, crate::grid_area(*source)?).map_err(crate::invalid);
         }
-        PivotEdit::Form(form) => PivotDesign::Form(match form {
-            PivotForm::Compact => calc_host::PivotForm::Compact,
-            PivotForm::Outline => calc_host::PivotForm::Outline,
-            PivotForm::Tabular => calc_host::PivotForm::Tabular,
-        }),
+        PivotEdit::Field { field, settings } => {
+            let look = calc_host::PivotFieldLook {
+                caption: (!settings.caption.is_empty()).then(|| settings.caption.clone()),
+                subtotals: match &settings.subtotals {
+                    PivotFieldSubtotals::Automatic => calc_host::PivotFieldSubtotals::Automatic,
+                    PivotFieldSubtotals::None => calc_host::PivotFieldSubtotals::Off,
+                    PivotFieldSubtotals::Custom(chosen) => calc_host::PivotFieldSubtotals::Chosen(chosen.iter().map(|summary| token(*summary)).collect()),
+                },
+                form: host_form(settings.form),
+                subtotals_on_top: settings.subtotals_on_top,
+                repeats_labels: settings.repeat_labels,
+                blank_rows: settings.blank_rows,
+                shows_empty: settings.show_empty,
+            };
+            return calc_host::prepare_pivot_field(host, at, *field, &look).map_err(crate::invalid);
+        }
+        PivotEdit::Form(form) => PivotDesign::Form(host_form(*form)),
         PivotEdit::RepeatLabels(on) => PivotDesign::RepeatLabels(*on),
         PivotEdit::Subtotals(place) => PivotDesign::Subtotals(match place {
             PivotSubtotals::Hidden => calc_host::PivotSubtotals::Off,

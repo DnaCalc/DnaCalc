@@ -136,7 +136,7 @@ impl Submenu {
 
 /// The entries as the menu shows them.
 fn rows(session: Session, items: impl IntoIterator<Item = Entry>) -> Vec<Row> {
-    let current = pivot(session).and_then(|cell| super::pivot_menu::summary(session, &cell));
+    let current = pivot(session).and_then(|cell| super::pivot_menu::ticked(session, &cell));
     items.into_iter().map(|(command, label)| Row { command, label, off: disabled(session, command), checked: Some(command) == current }).collect()
 }
 

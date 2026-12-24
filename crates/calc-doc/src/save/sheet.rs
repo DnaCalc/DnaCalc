@@ -112,6 +112,8 @@ pub(crate) fn text_sources(
     let mut parents: Vec<Vec<u8>> = Vec::new();
     let mut depth = 0usize;
     let mut sources = BTreeMap::new();
+    // A row or cell without an address is the one after the row or cell before it.
+    let (mut row, mut column) = (0u32, 0u32);
     while let Some((event, span)) = reader.next()? {
         match event {
             XmlEvent::Start(e) => {
@@ -127,17 +129,30 @@ pub(crate) fn text_sources(
                     );
                     parents.push(opening);
                     depth += 1;
+                    if depth == PATH.len() {
+                        row = e
+                            .attribute("r")
+                            .map_or(Some(row + 1), |text| crate::load::address::row_number(text.trim()))
+                            .ok_or_else(|| reader.invalid("a row has no valid number"))?;
+                        column = 0;
+                    }
                     continue;
                 }
-                if !e.name.is(MAIN_NAMESPACE, "c")
-                    || !matches!(e.attribute("t"), Some("s" | "inlineStr"))
+                if !e.name.is(MAIN_NAMESPACE, "c") {
+                    reader.element_end()?;
+                    continue;
+                }
+                let at = match e.attribute("r") {
+                    Some(text) => crate::load::address::cell(text),
+                    None => Some((row, column + 1)),
+                };
+                column = at.map_or(column, |(_, column)| column);
+                if !matches!(e.attribute("t"), Some("s" | "inlineStr"))
                 {
                     reader.element_end()?;
                     continue;
                 }
-                let Some(key) = e
-                    .attribute("r")
-                    .and_then(crate::load::address::cell)
+                let Some(key) = at
                     .and_then(|(row, column)| CellKey::new(sheet, row, column).ok())
                 else {
                     return Err(reader.invalid("text cell has no valid address"));

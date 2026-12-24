@@ -764,8 +764,8 @@ fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
 }
 
 /// The value of the readings that share a slot. A sum past the range is 0 ([`stored`]). Excel adds
-/// the readings of a sorted timeline from the last to the first: 2^53, 1 and 1 give 2^53 + 2, and 1, 1
-/// and 2^53 give 2^53. In an unsorted timeline its order is another one, not yet known (dc-mdn6p.12).
+/// the sorted readings from the last to the first: 2^53, 1 and 1 give 2^53 + 2, and 1, 1 and 2^53
+/// give 2^53. [`super::c_sort`] has the order it sorts readings of the same time in.
 fn aggregate(group: &mut [f64], aggregation: f64) -> f64 {
     let total = |group: &[f64]| stored(group.iter().rev().sum::<f64>());
     match aggregation as u8 {
@@ -806,7 +806,7 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
         t[at] = next;
     }
     let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
-    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    super::c_sort::sort(&mut pairs, |a, b| a.0 > b.0);
     let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
     times.dedup_by(|a, b| *a == *b);
     if times.len() < 2 {

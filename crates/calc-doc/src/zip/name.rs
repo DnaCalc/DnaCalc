@@ -11,9 +11,6 @@ pub(crate) fn check(name: &str) -> Result<(), UnsafeName> {
     if name.starts_with('/') {
         return Err(UnsafeName::Absolute);
     }
-    if name.contains('\\') {
-        return Err(UnsafeName::Backslash);
-    }
     if name.contains(':') {
         return Err(UnsafeName::Colon);
     }

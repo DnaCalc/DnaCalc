@@ -12,8 +12,6 @@ pub enum UnsafeName {
     Empty,
     /// The name starts with `/`, so it reads as a path from a file system root.
     Absolute,
-    /// The name holds `\`, which Windows reads as a path separator.
-    Backslash,
     /// The name holds `:`, which reads as a drive (`C:`) or an alternate data stream.
     Colon,
     /// The name holds a control character (below U+0020, or U+007F).
@@ -26,7 +24,8 @@ pub enum UnsafeName {
 
 /// Why [`crate::open`] refused a package. Every refusal happens before any part is decompressed,
 /// except a failure of the package's own structural parts (`[Content_Types].xml` and the
-/// relationship parts), which opening reads.
+/// relationship parts), which opening reads, or of any part of a package opening writes anew: an
+/// unusual archive or a strict workbook.
 #[derive(Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// The backing source failed a read.
@@ -183,7 +182,9 @@ impl fmt::Display for OpenError {
                 "the package is {length} bytes long, over the limit of {limit}"
             ),
             Self::NotAZipArchive => f.write_str("the source is not a ZIP archive"),
-            Self::Zip64Archive => f.write_str("the archive uses ZIP64, which is not read"),
+            Self::Zip64Archive => {
+                f.write_str("the archive uses ZIP64 records that are missing, damaged or too large")
+            }
             Self::SpannedArchive => f.write_str("the archive spans more than one disk"),
             Self::EncryptedEntry { name } => write!(f, "the entry {name:?} is encrypted"),
             Self::UnsupportedCompression { name, method } => write!(

@@ -956,9 +956,29 @@ pub fn new_archive(entries: &[(&str, &[u8])]) -> Option<Vec<u8>> {
         .iter()
         .map(|(name, content)| Written::added(name, content))
         .collect::<Option<_>>()?;
+    archive_of(&written)
+}
+
+/// [`new_archive`] of entries made one at a time, so that only their compressed bytes are held
+/// together. The first that can't be made ends it.
+pub(crate) fn new_archive_from<E>(
+    entries: impl Iterator<Item = Result<(String, Vec<u8>), E>>,
+) -> Result<Option<Vec<u8>>, E> {
+    let mut written = Vec::new();
+    for entry in entries {
+        let (name, content) = entry?;
+        match Written::added(&name, &content) {
+            Some(entry) => written.push(entry),
+            None => return Ok(None),
+        }
+    }
+    Ok(archive_of(&written))
+}
+
+fn archive_of(written: &[Written]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut offsets = Vec::with_capacity(written.len());
-    for entry in &written {
+    for entry in written {
         offsets.push(u32::try_from(out.len()).ok()?);
         out.extend_from_slice(&entry.local_header());
         out.extend_from_slice(&entry.payload);
