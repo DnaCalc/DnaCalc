@@ -871,7 +871,8 @@
     background: var(--dna-ink);
     color: var(--dna-paper);
 }
-.dna-filter-menu { padding: 0; max-block-size: calc(100vh - 1px); max-inline-size: min(22rem, 100vw - 1px); overflow: auto; }
+/* The entries' border lies outside to the right too, which must not make it scroll sideways. */
+.dna-filter-menu { padding: 0; max-block-size: calc(100vh - 1px); max-inline-size: min(22rem, 100vw - 1px); overflow: hidden auto; }
 .dna-filter-menu:focus { outline: none; }
 /* The entries bring a border of their own, which lies outside. */
 .dna-filter-menu > .dna-form { margin: -1px; }

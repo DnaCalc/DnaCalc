@@ -25993,10 +25993,40 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "18"), Check::Text("[data-cell=B4]", "running")],
     },
+    // The PC trial of 0.1.0.19083: the sheet went to row 26 when the rows came back.
+    Case {
+        name: "Undoing a filter leaves the start of the sheet below a frozen row",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Head\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}b\u{e007}b\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A13]", "b")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}wfr"),
+            Action::Wait(Check::Rendered("[data-cell=D1][class~=dna-frozen-row]", true)),
+            Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "data-filter-header", "true")),
+            Action::ClickArrow("[data-cell=A1]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=column-entry-list] [data-control=search]", true)),
+            Action::Wait(Check::Js("the list does not scroll sideways",
+                "getComputedStyle(document.querySelector('[data-dnacalc=column-entry-list]')).overflowX === 'hidden'")),
+            Action::Into("[data-dnacalc=column-entry-list] [data-control=search]", "b"),
+            Action::Click("[data-dnacalc=column-entry-list] [data-filter-entry=ok]"),
+            Action::WaitWorkbook(Check::Js("the first rows are hidden", "!document.querySelector('[data-cell=A5]')?.getBoundingClientRect().height")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A2]", "a")),
+        ],
+        checks: &[
+            Check::Js("row 2 stands below the frozen row", r#"(() => {
+                const at = cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect();
+                return Math.abs(at('A2').top - at('A1').bottom) <= 2;
+            })()"#),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 679;
+const DIALOG_CASES: usize = 680;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30607,4 +30637,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("dotnet-add-in", 676),
     dialog_single_case("classic-pivot-fields", 677),
     dialog_single_case("classic-stop-macro", 678),
+    dialog_single_case("classic-filter-undo", 679),
 ];
