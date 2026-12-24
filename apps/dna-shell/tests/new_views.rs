@@ -275,7 +275,56 @@ fn dc_1eqyi__the_model_map_is_copied_changed_in_place_and_put_back() {
     all(&page, &[("arrange.cancel", Value::Null)]);
 
     // A view of DNA Calc's own with no document to go back to cannot be replaced by a file.
-    let mut notebook = came.clone();
-    notebook.id = ViewId("notebook".into());
-    assert!(arrange::install_view(session, notebook).is_err());
+    let mut inspector = came.clone();
+    inspector.id = ViewId("inspector".into());
+    assert!(arrange::install_view(session, inspector).is_err());
+}
+
+/// Native-only: mounts the shell on the real workbook service.
+#[test]
+fn dc_1eqyi__the_notebook_is_changed_in_place_with_its_keys_and_put_back() {
+    let book =
+        HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default())
+            .unwrap();
+    let page = Page::with_registry(book, |registry| {
+        dna_view_classic::install(registry);
+        dna_view_notebook::install(registry);
+        dna_view_custom::install(registry);
+    });
+    let session = page.session;
+    let notebook = ViewId("notebook".into());
+    let came = arrange::as_it_came(session, &notebook).expect("the Notebook has a document to start from");
+    assert_eq!((came.stage.block.as_str(), came.chrome.toolbars[0].items.len()), ("notebook", 6));
+    // A document knows one key profile; the Notebook's own keys go with its work area.
+    assert_eq!(came.keymap.as_ref().unwrap().profile, dna_skin_runtime::view::PROFILE);
+    all(&page, &[("view.show", json!({ "id": "notebook" }))]);
+    assert_eq!(dna_shell::workbook::probe(session)["mode"], "Command");
+    assert!(session.view_document(&notebook).is_none());
+
+    // The Notebook itself, changed: the person's version stands in its place and takes keys as before.
+    let mut mine = came.clone();
+    mine.chrome.toolbars[0].items.truncate(2);
+    all(&page, &[("studio.edit-view", Value::Null), ("studio.try-on", json!(serde_json::to_string(&mine).unwrap())), (KEEP, Value::Null)]);
+    assert_eq!((session.view(), document(session, "notebook")), (notebook.clone(), mine.clone()));
+    assert!(arrange::is_customized(session, &notebook));
+    assert_eq!(dna_shell::workbook::probe(session)["mode"], "Command");
+    assert!(session.offers_command("notebook.inserter"));
+    all(&page, &[("notebook.inserter", Value::Null), ("notebook.inserter", Value::Null)]);
+
+    // A copy of it under a name of its own takes the same keys, since it places the same work area.
+    all(&page, &[("studio.copy-view", Value::Null), ("studio.try-on", Value::Null), (KEEP, Value::Null)]);
+    let copy = session.view();
+    assert!(copy.0.starts_with("custom."), "{copy:?}");
+    assert_eq!(document(session, &copy.0).stage.block, "notebook");
+    assert_eq!(dna_shell::workbook::probe(session)["mode"], "Command");
+
+    // Classic stays a worksheet for typing.
+    all(&page, &[("view.show", json!({ "id": "classic" }))]);
+    assert_eq!(dna_shell::workbook::probe(session)["mode"], "Ready");
+
+    // Undo customization: DNA Calc's own Notebook again.
+    all(&page, &[("view.show", json!({ "id": "notebook" })), ("arrange.undo-customization", Value::Null)]);
+    assert!(session.view_document(&notebook).is_none() && !arrange::is_customized(session, &notebook));
+    assert_eq!(session.view(), notebook);
+    assert_eq!(dna_shell::workbook::probe(session)["mode"], "Command");
 }
