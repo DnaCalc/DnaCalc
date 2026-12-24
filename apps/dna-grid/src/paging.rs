@@ -1,7 +1,7 @@
 //! Worksheet paging uses the visible body of the worksheet, beyond its pinned headings and panes.
 mod wheel;
 
-pub(super) use wheel::wheel;
+pub(super) use wheel::{has_the_view, shifted, watch_presses, wheel};
 
 use calc_skin::{
     WorkbookId, WorksheetGeometry,
@@ -187,7 +187,6 @@ fn beside_frozen(first: Key, at: Key, (rows, columns): (u32, u32)) -> Key {
 /// `at` is to be shown: a window scrolled to elsewhere on its sheet no longer stays, also when it was scrolled
 /// there while `at` was the active cell.
 pub(super) fn release(session: Session, at: Key) {
-    wheel::stop(session);
     let model = session.mounted::<Paging>();
     let elsewhere = |page: Option<Page>| page.is_some_and(|page| (page.area.0.0, page.area.0.1) == (at.0, at.1)
         && !shows(session, page.area, at));
@@ -196,6 +195,22 @@ pub(super) fn release(session: Session, at: Key) {
             model.pending.set(None);
         }
         model.current.set(None);
+        wheel::stop(session);
+    }
+}
+
+/// `at` has become active while the wheel moves the view: the window stays where it is.
+pub(super) fn keep(session: Session, at: Key) {
+    let model = session.mounted::<Paging>();
+    let on_sheet = |page: &Page| (page.area.0.0, page.area.0.1) == (at.0, at.1);
+    let page = model.current.get_untracked().filter(on_sheet).or_else(|| {
+        let (workbook, area) = model.shown.get_untracked()?;
+        let grid = session.mounted::<super::autofit::GridElement>().0.get_untracked()?;
+        Some(Page { workbook, area, scroll: window_scroll(session, &grid), stationary: None, follow: false, exact: true })
+            .filter(on_sheet)
+    });
+    if let Some(page) = page {
+        model.current.set(Some(Page { stationary: Some(at), ..page }));
     }
 }
 
@@ -205,12 +220,15 @@ pub(super) fn release(session: Session, at: Key) {
 pub(super) fn projected(session: Session, at: Key) -> Area {
     let workbook = session.stamp().map(|stamp| stamp.workbook);
     let viewport = session.mounted::<Paging>().current.get();
+    // Until [`keep`] has said so to the page.
+    let kept = |area: Area| (area.0.0, area.0.1) == (at.0, at.1) && wheel::has_the_view(session);
     let paged = viewport
-        .filter(|page| workbook == Some(page.workbook) && (page.stationary == Some(at) || shows(session, page.area, at)))
+        .filter(|page| workbook == Some(page.workbook)
+            && (page.stationary == Some(at) || shows(session, page.area, at) || kept(page.area)))
         .map(|page| window_of(session, page));
     let drawn = || {
         session.mounted::<Drawn>().0.get_value()
-            .filter(|(shown, area)| workbook == Some(*shown) && shows(session, *area, at))
+            .filter(|(shown, area)| workbook == Some(*shown) && (shows(session, *area, at) || kept(*area)))
             .map(|(_, area)| area)
     };
     paged.or_else(drawn).unwrap_or_else(|| fill_viewport(session, super::page_of(at)))
