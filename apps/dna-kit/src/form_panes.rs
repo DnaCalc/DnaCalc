@@ -9,7 +9,7 @@
 
 use crate::Session;
 use crate::office_panes::{POINTS, edge, frame_address};
-use crate::pane_form::{ready, watched};
+use crate::pane_form::{KeyInput, ready, watched};
 use calc_skin::{Pane, SurfaceBody, SurfaceId, SurfaceInput};
 use dna_forms::{Form, FormView, Handle, wire};
 use leptos::prelude::*;
@@ -105,6 +105,17 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
             tell(event);
         }
     });
+    // Escape gives the keys back to the sheet. An open list takes it first.
+    let on_key = Callback::new(move |(input, _): (KeyInput, Option<String>)| {
+        let leaves = input.key == "Escape";
+        if leaves
+            && let Some(stage) = document().query_selector(".dna-book-stage").ok().flatten()
+            && let Ok(stage) = stage.dyn_into::<web_sys::HtmlElement>()
+        {
+            let _ = stage.focus();
+        }
+        leaves
+    });
     let said = Callback::new(move |text: String| tell(json!({ "event": "message", "text": text })));
     let close = move |_| session.surface_input(id, SurfaceInput::Closed, |_| {});
     view! {
@@ -120,7 +131,7 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
             <div class="dna-office-pane-form" node_ref=element hidden=move || page.with(Option::is_some)>
                 <Show when=move || ready.get() && shown.get()>
                     <FormView form=Signal::derive(move || form.get().unwrap_or_else(empty)) handle=Handle::default()
-                        on_event=on_event beside=true/>
+                        on_event=on_event on_key=on_key beside=true/>
                 </Show>
             </div>
         </aside>

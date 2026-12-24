@@ -20,7 +20,8 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_MENU, VK_SHIFT,
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_ESCAPE,
+    VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -369,12 +370,21 @@ impl Pane {
             }
             WM_KEYDOWN => {
                 let (code, shift) = (first.0 as i16, shift_state());
+                let mut leaves = false;
                 self.input(|board| {
+                    if code == VK_ESCAPE.0 as i16 && !board.list_open()? {
+                        leaves = true;
+                        return Ok(Vec::new());
+                    }
                     if code == V && shift & 6 == 2 {
                         board.clipboard(&calcforms_pal_win::read_clipboard_text().unwrap_or_default())?;
                     }
                     board.key("keydown", code, shift)
                 });
+                if leaves {
+                    // Excel's main window, also while the pane floats. It gives the keys to the sheet.
+                    let _ = unsafe { SetFocus(Some(GetAncestor(window, GA_ROOTOWNER))) };
+                }
             }
             WM_KEYUP => self.input(|board| board.key("keyup", first.0 as i16, shift_state())),
             WM_CHAR => {
