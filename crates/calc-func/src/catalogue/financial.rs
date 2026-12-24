@@ -766,6 +766,9 @@ ported_shared_family! {
     }
     26 amorlinc_fn |s, a, sv| {
         let [cost, purchased, first, salvage, period, rate, basis] = amor_arguments(s, a, sv)?;
+        // Counted a day later in a workbook with 1904 dates (super::bonds::day_later), as AMORDEGRC.
+        let later = super::bonds::day_later(sv);
+        let (purchased, first) = (purchased + later, first + later);
         amor_out(s, amor::amorlinc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
     }
     27 amordegrc_fn |s, a, sv| {

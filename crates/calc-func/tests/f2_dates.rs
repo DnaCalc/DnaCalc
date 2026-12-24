@@ -228,9 +228,9 @@ fn dc_ztvv__yearfrac_of_1904_dates_counts_a_day_later() {
     exact(c(&env, "DAYS360", vec![n(35795.0), n(36159.0)]), 360.0);
 }
 
-/// The bond functions and YEARFRAC in a workbook with 1904 dates: four sets of dates with each basis, 432 values of
+/// The bond functions and YEARFRAC in a workbook with 1904 dates: 525 answers of
 /// Excel 16.0.20625.20232 (en-ZA, 2026-12-24). Each line is the function, its arguments with the dates as 1904
-/// serials, and the result's bits.
+/// serials, and the result's bits or #NUM!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_ztvv__bond_functions_of_1904_dates_have_excels_bits() {
@@ -241,13 +241,14 @@ fn dc_ztvv__bond_functions_of_1904_dates_have_excels_bits() {
             panic!("three fields: {line}");
         };
         let numbers = arguments.split(',').map(|a| n(a.parse().expect("a number"))).collect();
-        let expected = u64::from_str_radix(&bits[2..], 16).expect("bits");
+        let expected = bits.strip_prefix("0x").map(|bits| u64::from_str_radix(bits, 16).expect("bits"));
         let actual = c(&env, name, numbers);
-        let held = actual.as_ref().ok().and_then(|value| match value.core_ref() {
-            calc_func::value::CoreRef::Number(number) => Some(number.to_bits()),
-            _ => None,
-        });
-        if held != Some(expected) {
+        let same = match (actual.as_ref().map(CalcValue::core_ref), expected) {
+            (Ok(calc_func::value::CoreRef::Number(number)), Some(expected)) => number.to_bits() == expected,
+            (Ok(calc_func::value::CoreRef::Error(code)), None) => code == calc_func::value::WorksheetErrorCode::Num,
+            _ => false,
+        };
+        if !same {
             wrong.push(format!("{line}: {actual:?}"));
         }
     }
