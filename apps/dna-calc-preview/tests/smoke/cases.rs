@@ -23511,6 +23511,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B1]"),
             Action::Keys("grid", "\u{e017}"),
             Action::WaitWorkbook(Check::TextContains("[data-cell=B1]", "Column1")),
+            // A formula beside the table joins it and fills its column.
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "=ROW()\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C4]", "4")),
+            Action::Wait(Check::Text("[data-cell=C2]", "2")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A5]", "c")],
     },
