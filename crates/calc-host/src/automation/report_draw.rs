@@ -1246,16 +1246,9 @@ impl WorkbookAutomation {
     /// Excel's Shapes collection includes charts and Forms controls.
     pub(super) fn shapes_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.read_host(target, |s, sheet, _| {
-            let definitions = s.host().model().definitions();
-            let controls = definitions.controls(sheet);
-            let shapes = s.host().shapes(sheet).iter().filter(|shape| {
-                !controls.iter().any(|control| control.id == shape.id)
-            }).count();
-            Ok(AutoValue::I4((shapes + controls.len() + definitions.charts(sheet).len()) as i32))
-        })
+        self.read_host(target, |s, sheet, _| Ok(AutoValue::I4(s.host().drawing_order(sheet).len() as i32)))
     }
-    /// `Shapes(Index or Name)`: the sheet's charts, then its other objects. Excel's errors
+    /// `Shapes(Index or Name)`: an index counts the drawing's objects from its bottom. Excel's errors
     /// (dc-piw0 Q3): both a name and an index that are not there are -2147024809, with different
     /// descriptions.
     pub(super) fn shapes_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1292,10 +1285,12 @@ impl WorkbookAutomation {
                 }
                 other => {
                     let n = usize::try_from(geometry::integer(other)? - 1).ok();
-                    n.and_then(|n| charts.iter().map(|chart| ReportItem::ChartShape(chart.part.clone()))
-                        .chain(shapes().map(|shape| ReportItem::Shape(shape.id)))
-                        .chain(controls.iter().map(|control| ReportItem::FormControl(control.id)))
-                        .nth(n))
+                    n.and_then(|n| s.host().drawing_order(sheet).get(n).copied())
+                    .map(|item| match item {
+                        crate::DrawingItem::Chart(at) => ReportItem::ChartShape(charts[at].part.clone()),
+                        crate::DrawingItem::Shape(id) => ReportItem::Shape(id),
+                        crate::DrawingItem::Control(id) => ReportItem::FormControl(id),
+                    })
                     .ok_or_else(|| {
                         AutoError::excel(
                             -2147024809,
@@ -1611,6 +1606,22 @@ impl WorkbookAutomation {
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
             Ok(AutoValue::I4(Self::shape_of(s, sheet, id)?.id as i32))
+        })
+    }
+    /// `Shape.ZOrderPosition`: the shape's index in `Shapes` (Excel 16.0.20625, dc-jfzn3).
+    pub(super) fn shape_z_order_position(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let part = Self::chart_shape_part(target);
+        let control = Self::control_id(target);
+        let shape = Self::shape_id_of(target).ok();
+        self.read_host(target, |s, sheet, _| {
+            let charts = s.host().model().definitions().charts(sheet);
+            let at = s.host().drawing_order(sheet).into_iter().position(|item| match item {
+                crate::DrawingItem::Chart(at) => part.as_deref() == Some(&*charts[at].part),
+                crate::DrawingItem::Shape(id) => shape == Some(id),
+                crate::DrawingItem::Control(id) => control == Some(id),
+            });
+            at.map(|at| AutoValue::I4(at as i32 + 1)).ok_or_else(|| AutoError::excel(424, "Object required"))
         })
     }
     pub(super) fn shape_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

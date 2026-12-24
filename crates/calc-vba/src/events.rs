@@ -280,9 +280,15 @@ impl ProjectReferences {
 impl ProjectReferences {
     /// The references a source project names (name and GUID of each type library). Implemented
     /// portable libraries (`MSForms`, `Scripting`, `VBScript_RegExp_55`, `stdole`) and any loaded
-    /// `TypesOnly` descriptors resolve on every platform; unknown libraries stay in `compiler` so
-    /// independent procedures still run while procedures naming them fail at entry (dc-9brxh).
+    /// `TypesOnly` descriptors resolve on every platform, and on Windows every other library does
+    /// through its registration; unknown libraries stay in `compiler` so independent procedures
+    /// still run while procedures naming them fail at entry (dc-9brxh).
     pub fn of_source_libraries(libraries: &[(String, Option<String>)]) -> Self {
+        Self::of_libraries(libraries, cfg!(all(windows, not(target_arch = "wasm32"))))
+    }
+
+    /// [`Self::of_source_libraries`] on a host that has registered type libraries or has none.
+    fn of_libraries(libraries: &[(String, Option<String>)], registered: bool) -> Self {
         let mut out = Self::none();
         for (name, guid) in libraries {
             if name.eq_ignore_ascii_case("MSForms")
@@ -304,16 +310,14 @@ impl ProjectReferences {
                     lcid: None,
                     import_lib: None,
                 });
-                if crate::typelib_table::is_portable_catalog_library(
-                    guid.as_deref(),
-                    Some(name.as_str()),
-                ) {
-                    out.libraries.push(name.clone());
-                } else if !crate::typelib_table::is_implemented_library(
-                    guid.as_deref(),
-                    Some(name.as_str()),
-                ) {
-                    out.unavailable.push(name.clone());
+                let (guid, name) = (guid.as_deref(), Some(name.as_str()));
+                let known = crate::typelib_table::is_implemented_library(guid, name);
+                if crate::typelib_table::is_portable_catalog_library(guid, name)
+                    || (registered && !known)
+                {
+                    out.libraries.extend(name.map(str::to_owned));
+                } else if !known {
+                    out.unavailable.extend(name.map(str::to_owned));
                 }
             }
         }
