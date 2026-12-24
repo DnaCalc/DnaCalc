@@ -360,7 +360,7 @@ pub(crate) fn prepare_save_operation(
     )
 }
 
-pub(crate) type ChangedParts = (Option<Arc<[u8]>>, Arc<BTreeMap<String, Vec<u8>>>);
+pub(crate) type ChangedParts = (Option<Arc<[u8]>>, Arc<calc_doc::ActiveXChanges>);
 
 pub(crate) fn prepare_image(
     loaded: &calc_doc::LoadedWorkbook,
@@ -565,7 +565,7 @@ pub(crate) fn prepare_image(
         .snapshot_with_results(model, values, spills)
         .with_pivot_outputs(pivot_outputs)
         .with_vba_project(vba_project)
-        .with_active_x_states(active_x)
+        .with_active_x(active_x)
         .with_calculated_again(calculated_again)
         .with_structural_edits(StructuralEdits::new(
             axis_edits.to_vec(),

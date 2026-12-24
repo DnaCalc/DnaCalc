@@ -1409,7 +1409,14 @@ impl HostSession {
     /// ([`calc_doc::SheetActiveXControl::data_part`]). Like [`Self::set_vba_project`] it makes no revision and no Undo step.
     pub fn set_active_x_state(&mut self, part: String, state: Vec<u8>) {
         if self.host.active_x_state(&part) != Some(&state) {
-            Arc::make_mut(&mut self.host.active_x).insert(part, state);
+            Arc::make_mut(&mut self.host.active_x).states.insert(part, state);
+        }
+    }
+
+    /// Sets where the next save puts the ActiveX control `id` of `sheet`, and whether it hides it.
+    pub fn set_active_x_place(&mut self, sheet: SheetId, id: u32, place: calc_doc::ActiveXPlace) {
+        if self.host.active_x_place(sheet, id) != Some(&place) {
+            Arc::make_mut(&mut self.host.active_x).places.insert((sheet, id), place);
         }
     }
 

@@ -238,8 +238,8 @@ impl WorkbookEvents {
             .with_event_session(session, self.file_project, || self.project.draw_sheet_controls(module, known))?;
         for control in &mut drawing.controls {
             let place = places.iter().find(|(name, _)| name.eq_ignore_ascii_case(&control.name));
-            // The controls keep their places as Single.
-            control.moved = place.is_some_and(|(_, place)| place.iter().zip(control.place).any(|(own, now)| (own - f64::from(now)).abs() > 0.1));
+            // The controls keep their places as Single. One without a place in the file was moved before it was made.
+            control.moved = place.is_none_or(|(_, place)| place.iter().zip(control.place).any(|(own, now)| (own - f64::from(now)).abs() > 0.1));
         }
         Some((drawing, copied))
     }

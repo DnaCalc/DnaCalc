@@ -664,6 +664,10 @@ fn prepare_file_project_selected(
                 for control in &mut controls {
                     let kept = control.data_part.as_deref().and_then(|part| host.active_x_state(part));
                     control.data = kept.map(<[u8]>::to_vec).or(control.data.take());
+                    if let Some(place) = host.active_x_place(sheet, control.id) {
+                        control.anchor = place.anchor.clone().or(control.anchor.take());
+                        control.hidden = place.hidden.unwrap_or(control.hidden);
+                    }
                 }
                 if !controls.is_empty() {
                     sheet_designs.push(SheetDesign { module: module.name.clone(), sheet, controls });
@@ -914,6 +918,9 @@ struct ControlState {
     data: Vec<u8>,
     /// In points.
     size: (f64, f64),
+    id: u32,
+    anchor: Option<calc_doc::model::ChartAnchor>,
+    hidden: bool,
 }
 
 /// The controls of `design` that CalcForms has, in points from the sheet's corner, and the others.
@@ -931,6 +938,7 @@ fn calcforms_controls(host: &HostState, design: &SheetDesign) -> (calcforms::She
         }
         control.control_source.clone_from(&saved.linked_cell);
         control.row_source.clone_from(&saved.list_fill_range);
+        control.visible = !saved.hidden;
         controls.push(control);
     }
     (calcforms::SheetControls { module: design.module.clone(), controls }, others)
@@ -1015,6 +1023,9 @@ fn prepare_project(
                 part: saved.data_part.clone()?,
                 data: saved.data.clone()?,
                 size: (control.width, control.height),
+                id: saved.id,
+                anchor: saved.anchor.clone(),
+                hidden: saved.hidden,
             })
         })
         .collect();
@@ -1094,7 +1105,13 @@ fn prepare_project(
     let control_modules: Vec<_> = sheet_controls
         .iter()
         .map(|(sheet, own)| {
-            let places = own.controls.iter().map(|own| (own.name.clone(), [own.left, own.top, own.width, own.height]));
+            let kept = |name: &str| {
+                let design = sheet_designs.iter().find(|design| design.sheet == *sheet)?;
+                let saved = design.controls.iter().find(|saved| saved.name == name)?;
+                host.active_x_place(*sheet, saved.id)?.anchor.as_ref()
+            };
+            let in_file = own.controls.iter().filter(|own| kept(&own.name).is_none());
+            let places = in_file.map(|own| (own.name.clone(), [own.left, own.top, own.width, own.height]));
             (*sheet, own.module.clone(), places.collect())
         })
         .collect();
@@ -1546,6 +1563,18 @@ impl WorkbookEventHandler for WorkbookEvents {
                     Ok(None) => {}
                     // A text that is too long for the file: the control keeps the state it has there.
                     Err(_) => {}
+                }
+                let kept = session.host().active_x_place(*sheet, made.id).cloned().unwrap_or_default();
+                let place = calc_doc::ActiveXPlace {
+                    anchor: match state.place() {
+                        Some(place) => Some(session.host().rectangle_anchor(*sheet, place)),
+                        // Again where it was made, though a save had it elsewhere since.
+                        None => kept.anchor.as_ref().and(made.anchor.clone()),
+                    },
+                    hidden: state.visible().map(|visible| !visible).or(kept.hidden.map(|_| made.hidden)),
+                };
+                if place != kept {
+                    session.set_active_x_place(*sheet, made.id, place);
                 }
             }
         }

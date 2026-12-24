@@ -127,6 +127,9 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
         }
     };
     let (ole, controls, active_x) = sheet_objects(package, sheet_part);
+    // Excel writes a hidden shape in the drawing for each of these too, under the same identifier.
+    let objects: std::collections::BTreeSet<u32> = ole.iter().chain(&active_x).map(|object| object.id).collect();
+    read.shapes.retain(|shape| !(shape.hidden && objects.contains(&shape.id)));
     read.shapes.extend(ole);
     read.shapes.extend(active_x);
     // A form control's caption is the text of the hidden shape Excel writes for it in the drawing, else the text of its
@@ -153,6 +156,19 @@ fn apply_vml_controls(package: &Package, sheet_part: &str, controls: &mut [FormC
     if controls.is_empty() {
         return;
     }
+    let mut shapes = vml_controls(package, sheet_part);
+    for control in controls {
+        if let Some((caption, hidden)) = shapes.remove(&control.id) {
+            control.hidden = hidden;
+            if control.caption.is_none() {
+                control.caption = caption;
+            }
+        }
+    }
+}
+
+/// The controls in the sheet's legacy drawing: the caption of each, and whether it is hidden.
+fn vml_controls(package: &Package, sheet_part: &str) -> std::collections::BTreeMap<u32, (Option<String>, bool)> {
     fn text(node: &Node, out: &mut String) {
         out.push_str(&node.text);
         for child in &node.children {
@@ -185,19 +201,12 @@ fn apply_vml_controls(package: &Package, sheet_part: &str, controls: &mut [FormC
     let Some(part) = package.relationships_of(Some(sheet_part)).and_then(|r| {
         r.items().iter().find(|i| i.kind.ends_with("/vmlDrawing") && i.mode == crate::opc::TargetMode::Internal).and_then(|i| i.resolved.clone())
     }) else {
-        return;
+        return Default::default();
     };
-    let Some(root) = part_tree(package, &part) else { return };
+    let Some(root) = part_tree(package, &part) else { return Default::default() };
     let mut shapes = std::collections::BTreeMap::new();
     walk(&root, &mut shapes);
-    for control in controls {
-        if let Some((caption, hidden)) = shapes.remove(&control.id) {
-            control.hidden = hidden;
-            if control.caption.is_none() {
-                control.caption = caption;
-            }
-        }
-    }
+    shapes
 }
 
 /// The first element of the part `part` as a tree.
@@ -253,7 +262,13 @@ fn sheet_objects(package: &Package, sheet_part: &str) -> (Vec<Shape>, Vec<FormCo
         return none();
     }
     let (objects, controls) = sheet_object_nodes(package, sheet_part);
-    let (form, active_x) = controls.map_or((Vec::new(), Vec::new()), |c| form_controls(package, relationships, &c));
+    let (form, mut active_x) = controls.map_or((Vec::new(), Vec::new()), |c| form_controls(package, relationships, &c));
+    if !active_x.is_empty() {
+        let shapes = vml_controls(package, sheet_part);
+        for shape in &mut active_x {
+            shape.hidden = shapes.get(&shape.id).is_some_and(|(_, hidden)| *hidden);
+        }
+    }
     (objects.map_or_else(Vec::new, |o| ole_objects(package, relationships, &o)), form, active_x)
 }
 
@@ -296,6 +311,7 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
     }
     let (_, controls) = sheet_object_nodes(package, sheet_part);
     let Some(controls) = controls else { return Vec::new() };
+    let shapes = vml_controls(package, sheet_part);
     controls.children.iter().filter_map(|node| {
         let control = if node.local == "AlternateContent" {
             node.children.iter().find_map(|branch| branch.child("control"))?
@@ -306,6 +322,7 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
             return None;
         }
         let name = control.attribute("name")?;
+        let id = control.number("shapeId").and_then(|id| u32::try_from(id).ok()).unwrap_or_default();
         let part = parts.get(control.attribute("r:id")?)?;
         let (class_id, state) = (|| {
             let xml = package.read_xml(part).ok()?;
@@ -336,6 +353,8 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
             to: anchor.child("to").map(point).unwrap_or_default(),
         });
         Some(super::SheetActiveXControl {
+            id,
+            hidden: shapes.get(&id).is_some_and(|(_, hidden)| *hidden),
             name: name.to_owned(),
             class_id,
             data,

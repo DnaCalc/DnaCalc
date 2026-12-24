@@ -852,6 +852,12 @@ impl HostState {
         }
     }
 
+    /// The cells and offsets of a rectangle on `sheet`: left, top, width and height in points.
+    pub fn rectangle_anchor(&self, sheet: SheetId, [left, top, width, height]: [f64; 4]) -> ChartAnchor {
+        let point = |x, y| self.point_at(sheet, x, y);
+        ChartAnchor::TwoCell { from: point(left, top), to: point(left + width, top + height) }
+    }
+
     /// Return the shape rectangle as left, top, width and height in points.
     ///
     /// Cell-based shapes use their stored transform. Absolute shapes use their anchor.
