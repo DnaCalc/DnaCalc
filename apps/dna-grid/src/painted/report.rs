@@ -45,7 +45,7 @@ fn report(desk: Desk) -> Option<Value> {
         "bounds": bounds(&grid),
         "scroll": [grid.scroll_left(), grid.scroll_top()],
         "painted": desk.covers.get_untracked(),
-        "settled": drawn["complete"] == json!(true) && !desk.waking.get_value(),
+        "settled": drawn["complete"] == json!(true) && !desk.waking.get_value() && !desk.moves.with_value(|moves| moves()),
         "zoom": drawn["zoom"],
         "left_out": drawn["editing"],
         "blocks": drawn["blocks"],

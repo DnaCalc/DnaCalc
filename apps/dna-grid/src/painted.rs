@@ -61,6 +61,8 @@ pub(super) struct Desk {
     drawn: StoredValue<Option<DrawnReport>, LocalStorage>,
     /// Whether the next picture keeps nothing of the last one.
     anew: StoredValue<bool>,
+    /// Whether the view still moves, for [`report`].
+    moves: StoredValue<Box<dyn Fn() -> bool>, LocalStorage>,
 }
 
 type DrawnReport = Box<dyn Fn() -> serde_json::Value>;
@@ -77,11 +79,12 @@ struct Held {
 
 impl Desk {
     /// For the grid whose owner calls it, and as long as that lives.
-    pub fn new() -> Self {
+    pub fn new(moves: impl Fn() -> bool + 'static) -> Self {
         let desk = Self { held: StoredValue::new_local(Rc::default()), arrived: RwSignal::new(0), look: RwSignal::new(0),
             covers: RwSignal::new(false), scrolled: StoredValue::new(f64::NEG_INFINITY), wake: RwSignal::new(0),
             waking: StoredValue::new(false), pointed: StoredValue::new(0),
-            drawn: StoredValue::new_local(None), anew: StoredValue::new(false) };
+            drawn: StoredValue::new_local(None), anew: StoredValue::new(false),
+            moves: StoredValue::new_local(Box::new(moves)) };
         // Once, when the page is there.
         Effect::new(move |_| desk.begin());
         desk
