@@ -60,6 +60,11 @@ Omarchy's own keys use Super. These do not, and could take a key from a spreadsh
 | Super+C, Super+V, Super+X | Omarchy sends Ctrl+C, Ctrl+V, Ctrl+X, which work |
 | Super+W | Closes the window. DNA Calc asks about unsaved changes. |
 
+### The terminal
+
+`dnacalc` is in the package too: `dnacalc tui` ([TERMINAL_APP.md](../design/front-end/TERMINAL_APP.md)) draws with the terminal's
+16 colors, which Omarchy sets from the same theme, and has an entry of its own among the apps.
+
 ## The package
 
 `deploy/linux/omarchy/`: the build recipe (`PKGBUILD`), `package.sh`, which makes the release files, and the page that presents it.
@@ -93,4 +98,4 @@ for partnerships and gives no rules for others. So:
 
 1. Changes of a workbook in Git, cell by cell, as text (dc-oknmw.2).
 2. A tool for coding agents that reads, changes and recalculates Excel files without a window (dc-oknmw.3).
-3. The viewer for the terminal and Vim-style keys, from their own work, in the same package.
+3. Vim-style keys, from the work on the terminal version.

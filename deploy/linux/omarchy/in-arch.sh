@@ -19,4 +19,5 @@ missing=$(ldd /usr/bin/dna-calc | grep 'not found' || true)
 [ -z "$missing" ] || { echo "$missing" >&2; exit 1; }
 dna-calc --version
 dna-calc --desktop
+dnacalc --version
 cp "$package" /out/

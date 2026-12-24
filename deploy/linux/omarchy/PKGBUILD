@@ -9,8 +9,8 @@ arch=('x86_64')
 url="https://github.com/DnaCalc/DnaCalc/tree/master/deploy/linux/omarchy"
 license=('MIT')
 depends=('cairo' 'gcc-libs' 'gdk-pixbuf2' 'glib2' 'glibc' 'gtk3' 'hicolor-icon-theme' 'libsoup3' 'webkit2gtk-4.1')
-provides=("dna-calc=$pkgver")
-conflicts=('dna-calc')
+provides=("dna-calc=$pkgver" "dnacalc=$pkgver")
+conflicts=('dna-calc' 'dnacalc')
 # The program carries its page as data; strip has been run on it.
 options=('!strip' '!debug')
 _name=dna-calc-omarchy-$pkgver-linux-x64

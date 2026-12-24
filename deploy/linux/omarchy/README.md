@@ -47,9 +47,20 @@ Customize, "Use the desktop's colors" turns it off.
 
 `dna-calc --desktop` prints what the program found of your desktop.
 
+## It also runs in the terminal
+
+`dnacalc tui book.xlsx` opens a workbook in the terminal you are in, in its own 16 colors, with Excel's keys. `/` lists every command. It
+is the first version: it shows no charts and runs no macros. For scripts and agents, `dnacalc get`, `set`, `recalc` and `diff` read,
+change, recalculate and compare workbooks without a window, with `--json` for programs.
+
+```sh
+dnacalc set plan.xlsx B2 "=SUM(B5:B9)" --out new.xlsx
+dnacalc get new.xlsx B2 --json
+```
+
 ## It is DNA Calc for Linux
 
-There is one program. It looks at the desktop it runs on and adapts, so the same program on another desktop has a title bar and DNA
+There is one program with a window. It looks at the desktop it runs on and adapts, so the same program on another desktop has a title bar and DNA
 Calc's own colors. More about [DNA Calc](https://dnacalc.com) and [how this works](../../../docs/plan/OMARCHY.md).
 
 VBA macros start off; choose their level under Macros. Excel add-ins made for Windows do not load on Linux.
