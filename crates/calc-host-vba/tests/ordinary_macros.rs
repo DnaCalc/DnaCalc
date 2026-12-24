@@ -61,8 +61,8 @@ fn run(body: &str, backend: calc_vba::Backend) -> String {
     // The program measures the text for AutoFit; here every row and column fits one size.
     let sizes = |_: &calc_host::HostState, axis, _, cells: Vec<calc_value::CellKey>| {
         let size = |cell: &calc_value::CellKey| match axis {
-            calc_host::Axis::Rows => (cell.row, 15.0_f64.to_bits()),
-            calc_host::Axis::Columns => (cell.column, 12.0_f64.to_bits()),
+            calc_host::Axis::Rows => (cell.row(), 15.0_f64.to_bits()),
+            calc_host::Axis::Columns => (cell.column(), 12.0_f64.to_bits()),
         };
         Ok(cells.iter().map(size).collect::<std::collections::BTreeMap<_, _>>().into_iter().collect())
     };

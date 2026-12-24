@@ -4447,7 +4447,8 @@ fn dc_piw0__excel_answers_q0_the_report_macro_reads_and_saves_as_excel_did() {
     let table = obj(tables_add(&model, &sheet, &source, Some(1)).unwrap());
     // Q0: `table Table1 $A$1:$C$3 TableStyleMedium2 False`.
     assert_eq!(text(&model, &table, "Name"), "Table1");
-    assert_eq!(text(&model, &table, "TableStyle"), "TableStyleMedium2");
+    let style = obj(invoke(&model, &table, "TableStyle", vec![]).unwrap());
+    assert_eq!(text(&model, &style, "Name"), "TableStyleMedium2");
     assert!(matches!(
         invoke(&model, &table, "ShowTotals", vec![]).unwrap(),
         AutoValue::Bool(false)
@@ -5532,7 +5533,7 @@ fn report_listing(model: &WorkbookAutomation) -> String {
             "TABLE".into(),
             text(model, &table, "Name"),
             text(model, &table_range, "Address"),
-            text(model, &table, "TableStyle"),
+            text(model, &obj(invoke(model, &table, "TableStyle", vec![]).unwrap()), "Name"),
             names.join("|"),
             count(model, &rows).to_string(),
         ]);
