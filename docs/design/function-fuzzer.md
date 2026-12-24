@@ -47,14 +47,14 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    without a record of its own is rated as others are. A difference in one function brings its relatives (same
    source file or family) forward in the queue and gives them its values. The queue also counts use, changed code, time since
    the last visit and behaviour not yet settled.
-5. **Excel is asked sheets of up to 128 cases** (32 while a deadline has been missed within the hour), behind all other
-   work, and never a case with a record of stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet misses its
+5. **Excel is asked sheets of up to 128 cases** (32 after a deadline missed within the hour, 16 after a second), behind all
+   other work, and never a case with a record of stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet misses its
    deadline an easy question shows whether the machine is under load; then no case is blamed and the run waits.
    Otherwise its cases are asked again in sheets of 16, and those of a small sheet that is late too are asked alone,
    until one misses the deadline twice. It is recorded as a finding, and the run goes on with another function. The
-   answers of the others count as any do. At the fourth deadline missed within an hour, earlier runs included
-   (`misses.txt`), nothing is asked until one of them is older than that, as six close the service to everyone. A sheet
-   there was no room to look into is kept in `suspects/`, and the function's next visit begins with it. A function
+   answers of the others count as any do. A function has room for four missed deadlines within an hour, earlier runs
+   included (`misses.txt`), as the service refuses it to everyone at six. After six of all functions nothing is asked
+   until one of them is older than an hour, as each costs the service an Excel. A sheet there was no room to look into is kept in `suspects/`, and the function's next visit begins with it. A function
    whose visit got no answer at all is set aside for six hours. A question the service bars, because it missed a
    deadline within the hour, is left out. When the service itself has trouble the run waits three minutes, at most
    three times.
@@ -71,7 +71,7 @@ A folder, `~/function-fuzzer` unless given:
 | `kept/FUNCTION.jsonl` | The cases that settle behaviour, with Excel's answers |
 | `visits.jsonl` | One line a visit: asked, agreed, differed, settled, Excel seconds |
 | `arms.tsv` | What each arm has been worth |
-| `misses.txt` | When questions kept Excel busy past the deadline, in seconds since 1970 |
+| `misses.txt` | When questions kept Excel busy past the deadline, in seconds since 1970, and of which function |
 | `published.jsonl` | The findings already kept as tests |
 | `PAUSE` | Put there by anyone: nothing is asked while it is there, and a run ends |
 

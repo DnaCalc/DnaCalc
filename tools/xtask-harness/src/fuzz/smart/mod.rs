@@ -46,10 +46,13 @@ cargo xtask fuzz smart status [--folder F]
 F is ~/function-fuzzer unless given; nothing is asked while a file PAUSE is in it, or while the --reserved file is there
 (~/codex-runs/EXCEL-RESERVED unless given)";
 
-/// After this many missed deadlines within an hour nothing is asked until one of them is older than that: six close
-/// the service to everyone. A hang that is found takes four, so a run goes on after one and waits at the next sheet
-/// that misses its deadline.
+/// After this many missed deadlines of one function within an hour it is not asked until one of them is older than
+/// that: at six the service refuses it to everyone. A hang that is found takes four.
 const MISSES: usize = 4;
+
+/// After this many missed deadlines of all functions within an hour nothing is asked: each costs the service an Excel,
+/// and it starts at most nine anew in an hour.
+const ALL_MISSES: usize = 6;
 
 /// How long a run waits when the service has trouble.
 const PAUSE: Duration = Duration::from_secs(180);
@@ -232,8 +235,8 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         if started.elapsed().as_secs_f64() > options.minutes * 60.0 || spent > options.excel_seconds {
             break;
         }
-        let misses = excel.misses();
-        if misses >= MISSES {
+        let misses = excel.misses(None);
+        if misses >= ALL_MISSES {
             if !std::mem::replace(&mut full, true) {
                 println!("{misses} deadlines missed within an hour: nothing is asked until one of them is older");
             }
@@ -243,7 +246,7 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         full = false;
         let (visits, now) = (store.visits(), crate::accept::utc_now());
         let aside = queue::set_aside(&visits, &now);
-        let suspected = store.suspected().into_iter().filter(|f| misses + 3 <= MISSES && all.contains(f));
+        let suspected = store.suspected().into_iter().filter(|f| excel.room(f, 3) && all.contains(f));
         let order = queue::order(&all, &known, &visits, &now, |file| source(root, file));
         // Named functions are visited once; a run over all of them goes on with what is worth most.
         let Some(function) = suspected.chain(order).find(|f| if options.functions.is_empty() { !aside.contains(f) } else { !done.contains(f) }) else { break };

@@ -230,6 +230,17 @@ impl Session {
         self.find_view(view).map_or_else(|| view.0.clone(), |known| known.spec().title.into_owned())
     }
 
+    /// The name a list of views shows for a view. The two views of the grid have names on trial since
+    /// 2026-12-24: change them here and nowhere else. A view whose own title has changed keeps that title.
+    pub fn view_name(self, view: &ViewId) -> String {
+        const TRIAL: [(&str, &str, &str); 2] = [("classic", "Classic", "Grid"), ("custom.retro", "Retro", "Grid - Retro")];
+        let title = self.view_title(view);
+        match TRIAL.iter().find(|(id, was, _)| *id == view.0 && *was == title) {
+            Some((.., name)) => (*name).to_owned(),
+            None => title,
+        }
+    }
+
     /// The stage blocks an installed view has in the slot it is in. The view beside the stage shows no second
     /// view area of its own.
     pub(super) fn document_layout(self, view: &ViewId) -> Option<crate::view::Layout> {

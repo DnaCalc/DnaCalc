@@ -1,9 +1,11 @@
-//! The menu in the title bar: which view has the input, the views to switch to, the tools beside them, and
-//! what the person can do about the views. A window with nothing to offer shows no menu.
+//! The menu in the title bar: which view has the input, the views to switch to, a second view beside the
+//! first, the panels, and what the person can do about the views. Each part stands under its heading. A window
+//! with nothing to offer shows no menu.
 
 use calc_skin::ViewId;
-use calc_skin::nodes::{CommandNode, NodeKind};
+use calc_skin::nodes::{CommandNode, NodeKind, Unavailable};
 use dna_kit::command_bar::{BarKind, command_bar_with};
+use dna_kit::dialogs::customize_ribbon;
 use dna_kit::{Session, Slot, dock, session};
 use leptos::prelude::*;
 use std::rc::Rc;
@@ -19,38 +21,36 @@ fn view_node(prefix: &str, session: Session, view: &ViewId) -> CommandNode {
     let command = session::show_command(session, view);
     CommandNode {
         args: command.args,
-        ..CommandNode::toggle(&format!("{prefix}{}", view.0), &session.view_title(view), command.command.as_str())
+        ..CommandNode::toggle(&format!("{prefix}{}", view.0), &session.view_name(view), command.command.as_str())
     }
 }
 
-/// A view document's name is the person's or the workbook's, so its kind stands before it.
+/// Every view is named the same way, whether it came with DNA Calc or is the person's own.
 fn title(session: Session) -> String {
-    let view = session.view();
-    let title = session.view_title(&view);
-    if session.view_document(&view).is_some() { format!("Custom · {title}") } else { title }
+    session.view_name(&session.view())
 }
 
-/// The groups of the menu, each after a separator.
-fn groups(session: Session) -> Vec<Vec<CommandNode>> {
+/// The groups of the menu, each under its heading. A group without one stands after a line.
+fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
     let Some(now) = session.arrangement() else { return Vec::new() };
     let choices = arrangement::choices(session);
     let mut groups = Vec::new();
     if choices.len() > 1 {
-        groups.push(choices.iter().map(|id| view_node("views.", session, id)).collect());
+        groups.push(("Views", choices.iter().map(|id| view_node("views.", session, id)).collect()));
         let mut beside: Vec<_> = choices.iter()
             .filter(|id| session.staged(Slot::Stage).as_ref() != Some(*id))
             .map(|id| CommandNode {
                 args: serde_json::json!({ "id": id.0 }),
-                ..CommandNode::toggle(&format!("{BESIDE}{}", id.0), &session.view_title(id), session::OPEN_COMPANION)
+                ..CommandNode::toggle(&format!("{BESIDE}{}", id.0), &session.view_name(id), session::OPEN_COMPANION)
             })
             .collect();
         if session.staged(Slot::Companion).is_some() {
             beside.push(CommandNode::separator("views.beside-end"));
-            beside.push(CommandNode::button("views.close-beside", "Close", session::CLOSE_COMPANION));
+            beside.push(CommandNode::button("views.close-beside", "One view only", session::CLOSE_COMPANION));
         }
-        // The one on the stage stays; the choice stands beside it.
-        let stage = session.staged(Slot::Stage).map_or_else(|| "this view".into(), |id| session.view_title(&id));
-        groups.push(vec![CommandNode::menu("views.beside", &format!("Open beside {stage}"), beside)]);
+        // The first view stays; the choice stands beside it. The menu's own name can be either of the two, the
+        // one with the input, so the entry names neither.
+        groups.push(("", vec![CommandNode::menu("views.beside", "Side by side with", beside)]));
     }
     let docks = session.docks();
     let commands = session.command_descriptors();
@@ -74,29 +74,48 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         open.push(CommandNode::button("views.pages", "Workbook pages", studio::PAGES));
     }
     if !open.is_empty() {
-        groups.push(open);
+        groups.push(("Panels", open));
     }
     if now.can_amend() {
-        let mut change = vec![
-            CommandNode::button("views.look", "Colors and spacing…", studio::OPEN),
-            CommandNode::button("views.new", "New Custom view…", studio::NEW_VIEW),
-        ];
-        if let Some(document) = session.document() {
-            change.push(CommandNode::button("views.edit", "Edit this view…", studio::EDIT_VIEW));
-            if document.source.chrome.ribbon.as_ref().and_then(dna_kit::ribbon::renewal).is_some() {
-                change.push(CommandNode::button("views.renew-ribbon", "Take the new Excel ribbon…", studio::RENEW_RIBBON));
-            }
+        let view = session.view();
+        let name = session.view_name(&view);
+        let document = session.document();
+        // A view that came with DNA Calc has no document of its own yet. The grid's ribbon can be changed and
+        // copied all the same; for the others both ways are shown as not built.
+        let later = |node: CommandNode| CommandNode {
+            unavailable: Some(Unavailable { owner: "dc-1eqyi".into(), reason: format!("{name} cannot be changed yet") }),
+            ..node
+        };
+        let grid = view.0 == calc_skin::Arrangement::CLASSIC;
+        let itself = CommandNode::button("views.edit", &format!("Change {name} itself…"), match (&document, grid) {
+            (None, true) => customize_ribbon::COMMAND,
+            _ => studio::EDIT_VIEW,
+        });
+        let copy = CommandNode::button("views.copy", &format!("Make a new view that starts as {name}…"), studio::COPY_VIEW);
+        let ways = match document.is_some() || grid {
+            true => vec![itself, copy],
+            false => vec![later(itself), later(copy)],
+        };
+        let mut change = vec![CommandNode::menu("views.customize", &format!("Customize {name}"), ways)];
+        if document.is_some_and(|document| document.source.chrome.ribbon.as_ref().and_then(dna_kit::ribbon::renewal).is_some()) {
+            change.push(CommandNode::button("views.renew-ribbon", "Take the new Excel ribbon…", studio::RENEW_RIBBON));
         }
-        change.push(CommandNode::button("views.arrange", "Manage views…", arranging::OPEN));
-        groups.push(change);
+        change.extend([
+            CommandNode::button("views.new", "New view…", studio::NEW_VIEW),
+            CommandNode::button("views.look", "Colors and spacing…", studio::OPEN),
+            CommandNode::button("views.arrange", "Manage views…", arranging::OPEN),
+        ]);
+        groups.push(("Customize", change));
     }
     groups
 }
 
 fn tree(session: Session) -> Option<CommandNode> {
     let mut entries = Vec::new();
-    for (index, group) in groups(session).into_iter().enumerate() {
-        if index > 0 {
+    for (index, (heading, group)) in groups(session).into_iter().enumerate() {
+        if !heading.is_empty() {
+            entries.push(CommandNode::of(&format!("views.heading-{index}"), NodeKind::Separator, heading));
+        } else if index > 0 {
             entries.push(CommandNode::separator(&format!("views.line-{index}")));
         }
         entries.extend(group);

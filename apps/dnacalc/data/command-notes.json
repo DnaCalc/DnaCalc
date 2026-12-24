@@ -862,6 +862,7 @@
   "studio.close-pages": "Closes the workbook pages.",
   "studio.discard": "Ends the trial of a skin.",
   "studio.discard-agent": "Drops what an agent proposed without trying it.",
+  "studio.copy-view": "Opens a copy of the view on show in the Studio under a new name and id. For Classic it begins the excel-ribbon starting point; DNA Calc's other own views cannot be copied yet.",
   "studio.edit-view": "Opens the document of the view on show, or of the view with the given id, in the Studio. DNA Calc's own views have none.",
   "studio.keep-file": "Keeps the skin on trial in the workbook.",
   "studio.keep-me": "Keeps the skin on trial in the person's own settings.",
