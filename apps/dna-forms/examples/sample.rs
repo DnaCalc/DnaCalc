@@ -1,6 +1,6 @@
 //! One form with every kind of control, to look at in a browser. See `sample.html`.
 
-use dna_forms::{Control, Event, Form, FormView, Handle, Kind, Place, Value};
+use dna_forms::{Control, Event, Form, FormView, Handle, Kind, MenuItem, MenuRow, Place, Value, menu_size};
 use leptos::prelude::*;
 
 fn control(id: &str, kind: Kind, caption: &str, [x, y, w, h]: [f64; 4]) -> Control {
@@ -69,6 +69,31 @@ fn sample() -> Form {
     }
 }
 
+/// A menu is a form of its own; so is its submenu.
+fn menu(rows: Vec<MenuRow>) -> Form {
+    let (width, height) = menu_size(&rows);
+    let list = Control { menu: rows, ..control("menu", Kind::Menu, "", [0.0, 0.0, width, height]) };
+    Form { title: "Menu".into(), width, height, controls: vec![list] }
+}
+
+fn menu_rows(open: bool) -> Vec<MenuRow> {
+    let item = |id: &str, caption: &str, shortcut: &str| MenuItem {
+        key: caption.chars().next(),
+        shortcut: shortcut.into(),
+        marks: vec![("data-command".into(), id.into())],
+        ..MenuItem::new(id, caption)
+    };
+    vec![
+        MenuRow::Heading("Clipboard".into()),
+        MenuRow::Item(item("cut", "Cut", "Ctrl+X")),
+        MenuRow::Item(item("copy", "Copy as picture", "Ctrl+Shift+C")),
+        MenuRow::Item(MenuItem { enabled: false, ..item("paste", "Paste", "Ctrl+V") }),
+        MenuRow::Line,
+        MenuRow::Item(MenuItem { submenu: Some(open), ..item("special", "Special", "") }),
+        MenuRow::Item(MenuItem { checked: true, ..item("wrap", "Wrap text", "") }),
+    ]
+}
+
 fn main() {
     leptos::mount::mount_to_body(|| {
         let (form, log) = (RwSignal::new(sample()), RwSignal::new(Vec::<String>::new()));
@@ -97,7 +122,26 @@ fn main() {
             }
         });
         let hole: dna_forms::Hole = std::sync::Arc::new(|id| view! { <p>{format!("the owner's own: {id}")}</p> }.into_any());
+        let submenu = RwSignal::new(None::<f64>);
+        let rows = Signal::derive(move || menu(menu_rows(submenu.get().is_some())));
+        let submenu_rows = Signal::derive(|| menu(["Values", "Formulas", "Formats"].map(|id| MenuRow::Item(MenuItem::new(id, id))).to_vec()));
+        let on_menu = Callback::new(move |event: Event| {
+            log.update(|log| log.push(format!("{event:?}")));
+            match event {
+                Event::Submenu { top, .. } => submenu.set(Some(top)),
+                Event::SubmenuLeft { .. } => submenu.set(None),
+                _ => {}
+            }
+        });
         view! {
+            <div id="menus" style:position="relative" style:z-index="1" style:float="right" style:margin-right="6rem">
+                <FormView form=rows on_event=on_menu />
+                {move || submenu.get().map(|top| view! {
+                    <div id="submenu" style:position="absolute" style:left="100%" style:top=format!("{top}pt")>
+                        <FormView form=submenu_rows on_event=on_menu />
+                    </div>
+                })}
+            </div>
             <FormView form=form handle=handle on_event=on_event hole=hole />
             <pre id="log">{move || log.get().join("\n")}</pre>
         }

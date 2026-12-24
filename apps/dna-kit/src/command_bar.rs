@@ -26,15 +26,16 @@ use leptos::{prelude::*, wasm_bindgen::{JsCast, closure::Closure}, web_sys};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-/// Escape for what the mouse opened: a press on a menu leaves the keys in the sheet, so Escape goes there and
-/// not to the menu. It is heard on its way down, before the sheet takes it. `close` says whether it closed
-/// something, and gets the element that has the keys, which closes its own menu itself.
-fn on_escape_elsewhere(close: impl Fn(Option<&web_sys::Element>) -> bool + 'static) {
+/// Escape and the arrows for what the mouse opened: a press on a menu leaves the keys in the sheet, so they go
+/// there and not to the menu. They are heard on their way down, before the sheet takes them. `take` says whether
+/// it used the key, and gets the element that has the keys, which answers for its own menu itself.
+fn on_key_elsewhere(take: impl Fn(&str, Option<&web_sys::Element>) -> bool + 'static) {
     if !cfg!(target_arch = "wasm32") {
         return;
     }
     let listener = Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
-        if event.key() == "Escape" && close(element(event.target()).as_ref()) {
+        let bare = !(event.ctrl_key() || event.alt_key() || event.meta_key() || event.shift_key() || event.is_composing());
+        if bare && take(&event.key(), element(event.target()).as_ref()) {
             event.stop_propagation();
             event.prevent_default();
         }
@@ -96,7 +97,7 @@ pub(crate) struct Bar {
     session: Session,
     kind: BarKind,
     checked: StoredValue<Checked, LocalStorage>,
-    nav: RwSignal<MenuNav>,
+    pub(crate) nav: RwSignal<MenuNav>,
     pub(crate) shown: Memo<Vec<CommandNode>>,
     pub(crate) shortcuts: StoredValue<BTreeMap<String, String>>,
     /// What was last chosen from a split's menu, by the split, where its entries run the split's own command.
@@ -742,12 +743,31 @@ fn bar_view(
         }
     });
     on_cleanup(move || away.remove());
-    on_escape_elsewhere(move |focused| {
-        let Some(bar) = root.get_untracked() else { return false };
-        if focused.is_some_and(|focused| bar.contains(Some(focused))) || nav.with_untracked(|nav| nav.open.is_empty()) {
+    on_key_elsewhere(move |key, focused| {
+        let Some(element) = root.get_untracked() else { return false };
+        if focused.is_some_and(|focused| element.contains(Some(focused))) || nav.with_untracked(|nav| nav.open.is_empty()) {
             return false;
         }
-        nav.update(|nav| drop(nav.open.pop()));
+        match key {
+            "Escape" => nav.update(|nav| drop(nav.open.pop())),
+            // The keys come into the open menu, at its first entry or its last.
+            "ArrowDown" | "ArrowUp" => {
+                let tree = shown.get_untracked();
+                nav.update(|nav| {
+                    let (end, on) = if key == "ArrowDown" { (NavKey::Home, NavKey::Down) } else { (NavKey::End, NavKey::Up) };
+                    nav.key(&tree, &|_| true, end);
+                    // Past what the menu leaves out now.
+                    for _ in 0..32 {
+                        if nav.focused(&tree).is_none_or(|node| !untrack(|| bar.look(node)).hidden) {
+                            break;
+                        }
+                        nav.key(&tree, &|_| true, on);
+                    }
+                });
+                focus_current();
+            }
+            _ => return false,
+        }
         true
     });
     if kind.folds() {
@@ -947,6 +967,11 @@ fn blend(text: &str) -> Option<String> {
         let colors: Vec<_> = text.split(mark).collect();
         (colors.len() > 1 && colors.iter().all(|color| is_color(color))).then(|| format!("linear-gradient({way}, {})", colors.join(", ")))
     })
+}
+
+/// Whether an icon is what its entry offers, such as a color or a style, and says it without a caption.
+fn is_sample(icon: &str) -> bool {
+    is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)
 }
 
 fn is_color(text: &str) -> bool {
@@ -1203,7 +1228,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 pictured => pictured,
             };
             // A toolbar shows only the picture, except where the node asks for its label, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)));
+            let bare = pictured.is_some() && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(is_sample));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {
@@ -1222,7 +1247,11 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             };
             let mnemonic = node.mnemonic;
             let named = move || caption(&called.get(), mnemonic);
-            let open_for_menu = open.clone();
+            // The menu stays, with the focus in it, while the keys move.
+            let menu_stands = Memo::new({
+                let open = open.clone();
+                move |_| open()
+            });
             let open_for_main = open.clone();
             view! {
                 <span class="dna-bar-entry" data-kind=kind_name(node.kind) data-unbuilt=unbuilt data-open=move || open().to_string()
@@ -1257,7 +1286,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                                 on:click=move |_| flip()>"▾"</button>
                         }
                     })}
-                    {move || open_for_menu().then(|| stored.with_value(|node| menu_of(bar, node)))}
+                    {move || menu_stands.get().then(|| stored.with_value(|node| menu_of(bar, node)))}
                 </span>
             }
             .into_any()
@@ -1268,7 +1297,25 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
 /// The open menu of a node, below it or beside it.
 pub(crate) fn menu_of(bar: Bar, node: &CommandNode) -> AnyView {
     let palette = is_palette(node);
-    let gallery = Gallery::of(node).map(Gallery::name).or_else(|| shapes::fills(node).then_some("shapes"));
+    let filled = Gallery::of(node);
+    let gallery = filled.map(Gallery::name).or_else(|| shapes::fills(node).then_some("shapes"));
+    // Colors, lines, styles, shapes and boxes are still the page's own drawing.
+    let samples = palette || shapes::fills(node) || filled.is_some_and(|filled| !matches!(filled, Gallery::Names | Gallery::Circular));
+    let rows = !samples && node.children.iter().all(|child| {
+        matches!(child.kind, NodeKind::Button | NodeKind::Toggle | NodeKind::Menu | NodeKind::Separator)
+            && child.icon.as_deref().is_none_or(|icon| !is_sample(icon) && blend(icon).is_none())
+    });
+    if rows {
+        let menu = NodeRef::<leptos::html::Div>::new();
+        let room = with_room(menu);
+        return view! {
+            <div class="dna-bar-menu" data-form="true" data-gallery=gallery
+                data-side=move || room.get().0 style:translate=move || room.get().1 node_ref=menu>
+                {crate::menu_form::view(bar, node)}
+            </div>
+        }
+        .into_any();
+    }
     let menu = NodeRef::<leptos::html::Div>::new();
     let room = with_room(menu);
     // A menu that opens no other one can scroll.
@@ -1643,8 +1690,8 @@ pub fn ribbon_with(
                     }
                 });
                 on_cleanup(move || away.remove());
-                on_escape_elsewhere(move |focused| {
-                    let close = flyout.get_untracked().is_some() && !in_flyout(focused);
+                on_key_elsewhere(move |key, focused| {
+                    let close = key == "Escape" && flyout.get_untracked().is_some() && !in_flyout(focused);
                     if close {
                         flyout.set(None);
                     }
@@ -1687,7 +1734,7 @@ fn tab_bar(session: Session, id: String, label: String, groups: Vec<(String, Vec
         let full = move |at: usize| {
             let Some(group) = held.with_value(|groups| groups.get(at).cloned()) else { return ().into_any() };
             let inside = NodeRef::<leptos::html::Div>::new();
-            let ran = move |_| request_animation_frame(move || {
+            let ran = move |()| request_animation_frame(move || {
                 let Some(group) = inside.try_get_untracked().flatten() else { return };
                 let menu = group.query_selector("[data-open=true]").ok().flatten().is_some();
                 let typing = document().active_element()
@@ -1697,7 +1744,8 @@ fn tab_bar(session: Session, id: String, label: String, groups: Vec<(String, Vec
                 }
             });
             view! {
-                <div node_ref=inside on:click=ran>
+                // A menu that is done has gone before its click arrives.
+                <div node_ref=inside on:click=move |_| ran(()) on:pointerup=move |_| ran(())>
                     {tab_bar(session, format!("{name}/{at}"), group.0.clone(), vec![group], Room::enough())}
                 </div>
             }

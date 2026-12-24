@@ -14,7 +14,8 @@
   }
   function words(node, text) { if (node.textContent !== text) { node.textContent = text; } }
   function box(node, x, y, w, h) {
-    style(node, { left: x * ZOOM + "px", top: y * ZOOM + "px", width: w * ZOOM + "px", height: h * ZOOM + "px" });
+    // A page has its own least sizes for buttons.
+    style(node, { left: x * ZOOM + "px", top: y * ZOOM + "px", width: w * ZOOM + "px", height: h * ZOOM + "px", minWidth: "0", minHeight: "0" });
   }
   // AltGr types a character: it is not Ctrl and Alt, as which Windows reports it.
   function typing(event) { return Boolean(event.getModifierState && event.getModifierState("AltGraph")); }
@@ -75,6 +76,12 @@
       if (kind === "list") { node.multiple = control.many; node.size = 4; }
       if (kind === "combo") { node.setAttribute("role", "combobox"); node.setAttribute("aria-expanded", "false"); }
       if (kind === "tabs") { node.setAttribute("role", "tablist"); }
+      if (kind === "menu") {
+        node.setAttribute("role", "menu");
+        node.style.overflow = "hidden";
+        // The runtime scrolls the rows, and places the elements anew.
+        node.addEventListener("scroll", function () { node.scrollTop = 0; });
+      }
       if (kind === "spin") { node.setAttribute("role", "presentation"); }
       if (writes) { node.autocomplete = "off"; node.spellcheck = false; }
       node.addEventListener("focus", function () {
@@ -133,7 +140,7 @@
       else { mark(node, "aria-disabled", control.enabled ? null : "true"); }
       if (kind === "label") { words(node, control.caption); return; }
       if (kind === "button" || kind === "toggle" || kind === "ribbon") { words(node, control.caption); }
-      else if (kind !== "spin") { mark(node, "aria-label", control.label || null); }
+      else if (kind !== "spin" && kind !== "menu") { mark(node, "aria-label", control.label || null); }
       mark(node, "title", control.tip || null);
       if (kind === "check") {
         node.checked = control.value === true;
@@ -166,6 +173,8 @@
           mark(tab, "aria-selected", on ? "true" : "false");
           words(tab, control.rows[at][1]);
         });
+      } else if (kind === "menu") {
+        menu(node, control);
       } else if (kind === "spin") {
         parts(node, 2, "button").forEach(function (arrow, at) {
           arrow.type = "button";
@@ -178,6 +187,33 @@
       } else if (entry.writes) {
         write(entry);
       }
+    }
+
+    function menu(node, control) {
+      var marked = null;
+      parts(node, control.menu.length, "button").forEach(function (row, at) {
+        var now = control.menu[at], item = now.kind === "item", id = group + "-" + control.name + "-" + at;
+        row.type = "button";
+        row.tabIndex = -1;
+        row.onfocus = function () { send("mark\t" + control.name + "\t" + at); };
+        row.style.position = "absolute";
+        box(row, 0, now.top, control.place[2], now.height);
+        // The rows of the last menu may have left theirs.
+        Array.from(row.attributes).forEach(function (old) {
+          if (/^(data-|disabled$|title$|aria-)/.test(old.name) && !(now.marks || []).some(function (pair) { return pair[0] === old.name; })) { row.removeAttribute(old.name); }
+        });
+        mark(row, "id", id);
+        mark(row, "role", item ? now.checked ? "menuitemcheckbox" : "menuitem" : now.kind === "line" ? "separator" : "presentation");
+        mark(row, "aria-checked", item && now.checked ? "true" : null);
+        mark(row, "aria-disabled", item && !now.enabled ? "true" : null);
+        mark(row, "aria-haspopup", item && now.submenu !== null ? "menu" : null);
+        mark(row, "aria-expanded", item && now.submenu !== null ? String(now.submenu) : null);
+        mark(row, "aria-keyshortcuts", now.shortcut || null);
+        (now.marks || []).forEach(function (pair) { mark(row, pair[0], pair[1]); });
+        words(row, now.caption || "");
+        if (now.marked) { marked = id; }
+      });
+      mark(node, "aria-activedescendant", marked);
     }
 
     // Offsets count a line end as two characters in the runtime and as one here.
@@ -224,7 +260,26 @@
       }
       var holder = controls.find(function (control) { return control.focused; });
       focused = holder ? holder.name : "";
-      if (holds && document.activeElement !== target() && !(quiet && !focused)) { focus(); }
+      // The owner may have put the focus on a row of a menu.
+      if (holds && !target().contains(document.activeElement) && !(quiet && !focused)) { focus(); }
+    }
+
+    // Where the left button is held down, and the clock of its next repeat.
+    var held = null, repeats = 0, clock = 0;
+    function letGo() {
+      clearTimeout(clock);
+      held = null;
+      repeats = clock = 0;
+    }
+    // The runtime says so after each press that acts again while it is held. The next one waits for that, so
+    // that they never pile up.
+    function repeat(delay) {
+      if (!held || clock) { return; }
+      clock = setTimeout(function () {
+        clock = 0;
+        repeats += 1;
+        send(["mouse", "repeat", held[0], held[1], 1, 0].join("\t"));
+      }, repeats ? delay : delay * 5);
     }
 
     // The mouse. The elements over the canvas get its events; the runtime gets the place.
@@ -235,6 +290,7 @@
     }
     function mouse(kind, event) {
       var place = at(event);
+      if (held) { held = place; }
       // MSForms' numbers for the buttons: left 1, right 2, middle 4.
       var button = kind === "mousemove" ? event.buttons & 7 : [1, 4, 2][event.button] || 0;
       send(["mouse", kind, place[0], place[1], button, shift(event)].join("\t"));
@@ -262,6 +318,7 @@
     });
     function up(event) {
       window.removeEventListener("mouseup", up, true);
+      letGo();
       move();
       mouse("mouseup", event);
     }
@@ -270,6 +327,7 @@
       pressed = true;
       move();
       if (!quiet && !layer.contains(document.activeElement)) { focus(); }
+      if (event.button === 0) { held = at(event); }
       // As in Windows, the second press of a double click comes in place of a mousedown.
       mouse(event.detail && event.detail % 2 === 0 ? "dblclick" : "mousedown", event);
       if (quiet && event.target.matches("input") && !event.target.disabled) { focus(); }
@@ -281,7 +339,10 @@
       var node = event.target.closest("[data-control]");
       var entry = node && shown.get(node.getAttribute("data-control"));
       var tab = event.target.closest("[role=tab]");
-      if (tab) {
+      var row = event.target.closest("[role=menu] > button");
+      if (row) {
+        if (!pressed) { send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(row)); }
+      } else if (tab) {
         send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(tab));
       } else if (!pressed && entry && entry.control.enabled && event.target.matches("button, [type=checkbox], [type=radio]")) {
         // A screen reader's own way to press a control. It chooses a list's row without a press, by `change`.
@@ -375,7 +436,7 @@
     function paint() {
       window.__dnacalcCalcForms.draw(canvas, drawn.steps, ZOOM * (window.devicePixelRatio || 1), pictures);
     }
-    return { describe: describe, draw: draw, focus: focus, close: function () { receive = null; } };
+    return { describe: describe, draw: draw, focus: focus, repeat: repeat, close: function () { receive = null; letGo(); } };
   }
 
   window.__dnacalcOwnForms = { open: open, look: look };

@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// CSS pixels to points.
-const POINT: f64 = 0.75;
+pub(crate) const POINT: f64 = 0.75;
 const PICTURE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="none" stroke="currentColor""#;
 /// The arrow into a corner, for the small button beside a group's name.
 const CORNER: &str = r#"<path d="M4 11V4h7 M7.5 7.5l5 5 M12.5 8v4.5H8"/>"#;
@@ -112,7 +112,7 @@ fn mark(name: &str, value: impl Into<String>) -> (String, String) {
 }
 
 /// The picture of a node as an SVG file. `color` is the one that a color button would apply.
-fn picture(node: &CommandNode, color: Option<&str>, on: bool) -> Option<Arc<str>> {
+pub(crate) fn picture(node: &CommandNode, color: Option<&str>, on: bool) -> Option<Arc<str>> {
     let name = node.icon.as_deref()?;
     let inside = crate::shapes::picture(name).map(|inside| inside.to_string()).or_else(|| crate::icons::picture(name).map(str::to_owned))?;
     let chosen = format!(r#"stroke="{}""#, color.unwrap_or("currentColor"));
