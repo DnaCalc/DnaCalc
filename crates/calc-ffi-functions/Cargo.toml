@@ -1,0 +1,21 @@
+[package]
+name = "calc-ffi-functions"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Excel's worksheet functions as a C library (dnacalc_functions.h)"
+
+[package.metadata.dnacalc]
+portability = "native-only"
+
+[lib]
+name = "dnacalc_functions"
+crate-type = ["cdylib", "rlib"]
+test = false
+doctest = false
+
+[dependencies]
+calc-catalogue = { path = "../calc-catalogue" }
+calc-func = { path = "../calc-func" }
+calc-value = { path = "../calc-value" }

@@ -259,17 +259,22 @@ fn natural_column(fields: &[&Field], sizes: Sizes<'_>) -> f32 {
     let labels = label_width(fields, sizes);
     fields.iter().map(|field| {
         let own = natural(field, sizes);
+        // The page has already drawn it: it is as wide as it is.
+        if hole(field, sizes).is_some() {
+            return own;
+        }
+        let own = own.min(WIDEST);
         let label = (sizes.text)(&caption(field.label).0);
         if !beside(field, sizes) {
             // Their label stands above them; the other kinds have their text in their own width.
-            let above = hole(field, sizes).is_none() && matches!(field.kind, Kind::List(..) | Kind::Combo(_) | Kind::Multiline { .. });
+            let above = matches!(field.kind, Kind::List(..) | Kind::Combo(_) | Kind::Multiline { .. });
             if above { own.max(label.min(WIDEST)) } else { own }
         } else if label <= WIDEST_LABEL && labels > 0. {
             labels + LABEL.0 + own
         } else {
             own.max(label.min(WIDEST))
         }
-    }).fold(0., f32::max).min(WIDEST)
+    }).fold(0., f32::max)
 }
 
 fn natural_group(group: &Group<'_>, sizes: Sizes<'_>) -> f32 {

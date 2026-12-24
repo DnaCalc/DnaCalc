@@ -46,6 +46,11 @@ impl InputValue {
         Self::text_units(text.encode_utf16().collect())
     }
 
+    /// [`InputValue::text`] for text that may hold an unpaired surrogate.
+    pub fn excel_text(text: ExcelText) -> Result<InputValue, InputError> {
+        Self::text_units(text.utf16_code_units().to_vec())
+    }
+
     pub(crate) fn text_units(units: Vec<u16>) -> Result<InputValue, InputError> {
         if units.len() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
             return Err(InputError::TextTooLong { units: units.len() });
@@ -203,6 +208,9 @@ pub struct Session {
     formula: String,
     formula_cell: CellKey,
     plans: PlanCache,
+    /// The plans of the texts calculated before, with the cell each was written for. Whatever a text is
+    /// bound against (sheets, names, functions, the form) clears it.
+    compiled: std::collections::HashMap<String, (CellKey, std::sync::Arc<calc_fml::CompiledPlan>)>,
     scratch: EvalScratch,
     /// The calculation environment: the date system, the locale profile and the clock the date,
     /// time and number-format functions read. None until set, which refuses those functions.
@@ -266,6 +274,9 @@ fn next_functions_version() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// How many texts a session keeps the plans of.
+const COMPILED_TEXTS: usize = 256;
+
 /// Sheet names Excel reserves; matched regardless of case.
 const RESERVED_SHEET_NAMES: [&str; 1] = ["History"];
 
@@ -289,6 +300,7 @@ impl Session {
             formula: String::new(),
             formula_cell: CellKey::new(sheet, 1, 1).expect("A1 is on the grid"),
             plans: PlanCache::new(),
+            compiled: Default::default(),
             scratch: EvalScratch::new(),
             environment: None,
             numeric: NumericMode::Fast,
@@ -462,6 +474,7 @@ impl Session {
 
     /// Adds a sheet named `name`.
     pub fn add_sheet(&mut self, name: &str) -> Result<SheetId, SheetError> {
+        self.compiled.clear();
         check_sheet_name(&self.fixture, name)?;
         Ok(self.fixture.add_sheet(name))
     }
@@ -566,6 +579,7 @@ impl Session {
     /// function of single values lifts over an array, and an array result is the result), or
     /// [`FormulaForm::Legacy`] as an older Excel does (implicit intersection, one value).
     pub fn set_form(&mut self, form: FormulaForm) {
+        self.compiled.clear();
         self.form = form;
         self.plain = false;
     }
@@ -578,6 +592,7 @@ impl Session {
 
     /// Enters the formula as a plain legacy formula, as a file's plain `<f>` is read.
     pub fn set_plain_legacy(&mut self) {
+        self.compiled.clear();
         self.form = FormulaForm::Legacy;
         self.plain = true;
     }
@@ -615,6 +630,18 @@ impl Session {
     pub fn remove_input(&mut self, address: &str) -> Result<Option<InputValue>, InputError> {
         let cell = self.cell(address)?;
         Ok(self.fixture.inputs_mut().remove(&cell))
+    }
+
+    /// Every cell without an input is an empty cell from now on. Before, a formula that reads one is refused.
+    pub fn leave_other_cells_empty(&mut self) {
+        self.fixture.others_empty = true;
+    }
+
+    /// Defines a name of the workbook: `name` stands for the formula text `meaning`, such as `=Sheet2!$B$2`.
+    pub fn define_name(&mut self, name: &str, meaning: &str) {
+        self.compiled.clear();
+        let meaning = meaning.strip_prefix('=').unwrap_or(meaning).to_owned();
+        self.fixture.local_names.insert(calc_func::value::fold_defined_name(name), meaning);
     }
 
     /// Removes every input.
@@ -668,6 +695,7 @@ impl Session {
             }
         }
         self.functions.replace(table);
+        self.compiled.clear();
         self.functions_version = next_functions_version();
     }
 
@@ -1173,10 +1201,12 @@ impl Session {
         let old_cell = std::mem::replace(&mut self.formula_cell, at);
         let old_environment = self.environment.replace(environment);
         let old_plans = std::mem::replace(&mut self.plans, PlanCache::new());
+        let old_compiled = std::mem::take(&mut self.compiled);
         let old_form = std::mem::replace(&mut self.form, form);
         let result = run(self);
         self.form = old_form;
         self.plans = old_plans;
+        self.compiled = old_compiled;
         self.environment = old_environment;
         self.formula_cell = old_cell;
         self.fixture = old_fixture;
@@ -1252,38 +1282,18 @@ impl Session {
         self.calculate_text_with_mode(formula, origin, target, false, true)
     }
 
-    fn calculate_text_with_mode(
+    fn compile_text(
         &mut self,
         formula: &str,
         origin: CellKey,
-        placement: CellKey,
-        workbookless: bool,
-        trial: bool,
-    ) -> Calculation {
+    ) -> Result<std::sync::Arc<calc_fml::CompiledPlan>, Vec<Diagnostic>> {
         let tree = parse_formula(formula);
-        let syntax: Vec<Diagnostic> = tree
-            .diagnostics()
-            .iter()
-            .cloned()
-            .map(Diagnostic::Syntax)
-            .collect();
-        if !syntax.is_empty() {
-            return Calculation {
-                result: None,
-                diagnostics: syntax,
-                reads: Vec::new(),
-            };
+        if !tree.diagnostics().is_empty() {
+            return Err(tree.diagnostics().iter().cloned().map(Diagnostic::Syntax).collect());
         }
         let anchor = FormulaAnchor::new(origin);
         let compiled = if self.tracing {
-            calc_fml::compile_traced(
-                &tree,
-                ReferenceNotation::A1,
-                anchor,
-                &self.fixture,
-                self.form,
-                Some(&self.functions),
-            )
+            calc_fml::compile_traced(&tree, ReferenceNotation::A1, anchor, &self.fixture, self.form, Some(&self.functions))
         } else {
             compile_with_functions(
                 &tree,
@@ -1295,15 +1305,32 @@ impl Session {
                 &self.functions,
             )
         };
-        let plan = match compiled {
-            Ok(plan) => plan,
-            Err(error) => {
-                return Calculation {
-                    result: None,
-                    diagnostics: vec![Diagnostic::Compile(error)],
-                    reads: Vec::new(),
-                };
-            }
+        compiled.map_err(|error| vec![Diagnostic::Compile(error)])
+    }
+
+    fn calculate_text_with_mode(
+        &mut self,
+        formula: &str,
+        origin: CellKey,
+        placement: CellKey,
+        workbookless: bool,
+        trial: bool,
+    ) -> Calculation {
+        let known = self.compiled.get(formula).filter(|(at, _)| !trial && !self.tracing && *at == origin);
+        let plan = match known {
+            Some((_, plan)) => plan.clone(),
+            None => match self.compile_text(formula, origin) {
+                Ok(plan) => {
+                    if !trial && !self.tracing {
+                        if self.compiled.len() >= COMPILED_TEXTS {
+                            self.compiled.clear();
+                        }
+                        self.compiled.insert(formula.to_owned(), (origin, plan.clone()));
+                    }
+                    plan
+                }
+                Err(diagnostics) => return Calculation { result: None, diagnostics, reads: Vec::new() },
+            },
         };
         let instance = instantiate(&plan, FormulaAnchor::new(placement));
         let mut reader = TracingReader::new(&self.fixture, placement);

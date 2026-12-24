@@ -1444,6 +1444,9 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-inspector-dependency-tree [aria-level="6"] { padding-inline-start: 5rem; }
 .dna-inspector-dependency-tree [aria-level="7"] { padding-inline-start: 6rem; }
 
+/* A review stands between the formula bar and the sheet: long code scrolls inside it, so the sheet keeps its place. */
+section.dna-book-review { max-block-size: 40vh; overflow: auto; padding: var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); }
+section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-book-review-write { display: inline-flex; align-items: baseline; gap: var(--dna-gap-2); }
 .dna-book-review-write code { white-space: normal; overflow-wrap: anywhere; }
 .dna-book-seam[data-dnacalc="seam-review"] {
