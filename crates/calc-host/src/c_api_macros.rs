@@ -3,21 +3,97 @@
 
 use crate::automation::WorkbookAutomation;
 use calc_object_model::addin_calls::AddinObjects;
-use calc_value::{CalcValue, ReferenceLike, SheetId};
+use calc_value::{CalcValue, ExcelText, ReferenceLike, SheetId};
 pub use calc_xll_values::MacroWorkbook;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
+
+/// What a command asked of one of its add-in's panes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaneRequest {
+    pub name: String,
+    pub title: String,
+    /// The form as JSON text. Without one the pane closes.
+    pub form: Option<String>,
+    /// The command to run after each thing the person does.
+    pub command: String,
+    /// The last thing the person did that the add-in knew of when it made the form.
+    pub seen: u64,
+}
+
+#[derive(Default)]
+struct Told {
+    waiting: std::collections::VecDeque<(u64, String)>,
+    seen: u64,
+}
+
+/// The panes of one add-in between its commands and the page: what the person did, until a command takes it, and
+/// what the commands ask for, until their run has ended.
+#[derive(Default)]
+pub struct AddinPanes {
+    told: RefCell<BTreeMap<String, Told>>,
+    asked: RefCell<Vec<PaneRequest>>,
+}
+
+impl AddinPanes {
+    /// Keep what the person did in the pane `name`, which is the pane's thing number `number`.
+    pub fn tell(&self, name: &str, number: u64, event: String) {
+        self.told.borrow_mut().entry(name.into()).or_default().waiting.push_back((number, event));
+    }
+
+    /// The page's numbers begin again, as they do when the person loads it again.
+    pub fn restart(&self, name: &str) {
+        self.told.borrow_mut().remove(name);
+    }
+
+    pub fn take_requests(&self) -> Vec<PaneRequest> {
+        self.asked.take()
+    }
+
+    fn call(&self, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
+        use calc_xll_values::{INVALID_COUNT, INVALID_OPER};
+        let text = |at: usize| {
+            operands[at].as_text().map(|text| text.to_string_lossy()).ok_or_else(|| (INVALID_OPER, "xlDnaPane takes texts".to_owned()))
+        };
+        if !matches!(operands.len(), 1 | 4) {
+            return Err((INVALID_COUNT, "xlDnaPane expects one or four arguments".into()));
+        }
+        let name = text(0)?;
+        let mut told = self.told.borrow_mut();
+        let told = told.entry(name.clone()).or_default();
+        if operands.len() == 1 {
+            let event = told.waiting.pop_front().map(|(number, event)| {
+                told.seen = number;
+                event
+            });
+            return Ok(CalcValue::text(ExcelText::from_interop_assignment(&event.unwrap_or_default())));
+        }
+        let form = match operands[2].as_array() {
+            // A form can be longer than the longest text.
+            Some(pieces) => pieces.iter_row_major().filter_map(|piece| piece.as_text()).map(|piece| piece.to_string_lossy()).collect(),
+            None => text(2)?,
+        };
+        let form = Some(form).filter(|form| !form.is_empty());
+        let request = PaneRequest { name, title: text(1)?, form, command: text(3)?, seen: told.seen };
+        self.asked.borrow_mut().push(request);
+        Ok(CalcValue::logical(true))
+    }
+}
 
 /// One workbook as the commands of rebuilt add-ins see it. The caller lends the model its session
 /// ([`WorkbookAutomation::with_event_session`]) around each command.
 pub struct AddinWorkbook {
     model: Rc<WorkbookAutomation>,
     objects: Rc<AddinObjects>,
+    /// `None` where the commands of several add-ins run at once.
+    panes: Option<Rc<AddinPanes>>,
 }
 
 impl AddinWorkbook {
     /// `objects` are the program's own, since an add-in can keep an object from one command to the next.
-    pub fn new(model: Rc<WorkbookAutomation>, objects: Rc<AddinObjects>) -> Self {
-        Self { model, objects }
+    pub fn new(model: Rc<WorkbookAutomation>, objects: Rc<AddinObjects>, panes: Option<Rc<AddinPanes>>) -> Self {
+        Self { model, objects, panes }
     }
 }
 
@@ -42,6 +118,9 @@ impl MacroWorkbook for AddinWorkbook {
     }
     fn object(&self, operands: &[CalcValue]) -> CalcValue {
         self.objects.call(self.model.as_ref(), operands)
+    }
+    fn pane(&self, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
+        self.panes.as_ref().ok_or_else(calc_xll_values::no_panes)?.call(operands)
     }
 }
 

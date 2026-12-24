@@ -457,6 +457,12 @@ fn frozen_part(
                 </div>
             }.into_any()
         }
+        Some(BindingValue::Name(value)) => view! {
+            <div class="dna-page-value">
+                <strong>{label}</strong>
+                {shown_name_value(value, None)}
+            </div>
+        }.into_any(),
         Some(BindingValue::Chart(chart)) => render_chart(chart.clone()),
         Some(BindingValue::Rows(page)) => rows_table(page.clone(), report::print_caption(page)).into_any(),
         _ => missing(),
@@ -678,7 +684,10 @@ fn scalar(
     errors: Option<PageErrors>,
 ) -> AnyView {
     let Some(at) = single_cell(&source) else {
-        return missing();
+        return match source {
+            SourceRef::Name { .. } => named_scalar(session, source, label, bound, input),
+            _ => missing(),
+        };
     };
     let read = first_cell(session, source);
     let Some(input) = input else {
@@ -703,6 +712,69 @@ fn scalar(
         .into_any();
     };
     editor::mount(session, label, bound, at, read, input)
+}
+
+/// A value or an input bound to a defined name. A name that stands for no cell shows what it calculates to,
+/// and a constant can be typed over. A name for one cell is that cell.
+fn named_scalar(session: Session, source: SourceRef, label: String, bound: Bound, input: Option<PageInput>) -> AnyView {
+    let Some(input) = input else {
+        return view! {
+            <div class="dna-page-value">
+                <strong>{label}</strong>
+                {named_value(session, source, None)}
+            </div>
+        }.into_any();
+    };
+    let own = name_value(session, &source);
+    let read = first_cell(session, source);
+    let at = Memo::new(move |_| read.with(|cell| cell.as_ref().map(|cell| cell.at)));
+    let has_no_cell = Memo::new(move |_| own.with(|own| matches!(own, Live::Ready(_))));
+    (move || {
+        if has_no_cell.get() {
+            return editor::mount_name(session, label.clone(), bound.clone(), input);
+        }
+        at.get().map(|at| editor::mount(session, label.clone(), bound.clone(), at, read, input)).into_any()
+    }).into_any()
+}
+
+fn name_value(session: Session, source: &SourceRef) -> Memo<Live<calc_skin::DefinedNameValue>> {
+    let values = session.following::<query::NameValue>();
+    let query = match source {
+        SourceRef::Name { scope, name } => Some(query::NameValue { scope: scope.clone(), name: name.clone(), at: None }),
+        _ => None,
+    };
+    Memo::new(move |_| match values.at(query.clone()) {
+        Live::Ready(answer) => Live::Ready(answer.body),
+        Live::Refused(reason) => Live::Refused(reason),
+        _ => Live::Loading,
+    })
+}
+
+/// What a defined name shows on a page: its own value where it stands for no cell, or else its first cell.
+fn named_value(session: Session, source: SourceRef, label: Option<String>) -> AnyView {
+    let own = name_value(session, &source);
+    let read = first_cell(session, source);
+    (move || match own.get() {
+        Live::Ready(value) => shown_name_value(&value, label.clone()),
+        Live::Refused(_) => read.get().map(|cell| shown_value(cell, label.clone())).into_any(),
+        _ => view! { <small aria-busy="true">"Reading value…"</small> }.into_any(),
+    }).into_any()
+}
+
+/// One value as text, or an array as a small table by rows. A name has no cell, so no number format.
+fn shown_name_value(value: &calc_skin::DefinedNameValue, label: Option<String>) -> AnyView {
+    let text = calc_skin::clipboard::value_text;
+    if let [one] = value.values.as_slice() {
+        let error = matches!(one, RawValue::Error(_));
+        return view! { <output class:dna-page-error=error aria-label=label>{text(one)}</output> }.into_any();
+    }
+    let rows = value.values.chunks(value.columns.max(1) as usize).map(|row| view! {
+        <tr>{row.iter().map(|cell| view! { <td>{text(cell)}</td> }).collect_view()}</tr>
+    }).collect_view();
+    view! {
+        <table class="dna-page-name-values" aria-label=label><tbody>{rows}</tbody></table>
+        {(!value.complete).then(|| view! { <small>{format!("The first {} of {} values", value.values.len(), value.rows * value.columns)}</small> })}
+    }.into_any()
 }
 
 fn schedule(session: Session, source: SourceRef, summary: Option<Bound>) -> AnyView {

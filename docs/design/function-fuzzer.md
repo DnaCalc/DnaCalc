@@ -83,6 +83,13 @@ questions here and Excel's answers in the evidence repository. An answer that ma
 not written there. `cargo xtask cells sweep leftovers FUNCTION...` then lists the differences of ticked functions in
 `crates/calc-func/function-leftovers.tsv` under the family's bead. A wrong answer to everyday input is a P1 bead of its own.
 
+A question that hangs or ends Excel has no answer to compare with. `keep` adds it to `crates/calc-func/excel-hangs.json`,
+the list of such formulas, where a person describes its pattern. `cargo xtask excel-hangs status` lists them with the
+Excel versions each was asked on. On a new version `excel-hangs questions --not-on VERSION --out SET` writes the ones to
+ask again, `tools/excel-session/cell-context-limited.ps1 -FreshExcel` asks each in an Excel of its own, and
+`excel-hangs record --how HOW ANSWERED` adds the readings. The Handbook's page on hangs and crashes is made from this list.
+DNA Calc does not copy the behaviour: the list holds its own answer, an error where that fits, and a test holds it to that.
+
 ## Measuring it
 
 `run --against PROGRAM --folder F FUNCTION...` lets another build answer in Excel's place: PROGRAM is its harness,

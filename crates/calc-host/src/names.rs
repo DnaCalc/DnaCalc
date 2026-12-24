@@ -99,11 +99,21 @@ pub fn inspection_reason(refusal: &calc_engine::InspectionRefusal) -> &'static s
     }
 }
 
-/// Use the workbook's file spelling and keep explicit intersection in a dynamic expression.
+/// A name that the same change of the workbook defines, with the formula as it was entered.
+pub struct NameTogether<'a> {
+    pub scope: NameScope,
+    pub name: &'a str,
+    pub formula: &'a str,
+}
+
+/// Use the workbook's file spelling and keep explicit intersection in a dynamic expression. A word that is
+/// a name of the workbook, or one of `together`, is that name, also where Excel has a function of that name
+/// (`Hour`, dc-62ywo).
 fn authored_dynamic_formula(
     host: &HostState,
     text: &str,
     scope: NameScope,
+    together: &[NameTogether<'_>],
 ) -> Result<String, String> {
     let written = crate::shown::written_references(host.model(), text);
     let text = written.as_deref().unwrap_or(text);
@@ -132,16 +142,17 @@ fn authored_dynamic_formula(
                 NameScope::Workbook => None,
             },
         };
-        if let Some(sheet) = local
-            && let Some(node) = table.lookup(NameScope::Sheet(sheet), spelling)
-        {
-            return Some(node.definition().formula.as_str());
-        }
-        qualifier
-            .is_none()
-            .then(|| table.lookup(NameScope::Workbook, spelling))
-            .flatten()
-            .map(|node| node.definition().formula.as_str())
+        let named = |scope| {
+            table.lookup(scope, spelling).map(|node| node.definition().formula.as_str()).or_else(|| {
+                together
+                    .iter()
+                    .find(|name| name.scope == scope && calc_value::workbook_names_equal(name.name, spelling))
+                    .map(|name| name.formula.strip_prefix('=').unwrap_or(name.formula))
+            })
+        };
+        local
+            .and_then(|sheet| named(NameScope::Sheet(sheet)))
+            .or_else(|| qualifier.is_none().then(|| named(NameScope::Workbook)).flatten())
     };
     let links = host.model().definitions().external_file_names();
     let form = calc_doc::file_form_with_lookup(&formula, &lookup, &links)
@@ -150,13 +161,14 @@ fn authored_dynamic_formula(
 }
 
 pub(crate) fn prepare(host: &HostState, edit: NameEdit) -> Result<Vec<CellEdit>, String> {
-    prepare_with_comment(host, edit, None)
+    prepare_with_comment(host, edit, None, &[])
 }
 
 pub(crate) fn prepare_with_comment(
     host: &HostState,
     edit: NameEdit,
     comment: Option<&str>,
+    together: &[NameTogether<'_>],
 ) -> Result<Vec<CellEdit>, String> {
     if let Some(text) = comment {
         if text.encode_utf16().count() > 255 {
@@ -208,7 +220,7 @@ pub(crate) fn prepare_with_comment(
         {
             return Err("That name belongs to a table".into());
         }
-        let formula = authored_dynamic_formula(host, &formula, edit.scope)?;
+        let formula = authored_dynamic_formula(host, &formula, edit.scope, together)?;
         if let Some(text) = comment.filter(|text| !text.is_empty()) {
             // Allocate an independent source record. Its live ID is assigned by the
             // workbook when the complete definition is committed, as it is on Redo.
@@ -323,7 +335,7 @@ pub(crate) fn prepare_with_comment(
             .collect();
     }
     let formula = formula
-        .map(|f| authored_dynamic_formula(host, &f, edit.scope))
+        .map(|f| authored_dynamic_formula(host, &f, edit.scope, together))
         .transpose()?;
     let comment = match comment {
         None => node.definition().comment.clone(),

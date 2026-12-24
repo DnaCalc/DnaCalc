@@ -81,7 +81,13 @@ fn read_one(
     match request.kind {
         BindingKind::Value => {
             work.work(1, 0, 0)?;
-            let at = bound_cell(state, bound)?;
+            let at = match crate::query::bound_slot(state, bound)? {
+                crate::query::BoundSlot::Cell(at) => at,
+                crate::query::BoundSlot::Name { scope, name } => {
+                    let held = state.session();
+                    return crate::names::value(held.host(), &scope, &name, None, work).map(BindingValue::Name);
+                }
+            };
             let page = calc_host::project(
                 state.session().host(),
                 &calc_host::ProjectionRequest { cells: vec![at] },
