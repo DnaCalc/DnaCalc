@@ -735,7 +735,12 @@ fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
         let steps = (times[i] - anchor) / step;
         // A million missing slots are more than the missing readings allowed in any column.
         if steps > 1_000_000.0 {
-            return fail(WorksheetErrorCode::Num);
+            // Excel's count of the slots leaves 32 bits at each gap of 2^31 steps or more, and two
+            // such gaps cancel. With an odd number of them, and a time so far away that a step back
+            // from it is lost in rounding, the count is no count: #DIV/0!.
+            let far = times.windows(2).filter(|pair| (pair[1] - pair[0]) / step >= 2f64.powi(31));
+            let lost = far.clone().any(|pair| pair[1] - step == pair[1]);
+            return fail(if lost && far.count() % 2 == 1 { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
         }
         // A half step goes down inside the timeline when it is the first from the anchor, else up:
         // 0, 100, 150, 250, 350, 450 puts 150 with 100, and 0, 100, 150, 253 in a slot of its own.
@@ -781,9 +786,10 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
     if y.len() < 2 {
         return fail(WorksheetErrorCode::Div0);
     }
-    // Times past the double range (Excel's NaN bits) are in no order.
-    if t.iter().any(|time| time.is_nan()) {
-        return fail(WorksheetErrorCode::Num);
+    // A time past the double range (Excel's NaN bits) is in no order. At the end of the timeline it
+    // is only too far away; elsewhere it leaves the others without a step.
+    if let Some(first) = t.iter().position(|time| time.is_nan()) {
+        return fail(if first + 1 == t.len() { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
     }
     let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
