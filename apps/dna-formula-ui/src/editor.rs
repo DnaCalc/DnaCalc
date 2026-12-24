@@ -601,10 +601,12 @@ pub fn cycle_anchors(text: &str, start: usize, end: usize) -> Option<(String, us
 }
 
 /// One line about the catalogue function spelt `name`: its signature and calc-func's description.
+/// Every named entry counts, LET and LAMBDA and the service functions included.
 pub fn one_line(name: &str) -> Option<String> {
-    let target = browse(name)
-        .into_iter()
-        .find(|target| target.spelling().eq_ignore_ascii_case(name))?;
+    let target = calc_func::catalogue().entries().find(|target| {
+        target.notation() == calc_func::Notation::Call
+            && target.spelling().eq_ignore_ascii_case(name)
+    })?;
     let signature = target.signature_help().display;
     Some(match calc_func::help::description(target) {
         Some(text) => format!("{signature} · {text}"),
@@ -613,13 +615,18 @@ pub fn one_line(name: &str) -> Option<String> {
 }
 
 /// The catalogue's named functions whose name contains `filter` (in any ASCII case) or whose
-/// description contains it (in any case), in name order.
+/// description contains it (in any case), in name order. LET and LAMBDA are among them: the
+/// evaluator binds their names, so the catalogue's own list of kernels leaves them out.
 pub fn browse(filter: &str) -> Vec<calc_func::FunctionCallTarget<'static>> {
     let filter = filter.trim();
     let upper = filter.to_ascii_uppercase();
     let lower = filter.to_lowercase();
-    calc_func::catalogue()
+    let bindings = calc_func::catalogue()
+        .entries()
+        .filter(|target| matches!(target.kind(), calc_func::EntryKind::Binding(_)));
+    let mut found: Vec<_> = calc_func::catalogue()
         .surfaces()
+        .chain(bindings)
         .filter(|target| target.notation() == calc_func::Notation::Call)
         .filter(|target| {
             filter.is_empty()
@@ -627,7 +634,9 @@ pub fn browse(filter: &str) -> Vec<calc_func::FunctionCallTarget<'static>> {
                 || calc_func::help::description(*target)
                     .is_some_and(|text| text.to_lowercase().contains(lower.as_str()))
         })
-        .collect()
+        .collect();
+    found.sort_by_key(|target| target.spelling());
+    found
 }
 
 /// The offsets of a matched bracket pair, in UTF-16 code units.
@@ -892,6 +901,12 @@ mod tests {
         assert!(absolute.contains(&"ABS"), "{absolute:?}");
         assert!(browse("").len() > 300);
         assert!(browse("zzzqqq").is_empty());
+        // The home page links to a LET formula: the Explorer must know it.
+        for name in ["LET", "LAMBDA"] {
+            assert!(browse(name).iter().any(|t| t.spelling() == name), "{name}");
+            assert!(one_line(name).is_some_and(|line| line.starts_with(name)), "{name}");
+        }
+        assert_eq!(one_line("NOSUCHFUNCTION"), None);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

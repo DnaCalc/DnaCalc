@@ -139,7 +139,7 @@ const PAGES_BY_ROUTE: &[Page] = &[
         "One workbook, five views",
         Some((
             Section::Products,
-            "What each view is for and which are live: the Classic grid preview and Formula Explorer today.",
+            "What each view is for: Classic, Inspector, Notebook, Model map and App in the browser app, and the Formula Explorer beside them.",
         )),
     ),
     (
