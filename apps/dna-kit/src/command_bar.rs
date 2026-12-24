@@ -96,7 +96,7 @@ pub(crate) struct Bar {
     session: Session,
     kind: BarKind,
     checked: StoredValue<Checked, LocalStorage>,
-    nav: RwSignal<MenuNav>,
+    pub(crate) nav: RwSignal<MenuNav>,
     pub(crate) shown: Memo<Vec<CommandNode>>,
     pub(crate) shortcuts: StoredValue<BTreeMap<String, String>>,
     /// What was last chosen from a split's menu, by the split, where its entries run the split's own command.
@@ -949,6 +949,11 @@ fn blend(text: &str) -> Option<String> {
     })
 }
 
+/// Whether an icon is what its entry offers, such as a color or a style, and says it without a caption.
+fn is_sample(icon: &str) -> bool {
+    is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)
+}
+
 fn is_color(text: &str) -> bool {
     text.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
@@ -1203,7 +1208,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 pictured => pictured,
             };
             // A toolbar shows only the picture, except where the node asks for its label, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)));
+            let bare = pictured.is_some() && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(is_sample));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {
@@ -1268,7 +1273,25 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
 /// The open menu of a node, below it or beside it.
 pub(crate) fn menu_of(bar: Bar, node: &CommandNode) -> AnyView {
     let palette = is_palette(node);
-    let gallery = Gallery::of(node).map(Gallery::name).or_else(|| shapes::fills(node).then_some("shapes"));
+    let filled = Gallery::of(node);
+    let gallery = filled.map(Gallery::name).or_else(|| shapes::fills(node).then_some("shapes"));
+    // Colors, lines, styles, shapes and boxes are still the page's own drawing.
+    let samples = palette || shapes::fills(node) || filled.is_some_and(|filled| !matches!(filled, Gallery::Names | Gallery::Circular));
+    let rows = !samples && node.children.iter().all(|child| {
+        matches!(child.kind, NodeKind::Button | NodeKind::Toggle | NodeKind::Menu | NodeKind::Separator)
+            && child.icon.as_deref().is_none_or(|icon| !is_sample(icon) && blend(icon).is_none())
+    });
+    if rows {
+        let menu = NodeRef::<leptos::html::Div>::new();
+        let room = with_room(menu);
+        return view! {
+            <div class="dna-bar-menu" data-form="true" data-gallery=gallery
+                data-side=move || room.get().0 style:translate=move || room.get().1 node_ref=menu>
+                {crate::menu_form::view(bar, node)}
+            </div>
+        }
+        .into_any();
+    }
     let menu = NodeRef::<leptos::html::Div>::new();
     let room = with_room(menu);
     // A menu that opens no other one can scroll.

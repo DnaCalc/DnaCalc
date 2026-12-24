@@ -904,17 +904,8 @@
 }
 .dna-worksheet-menu :is([role^="menuitem"], [role="option"]):is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) { background: var(--dna-paper-2); }
 .dna-worksheet-menu :is([role^="menuitem"], [role="option"]):disabled { opacity: 0.5; }
-.dna-worksheet-menu [aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
-/* The first command of each group of the cell menu has a line above it. */
-.dna-worksheet-menu > :is([data-command="classic.insert"], [data-command="grid.quick-analysis"], [data-command="grid.get-data-from-table"], [data-command="classic.cell-comment"], [data-command="classic.format-cells"], [data-command="classic.hyperlink"]):not(:first-child) {
-    margin-block-start: 0.45rem;
-}
-.dna-worksheet-menu > :is([data-command="classic.insert"], [data-command="grid.quick-analysis"], [data-command="grid.get-data-from-table"], [data-command="classic.cell-comment"], [data-command="classic.format-cells"], [data-command="classic.hyperlink"]):not(:first-child)::before {
-    content: "";
-    position: absolute;
-    inset: -0.3rem 0 auto;
-    border-block-start: 1px solid var(--dna-line);
-}
+.dna-worksheet-menu[data-form] { padding: 0; border: 0; min-inline-size: 0; overflow: visible; }
+.dna-worksheet-menu:not([data-form]) [aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
 .dna-column-entry-list {
     grid-auto-rows: min-content;
     max-block-size: min(16rem, 100vh);
@@ -1777,6 +1768,10 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-bar-menu[data-side=end] { inset-inline: auto 0; }
 .dna-bar-menu .dna-bar-menu[data-side=end] { inset-inline: auto 100%; }
 .dna-bar-menu [data-kind="menu"] > .dna-bar-item::after { content: "▸"; margin-inline-start: 1rem; }
+
+/* A menu whose rows CalcForms draws (dna-kit's menu_form.rs). */
+.dna-workbook .dna-bar-menu[data-form] { display: block; padding: 0; border: 0; min-inline-size: 0; max-block-size: none; overflow: visible; }
+.dna-bar-menu .dna-menu-anchor { position: absolute; inset-inline: 0; display: block; block-size: 0; }
 
 /* A ribbon tab is one CalcForms form (dna-kit's ribbon_form.rs). Over it the page draws what opens from it. */
 .dna-ribbon-panel .dna-bar, .dna-ribbon-panel .dna-ribbon-form { position: relative; min-block-size: 0; padding: 0; border: 0; background: none; }

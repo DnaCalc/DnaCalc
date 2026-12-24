@@ -1,5 +1,7 @@
 //! Shared command buttons and focus for worksheet menus.
 
+use crate::menu_form;
+use dna_forms::{Event, MenuItem, MenuRow};
 use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 
 /// Focus a worksheet command by its registered identifier.
@@ -46,30 +48,57 @@ pub fn panel_with_submenus(
     expanded: impl Fn(&'static str) -> Option<bool> + Copy + Send + Sync + 'static,
     hover: impl Fn(&'static str) + Copy + 'static,
 ) -> impl IntoView {
-    let buttons = choices
-        .into_iter()
-        .map(|((command, label), reason)| {
-            view! {
-                <button type="button" role="menuitem" data-command=command disabled=reason.is_some()
-                    title=reason aria-description=reason
-                    aria-haspopup=move || expanded(command).map(|_| "menu")
-                    aria-expanded=move || expanded(command).map(|open| open.to_string())
-                    on:pointermove=move |_| hover(command)
-                    on:click=move |_| run(command)>{label}</button>
+    let choices = StoredValue::new(choices.into_iter().collect::<Vec<_>>());
+    let form = Memo::new(move |_| {
+        let mut rows = Vec::new();
+        choices.with_value(|choices| for ((command, label), reason) in choices {
+            if FIRST_OF_GROUP.contains(command) && !rows.is_empty() {
+                rows.push(MenuRow::Line);
             }
-        })
-        .collect_view();
+            let mut marks = vec![("data-command".to_owned(), (*command).to_owned())];
+            if let Some(reason) = reason {
+                marks.extend(["disabled", "title", "aria-description"].map(|name| (name.to_owned(), (*reason).to_owned())));
+            }
+            rows.push(MenuRow::Item(MenuItem { enabled: reason.is_none(), submenu: expanded(command), marks, ..MenuItem::new(*command, *label) }));
+        });
+        menu_form::form(title, rows)
+    });
+    let command = move |row: &str| choices.with_value(|choices| choices.iter().map(|choice| choice.0.0).find(|command| *command == row));
+    let opened = StoredValue::new(None::<&'static str>);
+    let (run, hover) = (StoredValue::new_local(run), StoredValue::new_local(hover));
+    let run = move |command| run.with_value(|run| run(command));
+    let hover = move |command| hover.with_value(|hover| hover(command));
+    let on_event = Callback::new(move |event: Event| match event {
+        Event::Chosen { row, .. } => drop(command(&row).map(run)),
+        Event::Submenu { row, by_pointer, .. } => {
+            let Some(command) = command(&row) else { return };
+            opened.set_value(Some(command));
+            if by_pointer { hover(command) } else { run(command) }
+        }
+        Event::SubmenuLeft { .. } => {
+            // No command: whatever submenu is open closes. The keys that were in it come back to this menu.
+            hover("");
+            if let Some(command) = opened.try_update_value(Option::take).flatten() {
+                focus_item_in(component, command);
+            }
+        }
+        _ => {}
+    });
     // Percentages in translate resolve against the rendered menu itself.
     // Leave one CSS pixel at the trailing edges. A translated fractional menu
     // height can otherwise round past the viewport in Firefox at 100% zoom.
     let (x, y) = (x.max(0), y.max(0));
     view! {
-        <div class="dna-worksheet-menu" role="menu" aria-label=title
-            data-dnacalc=component data-dna-key-component=component
+        <div class="dna-worksheet-menu" data-form="true" data-dnacalc=component data-dna-key-component=component
             style:left=format!("{x}px")
             style:top=format!("{y}px")
             style:translate=format!("min(0px, 100vw - 1px - {x}px - 100%) min(0px, 100vh - 1px - {y}px - 100%)")>
-            {buttons}
+            {menu_form::drawn(form.into(), on_event)}
         </div>
     }
 }
+
+/// The first command of each group of the cell menu: a line stands above it.
+const FIRST_OF_GROUP: [&str; 6] = [
+    "classic.insert", "grid.quick-analysis", "grid.get-data-from-table", "classic.cell-comment", "classic.format-cells", "classic.hyperlink",
+];
