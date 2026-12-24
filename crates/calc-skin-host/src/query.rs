@@ -2576,6 +2576,8 @@ fn geometry_with_plan(
         }).collect(),
         pivot_tables: host.model().definitions().pivots().sheet(id).into_iter().flat_map(|sheet| &sheet.tables)
             .map(|table| Area::of(table.area)).collect(),
+        pivot_names: host.model().definitions().pivots().sheet(id).into_iter().flat_map(|sheet| &sheet.tables)
+            .map(|table| calc_skin::PivotName { name: table.name.clone(), empty: table.is_frame() && !table.collapsed }).collect(),
         pivot_arrows: calc_host::pivot_arrows(host, id).into_iter().map(|arrow| Key::of(arrow.at)).collect(),
         table_bounds,
         tables: table_facts,
