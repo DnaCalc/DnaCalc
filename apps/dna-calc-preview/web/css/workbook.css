@@ -276,7 +276,7 @@
 }
 /* An object has its own outline, not a button's. */
 .dna-workbook .dna-sheet-object { border: 0; border-radius: 0; padding: 0; }
-.dna-sheet-object[aria-pressed="true"], .dna-sheet-checkbox[data-object-selected="true"] {
+.dna-sheet-object[aria-pressed="true"], .dna-sheet-object[data-object-selected="true"] {
     outline: 2px solid var(--dna-accent-ink);
     outline-offset: -2px;
 }

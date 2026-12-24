@@ -400,7 +400,9 @@ impl Session {
         if input.replaying.replace(true) {
             return;
         }
-        while input.opened.get() && input.reads.get() == 0 && self.peek(|client| matches!(client.seam(), Seam::Idle)) {
+        while input.opened.get() && input.reads.get() == 0
+            && self.peek(|client| matches!(client.seam(), Seam::Idle) && !client.travelling())
+        {
             if let Some(expected) = input.edit_frame.get() {
                 let Some(shown) = self.peek(Client::stamp) else { break };
                 if shown.workbook != expected.workbook {
@@ -1456,6 +1458,22 @@ impl Session {
         let input = &inner.type_ahead;
         input.reads.get() != 0 || input.edit_frame.get().is_some()
             || matches!(inner.client.borrow().seam(), Seam::Queued | Seam::Previewing | Seam::Committing)
+            || inner.client.borrow().travelling()
+    }
+
+    /// A worksheet key that reached another part of the page: it waits behind the keys before it.
+    pub(crate) fn key_in_turn(self, input: KeyInput) {
+        let inner = self.inner();
+        inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input));
+        self.replay_type_ahead(&inner);
+    }
+
+    /// Undo and Redo choose cells of their own, so the next keys wait for what they show.
+    pub fn operate_in_turn(self, operation: Operation, notice: Option<String>) {
+        let shown = self.before_next_input(move |result: Result<Stamp, Refusal>| if let Ok(stamp) = result {
+            self.inner().type_ahead.edit_frame.set(Some(stamp));
+        });
+        self.operate_then(operation, notice, shown);
     }
 
     /// The page has just opened and its first workbook is not there yet.
@@ -2822,6 +2840,10 @@ impl Session {
         // With Alt a Mac types other characters than the key's own, so those stay text.
         let plain = input.key.len() == 1 && input.key.as_bytes()[0].is_ascii_alphanumeric();
         *inner.alt_letter.borrow_mut() = (plain && input.alt && !input.alt_graph).then(|| input.key.clone());
+        // A dialog that is still opening takes the keys once its first field has the focus.
+        if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && crate::dialog::opening_takes(self, input) {
+            return true;
+        }
         let mut context = self.context();
         context.component = component.map(str::to_owned);
         let bare_alt = input.key == "Alt" && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing;
@@ -3071,5 +3093,18 @@ mod tests {
         assert_eq!(again.0.get_untracked(), 2);
         remount.cleanup();
         root.cleanup();
+    }
+}
+
+/// A key press of the page, with no DOM type.
+pub fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
+    KeyInput {
+        key: event.key(),
+        ctrl: event.ctrl_key(),
+        alt: event.alt_key(),
+        shift: event.shift_key(),
+        meta: event.meta_key(),
+        alt_graph: event.get_modifier_state("AltGraph"),
+        composing: event.is_composing(),
     }
 }

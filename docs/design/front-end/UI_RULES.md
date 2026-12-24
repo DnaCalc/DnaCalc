@@ -80,7 +80,7 @@ again. The run ends with exit code 1 when it found something without a bead. A f
 
 `cargo xtask app fuzz classic-preview [--bundle <dir>] [--seconds <s>] [--seed <n>] [--out <dir>] [--replay <case.json>]`
 does random things with a real mouse and keyboard in the page in Chrome: clicks, keys, typing, the wheel, zoom, frozen
-panes, hidden and filtered rows, dialogs, and scrolling while a slow formula is calculated. About one step a second; the
+panes, hidden and filtered rows, dialogs, keys at full speed, and scrolling while a slow formula is calculated. About one step a second; the
 program is `tools/xtask-harness/src/app_fuzz.rs`. It asks where things stand and what the picture looks like, not how
 the grid draws, so it outlives a change of the drawing.
 
@@ -95,6 +95,7 @@ the grid draws, so it outlives a change of the drawing.
 | A dialog left with Escape | It is closed, the workbook is unchanged and the keyboard is back in the grid |
 | The page does not fail | No panic and no fault on the page's record |
 | The picture and the pointer agree where a cell is | The places in `dnacalcGrid.report()` and those of the page's cells |
+| Fast keys do what slow ones do | One case in five: the same random keys in two pages, at once and with a rest after each; then the cells, formats, selection, open entry and dialog |
 
 A finding is a folder with the few steps it takes and, for pictures, the
 expected one and the one seen. The scrolling rule needs a machine that is not busy with something else.

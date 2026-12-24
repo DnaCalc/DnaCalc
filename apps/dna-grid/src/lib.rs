@@ -2316,6 +2316,14 @@ fn InlineCellEditor(
     });
     view! {
         <div class="dna-inline-editor" data-dna-editor="true"
+            on:keydown:capture=move |event: leptos::ev::KeyboardEvent| {
+                // While the entry is on its way, Undo is the worksheet's and no longer this field's.
+                let chord = (event.ctrl_key() || event.meta_key()) && !event.alt_key() && matches!(event.key().as_str(), "z" | "Z" | "y" | "Y");
+                if chord && session.awaiting_input() && session.key(&dna_kit::session::key_input(&event), dna_kit::Focus::Stage) {
+                    event.prevent_default();
+                    event.stop_propagation();
+                }
+            }
             on:pointerdown=move |event: leptos::ev::PointerEvent| {
                 event.stop_propagation();
                 // Enter leaves the editor over its cell until the worker replies.

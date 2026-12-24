@@ -16,6 +16,7 @@ use wasm_bindgen::prelude::*;
 pub struct Handle {
     wanted: RwSignal<Option<Move>>,
     focused: RwSignal<Option<String>>,
+    pressed: RwSignal<Vec<KeyInput>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -26,7 +27,7 @@ enum Move {
 
 impl Default for Handle {
     fn default() -> Self {
-        Self { wanted: RwSignal::new(None), focused: RwSignal::new(None) }
+        Self { wanted: RwSignal::new(None), focused: RwSignal::new(None), pressed: RwSignal::new(Vec::new()) }
     }
 }
 
@@ -42,12 +43,42 @@ impl Handle {
         self.wanted.set(Some(Move::Beside(id.map(Into::into), forwards)));
     }
 
+    /// Keys that were pressed before the form was there, as if they were pressed in it now.
+    pub fn press(self, keys: Vec<KeyInput>) {
+        self.pressed.update(|pressed| pressed.extend(keys));
+    }
+
     /// The control with the focus. It keeps its last one while the page's focus is elsewhere.
     pub fn focused(self) -> Signal<Option<String>> {
         self.focused.into()
     }
 }
 
+/// The number Windows and VBA give a key, or 0.
+fn key_code(key: &str) -> u32 {
+    let mut letters = key.chars();
+    match (letters.next(), letters.next()) {
+        (Some(letter), None) if letter == ' ' || letter.is_ascii_alphanumeric() => letter.to_ascii_uppercase() as u32,
+        (Some('F'), Some(_)) => key[1..].parse::<u32>().map_or(0, |number| 111 + number),
+        _ => match key {
+            "Backspace" => 8,
+            "Tab" => 9,
+            "Enter" => 13,
+            "Escape" => 27,
+            "PageUp" => 33,
+            "PageDown" => 34,
+            "End" => 35,
+            "Home" => 36,
+            "ArrowLeft" => 37,
+            "ArrowUp" => 38,
+            "ArrowRight" => 39,
+            "ArrowDown" => 40,
+            "Insert" => 45,
+            "Delete" => 46,
+            _ => 0,
+        },
+    }
+}
 
 fn global(name: &str, member: &str) -> Result<(JsValue, Function), String> {
     let object = Reflect::get(&js_sys::global(), &name.into()).map_err(|_| "the page has no window")?;
@@ -348,6 +379,21 @@ pub fn FormView(
             }
             Err(message) => failure.set(Some(message)),
         }
+    });
+    Effect::new(move |_| {
+        let pressed = handle.pressed.get();
+        if pressed.is_empty() || client.get().and_then(|_| live.get_value()).is_none() {
+            return;
+        }
+        handle.pressed.update_untracked(Vec::clear);
+        for input in pressed {
+            let shift = u8::from(input.shift) | u8::from(input.ctrl) << 1 | u8::from(input.alt) << 2;
+            let (code, typing) = (key_code(&input.key), u8::from(input.alt_graph));
+            queue.update_value(|queue| queue.extend(["keydown", "keyup"].map(|kind| {
+                format!("key\t{kind}\t{code}\t{shift}\t{}\t{typing}", input.key)
+            })));
+        }
+        serve();
     });
     on_cleanup(move || {
         if let Some(live) = live.try_update_value(Option::take).flatten()
