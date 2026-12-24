@@ -432,6 +432,13 @@ pub fn file_module_source(host: &HostState, name: &str) -> Result<Option<String>
     }))
 }
 
+/// The name and code of every VBA module of the file, in the project's order. Nothing is prepared or executed.
+pub fn file_module_sources(host: &HostState) -> Result<Vec<(String, String)>, FileProjectError> {
+    Ok(read_file_project(host, calc_vba::read_office_project)?.map_or_else(Vec::new, |(project, _)| {
+        project.modules().iter().map(|module| (module.name.clone(), module.source.clone())).collect()
+    }))
+}
+
 /// Inspect the saved workbook's VBA source and object-model descriptor needs for the requested
 /// host profiles.
 pub fn file_portability(

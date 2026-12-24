@@ -7,6 +7,7 @@
 //! dnacalc diff   book.xlsx                      recalculate and compare every formula cell with
 //!                                               the file's cached values
 //! dnacalc get    book.xlsx [Sheet!]A1 ...       a cell's formula, cached and calculated value
+//! dnacalc text   book.xlsx                      names, cells and macros as lines of text, for `git diff`
 //! dnacalc set    book.xlsx [Sheet!]A1 TEXT ...  enter cells as typed, recalculate, save with --out
 //! dnacalc run    book.xlsm --open [Sheet!]A1   open with macros and report event failures and selected cells
 //! dnacalc run    book.xlsm --macro Mod.Proc     run a public VBA Sub or Function of the file's project
@@ -46,6 +47,7 @@ mod print;
 #[cfg(target_os = "linux")]
 mod sandbox;
 mod session;
+mod text;
 #[cfg(not(windows))]
 mod mounts;
 pub mod serve;
@@ -71,6 +73,9 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   recalc <book> [--out <file>]            recalculate; save the result with --out
   diff   <book> [--cells]                 recalculate; compare every formula cell with the file's cached values
   get    <book> <cell>...                 a cell's formula, cached value and calculated value
+  text   <book>                           the names, cells and VBA code as saved, one line each. For git diff:
+             git config --global diff.dnacalc.textconv \"dnacalc text\"
+             and in .gitattributes: *.xls[xmb] diff=dnacalc
   set    <book> <cell> <text> [<cell> <text>]... [--out <file>]   enter cells as typed, recalculate, save with --out
   run    <book> --open [<cell>...] [--out <file>]   open with macros and report event failures and selected cells
          --select <cell>, --enter <cell> <text>, --key <Excel key>, --calculate   actions after --open, in argument order
@@ -383,6 +388,7 @@ fn workbook_command(cli: Cli) -> Result<(bool, bool, Value, u8), Failure> {
         "recalc" => cells::recalc(&cli)?,
         "diff" => diff::diff(&cli)?,
         "get" => cells::get(&cli)?,
+        "text" => text::lines(&cli)?,
         "set" => cells::set(&cli)?,
         "run" => calc_host::automation::with_autofit_measurement(&fit::sizes, || cells::run_macro(&cli))?,
         "print" => print::print(&cli)?,
@@ -396,6 +402,9 @@ fn workbook_command(cli: Cli) -> Result<(bool, bool, Value, u8), Failure> {
 fn render_text(report: &Value, list_cells: bool) -> String {
     if report["command"] == "portability" {
         return portability::text(report);
+    }
+    if report["command"] == "text" {
+        return text::render(report);
     }
     let mut lines = Vec::new();
     if let Some(object) = report.as_object() {

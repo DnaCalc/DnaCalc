@@ -96,6 +96,13 @@ for partnerships and gives no rules for others. So:
 
 ## After the first release
 
-1. Changes of a workbook in Git, cell by cell, as text (dc-oknmw.2).
-2. A tool for coding agents that reads, changes and recalculates Excel files without a window (dc-oknmw.3).
-3. Vim-style keys, from the work on the terminal version.
+Built, for the next version of the package:
+
+1. Changes of a workbook in Git (dc-oknmw.2). `dnacalc text book.xlsx` prints names, cells and VBA code as saved, one line each, and
+   `git diff` compares those lines. Nothing is calculated for it, so a file gives the same lines each time.
+   `dnacalc --help` has the two lines that set Git up.
+2. A skill for coding agents (dc-oknmw.3): [deploy/agent-skill/dnacalc](../../deploy/agent-skill/dnacalc/SKILL.md) says how to read,
+   change and recalculate workbooks with `dnacalc`. The package puts it in `/usr/share/dna-calc/agent-skill`. It links nothing into a
+   person's home; the page gives the command.
+
+Not started: Vim-style keys, from the work on the terminal version.
