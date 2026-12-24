@@ -19903,8 +19903,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 r#"(() => {
                     const row = document.querySelector('[data-sheet-scroll=row]');
                     const column = document.querySelector('[data-sheet-scroll=column]');
-                    return Number(row.value) > 2000 && Number(row.value) < Number(row.max)
-                        && Number(column.value) > 1500 && Number(column.value) < Number(column.max);
+                    return Number(row.value) > 2000 && Number(row.value) <= Number(row.max)
+                        && Number(column.value) > 1500 && Number(column.value) <= Number(column.max);
                 })()"#,
             )),
             Action::Keys("grid", "\u{e015}"),

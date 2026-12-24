@@ -101,6 +101,12 @@ struct ViewportScroll {
     reveal_active: RwSignal<Option<Key>>,
 }
 
+/// Scrolls the active cell `at` into view, wherever the window has been scrolled to since.
+fn reveal(session: Session, at: Key) {
+    paging::release(session, at);
+    session.mounted::<ViewportScroll>().reveal_active.set(Some(at));
+}
+
 #[derive(Clone, Copy)]
 struct PointViewport {
     workbook: WorkbookId,
@@ -1090,6 +1096,17 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             if session.adding_selection() {
                 return add_selection_boundary(session, destination, extend);
             }
+            // The active cell can be there already, scrolled out of view: Excel shows it again.
+            if !extend && let Some(at) = session.active() && let Live::Ready(answer) = session.worksheet_geometry()
+                && at.3 == answer.body.frozen_columns + 1
+                && match destination {
+                    SheetBoundary::RowStart => true,
+                    SheetBoundary::SheetStart => at.2 == answer.body.frozen_rows + 1,
+                    _ => false,
+                }
+            {
+                reveal(session, at);
+            }
             session.navigate(if extend || session.extending_selection() {
                 Target::ExtendToBoundary(destination)
             } else {
@@ -1517,8 +1534,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         boundary("grid.extend-to-sheet-start", "Extend the selection to the start of the worksheet", "Ctrl+Shift+Home", SheetBoundary::SheetStart, true),
         boundary("grid.extend-to-used-end", "Extend the selection to the last used cell", "Ctrl+Shift+End", SheetBoundary::UsedEnd, true),
         ViewCommand::new(view, "grid.reveal-active", "Scroll to the active cell", &["Ctrl+Backspace"], move |_| {
-            let active = session.active().ok_or("No worksheet cell is selected.")?;
-            session.mounted::<ViewportScroll>().reveal_active.set(Some(active));
+            reveal(session, session.active().ok_or("No worksheet cell is selected.")?);
             Ok(())
         }).when("mode:ready"),
         navigation(data_edge_command(Direction::Up, false), "Go to the data edge above", "Ctrl+ArrowUp", Direction::Up, false, true),
@@ -3039,6 +3055,9 @@ fn worksheet(
                 && previous != Some(at)
                 && !session.scroll_lock()
             {
+                if previous.is_some_and(|previous| (previous.0, previous.1) == (at.0, at.1)) {
+                    paging::release(session, at);
+                }
                 scroll.reveal_active.set(Some(at));
             }
             at
