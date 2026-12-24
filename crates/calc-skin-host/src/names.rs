@@ -148,6 +148,7 @@ pub(crate) fn prepare(
     state: &State,
     scope: NameScope,
     change: &NameChange,
+    batch: &[calc_skin::Change],
 ) -> Result<(NamePlan, Vec<CellEdit>, bool), Refusal> {
     let held = state.session(); let host = held.host();
     let model_scope = model_scope(host, &scope)?;
@@ -180,6 +181,14 @@ pub(crate) fn prepare(
     };
     let used = matches!(change, NameChange::Remove { .. })
         && prior.is_some_and(|node| host.dependency_name_readers(node.id()).next().is_some());
+    // The other names this batch defines: a formula can use them before the workbook holds them.
+    let together = batch.iter().filter_map(|other| match other {
+        calc_skin::Change::Model(calc_skin::ModelChange::Name {
+            scope,
+            change: NameChange::Define { name, formula, .. } | NameChange::DefineFunction { name, formula },
+        }) => Some(self::model_scope(host, scope).map(|scope| calc_host::NameTogether { scope, name, formula })),
+        _ => None,
+    }).collect::<Result<Vec<_>, _>>()?;
     let edits = state
         .session()
         .prepare_name_edit_with_comment(NameEdit {
@@ -188,7 +197,7 @@ pub(crate) fn prepare(
             scope: model_scope,
             name: name.clone(),
             formula,
-        }, comment)
+        }, comment, &together)
         .map_err(refusal)?;
     let plan = NamePlan {
         scope,

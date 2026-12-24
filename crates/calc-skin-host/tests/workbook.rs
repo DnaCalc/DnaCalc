@@ -11342,6 +11342,9 @@ fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
         define("Years", "=SEQUENCE(4)"),
         define("Hour", "=Sheet1!$A$1*1.18"),
         define("Owed", "=Years*Hour"),
+        // Defined before the name it uses. HOUR and MONTH are also functions.
+        define("Earlier", "=Years*Month"),
+        define("Month", "=Sheet1!$A$1"),
         define("Label", "=\"per hour\""),
         define("Grid", "=SEQUENCE(2,3)"),
         define("Twice", "=LAMBDA(x,x*2)"),
@@ -11365,10 +11368,11 @@ fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
     let grid = value("Grid");
     assert_eq!((grid.rows, grid.columns), (2, 3));
     assert_eq!(grid.values, (1..=6).map(|at| number(f64::from(at))).collect::<Vec<_>>());
-    // A name made of other names has their shape. Its elements are what the engine calculates, which today
-    // is #VALUE! for an array name times another name (dc-62ywo); the query shows what a cell would.
+    // A name made of other names has their shape and their values, also where one of them reads a cell (dc-62ywo).
     let owed = value("Owed");
-    assert_eq!((owed.rows, owed.columns, owed.complete, owed.values.len()), (4, 1, true, 4));
+    assert_eq!((owed.rows, owed.columns, owed.complete), (4, 1, true));
+    assert_eq!(owed.values, (1..=4).map(|year| number(f64::from(year) * (850. * 1.18))).collect::<Vec<_>>());
+    assert_eq!(value("Earlier").values, (1..=4).map(|year| number(f64::from(year) * 850.)).collect::<Vec<_>>());
     // The answer carries the workbook's stamp, as a cell's does.
     let stamp = connection.ask(query::Formula { at: rate }.request(), BUDGET).unwrap().stamp;
     assert_eq!(ask("Hour").unwrap().stamp, stamp);

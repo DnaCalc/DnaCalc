@@ -951,7 +951,7 @@ fn prepare_one(
                 }
                 ModelChange::Name { scope, change } => {
                     require_current_model(request, base.model)?;
-                    let (plan, prepared, used) = crate::names::prepare(state, scope.clone(), change)?;
+                    let (plan, prepared, used) = crate::names::prepare(state, scope.clone(), change, &request.changes)?;
                     if used {
                         warnings.push("Other formulas read the name being removed.".into());
                     }
