@@ -50,7 +50,7 @@ What to know:
 - The keys stay in the pane while it has the focus. Escape gives them back to the sheet.
 - A change that an add-in makes in Excel empties Excel's undo list, from a pane as from any command.
 - In Excel, a form that is higher than the pane isn't scrolled. In DNA Calc it is.
-- `CalcFormsPane.dll` is 42 MB. In the page the library is there already, and a pane shows in about 0.1 seconds.
+- `CalcFormsPane.dll` is 24 MB. In the page the library is there already, and a pane shows in about 0.1 seconds.
 
 ## Office Add-ins
 
