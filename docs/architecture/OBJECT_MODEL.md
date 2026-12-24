@@ -259,10 +259,11 @@ identical):
 - **Held Range**: follows an inserted row (`$A$3`, value 20); after its row or sheet is deleted every
   access raises 424 (`0x800A01A8`).
 - **Value vs Value2**: Value of a date-formatted number is VT_DATE (same bits), Value2 VT_R8; a time-only
-  format gives R8 for both. Value is VT_CY (4 decimals) where the format holds the Windows region's
-  currency symbol as text, and the locale's Currency style does; another symbol, and any currency in brackets
-  (`[$R-1C09]` in South Africa too), gives R8. A VT_CY put into Value is stored to the cent and gives a General cell
-  the region's format 7 (dc-xepkm, en-ZA). Refused, unmeasured: the symbol in only some sections. Out-of-range CY/date: DISP_E_EXCEPTION scode `0x8002000A`.
+  format gives R8 for both. Value is VT_CY (4 decimals) where the first section of the format holds the
+  Windows region's currency symbol, bare or alone in quotes, as the Currency style does; another symbol, one in
+  brackets (`[$R-1C09]` in South Africa too) or one after a backslash gives R8. A VT_CY put into Value is stored to
+  the cent and gives a General or a text cell the region's format 7; Value2 stores it whole (dc-xepkm, 196 cases
+  under en-ZA and en-US). Out-of-range CY/date: DISP_E_EXCEPTION scode `0x8002000A`.
   Empty VT_EMPTY, `""` zero-length BSTR, `#N/A` VT_ERROR `0x800A07FA`, a block a 1-based 2-D array.
 - **Errors**: `Application.Range("not a range")`: DISP_E_EXCEPTION with scode `0x800A03EC` and no
   description (vtable: `0x800A03EC`, no IErrorInfo). Union across sheets: 1004 "Union method of

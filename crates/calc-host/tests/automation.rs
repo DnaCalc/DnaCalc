@@ -3501,7 +3501,13 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
     for (code, currency) in [
         ("R#,##0.00", true),
         ("\"R\"#,##0.00", true),
-        ("\\R#,##0.00", true),
+        ("\\R#,##0.00", false),
+        ("[$R]0", false),
+        ("\"R x\"0", false),
+        ("R0;-R0;\"-\"", true),
+        ("R0;0", true),
+        ("R0;;", true),
+        ("0;R0", false),
         ("R#,##0", true),
         ("R#,##0.000", true),
         ("R#,##0.00_);[Red](R#,##0.00)", true),
@@ -3525,13 +3531,6 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
             assert_e6(invoke(&model, &cell, "Value2", vec![]), &Ok(AutoValue::R8(number)));
         }
     }
-    // Not measured: the symbol in only some of the sections.
-    put(&model, &cell, "NumberFormat", AutoValue::text("R0;-R0;\"-\"")).unwrap();
-    assert!(matches!(
-        invoke(&model, &cell, "Value", vec![]),
-        Err(AutoError::NotModelled { .. })
-    ));
-
     // =PMT gives its cell the format by itself.
     let payment = range(&model, "B1");
     put(&model, &payment, "Formula", AutoValue::text("=-PMT(0.095/12,240,250000)")).unwrap();
@@ -3548,11 +3547,31 @@ fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol
     put(&model, &dollars, "Value", AutoValue::Currency(1_234_567)).unwrap();
     assert_e6(invoke(&model, &dollars, "Value", vec![]), &Ok(AutoValue::R8(123.46)));
 
+    let whole = range(&model, "E1");
+    put(&model, &whole, "Value2", AutoValue::Currency(1_234_567)).unwrap();
+    assert_e6(invoke(&model, &whole, "Value", vec![]), &Ok(AutoValue::R8(123.4567)));
+
     // The same rule in the American region, where the symbol is the dollar.
-    let (_host, model) = open(LocaleId::EnUs);
-    let payment = range(&model, "B1");
-    put(&model, &payment, "Formula", AutoValue::text("=-PMT(0.095/12,240,250000)")).unwrap();
-    assert_e6(invoke(&model, &payment, "Value", vec![]), &Ok(AutoValue::Currency(23_303_280)));
+    let (_other, american) = open(LocaleId::EnUs);
+    let payment = range(&american, "B1");
+    put(&american, &payment, "Formula", AutoValue::text("=-PMT(0.095/12,240,250000)")).unwrap();
+    assert_e6(invoke(&american, &payment, "Value", vec![]), &Ok(AutoValue::Currency(23_303_280)));
+
+    // A text cell holds American text in both, and takes the region's format.
+    for (model, format) in [(&model, plain), (&american, "$#,##0.00_);($#,##0.00)")] {
+        let cell = range(model, "F1");
+        for (units, shown) in [
+            (1_234_567, "$123.46 "),
+            (50, "$0.01 "),
+            (150, "$0.02 "),
+            (-50, "($0.01)"),
+        ] {
+            put(model, &cell, "NumberFormat", AutoValue::text("@")).unwrap();
+            put(model, &cell, "Value", AutoValue::Currency(units)).unwrap();
+            assert_eq!(text(model, &cell, "Value2"), shown);
+            assert_eq!(text(model, &cell, "NumberFormat"), format);
+        }
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

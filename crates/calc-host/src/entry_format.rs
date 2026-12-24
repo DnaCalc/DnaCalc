@@ -160,6 +160,8 @@ pub(crate) fn prepare(host: &HostState, typed: &[TypedEntry]) -> Result<Vec<Cell
                     .map_or(entry.format, |(_, format)| format),
             };
             let taken = match entry_id(format) {
+                // Asked for only where the cell takes it, a text cell too.
+                Some(_) if format == EntryFormat::PlainCurrency => !refused(at.sheet())?,
                 Some(id) => gives_way(host, *at, id, entry.route) && !refused(at.sheet())?,
                 None => false,
             };

@@ -1234,8 +1234,9 @@ fn put_value(value: &AutoValue, date_system: Option<DateSystem>) -> Result<Put, 
             }
             CalcValue::number(*raw)
         }
-        // What `Value2` does with a Currency is not measured.
         AutoValue::Currency(units) if date_system.is_some() => return Ok(Put::Currency(*units)),
+        // Value2 stores the amount whole and leaves the format (dc-xepkm).
+        AutoValue::Currency(units) => CalcValue::number(*units as f64 / 10_000.0),
         _ => worksheet_function::to_calc(value)?,
     };
     Ok(Put::Input(match value.core_ref() {
@@ -1264,7 +1265,8 @@ fn put_number(value: f64) -> Result<FiniteNumber, AutoError> {
 }
 
 /// A Currency put through `Range.Value` is stored to the cent, and gives a General cell the region's currency
-/// format; a cell with a number format keeps it (Excel 16.0.20625, en-ZA, dc-xepkm: 123.4567 becomes 123.46).
+/// format; a cell with a number format keeps it. A text cell takes that format too, and holds the amount as American
+/// text whatever the region: `$123.46 ` with its space, `($0.01)` (Excel 16.0.20625, en-ZA and en-US, dc-xepkm).
 fn currency_cell_input(
     units: i64,
     format: Option<&str>,
@@ -1275,17 +1277,26 @@ fn currency_cell_input(
     if profile.currency_decimals != 2 {
         return Err(unmeasured("in a region whose currency has no cents"));
     }
-    if format == Some("@") {
-        return Err(unmeasured("in a text cell"));
-    }
     let cents = (units.unsigned_abs() + 50) / 100;
-    let amount = cents as f64 / 100.0;
-    let input = CellInput::Number(put_number(if units < 0 { -amount } else { amount })?);
-    if !format.is_none_or(|code| code.eq_ignore_ascii_case("General")) {
+    let text = format == Some("@");
+    let input = if text {
+        let mut whole = (cents / 100).to_string();
+        for at in (1..whole.len()).rev().filter(|at| (whole.len() - at) % 3 == 0).collect::<Vec<_>>() {
+            whole.insert(at, ',');
+        }
+        let amount = format!("${whole}.{:02}", cents % 100);
+        let amount = if units < 0 && cents > 0 { format!("({amount})") } else { format!("{amount} ") };
+        let amount = calc_value::ExcelText::from_interop_assignment(&amount);
+        CellInput::Text(calc_doc_model::CellText::new(amount).ok_or_else(geometry::type_mismatch)?)
+    } else {
+        let amount = cents as f64 / 100.0;
+        CellInput::Number(put_number(if units < 0 { -amount } else { amount })?)
+    };
+    if !text && !format.is_none_or(|code| code.eq_ignore_ascii_case("General")) {
         return Ok((input, None));
     }
     if crate::format::regional_currency(profile, true).is_none() {
-        return Err(unmeasured("in a General cell of this region"));
+        return Err(unmeasured("in a cell without a number format, in this region"));
     }
     Ok((input, Some(calc_fml::EntryFormat::PlainCurrency)))
 }
