@@ -215,6 +215,7 @@
     {"args":{"type":["string","number"]},"does":"Scales the printed sheet to the percentage in the argument, 10 to 400. The argument more opens Page Setup.","enabled_when":"block:grid && mode:ready && writable","id":"classic.print-scale","idMso":["PageScaleToFitScale"],"label":"Print Scale","state_binding":"page-scale"},
     {"args":null,"does":"Opens the print preview of the selected cells only.","enabled_when":"block:print-preview && mode:ready","id":"classic.print-selection","label":"Print Selection…"},
     {"args":null,"does":"Opens Page Setup on its Sheet tab, where the rows and columns to repeat are set.","enabled_when":"block:grid && mode:ready && writable","id":"classic.print-titles","idMso":["PrintTitles"],"label":"Print Titles"},
+    {"args":null,"does":"Opens Processor: calculate with the last digits of this computer's processor, of AMD's or of Intel's. All workbooks are calculated again, and no file keeps the choice.","enabled_when":"block:grid && mode:ready && writable","id":"classic.processor","label":"Processor"},
     {"args":null,"does":"Opens Protect Sheet for the active sheet. On a protected sheet it unprotects, asking for the password when there is one.","enabled_when":"block:grid && mode:ready && writable","id":"classic.protect-sheet","idMso":["SheetProtect"],"label":"Protect Sheet","state_binding":"sheet-protected"},
     {"args":null,"does":"Opens Protect Workbook for the workbook's structure. On a protected workbook it unprotects, asking for the password when there is one.","enabled_when":"block:grid && mode:ready && writable","id":"classic.protect-workbook","idMso":["ReviewRestrictEditing"],"label":"Protect Workbook","state_binding":"structure-protected"},
     {"args":null,"does":"Opens Remove Duplicates, which removes the rows of a range or table that show the same as a row above them in the chosen columns.","enabled_when":"block:grid && mode:ready && writable","id":"classic.remove-duplicates","idMso":["RemoveDuplicates"],"label":"Remove Duplicates"},
@@ -603,6 +604,8 @@
     {"args":{"type":"string"},"does":"Renames the PivotTable at the active cell to the argument.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-name","idMso":["PivotTableName"],"label":"PivotTable Name","state_binding":"pivot-name"},
     {"args":null,"does":"Removes the blank lines after the groups of the PivotTable at the active cell.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-no-blank-rows","idMso":["PivotTableBlankRowsRemove"],"label":"Remove Blank Line after Each Item","state_binding":"pivot"},
     {"args":null,"does":"Shows each outer label of the PivotTable at the active cell once.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-no-repeat-labels","idMso":["PivotTableDoNotRepeatItemLabels"],"label":"Do Not Repeat Item Labels","state_binding":"pivot"},
+    {"args":null,"does":"Opens Value Field Settings on its number format, for the value field that the active cell of a PivotTable shows.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-number-format","label":"Number Format","state_binding":"pivot"},
+    {"args":null,"does":"Takes the field that the active cell of a PivotTable shows off it: a value field from a value, a row or column field from its label.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-remove-field","label":"Remove Field","state_binding":"pivot"},
     {"args":null,"does":"Repeats the outer labels of the PivotTable at the active cell in every row.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-repeat-labels","idMso":["PivotTableRepeatItemLabels"],"label":"Repeat All Item Labels","state_binding":"pivot"},
     {"args":null,"does":"Switches the style's look of row headers on or off for the PivotTable at the active cell.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-row-headers","idMso":["TableStyleRowHeaders"],"label":"Row Headers","state_binding":"pivot-row-headers"},
     {"args":null,"does":"Selects all cells of the PivotTable at the active cell, without its report filters.","enabled_when":"block:grid && mode:ready","id":"grid.pivot-select-table","idMso":["PivotTableSelectEntireTable"],"label":"Entire PivotTable","state_binding":"pivot"},
@@ -614,6 +617,12 @@
     {"args":null,"does":"Puts the subtotals of the PivotTable at the active cell under each group.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-subtotals-bottom","idMso":["PivotTableSubtotalsOnBottom"],"label":"Show all Subtotals at Bottom of Group","state_binding":"pivot"},
     {"args":null,"does":"Hides the subtotals of the PivotTable at the active cell.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-subtotals-hidden","idMso":["PivotTableSubtotalsDoNotShow"],"label":"Do Not Show Subtotals","state_binding":"pivot"},
     {"args":null,"does":"Puts the subtotals of the PivotTable at the active cell beside each group's label.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-subtotals-top","idMso":["PivotTableSubtotalsOnTop"],"label":"Show all Subtotals at Top of Group","state_binding":"pivot"},
+    {"args":null,"does":"Shows the value field at the active cell of a PivotTable as averages.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-summarize-average","label":"Average","state_binding":"pivot"},
+    {"args":null,"does":"Shows the value field at the active cell of a PivotTable as counts.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-summarize-count","label":"Count","state_binding":"pivot"},
+    {"args":null,"does":"Shows the value field at the active cell of a PivotTable as its largest values.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-summarize-max","label":"Max","state_binding":"pivot"},
+    {"args":null,"does":"Shows the value field at the active cell of a PivotTable as its smallest values.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-summarize-min","label":"Min","state_binding":"pivot"},
+    {"args":null,"does":"Shows the value field at the active cell of a PivotTable as products.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-summarize-product","label":"Product","state_binding":"pivot"},
+    {"args":null,"does":"Shows the value field at the active cell of a PivotTable as sums.","enabled_when":"block:grid && mode:ready && writable","id":"grid.pivot-summarize-sum","label":"Sum","state_binding":"pivot"},
     {"args":{},"does":"Moves or resizes charts, pictures and shapes to the places a drag gives them.","enabled_when":"block:grid && !editing && writable","id":"grid.place-objects","label":"Move or Resize Objects"},
     {"args":null,"chords":[{"chord":"Ctrl+Alt+ArrowLeft","layer":"view","when":"block:grid && mode:ready"}],"does":"With two or more areas selected, makes the first cell of the area before the active cell. The selection stays.","enabled_when":"block:grid && mode:ready","id":"grid.previous-area","label":"Move to the previous selected area"},
     {"args":null,"chords":[{"chord":"ArrowUp","layer":"component","when":"block:grid && mode:ready && component:worksheet-cell-menu"}],"does":"Moves the focus to the choice before in the open cell menu.","enabled_when":"block:grid && mode:ready","id":"grid.previous-cell-menu-choice","label":"Previous Cell Menu Choice"},
@@ -773,7 +782,7 @@
     {"args":{},"does":"In the dependency tree, opens or closes the branch at the focus, or the one named in the argument.","enabled_when":"!editing && !mode:key-tips","id":"inspector.dependency-toggle","label":"Toggle dependency branch"},
     {"args":null,"does":"Shows the Inspector's Dependents tab: what reads the inspected cell. Opens the panel when it is not on show.","id":"inspector.dependents","label":"Dependents"},
     {"args":null,"does":"Opens the cell details in the Inspector, or closes them.","id":"inspector.details","label":"Cell details"},
-    {"args":null,"does":"Opens the Inspector as a panel beside the view, or closes that panel.","id":"inspector.dock","label":"Inspector panel"},
+    {"args":null,"chords":[{"chord":"Ctrl+Alt+2","layer":"shell"},{"chord":"Alt+Shift+2","layer":"shell"}],"does":"Opens the Inspector as a panel beside the view, or closes that panel.","id":"inspector.dock","label":"Inspector"},
     {"args":null,"does":"Moves the Inspector panel to the other side; opens it on the right when it is closed.","id":"inspector.dock-side","label":"Move Inspector panel"},
     {"args":null,"does":"Switches to the Inspector view, which fills the stage.","id":"inspector.enlarge","label":"Enlarge Inspector"},
     {"args":{},"does":"Lists the rows behind one line of the contributions trace. The arguments name the inspected cell and the line; refused when the inspected cell changed.","id":"inspector.filter","label":"Show rows from Trace"},
@@ -945,14 +954,14 @@
     {"args":null,"does":"Closes the view beside the one on the stage.","id":"view.close-companion","label":"Close the view beside this one"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Opens the view with the given id beside the one on the stage.","id":"view.companion","label":"Open a view beside this one"},
     {"args":null,"does":"Puts the Forms maker on the stage.","id":"view.forms","label":"Show App builder"},
-    {"args":null,"chords":[{"chord":"Ctrl+Alt+2","layer":"shell"},{"chord":"Alt+Shift+2","layer":"shell"}],"does":"Puts the Inspector on the stage.","id":"view.inspector","label":"Show Inspector"},
+    {"args":null,"does":"Puts the Inspector on the stage.","id":"view.inspector","label":"Show Inspector"},
     {"args":null,"chords":[{"chord":"Alt+ArrowLeft","layer":"component","when":"!editing"}],"does":"Goes back to the view, panel or cell that was there before a macro changed it.","enabled_when":"!editing","id":"view.macro-back","label":"Previous view or cell"},
     {"args":null,"chords":[{"chord":"Ctrl+Alt+4","layer":"shell"},{"chord":"Alt+Shift+4","layer":"shell"}],"does":"Puts the Model map on the stage.","id":"view.map","label":"Show Model map"},
     {"args":null,"chords":[{"chord":"Ctrl+Alt+3","layer":"shell"},{"chord":"Alt+Shift+3","layer":"shell"}],"does":"Puts the Notebook on the stage.","id":"view.notebook","label":"Show Notebook"},
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.66",
+  "contract": "1.67",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},
@@ -1375,6 +1384,7 @@
   ],
   "tools": [
     "table.row-panel",
-    "explorer.dock"
+    "explorer.dock",
+    "inspector.dock"
   ]
 }

@@ -11,6 +11,8 @@ use calc_value::CellKey;
 pub struct PivotCell {
     /// The value field whose total the cell shows, by its place among them.
     pub value: Option<u32>,
+    /// The source field of a row or a column whose label the cell shows.
+    pub label: Option<u32>,
     pub sort: Option<PivotCellSort>,
 }
 
@@ -109,6 +111,7 @@ fn table_at(host: &HostState, at: CellKey) -> Option<&PivotTable> {
 pub fn pivot_cell(host: &HostState, at: CellKey) -> Option<PivotCell> {
     let table = table_at(host, at)?;
     let (value, order) = read(table, at).unwrap_or_default();
+    let label = order.as_ref().filter(|order| order.measure.is_none()).and_then(|order| u32::try_from(order.field).ok());
     let sort = order.and_then(|order| {
         let saved = table.fields.get(order.field)?;
         let sorted = match sorted_by(saved) {
@@ -118,7 +121,7 @@ pub fn pivot_cell(host: &HostState, at: CellKey) -> Option<PivotCell> {
         let content = if order.measure.is_some() { ColumnContent::Number } else { field_content(host, table, order.field)? };
         Some(PivotCellSort { field: order.field, content, sorted })
     });
-    Some(PivotCell { value, sort })
+    Some(PivotCell { value, label, sort })
 }
 
 /// Sort from the cell `at` of a PivotTable: from a value, the items of its row by the values of its column; from a

@@ -1094,6 +1094,10 @@ impl Owner {
 
     /// Load or unload the add-in a page asked for last, for every page's workbook.
     fn serve_addins(&mut self) {
+        let active = self.active.and_then(|(id, channel)| self.conns.get(&id)?.channels.get(&channel));
+        if let Some(Entry::Skin(skin, _)) = active {
+            self.macros.tell_events(skin.host(), &self.desk);
+        }
         // A macro that waits holds its workbook, and what is asked waits with it.
         if !self.desk.waits() || self.runtime.macro_waits() {
             return;

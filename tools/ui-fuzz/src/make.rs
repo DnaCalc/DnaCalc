@@ -485,7 +485,7 @@ impl Maker<'_> {
     }
 
     fn operation(&mut self) -> Operation {
-        match self.choices.below(8) {
+        match self.choices.below(9) {
             0..=2 => Operation::Undo,
             3 | 4 => Operation::Redo,
             5 => Operation::SetCalculation(
@@ -494,6 +494,7 @@ impl Maker<'_> {
                     .pick(&[CalculationMode::Automatic, CalculationMode::Manual]),
             ),
             6 => Operation::CalculateFull,
+            7 => Operation::SetProcessor(*self.choices.pick(&[Processor::Intel, Processor::Amd])),
             _ => Operation::CalculateRebuild,
         }
     }

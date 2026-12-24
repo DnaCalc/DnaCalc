@@ -152,7 +152,7 @@ pub use save::file_form::{
     FileForm, FileFormError, file_form, file_form_with_links, file_form_with_lookup,
 };
 pub use save::{
-    DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
+    ActiveXChanges, ActiveXPlace, DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
     SheetProtectionSave, SpreadsheetFormat, StructuralEdits, WriteError, conditional_rule,
     merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, BarFill, VisualRule, VisualThreshold, prepare_save,
     rename_template_sheet, write,

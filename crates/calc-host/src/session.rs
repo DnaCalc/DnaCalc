@@ -230,6 +230,8 @@ pub enum SkinIntent {
     SetCalcMode(CalcMode),
     /// Sets `Application.CalculateBeforeSave` (dc-oxh8w.53).
     SetCalculateBeforeSave(bool),
+    /// Calculates under this numeric mode from now on, and every formula again when it is another one.
+    SetNumericMode(calc_doc_model::value::NumericMode),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
     /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
@@ -520,6 +522,8 @@ pub struct MacroHistory {
     stamp: calc_session_types::Stamp,
     before: Shown,
     checkpoint: MacroCheckpoint,
+    /// An add-in's code, which keeps no state in the workbook that a restored workbook would lack.
+    addin: bool,
 }
 
 /// One open workbook as skins see it: the host, its undo history, the selection, the
@@ -1314,6 +1318,16 @@ impl HostSession {
         result
     }
 
+    /// [`Self::with_macro_history`] for a command of an add-in, or what a pane of it asks for. When it changed the
+    /// content and formats of cells alone, Undo and Redo take its step as they take a person's edit.
+    pub fn with_addin_history<R>(&mut self, title: &str, invoke: impl FnOnce(&mut Self) -> R) -> R {
+        let Some(mut begun) = self.begin_macro_history() else { return invoke(self) };
+        begun.addin = true;
+        let result = invoke(self);
+        self.end_macro_history(begun, format!("add-in:{title}"), title);
+        result
+    }
+
     /// Start the history of a macro that may be paused before it ends ([`Self::with_macro_history`]
     /// in two calls). `None` when a macro of this workbook is running already.
     pub fn begin_macro_history(&mut self) -> Option<MacroHistory> {
@@ -1331,12 +1345,13 @@ impl HostSession {
                 enable_events: self.workbook_events_enabled(),
                 screen_updating: self.screen_updating(),
             },
+            addin: false,
         })
     }
 
     /// The macro ended, whether it finished, failed or was given up: what it changed is one step.
     pub fn end_macro_history(&mut self, begun: MacroHistory, run: String, procedure: &str) {
-        let MacroHistory { stamp, before, mut checkpoint } = begun;
+        let MacroHistory { stamp, before, mut checkpoint, addin } = begun;
         // A macro the person started returns ScreenUpdating to True when it ends (Excel 16.0.20625: an OnTime
         // macro does; a COM Application.Run does not, and does not come through here). dc-x13zl.
         self.set_screen_updating(true);
@@ -1349,7 +1364,16 @@ impl HostSession {
             (false, true) => calc_session_types::ChangeKind::Presentation,
             (true, true) => calc_session_types::ChangeKind::Both,
         };
+        let settings_kept = checkpoint.calc_mode == self.host.options.calc_mode
+            && checkpoint.enable_events == self.workbook_events_enabled();
+        let forward = (addin && settings_kept).then(|| writes.take_cell_edits()).flatten().unwrap_or_default();
         let (cells_touched, targets) = writes.finish();
+        let undoes = !forward.is_empty();
+        let inverse = if undoes {
+            inverse(&checkpoint.model, &checkpoint.axis_edits, &forward)
+        } else {
+            Ok(Inverse::MacroCheckpoint(checkpoint))
+        };
         self.history.record(Step {
             skin: Some(calc_session_types::HistoryEntry {
                 id: calc_session_types::EntryId(0),
@@ -1359,17 +1383,21 @@ impl HostSession {
                 kind,
                 targets,
                 cells_touched,
-                reversibility: calc_session_types::Reversibility::Irreversible {
-                    reason: "The checkpoint restores the workbook and selected settings. VBA state and outside effects remain.".into(),
+                reversibility: if undoes {
+                    calc_session_types::Reversibility::Reversible
+                } else {
+                    calc_session_types::Reversibility::Irreversible {
+                        reason: "The checkpoint restores the workbook and selected settings. VBA state and outside effects remain.".into(),
+                    }
                 },
                 group: None,
                 proposal_unit: None,
                 unreviewed: false,
             }),
-            forward: Vec::new(),
+            forward,
             coordinates: Vec::new(),
             imported: None,
-            inverse: Ok(Inverse::MacroCheckpoint(checkpoint)),
+            inverse,
             before,
             after: self.shown(),
             taken: Default::default(),
@@ -1409,13 +1437,25 @@ impl HostSession {
     /// ([`calc_doc::SheetActiveXControl::data_part`]). Like [`Self::set_vba_project`] it makes no revision and no Undo step.
     pub fn set_active_x_state(&mut self, part: String, state: Vec<u8>) {
         if self.host.active_x_state(&part) != Some(&state) {
-            Arc::make_mut(&mut self.host.active_x).insert(part, state);
+            Arc::make_mut(&mut self.host.active_x).states.insert(part, state);
+        }
+    }
+
+    /// Sets where the next save puts the ActiveX control `id` of `sheet`, and whether it hides it.
+    pub fn set_active_x_place(&mut self, sheet: SheetId, id: u32, place: calc_doc::ActiveXPlace) {
+        if self.host.active_x_place(sheet, id) != Some(&place) {
+            Arc::make_mut(&mut self.host.active_x).places.insert((sheet, id), place);
         }
     }
 
     /// The number of steps an undo can take back and a redo can commit again.
     pub fn history_depth(&self) -> (usize, usize) {
         (self.history.undo_depth(), self.history.redo_depth())
+    }
+
+    /// Whether what is written now becomes one step of the history when the macro ends.
+    pub(crate) fn macro_history_running(&self) -> bool {
+        self.history.macro_running()
     }
 
     pub(crate) fn discard_undo_history(&mut self) {
@@ -2234,6 +2274,15 @@ impl HostSession {
                 self.host.options.calculate_before_save = Some(on);
                 Ok(())
             }
+            SkinIntent::SetNumericMode(mode) => {
+                if self.host.options.numeric != mode {
+                    self.host.revoke_calculation_handles();
+                    self.host.options.numeric = mode;
+                    calculate_full(&mut self.host);
+                    self.recalculate(&mut receipt);
+                }
+                Ok(())
+            }
             SkinIntent::SetDisplayedPrecision => self.set_displayed_precision(&mut receipt),
             SkinIntent::SetFullPrecision => {
                 if self.host.precision_as_displayed() {
@@ -2870,8 +2919,7 @@ impl HostSession {
     /// What an entry in one cell changes beside the cell: its format, or in the header or total row of a table the
     /// table itself.
     fn finish_entry(&self, at: CellKey, typed: &mut TypedEntry) -> Result<(), IntentError> {
-        let input = crate::entry_format::entered(&typed.edits, at);
-        match crate::tables::prepare_edge_entry(&self.host, at, &typed.text, input).map_err(IntentError::Workbook)? {
+        match crate::tables::prepare_edge_entry(&self.host, at, Some(typed)).map_err(IntentError::Workbook)? {
             Some(edits) => typed.edits = edits,
             None => {
                 let formats = self.prepare_entry_formats(std::slice::from_ref(typed))?;

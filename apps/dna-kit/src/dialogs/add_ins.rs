@@ -243,6 +243,10 @@ fn draw(session: Session) -> Piece {
         }
         let mut x = 0.;
         for (at, command) in addin.features.commands.iter().enumerate() {
+            // The add-in's own, for the program to run: such as what hears of events.
+            if command.starts_with('_') {
+                continue;
+            }
             // An Office Add-in's own label says what its button does.
             let label = if addin.kind == AddinKind::Office { command.clone() } else { format!("Run {command}") };
             if x > 0. && x + dna_forms::text_size(&label, false, None).0 + 12. > WIDTH {

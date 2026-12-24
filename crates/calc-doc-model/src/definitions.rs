@@ -194,6 +194,9 @@ pub struct Table {
     pub filter: Option<crate::AutoFilter>,
     pub totals_functions: Vec<Option<String>>,
     pub totals_labels: Vec<Option<String>>,
+    /// The formula of each column whose totals function is `custom`. While the total row shows, its cell has the
+    /// current one ([`ModelRoot::totals_formula`](crate::ModelRoot::totals_formula)).
+    pub totals_formulas: Vec<Option<String>>,
     /// Calculated columns and other unmodelled table children retain their source.
     pub opaque: bool,
     /// Imported metadata whose axis references cannot be kept consistent.

@@ -136,7 +136,9 @@ impl WorkbookAutomation {
                 .filter(|commit| commit.base() != commit.revision())
                 .map(|commit| commit.revision().get());
             if receipt.accepted() || committed.is_some() {
-                session.discard_undo_history();
+                if !session.macro_history_running() {
+                    session.discard_undo_history();
+                }
                 self.context_changed(session);
             }
             let result = match receipt.error {
@@ -946,6 +948,18 @@ impl WorkbookAutomation {
                 ));
             }
             Self::settle_as(session, receipt.recalc, "Application.Calculate")?;
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
+        })
+        .map(|_| ())
+    }
+    /// Calculate this workbook as `processor` to the end.
+    pub(super) fn settle_processor(&self, processor: calc_func::Processor) -> Result<(), AutoError> {
+        let label = "Application.DnaCalcProcessor";
+        let mode = processor.numeric_mode().map_err(|why| AutoError::excel(1004, why.to_string()))?;
+        self.with_write(|session| {
+            let receipt = session.execute(SessionCommand::SetNumericMode(mode.clone()));
+            Self::settle_as(session, receipt.recalc, label)?;
             self.context_changed(session);
             Ok(AutoValue::Empty)
         })

@@ -8,7 +8,10 @@ use super::books::BookOf;
 use super::*;
 use crate::{SaveFormat, SavePolicy, SaveRelocation, SpreadsheetFormat};
 use calc_doc_model::AuthoredRevision;
+use calc_func::Processor;
+use calc_object_model::{Member, Param, ParamFlag};
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 /// The files a program's application reaches. It writes them through [`ApplicationHost::write_file`].
 pub trait ProgramFiles {
@@ -16,6 +19,34 @@ pub trait ProgramFiles {
     fn full_path(&self, path: &str) -> String;
     fn exists(&self, path: &str) -> bool;
 }
+
+/// `Application.DnaCalcProcessor`, a property of ours that Excel does not have (dc-vnkxi): whose processor's last
+/// bits the application calculates. It reads 1 (this machine), 2 (Intel's model) or 3 (AMD's model), and takes 0 for
+/// the default too: the numbers of the C library's `dna_settings.processor`.
+const PROCESSOR: &str = "DnaCalcProcessor";
+
+/// The members the type library lacks. The dispatch identifier is far from any that Excel's Application uses.
+static OWN_MEMBERS: LazyLock<[Member; 2]> = LazyLock::new(|| {
+    let member = |invoke, value| Member {
+        name: PROCESSOR.into(),
+        dispid: 0x0DCA_0001,
+        invoke,
+        reach: Vec::new(),
+        needs: Vec::new(),
+        slot: None,
+        hidden: false,
+        restricted: false,
+        params: vec![value],
+        ret: "HRESULT".into(),
+        optional_count: 0,
+        vararg: false,
+    };
+    let value = |ty: &str, flags| Param { name: Some("RHS".into()), ty: ty.into(), flags, default: None };
+    [
+        member(InvokeKind::Get, value("I4*", vec![ParamFlag::Out, ParamFlag::Retval])),
+        member(InvokeKind::Put, value("I4", vec![ParamFlag::In])),
+    ]
+});
 
 /// See the module's description.
 pub struct ProgramAutomation {
@@ -143,6 +174,32 @@ impl ProgramAutomation {
             ),
             other => other,
         })
+    }
+
+    /// `Application.DnaCalcProcessor`. A change is made in every open workbook, whose formulas are calculated again
+    /// before the call returns, and holds for the workbooks opened later.
+    fn processor(&self, call: &Call<'_>) -> Reply {
+        if call.member.invoke == InvokeKind::Get {
+            no_args(call)?;
+            return Ok(AutoValue::I4(match self.runtime.processor() {
+                Processor::Intel => 2,
+                Processor::Amd => 3,
+                Processor::Default | Processor::This => 1,
+            }));
+        }
+        let refused = |why: &str| AutoError::excel(1004, format!("Unable to set the DnaCalcProcessor property of the Application class: {why}"));
+        let processor = match geometry::integer(call.arg(0))? {
+            0 => Processor::Default,
+            1 => Processor::This,
+            2 => Processor::Intel,
+            3 => Processor::Amd,
+            _ => return Err(refused("it takes 0 (default), 1 (this machine), 2 (Intel) or 3 (AMD)")),
+        };
+        self.runtime.set_processor(processor).map_err(|why| refused(&why.to_string()))?;
+        for id in self.runtime.open_workbook_ids() {
+            self.lent(id, |model| model.settle_processor(processor))?;
+        }
+        Ok(AutoValue::Empty)
     }
 
     /// `Application.Run`: the workbook that has the macro runs it, with its own session.
@@ -357,6 +414,7 @@ impl ProgramAutomation {
                 return Ok(AutoValue::Empty);
             }
             ("Application", "Run", _) => return self.run(call),
+            ("Application", PROCESSOR, _) => return self.processor(call),
             ("Workbook", _, ObjectKey::Workbook(id)) => {
                 self.book(*id)?;
                 match member {
@@ -419,6 +477,9 @@ impl ObjectModel for ProgramAutomation {
         // A macro may have opened or closed workbooks too.
         self.follow();
         answer
+    }
+    fn own_members(&self, target: &ObjectRef) -> &'static [Member] {
+        if matches!(target.key, ObjectKey::Application) { &*OWN_MEMBERS } else { &[] }
     }
     fn released(&self, target: &ObjectRef) {
         if let BookOf::Range(_) = super::books::book_of(target)

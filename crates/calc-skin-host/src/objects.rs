@@ -101,7 +101,10 @@ pub(crate) fn worksheet_objects(
 
     let mut drawings = Vec::new();
     for shape in host.shapes(id) {
-        if print.is_some() && (!shape.prints || shape.hidden) {
+        let own = Some(shape).filter(|shape| shape.kept.as_deref() == Some("ActiveX control")).and_then(|shape| live.live(id, &shape.name));
+        // Code can hide or show an ActiveX control.
+        let hidden = own.as_ref().map_or(shape.hidden, |(_, visible)| !visible);
+        if print.is_some() && (!shape.prints || hidden) {
             continue;
         }
         let scope = if shape.kind == ShapeKind::Picture { print } else { restricted };
@@ -121,19 +124,14 @@ pub(crate) fn worksheet_objects(
         if let Some(place) = moved {
             object.frame = Some(frame(place));
         }
-        if shape.kept.as_deref() == Some("ActiveX control")
-            && let Some((control, visible)) = live.live(id, &shape.name)
-        {
+        if let Some((control, _)) = own {
             meter.charge_payload((control.picture.len() + control.list.as_ref().map_or(0, |list| list.picture.len())) as u64)?;
             if print.is_some() {
-                if !visible {
-                    continue;
-                }
                 object.picture = Some(PictureObject {
                     description: None, crop: [0; 4], content_type: None, stored_bytes: None, data_url: Some(control.picture),
                 });
             } else {
-                object.hidden |= !visible;
+                object.hidden = hidden;
                 object.control = Some(Box::new(control));
             }
         }

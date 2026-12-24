@@ -25,6 +25,7 @@ mod sparkline;
 pub(crate) mod controls;
 mod controls_edit;
 pub use conditional_bars::BarFill;
+pub use controls_edit::ActiveXPlace;
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
     VisualRule, VisualThreshold, new_conditional_rule, new_visual_rule,
@@ -131,10 +132,19 @@ pub(crate) struct Edited {
     /// The workbook's VBA project as the host changed it since the load
     /// ([`DocumentSnapshot::with_vba_project`]); `None` keeps the package's part.
     vba_project: Option<Arc<[u8]>>,
-    /// The state of ActiveX controls that changed since the load, by the part that holds it.
-    active_x: Arc<BTreeMap<String, Vec<u8>>>,
+    /// The ActiveX controls that changed since the load.
+    active_x: Arc<ActiveXChanges>,
     /// What the load repaired as Excel does ([`crate::LoadRepair`]); an edited save writes it.
     repairs: Vec<crate::LoadRepair>,
+}
+
+/// The ActiveX controls that changed since the load.
+#[derive(Clone, Debug, Default)]
+pub struct ActiveXChanges {
+    /// Their own state, by the part that holds it ([`crate::SheetActiveXControl::data_part`]).
+    pub states: BTreeMap<String, Vec<u8>>,
+    /// Where they stand, by sheet and [`crate::SheetActiveXControl::id`].
+    pub places: BTreeMap<(calc_doc_model::value::SheetId, u32), ActiveXPlace>,
 }
 
 impl DocumentSnapshot {
@@ -234,11 +244,10 @@ impl DocumentSnapshot {
         self
     }
 
-    /// The state of the ActiveX controls that changed since the load, by the part that holds it
-    /// ([`crate::SheetActiveXControl::data_part`]). A part that the save drops with its sheet is left out.
-    pub fn with_active_x_states(mut self, states: Arc<BTreeMap<String, Vec<u8>>>) -> Self {
+    /// The ActiveX controls that changed since the load. What the save drops with its sheet is left out.
+    pub fn with_active_x(mut self, changes: Arc<ActiveXChanges>) -> Self {
         if let Some(edit) = self.edit.as_mut() {
-            edit.active_x = states;
+            edit.active_x = changes;
         }
         self
     }
@@ -1539,9 +1548,21 @@ pub fn prepare_save(
             })?;
         changes.rewritten.insert(part.to_owned(), project.to_vec());
     }
-    for (part, state) in snapshot.edit.iter().flat_map(|edit| edit.active_x.iter()) {
+    for (part, state) in snapshot.edit.iter().flat_map(|edit| edit.active_x.states.iter()) {
         if package.part(part).is_some() && !changes.removed.contains(part) {
             changes.rewritten.insert(part.clone(), state.clone());
+        }
+    }
+    if let Some(edit) = snapshot.edit.as_ref().filter(|_| policy.format != SaveFormat::Xlsb) {
+        for sheet in edit.sheets.iter() {
+            let places: BTreeMap<_, _> = edit.active_x.places.iter()
+                .filter(|((own, _), _)| *own == sheet.id())
+                .map(|((_, id), place)| (*id, place))
+                .collect();
+            let part = sheet.part().name();
+            if !places.is_empty() && !changes.removed.iter().any(|removed| removed == part) {
+                controls_edit::place_active_x(package, part, &places, &mut changes)?;
+            }
         }
     }
     let archive = package.archive();

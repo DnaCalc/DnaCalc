@@ -105,7 +105,7 @@ impl State {
         let title = &pane.spec.title;
         let reply = self
             .session_mut()
-            .with_macro_history(format!("add-in:{title}"), title, |session| run(&pane.office, session));
+            .with_addin_history(title, |session| run(&pane.office, session));
         self.record_macro_changes(before, title);
         Ok(reply)
     }

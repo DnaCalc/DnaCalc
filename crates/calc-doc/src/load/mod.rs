@@ -188,6 +188,9 @@ pub struct LoadedSheet {
 /// A control embedded in a worksheet, as the file has it.
 #[derive(Clone, Debug, Default)]
 pub struct SheetActiveXControl {
+    /// The identifier of its shape on the sheet.
+    pub id: u32,
+    pub hidden: bool,
     /// Identifier used by the worksheet's VBA module.
     pub name: String,
     /// The CLSID of the saved control, when its metadata is readable.

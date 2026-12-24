@@ -1662,7 +1662,7 @@ impl WorkbookPort for Connection {
                     _ => None,
                 };
                 let blank = entered.filter(|at| state.session().host().model().cell(*at).is_none());
-                let fill = HistoryEntry { label: "Fill Table Column".into(), ..entry.clone() };
+                let fill = HistoryEntry { label: "Fill".into(), ..entry.clone() };
                 let growth = HistoryEntry { label: "Table AutoExpansion".into(), ..entry.clone() };
                 let mut receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
@@ -1875,6 +1875,16 @@ impl WorkbookPort for Connection {
                     CalculationMode::ExceptTables => calc_host::CalcMode::AutomaticExceptTables,
                     CalculationMode::Manual => calc_host::CalcMode::Manual,
                 })
+            }
+            Operation::SetProcessor(chosen) => {
+                self.check_write(&state)?;
+                let chosen = query::own_processor(chosen);
+                let refused = |why: calc_func::ProcessorUnavailable| Refusal::Excel { reason: why.to_string() };
+                let numeric = chosen.numeric_mode().map_err(refused)?;
+                let stamp = dispatch(&mut state, SkinIntent::SetNumericMode(numeric))?;
+                // The application's other workbooks, and those it opens later.
+                state.runtime.set_processor(chosen).map_err(refused)?;
+                return Ok(stamp);
             }
             Operation::RefreshAll { workbook } => {
                 self.check_write(&state)?;

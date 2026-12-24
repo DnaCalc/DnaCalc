@@ -52,6 +52,7 @@ fn read_table(
         .map_or_else(|| name.clone(), decode);
     let mut column_formulas = Vec::new();
     let mut column_formats = Vec::new();
+    let mut totals_formulas = Vec::new();
     let mut columns = Vec::new();
     let mut totals_functions = Vec::new();
     let mut totals_labels = Vec::new();
@@ -74,6 +75,7 @@ fn read_table(
                         axis_opaque |= linked;
                         columns.push(decode(e.attribute("name").unwrap_or_default()));
                         column_formulas.push(None);
+                        totals_formulas.push(None);
                         column_formats.push(e.attribute("dataDxfId").and_then(|id| id.parse().ok()));
                         totals_functions.push(e.attribute("totalsRowFunction").map(str::to_owned));
                         totals_labels.push(e.attribute("totalsRowLabel").map(decode));
@@ -91,6 +93,16 @@ fn read_table(
                                         .diagnostics()
                                         .is_empty();
                                     *column_formulas.last_mut().unwrap() = Some(decode(&formula));
+                                }
+                                Some(XmlEvent::Start(e))
+                                    if e.name.is(MAIN_NAMESPACE, "totalsRowFormula") =>
+                                {
+                                    let array = e.attribute("array").is_some_and(|v| !matches!(v, "0" | "false"));
+                                    let formula = decode(&events.text()?);
+                                    let unread = array || !calc_fml::parse_formula(&formula).diagnostics().is_empty();
+                                    opaque |= unread;
+                                    axis_opaque |= unread;
+                                    *totals_formulas.last_mut().unwrap() = Some(formula);
                                 }
                                 Some(XmlEvent::Start(_)) => {
                                     opaque = true;
@@ -153,6 +165,7 @@ fn read_table(
             axis_opaque,
             column_formulas,
             column_formats,
+            totals_formulas,
             name,
             display_name,
             part: part.to_owned(),
@@ -220,11 +233,14 @@ pub(super) fn position_metadata_supported(
             }
         }
     }
-    /// A column holds at most the formula of a calculated column, which the model has and the caller follows.
+    /// A column holds at most the formula of a calculated column and that of its total, which the model has and the
+    /// caller follows.
     fn column_formula(events: &mut Events<'_>) -> Result<bool, LoadError> {
         loop {
             match events.next()? {
-                Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "calculatedColumnFormula") && attrs(&e, &["array"]) => {
+                Some(XmlEvent::Start(e)) if ["calculatedColumnFormula", "totalsRowFormula"].iter().any(|name| e.name.is(MAIN_NAMESPACE, name))
+                    && attrs(&e, &["array"]) =>
+                {
                     events.text()?;
                 }
                 Some(XmlEvent::Text(s)) if s.trim().is_empty() => {}

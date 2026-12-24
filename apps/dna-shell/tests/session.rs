@@ -2909,6 +2909,13 @@ fn a_reader_runs_again_only_for_what_it_read() {
 fn inspector_and_dock_switch_without_changing_the_workbook() {
     let page = Page::open();
     let session = page.session;
+    // Inspector is a panel only: it opens beside the grid, and no view of that name is offered.
+    assert!(session.offers_command("inspector.dock") && session.command("inspector.enlarge").is_err());
+    // Its key opens and closes the panel, and the grid stays the view.
+    let open = || leptos::prelude::untrack(|| dna_kit::dock::placed(session, "inspector.trace").is_some());
+    assert!(page.press("Alt+Shift+2", Focus::Stage) && open() && session.view().0 == "classic");
+    assert!(page.press("Alt+Shift+2", Focus::Stage) && !open());
+    page.offer_inspector_view();
     let stamp = session.stamp();
     let selection = session.selection();
 
@@ -5200,6 +5207,7 @@ fn app_clock_step_controls_a_workbook_source_and_keeps_its_formula() {
     use std::num::NonZeroU128;
 
     let page = Page::open();
+    page.offer_inspector_view();
     page.host.enable_model_clock();
     let session = page.session;
     let at = |col| page.at(1, col);
@@ -5310,6 +5318,7 @@ fn app_clock_step_controls_a_workbook_source_and_keeps_its_formula() {
 #[test]
 fn trying_on_a_keymap_is_reversible_and_preserves_workbook_stamps() {
     let page = Page::open();
+    page.offer_inspector_view();
     let session = page.session;
     let before = session.stamp();
     let manifest = serde_json::json!({
@@ -5467,9 +5476,11 @@ fn keeping_a_skin_for_file_is_one_undoable_presentation_change() {
 /// Native-only: carries an agent offer through the workbook port and the shell command table.
 #[test]
 fn trying_on_an_agent_skin_requires_the_operators_choice() {
+    // The skin of this test names Inspector as a view.
     use calc_skin::{Operation, WorkbookPort};
 
     let page = Page::open();
+    page.offer_inspector_view();
     let session = page.session;
     let before = session.stamp().unwrap();
     let agent = page.host.connect(

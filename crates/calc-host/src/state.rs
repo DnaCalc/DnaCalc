@@ -292,8 +292,8 @@ pub struct HostState {
     /// [`HostState::vba_project`] reads and the save writes. It is kept apart from the authored
     /// revisions, so Undo and Redo of workbook edits leave it. `None`: the package's own.
     pub(crate) vba_project: Option<Arc<[u8]>>,
-    /// The state of the ActiveX controls that changed since the file was opened, by the part that holds it.
-    pub(crate) active_x: Arc<std::collections::BTreeMap<String, Vec<u8>>>,
+    /// The ActiveX controls that changed since the file was opened.
+    pub(crate) active_x: Arc<calc_doc::ActiveXChanges>,
 }
 
 pub(crate) fn next_command_scope() -> u64 {
@@ -922,7 +922,12 @@ impl HostState {
     /// The state of an ActiveX control that changed since the file was opened, as the save writes it to `part`
     /// ([`calc_doc::SheetActiveXControl::data_part`]).
     pub fn active_x_state(&self, part: &str) -> Option<&[u8]> {
-        self.active_x.get(part).map(Vec::as_slice)
+        self.active_x.states.get(part).map(Vec::as_slice)
+    }
+
+    /// Where the save puts the ActiveX control `id` of `sheet`, as far as that changed since the file was opened.
+    pub fn active_x_place(&self, sheet: SheetId, id: u32) -> Option<&calc_doc::ActiveXPlace> {
+        self.active_x.places.get(&(sheet, id))
     }
 
     /// The workbook's VBA project part as it now stands, an opaque blob for CalcVBA to read: the

@@ -138,7 +138,8 @@ fn dc_ukuui__order_first_tools_and_switching_are_applied_together() {
     editor::drop_view(session, &id("map"), false).unwrap();
     step(&|draft, now| draft.shift(now, &id("notebook"), true));
     step(&|draft, now| draft.offer_tool(now, Arrangement::EXPLORER_TOOL, false));
-    assert_eq!(included(session)[..4], ["classic", "custom.retro", "notebook", "inspector"]);
+    step(&|draft, now| draft.offer_tool(now, "inspector.dock", false));
+    assert_eq!(included(session)[..4], ["classic", "notebook", "custom.retro", "app"]);
     session.command("arrange.apply").unwrap();
     page.settle();
     let again = start(None, &store).session;

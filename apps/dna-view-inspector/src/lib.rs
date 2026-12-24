@@ -110,6 +110,11 @@ fn on_page(session: Session) -> bool {
     session.context().view.0 == ID || untrack(|| dock::placed(session, TRACE_PANEL)).is_some()
 }
 
+/// Inspector is a panel. It is also a view only where the window's arrangement names it.
+fn as_a_view(session: Session) -> bool {
+    session.arrangement().is_some_and(|now| now.resolved.stages().any(|id| id.0 == ID))
+}
+
 /// Opens the panel on the right when Inspector is neither docked nor on the stage.
 fn show_docked(session: Session) {
     if !on_page(session) {
@@ -152,7 +157,7 @@ impl View for Inspector {
             })
             .collect::<Vec<_>>();
         commands.extend([
-            ViewCommand::global("inspector.dock", "Inspector panel", &[], move |_| {
+            ViewCommand::global("inspector.dock", "Inspector", &[], move |_| {
                 dock::toggle(session, TRACE_PANEL);
                 Ok(())
             }),
@@ -254,7 +259,7 @@ impl View for Inspector {
         Some(DockSpec {
             id: TRACE_PANEL.into(),
             command: "inspector.dock".into(),
-            label: "Inspector panel".into(),
+            label: "Inspector".into(),
             mount: std::rc::Rc::new(panel),
             movable: true,
             panel: Some(dna_kit::view::PanelSpec {
@@ -327,7 +332,7 @@ fn bench(session: Session, docked: bool) -> impl IntoView {
                 {docked.then(|| view! {
                     <div class="dna-inspector-actions">
                         {TOOLS.iter().map(|tool| button(session, tool.command, tool.label)).collect_view()}
-                        {button(session, "inspector.enlarge", "Enlarge")}
+                        {move || as_a_view(session).then(|| button(session, "inspector.enlarge", "Enlarge"))}
                         {button(session, "inspector.dock-side", "Move panel")}
                         {button(session, "inspector.dock", "Close panel")}
                     </div>
