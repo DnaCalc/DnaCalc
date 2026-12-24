@@ -103,6 +103,8 @@ impl Window {
     pub fn paste(&self, text: &str) {
         if self.view(|view| view.ask.is_some()) {
             self.paste_into_ask(text);
+        } else if self.in_app() {
+            self.paste_into_app(text);
         } else if let Err(reason) = self.paste_text(text) {
             self.say(reason);
         }
@@ -121,6 +123,9 @@ impl Window {
         if let Some(ask) = self.view(|view| view.ask.clone()) {
             return self.answer_key(ask, input);
         }
+        if self.in_app() && self.app_key(input) {
+            return;
+        }
         let context = self.context();
         let resolve = |input: &KeyInput| self.commands(|_, keymap| keymap.resolve(input, &context));
         let mut resolution = resolve(input);
@@ -133,6 +138,7 @@ impl Window {
         }
         match resolution {
             Resolution::Command(command) => self.invoke(&Invocation::of(command)),
+            Resolution::Text | Resolution::Unbound if self.in_app() => {}
             Resolution::Text | Resolution::Unbound => self.unbound(input),
         }
     }
@@ -168,6 +174,15 @@ impl Window {
     }
 
     fn mouse(&self, event: MouseEvent) {
+        if self.in_app() {
+            return match event.kind {
+                _ if self.view(|view| view.ask.is_some()) => {}
+                MouseEventKind::ScrollDown => self.scroll_app(1),
+                MouseEventKind::ScrollUp => self.scroll_app(-1),
+                MouseEventKind::Down(MouseButton::Left) => self.click_app(event.column, event.row),
+                _ => {}
+            };
+        }
         let Some(layout) = self.layout().filter(|_| self.view(|view| view.ask.is_none())) else { return };
         let (x, y) = (event.column, event.row);
         match event.kind {

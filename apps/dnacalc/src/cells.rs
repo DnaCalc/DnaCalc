@@ -33,6 +33,9 @@ fn summary(book: &session::Book, cli: &Cli, saved: Option<(&str, usize)>) -> (Va
         "refused": refused,
         "not_current": other,
     });
+    if book.waiting.get() > 0 {
+        report["waiting"] = json!(book.waiting.get());
+    }
     if let Some((path, bytes)) = saved {
         report["saved"] = json!({"path": path, "bytes": bytes});
     }
@@ -44,7 +47,7 @@ pub(crate) fn recalc(cli: &Cli) -> Result<(Value, u8), Failure> {
         return Err(fail(crate::USAGE));
     }
     let book = session::open(cli)?;
-    session::recalculate(&mut book.session.borrow_mut())?;
+    book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
         Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
         None => None,
@@ -64,7 +67,7 @@ pub(crate) fn get(cli: &Cli) -> Result<(Value, u8), Failure> {
         .map(|t| session::parse_cell(&session, t))
         .collect::<Result<_, _>>()?;
     let before = session::project(&session, at.clone());
-    session::recalculate(&mut session)?;
+    book.recalculate(&mut session)?;
     let after = session::project(&session, at);
     let cells: Vec<Value> = before
         .iter()
@@ -100,7 +103,7 @@ pub(crate) fn set(cli: &Cli) -> Result<(Value, u8), Failure> {
         }
         at.push(cell);
     }
-    session::recalculate(&mut session)?;
+    book.recalculate(&mut session)?;
     let saved = match &cli.out {
         Some(path) => Some((path.as_str(), session::save(&mut session, &cli.book, path)?)),
         None => None,
@@ -322,12 +325,19 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
         )));
     }
     let book = session::open_with_answers(cli, Some(answers))?;
+    let own = || book.project.as_ref().is_some_and(|project| project.procedures().iter().any(|own| {
+        own.name.eq_ignore_ascii_case(name) || format!("{}.{}", own.module, own.name).eq_ignore_ascii_case(name)
+    }));
+    if let Some(command) = book.addins.command(name).filter(|_| !own()) {
+        return run_addin_command(cli, &book, &command);
+    }
     let Some(project) = book.project.clone() else {
         let why = book.macros["reason"]
             .as_str()
             .unwrap_or("the file has no VBA project")
             .to_owned();
-        return Err(fail(format!("{name} was not called: {why}")));
+        let command = if cli.addins.is_empty() { "" } else { ", and no add-in of --addin registered a command of that name" };
+        return Err(fail(format!("{name} was not called: {why}{command}")));
     };
     let args: Vec<_> = cli.macro_args.iter().map(|a| procedure_argument(a)).collect();
     // The command route: the Sub or Function runs against the live workbook session.
@@ -335,7 +345,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     if let calc_host_vba::Outcome::NotCallable(why) = &record.outcome {
         return Err(fail(format!("{name} was not run: {why}")));
     }
-    session::recalculate(&mut book.session.borrow_mut())?;
+    book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
         Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
         None => None,
@@ -356,6 +366,25 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
     if let Some((path, bytes)) = saved {
         report["saved"] = json!({"path": path, "bytes": bytes});
     }
+    Ok((report, code))
+}
+
+/// `run --macro` with the name of a command that an add-in of `--addin` registered.
+fn run_addin_command(cli: &Cli, book: &session::Book, command: &str) -> Result<(Value, u8), Failure> {
+    if !cli.macro_args.is_empty() {
+        return Err(fail(format!("{command} is an add-in's command, which takes no --arg")));
+    }
+    book.run_addin_command(cli.level, command)?;
+    book.recalculate(&mut book.session.borrow_mut())?;
+    let saved = match &cli.out {
+        Some(path) => Some((path.as_str(), session::save(&mut book.session.borrow_mut(), &cli.book, path)?)),
+        None => None,
+    };
+    let (mut report, code) = summary(book, cli, saved);
+    report["macro"] = json!(command);
+    let session = book.session.borrow();
+    let at = cli.positional.iter().map(|cell| session::parse_cell(&session, cell)).collect::<Result<_, _>>()?;
+    report["cells"] = session::project(&session, at).iter().map(|cell| cell_json(&session, cell)).collect();
     Ok((report, code))
 }
 

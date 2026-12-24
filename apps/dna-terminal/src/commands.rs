@@ -328,6 +328,12 @@ fn workbook(add: &mut dyn FnMut(&'static str, Run)) {
     for (id, label, descending) in [("classic.sort-ascending", "Sort Ascending", false), ("classic.sort-descending", "Sort Descending", true)] {
         add(id, Box::new(move |window| window.sort(label, descending)));
     }
+    add("view.app", Box::new(|window| if window.in_app() { Ok(()) } else { window.open_app(false) }));
+    for id in ["view.classic", "view.back-to-grid"] {
+        add(id, Box::new(|window| told(window.close_app())));
+    }
+    add("app.apply-inputs", Box::new(Window::apply_app));
+    add("app.discard-inputs", Box::new(|window| told(window.discard_app())));
     add(PALETTE, Box::new(|window| told(window.open(crate::ask::Ask::Palette { text: String::new(), selected: 0 }))));
     add("shell.help", Box::new(|window| told(window.open(crate::ask::Ask::Help { from: 0 }))));
     add("file.save", Box::new(|window| match window.host(|host| host.location()) {
@@ -770,7 +776,9 @@ impl Window {
         if its_own || !self.host(|host| host.exists(&path)) {
             return self.save_to(&path);
         }
-        self.ask_choice(&format!("{path} exists. Replace it?"), &["Cancel", "Replace"], 0, move |window, chosen| {
+        // The name alone: a whole path is often longer than the line.
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(&path);
+        self.ask_choice(&format!("{name} exists. Replace it?"), &["Cancel", "Replace"], 0, move |window, chosen| {
             if chosen == 1 { window.save_to(&path) } else { Ok(()) }
         });
         Ok(())
@@ -809,8 +817,13 @@ impl Window {
                 view.offered_path = None;
             });
             self.host(|host| host.opened(&path));
+            self.view(|view| view.app = None);
             self.tick(std::time::Duration::ZERO);
             self.show_active();
+            // The author asked for the App to open first.
+            if self.view_part().and_then(|part| part.preferred).is_some_and(|view| view.0 == crate::app::VIEW) {
+                let _ = self.open_app(false);
+            }
         }
     }
 

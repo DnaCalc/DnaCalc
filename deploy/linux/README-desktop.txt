@@ -9,6 +9,7 @@ Install on Ubuntu 24.04 or later, or Debian 13:
 It then stands among the applications as DNA Calc. From a terminal:
 
   dna-calc [book.xlsx]
+  dna-calc --desktop       what it found of your desktop
   dna-calc --macros off|guarded|unguarded [--open book.xlsm]
   dna-calc --help
 

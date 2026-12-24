@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DNA Calc in the terminal
+GenericName=Spreadsheet
+Comment=Excel workbooks in a terminal
+Exec=dnacalc tui %f
+Icon=com.dnakode.dnacalc
+Terminal=true
+Categories=Office;Spreadsheet;ConsoleOnly;
+Keywords=Excel;XLSX;spreadsheet;workbook;tui;

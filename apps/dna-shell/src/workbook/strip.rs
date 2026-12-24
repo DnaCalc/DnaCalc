@@ -334,7 +334,7 @@ pub fn claim_notice(session: Session) {
 
 /// The refusal nothing on the page shows, for the shell's overlay.
 pub fn uncovered_refusal(session: Session) -> Option<String> {
-    if session.local::<NoticeSlots>().0.get() > 0 {
+    if session.local::<NoticeSlots>().0.get() > 0 && super::host_desktop::small_form(session).is_none() {
         return None;
     }
     session.last_refusal()?;

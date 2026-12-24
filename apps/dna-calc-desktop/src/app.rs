@@ -20,6 +20,10 @@ mod com;
 mod com;
 #[cfg(not(windows))]
 mod characters;
+#[cfg(target_os = "linux")]
+mod host_desktop;
+#[cfg(target_os = "linux")]
+pub(crate) use host_desktop::describe as describe_desktop;
 
 use crate::carrier::{CHANNEL_MARK, SkinCarrier, channel_of, is_skin_handshake};
 use com::Com;
@@ -809,6 +813,8 @@ Open the download page now?"
                 "Object.defineProperty(window, '__dnacalcDeployment', {{ value: {source} }});"
             ))?;
         }
+        #[cfg(target_os = "linux")]
+        host_desktop::before_the_page(&web)?;
         web.add_script(include_str!("../../dna-calc-preview/web/desktop-bridge.js"))?;
         #[cfg(windows)]
         web.add_script(include_str!("ribbon.js"))?;
@@ -985,6 +991,8 @@ Open the download page now?"
         app.start_com_addins_when_workbook_ready();
     }
     let _ = o.hidden;
+    #[cfg(target_os = "linux")]
+    let _desktop = host_desktop::follow(&app);
     // Closing the window asks about a changed workbook first (dc-dac89). The handler holds the app
     // weakly: the shell outlives it.
     {

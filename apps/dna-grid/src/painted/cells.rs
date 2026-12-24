@@ -3,7 +3,7 @@
 //! A cell that this does not draw yet (turned text, slanted gradients, scripts that need shaping) stays a gap in the list, where the table under the picture shows it.
 
 use super::list::{Bounds, Drawing, Fill, Font, List, Picture, Text};
-use crate::{alignment, borders, merged, rows::RowContent};
+use crate::{alignment, borders, ink, merged, rows::RowContent};
 use calc_glyphs::{Line, draws_alone};
 use calc_skin::grid::{Area, Key, Sheet as SheetId};
 use calc_skin::metrics::GridMetrics;
@@ -94,7 +94,10 @@ impl Sheet<'_> {
     }
 
     fn colour(&self, cell: &WorkbookCell) -> [u8; 3] {
-        cell.font_color.unwrap_or(if matches!(cell.shown.value, RawValue::Error(_)) { self.theme.error } else { self.theme.ink })
+        if cell.font_color.is_none() && matches!(cell.shown.value, RawValue::Error(_)) {
+            return self.theme.error;
+        }
+        ink::painted(cell.font_color, cell.display_fill().is_some(), self.theme.paper, self.theme.ink).unwrap_or(self.theme.ink)
     }
 
     fn measured<'c>(&'c self, cell: &'c WorkbookCell) -> Option<Measured<'c>> {
@@ -296,6 +299,8 @@ impl Sheet<'_> {
         }
         let colour = |colour| match colour {
             Colour::Rgb(rgb) => Some(rgb),
+            Colour::Black if ink::is_dark(self.theme.paper) => Some(self.theme.ink),
+            Colour::Black => Some([0; 3]),
             Colour::Ink => Some(self.theme.ink),
             Colour::GridLine => self.theme.grid,
             Colour::CellFill => Some(own),

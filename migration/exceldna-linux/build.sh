@@ -40,8 +40,12 @@ for stale in nupkg nuget-packages package-addin package-addin-src; do [ -d "$OUT
 mkdir -p "$OUT/nupkg"
 dotnet pack "$SRC/Package/ExcelDna.AddIn.Linux/ExcelDna.AddIn.Linux.csproj" -c Release -p:ExcelDnaLinuxBuild="$OUT" -o "$OUT/nupkg" -v q
 cp -r "$HERE/package-addin" "$OUT/package-addin-src"; cp "$HERE/addin/Functions.cs" "$OUT/package-addin-src/"
+# Excel's objects and events under their own names (Microsoft.Office.Interop.Excel), for add-ins that use the object model.
+OBJECTS=$OUT/objects; [ -d "$OBJECTS" ] && rm -r "$OBJECTS"
+(cd "$REPO" && cargo xtask object-library --out "$OBJECTS")
+dotnet pack "$OBJECTS/DnaCalc.Excel.csproj" -c Release -p:Version=0.1.0-linux -o "$OUT/nupkg" -v q
 dotnet build "$OUT/package-addin-src/PackageAddIn.csproj" -c Release -o "$OUT/package-addin" -v q \
-  -p:RestoreSources="$OUT/nupkg" -p:RestorePackagesPath="$OUT/nuget-packages"
+  -p:RestoreSources="$OUT/nupkg%3Bhttps://api.nuget.org/v3/index.json" -p:RestorePackagesPath="$OUT/nuget-packages"
 rm -r "$OUT/package-addin-src"
 cp "$OUT/managed/ExcelDna.ManagedHost.dll" "$OUT/managed/ExcelDna.Loader.dll" "$OUT/managed/ExcelDna.Integration.dll" "$OUT/"
 [ -f "$OUT/managed/ExcelDna.ManagedHost.deps.json" ] || true

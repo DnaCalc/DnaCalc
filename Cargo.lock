@@ -2638,6 +2638,7 @@ dependencies = [
  "calc-xll-shim",
  "calcvba-dap",
  "cfb",
+ "dna-strand",
  "miniz_oxide 0.8.9",
  "serde_json",
 ]
@@ -2754,6 +2755,7 @@ dependencies = [
  "dna-formula-ui",
  "dna-kit",
  "dna-skin-runtime",
+ "dna-strand",
  "js-sys",
  "leptos",
  "serde_json",

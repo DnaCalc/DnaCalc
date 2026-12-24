@@ -20,6 +20,8 @@ impl App {
         if waits || held || super::HOLDING.get() || self.in_vba_break() {
             return;
         }
+        #[cfg(not(windows))]
+        self.tell_addins();
         self.addin_list.serve(self);
         #[cfg(windows)]
         self.list_com_addins();
@@ -60,5 +62,13 @@ impl AddinProgram for App {
 
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String> {
         self.connect_com_addin(progid, connect)
+    }
+
+    fn run_command(&self, addin: &str, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {
+        self.run_addin_command(addin, command, workbook)
+    }
+
+    fn forget(&self, addin: &str) {
+        self.forget_addin(addin);
     }
 }

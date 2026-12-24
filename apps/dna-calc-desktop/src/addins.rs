@@ -8,7 +8,7 @@ use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFi
 use calc_macro_security::{MacroPolicy, MacroSecurity, VbaPolicy};
 use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay, WorkbookId};
 use calc_skin_host::{
-    AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, MacroCarrier, OfficeAddins, SkinHost,
+    AddinDesk, AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, MacroCarrier, OfficeAddins, SkinHost,
     vba_addin_features, vba_addin_grant,
 };
 use std::cell::RefCell;
@@ -162,6 +162,42 @@ pub(crate) trait AddinProgram {
     fn with_page(&self, with: &mut dyn FnMut(&SkinHost));
     /// Connect or disconnect a registered COM add-in.
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String>;
+    /// Run a command of the native add-in `addin` on `workbook`.
+    fn run_command(&self, addin: &str, command: &str, workbook: WorkbookId) -> Result<(), String>;
+    /// The native add-in `addin` is unloaded.
+    fn forget(&self, addin: &str);
+}
+
+/// [`AddinProgram::run_command`] on the workbook of `host`, whose sheets the add-ins' C API already knows. The
+/// command writes through that C API and shows panes; Windows runs an XLL's commands through its object model.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn run_on(
+    native: &RefCell<AddinHost>,
+    macros: &AddinMacros,
+    host: &SkinHost,
+    addin: &str,
+    command: &str,
+    workbook: WorkbookId,
+) -> Result<(), String> {
+    if host.workbook() != workbook {
+        return Err("The workbook it was asked for is closed.".into());
+    }
+    let native = native.try_borrow().map_err(|_| BUSY)?;
+    macros.run(host, Some(addin), command, |workbook| {
+        let before = native.native().set_macro_workbook(Some(workbook));
+        let ran = native.run(command, &[]);
+        native.native().set_macro_workbook(before);
+        ran.map(drop)
+    })
+}
+
+/// What the XLL at `path` gives a workbook, and off Windows its commands too, which the Add-ins window runs there.
+fn xll_features(set: &AddinHost, path: &Path) -> AddinFeatures {
+    let own = |all: Vec<(PathBuf, Vec<String>)>| {
+        all.into_iter().find(|(held, _)| held == path).map(|(_, names)| names).unwrap_or_default()
+    };
+    let functions = AddinFeatures::of(own(set.xll_functions()), false);
+    if cfg!(windows) { functions } else { functions.with_commands(own(set.xll_commands())) }
 }
 
 pub(crate) struct Addins {
@@ -197,7 +233,10 @@ fn routes(com: bool) -> Vec<AddinRoute> {
 }
 
 fn summary(kind: AddinKind, place: &str, origin: AddinOrigin, state: AddinState) -> AddinSummary {
-    let name = place.rsplit(['\\', '/']).next().unwrap_or(place);
+    let mut parts = place.rsplit(['\\', '/']);
+    let file = parts.next().unwrap_or(place);
+    // Every manifest has the same name, so its folder says which add-in it is.
+    let name = parts.next().filter(|_| file.starts_with("manifest.")).unwrap_or(file);
     AddinSummary {
         id: place.into(),
         kind,
@@ -237,9 +276,9 @@ impl Addins {
             features,
             ..summary(kind, place, AddinOrigin::Startup, AddinState::Loaded)
         };
-        for (path, functions) in set.xll_functions() {
-            let place = place(&path).unwrap_or_else(|_| path.to_string_lossy().into_owned());
-            desk.set(named(AddinKind::Xll, &place, AddinFeatures::of(functions, false)));
+        for path in set.xlls() {
+            let place = place(path).unwrap_or_else(|_| path.to_string_lossy().into_owned());
+            desk.set(named(AddinKind::Xll, &place, xll_features(set, path)));
         }
         for addin in vba.iter() {
             desk.set(AddinSummary {
@@ -425,9 +464,8 @@ impl Provider<'_> {
                 Err(also) => format!("{why} It could not be unloaded either: {also}"),
             });
         }
-        let functions = self.program.native().try_borrow().map(|set| set.xll_functions()).unwrap_or_default();
-        let own = functions.into_iter().find(|(held, _)| held == path).map(|(_, names)| names).unwrap_or_default();
-        AddinLoaded::Loaded { features: AddinFeatures::of(own, false), notes: Vec::new() }
+        let features = self.program.native().try_borrow().map(|set| xll_features(&set, path)).unwrap_or_default();
+        AddinLoaded::Loaded { features, notes: Vec::new() }
     }
 
     /// An Office Add-in runs in an engine without files or a network, and its pages in a frame of the page, so
@@ -510,6 +548,9 @@ impl Provider<'_> {
         };
         let gone = !set.xlls().iter().any(|held| held == path);
         drop(set);
+        if gone {
+            self.program.forget(&addin.id);
+        }
         self.addins.leaving.borrow_mut().remove(&addin.id);
         match ended {
             Ok(()) => AddinUnloaded::Unloaded { notes: Vec::new() },
@@ -595,7 +636,7 @@ impl AddinProvider for Provider<'_> {
 
     fn run(&mut self, addin: &AddinSummary, command: &str, workbook: WorkbookId) -> Result<(), String> {
         if addin.kind != AddinKind::Office {
-            return Err(format!("This program cannot run {command}."));
+            return self.program.run_command(&addin.id, command, workbook);
         }
         let pane = self.addins.office.borrow().pane(&addin.id, command).ok_or("The add-in is not loaded.")?;
         let mut opened = Err("DNA Calc is busy. Try again.".to_owned());
