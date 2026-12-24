@@ -191,7 +191,7 @@ mod tests {
     fn dc_2y7n7__field_settings_ask_for_chosen_subtotals_a_layout_and_a_free_name() {
         let held = |name: &str| PivotFieldSettings { caption: name.into(), subtotals_on_top: true, ..Default::default() };
         let facts = PivotFacts {
-            name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 9, 2)), source: None, style: None, options: Vec::new(), fixed: None,
+            name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 9, 2)), source: None, style: None, options: Vec::new(), settings: Default::default(), fixed: None,
             fields: ["Region", "Town"].map(|name| PivotFieldFacts { name: name.into(), numeric: false, filtered: false, source: None, settings: held(name) }).to_vec(),
             arrangement: PivotArrangement { rows: vec![PivotPlace::Field(0), PivotPlace::Field(1)], ..Default::default() },
         };

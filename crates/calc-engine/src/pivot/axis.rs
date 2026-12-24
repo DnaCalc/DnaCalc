@@ -2913,8 +2913,7 @@ pub(super) fn render_axes(
     }
     // The measured Sum layout exposes zero in Value2 for empty intersections when
     // a custom missing-value caption is enabled. The caption is display metadata.
-    let missing_as_zero = table.attributes.contains_key("missingCaption")
-        && truthy(table.attributes.get("showMissing"), true);
+    let missing_as_zero = super::render::empty_cell(table, "sum").is_some();
     for row in 0..r {
         for col in 0..(label_width + columns.len() as u32) {
             let value = cells.entry((row, col)).or_insert_with(CalcValue::empty);

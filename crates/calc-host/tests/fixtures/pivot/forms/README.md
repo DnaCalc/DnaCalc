@@ -15,3 +15,6 @@ Made by Excel 16.0.20625 on 23 December 2026, region en-ZA, through its object m
 - `subtotals.xlsx` (Excel 16.0.20625.20232, 24 December 2026, en-ZA): chosen subtotals of an outer, an innermost, a single
   and a column field in every layout, with two value fields, as a share of the grand total and with a collapsed item, and a
   field with a name of its own, alone in tabular form too. Its sheet `Answers` names the cases.
+- `options.xlsx` (Excel 16.0.20625.20232, 24 December 2026, en-ZA): PivotTable Options, one PivotTable with a cache of its
+  own on each sheet: texts for empty cells and errors, the indent, merged labels and the classic layout. One record is an
+  error.

@@ -726,7 +726,7 @@ impl CopySnapshot {
         )
     }
 
-    /// Resolve the destination range, expanding a single cell to the source dimensions.
+    /// Resolve the destination range, expanding a single cell, row or column to the source dimensions.
     pub fn target(&self, to: GridArea) -> Result<GridArea, CopyRefusal> {
         self.target_oriented(to, false)
     }
@@ -738,17 +738,19 @@ impl CopySnapshot {
     ) -> Result<GridArea, CopyRefusal> {
         let (rows, columns) = self.shape.size();
         let (height, width) = if transpose { (columns, rows) } else { (rows, columns) };
-        if to.cell_count() != 1 {
-            return Ok(to);
-        }
-        let last = CellKey::new(
-            to.sheet(),
-            to.first().row() + height - 1,
-            to.first().column() + width - 1,
-        )
-        .map_err(|_| CopyRefusal::PastTheGrid)?;
-        GridArea::new(to.first(), last).map_err(|_| CopyRefusal::PastTheGrid)
+        expanded(to, height, width)
     }
+}
+
+/// The cells that a copy of `height` rows and `width` columns takes when it is pasted on `to`: a side of one cell gets
+/// the copy's length, so one row pasted on three cells of a column fills three rows (Excel 16.0.20625, 25 December
+/// 2026, dc-p1ef1.5).
+fn expanded(to: GridArea, height: u32, width: u32) -> Result<GridArea, CopyRefusal> {
+    let side = |length: u32, copied: u32| if length == 1 { copied } else { length };
+    let (rows, columns) = (side(to.row_count(), height), side(to.column_count(), width));
+    CellKey::new(to.sheet(), to.first().row() + rows - 1, to.first().column() + columns - 1)
+        .and_then(|last| GridArea::new(to.first(), last))
+        .map_err(|_| CopyRefusal::PastTheGrid)
 }
 
 pub(crate) fn date_format(code: &str) -> bool {
@@ -1371,19 +1373,8 @@ fn copy_edits_from(
     } else {
         (source_rows, source_cols)
     };
-    // A single target cell takes the source's shape.
-    let to = if !partial && to.row_count() == 1 && to.column_count() == 1 {
-        let first = to.first();
-        let last = CellKey::new(
-            to.sheet(),
-            first.row() + tile_rows - 1,
-            first.column() + tile_cols - 1,
-        )
-        .map_err(|_| CopyRefusal::PastTheGrid)?;
-        GridArea::new(first, last).expect("both corners are on the target's sheet")
-    } else {
-        to
-    };
+    // Cut cells go only to one cell or to as many as they are.
+    let to = if partial || cut && to.cell_count() != 1 { to } else { expanded(to, tile_rows, tile_cols)? };
     if (!partial && (to.row_count() % tile_rows != 0 || to.column_count() % tile_cols != 0))
         || (cut && (to.row_count() != source_rows || to.column_count() != source_cols))
     {

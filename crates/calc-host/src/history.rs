@@ -844,6 +844,20 @@ impl History {
         self.redo.clear();
     }
 
+    /// Makes the last two steps one, which Undo takes back to `model`, the workbook before both.
+    pub(crate) fn join_last(&mut self, model: Arc<ModelRoot>, axis_edits: Vec<AxisEdit>) {
+        let Some(second) = self.undo.pop() else { return };
+        let Some(first) = self.undo.last_mut() else { return self.undo.push(second) };
+        first.inverse = match (std::mem::replace(&mut first.inverse, Ok(Inverse::Edits(Vec::new()))), second.inverse) {
+            (Err(irreversible), _) | (_, Err(irreversible)) => Err(irreversible),
+            (Ok(first), _) if matches!(first, Inverse::Restore { .. }) => Ok(first),
+            _ => Ok(Inverse::Restore { model, axis_edits, source: None, deleted: Default::default() }),
+        };
+        first.forward.extend(second.forward);
+        first.coordinates.extend(second.coordinates);
+        first.after = second.after;
+    }
+
     pub(crate) fn pop_undo(&mut self) -> Option<Step> {
         self.undo.pop()
     }
