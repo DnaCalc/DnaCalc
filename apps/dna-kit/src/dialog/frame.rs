@@ -173,6 +173,10 @@ pub(super) struct Host {
     confirmation: RwSignal<Option<Batch>>,
     /// Why the dialog cannot show the selection.
     failure: RwSignal<Option<String>>,
+    /// The first field has the focus: the dialog hears its own keys.
+    pub(super) hears: RwSignal<bool>,
+    /// The keys that were pressed before that.
+    pub(super) early: RwSignal<Vec<KeyInput>>,
     /// The tab each dialog showed when it last closed: Excel reopens a dialog on it.
     last_tab: RwSignal<Vec<(&'static str, &'static str)>>,
     pub(super) element: NodeRef<leptos::html::Dialog>,
@@ -188,7 +192,7 @@ impl Default for DialogDraft {
 }
 
 impl Host {
-    fn family(self) -> Option<&'static Family> {
+    pub(super) fn family(self) -> Option<&'static Family> {
         self.family.get_untracked().map(|open| open.family)
     }
 
@@ -234,6 +238,20 @@ impl Host {
     }
 }
 
+/// Keeps a key for a dialog that is still opening. Escape needs no field to have the focus.
+pub(crate) fn opening_takes(session: Session, input: &KeyInput) -> bool {
+    let host = session.local::<Host>();
+    if host.family().is_none() || host.hears.get_untracked() {
+        return false;
+    }
+    if input.key == "Escape" {
+        cancel(session);
+    } else if !matches!(input.key.as_str(), "Shift" | "Control" | "Alt" | "Meta") {
+        host.early.update(|early| early.push(input.clone()));
+    }
+    true
+}
+
 pub(crate) fn open_with_target(
     session: Session,
     family: &'static Family,
@@ -255,6 +273,8 @@ pub(crate) fn open_with_target(
     host.state.set(Some(state));
     host.ready.set(false);
     host.failure.set(None);
+    // Only a page has the canvas whose first field takes the focus.
+    host.hears.set(!cfg!(target_arch = "wasm32"));
     (family.begin)(session, &target);
     host.target.set(Some(target));
     host.family.set(Some(Open { family }));
@@ -558,6 +578,7 @@ pub fn close(session: Session) -> bool {
     host.submitted.set(false);
     host.confirmation.set(None);
     host.failure.set(None);
+    host.early.set(Vec::new());
     session.local::<DialogDraft>().0.set_value(None);
     session.dismiss_key_tips();
     true
@@ -667,7 +688,12 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
             data-dialog-ready=move || if ready() { "true" } else { "false" }
             aria-busy=move || host.applying(session).to_string()
             on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); cancel(session); }
-            on:keydown=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()
+            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                event.stop_propagation();
+                if opening_takes(session, &crate::session::key_input(&event)) {
+                    event.prevent_default();
+                }
+            }
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
             <h2 id="dna-dialog-title">{spec.title}</h2>
             {body}

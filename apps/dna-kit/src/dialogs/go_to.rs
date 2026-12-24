@@ -36,7 +36,7 @@ pub static FAMILY: Family = Family {
             label: "Go To",
             fields: vec![
                 Field::new(LIST, "&Go to:", Kind::List(Vec::new(), 8)),
-                Field::new(REFERENCE, "&Reference:", Kind::Edit { max_length: 255 }),
+                Field::new(REFERENCE, "&Reference:", Kind::Edit { max_length: 255 }).begins(),
                 Field::new(SPECIAL, "&Special...", Kind::Button),
             ],
         }],

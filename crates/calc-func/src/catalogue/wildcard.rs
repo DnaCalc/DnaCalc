@@ -168,6 +168,18 @@ impl Pattern {
         self
     }
 
+    /// The text the pattern is when it holds no `*` and no `?`: one literal run.
+    pub(crate) fn literal(&self) -> Option<&[u16]> {
+        match self.groups.as_slice() {
+            [group] => match group.pieces.as_slice() {
+                [] => Some(&[]),
+                [Piece::Run(run)] => Some(run),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Whether the pattern matches the whole of `text`.
     pub(crate) fn matches(&self, text: &[u16]) -> Result<bool, Undecided> {
         let (first, rest) = self.groups.split_first().expect("one group at least");

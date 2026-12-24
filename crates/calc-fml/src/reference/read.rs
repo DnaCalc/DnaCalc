@@ -74,6 +74,18 @@ pub trait ReferenceReader {
         self.read_area(request, area, sink);
     }
 
+    /// An exact search of `area`, one row or one column, answered from an index of what earlier
+    /// searches of it read ([`calc_func::CellReader::search_line`]). `None`, the default: the
+    /// search reads the area. A reader that answers records what that search would have read.
+    fn search_line(
+        &mut self,
+        _request: ReadRequest,
+        _area: GridArea,
+        _key: &calc_func::ExactKey<'_>,
+    ) -> Option<LineSearch> {
+        None
+    }
+
     /// The one cell `at`: what [`ReferenceReader::read_area`] of that cell's area reports, as
     /// one value (dc-dxm: a single-cell reference, the most common read, then passes through no
     /// run and no sink). The default reads it through `read_area` ([`read_cell_by_area`]); a
@@ -115,6 +127,17 @@ pub trait ReferenceReader {
     /// formula and the hidden and filtered rows. An explicit `None` says the reader cannot
     /// tell, and those functions refuse a reference rather than count cells Excel leaves out.
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<SubtotalExclusions>;
+}
+
+/// The answer of [`ReferenceReader::search_line`], with what the search it stands for reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineSearch {
+    /// The position of the cell the search ends at; `None` when no cell is equal.
+    pub at: Option<u64>,
+    /// How many cells of the line, from its first, the search reads.
+    pub read: u64,
+    /// The runs of blank cells among them, each its offset and length.
+    pub blanks: Vec<(u64, u64)>,
 }
 
 /// What a [`ReferenceReader`] knows of the range spilled from a cell.

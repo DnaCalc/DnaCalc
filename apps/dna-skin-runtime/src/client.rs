@@ -267,6 +267,8 @@ pub struct Client {
     next_watch: u64,
     next_batch: u64,
     pending: BTreeMap<u64, Pending>,
+    /// The host was asked to go somewhere and its frame with the new selection isn't here yet.
+    landing: bool,
     outbox: VecDeque<Packet>,
     tiles: TileFrames,
     store: FrameStore,
@@ -1028,6 +1030,7 @@ impl Client {
             changes.merge(self.reset_navigation_flags());
             changes.edit = self.edit.take().is_some() || !self.held.is_empty();
             self.held.clear();
+            self.landing = false;
             changes.seam = self.seam.take().is_some();
             self.macro_views.clear();
             changes.status = self.application_status.take().is_some();
@@ -1252,7 +1255,15 @@ impl Client {
     }
 
     pub fn navigate(&mut self, target: Target) {
+        // These always answer with a selection, also the one that was there.
+        self.landing |= matches!(target, Target::Source(SourceRef::Cells { .. }) | Target::Typed(SourceRef::Cells { .. })
+            | Target::Sheet(_) | Target::Boundary(_) | Target::ExtendToBoundary(_) | Target::DataEdge { .. });
         self.send(WorkbookRequest::Navigate(target), None, Pending::Navigate);
+    }
+
+    /// The workbook was asked to go somewhere, and the selection shown is still the one from before.
+    pub fn travelling(&self) -> bool {
+        self.landing || self.pending.values().any(|pending| matches!(pending, Pending::Resolve(_) | Pending::Navigate))
     }
 
     // The draft and the seam
@@ -1882,6 +1893,9 @@ impl Client {
             })
             .collect();
         let offered_at = frame.stamp;
+        if frame.events.iter().any(|event| matches!(event, Event::Selection { cause: calc_skin::SelectionCause::Open, .. })) {
+            self.landing = false;
+        }
         let look = frame.events.iter().rev().find_map(|event| match event {
             Event::TryOn(offer) => Some(offer.clone()),
             _ => None,
@@ -1947,6 +1961,7 @@ impl Client {
             // Nothing drafted against the old workbook can be applied to the new one.
             changes.edit = self.edit.take().is_some() || !self.held.is_empty();
             self.held.clear();
+            self.landing = false;
             changes.seam = self.seam.take().is_some();
             self.macro_views.clear();
             // The mark was on a sheet of the old workbook. The status is the application's, and stays.
@@ -2115,6 +2130,10 @@ impl Client {
                 self.refuse(reason)
             }
             (Pending::Select { .. } | Pending::Navigate, Ok(_)) => Changes::default(),
+            (Pending::Navigate, Err(reason)) => {
+                self.landing = false;
+                self.refuse(reason)
+            }
             (_, Err(reason)) => self.refuse(reason),
             (_, Ok(_)) => self.refuse(Refusal::Transport("Unexpected workbook reply".into())),
         }

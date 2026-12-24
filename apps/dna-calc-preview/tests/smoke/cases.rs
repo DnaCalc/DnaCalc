@@ -26119,6 +26119,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // The keys after F5 went into the cell while the dialog was opening, and those after its OK were lost.
+    Case {
+        name: "Classic keeps keys in order through Go To and into the cell it goes to",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "22\u{e007}\u{e035}D6\u{e007}8\u{e004}"),
+            Action::Wait(Check::Text("[data-cell=D6]", "8")),
+            Action::Wait(Check::Value("name-box", "E6")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C3]", "22"),
+            Check::Text("[data-cell=C4]", ""),
+            Check::Absent("[data-dialog]"),
+        ],
+    },
+    // The closing cell editor took Ctrl+Z, and what followed an Undo went into the cell from before it.
+    Case {
+        name: "Classic undoes an entry at once and enters the next one where Undo went",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "8\u{e007}9\u{e007}\u{e009}z\u{e000}7\u{e004}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "7")),
+            Action::Wait(Check::Value("name-box", "D4")),
+        ],
+        checks: &[Check::Text("[data-cell=C3]", "8"), Check::Text("[data-cell=C5]", "")],
+    },
     // dc-1eqyi: a view that came with DNA Calc is changed in place, and Manage views brings it back.
     Case {
         name: "Grid - Retro is changed in place, Manage views says so, and Undo customization brings it back at Apply",
@@ -26168,7 +26196,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 684;
+const DIALOG_CASES: usize = 686;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30783,5 +30811,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-alt-in-turn", 680),
     dialog_single_case("classic-address-after-entries", 681),
     dialog_single_case("classic-filter-undo", 682),
-    dialog_single_case("customized-view", 683),
+    dialog_single_case("classic-go-to-in-turn", 683),
+    dialog_single_case("classic-undo-in-turn", 684),
+    dialog_single_case("customized-view", 685),
 ];

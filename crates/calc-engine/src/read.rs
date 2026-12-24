@@ -1160,6 +1160,8 @@ pub(crate) struct Progress {
     /// The versions of areas already walked, which every change below keeps true.
     pub(crate) spans: crate::span_memo::SpanMemo,
     observations: Mutex<ObservationSnapshots>,
+    /// The lines its exact lookups have searched.
+    pub(crate) lines: crate::lines::Lines,
     /// What happened to each node since [`Progress::keep_journal`], for the segment index.
     journal: Option<Vec<(NodeId, Standing)>>,
 }
@@ -1188,6 +1190,7 @@ impl Progress {
             footprints: BTreeMap::new(),
             spans: crate::span_memo::SpanMemo::default(),
             observations: Mutex::default(),
+            lines: Default::default(),
             journal: None,
         }
     }
@@ -1206,7 +1209,12 @@ impl Progress {
     pub(crate) fn reserve_slots(&mut self, slots: usize) {
         self.staged.reserve_dense(slots);
     }
+    /// A value an evaluation read may be another from now on: a spill's area changed.
+    pub(crate) fn forget_lines(&mut self) {
+        self.lines.forget();
+    }
     pub(crate) fn schedule(&mut self, node: NodeId) {
+        self.lines.forget();
         if !self.is_scheduled(node) {
             self.scheduled += 1;
         }
@@ -1242,6 +1250,10 @@ impl Progress {
     }
 
     pub(crate) fn stage(&mut self, node: NodeId, result: FormulaResult) {
+        // The first result of a scheduled node replaces none: until now no read of it had a value.
+        if self.status(node) != SCHEDULED {
+            self.lines.forget();
+        }
         // A waiting formula's first result changes no area held: none holds a waiting formula.
         if self.status(node) != SCHEDULED {
             self.spans.clear();
@@ -1253,6 +1265,7 @@ impl Progress {
     }
     /// Exclusion retains the published seed and its unmet requirement; it stages nothing.
     pub(crate) fn exclude(&mut self, node: NodeId) {
+        self.lines.forget();
         if self.is_scheduled(node) {
             self.scheduled -= 1;
         }
@@ -1470,6 +1483,23 @@ pub(crate) struct WorkbookReader<'a> {
     pub(crate) prior_blank_read: Option<&'a Cell<bool>>,
     pub(crate) manual_entry: bool,
     iterative: Option<&'a RefCell<crate::recalc::IterativeReads>>,
+    /// The recalculation's searched lines, for the reader of a formula's own evaluation, and
+    /// whether that formula may read a cell otherwise than others do (its own spill's cells are
+    /// blank to it, its anchor 0), so that its lines are its own.
+    pub(crate) lines: Option<(&'a crate::lines::Lines, bool)>,
+}
+
+/// What reading a cell leaves beside its value, each as it was before a read that an index makes.
+#[derive(Default, PartialEq)]
+struct ReadEffects {
+    uncomputed: Option<(CellKey, NodeId)>,
+    external: bool,
+    denial: Option<calc_fml::ReadDenial>,
+    boundary: Option<calc_fml::ReadDenial>,
+    boundary_used: bool,
+    kept: bool,
+    spill_anchor: bool,
+    prior_blank: bool,
 }
 
 impl<'a> WorkbookReader<'a> {
@@ -1488,6 +1518,7 @@ impl<'a> WorkbookReader<'a> {
             prior_blank_read: None,
             manual_entry: false,
             iterative: None,
+            lines: None,
         }
     }
 
@@ -1497,6 +1528,76 @@ impl<'a> WorkbookReader<'a> {
     ) -> Self {
         self.iterative = evidence;
         self
+    }
+
+    /// Puts `effects` in the place of those the reads so far left, which it returns.
+    fn swap_effects(&self, effects: ReadEffects) -> ReadEffects {
+        fn swap<T: Default>(cell: Option<&Cell<T>>, value: T) -> T {
+            cell.map(|cell| cell.replace(value)).unwrap_or_default()
+        }
+        ReadEffects {
+            uncomputed: self.uncomputed.replace(effects.uncomputed),
+            external: self.external.replace(effects.external),
+            denial: self.denial.replace(effects.denial),
+            boundary: swap(self.view.boundary, effects.boundary),
+            boundary_used: swap(self.view.boundary_used, effects.boundary_used),
+            kept: swap(self.view.kept.map(|(_, read)| read), effects.kept),
+            spill_anchor: swap(self.spill_anchor_read, effects.spill_anchor),
+            prior_blank: swap(self.prior_blank_read, effects.prior_blank),
+        }
+    }
+
+    /// Reads the cells of `area`, one row or one column, that `line` has not read, until `key` is
+    /// found in a search from the start, adding them to it. `false` when the line cannot answer:
+    /// a cell's value is not there yet or cannot be indexed, or reading it did more than give a
+    /// value. The caller then reads the area itself, and that read has those effects.
+    fn read_on(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        area: GridArea,
+        lines: &crate::lines::Lines,
+        line: &mut crate::lines::Line,
+        key: &calc_fml::ExactKey<'_>,
+    ) -> bool {
+        let (first, from) = (area.first(), line.covered() as u32);
+        let next = if area.row_count() == 1 {
+            CellKey::new(area.sheet(), first.row(), first.column() + from)
+        } else {
+            CellKey::new(area.sheet(), first.row() + from, first.column())
+        };
+        let rest = GridArea::new(next.expect("a cell of the area"), area.last())
+            .expect("the rest of the area");
+        let before = self.swap_effects(ReadEffects::default());
+        let mut answers = true;
+        self.read_area(request, rest, &mut |run| {
+            let met = match run {
+                CellRun::Values(values) if lines.admit(values.len()) => line.values(values, key),
+                CellRun::Blank(len) => {
+                    line.blank(len);
+                    calc_fml::Indexed::Absent
+                }
+                CellRun::Values(_) | CellRun::Missing(_) => calc_fml::Indexed::Undecided,
+            };
+            match met {
+                calc_fml::Indexed::Undecided => {
+                    answers = false;
+                    ControlFlow::Break(())
+                }
+                calc_fml::Indexed::At(_) if !key.from_end() => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            }
+        });
+        let left = self.swap_effects(before);
+        if answers && left == ReadEffects::default() {
+            return true;
+        }
+        if left.uncomputed.is_some() {
+            // A formula not calculated yet: the line starts again once it is.
+            *line = Default::default();
+        } else {
+            line.close();
+        }
+        false
     }
 
     fn iterative_read(&self, source: CellKey, kind: crate::contract::IterationReadKind) {
@@ -1857,19 +1958,22 @@ impl<'a> WorkbookReader<'a> {
         } else {
             self.view.standing_at(node, at)
         };
-        if matches!(standing, NodeStanding::Pending | NodeStanding::Staged(_))
-            && let Some(sweep) = self.view.iterates.filter(|sweep| sweep.contains(node))
-        {
-            let start = self
+        let swept = match (&standing, self.view.iterates) {
+            (NodeStanding::Pending | NodeStanding::Staged(_), Some(sweep)) => {
+                sweep.get(node).map(|value| (sweep, value))
+            }
+            _ => None,
+        };
+        if let Some((sweep, value)) = swept {
+            let reader = self
                 .view
                 .caller
-                .is_none_or(|reader| sweep.reads_start(self.view.state, node, reader));
-            if start {
-                let value = sweep.start(node);
-                if value.is_some() {
+                .map(|reader| crate::recalc::live_anchor(self.view.state, reader));
+            if reader.is_none_or(|reader| sweep.reads_start(at, reader)) {
+                if value.start.is_some() {
                     self.iterative_read(at, crate::contract::IterationReadKind::PriorPass);
                 }
-                return Ok(value);
+                return Ok(value.start.as_ref());
             }
             if matches!(standing, NodeStanding::Pending) {
                 // The reader is in the sweep whether or not this value has come.
@@ -1886,8 +1990,7 @@ impl<'a> WorkbookReader<'a> {
                 {
                     return Err(Unread::Kept);
                 }
-                if result.calculated().is_some()
-                    && self.view.iterates.is_some_and(|sweep| sweep.contains(node))
+                if result.calculated().is_some() && swept.is_some()
                 {
                     self.iterative_read(at, crate::contract::IterationReadKind::CurrentPass);
                 }
@@ -2555,6 +2658,48 @@ impl ReferenceReader for WorkbookReader<'_> {
         self.batch = batch;
     }
 
+    fn search_line(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        area: GridArea,
+        key: &calc_fml::ExactKey<'_>,
+    ) -> Option<calc_fml::reference::LineSearch> {
+        let (lines, own) = self.lines?;
+        // A pass of an iterating cycle changes values as it goes, and a link's cells are read
+        // with their own effects.
+        if self.view.iterates.is_some() || self.external_sheet(area.sheet()).is_some() {
+            return None;
+        }
+        let line = lines.searched(area, if own { Some(self.view.caller?) } else { None })?;
+        let mut line = line.lock().expect("no search panics");
+        if line.is_closed() {
+            return None;
+        }
+        let mut found = line.find(key);
+        if line.covered() < area.cell_count()
+            && (key.from_end() || found == calc_fml::Indexed::Absent)
+        {
+            if !self.read_on(request, area, lines, &mut line, key) {
+                return None;
+            }
+            found = line.find(key);
+        }
+        let at = match found {
+            calc_fml::Indexed::At(at) => Some(at),
+            calc_fml::Indexed::Absent => None,
+            calc_fml::Indexed::Undecided => return None,
+        };
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
+        crate::work_count::add(|work| work.indexed_searches += 1);
+        let (read, blanks) = line.read_to(at.filter(|_| !key.from_end()));
+        Some(calc_fml::reference::LineSearch {
+            at,
+            read,
+            blanks: blanks.iter().map(|run| (run.offset, run.len)).collect(),
+        })
+    }
+
     /// What SUBTOTAL and AGGREGATE leave out of `area`: the cells whose bound formula calls
     /// SUBTOTAL or AGGREGATE, and the rows the snapshot holds hidden, by hand or by a filter
     /// ([`calc_doc_model::Definitions::hidden_rows`]); a row the snapshot does not list is visible.
@@ -3120,20 +3265,20 @@ impl CachedReadLease {
             .collect();
         // An iterative callback observes the current sweep's scalar values,
         // including its own seed before its first evaluation.
-        let reads_start =
-            |node| iterates.is_some_and(|(sweep, reader)| {
-                sweep.contains(node) && sweep.reads_start(state, node, reader)
-            });
-        let swept = iterates.into_iter().flat_map(|(sweep, _)| {
-            sweep.members().map(move |node| (sweep, node))
-        });
-        for (sweep, node) in swept {
-            let value = if reads_start(node) { sweep.start(node) } else { sweep.now(node) };
+        let reads_start = |node| {
+            iterates.is_some_and(|(sweep, reader)| {
+                let at = |node| crate::recalc::live_anchor(state, node);
+                sweep.contains(node) && sweep.reads_start(at(node), at(reader))
+            })
+        };
+        for (node, value) in iterates.into_iter().flat_map(|(sweep, _)| sweep.iter()) {
+            let value = if reads_start(node) { &value.start } else { &value.now };
             let Some(record) = state.node(node) else {
                 continue;
             };
             let at = record.anchor();
             let nonscalar = value
+                .as_ref()
                 .is_some_and(|value| value.as_array().is_some())
                 || inputs
                     .definitions()

@@ -7,6 +7,9 @@
 //! grid that offers `dnacalcGrid.redraw()` is also compared with its own fresh drawing, and one that offers
 //! `dnacalcGrid.report()` has to draw every cell where the page's elements have it.
 //!
+//! One case in five is keys alone: they are pressed as fast as they go in one page and with a rest after each in a
+//! second one, and both pages must end alike.
+//!
 //! `tools/ui-fuzz` checks the rules beneath the page, a thousand times faster.
 
 use super::play::{Place, Press, decoded, keys, open, point, rest};
@@ -29,6 +32,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const LONGEST: usize = 12;
+/// How many things a hurried person does in a case.
+const HURRIED: usize = 7;
 /// How long a case may be made smaller.
 const SMALLER: Duration = Duration::from_secs(60);
 /// How far apart two edges may be and still be one, in page pixels.
@@ -69,6 +74,10 @@ enum Step {
     /// Opens a dialog, with Control and a key or by the ribbon's places, uses what `turns` picks in it, and leaves
     /// it with Escape. A turn of 0 is the Tab key.
     Dialog { open: String, turns: Vec<u64> },
+    /// Only as the first step: all others are `Keys`, pressed fast in one page and slowly in another.
+    Hurry,
+    /// Keys one after another with the modifiers held.
+    Keys { with: String, keys: String },
 }
 
 const TEXTS: &[&str] = &[
@@ -120,6 +129,27 @@ fn step(choices: &mut Choices) -> Step {
     }
 }
 
+/// What a hurried person presses without looking: entries, moves, formats, Undo, copies, the ribbon and Go To.
+fn hurried(choices: &mut Choices) -> Vec<Step> {
+    let keys = |with: &str, keys: &str| Step::Keys { with: with.to_owned(), keys: keys.to_owned() };
+    let number = choices.below(90) + 10;
+    match choices.below(24) {
+        0..=6 => vec![keys("", &format!("{number}{ENTER}"))],
+        7 | 8 => vec![keys("", &format!("{number}\u{E004}"))],
+        9 => vec![keys("", &format!("=1+{number}{ENTER}"))],
+        10..=12 => vec![keys("", *choices.pick(&["\u{E013}", "\u{E015}", "\u{E012}", "\u{E014}"]))],
+        13 | 14 => vec![keys("\u{E008}", *choices.pick(&["\u{E015}", "\u{E014}", "\u{E013}"]))],
+        15 => vec![keys("\u{E009}", *choices.pick(&["b", "i", "5"]))],
+        16 => vec![keys("", "\u{E017}")],
+        17 | 18 => vec![keys("\u{E009}", "z")],
+        19 => vec![keys("\u{E009}", "y")],
+        20 => vec![keys("\u{E009}", "c"), keys("", "\u{E015}"), keys("\u{E009}", "v"), keys("", ESCAPE)],
+        21 => vec![keys("", &format!("{F2}{}{ENTER}", number % 10))],
+        22 => vec![keys("", *choices.pick(&["\u{E00A}h1", "\u{E00A}hac"]))],
+        _ => vec![keys("", &format!("\u{E035}{}{ENTER}", *choices.pick(&["B3", "D6", "C2"])))],
+    }
+}
+
 /// What the page shows, in page pixels. Only cells that can be pointed at are listed: not those under frozen panes
 /// or outside the grid's window.
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -143,6 +173,18 @@ struct Seen {
     misdrawn: Option<String>,
     painted: bool,
 }
+
+/// The active cell, the selection, an open entry or dialog, and each filled cell with its bold, italic and centring.
+const OUTCOME: &str = r"
+const probe = window.__dnaProbe(), all = {};
+for (const cell of document.querySelectorAll('[data-dnacalc=grid] td[data-cell]')) {
+  const look = getComputedStyle(cell), text = cell.textContent.trim();
+  const format = `${+look.fontWeight > 500 ? ' bold' : ''}${look.fontStyle === 'italic' ? ' italic' : ''}${look.textAlign === 'center' ? ' centred' : ''}`;
+  if (text || format) all[cell.dataset.cell] = text + format;
+}
+return {...all, changes: probe.seam, active: probe.active, mode: probe.mode, draft: probe.draft ?? null, dialog: !!probe.dialog,
+  selected: [...document.querySelectorAll('[data-dnacalc=grid] td[aria-selected=true]')].map(cell => cell.dataset.cell).join(' ')};
+";
 
 /// A cell's row and column, and its left, top, right and bottom edges.
 #[derive(Clone, Debug, Deserialize)]
@@ -191,7 +233,8 @@ if (own?.painted) for (const {row, column, merged, edges: [left, top, right, bot
 const chosen = [...grid.querySelectorAll('td[data-cell][aria-selected=true]')].map(e => /^([A-Z]+)(\d+)$/.exec(e.dataset.cell)).filter(Boolean)
     .map(name => [Number(name[2]), number(name[1])]);
 const ends = (pick, axis) => pick(...chosen.map(at => at[axis]));
-const range = (chosen.length ? [ends(Math.min, 0), ends(Math.min, 1), ends(Math.max, 0), ends(Math.max, 1)] : null);
+// A window of very many cells is shown by the picture alone: which of its cells are selected can't be read here.
+const range = (chosen.length && !grid.querySelector('td.dna-waiting') ? [ends(Math.min, 0), ends(Math.min, 1), ends(Math.max, 0), ends(Math.max, 1)] : null);
 const shown = r => r.width > 0 && r.height > 0;
 const editor = [...grid.querySelectorAll('.dna-inline-editor')].map(e => e.getBoundingClientRect()).find(shown);
 const bar = a => document.querySelector(`[data-sheet-scroll=${a}]`);
@@ -391,6 +434,23 @@ impl Page<'_> {
         }
     }
 
+    /// What keys can change, after nothing has moved for a second.
+    fn outcome(&self) -> Result<BTreeMap<String, Value>, Stop> {
+        let (started, mut last, mut since) = (Instant::now(), BTreeMap::new(), Instant::now());
+        while since.elapsed() < Duration::from_secs(1) || last["changes"] != json!("idle") {
+            let now = self.session.script(OUTCOME)?;
+            let now: BTreeMap<String, Value> = serde_json::from_value(now.clone()).map_err(|why| Stop::Browser(format!("{why}: {now}")))?;
+            if now != last {
+                (last, since) = (now, Instant::now());
+            }
+            if started.elapsed() > Duration::from_secs(20) {
+                return Err(broken("the page settles", format!("after 20 seconds it still says {last:?}")));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Ok(last)
+    }
+
     /// Clicks on the ribbon's places. A button is off while something is typed, and not there in a narrow window.
     fn ribbon<'p>(&self, mut places: impl Iterator<Item = &'p str>) -> Result<bool, Stop> {
         if places.all(|place| point(self.session, &Press::Click, &Place::Css(format!("[data-node='{place}']"))).is_ok()) {
@@ -517,6 +577,8 @@ impl Page<'_> {
                 }
             }
             Step::Open(name) => open(self.session, name)?,
+            Step::Hurry => return Ok(false),
+            Step::Keys { with, keys: all } => keys(self.session, with, all.chars().map(String::from))?,
             Step::EditAndLeave => {
                 // F2 in an entry that is still open only changes how its arrow keys work.
                 if before.entering {
@@ -711,6 +773,15 @@ impl Seen {
     }
 }
 
+/// Where two outcomes differ, the first of each pair from the fast keys.
+fn unlike(fast: &BTreeMap<String, Value>, slow: &BTreeMap<String, Value>) -> Option<String> {
+    let names: std::collections::BTreeSet<_> = fast.keys().chain(slow.keys()).collect();
+    let say = |of: Option<&Value>| of.map_or("nothing".to_owned(), Value::to_string);
+    let all: Vec<_> = names.into_iter().filter(|name| fast.get(*name) != slow.get(*name))
+        .map(|name| format!("{name} is {}, slowly {}", say(fast.get(name)), say(slow.get(name)))).collect();
+    (!all.is_empty()).then(|| all.join("; "))
+}
+
 fn name(row: u32, mut column: u32) -> String {
     let mut letters = String::new();
     while column > 0 {
@@ -830,8 +901,47 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// The keys in a fresh page, with a rest after each or without, and what they left.
+    fn pressed(&self, steps: &[Step], rests: bool) -> Result<BTreeMap<String, Value>, Stop> {
+        self.start()?;
+        for step in steps {
+            let Step::Keys { with, keys: all } = step else { continue };
+            if !rests {
+                keys(self.page.session, with, all.chars().map(String::from))?;
+                continue;
+            }
+            for key in all.chars() {
+                keys(self.page.session, with, std::iter::once(key.to_string()))?;
+                self.page.settle()?;
+            }
+        }
+        self.page.outcome()
+    }
+
+    /// Fast and slow keys do the same.
+    fn both_speeds(&self, steps: &[Step]) -> Result<Option<Broken>, String> {
+        let ended = |rests| match self.pressed(steps, rests) {
+            Ok(outcome) => Ok(Ok(outcome)),
+            Err(Stop::Broken(broken)) => Ok(Err(broken)),
+            Err(Stop::Browser(why)) => Err(why),
+        };
+        let (fast, slow) = match (ended(false)?, ended(true)?) {
+            (Ok(fast), Ok(slow)) => (fast, slow),
+            (Err(broken), _) | (_, Err(broken)) => return Ok(Some(broken)),
+        };
+        self.tally.borrow_mut().entry("Hurry".to_owned()).and_modify(|(times, _)| *times += 1).or_insert((1, 0));
+        Ok(unlike(&fast, &slow).map(|detail| Broken { rule: "fast keys do what slow ones do", detail, pictures: Vec::new() }))
+    }
+
     /// Runs steps in a fresh page until a rule breaks.
-    fn steps(&self, next: impl Iterator<Item = Step>) -> Result<(Vec<Step>, Option<Broken>), String> {
+    fn steps(&self, mut next: impl Iterator<Item = Step>) -> Result<(Vec<Step>, Option<Broken>), String> {
+        let first = next.next();
+        if first == Some(Step::Hurry) {
+            let steps: Vec<Step> = first.into_iter().chain(next).collect();
+            let broken = self.both_speeds(&steps)?;
+            return Ok((steps, broken));
+        }
+        let next = first.into_iter().chain(next);
         self.start()?;
         let mut done = Vec::new();
         for step in next {
@@ -886,13 +996,22 @@ impl Run<'_> {
         while began.elapsed() < Duration::from_secs(seconds) {
             let mut choices = Choices::random(Rng::from_seed(rng.next_u64()));
             let mut length = 0;
-            let next = std::iter::from_fn(|| {
+            let mut hurry = Vec::new();
+            if choices.below(5) == 0 {
+                hurry.push(Step::Hurry);
+                hurry.extend((0..HURRIED).flat_map(|_| hurried(&mut choices)));
+            }
+            let alone = !hurry.is_empty();
+            let next = hurry.into_iter().chain(std::iter::from_fn(|| {
+                if alone {
+                    return None;
+                }
                 length += 1;
                 if length == 1 && choices.below(3) == 0 {
                     return Some(Step::Open((*choices.pick(BOOKS)).to_owned()));
                 }
                 (length <= LONGEST).then(|| step(&mut choices))
-            });
+            }));
             let (steps, broken) = self.steps(next)?;
             cases += 1;
             count += steps.len();
@@ -999,6 +1118,15 @@ mod tests {
         assert_eq!(seen(vec![[120.0, 40.0, 240.0, 60.0], [120.0, 60.0, 240.0, 80.0]]).misplaced_box(), None);
         let shifted = seen(vec![[120.0, 46.0, 240.0, 86.0]]).misplaced_box().expect("it is shifted");
         assert!(shifted.starts_with("first cell B2"), "{shifted}");
+    }
+
+    /// Native-only: the harness runs only natively.
+    #[test]
+    fn a_lost_key_is_noticed() {
+        let end = |cells: &[(&str, &str)]| cells.iter().map(|(name, text)| ((*name).to_owned(), json!(text))).collect();
+        assert_eq!(unlike(&end(&[("B2", "5")]), &end(&[("B2", "5")])), None);
+        let lost = unlike(&end(&[("B2", "5")]), &end(&[("B2", "57"), ("B3", "1")]));
+        assert_eq!(lost.as_deref(), Some("B2 is \"5\", slowly \"57\"; B3 is nothing, slowly \"1\""));
     }
 
     /// Native-only: the harness runs only natively.

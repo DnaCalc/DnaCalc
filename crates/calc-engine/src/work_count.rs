@@ -22,6 +22,8 @@ pub struct SpillWork {
     pub placement_checks: u64,
     /// Reads of one cell, as the final reference's placement check reads its area.
     pub cell_reads: u64,
+    /// Exact lookups answered from the index of a line searched before.
+    pub indexed_searches: u64,
     /// Lookups of an evaluation's reads among the reads already stamped.
     pub stamp_lookups: u64,
 }
