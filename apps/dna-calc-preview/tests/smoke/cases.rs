@@ -26500,6 +26500,46 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
         ],
     },
+    Case {
+        name: "Options calculates with the last digits of an Intel computer, and of an AMD one, and remembers it",
+        actions: &[
+            Action::Click("[data-cell=B5]"),
+            Action::Into("formula-bar", "=MOD((LN(14971650289+519538/2^19)-23)*2^48,1000)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B5]", "950")),
+            Action::Click("[data-cell=B5]"),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.processor']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.processor']"),
+            Action::Wait(Check::Rendered("[data-dialog='processor'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("a browser cannot offer its own processor, and AMD is in use", "(() => { \
+                const list = document.querySelector(\"[data-field='processor.as']\"); \
+                return list.value === 'amd' && [...list.options].map(choice => choice.value).join() === 'amd,intel'; })()")),
+            Action::Choose("[data-field='processor.as']", "intel"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='processor']")),
+            Action::Wait(Check::Text("[data-cell=B5]", "949")),
+            Action::Wait(Check::Js("the workbook is not edited by it, and the choice is a personal setting",
+                "__dnaProbe().stamp.model === 1 && localStorage.getItem('dnacalc.processor') === 'intel'")),
+            Action::Reload,
+            Action::Click("[data-cell=B6]"),
+            Action::Into("formula-bar", "=MOD((LN(14971650289+519538/2^19)-23)*2^48,1000)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B6]", "949")),
+            Action::Click("[data-cell=B6]"),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.processor']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.processor']"),
+            Action::Wait(Check::Rendered("[data-dialog='processor'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='processor.as']", "amd"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("[data-cell=B6]", "950")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("the choice is put back", "(localStorage.removeItem('dnacalc.processor'), true)"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -26512,7 +26552,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 692;
+const DIALOG_CASES: usize = 693;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31136,4 +31176,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-list-in-turn", 689),
     dialog_single_case("customized-map", 690),
     dialog_single_case("customized-notebook", 691),
+    dialog_single_case("processor-option", 692),
 ];

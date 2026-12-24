@@ -199,6 +199,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         Operation::EnableFileMacros { .. } | Operation::RunMacro { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
         // These leave the workbook as it is.
         Operation::SetMacroSecurity(_)
+        | Operation::SetProcessor(_)
         | Operation::Propose(_)
         | Operation::Say { .. }
         | Operation::AdmitAgent { .. }
@@ -424,6 +425,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         | Operation::CalculateRebuild
         | Operation::CalculateObserved => "Calculate",
         Operation::SetCalculation(_) => "Calculation options",
+        Operation::SetProcessor(_) => "Processor",
         Operation::RefreshAll { .. } => "Refresh All",
         Operation::CancelCalculation => "Cancel calculation",
         Operation::ToggleGridlines { .. } => "Gridlines",

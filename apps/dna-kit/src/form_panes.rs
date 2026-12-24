@@ -108,11 +108,8 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
     // Escape gives the keys back to the sheet. An open list takes it first.
     let on_key = Callback::new(move |(input, _): (KeyInput, Option<String>)| {
         let leaves = input.key == "Escape";
-        if leaves
-            && let Some(stage) = document().query_selector(".dna-book-stage").ok().flatten()
-            && let Ok(stage) = stage.dyn_into::<web_sys::HtmlElement>()
-        {
-            let _ = stage.focus();
+        if leaves {
+            to_sheet();
         }
         leaves
     });
@@ -138,6 +135,15 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
     }
 }
 
+/// Give the keys to the sheet.
+fn to_sheet() {
+    if let Some(stage) = document().query_selector(".dna-book-stage").ok().flatten()
+        && let Ok(stage) = stage.dyn_into::<web_sys::HtmlElement>()
+    {
+        let _ = stage.focus();
+    }
+}
+
 /// The frame with an add-in's web page. `port` becomes this side of its channel.
 fn web_page(page: String, title: Memo<String>, port: StoredValue<Option<MessagePort>, LocalStorage>, said: Callback<String>) -> AnyView {
     // What the page's script has, before any of its own: the messages of Microsoft's WebView2, so that a page made
@@ -156,6 +162,8 @@ fn web_page(page: String, title: Memo<String>, port: StoredValue<Option<MessageP
         };
         webview.postMessage = value => port.postMessage(JSON.stringify(value) ?? "null");
         port.onmessage = ({ data }) => { if (listens && !early.length) hear(data); else early.push(data); };
+        // Escape gives the keys back to the sheet, unless the page used it. The page's own messages are texts.
+        addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented) port.postMessage(null); });
         (window.chrome ??= {}).webview = webview;
     })();"#;
     let Some((address, channel)) = frame_address().zip(MessageChannel::new().ok()) else {
@@ -164,6 +172,8 @@ fn web_page(page: String, title: Memo<String>, port: StoredValue<Option<MessageP
     let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
         if let Some(text) = event.data().as_string() {
             said.run(text);
+        } else {
+            to_sheet();
         }
     });
     let ours = channel.port1();

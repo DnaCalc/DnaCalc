@@ -181,6 +181,7 @@
   "classic.print-scale": "Scales the printed sheet to the percentage in the argument, 10 to 400. The argument more opens Page Setup.",
   "classic.print-selection": "Opens the print preview of the selected cells only.",
   "classic.print-titles": "Opens Page Setup on its Sheet tab, where the rows and columns to repeat are set.",
+  "classic.processor": "Opens Processor: calculate with the last digits of this computer's processor, of AMD's or of Intel's. All workbooks are calculated again, and no file keeps the choice.",
   "classic.protect-sheet": "Opens Protect Sheet for the active sheet. On a protected sheet it unprotects, asking for the password when there is one.",
   "classic.protect-workbook": "Opens Protect Workbook for the workbook's structure. On a protected workbook it unprotects, asking for the password when there is one.",
   "classic.remove-duplicates": "Opens Remove Duplicates, which removes the rows of a range or table that show the same as a row above them in the chosen columns.",

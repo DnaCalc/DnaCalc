@@ -53,6 +53,7 @@ pub mod number_format;
 pub mod page_setup;
 pub(crate) mod paste_name;
 pub mod sparklines;
+pub mod processor;
 pub mod protection;
 pub mod review;
 pub mod sheet_tabs;
@@ -124,6 +125,7 @@ pub const FAMILIES: &[&Family] = &[
     &fill_series::FAMILY,
     &zoom::FAMILY,
     &custom_lists::FAMILY,
+    &processor::FAMILY,
     &customize_toolbar::FAMILY,
     &customize_ribbon::FAMILY,
     &sheet_tabs::MOVE_COPY_FAMILY,

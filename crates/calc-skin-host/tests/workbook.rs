@@ -5824,6 +5824,38 @@ fn dc_sei2d__calculation_options_are_told_followed_and_saved() {
     assert_eq!(total(), "12");
 }
 
+/// The processor is chosen for the application: a page's workbook is calculated again, manual calculation or not, and
+/// no file is changed by it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_vnkxi__the_processor_is_chosen_and_the_formulas_follow() {
+    use calc_skin::Processor::{Amd, Intel, This};
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let facts = || ask(&port(&host), query::Summary).processor.unwrap();
+    // LN of this number has another last bit on AMD's processors than on Intel's.
+    let differs = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(2), at(2))) }).cells.remove(0).text;
+    let first = facts();
+    assert_eq!(first.in_use, if first.this_available { This } else { Amd });
+    operator.run(Operation::SetCalculation(calc_skin::CalculationMode::Manual)).unwrap();
+    let cells = vec![
+        enter(at(1), "=14971650289+519538/2^19"),
+        enter(at(2), "=MOD((LN(A1)-23)*2^48,1000)"),
+    ];
+    operator.commit(batch(1, cells)).unwrap();
+    let model = operator.run(Operation::SetProcessor(Intel)).unwrap().model;
+    assert_eq!(facts().in_use, Intel);
+    let intel = differs();
+    let after = operator.run(Operation::SetProcessor(Amd)).unwrap();
+    assert_eq!((facts().in_use, after.model), (Amd, model));
+    assert_ne!(differs(), intel);
+    match operator.run(Operation::SetProcessor(This)) {
+        Ok(_) => assert_eq!(facts(), first),
+        Err(_) => assert!(!first.this_available && facts().in_use == Amd),
+    }
+}
+
 /// An opened rule's format is edited in one part, and the rest stays as the file has it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -11616,8 +11648,50 @@ fn dc_p1ef1__a_table_follows_what_is_typed_in_its_header_and_total_rows() {
     assert_eq!((text(&again, 13, 4), text(&again, 13, 2), text(&again, 4, 4)), (shown, "All customers".into(), "Amount".into()));
     send(&host, 9, clear(13, 4)).unwrap();
     assert_eq!((total(&host, 3), text(&host, 13, 4)), ((None, None), String::new()));
-    // Other formulas have no place in the table yet (dc-p1ef1.2).
-    assert!(send(&host, 10, enter(13, 4, "=MAX([Amount])/2")).is_err());
+    // A formula of its own and a number, as Excel 16.0.20625 keeps them (24 December 2026).
+    let part = |host: &SkinHost| {
+        let package = calc_doc::open(Arc::new(calc_doc::MemorySource::new(saved(host))), &calc_doc::OpenPolicy::default()).unwrap();
+        String::from_utf8(package.package().read_part(&table(host).part).unwrap()).unwrap()
+    };
+    send(&host, 10, enter(13, 4, "5")).unwrap();
+    assert_eq!((total(&host, 3), text(&host, 13, 4).as_str()), ((None, Some("5".into())), "5"));
+    assert!(part(&host).contains("totalsRowLabel=\"5\""));
+    send(&host, 10, enter(13, 4, "=SUM(D5:D12)")).unwrap();
+    let sum = text(&host, 13, 4);
+    assert!(part(&host).contains(">SUM(D5:D12)</totalsRowFormula>"), "{}", part(&host));
+    send(&host, 10, enter(13, 4, "=MAX([Amount])/2")).unwrap();
+    assert_eq!((total(&host, 3), formula(&host, 13, 4).as_str()), ((Some("custom".into()), None), "MAX(Jobs[Amount])/2"));
+    let half = text(&host, 13, 4);
+    let again = open(saved(&host));
+    for host in [&host, &again] {
+        // It lives through a new name of its column, a row more, and the total row off and on again.
+        send(host, 10, enter(4, 4, "Worth")).unwrap();
+        send(host, 10, ModelChange::ShiftTable { selected: Area(key(7, 1), key(7, 1)), shift: TableShift::RowsAbove }).unwrap();
+        let row = |on| ModelChange::ChangeTable { at: key(5, 1), change: calc_skin::TableEdit::Set { option: calc_skin::TableOption::TotalRow, on } };
+        send(host, 10, row(false)).unwrap();
+        assert_eq!(text(host, 14, 4), "");
+        assert!(part(host).contains(">MAX(Jobs[Worth])/2</totalsRowFormula>"), "{}", part(host));
+        send(host, 10, row(true)).unwrap();
+        assert_eq!((formula(host, 14, 4).as_str(), text(host, 14, 4)), ("MAX(Jobs[Worth])/2", half.clone()));
+        // References to cells follow the row too, in the cell and in the file.
+        send(host, 10, enter(14, 4, "=SUM(D5:D13)")).unwrap();
+        assert_eq!(text(host, 14, 4), sum);
+        send(host, 10, ModelChange::ShiftTable { selected: Area(key(7, 1), key(7, 1)), shift: TableShift::RowsAbove }).unwrap();
+        assert_eq!(formula(host, 15, 4), "SUM(D5:D14)");
+        assert!(part(host).contains(">SUM(D5:D14)</totalsRowFormula>"), "{}", part(host));
+        for _ in 0..6 {
+            host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+        }
+        assert_eq!((formula(host, 13, 4).as_str(), text(host, 4, 4).as_str()), ("MAX(Jobs[Amount])/2", "Amount"));
+    }
+    send(&host, 10, clear(13, 4)).unwrap();
+    assert!(!part(&host).contains("totalsRowFormula"));
+    // A header that is no text gets what the cell would have shown, and a formula's is 0, as Excel makes it.
+    for (typed, name) in [("5%", "5%"), ("1,000", "1,000"), ("24 Dec 2026", "24-Dec-26"), ("=1+1", "0"), ("=A5", "0"), ("true", "TRUE")] {
+        let fresh = open(include_bytes!("fixtures/jobs-list.xlsx").to_vec());
+        send(&fresh, 1, enter(4, 3, typed)).unwrap();
+        assert_eq!((table(&fresh).columns[2].as_str(), text(&fresh, 4, 3).as_str()), (name, name), "{typed}");
+    }
 
     // A formula fills an empty column, from whichever row it is typed in, and one undo takes back the fill alone.
     let undo = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));

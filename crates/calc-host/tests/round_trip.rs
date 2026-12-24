@@ -23879,19 +23879,14 @@ fn dc_971p_41__imported_custom_totals_and_linked_tables_keep_their_source() {
         });
         let mut book = session(&augmented);
         let s = book.host().sheets()[0].id();
-        assert!(book.host().model().definitions().tables()[0].opaque);
+        // A total's own formula is modelled since dc-p1ef1.2, so only the linked table stays closed.
+        assert_eq!(book.host().model().definitions().tables()[0].opaque, linked);
         let revision = book.host().revision();
-        assert!(
-            !table_action(
-                &mut book,
-                T::Resize {
-                    part: part.clone(),
-                    area: GridArea::new(at(s, "A1"), at(s, "B4")).unwrap()
-                }
-            )
-            .accepted()
-        );
-        assert_eq!(book.host().revision(), revision);
+        let longer = T::Resize { part: part.clone(), area: GridArea::new(at(s, "A1"), at(s, "B4")).unwrap() };
+        assert_eq!(table_action(&mut book, longer).accepted(), !linked);
+        if linked {
+            assert_eq!(book.host().revision(), revision);
+        }
         assert!(
             !book
                 .dispatch(SkinIntent::EditAxis(
@@ -23899,8 +23894,10 @@ fn dc_971p_41__imported_custom_totals_and_linked_tables_keep_their_source() {
                 ))
                 .accepted()
         );
+        // A function that this layer can't write, or a formula of its own without the formula.
         let mut raw = book.host().model().definitions().tables().to_vec();
-        raw[0].totals_functions[0] = Some("sum".into());
+        raw[0].totals_functions[0] = Some(if linked { "sum" } else { "custom" }.into());
+        raw[0].totals_functions[1] = (!linked).then(|| "custom".into());
         assert!(
             !book
                 .dispatch(SkinIntent::Edit {

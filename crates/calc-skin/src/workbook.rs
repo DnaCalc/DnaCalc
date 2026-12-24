@@ -688,6 +688,9 @@ pub struct WorkbookSummary {
     /// When the workbook calculates by itself. New in 1.30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculation: Option<CalculationMode>,
+    /// Whose processor's last digits the application calculates. New in 1.67.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processor: Option<ProcessorFacts>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -706,6 +709,24 @@ pub enum CalculationMode {
     /// Excel's Partial: every change but those of data tables.
     ExceptTables,
     Manual,
+}
+
+/// Whose processor's last digits calculations have. Excel's own answers differ in the last digit between Intel and
+/// AMD, because four of the processor's instructions do. New in 1.67.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Processor {
+    /// The one of the computer that calculates, as in Excel.
+    This,
+    Intel,
+    Amd,
+}
+
+/// The processor choice of the application now. New in 1.67.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessorFacts {
+    pub in_use: Processor,
+    /// Whether [`Processor::This`] can be chosen: not in a browser, which does not reach those instructions.
+    pub this_available: bool,
 }
 
 /// Authored changes compared with the open workbook.
@@ -3010,6 +3031,9 @@ pub enum Operation {
     CancelCalculation,
     /// Formulas > Calculation Options. New in 1.30.
     SetCalculation(CalculationMode),
+    /// Calculate as this processor in every workbook of the application, open now or later. No file keeps it.
+    /// New in 1.67.
+    SetProcessor(Processor),
     /// Data > Refresh All: every PivotTable reads its source again. New in 1.59.
     RefreshAll { workbook: WorkbookId },
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },

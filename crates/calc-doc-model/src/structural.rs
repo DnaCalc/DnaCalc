@@ -876,7 +876,7 @@ impl ModelRoot {
         }
         let mut tables = self.definitions().tables().to_vec();
         for table in &mut tables {
-            for formula in table.column_formulas.iter_mut().flatten() {
+            for formula in table.column_formulas.iter_mut().chain(&mut table.totals_formulas).flatten() {
                 text(formula);
             }
         }
@@ -1059,6 +1059,7 @@ mod tests {
             axis_opaque: false,
             column_formulas: vec![],
             column_formats: vec![],
+            totals_formulas: vec![],
             name: "T".into(),
             display_name: "T".into(),
             part: "t".into(),
@@ -1174,6 +1175,7 @@ fn edit_table_columns(
             cut(&mut table.totals_labels, a, b);
             cut(&mut table.column_formulas, a, b);
             cut(&mut table.column_formats, a, b);
+            cut(&mut table.totals_formulas, a, b);
         }
         crate::op::AxisChange::Insert => {
             if !(left < edit.first() && edit.first() <= right) {
@@ -1193,6 +1195,7 @@ fn edit_table_columns(
                 pad(&mut table.totals_labels, at + k);
                 pad(&mut table.column_formulas, at + k);
                 pad(&mut table.column_formats, at + k);
+                pad(&mut table.totals_formulas, at + k);
                 inserted.push((edit.first() + k as u32, name));
             }
         }
