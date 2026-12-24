@@ -596,6 +596,18 @@ pub struct ColumnEntryChoices {
     pub entries: Vec<crate::RawValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<ColumnFilterChoices>,
+    /// The functions of a table's total row, where the cell stands in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totals: Option<TotalChoices>,
+}
+
+/// What a cell in the total row of a table can calculate of its column.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalChoices {
+    /// The name of each function and what enters it. None empties the cell.
+    pub functions: Vec<(String, String)>,
+    /// The function that the cell has.
+    pub chosen: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

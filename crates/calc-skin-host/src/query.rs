@@ -145,6 +145,12 @@ fn column_entries(
     use_validation: bool,
     meter: &mut QueryWork,
 ) -> Result<query::ColumnEntryChoices, Refusal> {
+    if use_validation && let Some((functions, chosen)) = calc_host::total_choices(host, at) {
+        let functions = functions.into_iter().map(|(name, formula)| (name.to_owned(), formula)).collect();
+        let totals = Some(query::TotalChoices { functions, chosen: chosen.map(|chosen| chosen as u32) });
+        meter.charge_bytes(&totals)?;
+        return Ok(query::ColumnEntryChoices { validation: false, typed: true, entries: Vec::new(), filter: None, totals });
+    }
     if use_validation && host.validation(at).is_some_and(|rule| rule.dropdown) {
         let mut entries = Vec::new();
         for value in host.validation_list(at).unwrap_or_default() {
@@ -156,7 +162,7 @@ fn column_entries(
             }
         }
         return Ok(query::ColumnEntryChoices {
-            validation: true, typed: host.validation_list_is_typed(at), entries, filter: None,
+            validation: true, typed: host.validation_list_is_typed(at), entries, filter: None, totals: None,
         });
     }
 
@@ -164,7 +170,7 @@ fn column_entries(
         batch::may_filter(host, at, false)?;
         meter.work(u64::from(area.row_count() - 1), 0, 0)?;
         let filter = crate::column_filter::choices(host, at, meter)?;
-        return Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: Vec::new(), filter: Some(filter) });
+        return Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: Vec::new(), filter: Some(filter), totals: None });
     }
 
     let area = calc_host::adjacent_column_area(host, at);
@@ -187,7 +193,7 @@ fn column_entries(
             }
         }
     }
-    Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: entries.into_values().collect(), filter: None })
+    Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: entries.into_values().collect(), filter: None, totals: None })
 }
 
 fn pivot_items(
@@ -2686,11 +2692,23 @@ fn geometry_with_plan(
         pivot_arrows: calc_host::pivot_arrows(host, id).into_iter().map(|arrow| Key::of(arrow.at)).collect(),
         table_bounds,
         tables: table_facts,
+        entry_lists: entry_lists(definitions, id),
         row_groups: outline_bands(definitions, id, calc_doc_model::Axis::Rows),
         column_groups: outline_bands(definitions, id, calc_doc_model::Axis::Columns),
         summary_above: !definitions.axis_layouts().summary_after(id, calc_doc_model::Axis::Rows),
         summary_left: !definitions.axis_layouts().summary_after(id, calc_doc_model::Axis::Columns),
     }
+}
+
+fn entry_lists(definitions: &calc_doc_model::Definitions, sheet: calc_host::value::SheetId) -> Vec<Area> {
+    let Sheet(slot, generation) = Sheet::of(sheet);
+    let area = |(top, left, bottom, right): (u32, u32, u32, u32)| Area(Key(slot, generation, top, left), Key(slot, generation, bottom, right));
+    let lists = definitions.validations(sheet).iter().filter(|rule| rule.kind == "list" && rule.in_cell_dropdown);
+    let totals = definitions.tables().iter().filter(|table| table.sheet == sheet && table.totals_rows > 0);
+    lists.flat_map(|rule| rule.areas.iter().copied().map(area)).chain(totals.map(|table| {
+        let Area(first, last) = Area::of(table.area);
+        Area(Key(first.0, first.1, last.2, first.3), last)
+    })).collect()
 }
 
 fn outline_bands(

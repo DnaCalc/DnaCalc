@@ -38,7 +38,7 @@ pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
 mod insert_chart;
-pub(crate) mod insert_function;
+pub mod insert_function;
 mod insert_pivot;
 pub mod merge;
 pub mod create_table;

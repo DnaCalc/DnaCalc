@@ -24536,6 +24536,26 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions.TableStyleTotalsRow"]),
             Action::Wait(Check::Text("[data-cell=B4]", "13")),
             Action::Wait(Check::Text("[data-cell=A4]", "Total")),
+            // A total cell offers its functions by an arrow beside it, and by Alt+Down.
+            Action::Click("[data-cell=B4]"),
+            Action::Wait(Check::Rendered("[data-cell=B4] > [data-dnacalc=entry-arrow]", true)),
+            Action::Click("[data-dnacalc=entry-arrow]"),
+            Action::Wait(Check::Js("the functions, with the cell's own chosen", "(() => { \
+                const list = [...document.querySelectorAll('[data-dnacalc=column-entry-list] [role=option]')]; \
+                return list.map((option) => option.textContent).join() === 'None,Average,Count,Count Numbers,Max,Min,Sum,StdDev,Var,More Functions…' \
+                    && list.find((option) => option.ariaSelected === 'true')?.textContent === 'Sum'; })()")),
+            Action::Click("[data-dnacalc=entry-arrow]"),
+            Action::Wait(Check::Absent("[data-dnacalc=column-entry-list]")),
+            Action::Click("[data-dnacalc=entry-arrow]"),
+            Action::Click("[data-dnacalc=column-entry-list] [role=option]:nth-child(5)"),
+            Action::Wait(Check::Text("[data-cell=B4]", "9")),
+            Action::Wait(Check::Value("formula-bar", "=SUBTOTAL(104,[Qty])")),
+            Action::KeyChord("\u{e00a}", "\u{e015}"),
+            Action::Wait(Check::Rendered("[data-dnacalc=column-entry-list]", true)),
+            Action::Keys("[data-dnacalc=column-entry-list]", "\u{e015}\u{e015}\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "13")),
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Absent("[data-dnacalc=entry-arrow]")),
             Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions.TableStyleFilterButton"]),
             // A narrow window folds the options into a menu, so the header says it rather than the button.
             Action::Wait(Check::Absent("[data-cell][data-filter-header=true]")),

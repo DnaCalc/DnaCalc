@@ -1771,6 +1771,33 @@ fn follow_in(edits: &mut [CellEdit], renamed: &dyn Fn(Option<CellKey>, &str) -> 
     Ok(())
 }
 
+/// The functions that the total row of a table offers in the cell `at`, each with the formula that enters it, and which
+/// of them the cell has. The first, None, has no formula. `None` where `at` is not in a total row.
+pub fn total_choices(host: &HostState, at: CellKey) -> Option<(Vec<(&'static str, String)>, Option<usize>)> {
+    const FUNCTIONS: [(&str, &str); 9] = [
+        ("None", ""), ("Average", "average"), ("Count", "count"), ("Count Numbers", "countNums"), ("Max", "max"),
+        ("Min", "min"), ("Sum", "sum"), ("StdDev", "stdDev"), ("Var", "var"),
+    ];
+    let table = host.model().definitions().tables().iter()
+        .find(|table| table.totals_rows > 0 && at.row() == table.area.last().row() && table.area.contains(at))?;
+    let index = (at.column() - table.area.first().column()) as usize;
+    let mut one = table.clone();
+    let functions = FUNCTIONS.map(|(name, function)| {
+        one.totals_functions[index] = Some(function.to_owned());
+        let formula = match total_input(&one, index) {
+            Some(CellInput::Formula(formula)) => format!("={}", formula.text().to_string_lossy()),
+            _ => String::new(),
+        };
+        (name, formula)
+    });
+    let held = table.totals_functions[index].as_deref();
+    let chosen = match held {
+        None if table.totals_labels[index].is_some() => None,
+        held => FUNCTIONS.iter().position(|(_, function)| *function == held.unwrap_or_default()),
+    };
+    Some((functions.into(), chosen))
+}
+
 /// The function of the total row that `formula` is in the column `index`, with or without the table's name.
 fn total_function(table: &Table, index: usize, formula: &str) -> Option<&'static str> {
     let plain = |formula: &str| formula.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();

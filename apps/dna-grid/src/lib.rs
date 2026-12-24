@@ -3008,6 +3008,12 @@ fn worksheet(
             None
         }
     });
+    // The active cell where it offers a list of entries, by an arrow beside it.
+    let listed = Memo::new(move |_| {
+        let at = session.active().filter(|_| editable && session.mode() == InputMode::Ready)?;
+        let Live::Ready(geometry) = session.worksheet_geometry() else { return None };
+        geometry.body.entry_lists.iter().any(|area| contains_cell(&[*area], at)).then_some(at)
+    });
     let fill_preview = Memo::new(move |_| editable.then(|| fill_handle::preview(session)).flatten());
     let move_preview = Memo::new(move |_| editable.then(|| range_drag::preview(session)).flatten());
     let border_preview = Memo::new(move |_| {
@@ -3592,6 +3598,7 @@ fn worksheet(
                         });
                         point_marks.with(|marks| marks.iter().for_each(|mark| touch(mark.area())));
                         fill_corner.get().into_iter().for_each(|corner| touch(Area(corner, corner)));
+                        listed.get().into_iter().for_each(|at| touch(Area(at, at)));
                         fill_preview.get().into_iter().for_each(|target| touch(target.area()));
                         move_preview.get().into_iter().for_each(|preview| touch(preview.target));
                         inline_edit.get().into_iter().for_each(|at| touch(Area(at, at)));
@@ -3618,6 +3625,8 @@ fn worksheet(
                         {move || point_marks.with(|marks| point_marks::cell_marks(key, marks))}
                         {move || fill_corner.get().is_some_and(|corner| merged::overlaps(Area(corner, corner), drawn))
                             .then(|| fill_handle::handle(session))}
+                        {move || listed.get().is_some_and(|at| merged::overlaps(Area(at, at), drawn))
+                            .then(|| column_entries::entry_arrow(session))}
                         {move || fill_preview.get().filter(|target| merged::overlaps(target.area(), drawn)).map(|target| {
                             let (class, marker) = match target {
                                 fill_handle::FillTarget::Extend(_) => ("dna-fill-preview", "fill-preview"),
