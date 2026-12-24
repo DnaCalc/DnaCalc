@@ -210,6 +210,70 @@ fn dc_17spk_12__formula_intersects_on_the_entered_row() {
     ));
 }
 
+/// A name whose formula builds an array from other names (dc-o5wvo), in Excel 16.0.20625: the name's formula is
+/// always worked out as an array, and a name that is an argument itself stays one in both ways of entry. Under an
+/// operator `Range.Formula` intersects it (Excel writes `=SUM(@Years*@Hour)`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_o5wvo__a_name_that_builds_an_array_is_an_argument() {
+    let mut wrong = Vec::new();
+    for years in ["SEQUENCE(4)", "{1;2;3;4}"] {
+        let (host, model, _) = blank_report();
+        fill(&host, (1, 1), &[&["1"], &["2"], &["3"]]);
+        let sheet = host.session.borrow().host().sheets()[0].name().text().to_string_lossy();
+        for (name, formula) in [
+            ("Rate", "850"), ("Overhead", "0.18"), ("Hour", "Rate*(1+Overhead)"), ("Years", years),
+            ("Owed", "Years*Hour"), ("Dbl", "Data!$A$1:$A$3*2"), ("Rws", "ROW(Data!$A$1:$A$3)"),
+        ] {
+            let formula = if formula == "SEQUENCE(4)" { "_xlfn.SEQUENCE(4)" } else { formula };
+            let edit = SkinIntent::Command(WorkbookCommand::Name(NameEdit {
+                id: None,
+                version: None,
+                scope: calc_doc_model::NameScope::Workbook,
+                name: name.into(),
+                formula: Some(format!("={}", formula.replace("Data!", &format!("'{sheet}'!")))),
+            }));
+            assert!(host.session.borrow_mut().dispatch(edit).accepted(), "{name}");
+        }
+        for (formula, whole, one) in [
+            ("=SUM(Owed)", 10030.0, 10030.0),
+            ("=MAX(Owed)", 4012.0, 4012.0),
+            ("=SUMPRODUCT(Owed)", 10030.0, 10030.0),
+            ("=INDEX(Owed,2)", 2006.0, 2006.0),
+            ("=ROWS(Owed)", 4.0, 4.0),
+            ("=SUM(Years)", 10.0, 10.0),
+            ("=SUM(+Owed)", 10030.0, 1003.0),
+            ("=SUM(Years*Hour)", 10030.0, 1003.0),
+            ("=Owed", 1003.0, 1003.0),
+            ("=SUM(Dbl)", 12.0, 12.0),
+            ("=SUM(Rws)", 6.0, 6.0),
+            ("=SUM(ABS(Owed))", 10030.0, 1003.0),
+            ("=SUM(Owed*{1,2})", 30090.0, 3009.0),
+            ("=SUMPRODUCT(Owed*2)", 20060.0, 20060.0),
+            ("=SUM(IF(TRUE,Owed*1))", 10030.0, 1003.0),
+            ("=SUM(Rate*2)", 1700.0, 1700.0),
+            ("=ABS(Owed)", 1003.0, 1003.0),
+            ("=SUM(IFERROR(Owed,0))", 10030.0, 1003.0),
+            ("=SUMPRODUCT(IF(Owed>1500,1,0))", 3.0, 0.0),
+        ] {
+            for (member, want) in [("Formula2", whole), ("Formula", one)] {
+                let cell = range(&model, "H2");
+                invoke_kind(&model, &cell, member, InvokeKind::Put, vec![AutoValue::text(formula)]).unwrap();
+                let value = invoke(&model, &cell, "Value2", vec![]);
+                if !matches!(value, Ok(AutoValue::R8(n)) if n == want) {
+                    wrong.push(format!("Years {years}, {member} {formula}: {value:?}, Excel {want}"));
+                }
+                let below = invoke(&model, &range(&model, "H3"), "Value2", vec![]);
+                let spilled = matches!(below, Ok(AutoValue::R8(2006.0)));
+                if spilled != (["=Owed", "=ABS(Owed)"].contains(&formula) && member == "Formula2") {
+                    wrong.push(format!("Years {years}, {member} {formula}: H3 {below:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 // The same E7 source entered through Formula2 spills, or reports #SPILL! when blocked.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
