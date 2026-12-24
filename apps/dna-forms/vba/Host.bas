@@ -23,6 +23,14 @@ Public Sub Use(ByVal Id As Long)
 End Sub
 
 Public Sub Forget(ByVal Id As Long)
+    ' The form, its controls and what watches them hold each other.
+    Dim Watcher As Watch
+    If mBoards(Id).Form Is Nothing Then Exit Sub
+    For Each Watcher In mBoards(Id).Watches
+        Watcher.LetGo
+    Next Watcher
+    mBoards(Id).Reducer.Dissolve
+    mBoards(Id).Form.Dissolve
     Set mBoards(Id).Form = Nothing
     Set mBoards(Id).Reducer = Nothing
     Set mBoards(Id).Watches = Nothing

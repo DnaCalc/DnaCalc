@@ -111,12 +111,12 @@ pub fn shown(session: Session) -> Option<Shown> {
         let document = |views: &[ViewManifest]| views.iter().find(|view| view.id == *id).cloned();
         let entry = would.resolved.entries.iter().find(|entry| entry.id == *id);
         let (name, origin, problem) = if stages.contains(id) {
-            (session.view_title(id), Some(Origin::BuiltIn), None)
+            (session.view_name(id), Some(Origin::BuiltIn), None)
         } else if let Some((view, origin)) = document(&given).map(|view| (view, Origin::Installation))
             .or_else(|| document(&draft.views).map(|view| (view, Origin::Personal)))
         {
             let problem = session.define_view(&view).err();
-            (view.name, Some(origin), problem)
+            (crate::session::shown_name(&id.0, &view.name), Some(origin), problem)
         } else {
             (id.0.clone(), None, Some("This program does not have it".to_owned()))
         };
@@ -214,7 +214,7 @@ pub fn rename(session: Session, view: &ViewId, name: &str) -> Result<(), String>
 fn document(session: Session, view: &ViewId) -> Result<ViewManifest, String> {
     let own = state(session).with_untracked(|now| now.draft.as_ref()?.views.iter().find(|held| held.id == *view).cloned());
     let given = held(session, |held| Ok(held.given().and_then(|given| given.bundled_views.iter().find(|held| held.id == *view).cloned())))?;
-    own.or(given).ok_or_else(|| format!("{} has no document to copy", session.view_title(view)))
+    own.or(given).ok_or_else(|| format!("{} has no document to copy", session.view_name(view)))
 }
 
 pub fn duplicate(session: Session, view: &ViewId) -> Result<(), String> {

@@ -254,7 +254,7 @@
     inline-size: min(100cqw, 100cqh * var(--dna-chart-width) / var(--dna-chart-height));
     aspect-ratio: var(--dna-chart-width) / var(--dna-chart-height);
 }
-/* The Model map's Classic companion keeps its least height through the column. */
+/* The Model map's Grid companion keeps its least height through the column. */
 .dna-map-companion > .dna-composed-stage > .dna-sheet { min-block-size: 9rem; }
 .dna-dialog-docked[open] { flex: 0 0 auto; overflow: auto; }
 

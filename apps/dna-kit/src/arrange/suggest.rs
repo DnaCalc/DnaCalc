@@ -171,7 +171,7 @@ pub fn offer(session: Session) -> Option<Result<Offer, String>> {
         let (as_tried, _) = untrack(|| held.resolve_as(session, Some(&suggestion)));
         missing.extend(as_tried.notes.into_iter().filter(|note| !now.notes.contains(note)));
         let need = |id: &ViewId| session.find_view(id).and_then(|view| view.missing(&part));
-        missing.extend(as_tried.resolved.stages().filter_map(|id| Some(format!("{} · {}", session.view_title(id), need(id)?))));
+        missing.extend(as_tried.resolved.stages().filter_map(|id| Some(format!("{} · {}", session.view_name(id), need(id)?))));
         let can_try = clashes.is_empty() && as_tried.resolved.first.as_ref().is_some_and(|first| need(first).is_none());
         let keys = suggestion.views.iter().filter_map(|view| view.keymap.as_ref()).map(|keys| keys.bindings.len()).sum();
         Some(Ok(Offer { suggestion, clashes, missing, keys, can_try }))

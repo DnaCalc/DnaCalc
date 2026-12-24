@@ -189,7 +189,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
         ViewCommand::new(
             &id,
             "map.companion",
-            "Classic companion",
+            "Grid companion",
             &["Ctrl+Alt+0", "Alt+Shift+0"],
             move |_| {
                 state.companion.update(|visible| *visible = !*visible);

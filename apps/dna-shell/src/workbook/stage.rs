@@ -86,7 +86,7 @@ pub(super) fn areas(session: Session, studio: Studio, census: Watch<query::Censu
         <Show when=move || beside.get()>
             {frame(session, studio, Slot::Companion, view! {
                 <header class="dna-book-companion">
-                    <strong>{move || session.staged(Slot::Companion).map(|view: ViewId| session.view_title(&view))}</strong>
+                    <strong>{move || session.staged(Slot::Companion).map(|view: ViewId| session.view_name(&view))}</strong>
                     {command_button(session, CLOSE_COMPANION, "Close")}
                 </header>
                 <div class="dna-book-companion-body">{mounted(session, Slot::Companion, census)}</div>
