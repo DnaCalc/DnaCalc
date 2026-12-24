@@ -185,9 +185,17 @@ pub(crate) fn image(icon: &CellIcon) -> Option<String> {
     Some(url(&drawing(&icon.set, usize::from(icon.index))?))
 }
 
+/// The icon as an SVG file.
+pub(crate) fn file(icon: &CellIcon) -> Option<String> {
+    Some(svg(&drawing(&icon.set, usize::from(icon.index))?))
+}
+
+pub(crate) fn svg(drawing: &str) -> String {
+    format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>{drawing}</svg>")
+}
+
 fn url(drawing: &str) -> String {
-    let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>{drawing}</svg>");
-    format!("url(\"data:image/svg+xml,{}\")", svg.replace('#', "%23").replace('<', "%3C").replace('>', "%3E"))
+    format!("url(\"data:image/svg+xml,{}\")", svg(drawing).replace('#', "%23").replace('<', "%3C").replace('>', "%3E"))
 }
 
 /// A cell's checkbox in `ink`, the color of the cell's text: an open box, or a full one with a tick in it.

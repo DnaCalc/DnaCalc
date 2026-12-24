@@ -173,3 +173,18 @@ fn dc_wunvo__print_shows_the_pages_or_says_that_the_view_cannot() {
     assert!(limit(&page, files::PRINT).unwrap().contains("cannot print"));
     assert!(!run(&page, files::PRINT));
 }
+
+/// Native-only: mounts the shell on the real workbook service.
+#[test]
+fn dc_c6urd__every_view_saves_and_opens_the_file_page() {
+    let (page, done) = start(true);
+    for view in ["view.classic", "view.notebook", "view.inspector", "view.map"] {
+        page.session.command(view).unwrap();
+        page.settle();
+        assert!(page.press("Ctrl+S", Focus::Stage), "Ctrl+S in {view}");
+        assert_eq!(done.asked.take(), [files::SAVE], "{view}");
+        assert!(run(&page, files::PAGE), "File in {view}: {}", page.session.notice());
+        assert_eq!(limit(&page, files::SAVE), None, "{view}");
+        assert!(run(&page, files::PAGE));
+    }
+}

@@ -1,6 +1,6 @@
 //! A ribbon tab as one CalcForms form. The commands, their states, the menus and the keys stay with the bar
 //! ([`super::command_bar`]); [`layout`] says where the controls stand. This makes the form from both and hands
-//! what the person did to it back to the bar.
+//! what the person did to it back to the bar. A toolbar is one line of the same controls ([`toolbar`]).
 
 mod layout;
 
@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 /// CSS pixels to points.
 pub(crate) const POINT: f64 = 0.75;
-const PICTURE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="none" stroke="currentColor""#;
+pub(crate) const PICTURE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 16 16" fill="none" stroke="currentColor""#;
 /// The arrow into a corner, for the small button beside a group's name.
 const CORNER: &str = r#"<path d="M4 11V4h7 M7.5 7.5l5 5 M12.5 8v4.5H8"/>"#;
 
@@ -39,6 +39,8 @@ pub(crate) struct Room {
     pub low: Signal<bool>,
     /// The group that is one button and stands open below it.
     pub flyout: RwSignal<Option<usize>>,
+    /// One line of controls without a group around them, which never gives way.
+    pub toolbar: bool,
 }
 
 impl Room {
@@ -49,6 +51,7 @@ impl Room {
             width: Signal::stored(0.),
             low: Signal::stored(false),
             flyout: RwSignal::new(None),
+            toolbar: false,
         }
     }
 }
@@ -85,11 +88,13 @@ fn arrange(groups: &[Group], nodes: &[CommandNode], room: Room) -> (Vec<Drawn>, 
     };
     let lay = |at: usize, form: &str| layout::group(&groups[at].label, parts[at], form, low, &text_width);
     let (forms, buttons): (Vec<String>, Vec<bool>) = room.plan.with_value(|plan| {
+        // A command that stands alone on the tab has no name to put on a button in its place.
+        let is_button = |at: usize, level: usize| plan.is_button(at, level) && !groups[at].label.is_empty();
         let mut wide = |at: usize, level: usize| {
-            if plan.is_button(at, level) { button(at) } else { lay(at, plan.form(at, level)).width }
+            if is_button(at, level) { button(at) } else { lay(at, plan.form(at, level)).width }
         };
         let levels = if width > 0. { plan.levels(width, &mut wide) } else { vec![0; groups.len()] };
-        levels.iter().enumerate().map(|(at, level)| (plan.form(at, *level).to_owned(), plan.is_button(at, *level))).unzip()
+        levels.iter().enumerate().map(|(at, level)| (plan.form(at, *level).to_owned(), is_button(at, *level))).unzip()
     });
     let height = if low { LINE + 3. } else { HEIGHT };
     let (mut x, mut y, mut widest) = (0f64, 0., 0f64);
@@ -212,6 +217,8 @@ fn control(bar: Bar, node: &CommandNode, look: &Appearance, part: Option<&Part>,
 fn face_kind(node: &CommandNode, part: Option<&Part>) -> Kind {
     let arrow = match node.kind {
         NodeKind::Split => Arrow::Split,
+        // The picture is an arrow already.
+        _ if layout::is_arrow(node) => Arrow::None,
         _ if node.opens() => Arrow::Whole,
         _ => Arrow::None,
     };
@@ -233,7 +240,7 @@ fn form(bar: Bar, title: &str, groups: &[Group], room: Room, typed: &BTreeMap<St
     let mut rest = tree.iter().zip(&looks);
     for group in &mut counts {
         for (node, look) in rest.by_ref().take(std::mem::take(&mut group.count)) {
-            if look.hidden || room.low.get() && is_unbuilt(node) {
+            if look.hidden || room.low.get() && !room.toolbar && is_unbuilt(node) {
                 continue;
             }
             // Of a menu, only that there is one counts here.
@@ -249,6 +256,16 @@ fn form(bar: Bar, title: &str, groups: &[Group], room: Room, typed: &BTreeMap<St
     let mut controls = Vec::new();
     let mut nodes = tree.iter().zip(&looks);
     for (index, (group, drawn)) in groups.iter().zip(&drawn).enumerate() {
+        if room.toolbar {
+            for (node, look) in nodes.by_ref().take(group.count) {
+                let part = drawn.laid.parts.iter().find(|part| part.id == node.id);
+                let mut control = control(bar, node, look, part, typed);
+                control.place = part.map_or(Place { w: 12., h: 12., ..Place::default() }, |part| part.place);
+                control.shown = part.is_some();
+                controls.push(control);
+            }
+            continue;
+        }
         let id = format!("{GROUP}{index}");
         controls.push(Control {
             caption: if room.low.get() || drawn.button { String::new() } else { group.label.clone() },
@@ -311,6 +328,29 @@ fn form(bar: Bar, title: &str, groups: &[Group], room: Room, typed: &BTreeMap<St
     (Form { title: title.to_owned(), width, height, controls }, drawn)
 }
 
+/// Draws a toolbar: the bar's nodes side by side.
+pub(crate) fn toolbar(bar: Bar, title: String, kept: String) -> AnyView {
+    let room = Room { low: Signal::stored(true), toolbar: true, ..Room::enough() };
+    let nodes = Memo::new(move |_| bar.shown.with(Vec::len));
+    (move || {
+        let group = Group { label: String::new(), count: nodes.get() };
+        view(bar, title.clone(), vec![group], room, kept.clone(), |_| ().into_any())
+    })
+    .into_any()
+}
+
+/// How wide each of a toolbar's nodes is, in CSS pixels, once texts can be measured.
+pub(crate) fn toolbar_widths(nodes: &[CommandNode]) -> Option<Vec<i32>> {
+    // The first and the last have the bar's edges beside them.
+    let edges = layout::group("", &[], "", true, &text_width).width;
+    let last = nodes.len().saturating_sub(1);
+    dna_forms::ready().then(|| nodes.iter().enumerate().map(|(at, node)| {
+        let own = layout::group("", std::slice::from_ref(node), "", true, &text_width).width - edges;
+        let beside = [0, last].iter().filter(|edge| **edge == at).count() as f64 * edges / 2.;
+        ((own + beside) / POINT).ceil() as i32
+    }).collect())
+}
+
 /// Draws the groups of a bar's nodes. `kept` is the name under which the form waits while another tab is shown.
 pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept: String, full: impl Fn(usize) -> AnyView + Send + Sync + 'static) -> AnyView {
     let typed = RwSignal::new(BTreeMap::<String, String>::new());
@@ -343,9 +383,17 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
             bar.choose.run((id.to_owned(), value));
         }
     };
+    // How often the pointer has clicked in a row: some commands stay on after the second click.
+    let clicks = StoredValue::new(0);
     let on_event = Callback::new(move |event: Event| match event {
         Event::Changed { id, value: Shown::Text(text) } => typed.update(|typed| drop(typed.insert(id, text))),
-        Event::Pressed { id } => bar.invoke.run(id),
+        Event::Pressed { id } if node(&id).is_some_and(|node| layout::is_arrow(&node)) => bar.flip(&id),
+        Event::Pressed { id } => {
+            let clicks = clicks.try_update_value(std::mem::take).unwrap_or_default();
+            if !node(&id).is_some_and(|node| bar.clicked_again(&node, clicks)) {
+                bar.invoke.run(id);
+            }
+        }
         Event::Unfolded { id } => match id.strip_prefix(GROUP_BUTTON).and_then(|at| at.parse().ok()) {
             Some(at) => room.flyout.update(|now| *now = if *now == Some(at) { None } else { Some(at) }),
             None => bar.flip(&id),
@@ -427,7 +475,7 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
     let ready = Memo::new(move |_| made.with(|(form, _)| !form.controls.is_empty()));
     let form = Memo::new(move |_| made.with(|(form, _)| form.clone()));
     view! {
-        <div class="dna-ribbon-form"
+        <div on:mousedown=move |event| clicks.set_value(event.detail()) class="dna-ribbon-form"
             on:focusout=move |event: leptos::ev::FocusEvent| {
                 // A box that is left shows what the selection has.
                 let id = event.target().and_then(|target| {

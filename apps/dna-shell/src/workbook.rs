@@ -42,6 +42,9 @@ pub use document_chrome::bar_shown;
 use proposals::Proposals;
 use studio::Studio;
 
+/// How many changed cells the review of an edit names.
+const REVIEWED: usize = 100;
+
 /// The digit of each view's switching chord (decision D12). App has only the Alt+Shift alias:
 /// Excel uses Ctrl+Alt+5.
 const VIEW_DIGITS: [(&str, &str, bool); 5] = [
@@ -686,7 +689,7 @@ fn tip_path_changed(
     };
     request_animation_frame(move || {
         if session.key_tip_path().as_ref() != Some(&path)
-            || !stage.as_ref().is_some_and(|stage| stage.matches(":focus").unwrap_or(false))
+            || !stage.as_ref().is_some_and(|stage| stage.matches(":focus-within").unwrap_or(false))
         {
             return;
         }
@@ -873,6 +876,22 @@ fn extend_overtype_selection(event: &leptos::web_sys::InputEvent) {
     if let Some(character) = next {
         // Let the browser perform and record the replacement as its normal text input.
         let _ = field.set_selection_range(start, start + character.len_utf16() as u32);
+    }
+}
+
+/// The stage passes the focus that it gets on to its worksheet, when it has one: only there does the browser
+/// deliver text that comes without a key press (dictation, the emoji panel, an input method).
+fn to_worksheet(stage: NodeRef<leptos::html::Main>) {
+    let Some(grids) = stage.get_untracked()
+        .and_then(|stage| stage.query_selector_all("[data-dnacalc=grid][contenteditable=true]").ok())
+        .filter(|grids| grids.length() == 1)
+    else {
+        return;
+    };
+    if let Some(grid) = grids.item(0).and_then(|grid| grid.dyn_into::<leptos::web_sys::HtmlElement>().ok()) {
+        let options = leptos::web_sys::FocusOptions::new();
+        options.set_prevent_scroll(true);
+        let _ = grid.focus_with_options(&options);
     }
 }
 
@@ -1301,7 +1320,12 @@ pub fn workbook(
                         <span class="dna-book-seam" role="alert" data-dnacalc="seam-review">
                             <span>{format!("{} {} changed", preview.writes.len(),
                                 if preview.writes.len() == 1 { "cell entry" } else { "cell entries" })}</span>
-                            {preview.writes.into_iter().map(|write| view! {
+                            {command_button(session, "edit.apply-review", "Apply")}
+                            {command_button(session, "edit.cancel", "Cancel")}
+                            <span class="dna-book-review-list">
+                            {let more = preview.writes.len().saturating_sub(REVIEWED);
+                            (more > 0).then(|| view! { <span class="dna-book-review-write">{format!("The first {REVIEWED} and {more} more: ")}</span> })}
+                            {preview.writes.into_iter().take(REVIEWED).map(|write| view! {
                                 <span class="dna-book-review-write">
                                     <strong>{a1(write.at)}</strong>
                                     <code>{write.before}</code>" → "<code>{write.after}</code>
@@ -1312,8 +1336,7 @@ pub fn workbook(
                             }).collect_view()}
                             {preview.effects.into_iter().map(|effect| effect_line(session, effect)).collect_view()}
                             {preview.warnings.join(" · ")}
-                            {command_button(session, "edit.apply-review", "Apply")}
-                            {command_button(session, "edit.cancel", "Cancel")}
+                            </span>
                         </span>
                     }),
                     _ => None,
@@ -1354,7 +1377,7 @@ pub fn workbook(
                     }}
                 </ul>
             </form>
-            <main class="dna-book-stage" tabindex="-1" node_ref=stage_node>
+            <main class="dna-book-stage" tabindex="-1" node_ref=stage_node on:focus=move |_| to_worksheet(stage_node)>
                 <div class="dna-book-work">
                     {stage}
                     {chrome.studio.editor(session)}

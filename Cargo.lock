@@ -2154,8 +2154,10 @@ version = "0.1.0"
 dependencies = [
  "calc-glyphs",
  "calc-skin",
+ "dna-forms",
  "dna-formula-ui",
  "dna-kit",
+ "dna-skin-runtime",
  "js-sys",
  "leptos",
  "serde_json",
@@ -2239,6 +2241,7 @@ dependencies = [
  "calc-skin-host",
  "calc-vba",
  "cfb",
+ "dna-forms",
  "dna-grid",
  "dna-kit",
  "dna-skin-runtime",

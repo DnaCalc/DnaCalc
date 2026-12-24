@@ -5,6 +5,7 @@ use calc_skin::{
     grid::{Area, Key},
     query,
 };
+use super::filter_menu::Entry;
 use dna_kit::dialogs::pivot_sort;
 use dna_kit::{InputMode, Invocation, Seam, Session, ViewCommand, commands::CommandId};
 use leptos::{
@@ -520,44 +521,36 @@ fn pivot_list(
             </label>
         }
     });
-    let clear = {
-        let filtered = !shown.rules.is_empty() || shown.items.iter().any(|(_, _, shown)| !shown);
-        view! {
-            <button type="button" role="menuitem" data-key="C" data-filter-entry="clear" disabled=!filtered
-                on:click=move |_| change_pivot(session, request, "Clear Filter", ModelChange::FilterPivotBy {
-                    at: request.at, field, rule: None,
-                })>{format!("Clear Filter From \"{name}\"")}</button>
-        }
-    };
-    let rules = super::pivot_rules::branches(session, &shown);
     let submenus = super::pivot_rules::submenus(session, request, shown.clone());
+    let filtered = !shown.rules.is_empty() || shown.items.iter().any(|(_, _, shown)| !shown);
+    let rules = super::pivot_rules::branches(&shown);
+    let mut entries = Vec::new();
     // A report filter's items have no order in the table.
-    let sorting = shown.sort.map(|now| {
+    if let Some(now) = shown.sort {
         let [(up, _), (down, _)] = pivot_sort::orders(shown.content);
-        let entry = move |label: &'static str, key: &'static str, name: &'static str, descending: bool| {
+        let entry = move |label: &'static str, key: char, name: &'static str, descending: bool| {
             let sort = PivotSort::Sorted { descending, by: None };
-            view! {
-                <button type="button" role="menuitem" data-key=key data-filter-entry=name data-current=(now == sort).then_some("true")
-                    on:click=move |_| change_pivot(session, request, pivot_sort::LABEL, ModelChange::SortPivot {
-                        at: request.at, field, sort,
-                    })>{label}</button>
-            }
+            Entry::new(("data-filter-entry", name), label, move || {
+                change_pivot(session, request, pivot_sort::LABEL, ModelChange::SortPivot { at: request.at, field, sort });
+            }).key(key).current(now == sort)
         };
-        let other = matches!(now, PivotSort::Sorted { by: Some(_), .. }).then_some("true");
-        view! {
-            {entry(up, "S", "sort-up", false)}
-            {entry(down, "O", "sort-down", true)}
-            <button type="button" role="menuitem" data-key="M" data-filter-entry="sort-options" data-current=other
-                on:click=move |_| {
-                    close(session);
-                    if let Ok(target) = dna_kit::dialog::Target::selection(session) {
-                        session.local::<pivot_sort::OpenArrow>().0.set(Some(pivot_sort::Arrow { target, choices: shown.clone() }));
-                        let _ = session.command(pivot_sort::SORT);
-                    }
-                }>"More Sort Options…"</button>
-            <hr/>
-        }
-    });
+        entries.extend([
+            entry(up, 'S', "sort-up", false),
+            entry(down, 'O', "sort-down", true),
+            Entry::new(("data-filter-entry", "sort-options"), "More Sort Options…", move || {
+                close(session);
+                if let Ok(target) = dna_kit::dialog::Target::selection(session) {
+                    session.local::<pivot_sort::OpenArrow>().0.set(Some(pivot_sort::Arrow { target, choices: shown.clone() }));
+                    let _ = session.command(pivot_sort::SORT);
+                }
+            }).key('M').current(matches!(now, PivotSort::Sorted { by: Some(_), .. })),
+            Entry::line(),
+        ]);
+    }
+    entries.push(Entry::new(("data-filter-entry", "clear"), super::filter_menu::clear_label(&name), move || {
+        change_pivot(session, request, "Clear Filter", ModelChange::FilterPivotBy { at: request.at, field, rule: None });
+    }).key('C').off((!filtered).then(String::new)));
+    entries.extend(rules);
     let super::filter_menu::Menu { draft, open } = session.mounted();
     let close_submenu = move |_| open.update(Vec::clear);
     view! {
@@ -568,12 +561,9 @@ fn pivot_list(
             style:left=format!("{}px", x.max(0)) style:top=format!("{}px", y.max(0))
             style:translate=super::filter_menu::inside(x.max(0), y.max(0))>
             {fields.map(|fields| view! { <div class="dna-filter-choices">{fields}</div> })}
-            {sorting}
-            {clear}
-            {rules}
-            <div class="dna-filter-choices" on:pointerenter=close_submenu>
-                {super::filter_list::view(draft)}
-                {super::filter_list::buttons(session, draft)}
+            {super::filter_menu::draw(session, "Filter", 0, entries)}
+            <div on:pointerenter=close_submenu>
+                {super::filter_list::view(session, draft, super::filter_menu::leave_list())}
             </div>
         </div>
         {submenus}

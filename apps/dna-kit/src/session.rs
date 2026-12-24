@@ -128,6 +128,8 @@ struct Inner {
     type_ahead: TypeAhead,
     macro_view: RefCell<Option<Rc<dyn Fn(ViewRequest)>>>,
     alt_tap: Cell<bool>,
+    /// The letter or digit that is held with Alt. It is a command or nothing, never text.
+    alt_letter: RefCell<Option<String>>,
     editor_selection: RefCell<Option<EditorSelection>>,
     /// The crash-recovery journal of this session, when the host gave it a store.
     journal: RefCell<Option<dna_skin_runtime::journal::Writer>>,
@@ -275,6 +277,7 @@ impl Session {
                 type_ahead: TypeAhead::default(),
                 macro_view: RefCell::new(None),
                 alt_tap: Cell::new(false),
+                alt_letter: RefCell::default(),
                 editor_selection: RefCell::new(None),
                 journal: RefCell::new(None),
             })),
@@ -2485,6 +2488,7 @@ impl Session {
 
     /// Bare Alt activates the Deck only after release, without swallowing Alt chords.
     pub fn key_released(self, input: &KeyInput) {
+        self.inner().alt_letter.take();
         if input.key == "Alt" && self.inner().alt_tap.replace(false) {
             if self.menus_answer_alt() {
                 self.call_menu(None);
@@ -2789,6 +2793,9 @@ impl Session {
     /// Resolve a key from a view's named keyboard component through the shared map.
     pub fn key_in_component(self, input: &KeyInput, focus: Focus, component: Option<&str>) -> bool {
         let inner = self.inner();
+        // With Alt a Mac types other characters than the key's own, so those stay text.
+        let plain = input.key.len() == 1 && input.key.as_bytes()[0].is_ascii_alphanumeric();
+        *inner.alt_letter.borrow_mut() = (plain && input.alt && !input.alt_graph).then(|| input.key.clone());
         let mut context = self.context();
         context.component = component.map(str::to_owned);
         if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && self.awaiting_input() {
@@ -2906,7 +2913,9 @@ impl Session {
     /// in Ready mode and continues the cell's draft in Enter mode; after Enter it waits in the
     /// type-ahead queue with the keys. `true` when the session took it.
     pub fn type_on_stage(self, text: &str) -> bool {
-        if text.is_empty() {
+        // Some browsers send the letter of an Alt chord that did nothing as text too.
+        let chord = self.inner().alt_letter.borrow().as_ref().is_some_and(|letter| letter.eq_ignore_ascii_case(text));
+        if text.is_empty() || chord {
             return false;
         }
         if self.awaiting_input() {

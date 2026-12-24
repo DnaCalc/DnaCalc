@@ -5,8 +5,8 @@
 use super::strip::Place;
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::{Operation, SheetViewMode, SourceRef, WorkbookId, query};
-use dna_kit::{Live, Session, Watch};
-use leptos::{ev::MouseEvent, leptos_dom::helpers::window_event_listener, prelude::*};
+use dna_kit::{Live, Session, Watch, menu_form::{self, Event, MenuItem, MenuRow}, worksheet_menu};
+use leptos::{ev::MouseEvent, leptos_dom::helpers::window_event_listener, prelude::*, wasm_bindgen::JsCast};
 
 /// The figures a strip can show, in Excel's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -169,7 +169,7 @@ pub(super) fn chooser(session: Session) -> impl IntoView {
     let open = session.local::<Chooser>().0;
     let close = window_event_listener(leptos::ev::pointerdown, move |event| {
         let inside = event.target()
-            .and_then(|target| leptos::wasm_bindgen::JsCast::dyn_into::<leptos::web_sys::Element>(target).ok())
+            .and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
             .and_then(|element| element.closest("[data-dnacalc='status-chooser']").ok().flatten())
             .is_some();
         if !inside && open.try_get_untracked().flatten().is_some() {
@@ -178,30 +178,60 @@ pub(super) fn chooser(session: Session) -> impl IntoView {
     });
     on_cleanup(move || close.remove());
     move || open.get().map(|(place, x, y)| {
-        let items = Figure::ALL.iter().map(|&(figure, label)| {
-            let shown = move || place.layout(session).figures.contains(&figure);
-            view! {
-                <label role="menuitemcheckbox" data-figure=figure.id() aria-checked=move || shown().to_string()>
-                    <input type="checkbox" prop:checked=shown
-                        on:change=move |_| place.toggle_figure(session, figure) />
-                    {label}
-                </label>
-            }
-        }).collect_view();
+        let rows = Memo::new(move |_| {
+            let figures = place.layout(session).figures;
+            let rows = Figure::ALL.iter().map(|&(figure, label)| {
+                let shown = figures.contains(&figure);
+                let marks = [("data-figure", figure.id()), ("role", "menuitemcheckbox"), ("aria-checked", if shown { "true" } else { "false" })];
+                MenuRow::Item(MenuItem {
+                    checked: shown,
+                    marks: marks.map(|(name, value)| (name.to_owned(), value.to_owned())).into(),
+                    ..MenuItem::new(figure.id(), label)
+                })
+            });
+            menu_form::form("Customize Status Bar", rows.collect())
+        });
+        // The menu stays open, so that several figures can be ticked.
+        let toggle = Callback::new(move |event: Event| if let Event::Chosen { row, .. } = event
+            && let Some(figure) = Figure::named(&row)
+        {
+            place.toggle_figure(session, figure);
+        });
+        worksheet_menu::focus_first(CHOOSER.into(), move || open.try_get_untracked().flatten().is_some());
         view! {
-            <div class="dna-status-chooser" role="menu" aria-label="Customize Status Bar"
-                data-dnacalc="status-chooser"
+            <div class="dna-status-chooser" data-dnacalc="status-chooser"
                 style=("--dna-menu-x", format!("{x}px")) style=("--dna-menu-y", format!("{y}px"))
                 on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                    if event.key() == "Escape" {
-                        event.prevent_default();
-                        open.set(None);
+                    match event.key().as_str() {
+                        // The row that has the keys is a button, which the browser clicks.
+                        "Enter" | " " => {
+                            event.stop_propagation();
+                            return;
+                        }
+                        "Escape" => {
+                            open.set(None);
+                            to_worksheet();
+                        }
+                        _ => return worksheet_menu::step_focus("status-chooser", &event),
                     }
+                    event.prevent_default();
+                    event.stop_propagation();
                 }>
-                {items}
+                {menu_form::drawn(rows.into(), toggle)}
             </div>
         }
     })
+}
+
+const CHOOSER: &str = "[data-dnacalc='status-chooser']";
+
+/// Gives the keys back to the stage, which passes them to its worksheet.
+fn to_worksheet() {
+    if let Some(stage) = document().query_selector(".dna-book-stage").ok().flatten()
+        .and_then(|stage| stage.dyn_into::<leptos::web_sys::HtmlElement>().ok())
+    {
+        let _ = stage.focus();
+    }
 }
 
 /// The active sheet's geometry, and what may change its view.

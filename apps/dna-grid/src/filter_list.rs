@@ -3,7 +3,9 @@
 
 use super::column_entries::APPLY_FILTER;
 use calc_skin::query::ColumnFilterChoices;
+use dna_forms::{Control, Event, Form, FormView, Handle, Kind, Place, TreeRow, Value};
 use dna_kit::Session;
+use dna_skin_runtime::commands::KeyInput;
 use leptos::prelude::*;
 use std::collections::BTreeMap;
 
@@ -92,10 +94,10 @@ pub(super) struct Draft {
     /// The nodes the person opened or closed.
     open: BTreeMap<usize, bool>,
     add: bool,
+    /// The id of the row of the list with the keys.
+    marked: String,
 }
 
-/// The rows of the list just replaced are drawn once more from the new one, which may be shorter: `listed`, `shown`,
-/// `is_open`, `chosen` and `node` answer "no" for a row that is gone.
 impl Draft {
     pub(super) fn new(choices: ColumnFilterChoices) -> Self {
         let mut nodes: Vec<Node> = Vec::new();
@@ -250,128 +252,198 @@ fn one(mut ticks: impl Iterator<Item = bool>) -> Option<bool> {
     ticks.all(|tick| tick == first).then_some(first)
 }
 
-/// The search field over the list.
-pub(super) fn view(draft: RwSignal<Draft>) -> impl IntoView {
-    const LEVELS: [&str; 6] = ["Year", "Month", "Date", "Hour", "Minute", "Second"];
-    let timed = draft.with_untracked(|draft| draft.nodes.iter().any(|node| node.level > 2));
-    let dated = draft.with_untracked(|draft| !draft.nodes.is_empty());
-    let placeholder = move || match draft.with(|draft| draft.level) {
-        _ if !dated => "Search".to_owned(),
-        level => format!("Search ({})", level.map_or("All", |level| LEVELS[level])),
-    };
-    let levels = dated.then(|| view! {
-        <select aria-label="Search in" data-filter-entry="level" on:change=move |event| draft.update(|draft| {
-            draft.level = event_target_value(&event).parse().ok();
-            draft.seek();
-        })>
-            {LEVELS.into_iter().take(if timed { 6 } else { 3 }).enumerate().map(|(level, name)| view! { <option value=level.to_string()>{name}</option> }).collect_view()}
-            <option value="" selected>"All"</option>
-        </select>
-    });
-    view! {
-        <div class="dna-filter-search">
-            <input type="search" placeholder=placeholder aria-label="Search" data-key="E" autocomplete="off"
-                prop:value=move || draft.with(|draft| draft.search.clone())
-                on:input=move |event| draft.update(|draft| {
-                    draft.search = event_target_value(&event);
-                    draft.seek();
-                })/>
-            {levels}
-        </div>
-        {values(draft)}
-    }
-}
+const ALL: &str = "select-all";
+const ADD: &str = "add";
+const BLANK: &str = "blank";
+/// The ids of other rows begin with this and go on with their number.
+const DATE: &str = "date ";
+const VALUE: &str = "value ";
 
-fn values(draft: RwSignal<Draft>) -> impl IntoView {
-    let searching = Memo::new(move |_| draft.with(Draft::searching));
-    let nothing = Memo::new(move |_| draft.with(Draft::nothing));
-    let (years, others) = draft.with_untracked(|draft| {
-        let others: Vec<usize> = (0..draft.choices.values.len()).filter(|&index| !draft.is_date(index)).collect();
-        (draft.years.clone(), others)
-    });
-    let entry = move |index: usize| {
-        let (value, label) = draft.with_untracked(|draft| (draft.choices.values[index].0.clone(), draft.label(index).to_owned()));
-        view! {
-            <label hidden=move || !draft.with(|draft| draft.listed(index))>
-                <input type="checkbox" value=value prop:checked=move || draft.with(|draft| draft.chosen(index))
-                    on:change=move |event| draft.update(|draft| draft.choose(index, event_target_checked(&event)))/>
-                <span>{label}</span>
-            </label>
+/// The rows of the list, those under a closed date too.
+fn rows(draft: &Draft) -> Vec<TreeRow> {
+    let entry = |id: &str, text: &str, checked: Option<bool>| TreeRow {
+        id: id.into(), text: text.into(), open: true, enabled: true, checked,
+        marks: vec![("data-filter-entry".into(), id.into())],
+        ..TreeRow::default()
+    };
+    let row = |id: String, value: &str, text: &str, checked: Option<bool>| TreeRow {
+        marks: vec![("value".into(), value.into())], ..entry(&id, text, checked)
+    };
+    if draft.nothing() {
+        return Vec::new();
+    }
+    let all = if draft.searching() { "(Select All Search Results)" } else { "(Select All)" };
+    let mut rows = vec![entry(ALL, all, draft.all())];
+    if draft.searching() {
+        rows.push(entry(ADD, "Add current selection to filter", Some(draft.add)));
+    }
+    let mut open: Vec<usize> = draft.years.iter().rev().copied().collect();
+    while let Some(at) = open.pop() {
+        if !draft.shown(at) {
+            continue;
         }
-    };
-    let blank = draft.with_untracked(|draft| draft.choices.blank.is_some());
-    view! {
-        <div class="dna-filter-value-list">
-            <p class="dna-filter-nothing" hidden=move || !nothing.get()>"No matches"</p>
-            <label hidden=move || nothing.get()>
-                <input type="checkbox" data-filter-entry="select-all"
-                    prop:checked=move || draft.with(|draft| draft.all() == Some(true))
-                    prop:indeterminate=move || draft.with(|draft| !draft.nothing() && draft.all().is_none())
-                    on:change=move |event| draft.update(|draft| draft.choose_all(event_target_checked(&event)))/>
-                <span>{move || if searching.get() { "(Select All Search Results)" } else { "(Select All)" }}</span>
-            </label>
-            <label hidden=move || !searching.get() || nothing.get()>
-                <input type="checkbox" data-filter-entry="add" prop:checked=move || draft.with(|draft| draft.add)
-                    on:change=move |event| draft.update(|draft| draft.add = event_target_checked(&event))/>
-                <span>"Add current selection to filter"</span>
-            </label>
-            <div role="group" aria-label="Filter values">
-                {years.into_iter().map(|year| date(draft, year)).collect_view()}
-                {others.into_iter().map(entry).collect_view()}
-                {blank.then(|| view! {
-                    <label hidden=move || searching.get()>
-                        <input type="checkbox" value=""
-                            prop:checked=move || draft.with(|draft| draft.choices.blank == Some(true))
-                            on:change=move |event| draft.update(|draft| draft.choices.blank = Some(event_target_checked(&event)))/>
-                        <span>"(Blanks)"</span>
-                    </label>
-                })}
-            </div>
-        </div>
+        let Node { label, level, children, .. } = &draft.nodes[at];
+        rows.push(TreeRow {
+            level: *level,
+            open: children.is_empty() || draft.is_open(at),
+            ..row(format!("{DATE}{at}"), label, label, draft.node(at))
+        });
+        open.extend(children.iter().rev());
+    }
+    let values = (0..draft.choices.values.len()).filter(|&index| !draft.is_date(index) && draft.listed(index));
+    rows.extend(values.map(|index| row(format!("{VALUE}{index}"), &draft.choices.values[index].0, draft.label(index), Some(draft.chosen(index)))));
+    if let Some(blank) = draft.choices.blank.filter(|_| !draft.searching()) {
+        rows.push(row(BLANK.into(), "", "(Blanks)", Some(blank)));
+    }
+    rows
+}
+
+impl Draft {
+    fn is_checked(&self, id: &str) -> bool {
+        rows(self).iter().any(|row| row.id == id && row.checked == Some(true))
+    }
+
+    fn check(&mut self, id: &str, on: bool) {
+        let number = |kind: &str| id.strip_prefix(kind)?.parse::<usize>().ok();
+        match id {
+            ALL => self.choose_all(on),
+            ADD => self.add = on,
+            BLANK => self.choices.blank = Some(on),
+            _ => {
+                if let Some(node) = number(DATE) {
+                    self.choose_node(node, on);
+                } else if let Some(index) = number(VALUE) {
+                    self.choose(index, on);
+                }
+            }
+        }
     }
 }
 
-/// A year, month or shorter time with its box, and what is under it once it is open.
-fn date(draft: RwSignal<Draft>, node: usize) -> AnyView {
-    let Node { label, children, .. } = draft.with_untracked(|draft| draft.nodes[node].clone());
-    let open = Memo::new(move |_| draft.with(|draft| draft.is_open(node)));
-    let toggle = (!children.is_empty()).then(|| view! {
-        <button type="button" tabindex="-1" aria-label=format!("Dates in {label}") aria-expanded=move || open.get().to_string()
-            on:click=move |_| draft.update(|draft| {
-                let open = !draft.is_open(node);
+const LEVELS: [&str; 6] = ["Year", "Month", "Date", "Hour", "Minute", "Second"];
+
+/// The width of the menu, in points.
+pub(super) const WIDTH: f64 = 189.;
+
+/// The search field, the list, OK and Cancel.
+fn form(draft: &Draft) -> Form {
+    const SIDE: f64 = 6.;
+    const GAP: f64 = 5.;
+    const ROW: f64 = 15.;
+    let place = |x: f64, y: f64, w: f64, h: f64| Place { x, y, w, h };
+    let mark = |name: &str, value: &str| vec![(name.to_owned(), value.to_owned())];
+    let captioned = |id: &str, kind: Kind, caption: &str, at: Place| Control { caption: caption.into(), ..Control::new(id, kind, at) };
+    let (dated, label) = (!draft.nodes.is_empty(), 38.);
+    let level = if dated { 56. } else { 0. };
+    let mut controls = vec![
+        Control { key: Some('E'), ..captioned("search-label", Kind::Label { wrap: false }, "Search", place(SIDE, GAP + 3., label, 13.)) },
+        Control {
+            value: Value::Text(draft.search.clone()),
+            marks: mark("data-key", "E"),
+            ..Control::new(
+                "search",
+                Kind::Text { lines: false, secret: false, locked: false, most: 0 },
+                place(SIDE + label, GAP, WIDTH - 2. * SIDE - label - if dated { level + 3. } else { 0. }, 18.),
+            )
+        },
+    ];
+    if dated {
+        let count = if draft.nodes.iter().any(|node| node.level > 2) { 6 } else { 3 };
+        let mut items: Vec<Vec<String>> = LEVELS[..count].iter().map(|name| vec![(*name).to_owned()]).collect();
+        items.push(vec!["All".into()]);
+        controls.push(Control {
+            items,
+            names: (0..count).map(|level| level.to_string()).chain([String::new()]).collect(),
+            value: Value::Rows(vec![draft.level.unwrap_or(count)]),
+            marks: mark("data-filter-entry", "level"),
+            ..captioned("level", Kind::Drop, "Search in", place(WIDTH - SIDE - level, GAP, level, 18.))
+        });
+    }
+    // As high as the whole list, which stays so while the person searches in it.
+    let count = 1 + draft.nodes.len() + draft.choices.values.len() - draft.choices.dates.iter().filter(|date| !date.is_empty()).count()
+        + usize::from(draft.choices.blank.is_some());
+    let (top, height) = (GAP + 18. + GAP, count.clamp(4, 10) as f64 * ROW + 3.);
+    let rows = rows(draft);
+    let nothing = rows.is_empty();
+    controls.push(Control {
+        value: Value::Rows(vec![rows.iter().position(|row| row.id == draft.marked).unwrap_or(0)]),
+        tree: rows,
+        ..captioned("values", Kind::Tree { checks: true }, "Filter values", place(SIDE, top, WIDTH - 2. * SIDE, height))
+    });
+    controls.push(Control {
+        shown: nothing,
+        ..captioned("nothing", Kind::Label { wrap: false }, "No matches", place(SIDE + GAP, top + GAP, WIDTH - 3. * SIDE, 13.))
+    });
+    let (chosen, blank) = draft.result();
+    let foot = top + height + GAP;
+    let button = |id: &str, caption: &str, x: f64| captioned(id, Kind::Button { default: id == "ok" }, caption, place(x, foot, 54., 18.));
+    controls.push(Control {
+        enabled: chosen.contains(&true) || blank == Some(true),
+        marks: vec![("data-command".into(), APPLY_FILTER.into()), ("data-filter-entry".into(), "ok".into())],
+        ..button("ok", "OK", WIDTH - SIDE - 54. - GAP - 54.)
+    });
+    controls.push(Control { marks: mark("data-filter-entry", "cancel"), ..button("cancel", "Cancel", WIDTH - SIDE - 54.) });
+    Form { title: "Values".into(), width: WIDTH, height: foot + 18. + SIDE, controls }
+}
+
+/// The list of values with its search field and buttons. `leave` takes the keys to the entries of the menu: to the
+/// last one, or on to the first.
+pub(super) fn view(session: Session, draft: RwSignal<Draft>, leave: Callback<bool>) -> impl IntoView {
+    let handle = Handle::default();
+    let ready = Memo::new(|_| dna_forms::ready());
+    let shown = Memo::new(move |_| draft.with(form));
+    let cancel = move || drop(session.command("edit.cancel"));
+    let apply = move || drop(session.command(APPLY_FILTER));
+    let on_event = Callback::new(move |event: Event| match event {
+        Event::Changed { id, value: Value::Text(search) } if id == "search" => draft.update(|draft| {
+            draft.search = search;
+            draft.seek();
+        }),
+        Event::Changed { id, value: Value::Rows(rows) } if id == "level" => draft.update(|draft| {
+            draft.level = rows.first().copied().filter(|&level| level < LEVELS.len() && shown.with_untracked(|form| {
+                form.controls.iter().any(|control| control.id == "level" && level + 1 < control.items.len())
+            }));
+            draft.seek();
+        }),
+        Event::Changed { value: Value::Rows(rows), .. } => draft.update(|draft| {
+            draft.marked = rows.first().and_then(|&row| Some(self::rows(draft).get(row)?.id.clone())).unwrap_or_default();
+        }),
+        Event::Checked { row, on, .. } => draft.update(|draft| draft.check(&row, on)),
+        // A click on the text is one on its box.
+        Event::Chosen { row, .. } => draft.update(|draft| {
+            let on = !draft.is_checked(&row);
+            draft.check(&row, on);
+        }),
+        Event::Expanded { row, open, .. } => if let Some(node) = row.strip_prefix(DATE).and_then(|node| node.parse().ok()) {
+            draft.update(|draft| {
                 draft.open.insert(node, open);
-            })>{move || if open.get() { "−" } else { "+" }}</button>
+            });
+        },
+        Event::Pressed { id } if id == "ok" => apply(),
+        Event::Pressed { .. } => cancel(),
+        _ => {}
+    });
+    let on_key = Callback::new(move |(key, focused): (KeyInput, Option<String>)| {
+        if key.ctrl || key.alt || key.meta {
+            return false;
+        }
+        let first = || draft.with_untracked(|draft| rows(draft).iter().position(|row| row.id == draft.marked).unwrap_or(0) == 0);
+        match (key.key.as_str(), focused.as_deref().unwrap_or_default()) {
+            ("Escape", _) | ("Enter", "cancel") => cancel(),
+            ("Enter", _) => apply(),
+            ("ArrowDown", "search") => handle.focus("values"),
+            ("ArrowUp", "values") if first() => handle.focus("search"),
+            ("ArrowUp", "ok" | "cancel") => handle.focus("values"),
+            ("ArrowDown", "ok" | "cancel") => leave.run(true),
+            ("ArrowUp", "search") => leave.run(false),
+            ("Tab", "search") if key.shift => leave.run(false),
+            ("Tab", "cancel") if !key.shift => leave.run(true),
+            _ => return false,
+        }
+        true
     });
     view! {
-        <div class="dna-filter-dates" hidden=move || !draft.with(|draft| draft.shown(node))>
-            <div class="dna-filter-date">
-                {toggle}
-                <label>
-                    <input type="checkbox" value=label.clone()
-                        prop:checked=move || draft.with(|draft| draft.node(node) == Some(true))
-                        prop:indeterminate=move || draft.with(|draft| draft.shown(node) && draft.node(node).is_none())
-                        on:change=move |event| draft.update(|draft| draft.choose_node(node, event_target_checked(&event)))/>
-                    <span>{label}</span>
-                </label>
-            </div>
-            {move || open.get().then(|| children.iter().map(|&child| date(draft, child)).collect_view())}
-        </div>
-    }
-    .into_any()
-}
-
-/// OK, gray while nothing is ticked, and Cancel.
-pub(super) fn buttons(session: Session, draft: RwSignal<Draft>) -> impl IntoView {
-    let nothing = move || draft.with(|draft| {
-        let (chosen, blank) = draft.result();
-        chosen.iter().all(|chosen| !chosen) && blank != Some(true)
-    });
-    view! {
-        <div class="dna-filter-list-buttons">
-            <button type="button" data-command=APPLY_FILTER disabled=nothing
-                on:click=move |_| { let _ = session.command(APPLY_FILTER); }>"OK"</button>
-            <button type="button" on:click=move |_| { let _ = session.command("edit.cancel"); }>"Cancel"</button>
-        </div>
+        <Show when=move || ready.get()><FormView form=shown handle=handle on_event=on_event on_key=on_key/></Show>
     }
 }
 
