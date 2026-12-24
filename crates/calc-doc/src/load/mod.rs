@@ -185,13 +185,20 @@ pub struct LoadedSheet {
     review: Arc<SheetReview>,
 }
 
-/// Code name and persisted class of a control embedded in a worksheet.
-#[derive(Clone, Debug)]
+/// A control embedded in a worksheet, as the file has it.
+#[derive(Clone, Debug, Default)]
 pub struct SheetActiveXControl {
     /// Identifier used by the worksheet's VBA module.
     pub name: String,
     /// The CLSID of the saved control, when its metadata is readable.
     pub class_id: Option<String>,
+    /// The control's own saved state: its class ID and its properties, in a form only its class reads.
+    pub data: Option<Vec<u8>>,
+    /// The cell its value is kept in.
+    pub linked_cell: String,
+    /// The cells its list comes from.
+    pub list_fill_range: String,
+    pub anchor: Option<ChartAnchor>,
 }
 
 impl LoadedSheet {
@@ -1606,7 +1613,7 @@ impl LoadedWorkbook {
         crate::vba::has_project(&self.package, &self.workbook_part)
     }
 
-    /// Read the worksheet's saved ActiveX control identities without opening their binary data.
+    /// The worksheet's saved ActiveX controls.
     pub fn worksheet_active_x_controls(&self, id: SheetId) -> Vec<SheetActiveXControl> {
         self.sheets.iter().find(|sheet| sheet.id() == id && sheet.preserved.is_none())
             .map_or_else(Vec::new, |sheet| drawing::active_x_controls(&self.package, sheet.part().name()))

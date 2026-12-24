@@ -180,11 +180,15 @@ pub(super) struct Filled(pub RwSignal<u64>);
 
 /// The rows whose cells wait while the picture shows them (painted.rs). To make and lay out a row's cells takes far longer
 /// than to paint them, and a scroll passes most rows before anyone can use them. When it rests they are made, a few at
-/// each frame and those in the middle first.
+/// each frame: those that have waited longest first, and of these the ones in the middle. While a calculation changes the
+/// rows again and again, those at the edge have their turn too.
 #[derive(Default)]
 pub(super) struct Waiting {
     /// The rows drawn whole, with their versions.
     whole: BTreeMap<u32, u64>,
+    /// When each of the rows was last made, counted in frames.
+    made: BTreeMap<u32, u64>,
+    frame: u64,
 }
 
 impl Waiting {
@@ -192,13 +196,16 @@ impl Waiting {
     const AT_ONCE: usize = 8;
 
     /// Marks those of `rows` that wait. `None` for `pace` when no row may; `Some(false)` while a scroll goes on.
-    /// `needed` are rows that something uses at once. The answer says whether any waits.
-    pub fn mark(&mut self, rows: &mut [Row], pace: Option<bool>, needed: impl Fn(&Row) -> bool) -> bool {
+    /// `needed` are rows that something uses at once. Without `all` only those are ever made: there are too many cells for
+    /// the table. The answer says whether any waits.
+    pub fn mark(&mut self, rows: &mut [Row], pace: Option<bool>, all: bool, needed: impl Fn(&Row) -> bool) -> bool {
         let before = std::mem::take(&mut self.whole);
-        let mut left = if pace == Some(true) { Self::AT_ONCE } else { 0 };
+        let mut left = if all && pace == Some(true) { Self::AT_ONCE } else { 0 };
         let middle = rows.get(rows.len() / 2).map_or(0, |row| row.row);
+        let made = std::mem::take(&mut self.made);
+        self.frame += 1;
         let mut order: Vec<usize> = (0..rows.len()).collect();
-        order.sort_by_key(|&index| rows[index].row.abs_diff(middle));
+        order.sort_by_key(|&index| (made.get(&rows[index].row), rows[index].row.abs_diff(middle)));
         let mut waits = false;
         for index in order {
             let row = &mut rows[index];
@@ -207,13 +214,17 @@ impl Waiting {
                 left = left.saturating_sub(1);
                 !now
             };
+            let last = made.get(&row.row).copied();
             if row.bare {
                 waits = true;
+                self.made.extend(last.map(|last| (row.row, last)));
             } else {
+                let kept = last.filter(|_| before.get(&row.row) == Some(&row.version));
+                self.made.insert(row.row, kept.unwrap_or(self.frame));
                 self.whole.insert(row.row, row.version);
             }
         }
-        waits
+        waits && (all || pace == Some(false))
     }
 }
 
@@ -660,17 +671,35 @@ mod tests {
         let bare = |rows: &[Row]| rows.iter().filter(|row| row.bare).map(|row| row.row).collect::<Vec<_>>();
         let mut waiting = Waiting::default();
         let mut rows = drawn((1, 20), Vec::new(), &[]);
-        assert!(!waiting.mark(&mut rows, None, |_| false));
+        assert!(!waiting.mark(&mut rows, None, true, |_| false));
         assert_eq!(bare(&rows), Vec::<u32>::new());
         // Four new rows come into view: one is needed, and those drawn before stay.
         let mut rows = drawn((5, 24), Vec::new(), &rows);
-        assert!(waiting.mark(&mut rows, Some(false), |row| row.row == 22));
+        assert!(waiting.mark(&mut rows, Some(false), true, |row| row.row == 22));
         assert_eq!(bare(&rows), [21, 23, 24]);
-        assert!(!waiting.mark(&mut rows, Some(true), |_| false));
+        assert!(!waiting.mark(&mut rows, Some(true), true, |_| false));
         // Another place on the sheet: at rest the middle comes first.
         let mut rows = drawn((101, 120), Vec::new(), &rows);
-        assert!(waiting.mark(&mut rows, Some(true), |_| false));
+        assert!(waiting.mark(&mut rows, Some(true), true, |_| false));
         assert_eq!(bare(&rows), [101, 102, 103, 104, 105, 106, 115, 116, 117, 118, 119, 120]);
+        // With too many cells for the table only the row that is needed is made, and nothing is awaited.
+        let mut rows = drawn((201, 220), Vec::new(), &rows);
+        assert!(!waiting.mark(&mut rows, Some(true), false, |row| row.row == 210));
+        assert_eq!(bare(&rows).len(), 19);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_rows_that_change_all_the_time_have_their_turn_at_the_edge_too() {
+        let mut waiting = Waiting::default();
+        let mut rows = drawn((101, 120), Vec::new(), &[]);
+        let mut made = std::collections::BTreeSet::new();
+        for _ in 0..3 {
+            rows.iter_mut().for_each(|row| row.version += 100);
+            waiting.mark(&mut rows, Some(true), true, |_| false);
+            made.extend(rows.iter().filter(|row| !row.bare).map(|row| row.row));
+        }
+        assert_eq!(made.len(), 20);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

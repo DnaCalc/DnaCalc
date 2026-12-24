@@ -5,7 +5,7 @@
 //! element, the tab strip, the access keys, Enter and Escape, the alert line and the probe.
 //! A session shows one dialog at a time, as Excel does.
 
-use super::model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Spec, State, Value, caption};
+use super::model::{Field, FieldId, Focus, KeyAction, Spec, State, Value, caption};
 use crate::session::DraftInsertion;
 use crate::{Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
@@ -633,13 +633,9 @@ fn mount_where(session: Session, modal: bool) -> impl IntoView {
     move || shown.get().and_then(|_| host.family()).map(|family| frame(session, host, family))
 }
 
-fn label(text: &'static str) -> impl IntoView {
-    marked(text.to_owned())
-}
-
 /// A caption with its access key underlined.
-fn marked(text: String) -> impl IntoView {
-    let (plain, key) = caption(&text);
+fn marked(text: &str) -> impl IntoView {
+    let (plain, key) = caption(text);
     let at = key.and_then(|_| {
         // The mark is before the first unescaped ampersand's letter.
         let mut index = 0;
@@ -699,18 +695,6 @@ pub(super) fn focus_of(event: &leptos::ev::KeyboardEvent, state: &State) -> Focu
     }
 }
 
-fn focus(host: Host, selector: String) {
-    let Some(dialog) = host.element.get_untracked() else { return };
-    if let Ok(Some(element)) = dialog.query_selector(&selector)
-        && let Ok(element) = element.dyn_into::<leptos::web_sys::HtmlElement>()
-    {
-        let _ = element.focus();
-    }
-}
-
-/// The dialogs that the page still draws itself.
-const IN_PAGE: &[&str] = &[];
-
 fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
     if family.modal {
         super::show_modal(host.element);
@@ -724,71 +708,6 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
         tabs: Vec::new(),
         accept: "OK",
     });
-    let keydown = move |event: leptos::ev::KeyboardEvent| {
-        // A modal dialog owns the keyboard: the shell and the grid see none of its keys.
-        event.stop_propagation();
-        let Some(at) = host.state.with_untracked(|state| state.as_ref().map(|state| focus_of(&event, state))) else {
-            return;
-        };
-        let action = key(session, &key_input(&event), at);
-        match &action {
-            KeyAction::Keep => return,
-            KeyAction::Show(_) if at == Focus::Tabs => {
-                if let Some(tab) = read(session, |state| state.spec.tabs[state.tab].id) {
-                    focus(host, format!("[data-dialog-tab='{tab}']"));
-                }
-            }
-            KeyAction::Focus(id) | KeyAction::Switch(id) | KeyAction::Press(id) => {
-                focus(host, format!("[data-field='{id}']"));
-            }
-            KeyAction::Choose(id, value) => focus(host, format!("[data-field='{id}'] [value='{value}']")),
-            KeyAction::Show(_) | KeyAction::Accept | KeyAction::Cancel => {}
-        }
-        event.prevent_default();
-    };
-    // A message with only an acknowledgement has no change to cancel.
-    // Escape still dismisses it through the dialog key handler.
-    let acknowledgement = spec.accept == "OK" && spec.tabs.len() == 1
-        && matches!(spec.tabs[0].fields.as_slice(), [Field { kind: Kind::Note, .. }]);
-    let tabbed = spec.tabs.len() > 1;
-    let strip = tabbed.then(|| {
-        let tabs = spec.tabs.iter().enumerate().map(|(index, tab)| {
-            let id = tab.id;
-            let selected = move || read(session, |state| state.tab == index).unwrap_or(false);
-            view! {
-                <button type="button" role="tab" data-dialog-tab=id aria-controls=format!("dna-dialog-panel-{id}")
-                    aria-selected=move || if selected() { "true" } else { "false" }
-                    tabindex=move || if selected() { "0" } else { "-1" }
-                    on:click=move |_| host.state.update(|state| {
-                        if let Some(state) = state { state.show(index); }
-                    })>{tab.label}</button>
-            }
-        }).collect_view();
-        view! { <div class="dna-dialog-tabs" role="tablist" aria-label=spec.title>{tabs}</div> }
-    });
-    let panels = spec.tabs.iter().enumerate().map(|(index, tab)| {
-        let id = tab.id;
-        let mut groups: Vec<(&'static str, Vec<Field>)> = Vec::new();
-        for field in &tab.fields {
-            match groups.last_mut() {
-                Some((group, fields)) if *group == field.group => fields.push(field.clone()),
-                _ => groups.push((field.group, vec![field.clone()])),
-            }
-        }
-        let body = groups.into_iter().map(|(group, fields)| {
-            let controls = fields.into_iter().map(|field| control(session, host, family, field)).collect_view();
-            if group.is_empty() {
-                view! { <div class="dna-dialog-fields">{controls}</div> }.into_any()
-            } else {
-                view! { <fieldset class="dna-dialog-group"><legend>{group}</legend>{controls}</fieldset> }.into_any()
-            }
-        }).collect_view();
-        view! {
-            <div class="dna-dialog-panel" id=format!("dna-dialog-panel-{id}") data-dialog-panel=id
-                role=if tabbed { "tabpanel" } else { "group" }
-                hidden=move || read(session, |state| state.tab != index).unwrap_or(true)>{body}</div>
-        }
-    }).collect_view();
     let ready = move || host.ready.get() && !host.applying(session);
     let waiting = move || {
         if host.applying(session) {
@@ -808,68 +727,20 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
             }
         })
     };
-    if !IN_PAGE.contains(&family.id) {
-        let body = super::canvas::body(session, host, family, waiting.into_any(), message.into_any());
-        return view! {
-            <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn" class:dna-dialog-docked=!family.modal node_ref=host.element
-                data-dnacalc="dialog" data-dialog=family.id
-                data-dna-action-field aria-labelledby="dna-dialog-title"
-                data-dialog-ready=move || if ready() { "true" } else { "false" }
-                aria-busy=move || host.applying(session).to_string()
-                on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); cancel(session); }
-                on:keydown=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()
-                on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
-                <h2 id="dna-dialog-title">{spec.title}</h2>
-                {body}
-            </dialog>
-        }.into_any();
-    }
-    let accept_label = spec.accept;
-    let cancel_label = if accept_label.is_empty() { "Close" } else { "Cancel" };
+    let body = super::canvas::body(session, host, family, waiting.into_any(), message.into_any());
     view! {
-        <dialog class="dna-workbook-dialog dna-dialog" class:dna-dialog-docked=!family.modal node_ref=host.element
+        <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn" class:dna-dialog-docked=!family.modal node_ref=host.element
             data-dnacalc="dialog" data-dialog=family.id
             data-dna-action-field aria-labelledby="dna-dialog-title"
             data-dialog-ready=move || if ready() { "true" } else { "false" }
             aria-busy=move || host.applying(session).to_string()
             on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); cancel(session); }
-            on:keydown=keydown
+            on:keydown=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
             <h2 id="dna-dialog-title">{spec.title}</h2>
-            <form on:submit=move |event: leptos::ev::SubmitEvent| {
-                event.prevent_default();
-                let _ = accept(session);
-            }>
-                {strip}
-                <fieldset class="dna-dialog-body" disabled=move || !ready()>{panels}</fieldset>
-                <p class="dna-dialog-status" role="status" data-dnacalc="dialog-status">{waiting}</p>
-                <p class="dna-dialog-message" role="alert" data-dnacalc="dialog-message">
-                    {message}
-                </p>
-                <footer>
-                    {(!accept_label.is_empty()).then(|| view! {
-                        <button type="submit" data-dnacalc="dialog-ok" data-command=ACCEPT
-                            disabled=move || !ready() || !read(session, |state| state.accepts).unwrap_or(true)>{accept_label}</button>
-                    })}
-                    {(!acknowledgement).then(|| view! {
-                        <button type="button" data-dnacalc="dialog-cancel" data-command=CANCEL
-                            on:click=move |_| cancel(session)>{cancel_label}</button>
-                    })}
-                </footer>
-            </form>
+            {body}
         </dialog>
     }.into_any()
-}
-
-fn options(choices: Memo<Vec<Choice>>, chosen: impl Fn() -> Option<String> + Copy + Send + Sync + 'static) -> impl IntoView {
-    move || {
-        let current = chosen();
-        choices.get().into_iter().map(|choice| {
-            let selected = current.as_deref() == Some(choice.value.as_str());
-            let (text, _) = caption(&choice.label);
-            view! { <option value=choice.value selected=selected>{text}</option> }
-        }).collect_view()
-    }
 }
 
 /// The standard colours a colour box lists before More Colors.
@@ -888,210 +759,14 @@ pub const STANDARD_COLORS: [(&str, &str); 12] = [
     ("7030A0", "Purple"),
 ];
 
-pub(super) fn control(session: Session, host: Host, family: &'static Family, field: Field) -> AnyView {
+/// A field that its family draws: a preview, a table or a diagram.
+pub(super) fn custom(session: Session, host: Host, family: &'static Family, field: Field) -> AnyView {
     let id = field.id;
-    let enabled = move || read(session, |state| (family.enabled)(state, id)).unwrap_or(false);
-    let hidden = move || !read(session, |state| (family.shown)(state, id)).unwrap_or(false);
-    let text = move || read(session, |state| state.text(id).to_owned()).unwrap_or_default();
-    let chosen = move || read(session, |state| state.choice(id).map(str::to_owned)).flatten();
-    let choices = Memo::new(move |_| {
-        read(session, |state| match state.field(id).map(|field| &field.kind) {
-            Some(Kind::Options(list) | Kind::DropDown(list) | Kind::List(list, _) | Kind::Combo(list)
-                | Kind::Palette { theme: list, .. }) => list.clone(),
-            _ => Vec::new(),
-        })
-        .unwrap_or_default()
-    });
-    let pick = move |event: leptos::ev::Event| host.change(id, Value::Choice(Some(event_target_value(&event))));
-    let class = format!("dna-dialog-field dna-dialog-{}", match field.kind {
-        Kind::Check => "check",
-        Kind::Options(_) => "options",
-        Kind::DropDown(_) => "drop-down",
-        Kind::List(..) => "list",
-        Kind::Edit { .. } | Kind::Password { .. } | Kind::Multiline { .. } => "edit",
-        Kind::Spin { .. } => "spin",
-        Kind::Combo(_) => "combo",
-        Kind::Color { .. } => "color",
-        Kind::Palette { .. } => "palette",
-        Kind::Button => "button",
-        Kind::Toggle => "toggle",
-        Kind::Custom => "custom",
-        Kind::Note => "note",
-    });
-    match field.kind {
-        Kind::Check => view! {
-            <label class=class hidden=hidden>
-                <input type="checkbox" data-field=id disabled=move || !enabled()
-                    prop:checked=move || read(session, |state| state.flag(id) == Some(true)).unwrap_or(false)
-                    prop:indeterminate=move || read(session, |state| state.flag(id).is_none()).unwrap_or(false)
-                    on:click=move |_| host.switch(id)/>
-                {label(field.label)}
-            </label>
-        }.into_any(),
-        Kind::Options(_) => view! {
-            <fieldset class=class data-field=id role="radiogroup" hidden=hidden disabled=move || !enabled()>
-                {(!field.label.is_empty()).then(|| view! { <legend>{label(field.label)}</legend> })}
-                {move || choices.get().into_iter().map(|choice| {
-                    let value = choice.value.clone();
-                    let selected = chosen().as_deref() == Some(choice.value.as_str());
-                    view! {
-                        <label>
-                            <input type="radio" name=id value=choice.value.clone() prop:checked=selected
-                                on:change=move |_| host.change(id, Value::Choice(Some(value.clone())))/>
-                            {marked(choice.label)}
-                        </label>
-                    }
-                }).collect_view()}
-            </fieldset>
-        }.into_any(),
-        Kind::DropDown(_) => view! {
-            <label class=class hidden=hidden>{label(field.label)}
-                <select data-field=id disabled=move || !enabled() on:change=pick>{options(choices, chosen)}</select>
-            </label>
-        }.into_any(),
-        Kind::List(_, rows) => view! {
-            <label class=class hidden=hidden>{label(field.label)}
-                <select data-field=id size=rows.to_string() disabled=move || !enabled() on:change=pick>
-                    {options(choices, chosen)}
-                </select>
-            </label>
-        }.into_any(),
-        Kind::Edit { max_length } => view! {
-            <label class=class hidden=hidden>{label(field.label)}
-                <input type="text" data-field=id maxlength=max_length.to_string() disabled=move || !enabled()
-                    prop:value=text on:input=move |event| host.change(id, Value::Text(event_target_value(&event)))/>
-            </label>
-        }.into_any(),
-        Kind::Password { max_length } => view! {
-            <label class=class hidden=hidden>{label(field.label)}
-                <input type="password" autocomplete="off" data-field=id maxlength=max_length.to_string() disabled=move || !enabled()
-                    prop:value=text on:input=move |event| host.change(id, Value::Text(event_target_value(&event)))/>
-            </label>
-        }.into_any(),
-        Kind::Multiline { max_length } => view! {
-            <label class=class hidden=hidden>{label(field.label)}
-                <textarea data-field=id rows="5" maxlength=max_length.to_string() disabled=move || !enabled()
-                    prop:value=text on:input=move |event| host.change(id, Value::Text(event_target_value(&event))) />
-            </label>
-        }.into_any(),
-        Kind::Spin { min, max } => view! {
-            <label class=class hidden=hidden>{label(field.label)}
-                <input type="number" data-field=id min=min.to_string() max=max.to_string() step="1"
-                    disabled=move || !enabled() prop:value=text
-                    on:input=move |event| host.change(id, Value::Text(event_target_value(&event)))/>
-            </label>
-        }.into_any(),
-        Kind::Combo(_) => view! {
-            <label class=class hidden=hidden>{label(field.label)}
-                <input type="text" data-field=id maxlength="255" disabled=move || !enabled() prop:value=text
-                    on:input=move |event| host.change(id, Value::Text(event_target_value(&event)))/>
-                <select size="6" data-field-list=id aria-label=caption(field.label).0 disabled=move || !enabled()
-                    on:change=move |event| host.change(id, Value::Text(event_target_value(&event)))>
-                    {options(choices, move || Some(text()))}
-                </select>
-            </label>
-        }.into_any(),
-        Kind::Color { automatic } => {
-            let listed = move || {
-                let current = chosen();
-                let custom = current.clone().filter(|value| {
-                    value != "auto" && !STANDARD_COLORS.iter().any(|(rgb, _)| rgb == value)
-                });
-                let entry = |value: String, name: String| {
-                    let selected = current.as_deref() == Some(value.as_str());
-                    view! { <option value=value selected=selected>{name}</option> }
-                };
-                let mut entries = vec![entry("auto".into(), automatic.into())];
-                entries.extend(STANDARD_COLORS.iter().map(|(rgb, name)| entry((*rgb).into(), (*name).into())));
-                entries.extend(custom.map(|rgb| entry(rgb.clone(), format!("#{rgb}"))));
-                if current.is_none() {
-                    // A selection of several colours shows an empty box until one is chosen.
-                    entries.insert(0, view! { <option value=String::new() selected=true>{String::new()}</option> });
-                }
-                entries.collect_view()
-            };
-            view! {
-                <label class=class hidden=hidden>{label(field.label)}
-                    <select data-field=id disabled=move || !enabled()
-                        on:change=move |event| {
-                            let value = event_target_value(&event);
-                            if !value.is_empty() { host.change(id, Value::Choice(Some(value))); }
-                        }>{listed}</select>
-                    <input type="color" data-field-more=id aria-label="More Colors" disabled=move || !enabled()
-                        prop:value=move || chosen().filter(|value| value != "auto").map_or_else(|| "#000000".to_owned(), |rgb| format!("#{rgb}"))
-                        on:input=move |event| {
-                            let value = event_target_value(&event);
-                            host.change(id, Value::Choice(Some(value.trim_start_matches('#').to_ascii_uppercase())));
-                        }/>
-                </label>
-            }.into_any()
-        }
-        Kind::Palette { none, .. } => {
-            let swatch = move |value: String, name: String| {
-                let digits = value.rsplit(':').next().unwrap_or_default().to_owned();
-                let picked = value.clone();
-                view! {
-                    <input type="radio" name=id value=value aria-label=name.clone() title=name
-                        class="dna-dialog-swatch" style:--dna-swatch=format!("#{digits}")
-                        disabled=move || !enabled()
-                        prop:checked=move || chosen().as_deref() == Some(picked.as_str())
-                        on:change=pick/>
-                }
-            };
-            let standard = || STANDARD_COLORS[2..].iter();
-            // A color from neither part of the palette shows beside More Colors.
-            let custom = move || chosen().filter(|value| {
-                value != "none" && !standard().any(|(rgb, _)| rgb == value)
-                    && choices.with(|theme| theme.iter().all(|entry| entry.value != *value))
-            });
-            view! {
-                <fieldset class=class data-field=id hidden=hidden>
-                    <legend>{label(field.label)}</legend>
-                    <label hidden=none.is_empty()><input type="radio" name=id value="none" disabled=move || !enabled()
-                        prop:checked=move || chosen().as_deref() == Some("none") on:change=pick/>{none}</label>
-                    <p>"Theme Colors"</p>
-                    <div class="dna-dialog-swatches">
-                        {move || choices.get().into_iter().map(|entry| swatch(entry.value, entry.label)).collect_view()}
-                    </div>
-                    <p>"Standard Colors"</p>
-                    <div class="dna-dialog-swatches">
-                        {standard().map(|(rgb, name)| swatch((*rgb).into(), (*name).into())).collect_view()}
-                    </div>
-                    <label>"More Colors"
-                        <input type="color" data-field-more=id disabled=move || !enabled()
-                            prop:value=move || format!("#{}", chosen().filter(|value| value != "none")
-                                .and_then(|value| value.rsplit(':').next().map(str::to_owned)).unwrap_or_else(|| "000000".into()))
-                            on:input=move |event| {
-                                let value = event_target_value(&event);
-                                host.change(id, Value::Choice(Some(value.trim_start_matches('#').to_ascii_uppercase())));
-                            }/>
-                        {move || custom().map(|value| {
-                            let digits = value.rsplit(':').next().unwrap_or_default().to_owned();
-                            swatch(value, format!("Custom color #{digits}"))
-                        })}
-                    </label>
-                </fieldset>
-            }.into_any()
-        }
-        Kind::Button => view! {
-            <button type="button" class=class data-field=id hidden=hidden disabled=move || !enabled()
-                on:click=move |_| host.press(session, id)>{label(field.label)}</button>
-        }.into_any(),
-        Kind::Toggle => view! {
-            <button type="button" class=class data-field=id hidden=hidden disabled=move || !enabled()
-                aria-pressed=move || match chosen().as_deref() {
-                    None => "mixed",
-                    Some("none") => "false",
-                    Some(_) => "true",
-                }
-                on:click=move |_| host.press(session, id)>{label(field.label)}</button>
-        }.into_any(),
-        Kind::Custom => view! {
-            <div class=class data-field=id hidden=hidden>
-                {(!field.label.is_empty()).then(|| label(field.label))}
-                {(family.custom)(session, id)}
-            </div>
-        }.into_any(),
-        Kind::Note => view! { <p class=class data-field=id hidden=hidden>{field.label}</p> }.into_any(),
-    }
+    let hidden = move || !host.state.with(|state| state.as_ref().is_some_and(|state| (family.shown)(state, id)));
+    view! {
+        <div class="dna-dialog-field dna-dialog-custom" data-field=id hidden=hidden>
+            {(!field.label.is_empty()).then(|| marked(field.label))}
+            {(family.custom)(session, id)}
+        </div>
+    }.into_any()
 }

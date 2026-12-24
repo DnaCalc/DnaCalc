@@ -1156,7 +1156,9 @@ pub(crate) struct Progress {
     status: crate::slots::Slots<u8>,
     staged: crate::slots::Slots<(NodeId, FormulaResult)>,
     scheduled: usize,
-    pub(crate) footprints: BTreeMap<NodeId, GridArea>,
+    footprints: BTreeMap<NodeId, GridArea>,
+    /// The versions of areas already walked, which every change below keeps true.
+    pub(crate) spans: crate::span_memo::SpanMemo,
     observations: Mutex<ObservationSnapshots>,
     /// What happened to each node since [`Progress::keep_journal`], for the segment index.
     journal: Option<Vec<(NodeId, Standing)>>,
@@ -1184,6 +1186,7 @@ impl Progress {
             staged: crate::slots::Slots::new(slots, expected),
             scheduled: 0,
             footprints: BTreeMap::new(),
+            spans: crate::span_memo::SpanMemo::default(),
             observations: Mutex::default(),
             journal: None,
         }
@@ -1207,6 +1210,9 @@ impl Progress {
         if !self.is_scheduled(node) {
             self.scheduled += 1;
         }
+        if self.status(node) != SCHEDULED {
+            self.spans.clear();
+        }
         self.status.insert(node.slot(), SCHEDULED);
         self.note(node, Standing::Open);
     }
@@ -1219,7 +1225,27 @@ impl Progress {
     pub(crate) fn is_evaluated(&self, node: NodeId) -> bool {
         self.status(node) == EVALUATED
     }
+    /// The area each formula's staged result fills, where it fills more than its own cell.
+    pub(crate) fn footprints(&self) -> &BTreeMap<NodeId, GridArea> {
+        &self.footprints
+    }
+
+    /// Records what the result about to be staged for `node` fills.
+    pub(crate) fn set_footprint(&mut self, node: NodeId, filled: Option<GridArea>) {
+        if self.footprints.remove(&node).is_some() {
+            self.spans.clear();
+        }
+        if let Some(area) = filled {
+            self.spans.drop_meeting(area);
+            self.footprints.insert(node, area);
+        }
+    }
+
     pub(crate) fn stage(&mut self, node: NodeId, result: FormulaResult) {
+        // A waiting formula's first result changes no area held: none holds a waiting formula.
+        if self.status(node) != SCHEDULED {
+            self.spans.clear();
+        }
         self.staged.insert(node.slot(), (node, result));
         self.status.insert(node.slot(), EVALUATED);
         self.note(node, Standing::Staged);
@@ -1230,6 +1256,7 @@ impl Progress {
         if self.is_scheduled(node) {
             self.scheduled -= 1;
         }
+        self.spans.clear();
         self.status.remove(node.slot());
         self.staged.remove(node.slot());
         self.footprints.remove(&node);
@@ -1575,7 +1602,7 @@ impl<'a> WorkbookReader<'a> {
                 found = self
                     .view
                     .progress
-                    .footprints
+                    .footprints()
                     .iter()
                     .find_map(|(&node, &footprint)| {
                         pending(node)

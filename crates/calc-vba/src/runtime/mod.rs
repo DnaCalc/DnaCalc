@@ -145,7 +145,7 @@ impl Module {
         debug: bool,
     ) -> Result<Self, Error> {
         let mut references = references.clone();
-        let calcforms = modules.iter().any(|module| module.kind == crate::events::ModuleKind::CalcForm);
+        let calcforms = modules.iter().any(|module| module.kind == crate::events::ModuleKind::CalcForm || module.name == crate::calcforms::LIFETIME_MODULE);
         references.msforms |= modules.iter().any(|module| module.kind == crate::events::ModuleKind::Form);
         let detached_workbooks = modules
             .iter()

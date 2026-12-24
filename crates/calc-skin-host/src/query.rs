@@ -14,6 +14,8 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_QUERY_CELLS: u64 = 65_536;
+/// The cells of one window: a large screen at a very small zoom shows that many (dc-bh2hz).
+const MAX_WINDOW_CELLS: u64 = 262_144;
 
 pub(crate) fn capabilities(state: &State) -> Capabilities {
     use calc_host::portability::{Need, Provision};
@@ -595,7 +597,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
         WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. }
-        | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
+        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -828,7 +830,7 @@ pub(crate) fn area_size(areas: &[GridArea], budget: Budget) -> Result<(), Refusa
     let count = areas
         .iter()
         .fold(0u64, |n, area| n.saturating_add(area.cell_count()));
-    if count > budget.cells.min(MAX_QUERY_CELLS) {
+    if count > budget.cells.min(MAX_WINDOW_CELLS) {
         return Err(over_budget(count, 0));
     }
     Ok(())
@@ -1650,6 +1652,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::PivotItemsAt::encode(&pivot_items(host, at, *field, &mut meter)?)?
         }
+        WorkbookQuery::Pivot { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            query::PivotAt::encode(&crate::pivot_facts::facts(host, at))?
+        }
         WorkbookQuery::PivotDetail { at } => {
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
@@ -2039,7 +2046,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 query::CalcActivity::Pending
             },
             circular: host.circular_reported().map(Key::of),
-            running: host.calculation_percent(),
+            running: host.calculation_percent().or_else(|| host.has_pending_calculation().then_some(0)),
         })?,
         WorkbookQuery::CalcChanges => {
             let evidence = match &state.calculation_changes {

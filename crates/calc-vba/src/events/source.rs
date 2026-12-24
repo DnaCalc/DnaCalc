@@ -654,7 +654,7 @@ impl EventSource {
             }
         }
         let mut budget = api::TypedContext {
-            remaining_blocks: max_steps,
+            remaining_blocks: if waiting.raise.is_some() { crate::dialog::SLICE.min(max_steps) } else { max_steps },
         };
         self.raise_in_context(name, arguments, context, &mut budget, lease, false, &mut waiting)
     }
@@ -999,7 +999,13 @@ impl super::LoadedProject {
     /// Deliver one host event through `call`, which raises its VBA events. A handler of theirs may wait for an
     /// answer (`true`): the delivery is then made again with `resumes`, and goes on from that handler. Events of a
     /// macro wait with its run, and others in `page`.
-    pub fn deliver_event<T>(&self, resumes: bool, page: &EventPage, call: impl FnOnce() -> T) -> (T, bool) {
+    pub fn deliver_event<T>(
+        &self,
+        resumes: bool,
+        page: &EventPage,
+        max_steps: u64,
+        call: impl FnOnce() -> T,
+    ) -> (T, bool) {
         let deliver = |call: &mut dyn FnMut()| {
             let resumes = crate::dialog::exchange(|exchange| if resumes { exchange.handlers.pop() } else { None }).flatten();
             let _scope = DeliveryScope::enter(Some(Delivery { resumes, ..Delivery::default() }));
@@ -1022,7 +1028,7 @@ impl super::LoadedProject {
                     session: self.session.clone(),
                     exchange: RefCell::new(Exchange { project: self.identity(), ..Exchange::default() }),
                 });
-                let paused = crate::dialog::exchanging(&event.exchange, || deliver(&mut once));
+                let paused = Exchange::slice(&event.exchange, max_steps, || deliver(&mut once));
                 if paused {
                     page.waiting.replace(Some(event));
                 } else if resumes {
@@ -1091,7 +1097,7 @@ impl super::LoadedProject {
             exchange: RefCell::new(Exchange { project: self.identity(), ..Exchange::default() }),
             waiting: false,
         };
-        run.slice(|session| api::Session::call_bound_waiting(session, &call.bound, &call.args, max_steps))
+        run.slice(|session| api::Session::call_bound_waiting(session, &call.bound, &call.args, crate::dialog::SLICE))
     }
 
     /// Go on with the procedure that `Application.Run` started and that waited, when the call that is made
@@ -1435,7 +1441,8 @@ impl PausedRun {
         let depth = RUN_DEPTH.with(|d| d.replace(d.get() + 1));
         let outer = OBJECT_DENIALS.with(|d| d.replace(std::mem::take(&mut self.denials)));
         let mut progress = None;
-        let context = crate::dialog::exchanging(&self.exchange, || {
+        self.callbacks.remaining_blocks = self.max_steps;
+        let context = Exchange::slice(&self.exchange, self.max_steps, || {
             crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
                 EVENT_SCOPE.set((None, self.lease, &self.refused), || {
                     progress = Some(api::with_native_call(&mut self.callbacks, || call(&self.session)));

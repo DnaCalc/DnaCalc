@@ -7,6 +7,7 @@ use dna_skin_runtime::commands::KeyInput;
 use js_sys::{Function, JSON, Object, Reflect};
 use leptos::prelude::*;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -91,23 +92,34 @@ fn page_look(client: &JsValue) -> Look {
 /// Asked about each key before the controls: the key and the control with the focus.
 pub type KeyFilter = Callback<(KeyInput, Option<String>), bool>;
 
+thread_local! {
+    /// The forms that were shown and may come back, by their names.
+    static KEPT: RefCell<BTreeMap<String, Board>> = const { RefCell::new(BTreeMap::new()) };
+}
+
 /// The form on the page: the runtime's side and the page's.
 struct Live {
     board: Board,
+    /// The name under which the board is kept when the form goes.
+    keep: Option<String>,
     page: Object,
     client: JsValue,
     /// Keeps the page's way to send alive.
-    _send: Closure<dyn FnMut(String)>,
+    _send: Closure<dyn Fn(String)>,
 }
 
 impl Live {
     fn tell(&self, member: &str, value: Option<&serde_json::Value>) -> Result<(), String> {
+        Self::send_to(&self.page, member, value)
+    }
+
+    fn send_to(page: &Object, member: &str, value: Option<&serde_json::Value>) -> Result<(), String> {
         let failed = |error: JsValue| format!("{member}: {error:?}");
         let function: Function =
-            Reflect::get(&self.page, &member.into()).map_err(failed)?.dyn_into().map_err(failed)?;
+            Reflect::get(page, &member.into()).map_err(failed)?.dyn_into().map_err(failed)?;
         match value {
-            Some(value) => function.call1(&self.page, &JSON::parse(&value.to_string()).map_err(failed)?),
-            None => function.call0(&self.page),
+            Some(value) => function.call1(page, &JSON::parse(&value.to_string()).map_err(failed)?),
+            None => function.call0(page),
         }
         .map(drop)
         .map_err(failed)
@@ -131,6 +143,9 @@ impl Live {
         if let Some((id, value)) = (what == "set").then(|| rest.split_once('\t')).flatten() {
             return self.board.enter(id, value);
         }
+        if let Some((id, row)) = (what == "mark").then(|| rest.split_once('\t')).flatten() {
+            return self.board.mark(id, row.parse().unwrap_or(-1)).map(|()| Vec::new());
+        }
         if what == "clipboard" {
             const V: i16 = 86;
             const CTRL: i16 = 2;
@@ -141,9 +156,17 @@ impl Live {
         let part = |at: usize| parts.get(at).copied().unwrap_or_default();
         let number = |at: usize| part(at).parse::<i32>().unwrap_or_default();
         match what {
+            "mouse" if matches!(part(0), "mousedown" | "dblclick" | "repeat") => {
+                let events = self.board.mouse(part(0), number(1), number(2), number(3) as i16, number(4) as i16)?;
+                if let Some(delay) = self.board.repeat_delay()? {
+                    self.tell("repeat", Some(&delay.into()))?;
+                }
+                Ok(events)
+            }
             "mouse" => self.board.mouse(part(0), number(1), number(2), number(3) as i16, number(4) as i16),
             "scroll" => self.board.scroll(part(0), number(1)).map(|()| Vec::new()),
             "enter" => self.board.focus(rest),
+            "leave" => self.board.leave(),
             "char" => self.board.character(rest),
             "key" => {
                 let (kind, code, shift, key) = (part(0), number(1) as i16, number(2), part(3));
@@ -157,7 +180,7 @@ impl Live {
                     composing: false,
                 };
                 let down = kind == "keydown";
-                if down && let Some(on_key) = on_key {
+                if down && let Some(on_key) = on_key && !self.board.list_open()? {
                     let focused = self.board.focused()?;
                     if on_key.run((input, focused)) {
                         return Ok(Vec::new());
@@ -172,6 +195,22 @@ impl Live {
             _ => Ok(Vec::new()),
         }
     }
+}
+
+/// Tells the owner of a submenu once the pointer has rested on its row, unless the form has gone.
+fn after_rest(live: Rc<RefCell<Live>>, event: Event, on_event: Callback<Event>) {
+    const REST: std::time::Duration = std::time::Duration::from_millis(400);
+    let live = Rc::downgrade(&live);
+    set_timeout(
+        move || {
+            let Event::Submenu { id, row, .. } = &event else { return };
+            let rests = live.upgrade().is_some_and(|live| live.try_borrow().is_ok_and(|live| live.board.is_marked(id, row)));
+            if rests {
+                on_event.run(event);
+            }
+        },
+        REST,
+    );
 }
 
 fn copy_to_clipboard(text: &str) {
@@ -189,6 +228,13 @@ pub fn FormView(
     on_event: Callback<Event>,
     #[prop(optional, into)] on_key: Option<KeyFilter>,
     #[prop(optional, into)] hole: Option<Hole>,
+    /// The form leaves the focus where it is, except that a click into a field takes it there. The keys at its
+    /// other controls are the owner's, as page events.
+    #[prop(optional)]
+    quiet: bool,
+    /// A name for a large form that comes and goes, as a ribbon's tab does: its controls are kept meanwhile.
+    #[prop(optional, into)]
+    keep: Option<String>,
 ) -> impl IntoView {
     let (client, canvas, layer) =
         (NodeRef::<leptos::html::Div>::new(), NodeRef::<leptos::html::Canvas>::new(), NodeRef::<leptos::html::Div>::new());
@@ -217,7 +263,10 @@ pub fn FormView(
                         handle.focused.set(focused);
                     }
                     for event in events {
-                        on_event.run(event);
+                        match event {
+                            Event::Submenu { by_pointer: true, .. } => after_rest(live.clone(), event, on_event),
+                            event => on_event.run(event),
+                        }
                     }
                 }
                 Err(message) => failure.set(Some(message)),
@@ -233,15 +282,26 @@ pub fn FormView(
         else {
             return Ok(());
         };
-        let board = Board::open(now, page_look(&client))?;
-        let send = Closure::new(move |message: String| {
+        let look = page_look(&client);
+        let kept = keep.as_ref().and_then(|name| KEPT.with_borrow_mut(|kept| kept.remove(name)));
+        let mut board = match kept {
+            Some(mut board) => {
+                board.show_anew();
+                board.update(now, look).map(|()| board)?
+            }
+            None => Board::open(now, look)?,
+        };
+        if quiet {
+            board.leave()?;
+        }
+        let send = Closure::<dyn Fn(String)>::new(move |message: String| {
             queue.update_value(|queue| queue.push_back(message));
             serve();
         });
         let (object, open) = global("__dnacalcOwnForms", "open")?;
-        let args = js_sys::Array::of4(&client, &canvas, &layer, send.as_ref());
+        let args = js_sys::Array::of5(&client, &canvas, &layer, send.as_ref(), &quiet.into());
         let page = open.apply(&object, &args).map_err(|error| format!("{error:?}"))?;
-        let mut made = Live { board, page: page.unchecked_into(), client: client.into(), _send: send };
+        let mut made = Live { board, keep: keep.clone(), page: page.unchecked_into(), client: client.into(), _send: send };
         made.show()?;
         handle.focused.set(made.board.focused()?);
         live.set_value(Some(Rc::new(RefCell::new(made))));
@@ -293,9 +353,14 @@ pub fn FormView(
     });
     on_cleanup(move || {
         if let Some(live) = live.try_update_value(Option::take).flatten()
-            && let Ok(live) = live.try_borrow()
+            && let Ok(live) = Rc::try_unwrap(live)
         {
-            let _ = live.tell("close", None);
+            let Live { board, keep, page, client, _send } = live.into_inner();
+            let _ = Live::send_to(&page, "close", None);
+            drop((client, _send));
+            if let Some(name) = keep {
+                KEPT.with_borrow_mut(|kept| kept.insert(name, board));
+            }
         }
     });
 

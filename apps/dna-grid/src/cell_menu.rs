@@ -659,7 +659,7 @@ pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet
                 COMPONENT,
                 "Worksheet cell commands",
                 (menu.x, menu.y),
-                items(session).map(move |item| (item, disabled(session, item.0))),
+                move || items(session).map(move |item| (item, disabled(session, item.0))),
                 run,
                 move |id| {
                     matches!(id, FILTER | SORT)
@@ -678,7 +678,7 @@ pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet
                         COMPONENT,
                         title,
                         (open.x, open.y),
-                        open.items().into_iter().map(move |item| (item, disabled(session, item.0))),
+                        move || open.items().into_iter().map(move |item| (item, disabled(session, item.0))),
                         run,
                         |_| None,
                         |_| {},

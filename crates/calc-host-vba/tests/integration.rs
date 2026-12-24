@@ -24,3 +24,6 @@ mod calcforms_workbooks;
 
 #[path = "event_answers.rs"]
 mod event_answers;
+
+#[path = "program_application.rs"]
+mod program_application;
