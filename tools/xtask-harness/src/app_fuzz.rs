@@ -901,8 +901,9 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// The keys in a fresh page, with a rest after each or without, and what they left.
-    fn pressed(&self, steps: &[Step], rests: bool) -> Result<BTreeMap<String, Value>, Stop> {
+    /// The keys in a fresh page, with a rest after each or without, and what they left. `None` when the workbook refused
+    /// something during the rests: the keys that wait behind a refused entry are dropped, so the two may differ.
+    fn pressed(&self, steps: &[Step], rests: bool) -> Result<Option<BTreeMap<String, Value>>, Stop> {
         self.start()?;
         for step in steps {
             let Step::Keys { with, keys: all } = step else { continue };
@@ -913,9 +914,12 @@ impl Run<'_> {
             for key in all.chars() {
                 keys(self.page.session, with, std::iter::once(key.to_string()))?;
                 self.page.settle()?;
+                if self.page.session.script(r"return /^(?!Undid|Redid)./.test(window.__dnaProbe().notice ?? '');")? == json!(true) {
+                    return Ok(None);
+                }
             }
         }
-        self.page.outcome()
+        self.page.outcome().map(Some)
     }
 
     /// Fast and slow keys do the same.
@@ -926,7 +930,8 @@ impl Run<'_> {
             Err(Stop::Browser(why)) => Err(why),
         };
         let (fast, slow) = match (ended(false)?, ended(true)?) {
-            (Ok(fast), Ok(slow)) => (fast, slow),
+            (Ok(Some(fast)), Ok(Some(slow))) => (fast, slow),
+            (Ok(_), Ok(_)) => return Ok(None),
             (Err(broken), _) | (_, Err(broken)) => return Ok(Some(broken)),
         };
         self.tally.borrow_mut().entry("Hurry".to_owned()).and_modify(|(times, _)| *times += 1).or_insert((1, 0));

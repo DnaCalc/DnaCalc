@@ -1149,6 +1149,7 @@ pub fn workbook(
                         let end = input.value().encode_utf16().count() as u32;
                         let _ = input.set_selection_range(end, end);
                         formula_bar.update_caret();
+                        session.draft_took_keys();
                     }
                 } else if let Some(stage) = stage_node.get_untracked() {
                     if !elsewhere() {

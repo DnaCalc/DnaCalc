@@ -330,14 +330,21 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
             }
         });
     }
+    // Keys that come before the menu has the keyboard are the menu's.
+    let menu_keys = move || session.menu_opens("[data-dnacalc=worksheet-cell-menu]", move || {
+        session.mounted::<CellMenu>().0.try_with_untracked(Option::is_some) == Some(true)
+    });
     let menu = Menu { threaded, link, clear, reapply, locked: false, pivot: None, target, x, y };
     if in_pivot {
-        session.ask_once(query::PivotCellAt { at: menu.target.active }, move |answer| {
+        session.ask_in_turn(query::PivotCellAt { at: menu.target.active }, move |answer| {
             if session.mode() != InputMode::Ready || Target::selection(session).as_ref() != Ok(&menu.target) {
                 return;
             }
             match answer {
-                Ok(answer) => session.mounted::<CellMenu>().0.set(Some(Menu { pivot: answer.body, ..menu })),
+                Ok(answer) => {
+                    session.mounted::<CellMenu>().0.set(Some(Menu { pivot: answer.body, ..menu }));
+                    menu_keys();
+                }
                 Err(reason) => session.refuse(reason),
             }
         });
@@ -345,16 +352,20 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
     }
     if !protection::sheet_protected(session) {
         session.mounted::<CellMenu>().0.set(Some(menu));
+        menu_keys();
         return Ok(());
     }
     // On a protected sheet the entries depend on the cell's lock, which the host knows.
     let permissions = query::EditPermissionsFor { areas: menu.target.areas.clone(), active: menu.target.active };
-    session.ask_once(permissions, move |answer| {
+    session.ask_in_turn(permissions, move |answer| {
         if session.mode() != InputMode::Ready || Target::selection(session).as_ref() != Ok(&menu.target) {
             return;
         }
         match answer {
-            Ok(answer) => session.mounted::<CellMenu>().0.set(Some(Menu { locked: !answer.body.entry, ..menu })),
+            Ok(answer) => {
+                session.mounted::<CellMenu>().0.set(Some(Menu { locked: !answer.body.entry, ..menu }));
+                menu_keys();
+            }
             Err(reason) => session.refuse(reason),
         }
     });
