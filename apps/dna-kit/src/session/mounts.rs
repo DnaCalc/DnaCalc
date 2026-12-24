@@ -230,15 +230,9 @@ impl Session {
         self.find_view(view).map_or_else(|| view.0.clone(), |known| known.spec().title.into_owned())
     }
 
-    /// The name a list of views shows for a view. The two views of the grid have names on trial since
-    /// 2026-12-24: change them here and nowhere else. A view whose own title has changed keeps that title.
+    /// The name a list of views shows for a view.
     pub fn view_name(self, view: &ViewId) -> String {
-        const TRIAL: [(&str, &str, &str); 2] = [("classic", "Classic", "Grid"), ("custom.retro", "Retro", "Grid - Retro")];
-        let title = self.view_title(view);
-        match TRIAL.iter().find(|(id, was, _)| *id == view.0 && *was == title) {
-            Some((.., name)) => (*name).to_owned(),
-            None => title,
-        }
+        shown_name(&view.0, &self.view_title(view))
     }
 
     /// The stage blocks an installed view has in the slot it is in. The view beside the stage shows no second
@@ -327,7 +321,7 @@ impl Session {
             return Err(format!("There is no view {}.", view.0));
         }
         if self.placed.stage.with_untracked(|stage| *stage == view) {
-            return Err(format!("{} is on the stage.", untrack(|| self.view_title(&view))));
+            return Err(format!("{} is on the stage.", untrack(|| self.view_name(&view))));
         }
         self.leave_view();
         self.placed.companion.set(Some(view.clone()));
@@ -445,5 +439,15 @@ impl Mounts {
     fn forget(&self, of: impl Fn(&(ViewId, Slot)) -> bool) {
         let known = self.known.borrow();
         self.local.borrow_mut().retain(|(mount, _), _| !of(&known[mount.0]));
+    }
+}
+
+/// The name shown for a view with this ID and title. The two views of the grid have names on trial since
+/// 2026-12-24: change them here and nowhere else. A view whose own title has changed keeps that title.
+pub fn shown_name(id: &str, title: &str) -> String {
+    const TRIAL: [(&str, &str, &str); 2] = [("classic", "Classic", "Grid"), ("custom.retro", "Retro", "Grid - Retro")];
+    match TRIAL.iter().find(|(known, was, _)| *known == id && *was == title) {
+        Some((.., name)) => (*name).to_owned(),
+        None => title.to_owned(),
     }
 }
