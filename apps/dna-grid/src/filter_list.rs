@@ -94,8 +94,8 @@ pub(super) struct Draft {
     /// The nodes the person opened or closed.
     open: BTreeMap<usize, bool>,
     add: bool,
-    /// The row of the list with the keys.
-    marked: usize,
+    /// The id of the row of the list with the keys.
+    marked: String,
 }
 
 impl Draft {
@@ -252,34 +252,30 @@ fn one(mut ticks: impl Iterator<Item = bool>) -> Option<bool> {
     ticks.all(|tick| tick == first).then_some(first)
 }
 
-/// What a row of the list stands for.
-#[derive(Clone, Copy, PartialEq)]
-enum Row {
-    All,
-    Add,
-    /// A year, month, day or shorter time.
-    Node(usize),
-    Value(usize),
-    Blank,
-}
+const ALL: &str = "select-all";
+const ADD: &str = "add";
+const BLANK: &str = "blank";
+/// The ids of other rows begin with this and go on with their number.
+const DATE: &str = "date ";
+const VALUE: &str = "value ";
 
 /// The rows of the list, those under a closed date too.
-fn rows(draft: &Draft) -> Vec<(Row, TreeRow)> {
-    let row = |what: Row, name: &str, text: &str, checked: Option<bool>| {
-        let marks = match what {
-            Row::All => vec![("data-filter-entry".into(), "select-all".into())],
-            Row::Add => vec![("data-filter-entry".into(), "add".into())],
-            _ => Vec::new(),
-        };
-        (what, TreeRow { name: name.into(), text: text.into(), level: 0, open: true, checked, marks })
+fn rows(draft: &Draft) -> Vec<TreeRow> {
+    let entry = |id: &str, text: &str, checked: Option<bool>| TreeRow {
+        id: id.into(), text: text.into(), open: true, enabled: true, checked,
+        marks: vec![("data-filter-entry".into(), id.into())],
+        ..TreeRow::default()
+    };
+    let row = |id: String, value: &str, text: &str, checked: Option<bool>| TreeRow {
+        marks: vec![("value".into(), value.into())], ..entry(&id, text, checked)
     };
     if draft.nothing() {
         return Vec::new();
     }
     let all = if draft.searching() { "(Select All Search Results)" } else { "(Select All)" };
-    let mut rows = vec![row(Row::All, "", all, draft.all())];
+    let mut rows = vec![entry(ALL, all, draft.all())];
     if draft.searching() {
-        rows.push(row(Row::Add, "", "Add current selection to filter", Some(draft.add)));
+        rows.push(entry(ADD, "Add current selection to filter", Some(draft.add)));
     }
     let mut open: Vec<usize> = draft.years.iter().rev().copied().collect();
     while let Some(at) = open.pop() {
@@ -287,35 +283,39 @@ fn rows(draft: &Draft) -> Vec<(Row, TreeRow)> {
             continue;
         }
         let Node { label, level, children, .. } = &draft.nodes[at];
-        let (what, mut date) = row(Row::Node(at), label, label, draft.node(at));
-        date.level = *level;
-        date.open = children.is_empty() || draft.is_open(at);
-        rows.push((what, date));
+        rows.push(TreeRow {
+            level: *level,
+            open: children.is_empty() || draft.is_open(at),
+            ..row(format!("{DATE}{at}"), label, label, draft.node(at))
+        });
         open.extend(children.iter().rev());
     }
     let values = (0..draft.choices.values.len()).filter(|&index| !draft.is_date(index) && draft.listed(index));
-    rows.extend(values.map(|index| row(Row::Value(index), &draft.choices.values[index].0, draft.label(index), Some(draft.chosen(index)))));
+    rows.extend(values.map(|index| row(format!("{VALUE}{index}"), &draft.choices.values[index].0, draft.label(index), Some(draft.chosen(index)))));
     if let Some(blank) = draft.choices.blank.filter(|_| !draft.searching()) {
-        rows.push(row(Row::Blank, "", "(Blanks)", Some(blank)));
+        rows.push(row(BLANK.into(), "", "(Blanks)", Some(blank)));
     }
     rows
 }
 
 impl Draft {
-    fn check(&mut self, row: usize, on: bool) {
-        match rows(self).get(row).map(|row| row.0) {
-            Some(Row::All) => self.choose_all(on),
-            Some(Row::Add) => self.add = on,
-            Some(Row::Node(node)) => self.choose_node(node, on),
-            Some(Row::Value(index)) => self.choose(index, on),
-            Some(Row::Blank) => self.choices.blank = Some(on),
-            None => {}
-        }
+    fn is_checked(&self, id: &str) -> bool {
+        rows(self).iter().any(|row| row.id == id && row.checked == Some(true))
     }
 
-    fn expand(&mut self, row: usize, open: bool) {
-        if let Some((Row::Node(node), _)) = rows(self).get(row) {
-            self.open.insert(*node, open);
+    fn check(&mut self, id: &str, on: bool) {
+        let number = |kind: &str| id.strip_prefix(kind)?.parse::<usize>().ok();
+        match id {
+            ALL => self.choose_all(on),
+            ADD => self.add = on,
+            BLANK => self.choices.blank = Some(on),
+            _ => {
+                if let Some(node) = number(DATE) {
+                    self.choose_node(node, on);
+                } else if let Some(index) = number(VALUE) {
+                    self.choose(index, on);
+                }
+            }
         }
     }
 }
@@ -363,12 +363,12 @@ fn form(draft: &Draft) -> Form {
     let count = 1 + draft.nodes.len() + draft.choices.values.len() - draft.choices.dates.iter().filter(|date| !date.is_empty()).count()
         + usize::from(draft.choices.blank.is_some());
     let (top, height) = (GAP + 18. + GAP, count.clamp(4, 10) as f64 * ROW + 3.);
-    let rows: Vec<TreeRow> = rows(draft).into_iter().map(|row| row.1).collect();
+    let rows = rows(draft);
     let nothing = rows.is_empty();
     controls.push(Control {
-        value: Value::Rows(vec![draft.marked.min(rows.len().saturating_sub(1))]),
+        value: Value::Rows(vec![rows.iter().position(|row| row.id == draft.marked).unwrap_or(0)]),
         tree: rows,
-        ..captioned("values", Kind::Tree, "Filter values", place(SIDE, top, WIDTH - 2. * SIDE, height))
+        ..captioned("values", Kind::Tree { checks: true }, "Filter values", place(SIDE, top, WIDTH - 2. * SIDE, height))
     });
     controls.push(Control {
         shown: nothing,
@@ -397,19 +397,26 @@ pub(super) fn view(session: Session, draft: RwSignal<Draft>, leave: Callback<boo
     let on_event = Callback::new(move |event: Event| match event {
         Event::Changed { id, value: Value::Text(search) } if id == "search" => draft.update(|draft| {
             draft.search = search;
-            draft.marked = 0;
             draft.seek();
         }),
         Event::Changed { id, value: Value::Rows(rows) } if id == "level" => draft.update(|draft| {
             draft.level = rows.first().copied().filter(|&level| level < LEVELS.len() && shown.with_untracked(|form| {
                 form.controls.iter().any(|control| control.id == "level" && level + 1 < control.items.len())
             }));
-            draft.marked = 0;
             draft.seek();
         }),
-        Event::Changed { value: Value::Rows(rows), .. } => draft.update(|draft| draft.marked = rows.first().copied().unwrap_or(0)),
-        Event::Checked { row, on, .. } => draft.update(|draft| draft.check(row, on)),
-        Event::Expanded { row, open, .. } => draft.update(|draft| draft.expand(row, open)),
+        Event::Changed { value: Value::Rows(rows), .. } => draft.update(|draft| {
+            draft.marked = rows.first().and_then(|&row| Some(self::rows(draft).get(row)?.id.clone())).unwrap_or_default();
+        }),
+        Event::Checked { row, on, .. } => draft.update(|draft| draft.check(&row, on)),
+        // A click on the text is one on its box.
+        Event::Chosen { row, .. } => draft.update(|draft| {
+            let on = !draft.is_checked(&row);
+            draft.check(&row, on);
+        }),
+        Event::Expanded { row, open, .. } => if let Some(node) = row.strip_prefix(DATE).and_then(|node| node.parse().ok()) {
+            draft.update(|draft| drop(draft.open.insert(node, open)));
+        },
         Event::Pressed { id } if id == "ok" => apply(),
         Event::Pressed { .. } => cancel(),
         _ => {}
@@ -418,7 +425,7 @@ pub(super) fn view(session: Session, draft: RwSignal<Draft>, leave: Callback<boo
         if key.ctrl || key.alt || key.meta {
             return false;
         }
-        let first = || draft.with_untracked(|draft| draft.marked == 0);
+        let first = || draft.with_untracked(|draft| rows(draft).iter().position(|row| row.id == draft.marked).unwrap_or(0) == 0);
         match (key.key.as_str(), focused.as_deref().unwrap_or_default()) {
             ("Escape", _) | ("Enter", "cancel") => cancel(),
             ("Enter", _) => apply(),

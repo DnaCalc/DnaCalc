@@ -39,19 +39,22 @@ pub struct Control {
     /// Whether the Tab key stops at it, when it can take the focus at all.
     pub tab_stop: bool,
     pub bold: bool,
-    /// An SVG file as text, for a [`Kind::RibbonButton`].
+    /// An SVG file as text, for a [`Kind::RibbonButton`]. Its first `width` and `height` are its size in pixels, or it is
+    /// drawn as if it were 32 by 32.
     pub picture: Option<Arc<str>>,
     /// The rows of a list, a drop-down or a tab strip, with one text for each column.
     pub items: Vec<Vec<String>>,
     /// A name for each row, which its page element has as its value. Without names it is the row's first text.
     pub names: Vec<String>,
+    /// Attributes of the page element of each row, as `marks`. It can be shorter than the rows.
+    pub row_marks: Vec<Vec<(String, String)>>,
     pub value: Value,
     /// Attributes of the page element that stands for the control, for screen readers and tests:
     /// `("data-field", "replace")`.
     pub marks: Vec<(String, String)>,
     /// The same for the arrow of a [`Kind::RibbonButton`] with [`Arrow::Split`].
     pub arrow_marks: Vec<(String, String)>,
-    /// The rows of a [`Kind::Menu`].
+    /// The rows of a [`Kind::Menu`], or what stands in a [`Kind::Gallery`].
     pub menu: Vec<MenuRow>,
     /// The rows of a [`Kind::Tree`].
     pub tree: Vec<TreeRow>,
@@ -74,6 +77,7 @@ impl Control {
             picture: None,
             items: Vec::new(),
             names: Vec::new(),
+            row_marks: Vec::new(),
             value: Value::None,
             marks: Vec::new(),
             arrow_marks: Vec::new(),
@@ -96,9 +100,8 @@ pub enum Kind {
     /// `default` has the heavy outline. What Enter and Escape do is the owner's to say.
     Button { default: bool },
     Toggle,
-    /// `columns`: their widths in points, empty for one column. `many`: any number of rows can be
-    /// chosen. `marks`: a check box before each row.
-    List { columns: Vec<f64>, many: bool, marks: bool },
+    /// `columns`: their widths in points, empty for one column. `marks`: a check box before each row.
+    List { columns: Vec<f64>, choose: Choose, marks: bool },
     /// A closed list that opens: one of its rows is the value.
     Drop,
     /// A text field with a list of texts to choose from.
@@ -122,31 +125,64 @@ pub enum Kind {
     /// do not fit scroll. Its value is the row that is marked at first. The owner opens the submenus, each a
     /// form of its own.
     Menu,
-    /// Rows under rows that open and close, in [`Control::tree`], each with a check box. Its value is the marked row.
-    Tree,
+    /// Pictures to choose from, in lines of `columns`: the [`MenuRow::Picture`]s of [`Control::menu`], with its
+    /// headings, lines and rows over the whole width between them. `width` and `height` are the room of one
+    /// picture, in points. [`crate::gallery_size`] says how large it wants to be; a lower one scrolls.
+    Gallery { columns: usize, width: f64, height: f64, captions: Captions },
+    /// Rows that open and close, in [`Control::tree`], which scroll when they don't fit. `checks`: a check box
+    /// before each.
+    Tree { checks: bool },
 }
 
-/// One row of a [`Kind::Tree`].
-#[derive(Clone, Debug, PartialEq)]
+/// Where the captions of a [`Kind::Gallery`]'s pictures stand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Captions {
+    /// Only its page element has it.
+    #[default]
+    None,
+    /// In the middle of the picture.
+    Over,
+    Below,
+}
+
+/// One row of a [`Kind::Tree`]. It belongs to the last row before it with a lower `level`, from 0.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TreeRow {
-    /// The value of its page element.
-    pub name: String,
+    /// Its name in the tree, unlike every other. No tab and no line end.
+    pub id: String,
     pub text: String,
-    /// 0 for the outermost rows. A row belongs to the last row before it with a lower level.
     pub level: usize,
+    /// A paler text at the right.
+    pub detail: String,
+    /// Whether it can be chosen.
+    pub enabled: bool,
+    /// Whether the rows below it show.
     pub open: bool,
-    /// `None` where only some of the rows below it are checked. That is the owner's to say.
+    /// Its check box: `None` where only some of the rows below it are checked.
     pub checked: Option<bool>,
     /// Attributes of the page element that stands for the row.
     pub marks: Vec<(String, String)>,
 }
 
-/// One row of a [`Kind::Menu`].
+/// How many rows of a [`Kind::List`] can be chosen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Choose {
+    #[default]
+    One,
+    /// Any number: a click takes a row or leaves it.
+    Many,
+    /// Any number: a click takes one row alone, with Ctrl one more, with Shift all up to it.
+    Extended,
+}
+
+/// One row of a [`Kind::Menu`], or one thing in a [`Kind::Gallery`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuRow {
     Item(MenuItem),
     Heading(String),
     Line,
+    /// A picture of a gallery. `checked` is the one in use now.
+    Picture(MenuItem),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -248,17 +284,17 @@ pub enum Event {
     /// Tab, or Shift+Tab, moved the focus to this hole: the owner takes the page's focus into it. The
     /// owner gives it back with [`crate::Handle::focus_beside`].
     EnteredHole { id: String, forwards: bool },
-    /// A row of a [`Kind::Menu`] was chosen: the menu is done.
+    /// A row of a [`Kind::Menu`], a [`Kind::Gallery`] or a [`Kind::Tree`] was chosen: a menu or gallery is done.
     Chosen { id: String, row: String },
+    /// The rows below a row of a [`Kind::Tree`] opened or closed. The form shows it already.
+    Expanded { id: String, row: String, open: bool },
+    /// The check box of a row of a [`Kind::Tree`] changed. The form shows it already.
+    Checked { id: String, row: String, on: bool },
     /// A row wants its submenu, beside `top`, which counts in points from the menu's upper edge. `by_pointer`:
     /// the pointer rested on the row, so the submenu does not take the keys yet.
     Submenu { id: String, row: String, top: f64, by_pointer: bool },
     /// The mark went to another row while a submenu was open: it closes.
     SubmenuLeft { id: String },
-    /// The check box of a [`Kind::Tree`]'s row was changed.
-    Checked { id: String, row: usize, on: bool },
-    /// A row of a [`Kind::Tree`] was opened or closed.
-    Expanded { id: String, row: usize, open: bool },
     /// Escape, or the Left key, which goes back only from a submenu.
     LeftMenu { id: String, escape: bool },
 }

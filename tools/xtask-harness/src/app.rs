@@ -2033,7 +2033,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::SetChecked(name, want) => {
             let quoted = serde_json::to_string(&select(app, name)).unwrap();
             if session.script(&format!(
-                "return document.querySelector({quoted})?.checked===true;"
+                "const e=document.querySelector({quoted});return e?.checked===true||e?.getAttribute('aria-checked')==='true';"
             ))? != json!(*want)
             {
                 act_click(app, session, name)?;

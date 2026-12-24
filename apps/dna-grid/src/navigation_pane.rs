@@ -6,6 +6,7 @@ use dna_kit::{
     Live, Session, ViewCommand,
     commands::StateBinding,
     note_display::NoteDisplay,
+    pane_form::{self, Control, Event, Kind, Pane, Room, SEARCH_HEIGHT, TreeRow, Value, mark},
     view::{DockSide, DockSpec},
 };
 use leptos::prelude::*;
@@ -126,6 +127,12 @@ fn found(sections: Vec<Section>, text: &str) -> Vec<Section> {
     }).collect()
 }
 
+const LIST: &str = "list";
+
+fn sheet_row(sheet: Sheet) -> String {
+    format!("sheet {} {}", sheet.0, sheet.1)
+}
+
 fn pane(session: Session) -> AnyView {
     let inventory = session.following::<query::Inventory>();
     let asked = query::Inventory { kinds: vec![
@@ -135,71 +142,94 @@ fn pane(session: Session) -> AnyView {
     let text = RwSignal::new(String::new());
     // The worksheets that are open in the list. The active one starts open.
     let open = RwSignal::new(untrack(|| session.active()).map(|at| Sheet(at.0, at.1)).into_iter().collect::<Vec<_>>());
-    view! {
-        <aside class="dna-selection-pane dna-navigation-pane" aria-label="Navigation" data-dnacalc="navigation">
-            <header>
-                <h2>"Navigation"</h2>
-                <button type="button" aria-label="Close Navigation" data-dnacalc="navigation-close"
-                    on:click=move |_| toggle(session)>"×"</button>
-            </header>
-            <input type="search" aria-label="Search the workbook" placeholder="Search" data-dnacalc="navigation-search"
-                prop:value=move || text.get() on:input=move |event| text.set(event_target_value(&event)) />
-            {move || match inventory.at(Some(asked.clone())) {
-                Live::Ready(answer) => {
-                    let sections = Memo::new(move |_| sections(answer.body.clone()));
-                    view! { {move || list(session, found(sections.get(), &text.get()), open, !text.with(|text| text.trim().is_empty()))} }.into_any()
+    let listed = Memo::new(move |_| match inventory.at(Some(asked.clone())) {
+        Live::Ready(answer) => {
+            let found = text.with(|text| found(sections(answer.body), text));
+            if found.is_empty() { Err("Nothing in this workbook has that name.".to_owned()) } else { Ok(found) }
+        }
+        Live::Refused(reason) => Err(dna_kit::refusal_text(reason)),
+        _ => Err("Reading the workbook…".to_owned()),
+    });
+    let body = move |room: Room| {
+        let [label, search] = text.with(|text| pane_form::search(text, "Search the workbook", "navigation-search", room, room.top));
+        let top = room.top + SEARCH_HEIGHT;
+        let list = listed.with(|listed| match listed {
+            Err(words) => pane_form::words("words", words.clone(), room, top),
+            Ok(sections) => {
+                // What a search found is shown at once.
+                let searching = text.with(|text| !text.trim().is_empty());
+                let active = session.active().map(|at| Sheet(at.0, at.1));
+                let place = pane_form::Place { x: room.left, y: top, w: room.width, h: (room.height - SEARCH_HEIGHT).max(60.) };
+                Control {
+                    tree: open.with(|open| rows(sections, |sheet| searching || open.contains(&sheet), active)),
+                    ..Control::new(LIST, Kind::Tree { checks: false }, place)
                 }
-                Live::Refused(reason) => view! { <p role="alert">{dna_kit::refusal_text(reason)}</p> }.into_any(),
-                _ => view! { <p>"Reading the workbook…"</p> }.into_any(),
-            }}
-        </aside>
-    }
-    .into_any()
+            }
+        });
+        vec![label, search, list]
+    };
+    let on_event = move |event: Event| match event {
+        Event::Changed { value: Value::Text(now), .. } => text.set(now),
+        Event::Expanded { row, open: now, .. } => {
+            let sheet = listed.with_untracked(|listed| {
+                listed.as_ref().ok()?.iter().map(|section| section.sheet).find(|sheet| sheet_row(*sheet) == row)
+            });
+            if let Some(sheet) = sheet {
+                open.update(|open| if now { open.push(sheet) } else { open.retain(|held| *held != sheet) });
+            }
+        }
+        Event::Chosen { row, .. } => {
+            let target = listed.with_untracked(|listed| target(listed.as_ref().ok()?, &row));
+            if let Some(target) = target {
+                session.navigate(target);
+                focus_grid(session);
+            }
+        }
+        _ => {}
+    };
+    let close = Callback::new(move |()| toggle(session));
+    pane_form::pane(session, Pane { component: "navigation", title: "Navigation", close, dropped: None }, body, on_event, |_, _| false)
 }
 
-fn list(session: Session, sections: Vec<Section>, open: RwSignal<Vec<Sheet>>, searching: bool) -> AnyView {
-    if sections.is_empty() {
-        return view! { <p role="status">"Nothing in this workbook has that name."</p> }.into_any();
+/// The rows of the list: each worksheet, and below it what stands on it.
+fn rows(sections: &[Section], open: impl Fn(Sheet) -> bool, active: Option<Sheet>) -> Vec<TreeRow> {
+    let mut rows = Vec::new();
+    for Section { sheet, name, hidden, places } in sections {
+        let mut marks = vec![mark("data-navigation-sheet", name)];
+        marks.extend((active == Some(*sheet)).then(|| mark("aria-current", "true")));
+        marks.extend(hidden.then(|| mark("title", "This worksheet is hidden.")));
+        let row = TreeRow { enabled: !hidden, checked: Some(false), ..TreeRow::default() };
+        rows.push(TreeRow {
+            id: sheet_row(*sheet),
+            text: name.clone(),
+            detail: if *hidden { "Hidden".to_owned() } else { String::new() },
+            open: open(*sheet),
+            marks,
+            ..row.clone()
+        });
+        rows.extend(places.iter().enumerate().map(|(at, place)| TreeRow {
+            id: format!("{} {at}", sheet_row(*sheet)),
+            text: place.name.clone(),
+            level: 1,
+            detail: place.kind.to_owned(),
+            open: true,
+            marks: vec![mark("data-navigation-place", &place.name), mark("data-kind", place.kind)],
+            ..row.clone()
+        }));
     }
-    let go = move |target: Target| {
-        session.navigate(target);
-        focus_grid(session);
-    };
-    let sections = sections.into_iter().map(|Section { sheet, name, hidden, places }| {
-        // What a search found is shown at once.
-        let shown = move || searching || open.with(|open| open.contains(&sheet));
-        let empty = places.is_empty();
-        let places = StoredValue::new(places);
-        let label = name.clone();
-        let current = move || session.active().is_some_and(|at| Sheet(at.0, at.1) == sheet).then_some("true");
-        view! {
-            <li>
-                <div class="dna-navigation-sheet">
-                    <button type="button" class="dna-navigation-open" disabled=empty || searching
-                        aria-label=format!("What is on {name}") aria-expanded=move || shown().to_string()
-                        on:click=move |_| open.update(|open| match open.iter().position(|held| *held == sheet) {
-                            Some(at) => drop(open.remove(at)),
-                            None => open.push(sheet),
-                        })>{move || if empty { "" } else if shown() { "▾" } else { "▸" }}</button>
-                    <button type="button" data-navigation-sheet=name aria-current=current disabled=hidden
-                        title=hidden.then_some("This worksheet is hidden.")
-                        on:click=move |_| go(Target::Sheet(sheet))>{label}</button>
-                </div>
-                {move || (shown() && !empty).then(|| view! {
-                    <ul>{places.get_value().into_iter().map(|Place { kind, name, target }| {
-                        let label = name.clone();
-                        view! {
-                            <li><button type="button" data-navigation-place=name data-kind=kind disabled=hidden
-                                on:click=move |_| go(Target::Source(target.clone()))>
-                                {label}<span class="dna-navigation-kind">{kind}</span>
-                            </button></li>
-                        }
-                    }).collect_view()}</ul>
-                })}
-            </li>
+    rows
+}
+
+/// Where a click on a row goes.
+fn target(sections: &[Section], row: &str) -> Option<Target> {
+    sections.iter().find_map(|section| {
+        let place = row.strip_prefix(&sheet_row(section.sheet))?;
+        if place.is_empty() {
+            return Some(Target::Sheet(section.sheet));
         }
-    }).collect_view();
-    view! { <ul>{sections}</ul> }.into_any()
+        let at = place.strip_prefix(' ')?.parse::<usize>().ok()?;
+        section.places.get(at).map(|place| Target::Source(place.target.clone()))
+    })
 }
 
 #[cfg(test)]
@@ -239,6 +269,14 @@ mod tests {
             ("Report".into(), true, vec!["Sales chart".to_owned()]),
         ]);
         assert_eq!(seen(&found(all.clone(), "DATA")), [("Data".into(), false, vec!["Orders".into(), "Sales".to_owned()])]);
-        assert!(found(all, "nothing").is_empty());
+        assert!(found(all.clone(), "nothing").is_empty());
+        let listed = rows(&all, |sheet| sheet == data, Some(data));
+        let shown = listed.iter().map(|row| (row.text.as_str(), row.level, row.open, row.enabled, row.detail.as_str())).collect::<Vec<_>>();
+        assert_eq!(shown, [
+            ("Data", 0, true, true, ""), ("Orders", 1, true, true, "Table"), ("Sales", 1, true, true, "Name"),
+            ("Report", 0, false, false, "Hidden"), ("Sales chart", 1, true, false, "Chart"),
+        ]);
+        assert_eq!(target(&all, &listed[3].id), Some(Target::Sheet(report)));
+        assert_eq!(target(&all, &listed[2].id), Some(Target::Source(SourceRef::Cells { sheet: data, areas: vec![area(data)] })));
     }
 }

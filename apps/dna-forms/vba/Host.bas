@@ -68,7 +68,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
     Dim Drop As MSForms.ComboBox, Arrows As MSForms.SpinButton, Strip As MSForms.TabStrip, Group As MSForms.Frame
     Dim Own As Object, Palette As CalcFormsExtra.ColorPalette, Words() As String
     Dim Part As CalcFormsExtra.RibbonGroup, Face As CalcFormsExtra.RibbonButton
-    Dim Menu As CalcFormsExtra.MenuList, Tree As CalcFormsExtra.TreeList
+    Dim Menu As CalcFormsExtra.MenuList, Pictures As CalcFormsExtra.Gallery, Tree As CalcFormsExtra.TreeList
     Glyph = Kind
     If Kind = "Drop" Then Glyph = "ComboBox"
     If Kind = "ColorPalette" Then
@@ -87,9 +87,12 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Set Menu = New CalcFormsExtra.MenuList
         mForm.Controls.AddControl Menu, Name
         Set Made = Menu
+    ElseIf Kind = "Gallery" Then
+        Set Pictures = New CalcFormsExtra.Gallery
+        mForm.Controls.AddControl Pictures, Name
+        Set Made = Pictures
     ElseIf Kind = "TreeList" Then
         Set Tree = New CalcFormsExtra.TreeList
-        Tree.CheckBoxes = True
         mForm.Controls.AddControl Tree, Name
         Set Made = Tree
     Else
@@ -147,6 +150,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Case "ListBox"
             Set List = Made
             If InStr(Extra, "many") > 0 Then List.MultiSelect = fmMultiSelectMulti
+            If InStr(Extra, "extended") > 0 Then List.MultiSelect = fmMultiSelectExtended
             If InStr(Extra, "marks") > 0 Then List.ListStyle = 1
             If InStr(Extra, "columns=") > 0 Then
                 Dim Widths As String
@@ -192,7 +196,15 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             Group.Caption = Caption
         Case "MenuList"
             Watcher.OnMenu Menu
+        Case "Gallery"
+            Words = Split(Extra, ",")
+            Pictures.Columns = CLng(Words(0))
+            Pictures.ItemWidth = Val(Words(1))
+            Pictures.ItemHeight = Val(Words(2))
+            Pictures.Captions = CLng(Words(3))
+            Watcher.OnGallery Pictures
         Case "TreeList"
+            Tree.CheckBoxes = (Extra = "checks")
             Watcher.OnTree Tree
     End Select
     Place Name, L, T, W, H
@@ -351,8 +363,13 @@ Public Sub Scroll(ByVal Name As String, ByVal Rows As Long)
         Menu.ScrollTop = Menu.ScrollTop + Rows * 16.5
         mForm.Render 96, 96
         Exit Sub
-    End If
-    If TypeOf X Is CalcFormsExtra.TreeList Then
+    ElseIf TypeOf X Is CalcFormsExtra.Gallery Then
+        Dim Pictures As CalcFormsExtra.Gallery
+        Set Pictures = X
+        Pictures.ScrollTop = Pictures.ScrollTop + Rows * 16.5
+        mForm.Render 96, 96
+        Exit Sub
+    ElseIf TypeOf X Is CalcFormsExtra.TreeList Then
         Dim Tree As CalcFormsExtra.TreeList
         Set Tree = X
         Tree.ScrollTop = Tree.ScrollTop + Rows * Tree.RowHeight
@@ -519,66 +536,90 @@ Public Sub OpenSubmenu(ByVal Name As String, ByVal Row As Long)
 End Sub
 
 Public Sub MarkRow(ByVal Name As String, ByVal Row As Long)
-    Dim Menu As CalcFormsExtra.MenuList
-    Set Menu = mForm.ControlByName(Name)
+    Dim X As Object
+    Set X = mForm.ControlByName(Name)
     mSetting = True
-    Menu.ListIndex = Row
+    X.ListIndex = Row
+    mSetting = False
+End Sub
+
+' What stands in a gallery, as for SetMenu: "p" is a picture, with its key, caption, letters for what it is (c the
+' one in use now), its picture and its tip.
+Public Sub SetGallery(ByVal Name As String, ByVal Items As String)
+    Dim Pictures As CalcFormsExtra.Gallery, Rows() As String, Cells() As String, R As Long, Marked As Long
+    Set Pictures = mForm.ControlByName(Name)
+    mSetting = True
+    Marked = Pictures.ListIndex
+    Pictures.Clear
+    Rows = Split(Items, vbLf)
+    For R = 0 To UBound(Rows)
+        Cells = Split(Rows(R), vbTab)
+        Select Case Cells(0)
+            Case "-"
+                Pictures.AddLine
+            Case "h"
+                Pictures.AddHeading Cells(1)
+            Case "r"
+                If Len(Cells(4)) > 0 Then Pictures.AddRow Cells(1), Cells(2), Cells(4) Else Pictures.AddRow Cells(1), Cells(2)
+            Case "p"
+                If Len(Cells(4)) > 0 Then
+                    Pictures.AddItem Cells(1), Cells(2), Cells(4), Cells(5)
+                Else
+                    Pictures.AddItem Cells(1), Cells(2), , Cells(5)
+                End If
+                If Cells(3) = "c" Then Pictures.Current = R
+        End Select
+    Next R
+    If Marked >= 0 And Marked <= UBound(Rows) Then
+        If Left$(Rows(Marked), 1) = "p" Or Left$(Rows(Marked), 1) = "r" Then Pictures.ListIndex = Marked
+    End If
+    mSetting = False
+End Sub
+
+' The rows of a tree, one to a line: level, text, the text at the right, and letters for what it is: d off,
+' o with its rows closed, c checked, p some of the rows below checked. Row is the marked one.
+Public Sub SetTree(ByVal Name As String, ByVal Items As String, ByVal Row As Long)
+    Dim Tree As CalcFormsExtra.TreeList, Rows() As String, Cells() As String, R As Long, Top As Single
+    Set Tree = mForm.ControlByName(Name)
+    mSetting = True
+    Top = Tree.ScrollTop
+    Tree.Clear
+    Rows = Split(Items, vbLf)
+    For R = 0 To UBound(Rows)
+        Cells = Split(Rows(R), vbTab)
+        Tree.AddItem Cells(1), CLng(Cells(0)), Cells(2)
+        If InStr(Cells(3), "d") > 0 Then Tree.ItemEnabled(R) = False
+        If InStr(Cells(3), "c") > 0 Then Tree.Checked(R) = True
+        If InStr(Cells(3), "p") > 0 Then Tree.Checked(R) = Null
+    Next R
+    If Row >= 0 Then Tree.ListIndex = Row
+    For R = 0 To UBound(Rows)
+        If InStr(Mid$(Rows(R), InStrRev(Rows(R), vbTab)), "o") > 0 Then Tree.Expanded(R) = False
+    Next R
+    Tree.ScrollTop = Top
+    mSetting = False
+End Sub
+
+' The rows of a tree whose check or opening changed, one to a line: the row, and the letters o, c and p as in SetTree.
+Public Sub ChangeTree(ByVal Name As String, ByVal Items As String)
+    Dim Tree As CalcFormsExtra.TreeList, Rows() As String, Cells() As String, R As Long, Row As Long
+    Set Tree = mForm.ControlByName(Name)
+    mSetting = True
+    Rows = Split(Items, vbLf)
+    For R = 0 To UBound(Rows)
+        Cells = Split(Rows(R), vbTab)
+        Row = CLng(Cells(0))
+        If InStr(Cells(1), "p") > 0 Then Tree.Checked(Row) = Null Else Tree.Checked(Row) = (InStr(Cells(1), "c") > 0)
+        If Tree.Expanded(Row) = (InStr(Cells(1), "o") > 0) Then Tree.Expanded(Row) = Not Tree.Expanded(Row)
+    Next R
     mSetting = False
 End Sub
 
 ' The marked row, how far the rows are scrolled and the size that they want, in hundredths of a point.
 Public Function MenuState(ByVal Name As String) As String
-    Dim Menu As CalcFormsExtra.MenuList
-    Set Menu = mForm.ControlByName(Name)
-    MenuState = CStr(Menu.ListIndex) & "," & CStr(CLng(Menu.ScrollTop * 100)) & "," & _
-        CStr(CLng(Menu.BestWidth * 100)) & "," & CStr(CLng(Menu.BestHeight * 100))
-End Function
-
-' --- Trees ---
-' One line for each row: its level, 1 when it is open, its check (1, 0, or 2 for some of the rows below) and its text.
-Public Sub SetTree(ByVal Name As String, ByVal Items As String)
-    Dim Tree As CalcFormsExtra.TreeList, Rows() As String, Cells() As String, R As Long
-    Set Tree = mForm.ControlByName(Name)
-    mSetting = True
-    Tree.Clear
-    Rows = Split(Items, vbLf)
-    For R = 0 To UBound(Rows)
-        Cells = Split(Rows(R), vbTab)
-        Tree.AddItem Cells(3), CLng(Cells(0))
-        SetTreeRow Tree, R, Cells(1), Cells(2)
-    Next R
-    mSetting = False
-End Sub
-
-Private Sub SetTreeRow(ByVal Tree As CalcFormsExtra.TreeList, ByVal Row As Long, ByVal Opened As String, ByVal Check As String)
-    If Tree.Expanded(Row) <> (Opened = "1") Then Tree.Expanded(Row) = (Opened = "1")
-    If Check = "2" Then Tree.Checked(Row) = Null Else Tree.Checked(Row) = (Check = "1")
-End Sub
-
-' One line for each row that changed: its number, whether it is open, and its check.
-Public Sub ChangeTree(ByVal Name As String, ByVal Items As String)
-    Dim Tree As CalcFormsExtra.TreeList, Rows() As String, Cells() As String, R As Long
-    Set Tree = mForm.ControlByName(Name)
-    mSetting = True
-    Rows = Split(Items, vbLf)
-    For R = 0 To UBound(Rows)
-        Cells = Split(Rows(R), vbTab)
-        SetTreeRow Tree, CLng(Cells(0)), Cells(1), Cells(2)
-    Next R
-    mSetting = False
-End Sub
-
-Public Sub MarkTreeRow(ByVal Name As String, ByVal Row As Long)
-    Dim Tree As CalcFormsExtra.TreeList
-    Set Tree = mForm.ControlByName(Name)
-    mSetting = True
-    If Tree.ListIndex <> Row Then Tree.ListIndex = Row
-    mSetting = False
-End Sub
-
-' The marked row, and how far the rows are scrolled in hundredths of a point.
-Public Function TreeState(ByVal Name As String) As String
-    Dim Tree As CalcFormsExtra.TreeList
-    Set Tree = mForm.ControlByName(Name)
-    TreeState = CStr(Tree.ListIndex) & "," & CStr(CLng(Tree.ScrollTop * 100))
+    Dim X As Object, Wide As Single
+    Set X = mForm.ControlByName(Name)
+    If Not TypeOf X Is CalcFormsExtra.TreeList Then Wide = X.BestWidth
+    MenuState = CStr(X.ListIndex) & "," & CStr(CLng(X.ScrollTop * 100)) & "," & _
+        CStr(CLng(Wide * 100)) & "," & CStr(CLng(X.BestHeight * 100))
 End Function

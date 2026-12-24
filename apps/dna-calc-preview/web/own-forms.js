@@ -38,7 +38,7 @@
   }
 
   // `quiet`: only a field takes the focus on a click, and the keys at the other controls are the owner's.
-  function open(client, canvas, layer, receive, quiet) {
+  function open(client, canvas, layer, receive, quiet, beside) {
     // After `close` nobody listens, but a timer or the end of a click can still come.
     function send(message) { if (receive) { receive(message); } }
     var shown = new Map(), order = "", focused = "", placing = false, composing = false, latest = [];
@@ -76,15 +76,10 @@
       if (kind === "list") { node.multiple = control.many; node.size = 4; }
       if (kind === "combo") { node.setAttribute("role", "combobox"); node.setAttribute("aria-expanded", "false"); }
       if (kind === "tabs") { node.setAttribute("role", "tablist"); }
-      if (kind === "menu") {
-        node.setAttribute("role", "menu");
+      if (kind === "menu" || kind === "gallery" || kind === "tree") {
+        node.setAttribute("role", kind === "tree" ? "tree" : "menu");
         node.style.overflow = "hidden";
         // The runtime scrolls the rows, and places the elements anew.
-        node.addEventListener("scroll", function () { node.scrollTop = 0; });
-      }
-      if (kind === "tree") {
-        node.setAttribute("role", "tree");
-        node.style.overflow = "hidden";
         node.addEventListener("scroll", function () { node.scrollTop = 0; });
       }
       if (kind === "spin") { node.setAttribute("role", "presentation"); }
@@ -145,7 +140,7 @@
       else { mark(node, "aria-disabled", control.enabled ? null : "true"); }
       if (kind === "label") { words(node, control.caption); return; }
       if (kind === "button" || kind === "toggle" || kind === "ribbon") { words(node, control.caption); }
-      else if (kind !== "spin" && kind !== "menu") { mark(node, "aria-label", control.label || null); }
+      else if (kind !== "spin" && kind !== "menu" && kind !== "gallery") { mark(node, "aria-label", control.label || null); }
       mark(node, "title", control.tip || null);
       if (kind === "check") {
         node.checked = control.value === true;
@@ -160,6 +155,7 @@
           var row = control.rows[at];
           mark(option, "value", row[0]);
           words(option, row[1]);
+          option.told = attributes(option, (control.rowMarks || [])[at] || [], option.told);
           var chosen = (control.value || []).indexOf(at) >= 0;
           if (option.selected !== chosen) { option.selected = chosen; }
         });
@@ -178,10 +174,8 @@
           mark(tab, "aria-selected", on ? "true" : "false");
           words(tab, control.rows[at][1]);
         });
-      } else if (kind === "menu") {
+      } else if (kind === "menu" || kind === "gallery" || kind === "tree") {
         menu(node, control);
-      } else if (kind === "tree") {
-        tree(entry, control);
       } else if (kind === "spin") {
         parts(node, 2, "button").forEach(function (arrow, at) {
           arrow.type = "button";
@@ -199,62 +193,33 @@
     function menu(node, control) {
       var marked = null;
       parts(node, control.menu.length, "button").forEach(function (row, at) {
-        var now = control.menu[at], item = now.kind === "item", id = group + "-" + control.name + "-" + at;
+        var now = control.menu[at], item = now.kind === "item", branch = now.kind === "row";
+        var id = group + "-" + control.name + "-" + now.at;
         row.type = "button";
         row.tabIndex = -1;
-        row.onfocus = function () { send("mark\t" + control.name + "\t" + at); };
+        row.at = now.at;
+        row.onfocus = function () { send("mark\t" + control.name + "\t" + now.at); };
+        // The mark goes along when the keys go to a menu's other part.
+        row.onblur = function (event) { if (!branch && event.relatedTarget && layer.contains(event.relatedTarget) && !node.contains(event.relatedTarget)) { send("mark\t" + control.name + "\t-1"); } };
         row.style.position = "absolute";
-        box(row, 0, now.top, control.place[2], now.height);
+        box(row, now.place[0], now.place[1], now.place[2], now.place[3]);
         // The rows of the last menu may have left theirs.
         Array.from(row.attributes).forEach(function (old) {
-          if (/^(data-|disabled$|title$|aria-)/.test(old.name) && !(now.marks || []).some(function (pair) { return pair[0] === old.name; })) { row.removeAttribute(old.name); }
+          if (/^(data-|disabled$|value$|title$|aria-)/.test(old.name) && !(now.marks || []).some(function (pair) { return pair[0] === old.name; })) { row.removeAttribute(old.name); }
         });
         mark(row, "id", id);
-        mark(row, "role", item ? now.checked ? "menuitemcheckbox" : "menuitem" : now.kind === "line" ? "separator" : "presentation");
-        mark(row, "aria-checked", item && now.checked ? "true" : null);
-        mark(row, "aria-disabled", item && !now.enabled ? "true" : null);
+        mark(row, "role", branch ? "treeitem" : item ? now.checked ? "menuitemcheckbox" : "menuitem" : now.kind === "line" ? "separator" : "presentation");
+        mark(row, "aria-checked", branch && now.checks ? now.checked === null ? "mixed" : String(now.checked) : item && now.checked ? "true" : null);
+        mark(row, "aria-disabled", (item || branch) && !now.enabled ? "true" : null);
+        mark(row, "aria-level", branch ? now.level : null);
+        mark(row, "aria-posinset", branch ? now.number : null);
+        mark(row, "aria-setsize", branch ? control.count : null);
+        mark(row, "aria-selected", branch ? String(now.marked) : null);
         mark(row, "aria-haspopup", item && now.submenu !== null ? "menu" : null);
-        mark(row, "aria-expanded", item && now.submenu !== null ? String(now.submenu) : null);
+        mark(row, "aria-expanded", item && now.submenu !== null ? String(now.submenu) : branch && now.open !== null ? String(now.open) : null);
         mark(row, "aria-keyshortcuts", now.shortcut || null);
         (now.marks || []).forEach(function (pair) { mark(row, pair[0], pair[1]); });
-        words(row, now.caption || "");
-        if (now.marked) { marked = id; }
-      });
-      mark(node, "aria-activedescendant", marked);
-    }
-
-    // Each row is a label with its check box and, over its arrow, a button. The rows far out of view have none.
-    function tree(entry, control) {
-      var node = entry.node, marked = null;
-      parts(node, control.tree.length, "label").forEach(function (row, at) {
-        var now = control.tree[at], id = group + "-" + control.name + "-" + now.row;
-        if (!row.firstChild) { row.append(document.createElement("input"), document.createElement("span"), document.createElement("button")); }
-        var check = row.children[0], arrow = row.children[2];
-        row.style.position = check.style.position = arrow.style.position = "absolute";
-        box(arrow, now.left, 0, 11.25, now.height);
-        arrow.type = "button";
-        arrow.tabIndex = -1;
-        arrow.hidden = now.open === null;
-        mark(arrow, "aria-label", now.open ? "Close" : "Open");
-        box(row, 0, now.top, control.place[2], now.height);
-        box(check, now.left + 11.25, 0, 13.5, now.height);
-        style(check, { margin: "0" });
-        mark(row, "id", id);
-        mark(row, "role", "treeitem");
-        mark(row, "aria-level", now.level + 1);
-        mark(row, "aria-posinset", now.place);
-        mark(row, "aria-setsize", now.of);
-        mark(row, "aria-expanded", now.open === null ? null : String(now.open));
-        mark(row, "aria-checked", now.checked === null ? "mixed" : String(now.checked));
-        check.type = "checkbox";
-        check.tabIndex = -1;
-        check.onfocus = function () { node.focus({ preventScroll: true }); };
-        mark(check, "value", now.name);
-        mark(check, "data-row", now.row);
-        check.checked = now.checked === true;
-        check.indeterminate = now.checked === null;
-        words(row.children[1], now.text);
-        row.rowMarks = attributes(check, now.marks, row.rowMarks);
+        words(row, (now.caption || "") + (now.detail ? " " + now.detail : ""));
         if (now.marked) { marked = id; }
       });
       mark(node, "aria-activedescendant", marked);
@@ -377,30 +342,23 @@
       if (quiet && event.target.matches("input") && !event.target.disabled) { focus(); }
       window.addEventListener("mouseup", up, true);
     });
-    // A screen reader's own way to press a control. It chooses a list's row without a press, by `change`.
-    function pressOn(element) {
-      var place = element.getBoundingClientRect(), corner = canvas.getBoundingClientRect();
-      var x = Math.round((place.left - corner.left + Math.min(place.width / 2, 8)) / ZOOM);
-      var y = Math.round((place.top - corner.top + place.height / 2) / ZOOM);
-      ["mousedown", "mouseup"].forEach(function (kind) { send(["mouse", kind, x, y, 1, 0].join("\t")); });
-    }
     layer.addEventListener("click", function (event) {
       // The native element must not change by itself: it says what the runtime says.
       event.preventDefault();
       var node = event.target.closest("[data-control]");
       var entry = node && shown.get(node.getAttribute("data-control"));
       var tab = event.target.closest("[role=tab]");
-      var row = event.target.closest("[role=menu] > button");
-      var branch = event.target.closest("[role=treeitem]");
-      if (branch) {
-        if (!pressed && event.target.matches("button")) { pressOn(event.target); }
-        else if (!pressed) { send("set\t" + entry.control.name + "\t" + branch.firstChild.getAttribute("data-row")); }
-      } else if (row) {
-        if (!pressed) { send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(row)); }
+      var row = node && event.target.parentNode === node && event.target.at !== undefined ? event.target : null;
+      if (row) {
+        if (!pressed) { send("set\t" + entry.control.name + "\t" + row.at); }
       } else if (tab) {
         send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(tab));
       } else if (!pressed && entry && entry.control.enabled && event.target.matches("button, [type=checkbox], [type=radio]")) {
-        pressOn(event.target);
+        // A screen reader's own way to press a control. It chooses a list's row without a press, by `change`.
+        var place = event.target.getBoundingClientRect(), corner = canvas.getBoundingClientRect();
+        var x = Math.round((place.left - corner.left + Math.min(place.width / 2, 8)) / ZOOM);
+        var y = Math.round((place.top - corner.top + place.height / 2) / ZOOM);
+        ["mousedown", "mouseup"].forEach(function (kind) { send(["mouse", kind, x, y, 1, 0].join("\t")); });
       }
       pressed = false;
       setTimeout(function () { describe(latest); }, 0);
@@ -443,7 +401,7 @@
         send("set\t" + entry.control.name + "\t" + entry.node.value);
       }
     });
-    if (quiet) {
+    if (quiet || beside) {
       layer.addEventListener("focusout", function (event) {
         if (!placing && !layer.contains(event.relatedTarget)) { send("leave"); }
       });

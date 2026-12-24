@@ -949,7 +949,7 @@ macro_rules! filter_rows_case {
                     Action::Click(concat!("[data-cell=", $column, "1]")),
                     Action::KeyChord("\u{e00a}", "\u{e015}"),
                     Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
-                    $(Action::SetChecked(concat!("[aria-label='Filter values'] input[value=", stringify!($excluded), "]"), false),)+
+                    $(Action::SetChecked(concat!("[aria-label='Filter values'] [value=", stringify!($excluded), "]"), false),)+
                     Action::Click("[role=dialog][aria-label=AutoFilter] [data-command='grid.apply-column-filter']"),
                     Action::Wait(Check::Absent("[role=dialog][aria-label=AutoFilter]")),
                 )+
@@ -984,12 +984,12 @@ const FILTER_CANCEL_CASE: Case = Case {
         Action::Wait(Check::Js("record the starting revision", "(window.filterModel = __dnaProbe().stamp.model) > 0")),
         Action::KeyChord("\u{e00a}", "\u{e015}"),
         Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
-        Action::SetChecked("[aria-label='Filter values'] input[value=Gold]", false),
+        Action::SetChecked("[aria-label='Filter values'] [value=Gold]", false),
         Action::Keys("[role=dialog][aria-label=AutoFilter]", "\u{e00c}"),
         Action::Wait(Check::Absent("[role=dialog][aria-label=AutoFilter]")),
         Action::KeyChord("\u{e00a}", "\u{e015}"),
         Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
-        Action::Wait(Check::Value("[aria-label='Filter values'] input[value=Gold]", "true")),
+        Action::Wait(Check::Attr("[aria-label='Filter values'] [value=Gold]", "aria-checked", "true")),
         Action::Click("[role=dialog][aria-label=AutoFilter] [data-filter-entry=cancel]"),
     ],
     checks: &[
@@ -10652,8 +10652,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("\u{e00a}", "\u{e015}"),
             Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
             Action::Wait(Check::Js("both workbook values are checked before editing the filter",
-                "[...document.querySelectorAll('[aria-label=\"Filter values\"] input:not([data-filter-entry])')].filter(choice=>choice.checked).map(choice=>choice.value).join('|') === 'Apple|Pear' && __dnaProbe().stamp.model === 4")),
-            Action::Click("[aria-label='Filter values'] input[value=Pear]"),
+                "[...document.querySelectorAll('[aria-label=\"Filter values\"] [role=treeitem][aria-checked=true]:not([data-filter-entry])')].map(choice=>choice.value).join('|') === 'Apple|Pear' && __dnaProbe().stamp.model === 4")),
+            Action::Click("[aria-label='Filter values'] [value=Pear]"),
             Action::Wait(Check::Js("changing the worksheet filter draft holds the revision", "__dnaProbe().stamp.model === 4")),
             Action::Click("[role=dialog][aria-label=AutoFilter] [data-command='grid.apply-column-filter']"),
             Action::Wait(Check::Text("[data-cell=A2]", "Apple")),
@@ -22697,7 +22697,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B2]"),
             Action::Click("[data-node-open='TabHome.GroupFont.CellFillColorPicker']"),
             Action::Wait(Check::Js("six rows of ten theme colors stand before the ten standard ones",
-                "document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch').length === 70")),
+                "document.querySelectorAll('.dna-bar-menu[data-palette] [data-picture=color]').length === 70")),
             Action::Click("[data-node='TabHome.GroupFont.CellFillColorPicker.theme-2-4']"),
             Action::Wait(Check::Js("one edit filled B2", "__dnaProbe().stamp.model === 1")),
             Action::Click("[data-cell=C3]"),
@@ -22714,10 +22714,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "getComputedStyle(document.querySelector('[data-cell=C3]')).color === 'rgb(192, 0, 0)'")),
             Action::Ribbon("h", &["h-o", "h-o-t"]),
             Action::Wait(Check::Js("the tab's menu has the theme too",
-                "document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch').length === 70")),
+                "document.querySelectorAll('.dna-bar-menu[data-palette] [data-picture=color]').length === 70")),
             Action::Wait(Check::Js("the whole menu is in the window, with its colors apart", "(() => { \
                 const menu = document.querySelector('.dna-bar-menu[data-palette]').getBoundingClientRect(); \
-                const tops = [...document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch')].map(color => color.getBoundingClientRect()); \
+                const tops = [...document.querySelectorAll('.dna-bar-menu[data-palette] [data-picture=color]')].map(color => color.getBoundingClientRect()); \
                 return menu.left >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight && tops[10].top >= tops[0].bottom; })()")),
             Action::Click("[data-node='h-o-t.theme-0-5']"),
             Action::Wait(Check::Js("four edits were made", "__dnaProbe().stamp.model === 4")),
@@ -22942,7 +22942,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const menu = document.querySelector('[data-node=h-l-d]').closest('.dna-bar-entry').querySelector('.dna-bar-menu'); \
                 const at = menu.getBoundingClientRect(); \
                 return menu.innerText.includes('Gradient Fill') && menu.innerText.includes('Solid Fill') \
-                    && menu.querySelectorAll('.dna-bar-swatch').length === 12 \
+                    && menu.querySelectorAll('[data-picture=blend]').length === 12 \
                     && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
             Action::Click("[data-node='h-l-d-green-solid']"),
             Action::Wait(Check::Js("4 has a green bar and -4 a red one", "(() => { \
@@ -23088,7 +23088,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=A1]"),
             Action::KeyChord("\u{e00a}", "\u{e015}"),
             Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
-            Action::SetChecked("[aria-label='Filter values'] input[value='1']", false),
+            Action::SetChecked("[aria-label='Filter values'] [value='1']", false),
             Action::Click("[role=dialog][aria-label=AutoFilter] [data-filter-entry=ok]"),
             Action::Wait(Check::Js("row 2 is hidden", "!document.querySelector('[data-cell=A2]')?.getBoundingClientRect().height")),
             Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
@@ -23124,7 +23124,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 if (!menu) return false; \
                 const at = menu.getBoundingClientRect(); \
                 return ['Light', 'Medium', 'Dark'].every(name => menu.innerText.includes(name)) \
-                    && menu.querySelectorAll('.dna-style-table').length === 60 && !menu.querySelector('[data-chosen]') \
+                    && menu.querySelectorAll('[data-picture=table-style]').length === 60 && !menu.querySelector('[data-chosen]') \
                     && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
             Action::Click("[data-node='h-t.style.TableStyleMedium3']"),
             Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
@@ -23138,7 +23138,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     && header.backgroundColor !== first.backgroundColor && first.backgroundColor !== second.backgroundColor; })()")),
             // Now it shows the table's own style, and another one needs no dialog.
             Action::Ribbon("h", &["h-t"]),
-            Action::Wait(Check::Rendered("[data-node='h-t.style.TableStyleMedium3'] [data-chosen]", true)),
+            Action::Wait(Check::Rendered("[data-node='h-t.style.TableStyleMedium3'][data-chosen]", true)),
             Action::Click("[data-node='h-t.style.TableStyleLight1']"),
             Action::Wait(Check::Js("Light 1 has no filled header", "getComputedStyle(document.querySelector('[data-cell=A1]')).color !== 'rgb(255, 255, 255)'")),
             Action::Click("[data-cell=C2]"),
@@ -23147,7 +23147,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the names in their own look, Normal chosen", "(() => { \
                 const menu = document.querySelector('.dna-bar-menu[data-gallery=cells]'); \
                 const at = menu?.getBoundingClientRect(); \
-                return at && menu.querySelectorAll('.dna-style-cell').length === 47 \
+                return at && menu.querySelectorAll('[data-picture=cell-style]').length === 47 \
                     && menu.querySelector('[data-chosen]')?.innerText === 'Normal' \
                     && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
             Action::Click("[data-node='h-j.style.Good']"),
@@ -23734,8 +23734,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the high point is drawn", "document.querySelector(\"[data-node$='SparklineToggleHighPoint']\")?.getAttribute('aria-pressed') === 'true' \
                 && getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage !== window.before")),
             Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorStyleGallery"]),
-            Action::Wait(Check::Js("the 36 styles by their pictures, the inserted one marked", "document.querySelectorAll('.dna-style-sparkline').length === 36 \
-                && [...document.querySelectorAll('.dna-style-sparkline')].findIndex(style => style.dataset.chosen) === 0")),
+            Action::Wait(Check::Js("the 36 styles by their pictures, the inserted one marked", "document.querySelectorAll('[data-picture=sparkline-style]').length === 36 \
+                && [...document.querySelectorAll('[data-picture=sparkline-style]')].findIndex(style => style.dataset.chosen) === 0")),
             Action::Click("[data-node$='SparklineColorStyleGallery.style.28']"),
             Action::Wait(Check::Js("the line is black with a blue high point", "/000000[^]*0070C0/i.test(decodeURIComponent(getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage))")),
             Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker", "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.green"]),
@@ -24086,7 +24086,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("OK is grey with nothing ticked", "document.querySelector('[data-filter-entry=ok]').disabled")),
             // The search ticks what it finds.
             Action::Into("[role=dialog] input[data-key=E]", "e?st"),
-            Action::Wait(Check::Js("East is found", "[...document.querySelectorAll('[aria-label=\"Filter values\"] label:has(input:not([data-filter-entry]))')].map(value => value.textContent).join() === 'East'")),
+            Action::Wait(Check::Js("East is found", "[...document.querySelectorAll('[aria-label=\"Filter values\"] [role=treeitem]:not([data-filter-entry])')].map(value => value.textContent).join() === 'East'")),
             Action::Click("[role=dialog] [data-filter-entry=ok]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Grand Total")),
             Action::Click("[data-cell=B4]"),
@@ -24100,7 +24100,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=C2]"),
             Action::KeyChord("\u{e00a}", "\u{e015}"),
             Action::Wait(Check::Rendered("[role=dialog][aria-label='Filter Quarter']", true)),
-            Action::SetChecked("[aria-label='Filter values'] input[value=Q1]", false),
+            Action::SetChecked("[aria-label='Filter values'] [value=Q1]", false),
             Action::Click("[role=dialog] [data-filter-entry=ok]"),
             Action::WaitWorkbook(Check::Text("[data-cell=C3]", "Q2")),
         ],
@@ -24133,7 +24133,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the menu has Excel's entries for texts", "[...document.querySelectorAll('[role=dialog][aria-label=AutoFilter] [role=menuitem]')].map(entry => entry.textContent).join('|') \
                 === 'Sort A to Z|Sort Z to A|Sort by Color|Clear Filter From \"Item\"|Filter by Color|Text Filters'")),
             Action::Into("[aria-label=AutoFilter] input[data-key=E]", "n"),
-            Action::Wait(Check::Js("two values are found", "[...document.querySelectorAll('[aria-label=\"Filter values\"] label:has(input:not([data-filter-entry]))')].map(value => value.textContent).join() === 'Nail,Nut'")),
+            Action::Wait(Check::Js("two values are found", "[...document.querySelectorAll('[aria-label=\"Filter values\"] [role=treeitem]:not([data-filter-entry])')].map(value => value.textContent).join() === 'Nail,Nut'")),
             Action::Click("[data-command='grid.apply-column-filter']"),
             Action::Wait(Check::Js("the two rows found stay", "window.shownItems() === 'Nut,Nail'")),
             Action::ClickArrow("[data-cell=A1]"),
@@ -24251,7 +24251,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=B1]", "data-filter-header", "true")),
             Action::Wait(Check::Js("this case reads the counts and the dates listed", "(() => { \
                 window.shownCounts = () => [2, 3, 4, 5, 6].map(row => document.querySelector(`[data-cell=B${row}]`)?.textContent ?? '').filter(Boolean).join(); \
-                window.listed = () => [...document.querySelectorAll('[aria-label=\"Filter values\"] label:has(input:not([data-filter-entry]))')].map(entry => entry.textContent).join(); \
+                window.listed = () => [...document.querySelectorAll('[aria-label=\"Filter values\"] [role=treeitem]:not([data-filter-entry])')].map(entry => entry.textContent).join(); \
                 return window.shownCounts() === '1,2,3,4,5'; })()")),
             Action::ClickArrow("[data-cell=A1]"),
             Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
@@ -24260,16 +24260,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("February is found in two years", "window.listed() === '2026,February,2025,February'")),
             Action::Into("[aria-label=AutoFilter] input[data-key=E]", ""),
             Action::Wait(Check::Js("all years are back", "window.listed() === '2027,2026,2025'")),
-            Action::Click("[aria-label='Filter values'] input[value='2026'] ~ button"),
-            Action::Click("[aria-label='Filter values'] input[value=January] ~ button"),
+            // Down to 2026, which Right opens, and into January.
+            Action::Keys("[aria-label='Filter values']", "\u{e015}\u{e015}\u{e014}\u{e014}\u{e014}"),
             Action::Wait(Check::Js("2026 and January are open", "window.listed() === '2027,2026,January,05,06,February,2025'")),
-            Action::SetChecked("[aria-label='Filter values'] input[value='06']", false),
-            Action::Wait(Check::Js("the year is ticked in part", "document.querySelector('[aria-label=\"Filter values\"] input[value=\"2026\"]').indeterminate")),
+            Action::SetChecked("[aria-label='Filter values'] [value='06']", false),
+            Action::Wait(Check::Js("the year is ticked in part", "document.querySelector('[aria-label=\"Filter values\"] [value=\"2026\"]').getAttribute('aria-checked') === 'mixed'")),
             Action::Click("[data-command='grid.apply-column-filter']"),
             Action::Wait(Check::Js("one day is filtered out", "window.shownCounts() === '1,2,4,5'")),
             Action::ClickArrow("[data-cell=A1]"),
             Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
-            Action::Wait(Check::Js("the list knows what is filtered out", "document.querySelector('[aria-label=\"Filter values\"] input[value=\"2026\"]').indeterminate")),
+            Action::Wait(Check::Js("the list knows what is filtered out", "document.querySelector('[aria-label=\"Filter values\"] [value=\"2026\"]').getAttribute('aria-checked') === 'mixed'")),
             Action::Click("[data-filter-entry=clear]"),
             Action::Wait(Check::Js("every row is back", "window.shownCounts() === '1,2,3,4,5'")),
             Action::ClickArrow("[data-cell=B1]"),
@@ -24746,7 +24746,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[role=dialog]")),
             Action::ClickArrow("[data-cell=B3]"),
             Action::Wait(Check::Attr("[data-filter-entry=sort-up]", "data-current", "true")),
-            Action::SetChecked("[aria-label='Filter values'] input[value=West]", false),
+            Action::SetChecked("[aria-label='Filter values'] [value=West]", false),
             Action::Click("[role=dialog] [data-filter-entry=ok]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Grand Total")),
             Action::ClickArrow("[data-cell=B3]"),
@@ -24874,20 +24874,20 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='cell-comment']")),
             Action::Ribbon("r", &["TabReview.GroupThreadedComments.ShowThreadedComments"]),
-            Action::Wait(Check::Js("the pane lists the comment", "document.querySelector('[data-dnacalc=comments-pane] [data-comment=A1]')?.textContent.includes('PatCheck totals')")),
+            Action::Wait(Check::Js("the pane lists the comment", "[...document.querySelectorAll('[data-dnacalc=comments-pane] [data-comment=A1]')].map(part => part.textContent).join('|') === 'A1|Pat|Check totals'")),
             Action::Wait(Check::Absent("[data-dnacalc=comments-onward]")),
             Action::KeyChord("\u{e008}", "\u{e03b}"),
-            Action::Wait(Check::Text("[data-dnacalc=comments-pane] p", "There are no comments on this sheet.")),
+            Action::Wait(Check::Text("[data-dnacalc=comments-pane] [data-control=words]", "There are no comments on this sheet.")),
             // The new sheet stands before the one with the comment.
             Action::Wait(Check::Text("[data-dnacalc=comments-onward]", "See more comments")),
             Action::Click("comments-onward"),
-            Action::Wait(Check::Attr("[data-comment=A1] button", "aria-pressed", "true")),
-            Action::Click("[data-comment=A1] .dna-comment-reply"),
+            Action::Wait(Check::Rendered("[data-comment=A1][data-part=cell]", true)),
+            Action::Click("[data-comment-reply=A1]"),
             Action::Wait(Check::Value("[data-field='review.thread']", "Pat: Check totals")),
             Action::Into("[data-field='review.author']", "Sam"),
             Action::Into("[data-field='review.text']", "Checked"),
             Action::Click("dialog-ok"),
-            Action::Wait(Check::Count("[data-comment=A1] .dna-comment-message", 2)),
+            Action::Wait(Check::Count("[data-comment=A1][data-part=message]", 2)),
             Action::Click("comments-pane-close"),
         ],
         checks: &[Check::Absent("[data-dnacalc=comments-pane]"), Check::Absent("[data-dnacalc=refusal]")],
@@ -24960,7 +24960,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[role=dialog][aria-label='Filter Region']", true)),
             Action::Choose("[aria-label='Filter Region'] select", "1"),
             Action::Wait(Check::Rendered("[role=dialog][aria-label='Filter Product']", true)),
-            Action::Wait(Check::Count("[aria-label='Filter values'] label:has(input:not([data-filter-entry]))", 3)),
+            Action::Wait(Check::Count("[aria-label='Filter values'] [role=treeitem]:not([data-filter-entry])", 3)),
             Action::Click("[data-branch=Labels]"),
             Action::Click("[role=menu] [data-rule=begins]"),
             Action::Wait(Check::Rendered("[data-dialog='pivot-label-filter'][data-dialog-ready='true']", true)),
@@ -25033,24 +25033,24 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=H13]", "30")),
             Action::Click("[data-cell=H13]"),
             Action::Ribbon("m", &["TabFormulas.GroupFormulaAuditing.WatchWindow"]),
-            Action::Wait(Check::Text("[data-dnacalc=watch-window] p", "No cell is watched.")),
+            Action::Wait(Check::Text("[data-dnacalc=watch-window] [data-control=words]", "No cell is watched.")),
             Action::Click("watch-add"),
             Action::Wait(Check::Rendered("[data-dialog='add-watch'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Value("[data-field='add-watch.cells']", "$H$13")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='add-watch']")),
-            Action::Wait(Check::Text("[data-watch=H13] td:nth-child(5)", "30")),
-            Action::Wait(Check::Text("[data-watch=H13] td:nth-child(6)", "=H12*10")),
+            Action::Wait(Check::TextContains("[data-watch=H13]", " 30 ")),
+            Action::Wait(Check::TextContains("[data-watch=H13]", "=H12*10")),
             Action::Click("[data-cell=H12]"),
             Action::Keys("grid", "4\u{e007}"),
-            Action::Wait(Check::Text("[data-watch=H13] td:nth-child(5)", "40")),
+            Action::Wait(Check::TextContains("[data-watch=H13]", " 40 ")),
             Action::KeyChord("\u{e008}", "\u{e03b}"),
             Action::Wait(Check::Js("another sheet is active", "document.querySelectorAll('.dna-book-sheets [data-sheet-tab]').length === 2")),
-            Action::Wait(Check::Text("[data-watch=H13] td:nth-child(5)", "40")),
+            Action::Wait(Check::TextContains("[data-watch=H13]", " 40 ")),
             Action::Click("[data-watch=H13]"),
-            Action::Wait(Check::Attr("[data-watch=H13]", "aria-selected", "true")),
+            Action::Wait(Check::Js("the watched cell is chosen", "document.querySelector('[data-watch=H13]').selected")),
             Action::Click("watch-delete"),
-            Action::Wait(Check::Text("[data-dnacalc=watch-window] p", "No cell is watched.")),
+            Action::Wait(Check::Text("[data-dnacalc=watch-window] [data-control=words]", "No cell is watched.")),
             Action::Click("watch-window-close"),
         ],
         checks: &[Check::Absent("[data-dnacalc=watch-window]"), Check::Absent("[data-dnacalc=refusal]")],
