@@ -295,6 +295,8 @@ mod tests {
             standalone: standalone.iter().map(|area| area.0).collect(),
             ports: vec![],
             port_count: 0,
+            values: Vec::new(),
+            value_count: 0,
         }
     }
 
