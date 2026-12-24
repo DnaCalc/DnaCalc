@@ -8,8 +8,9 @@ mod model;
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Census};
-use calc_skin::{Budget, Evidence, Selection, SourceRef, Target, ViewId, WorkbookId};
-use dna_kit::{Fit, Live, Located, MountedView, Registry, Session, View, ViewCommand, ViewSpec, view::{Contribution, ViewLayout}};
+use calc_skin::{Budget, Evidence, Selection, SourceRef, Target, WorkbookId};
+use dna_kit::{Composition, Fit, Live, Located, Registry, Session, StripContents, ViewCommand, view::{Contribution, ViewLayout}};
+use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -26,11 +27,8 @@ const SURVEY: Budget = Budget {
     millis: 5_000,
 };
 
-pub fn install(registry: &mut Registry) {
-    registry.view(ModelMap);
-}
-
-struct ModelMap;
+/// The work area as a block: a view document places it like any other.
+pub const BLOCK: &str = "model-map";
 
 /// The view's own commands on the toolbar of the window.
 const TOOLS: &[Contribution] = &[
@@ -41,21 +39,34 @@ const TOOLS: &[Contribution] = &[
     Contribution { command: "map.companion", label: "Grid companion" },
 ];
 
-impl View for ModelMap {
-    fn spec(&self) -> ViewSpec {
-        ViewSpec {
-            id: ViewId(ID.into()),
-            title: "Model map".into(),
-            profile: "excel-365-win-en-us".into(),
+/// The view is its work area and a toolbar, with no code of its own.
+const COMPOSITION: Composition = Composition {
+    id: ID,
+    title: "Model map",
+    profile: "excel-365-win-en-us",
+    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: TOOLS, ribbon: false },
+    key_tips: None,
+    panel: None,
+};
+
+pub fn install(registry: &mut Registry) {
+    let spec = BlockSpec::new(BLOCK, "Model map", &[Region::Stage])
+        .states(&["reading", "refused"])
+        .focus(BlockFocus::Tab)
+        .example(serde_json::json!({}), serde_json::json!({}));
+    registry.block(spec, |part| board::mount(part.session, part.session.local::<MapState>()).into_any());
+    registry.block_commands(BLOCK, |scope, session| commands::install(scope, session, session.local::<MapState>()));
+    registry.block_cancel(BLOCK, |session| commands::back(session, session.local()));
+    registry.block_locate(BLOCK, |part, selection| locate(part.session, part.session.local(), selection));
+    registry.block_reveal(BLOCK, |session, target| {
+        if let Target::Source(source) = target
+            && let Some(sheet) = sheet_of(source)
+        {
+            session.local::<MapState>().set_scope(session, Scope::Sheet(sheet));
         }
-    }
-
-    fn layout(&self) -> ViewLayout {
-        ViewLayout { contributions: TOOLS, ..ViewLayout::default() }
-    }
-
-    fn fit(&self, census: &Census) -> Fit {
-        // A workbook can always be read at the sheet level.
+    });
+    // A workbook can always be read at the sheet level.
+    registry.block_fit(BLOCK, |census| {
         if census.sheets.len() > OVERVIEW_NODES {
             Fit::Simplified {
                 shown: OVERVIEW_NODES as u64,
@@ -65,30 +76,8 @@ impl View for ModelMap {
         } else {
             Fit::Whole
         }
-    }
-
-    fn commands(&self, session: Session) -> Vec<ViewCommand> {
-        commands::install(session, session.local::<MapState>())
-    }
-
-    fn cancel_interaction(&self, session: Session) -> bool {
-        commands::back(session, session.local())
-    }
-
-    fn mount(&self, session: Session) -> MountedView {
-        let state = session.local::<MapState>();
-        MountedView {
-            body: board::mount(session, state).into_any(),
-            locate: Box::new(move |selection| locate(session, state, selection)),
-            reveal: Box::new(move |target| {
-                if let Target::Source(source) = target
-                    && let Some(sheet) = sheet_of(source)
-                {
-                    state.set_scope(session, Scope::Sheet(sheet));
-                }
-            }),
-        }
-    }
+    });
+    registry.compose(COMPOSITION);
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
