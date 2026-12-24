@@ -817,6 +817,15 @@ fn app_page(mut page: String, prefix: &str) -> Result<String, String> {
             &format!("href=\"{prefix}/{name}\""),
         );
     }
+    // So do the scripts it asks for early.
+    let early: Vec<String> = page
+        .lines()
+        .filter(|line| line.contains("rel=\"modulepreload\""))
+        .map(str::to_owned)
+        .collect();
+    for line in early {
+        page = page.replace(&line, &line.replace("href=\"", &format!("href=\"{prefix}/")));
+    }
     Ok(page)
 }
 
@@ -1837,6 +1846,10 @@ mod tests {
             );
         }
         assert!(page.contains(r#"src="/assets/0123/boot.js""#));
+        let early = app_page(include_str!("../../../apps/dna-calc-preview/web/index.html").to_owned(), "/a").unwrap();
+        for name in ["calcforms.js", "dna-calc-preview-web.js"] {
+            assert!(early.contains(&format!(r#"href="/a/{name}""#)), "{name}: {early}");
+        }
         // Pages without icons (the classic preview) keep working.
         let plain = r#"<link href="app.css"><script src="boot.js"></script>"#;
         assert!(app_page(plain.into(), "/a").is_ok());

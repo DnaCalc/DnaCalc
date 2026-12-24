@@ -1208,11 +1208,8 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         let source_changed =
             cache.source_range != old.source_range || cache.source_sheet != old.source_sheet;
         let cache_source = if source_changed {
-            let (Some(sheet), Some(range)) = (&cache.source_sheet, &cache.source_range) else {
-                return Err(bad(
-                    &cache.part,
-                    "A moved cache source needs a worksheet and a range",
-                ));
+            let Some(sheet) = &cache.source_sheet else {
+                return Err(bad(&cache.part, "A moved cache source needs a worksheet"));
             };
             let mut source = format!(
                 "<cacheSource xmlns=\"{M}\" type=\"{}\"><worksheetSource",
@@ -1220,7 +1217,8 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
             )
             .into_bytes();
             string_attr("sheet", sheet, &mut source);
-            attr("ref", range, &mut source);
+            if let Some(range) = &cache.source_range { attr("ref", range, &mut source); }
+            if let Some(name) = &cache.source_name { string_attr("name", name, &mut source); }
             source.extend_from_slice(b"/></cacheSource>");
             Some(source)
         } else {
@@ -1362,6 +1360,10 @@ fn remove_tables<S: Borrow<crate::load::LoadedSheet>>(
                 &old.part,
                 "A pivot definition shared between worksheets cannot be removed",
             ));
+        }
+        // It went with its worksheet (dc-p1ef1).
+        if out.removed.contains(&old.part) {
+            continue;
         }
         let sheet = sheets
             .iter()
@@ -1766,6 +1768,7 @@ mod date_flags {
             source_sheet: None,
             source_range: None,
             source_name: None,
+            source_part: None,
             fields: vec![field],
             calculated_items: Vec::new(),
             attributes: BTreeMap::new(),

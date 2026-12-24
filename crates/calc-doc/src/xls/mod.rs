@@ -322,7 +322,7 @@ fn convert_compound(
             let cache = PivotCache {
                 id: cache_id as u32, part: part.clone(), records_part: records_part.clone(),
                 record_count: parsed.rows.as_ref().map(|rows| rows.len() as u64), source_type: "worksheet".into(),
-                source_connection_id: None, source_sheet: sheet, source_range: range, source_name,
+                source_connection_id: None, source_sheet: sheet, source_range: range, source_name, source_part: None,
                 fields: parsed.fields, calculated_items: Vec::new(),
                 attributes,
                 unsupported: Vec::new(),
