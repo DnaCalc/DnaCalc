@@ -149,6 +149,9 @@ impl SheetViewOverride {
     }
 }
 
+/// The version of the calculation engine DNA Calc follows, as a file's `calcId` says it (Excel 16.0.20527).
+pub(crate) const CALCULATION_ENGINE: u32 = 191029;
+
 /// One open workbook: the workbook calc-doc loaded from a package (which keeps the package for a
 /// later save), the current authored revision of its model, and the engine state at that
 /// revision. The host is the one owner that changes either: [`crate::dispatch`] commits an edit
@@ -1098,6 +1101,15 @@ impl HostState {
         self.options
             .calc_mode
             .unwrap_or_else(|| self.loaded.calc_mode())
+    }
+
+    /// Whether the value the file saved for the formula at `at` waits for a calculation. Excel 16.0.20625 opening
+    /// a manual workbook (stale-values-calcid, 24 Dec 2026) takes every value for not calculated when an older
+    /// engine, or none it knows, calculated the file, and only the volatile cells' when the same engine or a newer
+    /// one did.
+    pub fn saved_value_is_stale(&self, at: CellKey) -> bool {
+        self.loaded.calc_id().is_none_or(|id| id < CALCULATION_ENGINE)
+            || self.loaded.sheet(at.sheet()).is_some_and(|sheet| sheet.calculates_always(at.row(), at.column()))
     }
 
     /// The workbook's CalculateBeforeSave: the `calcOnSave` its file carries, true when it says

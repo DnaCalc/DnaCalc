@@ -38,7 +38,7 @@ impl Excerpt {
             Key(slot, generation, row, column),
             Key(slot, generation, (row + PAGE_ROWS - 1).min(LAST_ROW), (column + PAGE_COLUMNS - 1).min(LAST_COLUMN)),
         );
-        Some(geometry.map_or(area, |geometry| paging::fill(area, geometry, self.size.get())))
+        Some(geometry.map_or(area, |geometry| paging::fill(area, geometry, self.size.get(), false)))
     }
 
     /// The table shows `area` now. A new window goes under the place the person has scrolled to, before the

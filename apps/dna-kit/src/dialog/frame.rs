@@ -5,7 +5,7 @@
 //! element, the tab strip, the access keys, Enter and Escape, the alert line and the probe.
 //! A session shows one dialog at a time, as Excel does.
 
-use super::model::{FieldId, Focus, KeyAction, Spec, State, Value, caption};
+use super::model::{FieldId, Focus, KeyAction, Spec, State, Value};
 use crate::session::DraftInsertion;
 use crate::{Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};

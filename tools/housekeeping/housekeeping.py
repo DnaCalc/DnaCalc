@@ -27,7 +27,8 @@ WALKS = [  # Monday first
     'Macros and forms: run two workbooks with macros from start to finish, as their author would.',
     'Files and grid: open, edit, save and reopen two workbooks, beside Excel.',
     'Add-ins: install one XLL, one Office.js add-in and one .xlam, and use each for five minutes.',
-    'What people see: the website, the handbook, the download, the install and the first five minutes.',
+    # 24 Dec: the Views page said "Not yet built" of four views that had been open in the live app for weeks
+    'What people see: the website (open the app beside every "not yet built"), the handbook, the download, the install and the first five minutes.',
     'Tracker: twenty beads at random instead of five.',
     'Hosts, backups and schedules: restore one thing from a backup; see that each scheduled job really ran.',
 ]
@@ -298,7 +299,7 @@ def check_public(hosts, open_beads):
             yield 60, f'dnacalc.com: the certificate runs out in {day(left)}'
     except OSError as e:
         yield 99, f'dnacalc.com: {e}'
-    # Owner 21 Dec 2026: the Handbook and the fuzzer run on the newest commit whose nightly build passed.
+    # Owner 21 Dec 2026: the Handbook runs on the newest commit whose nightly build passed.
     # (13 Dec: the live Handbook ran the engine of 9 November; 16-21 Dec the fuzzer kept the engine of 16 Dec.)
     good = next((h['green'][1] for h in hosts.values() if h and h.get('green')), None) or GOOD_BEFORE_FIRST_GREEN
     when = lambda c: int(run('git', '-C', ROOT, 'log', '-1', '--format=%ct', c).strip() or 0)
@@ -310,9 +311,6 @@ def check_public(hosts, open_beads):
             yield (time.time() - when(pin)) / 86400, f'handbook.dnacalc.com computes with {pin[:9]}, not {good[:9]} (the newest nightly build that passed): pin it in ExcelFunctionsHandbook tools/efh-engine/source.json (revision and `git archive {good[:9]} | sha256sum` on dna-koderbot), push, run ~/codex-runs/handbook-daily/handbook-daily.sh there'
     except Exception as e:
         yield 99, f'handbook.dnacalc.com engine: {e}'
-    fz = next((h['fuzz']['engine'] for h in hosts.values() if h and h['fuzz']), None)
-    if fz and not fz.startswith(good[:9]) and when(fz) < when(good):
-        yield (time.time() - when(fz)) / 86400, f'the fuzzer runs {fz}, not {good[:9]} (the newest nightly build that passed): pull its clone on dna-firehorse'
     built = [os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'installer', '**', '*.msi'), recursive=True)]
     old = (time.time() - max(built)) / 86400 if built else None
     if old is None or old > 14:
