@@ -1,15 +1,18 @@
-//! Mode 1 COM registration of DNA Calc (docs/architecture/API_FACES.md section 3.3, dc-aei0r):
-//! the keys that let `CreateObject("DnaCalc.Application")` start `dna-calc-desktop` cold, written
-//! per user under `HKCU\Software\Classes` and nowhere else.
+//! COM registration of DNA Calc (docs/architecture/API_FACES.md section 3.3, dc-aei0r): the keys that let
+//! `CreateObject("DnaCalc.Application")` make an application, written per user under `HKCU\Software\Classes`
+//! and nowhere else. The class has two servers: `dna-calc-desktop`, started as a program of its own
+//! ([`register`]), and `dnacalc.dll`, loaded into the client ([`register_library`], dc-nqe35). Each can be
+//! registered and withdrawn without the other. Where both are, COM gives a client the one in its own process,
+//! unless the client asks for a local server.
 //!
-//! Only DNA Calc's own identity is written: the ProgID `DnaCalc.Application` and its version
-//! ProgID, our CLSID with `LocalServer32`, and our own type library (own LIBID). No Excel key is
-//! read, written or shadowed: [`owns`] is the one test every write and delete passes, and it
-//! names exactly four roots. A manifest beside the type library records what was written;
-//! [`unregister`] removes exactly those roots, the type library file and the manifest.
+//! Only DNA Calc's own identity is written: the ProgID `DnaCalc.Application` and its version ProgID, our CLSID
+//! and our own type library (own LIBID). No Excel key is read, written or shadowed: [`owns`] is the one test
+//! every write and delete passes, and it names exactly four roots. For the program a manifest beside the type
+//! library records what was written.
 //!
-//! The registry is behind [`Registry`]: [`HkcuClasses`] on Windows, an in-memory map in the
-//! tests, so the key set, the refusals and the removal are tested on every platform.
+//! The registry is behind [`Registry`]: [`HkcuClasses`] on Windows, an in-memory map in the tests, so the key
+//! set, the refusals and the removal are tested on every platform. A CLSID has separate keys for 64-bit and
+//! 32-bit clients, and the other roots are one for both.
 
 use std::path::{Path, PathBuf};
 
@@ -26,7 +29,13 @@ pub const TYPELIB_VERSION: &str = "1.0";
 /// The name of the manifest file written beside the type library.
 pub const MANIFEST_FILE: &str = "registration.txt";
 /// The name of the type library file.
-pub const TYPELIB_FILE: &str = "DnaCalc.tlb";
+pub const TYPELIB_FILE: &str = if cfg!(target_pointer_width = "32") { "DnaCalc32.tlb" } else { "DnaCalc.tlb" };
+/// The key of the class that names the program.
+const PROGRAM: &str = "LocalServer32";
+/// The key of the class that names the library.
+const LIBRARY: &str = "InprocServer32";
+/// The key of the type library that names its file for this process's kind of client.
+const TYPELIB_FOR: &str = if cfg!(target_pointer_width = "32") { "win32" } else { "win64" };
 
 /// The one registry area this module writes, relative to `HKEY_CURRENT_USER`.
 pub const CLASSES: &str = "Software\\Classes";
@@ -82,8 +91,8 @@ fn entry(key: impl Into<String>, name: &'static str, value: impl Into<String>) -
     }
 }
 
-/// Every value mode 1 writes for the executable `exe` and the type library file `tlb`.
-pub fn plan(exe: &Path, tlb: &Path) -> Vec<Entry> {
+/// Every value that registers `server`, a key of the class with its default value, with the type library file `tlb`.
+fn plan(server: &str, value: String, tlb: &Path) -> Vec<Entry> {
     let clsid = format!("CLSID\\{CLSID}");
     let typelib = format!("TypeLib\\{LIBID}\\{TYPELIB_VERSION}");
     let folder = tlb.parent().map(|p| p.display().to_string()).unwrap_or_default();
@@ -98,19 +107,95 @@ pub fn plan(exe: &Path, tlb: &Path) -> Vec<Entry> {
     entries.push(entry(&clsid, "", "DNA Calc Application"));
     entries.push(entry(format!("{clsid}\\ProgID"), "", VERSION_PROG_ID));
     entries.push(entry(format!("{clsid}\\VersionIndependentProgID"), "", PROG_ID));
-    entries.push(entry(
-        format!("{clsid}\\LocalServer32"),
-        "",
-        format!("\"{}\"", exe.display()),
-    ));
+    entries.push(entry(format!("{clsid}\\{server}"), "", value));
+    if server == LIBRARY {
+        entries.push(entry(format!("{clsid}\\{server}"), "ThreadingModel", "Apartment"));
+    }
     entries.push(entry(format!("{clsid}\\Programmable"), "", ""));
     entries.push(entry(format!("{clsid}\\TypeLib"), "", LIBID));
     entries.push(entry(format!("{clsid}\\Version"), "", TYPELIB_VERSION));
     entries.push(entry(&typelib, "", "DNA Calc Object Library"));
-    entries.push(entry(format!("{typelib}\\0\\win64"), "", tlb.display().to_string()));
+    entries.push(entry(format!("{typelib}\\0\\{TYPELIB_FOR}"), "", tlb.display().to_string()));
     entries.push(entry(format!("{typelib}\\FLAGS"), "", "0"));
     entries.push(entry(format!("{typelib}\\HELPDIR"), "", folder));
     entries
+}
+
+fn write(registry: &mut dyn Registry, entries: &[Entry]) -> Result<(), String> {
+    for item in entries {
+        if !owns(&item.key) {
+            return Err(format!("refusing to write outside DNA Calc's keys: {}", item.key));
+        }
+        registry.set(&item.key, item.name, &item.value)?;
+    }
+    Ok(())
+}
+
+/// Take back `server`, and every key that no server needs then. `other` holds the class of the clients of the
+/// other bitness. Answers the keys that existed and were removed, and whether the type library file is still named.
+fn withdraw(registry: &mut dyn Registry, other: &dyn Registry, server: &str) -> Result<(Vec<String>, bool), String> {
+    let class = format!("CLSID\\{CLSID}");
+    let serves = |registry: &dyn Registry| {
+        [PROGRAM, LIBRARY].iter().any(|server| registry.exists(&format!("{class}\\{server}")))
+    };
+    let mut removed = Vec::new();
+    let mut remove = |registry: &mut dyn Registry, key: String| {
+        if registry.exists(&key) {
+            registry.delete_tree(&key)?;
+            removed.push(key);
+        }
+        Ok::<(), String>(())
+    };
+    let own = format!("{class}\\{server}");
+    if registry.exists(&own) {
+        registry.delete_tree(&own)?;
+        if serves(registry) {
+            return Ok((vec![own], true));
+        }
+    } else if serves(registry) {
+        return Ok((vec![], true));
+    }
+    if serves(other) {
+        remove(registry, class)?;
+        remove(registry, format!("TypeLib\\{LIBID}\\{TYPELIB_VERSION}\\0\\{TYPELIB_FOR}"))?;
+    } else {
+        for root in roots() {
+            remove(registry, root)?;
+        }
+    }
+    Ok((removed, false))
+}
+
+/// Registers `dll`, this library, as the class's server in the client's own process. The type library file `tlb`
+/// is written by the caller before this is called.
+pub fn register_library(
+    registry: &mut dyn Registry,
+    other: &dyn Registry,
+    dll: &Path,
+    tlb: &Path,
+) -> Result<(), String> {
+    if registry.exists(PROG_ID) && registry.get(&format!("{PROG_ID}\\CLSID"), "").as_deref() != Some(CLSID) {
+        return Err(format!("HKCU\\{CLASSES}\\{PROG_ID} exists and is not DNA Calc's"));
+    }
+    write(registry, &plan(LIBRARY, dll.display().to_string(), tlb)).inspect_err(|_| {
+        let _ = withdraw(registry, other, LIBRARY);
+    })
+}
+
+/// Takes back what [`register_library`] wrote. The type library file `tlb` goes with the last server that names it.
+pub fn unregister_library(registry: &mut dyn Registry, other: &dyn Registry, tlb: &Path) -> Result<Vec<String>, String> {
+    let (removed, kept) = withdraw(registry, other, LIBRARY)?;
+    if !kept {
+        remove_file(tlb)?;
+    }
+    Ok(removed)
+}
+
+fn remove_file(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
+        _ => Ok(()),
+    }
 }
 
 /// What a registration recorded, and where.
@@ -158,16 +243,18 @@ impl Manifest {
     }
 }
 
-/// Writes mode 1: refuses when a DNA Calc root exists that no manifest accounts for; otherwise
-/// writes every entry of [`plan`], then the manifest. A failed write removes what this call wrote.
-/// The type library file `tlb` is written by the caller before this is called.
+/// Registers the program `exe`: refuses when a DNA Calc root exists that neither a manifest nor the library
+/// accounts for; otherwise writes every entry of the plan, then the manifest. A failed write takes back what this
+/// call wrote. The type library file `tlb` is written by the caller before this is called.
 pub fn register(
     registry: &mut dyn Registry,
+    other: &dyn Registry,
     exe: &Path,
     tlb: &Path,
     manifest: &Path,
 ) -> Result<Manifest, String> {
-    if Manifest::load(manifest).is_none() {
+    let library = format!("CLSID\\{CLSID}\\{LIBRARY}");
+    if Manifest::load(manifest).is_none() && !registry.exists(&library) && !other.exists(&library) {
         if let Some(found) = roots().into_iter().find(|root| registry.exists(root)) {
             return Err(format!(
                 "HKCU\\{CLASSES}\\{found} exists and no DNA Calc manifest accounts for it; \
@@ -181,51 +268,29 @@ pub fn register(
         roots: roots().to_vec(),
     };
     let result = (|| {
-        for item in plan(exe, tlb) {
-            if !owns(&item.key) {
-                return Err(format!("refusing to write outside DNA Calc's keys: {}", item.key));
-            }
-            registry.set(&item.key, item.name, &item.value)?;
-        }
+        write(registry, &plan(PROGRAM, format!("\"{}\"", exe.display()), tlb))?;
         if let Some(folder) = manifest.parent() {
             std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
         }
         std::fs::write(manifest, written.text()).map_err(|e| e.to_string())
     })();
     if let Err(why) = result {
-        for root in roots() {
-            let _ = registry.delete_tree(&root);
-        }
+        let _ = withdraw(registry, other, PROGRAM);
         return Err(why);
     }
     Ok(written)
 }
 
-/// Removes mode 1: the four DNA Calc roots, the type library file the manifest names, and the
-/// manifest. Returns the roots that existed and were removed. Nothing else is touched.
-pub fn unregister(registry: &mut dyn Registry, manifest: &Path) -> Result<Vec<String>, String> {
-    let mut removed = Vec::new();
-    for root in roots() {
-        if registry.exists(&root) {
-            if !owns(&root) {
-                return Err(format!("refusing to delete outside DNA Calc's keys: {root}"));
-            }
-            registry.delete_tree(&root)?;
-            removed.push(root);
-        }
+/// Takes back the program's registration, with the type library file the manifest names unless the library still
+/// needs it, and the manifest. Answers the keys that existed and were removed. Nothing else is touched.
+pub fn unregister(registry: &mut dyn Registry, other: &dyn Registry, manifest: &Path) -> Result<Vec<String>, String> {
+    let (removed, kept) = withdraw(registry, other, PROGRAM)?;
+    if let Some(recorded) = Manifest::load(manifest)
+        && !kept
+    {
+        remove_file(&recorded.tlb)?;
     }
-    if let Some(recorded) = Manifest::load(manifest) {
-        match std::fs::remove_file(&recorded.tlb) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("{}: {e}", recorded.tlb.display())),
-        }
-    }
-    match std::fs::remove_file(manifest) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("{}: {e}", manifest.display())),
-    }
+    remove_file(manifest)?;
     Ok(removed)
 }
 
@@ -247,6 +312,9 @@ pub fn status(registry: &dyn Registry, manifest: &Path) -> (u8, Vec<String>) {
     ));
     lines.push(format!("ProgID {PROG_ID}: {}", prog.as_deref().unwrap_or("not registered")));
     lines.push(format!("CLSID {CLSID}: {}", server.as_deref().unwrap_or("no LocalServer32")));
+    if let Some(library) = registry.get(&format!("{class}\\{LIBRARY}"), "") {
+        lines.push(format!("in the client's own process: {library}"));
+    }
     let tlb = registry.get(&format!("TypeLib\\{LIBID}\\{TYPELIB_VERSION}\\0\\win64"), "");
     lines.push(format!("type library {LIBID}: {}", tlb.as_deref().unwrap_or("not registered")));
     if let Some(path) = &tlb {
@@ -269,29 +337,50 @@ pub fn folder(settings: &Path) -> PathBuf {
     settings.join("com")
 }
 
-/// `HKCU\Software\Classes` through the Win32 registry API.
+/// `HKCU\Software\Classes` through the Win32 registry API, as clients of one bitness see it.
 #[cfg(windows)]
-pub struct HkcuClasses;
+pub struct HkcuClasses(windows::Win32::System::Registry::REG_SAM_FLAGS);
 
 #[cfg(windows)]
 mod windows_registry {
     use super::{CLASSES, HkcuClasses, Registry, owns};
-    use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
-        RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    use windows::{
+        Win32::{
+            Foundation::{ERROR_FILE_NOT_FOUND, WIN32_ERROR},
+            System::Registry::{
+                HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, KEY_WRITE, REG_OPTION_NON_VOLATILE,
+                REG_SAM_FLAGS, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegQueryValueExW,
+                RegSetValueExW,
+            },
+        },
+        core::HSTRING,
     };
 
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(Some(0)).collect()
+    fn path(key: &str) -> HSTRING {
+        format!("{CLASSES}\\{key}").into()
     }
-    fn path(key: &str) -> Vec<u16> {
-        wide(&format!("{CLASSES}\\{key}"))
+    fn check(code: WIN32_ERROR, what: &str) -> Result<(), String> {
+        code.ok().map_err(|why| format!("{what}: {why}"))
     }
-    fn check(code: u32, what: &str) -> Result<(), String> {
-        if code == 0 {
-            Ok(())
-        } else {
-            Err(format!("{what}: Win32 error {code}"))
+
+    struct Key(HKEY);
+    impl Drop for Key {
+        fn drop(&mut self) {
+            let _ = unsafe { RegCloseKey(self.0) };
+        }
+    }
+
+    impl HkcuClasses {
+        /// What clients of this process's bitness see.
+        pub const OWN: Self = Self(REG_SAM_FLAGS(0));
+        /// What clients of the other bitness see. It is only read.
+        pub const OTHER: Self =
+            Self(if cfg!(target_pointer_width = "32") { KEY_WOW64_64KEY } else { KEY_WOW64_32KEY });
+
+        fn open(&self, key: &str) -> Option<Key> {
+            let mut handle = HKEY::default();
+            let code = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &path(key), None, KEY_READ | self.0, &mut handle) };
+            code.is_ok().then_some(Key(handle))
         }
     }
 
@@ -300,101 +389,53 @@ mod windows_registry {
             if !owns(key) {
                 return Err(format!("refusing to write outside DNA Calc's keys: {key}"));
             }
-            let mut handle: HKEY = std::ptr::null_mut();
+            let mut handle = HKEY::default();
             let code = unsafe {
                 RegCreateKeyExW(
                     HKEY_CURRENT_USER,
-                    path(key).as_ptr(),
-                    0,
-                    std::ptr::null(),
+                    &path(key),
+                    None,
+                    None,
                     REG_OPTION_NON_VOLATILE,
-                    KEY_WRITE,
-                    std::ptr::null(),
+                    KEY_WRITE | self.0,
+                    None,
                     &mut handle,
-                    std::ptr::null_mut(),
+                    None,
                 )
             };
             check(code, &format!("create HKCU\\{CLASSES}\\{key}"))?;
-            let data = wide(value);
-            let name = wide(name);
-            let code = unsafe {
-                RegSetValueExW(
-                    handle,
-                    name.as_ptr(),
-                    0,
-                    REG_SZ,
-                    data.as_ptr().cast(),
-                    (data.len() * 2) as u32,
-                )
-            };
-            unsafe { RegCloseKey(handle) };
+            let handle = Key(handle);
+            let data: Vec<u8> = value.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect();
+            let code = unsafe { RegSetValueExW(handle.0, &HSTRING::from(name), None, REG_SZ, Some(&data)) };
             check(code, &format!("set HKCU\\{CLASSES}\\{key}"))
         }
 
         fn get(&self, key: &str, name: &str) -> Option<String> {
-            let mut handle: HKEY = std::ptr::null_mut();
-            let code = unsafe {
-                RegOpenKeyExW(HKEY_CURRENT_USER, path(key).as_ptr(), 0, KEY_READ, &mut handle)
-            };
-            if code != 0 {
+            let handle = self.open(key)?;
+            let name = HSTRING::from(name);
+            let (mut kind, mut size) = (Default::default(), 0u32);
+            let code = unsafe { RegQueryValueExW(handle.0, &name, None, Some(&mut kind), None, Some(&mut size)) };
+            if code.is_err() || kind != REG_SZ {
                 return None;
             }
-            let name = wide(name);
-            let mut size = 0u32;
-            let mut kind = 0u32;
-            let code = unsafe {
-                RegQueryValueExW(
-                    handle,
-                    name.as_ptr(),
-                    std::ptr::null(),
-                    &mut kind,
-                    std::ptr::null_mut(),
-                    &mut size,
-                )
-            };
-            let mut text = None;
-            if code == 0 && kind == REG_SZ {
-                let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
-                let code = unsafe {
-                    RegQueryValueExW(
-                        handle,
-                        name.as_ptr(),
-                        std::ptr::null(),
-                        &mut kind,
-                        buffer.as_mut_ptr().cast(),
-                        &mut size,
-                    )
-                };
-                if code == 0 {
-                    let length = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-                    text = Some(String::from_utf16_lossy(&buffer[..length]));
-                }
-            }
-            unsafe { RegCloseKey(handle) };
-            text
+            let mut buffer = vec![0u16; (size as usize).div_ceil(2)];
+            let to = buffer.as_mut_ptr().cast();
+            let code = unsafe { RegQueryValueExW(handle.0, &name, None, None, Some(to), Some(&mut size)) };
+            let length = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+            code.is_ok().then(|| String::from_utf16_lossy(&buffer[..length]))
         }
 
         fn exists(&self, key: &str) -> bool {
-            let mut handle: HKEY = std::ptr::null_mut();
-            let code = unsafe {
-                RegOpenKeyExW(HKEY_CURRENT_USER, path(key).as_ptr(), 0, KEY_READ, &mut handle)
-            };
-            if code == 0 {
-                unsafe { RegCloseKey(handle) };
-            }
-            code == 0
+            self.open(key).is_some()
         }
 
         fn delete_tree(&mut self, key: &str) -> Result<(), String> {
             if !owns(key) {
                 return Err(format!("refusing to delete outside DNA Calc's keys: {key}"));
             }
-            const NOT_FOUND: u32 = 2;
-            let code = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, path(key).as_ptr()) };
-            if code == 0 || code == NOT_FOUND {
-                Ok(())
-            } else {
-                Err(format!("delete HKCU\\{CLASSES}\\{key}: Win32 error {code}"))
+            match unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &path(key)) } {
+                ERROR_FILE_NOT_FOUND => Ok(()),
+                code => check(code, &format!("delete HKCU\\{CLASSES}\\{key}")),
             }
         }
     }
@@ -462,7 +503,9 @@ mod tests {
     /// Native-only: a native-only crate. The plan writes only inside DNA Calc's four roots and names no Excel key.
     #[test]
     fn the_plan_stays_inside_dna_calcs_roots() {
-        let entries = plan(Path::new("C:\\App\\dna-calc-desktop.exe"), Path::new("C:\\Data\\com\\DnaCalc.tlb"));
+        let tlb = Path::new("C:\\Data\\com\\DnaCalc.tlb");
+        let mut entries = plan(PROGRAM, "\"C:\\App\\dna-calc-desktop.exe\"".into(), tlb);
+        entries.extend(plan(LIBRARY, "C:\\Lib\\dnacalc.dll".into(), tlb));
         assert!(entries.len() >= 15);
         for e in &entries {
             assert!(owns(&e.key), "{}", e.key);
@@ -488,7 +531,7 @@ mod tests {
         assert_eq!(status(&registry, &manifest).0, 0);
 
         let exe = Path::new("C:\\App\\dna-calc-desktop.exe");
-        let written = register(&mut registry, exe, &tlb, &manifest).unwrap();
+        let written = register(&mut registry, &Memory::default(), exe, &tlb, &manifest).unwrap();
         assert_eq!(written.roots.len(), 4);
         assert_eq!(Manifest::load(&manifest), Some(written));
         let (mode, lines) = status(&registry, &manifest);
@@ -496,16 +539,16 @@ mod tests {
         assert_eq!(registry.get("DnaCalc.Application\\CLSID", ""), Some(CLSID.to_owned()));
         assert_eq!(registry.outside, before.0, "Excel's keys are unchanged");
         // Registering again with a manifest present rewrites in place.
-        register(&mut registry, exe, &tlb, &manifest).unwrap();
+        register(&mut registry, &Memory::default(), exe, &tlb, &manifest).unwrap();
 
-        let removed = unregister(&mut registry, &manifest).unwrap();
+        let removed = unregister(&mut registry, &Memory::default(), &manifest).unwrap();
         assert_eq!(removed.len(), 4);
         assert!(registry.keys.is_empty(), "{:?}", registry.keys.keys());
         assert_eq!(registry.outside, before.0);
         assert!(!tlb.exists() && !manifest.exists());
         assert_eq!(status(&registry, &manifest).0, 0);
         // Unregistering nothing is not an error.
-        assert!(unregister(&mut registry, &manifest).unwrap().is_empty());
+        assert!(unregister(&mut registry, &Memory::default(), &manifest).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(folder);
     }
 
@@ -516,7 +559,7 @@ mod tests {
         let manifest = folder.join(MANIFEST_FILE);
         let mut registry = Memory::default();
         registry.set(PROG_ID, "", "someone else's").unwrap();
-        let error = register(&mut registry, Path::new("C:\\a.exe"), &folder.join("t.tlb"), &manifest).unwrap_err();
+        let error = register(&mut registry, &Memory::default(), Path::new("C:\\a.exe"), &folder.join("t.tlb"), &manifest).unwrap_err();
         assert!(error.contains("--unregister-com"), "{error}");
         assert_eq!(registry.get(PROG_ID, ""), Some("someone else's".to_owned()));
         let _ = std::fs::remove_dir_all(folder);
@@ -528,10 +571,47 @@ mod tests {
         let folder = scratch("rollback");
         let manifest = folder.join(MANIFEST_FILE);
         let mut registry = Memory { fail_after: Some(7), ..Default::default() };
-        let error = register(&mut registry, Path::new("C:\\a.exe"), &folder.join("t.tlb"), &manifest).unwrap_err();
+        let error = register(&mut registry, &Memory::default(), Path::new("C:\\a.exe"), &folder.join("t.tlb"), &manifest).unwrap_err();
         assert_eq!(error, "injected failure");
         assert!(registry.keys.is_empty());
         assert!(!manifest.exists());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// Native-only: it uses the file system. The program and the library are registered beside each other, for
+    /// clients of either bitness, and each leaves what the others need.
+    #[test]
+    fn the_library_and_the_program_are_independent() {
+        let folder = scratch("library");
+        let (tlb, manifest) = (folder.join(TYPELIB_FILE), folder.join(MANIFEST_FILE));
+        let (exe, dll) = (Path::new("C:\\a.exe"), Path::new("C:\\b\\dnacalc.dll"));
+        let class = format!("CLSID\\{CLSID}");
+        let none = Memory::default();
+        std::fs::write(&tlb, b"tlb").unwrap();
+        let mut registry = Memory { outside: excel(), ..Default::default() };
+        register_library(&mut registry, &none, dll, &tlb).unwrap();
+        assert_eq!(registry.get(&format!("{class}\\InprocServer32"), ""), Some("C:\\b\\dnacalc.dll".into()));
+        assert_eq!(registry.get(&format!("{class}\\InprocServer32"), "ThreadingModel"), Some("Apartment".into()));
+        assert_eq!(status(&registry, &manifest).0, 0, "the program is not registered");
+
+        register(&mut registry, &none, exe, &tlb, &manifest).unwrap();
+        assert_eq!(unregister_library(&mut registry, &none, &tlb).unwrap(), [format!("{class}\\InprocServer32")]);
+        assert!(tlb.exists() && status(&registry, &manifest).0 == 1);
+        register_library(&mut registry, &none, dll, &tlb).unwrap();
+        assert_eq!(unregister(&mut registry, &none, &manifest).unwrap(), [format!("{class}\\LocalServer32")]);
+        assert!(tlb.exists() && !manifest.exists());
+
+        // A library for the other clients keeps the ProgID, and goes last.
+        let mut other = Memory::default();
+        register_library(&mut other, &none, dll, &tlb).unwrap();
+        unregister_library(&mut registry, &other, &tlb).unwrap();
+        assert!(registry.exists(PROG_ID) && !registry.exists(&class) && !tlb.exists());
+        unregister_library(&mut registry, &none, &tlb).unwrap();
+        assert!(registry.keys.is_empty(), "{:?}", registry.keys.keys());
+        assert_eq!(registry.outside, excel(), "Excel's keys are unchanged");
+
+        registry.set("DnaCalc.Application\\CLSID", "", "{0}").unwrap();
+        assert!(register_library(&mut registry, &none, dll, &tlb).is_err());
         let _ = std::fs::remove_dir_all(folder);
     }
 }

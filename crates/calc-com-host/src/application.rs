@@ -1,15 +1,65 @@
-//! XLL application services for the shared values-only profile.
+//! Application services for the shared values-only profile, over the program's worksheet add-ins.
 use crate::values;
 use calc_object_model::{AutoError, AutoValue, profile::ApplicationHost};
-use calc_xll_host::XllHost;
+use calc_value::CalcValue;
 use std::{
     cell::{Cell, RefCell},
+    path::Path,
     rc::Rc,
 };
 
+/// The worksheet add-ins the program has loaded, as far as COM meets them.
+pub trait WorksheetAddins {
+    /// `Application.Run` of a function or command an add-in registered. The flag says that a number is a Long.
+    fn run(&self, name: &str, arguments: &[CalcValue]) -> Result<(CalcValue, bool), String>;
+    /// Record on the formula being calculated that a COM call of it was refused.
+    fn record_refusal(&self, owner: &'static str);
+    /// Whether the file at `path` is loaded as an add-in, so that its COM side is not loaded twice.
+    fn is_loaded(&self, path: &Path) -> bool;
+    /// Unload every add-in: the program ends.
+    fn close(&self) -> Result<(), String>;
+}
+
+/// A program that loads no worksheet add-ins.
+pub struct NoWorksheetAddins;
+
+impl WorksheetAddins for NoWorksheetAddins {
+    fn run(&self, name: &str, _: &[CalcValue]) -> Result<(CalcValue, bool), String> {
+        Err(format!(
+            "Cannot run the macro '{name}'. The macro may not be available in this workbook or all macros may be \
+             disabled."
+        ))
+    }
+    fn record_refusal(&self, _: &'static str) {}
+    fn is_loaded(&self, _: &Path) -> bool {
+        false
+    }
+    fn close(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(feature = "xll")]
+impl WorksheetAddins for calc_xll_host::XllHost {
+    fn run(&self, name: &str, arguments: &[CalcValue]) -> Result<(CalcValue, bool), String> {
+        self.run_variant(name, arguments)
+    }
+    fn record_refusal(&self, owner: &'static str) {
+        let _ = self.with_workbook_context(|context| {
+            Ok(context.refuse_by("COM object-model call refused", owner))
+        });
+    }
+    fn is_loaded(&self, path: &Path) -> bool {
+        self.contains_loaded_module(path)
+    }
+    fn close(&self) -> Result<(), String> {
+        self.close()
+    }
+}
+
 pub(crate) struct ApplicationServices {
     pub hwnd: usize,
-    pub host: Rc<XllHost>,
+    pub host: Rc<dyn WorksheetAddins>,
     pub events: Cell<bool>,
     /// The Book1 shell's worksheet name, set by the workbook harness (`Projection::set_sheet`).
     pub sheet: RefCell<Option<String>>,
@@ -29,7 +79,7 @@ impl ApplicationHost for ApplicationServices {
             .collect::<Result<Vec<_>, _>>()?;
         let (value, integer) = self
             .host
-            .run_variant(name, &args)
+            .run(name, &args)
             .map_err(|why| AutoError::excel(1004, why))?;
         values::from_calc(&value, integer)
     }
@@ -49,9 +99,7 @@ impl ApplicationHost for ApplicationServices {
             AutoError::Excel { number: 1004, .. } => "dc-17spk",
             _ => return,
         };
-        let _ = self.host.with_workbook_context(|context| {
-            Ok(context.refuse_by("COM object-model call refused", owner))
-        });
+        self.host.record_refusal(owner);
     }
     fn shell_sheet(&self) -> Option<String> {
         self.sheet.borrow().clone()

@@ -23,7 +23,9 @@ pub(crate) trait Objects {
     fn foreign(&self, key: u64) -> Result<IDispatch, AutoError>;
 }
 
+#[cfg(feature = "xll")]
 pub(crate) struct NoObjects;
+#[cfg(feature = "xll")]
 impl Objects for NoObjects {
     fn wrap(&self, _: &ObjectRef) -> Result<IDispatch, AutoError> {
         mismatch()
@@ -460,7 +462,7 @@ pub(crate) fn from_calc(
         CoreRef::Logical(b) => AutoValue::Bool(b),
         CoreRef::Text(s) => AutoValue::Text(s.clone()),
         CoreRef::Error(error) => AutoValue::Error(
-            2000 + calc_xll_host::error_number(error).ok_or_else(|| {
+            2000 + calc_xll_abi::error_number(error).ok_or_else(|| {
                 AutoError::not_modelled("Automation worksheet error", "dc-17spk")
             })?,
         ),

@@ -789,6 +789,8 @@ pub fn prepare_edit<'s, 'r>(
         {
             let mut users = BTreeSet::new();
             state.index.dependents_of_area(inputs, area, &mut users);
+            // A formula that the same change removes has nothing to calculate.
+            users.retain(|node| !leaving.contains(node));
             seeds.push(InputSeed::Area {
                 area,
                 dependents: users.into_iter().collect(),

@@ -334,6 +334,15 @@ impl HostRuntime {
         });
         drop(replaced);
     }
+    /// The identities of the open workbooks, in opening order.
+    pub fn open_workbook_ids(&self) -> Vec<u64> {
+        let books = self.books.borrow();
+        books.entries.iter().filter(|e| e.automation.strong_count() > 0).map(|e| e.id).collect()
+    }
+    /// Whether workbook `id` was opened read-only.
+    pub(super) fn is_read_only(&self, id: u64) -> bool {
+        self.books.borrow().read_only.contains(&id)
+    }
     /// How many registered workbooks are still alive.
     pub fn open_workbook_count(&self) -> usize {
         self.books
@@ -376,8 +385,7 @@ impl HostRuntime {
         self.withdraw_callbacks(id);
         self.release_session(id);
         let mut books = self.books.borrow_mut();
-        // Closed entries are dropped after the borrow: the end of a project reads this registry.
-        let (kept, _closed): (Vec<_>, Vec<_>) = std::mem::take(&mut books.entries)
+        let (kept, closed): (Vec<_>, Vec<_>) = std::mem::take(&mut books.entries)
             .into_iter()
             .partition(|entry| entry.id != id && entry.automation.strong_count() > 0);
         books.entries = kept;
@@ -386,6 +394,9 @@ impl HostRuntime {
         if books.active == id {
             books.active = books.history.first().copied().unwrap_or(0);
         }
+        // Closed entries are dropped after the borrow: the end of a project reads this registry.
+        drop(books);
+        drop(closed);
     }
 
     /// Take back everything workbook `id`'s VBA project registered with the application, while the workbook stays
@@ -1170,32 +1181,12 @@ impl WorkbookAutomation {
     }
     /// The other open workbook that owns `target`'s object, if it is not this one's.
     fn foreign_owner(&self, target: &ObjectRef, books: &[Listed]) -> Option<u64> {
-        let id = match &target.key {
-            ObjectKey::Windows(0) => return None,
-            ObjectKey::Workbook(id)
-            | ObjectKey::Sheets(id)
-            | ObjectKey::Worksheets(id)
-            | ObjectKey::Charts(id)
-            | ObjectKey::DialogSheets(id)
-            | ObjectKey::Names(id)
-            | ObjectKey::Styles(id)
-            | ObjectKey::BookWindow { workbook: id, .. }
-            | ObjectKey::Windows(id)
-            | ObjectKey::SheetGroup { workbook: id, .. }
-            | ObjectKey::PivotCache { workbook: id, .. }
-            | ObjectKey::SheetNames { workbook: id, .. }
-            | ObjectKey::Style { workbook: id, .. }
-            | ObjectKey::Name { workbook: id, .. }
-            | ObjectKey::Worksheet { workbook: id, .. }
-            | ObjectKey::Report { workbook: id, .. } => *id,
-            ObjectKey::Range(reference)
-            | ObjectKey::RangeFormat(reference)
-            | ObjectKey::RangeEdge { reference, .. }
-            | ObjectKey::RangeView { reference, .. }
-            | ObjectKey::Areas(reference) => return self.range_holder(reference, books),
-            _ => return None,
-        };
-        (id != self.metadata().ok()?.workbook).then_some(id)
+        match book_of(target) {
+            // A scope that has no workbook owns none.
+            BookOf::Id(id) => (Some(id) != self.metadata().ok().map(|meta| meta.workbook)).then_some(id),
+            BookOf::Range(reference) => self.range_holder(reference, books),
+            BookOf::Application => None,
+        }
     }
     /// `released` of an object another open workbook holds goes to that workbook.
     pub(super) fn foreign_release(&self, target: &ObjectRef) -> bool {
@@ -1418,6 +1409,42 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Empty)
         })
+    }
+}
+
+/// Whose an object is.
+pub(super) enum BookOf<'a> {
+    Id(u64),
+    /// Of the workbook that holds this tracked range.
+    Range(&'a StoredReference),
+    Application,
+}
+
+pub(super) fn book_of(target: &ObjectRef) -> BookOf<'_> {
+    match &target.key {
+        ObjectKey::Windows(0) => BookOf::Application,
+        ObjectKey::Workbook(id)
+        | ObjectKey::Sheets(id)
+        | ObjectKey::Worksheets(id)
+        | ObjectKey::Charts(id)
+        | ObjectKey::DialogSheets(id)
+        | ObjectKey::Names(id)
+        | ObjectKey::Styles(id)
+        | ObjectKey::BookWindow { workbook: id, .. }
+        | ObjectKey::Windows(id)
+        | ObjectKey::SheetGroup { workbook: id, .. }
+        | ObjectKey::PivotCache { workbook: id, .. }
+        | ObjectKey::SheetNames { workbook: id, .. }
+        | ObjectKey::Style { workbook: id, .. }
+        | ObjectKey::Name { workbook: id, .. }
+        | ObjectKey::Worksheet { workbook: id, .. }
+        | ObjectKey::Report { workbook: id, .. } => BookOf::Id(*id),
+        ObjectKey::Range(reference)
+        | ObjectKey::RangeFormat(reference)
+        | ObjectKey::RangeEdge { reference, .. }
+        | ObjectKey::RangeView { reference, .. }
+        | ObjectKey::Areas(reference) => BookOf::Range(reference),
+        _ => BookOf::Application,
     }
 }
 

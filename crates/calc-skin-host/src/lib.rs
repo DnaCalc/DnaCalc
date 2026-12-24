@@ -33,6 +33,7 @@ mod pace;
 mod palette;
 mod properties;
 mod picture;
+mod pivot_facts;
 mod pivot_rule;
 mod objects;
 mod office_connection;

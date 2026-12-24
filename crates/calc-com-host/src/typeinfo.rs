@@ -11,6 +11,8 @@ use windows::{
     core::{GUID, Interface, PCWSTR},
 };
 
+const SYSTEM: SYSKIND = if cfg!(target_pointer_width = "32") { SYS_WIN32 } else { SYS_WIN64 };
+
 struct Types {
     _library: ICreateTypeLib2,
     interfaces: HashMap<InterfaceId, ITypeInfo>,
@@ -36,7 +38,7 @@ fn wide(text: &str) -> Vec<u16> {
 }
 /// The file type library's interface id for a descriptor interface: Excel's id with a fixed mask,
 /// so DNA Calc's saved library never repeats an Excel interface id (and no key of Excel's is shadowed).
-fn own_iid(excel: GUID) -> GUID {
+pub(crate) fn own_iid(excel: GUID) -> GUID {
     const MASK: u128 = 0x6d3a_c41f_9e27_4b08_a15c_72f0_d8e3_b694;
     GUID::from_u128(excel.to_u128() ^ MASK)
 }
@@ -54,7 +56,7 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
             Some(saved) => PCWSTR(saved.file.as_ptr()),
             None => windows::core::w!("DnaCalcObjects.tlb"),
         };
-        let library = CreateTypeLib2(SYS_WIN64, file).map_err(status)?;
+        let library = CreateTypeLib2(SYSTEM, file).map_err(status)?;
         library
             .SetName(windows::core::w!("DnaCalcObjects"))
             .map_err(status)?;
@@ -111,7 +113,7 @@ fn build(saved: Option<&Saved>) -> Result<Types, AutoError> {
                     groups.entry(member.dispid).or_default().push(member);
                 }
                 for (dispid, members) in groups {
-                    let scratch = CreateTypeLib2(SYS_WIN64, windows::core::w!("Scratch.tlb")).map_err(status)?;
+                    let scratch = CreateTypeLib2(SYSTEM, windows::core::w!("Scratch.tlb")).map_err(status)?;
                     let probe = scratch
                         .CreateTypeInfo(windows::core::w!("Probe"), TKIND_DISPATCH)
                         .map_err(status)?;

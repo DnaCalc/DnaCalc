@@ -753,7 +753,7 @@ impl Office {
     }
 
     fn is_xll(state: &State, server: &Server) -> bool {
-        matches!(server, Server::InProcess(path) if state.host.contains_loaded_module(path))
+        matches!(server, Server::InProcess(path) if state.host.is_loaded(path))
     }
 
     pub fn set_addin_mode(&self, mode: AddinMode) -> Result<()> {

@@ -481,8 +481,7 @@ fn calculation(session: Session) -> impl IntoView {
     });
     view! {
         <span data-dnacalc="calculation" data-running=move || status.get().map(|status| {
-            (status.activity == query::CalcActivity::Pending
-                && (status.running.is_some() || status.mode != query::CalcMode::Manual)).to_string()
+            (status.activity == query::CalcActivity::Pending && status.running.is_some()).to_string()
         })>{move || status.get().map(|status| status_word(&status, session.active()))}</span>
     }
 }
