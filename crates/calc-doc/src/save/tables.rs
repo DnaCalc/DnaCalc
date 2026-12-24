@@ -57,6 +57,46 @@ fn root(xml: &XmlPart, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
     splice.replace(span, &tag);
     Ok(splice.finish())
 }
+/// The formula of each column with a `custom` total.
+fn totals_formulas(table: &Table, model: &ModelRoot) -> Vec<Option<String>> {
+    (0..table.columns.len()).map(|index| model.totals_formula(table, index)).collect()
+}
+
+/// The `tableColumn` `part` with `source` in its child `name`, or without that child.
+fn formula_child(part: &XmlPart, name: &str, source: Option<&str>, after: &[&str], model: &ModelRoot) -> Result<Vec<u8>, SaveRefusal> {
+    let old = super::reader::element_sources(part, |e| e.name.is(MAIN_NAMESPACE, name))?;
+    let mut formula = Vec::new();
+    let Some(source) = source else {
+        if old.is_empty() {
+            return Ok(part.bytes().to_vec());
+        }
+        return parts::root_child(part, "tableColumn", name, &formula, after);
+    };
+    // Retain untouched source attributes; authored columns use the same text escaping as ordinary formula elements.
+    let raw = old
+        .first()
+        .map(|bytes| {
+            let xml = XmlPart::new("column-formula.xml".into(), bytes.clone(), XmlLimits::default());
+            let mut r = Reader::new(&xml);
+            r.root(name).map(|(_, span)| RawTag::parse(&xml.bytes()[span.0..span.1]).rebuilt(&[], false))
+        })
+        .transpose()?;
+    formula.extend(raw.unwrap_or_else(|| format!("<{name} xmlns=\"{MAIN_NAMESPACE}\">").into_bytes()));
+    let tag = RawTag::parse(&formula).qualified_name().to_vec();
+    let invalid = |detail: String| SaveRefusal::InvalidPart { part: part.name().into(), detail };
+    let text = calc_doc_model::value::ExcelText::from_utf16_code_units(source.encode_utf16().collect());
+    let input = calc_doc_model::FormulaText::new(text).map_err(|_| invalid("The formula of a table column is empty".into()))?;
+    let definitions = model.definitions();
+    let form = super::file_form::file_form_with_links(&input, definitions.names(), &definitions.external_file_names())
+        .map_err(|error| invalid(format!("The formula of a table column has no file form: {error:?}")))?;
+    super::text::xstring(&form.text, &mut formula);
+    // A source prefix can differ from the column's namespace prefix.
+    formula.extend_from_slice(b"</");
+    formula.extend(tag);
+    formula.push(b'>');
+    parts::root_child(part, "tableColumn", name, &formula, after)
+}
+
 fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, SaveRefusal> {
     let records =
         super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "tableColumn"))?;
@@ -97,6 +137,7 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
             chosen
         })
         .collect();
+    let totals = totals_formulas(table, model);
     let mut out = Vec::new();
     for (index, name) in table.columns.iter().enumerate() {
         let fresh = (1..=u32::MAX)
@@ -153,68 +194,10 @@ fn columns(xml: &XmlPart, table: &Table, model: &ModelRoot) -> Result<Vec<u8>, S
         splice.replace(span, &tag);
         let bytes = splice.finish();
         let part = part.with_bytes(bytes);
-        let mut formula = Vec::new();
-        let old = super::reader::element_sources(&part, |e| {
-            e.name.is(MAIN_NAMESPACE, "calculatedColumnFormula")
-        })?;
-        if old.is_empty() && table.column_formulas.get(index).is_none_or(Option::is_none) {
-            out.extend_from_slice(part.bytes());
-            continue;
-        }
-        if let Some(source) = table.column_formulas.get(index).and_then(|s| s.as_ref()) {
-            // Retain untouched source attributes; authored columns use the same text
-            // escaping as ordinary formula elements.
-            let existing = old.first().map(|bytes| {
-                XmlPart::new(
-                    "column-formula.xml".into(),
-                    bytes.clone(),
-                    XmlLimits::default(),
-                )
-            });
-            let raw = existing
-                .as_ref()
-                .map(|xml| {
-                    let mut r = Reader::new(xml);
-                    r.root("calculatedColumnFormula").map(|(_, span)| {
-                        RawTag::parse(&xml.bytes()[span.0..span.1]).rebuilt(&[], false)
-                    })
-                })
-                .transpose()?;
-            formula.extend(raw.unwrap_or_else(|| {
-                format!("<calculatedColumnFormula xmlns=\"{MAIN_NAMESPACE}\">").into_bytes()
-            }));
-            let name = RawTag::parse(&formula).qualified_name().to_vec();
-            let input = calc_doc_model::FormulaText::new(
-                calc_doc_model::value::ExcelText::from_utf16_code_units(
-                    source.encode_utf16().collect(),
-                ),
-            )
-            .map_err(|_| SaveRefusal::InvalidPart {
-                part: xml.name().into(),
-                detail: "The calculated-column source is empty".into(),
-            })?;
-            let form = super::file_form::file_form_with_links(
-                &input,
-                model.definitions().names(),
-                &model.definitions().external_file_names(),
-            )
-            .map_err(|error| SaveRefusal::InvalidPart {
-                part: xml.name().into(),
-                detail: format!("The calculated-column formula has no file form: {error:?}"),
-            })?;
-            super::text::xstring(&form.text, &mut formula);
-            // A source prefix can differ from the column's namespace prefix.
-            formula.extend_from_slice(b"</");
-            formula.extend(name);
-            formula.push(b'>');
-        }
-        out.extend(parts::root_child(
-            &part,
-            "tableColumn",
-            "calculatedColumnFormula",
-            &formula,
-            &["totalsRowFormula", "xmlColumnPr", "extLst"],
-        )?);
+        let calculated = table.column_formulas.get(index).and_then(Option::as_deref);
+        let part = part.with_bytes(formula_child(&part, "calculatedColumnFormula", calculated, &["totalsRowFormula", "xmlColumnPr", "extLst"], model)?);
+        let total = totals.get(index).and_then(Option::as_deref);
+        out.extend(formula_child(&part, "totalsRowFormula", total, &["xmlColumnPr", "extLst"], model)?);
     }
     let old = super::reader::element_sources(xml, |e| e.name.is(MAIN_NAMESPACE, "tableColumns"))?
         .into_iter()
@@ -292,7 +275,10 @@ pub(super) fn finish(
             .find(|t| t.part == table.part);
         let visibility_changed =
             base.definitions().axis_layouts() != model.definitions().axis_layouts();
+        // A total's own formula follows the cells it reads, also where nothing else of the table changes.
+        let totals_changed = old.is_some_and(|t| totals_formulas(t, base) != totals_formulas(table, model));
         if old == Some(table)
+            && !totals_changed
             && (!visibility_changed || table.filter.as_ref().is_none_or(|f| f.unsupported))
         {
             continue;
@@ -301,7 +287,7 @@ pub(super) fn finish(
             format!("<table xmlns=\"{MAIN_NAMESPACE}\"><tableColumns count=\"0\"/></table>");
         let mut xml = parts::current_part(package, out, &table.part, empty.as_bytes())?;
         xml = xml.with_bytes(root(&xml, table)?);
-        if old.is_none_or(|t| {
+        if totals_changed || old.is_none_or(|t| {
             t.columns != table.columns
                 || t.totals_functions != table.totals_functions
                 || t.totals_labels != table.totals_labels

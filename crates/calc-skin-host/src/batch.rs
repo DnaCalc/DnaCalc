@@ -1227,8 +1227,7 @@ fn prepare_one(
                     // In a table's header or total row the entry changes the table.
                     if request.changes.len() == 1 && matches!(change, ModelChange::Enter { .. }) {
                         let held = state.session(); let host = held.host();
-                        let input = calc_host::entered(&entry.edits, at);
-                        if let Some(change) = calc_host::prepare_edge_entry(host, at, &entry.text, input).map_err(|reason| Refusal::Excel { reason })? {
+                        if let Some(change) = calc_host::prepare_edge_entry(host, at, Some(&entry)).map_err(|reason| Refusal::Excel { reason })? {
                             require_current_model(request, base.model)?;
                             edits.extend(change);
                             filter_sheets.insert(at.sheet());
@@ -1448,7 +1447,7 @@ fn prepare_one(
                         let at = cell(*first)?;
                         editability(&state.session(), GridArea::cell(at), false)?;
                         let held = state.session(); let host = held.host();
-                        if let Some(change) = calc_host::prepare_edge_entry(host, at, "", None).map_err(|reason| Refusal::Excel { reason })? {
+                        if let Some(change) = calc_host::prepare_edge_entry(host, at, None).map_err(|reason| Refusal::Excel { reason })? {
                             require_current_model(request, base.model)?;
                             edits.extend(change);
                             filter_sheets.insert(at.sheet());

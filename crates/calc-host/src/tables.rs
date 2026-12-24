@@ -85,8 +85,19 @@ pub enum TableChange {
         part: String,
         /// One-based worksheet column within the table.
         column: u32,
+        /// What the cell gets: a text, or a number, which the table keeps as the text of its label.
+        input: CellInput,
         /// The text.
         label: String,
+    },
+    /// Put a formula of its own in a column's cell of the total row.
+    TotalFormula {
+        /// Package part name identifying the existing table.
+        part: String,
+        /// One-based worksheet column within the table.
+        column: u32,
+        /// The formula.
+        formula: calc_doc_model::FormulaText,
     },
     /// Rename a table column.
     RenameColumn {
@@ -500,11 +511,44 @@ fn rename_references(
                     t.column_formulas[index] = Some(next);
                 }
             }
+            if let Some(source) = &t.totals_formulas[index] {
+                let at = CellKey::new(t.sheet, t.area.last().row(), t.area.first().column() + index as u32).unwrap();
+                let next = renamed(Some(at), source)?;
+                if next != *source {
+                    if t.axis_opaque {
+                        return Err(refusal("An imported total formula has unsupported metadata"));
+                    }
+                    t.totals_formulas[index] = Some(next);
+                }
+            }
         }
     }
     Ok(())
 }
+/// Whether this layer can write the total of the column `index`: one of the listed functions, a formula of its own, a
+/// text or nothing.
+fn supported_total(table: &Table, index: usize) -> bool {
+    match table.totals_functions[index].as_deref() {
+        None | Some("average" | "countNums" | "count" | "max" | "min" | "stdDev" | "sum" | "var") => true,
+        Some("custom") => table.totals_formulas[index].is_some(),
+        Some(_) => false,
+    }
+}
+
+/// Whether `cell` holds the total that `table` records for the column `index`. The cell can say more: a number, of
+/// which the table keeps the text, and the current text of a formula of its own.
+fn is_total(table: &Table, index: usize, cell: Option<&CellInput>) -> bool {
+    match cell {
+        Some(CellInput::Formula(_)) if table.totals_functions[index].as_deref() == Some("custom") => true,
+        Some(CellInput::Number(_) | CellInput::Logical(_)) if table.totals_functions[index].is_none() => table.totals_labels[index].is_some(),
+        _ => cell == total_input(table, index).as_ref(),
+    }
+}
+
 fn total_input(table: &Table, index: usize) -> Option<CellInput> {
+    if table.totals_functions.get(index).and_then(|f| f.as_deref()) == Some("custom") {
+        return formula_text(table.totals_formulas.get(index)?.as_ref()?).ok().map(CellInput::Formula);
+    }
     if let Some(function) = table.totals_functions.get(index).and_then(|f| f.as_deref()) {
         let code = match function {
             "average" => 101,
@@ -650,6 +694,7 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         totals_labels: vec![None; columns.len()],
         column_formulas: vec![None; columns.len()],
         column_formats: vec![None; columns.len()],
+        totals_formulas: vec![None; columns.len()],
         columns,
         style: TableStyle {
             name: Some("TableStyleMedium2".into()),
@@ -784,6 +829,7 @@ pub(crate) fn prepare(
                 | TableChange::Options { part, .. }
                 | TableChange::Total { part, .. }
                 | TableChange::TotalLabel { part, .. }
+                | TableChange::TotalFormula { part, .. }
                 | TableChange::RenameColumn { part, .. }
                 | TableChange::Rename { part, .. }
                 | TableChange::CalculatedColumn { part, .. } => part,
@@ -797,6 +843,8 @@ pub(crate) fn prepare(
             let mut table = old.clone();
             let mut rewrite_totals = false;
             let mut total_column = None;
+            // What a total row's cell gets where the table's record says less than the cell.
+            let mut total_value = None;
             let inserting_column = matches!(&change, TableChange::InsertColumn { .. });
             let shifting_rows = matches!(&change, TableChange::ShiftRow { .. });
             let shifting_cells = shifting_rows || inserting_column || matches!(&change, TableChange::DeleteColumn { .. });
@@ -911,6 +959,7 @@ pub(crate) fn prepare(
                             table.columns.insert(index, name);
                             table.column_formulas.insert(index, None);
                             table.column_formats.insert(index, None);
+                            table.totals_formulas.insert(index, None);
                             table.totals_functions.insert(index, None);
                             table.totals_labels.insert(index, None);
                         }
@@ -918,6 +967,7 @@ pub(crate) fn prepare(
                         table.columns.drain(gone.clone());
                         table.column_formulas.drain(gone.clone());
                         table.column_formats.drain(gone.clone());
+                        table.totals_formulas.drain(gone.clone());
                         table.totals_functions.drain(gone.clone());
                         table.totals_labels.drain(gone);
                         table.opaque = table.column_formulas.iter().any(Option::is_some);
@@ -984,6 +1034,7 @@ pub(crate) fn prepare(
                     };
                     table.column_formulas.resize(table.columns.len(), None);
                     table.column_formats.resize(table.columns.len(), None);
+                    table.totals_formulas.resize(table.columns.len(), None);
                     table.totals_functions.resize(table.columns.len(), None);
                     table.totals_labels.resize(table.columns.len(), None);
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
@@ -1095,6 +1146,9 @@ pub(crate) fn prepare(
                                 }
                             }
                         } else {
+                            for index in 0..table.columns.len() {
+                                table.totals_formulas[index] = host.model().totals_formula(&old, index);
+                            }
                             for col in old.area.first().column()..=old.area.last().column() {
                                 edits.push(CellEdit::Clear {
                                     area: GridArea::cell(
@@ -1147,8 +1201,9 @@ pub(crate) fn prepare(
                     total_column = Some(i);
                     table.totals_functions[i] = (!function.is_empty()).then_some(function);
                     table.totals_labels[i] = None;
+                    table.totals_formulas[i] = None;
                 }
-                TableChange::TotalLabel { column, label, .. } => {
+                TableChange::TotalLabel { column, input, label, .. } => {
                     if old.axis_opaque || old.totals_rows == 0 {
                         return Err(refusal("Show an editable total row first"));
                     }
@@ -1157,6 +1212,20 @@ pub(crate) fn prepare(
                     total_column = Some(i);
                     table.totals_functions[i] = None;
                     table.totals_labels[i] = Some(label);
+                    table.totals_formulas[i] = None;
+                    total_value = Some(input);
+                }
+                TableChange::TotalFormula { column, formula, .. } => {
+                    if old.axis_opaque || old.totals_rows == 0 {
+                        return Err(refusal("Show an editable total row first"));
+                    }
+                    let i = column_index(&old, column)?;
+                    rewrite_totals = true;
+                    total_column = Some(i);
+                    table.totals_functions[i] = Some("custom".into());
+                    table.totals_labels[i] = None;
+                    table.totals_formulas[i] = Some(formula.text().to_string_lossy());
+                    total_value = Some(CellInput::Formula(formula));
                 }
                 TableChange::Rename { name, .. } => {
                     if name == old.name {
@@ -1310,36 +1379,20 @@ pub(crate) fn prepare(
                                 old.area.first().column() + i as u32,
                             )
                             .unwrap();
-                            if host.model().cell(at) != total_input(&old, i).as_ref() {
+                            if !is_total(&old, i, host.model().cell(at)) {
                                 return Err(refusal(
                                     "The existing total row contains custom cells that cannot be moved",
                                 ));
                             }
                         }
                     }
-                    if table
-                        .totals_functions
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| total_column.is_none_or(|c| c == *i))
-                        .filter_map(|(_, f)| f.as_ref())
-                        .any(|f| {
-                            !matches!(
-                                f.as_str(),
-                                "average"
-                                    | "countNums"
-                                    | "count"
-                                    | "max"
-                                    | "min"
-                                    | "stdDev"
-                                    | "sum"
-                                    | "var"
-                            )
-                        })
-                    {
+                    if (0..table.columns.len()).filter(|i| total_column.is_none_or(|c| c == *i)).any(|i| !supported_total(&table, i)) {
                         return Err(refusal("This imported total function cannot be rewritten"));
                     }
                     total_writes(&table, &mut edits, total_column);
+                    if let (Some(input), Some(CellEdit::Set { input: written, .. })) = (total_value, edits.last_mut()) {
+                        *written = input;
+                    }
                 }
             }
             if table.header_rows > 0 && (!shifting_cells || table.filter.is_some()) {
@@ -1568,14 +1621,15 @@ pub(crate) fn column_fill(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>
 }
 
 /// What an entry in the header or the total row of a table changes in the table: a header renames its column, and the
-/// total row keeps a text or a calculation. `text` was typed and `input` is what a cell makes of it, or `None` when the
-/// cell is emptied. `None` where the entry is one like any other, or one this layer has no place for.
+/// total row keeps a text or a calculation. `entry` is what was typed, or `None` when the cell is emptied. `None` where
+/// the entry is one like any other. Measured on Excel 16.0.20625, 24 December 2026 (dc-7agsh).
 pub fn prepare_edge_entry(
     host: &HostState,
     at: CellKey,
-    text: &str,
-    input: Option<&CellInput>,
+    entry: Option<&crate::TypedEntry>,
 ) -> Result<Option<Vec<CellEdit>>, String> {
+    let input = entry.and_then(|entry| crate::entry_format::entered(&entry.edits, at));
+    let shown = || entry.map(|entry| crate::entry_format::shown(host, at, entry)).unwrap_or_default();
     let Some(table) = host.model().definitions().tables().iter().find(|table| table.area.contains(at)) else {
         return Ok(None);
     };
@@ -1585,10 +1639,11 @@ pub fn prepare_edge_entry(
         let others: Vec<String> = table.columns.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, name)| name.clone()).collect();
         let name = match input {
             None => calc_doc_model::free_column_name(&others),
-            // A header holds a text, so a formula would have to be calculated first.
-            Some(CellInput::Formula(_)) => return Ok(None),
+            // Excel makes a text of a formula before it has calculated it.
+            Some(CellInput::Formula(_)) => "0".into(),
             Some(CellInput::Text(typed)) => typed.text().to_string_lossy(),
-            Some(_) => text.trim().to_uppercase(),
+            // The text is what the cell would have shown: 5%, 24-Dec-26.
+            Some(_) => shown(),
         };
         let taken = others.iter().any(|other| calc_value::workbook_names_equal(other, &name));
         let name = if taken { calc_doc_model::numbered_duplicate(&name, &others) } else { name };
@@ -1599,17 +1654,23 @@ pub fn prepare_edge_entry(
     } else if table.totals_rows > 0 && at.row() == table.area.last().row() {
         match input {
             None => TableChange::Total { part, column, function: String::new() },
-            Some(CellInput::Text(typed)) => TableChange::TotalLabel { part, column, label: typed.text().to_string_lossy() },
+            Some(input @ CellInput::Text(typed)) => TableChange::TotalLabel { part, column, input: input.clone(), label: typed.text().to_string_lossy() },
             Some(CellInput::Formula(formula)) => {
-                let Some(function) = total_function(table, index, &formula.text().to_string_lossy()) else { return Ok(None) };
-                TableChange::Total { part, column, function: function.into() }
+                match total_function(table, index, &formula.text().to_string_lossy()) {
+                    Some(function) => TableChange::Total { part, column, function: function.into() },
+                    None => TableChange::TotalFormula { part, column, formula: formula.clone() },
+                }
             }
-            Some(_) => return Ok(None),
+            Some(input) => TableChange::TotalLabel { part, column, input: input.clone(), label: shown() },
         }
     } else {
         return Ok(None);
     };
-    prepare(host, host.revision().get(), change).map(Some)
+    let mut edits = prepare(host, host.revision().get(), change)?;
+    if let Some(entry) = entry {
+        edits.extend(crate::entry_format::prepare(host, std::slice::from_ref(entry))?);
+    }
+    Ok(Some(edits))
 }
 
 /// The function of the total row that `formula` is in the column `index`, with or without the table's name.
@@ -1657,6 +1718,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
             || table.columns.len() != table.area.column_count() as usize
             || table.column_formulas.len() != table.columns.len()
             || table.column_formats.len() != table.columns.len()
+            || table.totals_formulas.len() != table.columns.len()
             || table.totals_functions.len() != table.columns.len()
             || table.totals_labels.len() != table.columns.len()
             || table.header_rows > 1
@@ -1697,19 +1759,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
                 ));
             }
             if old.totals_functions != table.totals_functions
-                && table.totals_functions.iter().flatten().any(|f| {
-                    !matches!(
-                        f.as_str(),
-                        "average"
-                            | "countNums"
-                            | "count"
-                            | "max"
-                            | "min"
-                            | "stdDev"
-                            | "sum"
-                            | "var"
-                    )
-                })
+                && (0..table.columns.len()).any(|index| !supported_total(table, index))
             {
                 return Err(refusal(
                     "Unsupported total functions retain their original metadata",
@@ -1729,7 +1779,8 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
                         || old.header_rows != table.header_rows
                         || old.totals_rows != table.totals_rows
                         || old.totals_functions != table.totals_functions
-                        || old.totals_labels != table.totals_labels))
+                        || old.totals_labels != table.totals_labels
+                        || old.totals_formulas != table.totals_formulas))
             {
                 return Err(refusal(
                     "Retain imported table identities and unsupported metadata",
@@ -1856,6 +1907,7 @@ pub(crate) fn validate_cells(
         let totals_changed = old.is_none_or(|t| {
             t.totals_functions != table.totals_functions
                 || t.totals_labels != table.totals_labels
+                || t.totals_formulas != table.totals_formulas
                 || t.totals_rows != table.totals_rows
                 || t.area.last() != table.area.last()
         });
@@ -1950,10 +2002,12 @@ pub(crate) fn validate_cells(
                                 || t.totals_functions.get(index)
                                     != table.totals_functions.get(index)
                                 || t.totals_labels.get(index) != table.totals_labels.get(index)
+                                || t.totals_formulas.get(index) != table.totals_formulas.get(index)
                         })
                 };
                 if metadata_changed {
-                    if proposed.unwrap_or(host.model().cell(at)) != expected.as_ref() {
+                    let next = proposed.unwrap_or(host.model().cell(at));
+                    if next != expected.as_ref() && (header || !is_total(table, index, next)) {
                         return Err(refusal(
                             "Table definitions and header or total cells must change together",
                         ));
