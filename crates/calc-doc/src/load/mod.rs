@@ -159,6 +159,7 @@ pub struct LoadedSheet {
     row_styles: BTreeMap<u32, u32>,
     column_styles: Vec<(u32, u32, u32)>,
     formulas: BTreeMap<(u32, u32), FormulaRecord>,
+    always: BTreeSet<(u32, u32)>,
     value_caches: BTreeMap<(u32, u32), FileCached>,
     geometry: SheetGeometry,
     view: SheetView,
@@ -205,6 +206,7 @@ impl LoadedSheet {
             row_styles: BTreeMap::new(),
             column_styles: Vec::new(),
             formulas: BTreeMap::new(),
+            always: BTreeSet::new(),
             value_caches: BTreeMap::new(),
             geometry: SheetGeometry::default(),
             view: SheetView::default(),
@@ -417,6 +419,12 @@ impl LoadedSheet {
         self.formulas.get(&(row, column))
     }
 
+    /// Whether the file says that every calculation calculates the formula cell (`<f ca="1">`): Excel marks a
+    /// volatile formula and the formulas that read one this way (docs/architecture/VOLATILITY.md, X6 and X7).
+    pub fn calculates_always(&self, row: u32, column: u32) -> bool {
+        self.always.contains(&(row, column))
+    }
+
     /// Every formula record, as (row, column, record), in row-major order.
     pub fn formulas(&self) -> impl Iterator<Item = (u32, u32, &FormulaRecord)> + '_ {
         self.formulas
@@ -591,6 +599,7 @@ pub struct LoadedWorkbook {
     date_system: DateSystem,
     compatibility_version: u32,
     calc_mode: CalcMode,
+    calc_id: Option<u32>,
     calc_on_save: bool,
     full_precision: bool,
     /// `workbookPr showObjects`: what the workbook shows of its drawing objects.
@@ -1725,6 +1734,12 @@ impl LoadedWorkbook {
         self.calc_mode
     }
 
+    /// The version of the calculation engine that calculated the saved values (`calcPr`'s `calcId`), when the
+    /// file says it.
+    pub fn calc_id(&self) -> Option<u32> {
+        self.calc_id
+    }
+
     /// The workbook's CalculateBeforeSave: its `calcPr`'s `calcOnSave`, true where the file does
     /// not say (dc-1nbp.14). Which setting Excel applies across several open workbooks is
     /// experiment E13 of the pro-10 programme; this is the one the file carries.
@@ -2150,6 +2165,7 @@ struct WorkbookPart {
     date_system: DateSystem,
     compatibility_version: u32,
     calc_mode: CalcMode,
+    calc_id: Option<u32>,
     calc_on_save: bool,
     full_precision: bool,
     display_objects: DisplayObjects,
@@ -2201,6 +2217,7 @@ fn read_workbook(package: &Package, workbook: &str) -> Result<WorkbookPart, Load
     let mut date_system = None;
     let mut compatibility_version = None;
     let mut calc_mode = CalcMode::Automatic;
+    let mut calc_id = None;
     let mut calc_on_save = true;
     let mut full_precision = true;
     let mut display_objects = DisplayObjects::All;
@@ -2299,6 +2316,8 @@ fn read_workbook(package: &Package, workbook: &str) -> Result<WorkbookPart, Load
                 Some("manual") => CalcMode::Manual,
                 Some(_) => return Err(events.invalid("a calcPr whose calcMode is not a mode")),
             };
+            // One that is no number says nothing about the results, so it doesn't stop the load.
+            calc_id = element.attribute("calcId").and_then(|id| id.trim().parse().ok());
             // `calcOnSave` is Excel's CalculateBeforeSave; true where the file does not say (CT_CalcPr).
             calc_on_save = match element.attribute("calcOnSave").map(str::trim) {
                 None | Some("1" | "true") => true,
@@ -2516,6 +2535,7 @@ fn read_workbook(package: &Package, workbook: &str) -> Result<WorkbookPart, Load
         date_system: date_system.unwrap_or(DateSystem::Date1900),
         compatibility_version: compatibility_version.unwrap_or(1),
         calc_mode,
+        calc_id,
         calc_on_save,
         full_precision,
         display_objects,
@@ -2631,6 +2651,7 @@ pub fn load_preserving_sheet_ids(
         date_system,
         compatibility_version,
         calc_mode,
+        calc_id,
         calc_on_save,
         full_precision,
         display_objects,
@@ -2783,6 +2804,7 @@ pub fn load_preserving_sheet_ids(
                     row_styles: loaded.row_styles,
                     column_styles: loaded.column_styles,
                     formulas: loaded.formulas,
+                    always: loaded.always,
                     value_caches: loaded.value_caches,
                     geometry: loaded.geometry,
                     view: loaded.view,
@@ -3100,6 +3122,7 @@ pub fn load_preserving_sheet_ids(
         date_system,
         compatibility_version,
         calc_mode,
+        calc_id,
         calc_on_save,
         full_precision,
         display_objects,

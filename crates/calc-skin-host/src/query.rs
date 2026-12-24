@@ -1255,7 +1255,14 @@ fn show_cell_with(
 ) -> WorkbookCell {
     let held = state.session(); let host = held.host();
     let at = projected.at();
-    let (value, provenance) = shown_value(state, projected.value());
+    let (value, mut provenance) = shown_value(state, projected.value());
+    // Only what the person sees: sorting, for one, takes a saved value as it is.
+    if provenance == Provenance::AsSaved
+        && host.calc_mode() == calc_host::CalcMode::Manual
+        && host.saved_value_is_stale(at)
+    {
+        provenance = Provenance::Stale { since: host.skin_stamp().model, cause: StaleCause::ManualMode };
+    }
     // A page tells a formula by its `=`, so a text that reads as something else has its apostrophe here.
     let input = match projected.input() {
         text @ Some(calc_doc_model::CellInput::Text(_)) if host.number_format(at) != Some("@") => entry_text(text),
