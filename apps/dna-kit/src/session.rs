@@ -86,7 +86,7 @@ impl DraftInsertion {
 }
 
 mod mounts;
-pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, ViewCause, show_command};
+pub use mounts::{CLOSE_COMPANION, CustomView, OPEN_COMPANION, OTHER, SHOW, Slot, ViewCause, show_command, shown_name};
 pub(crate) use mounts::{Places, commands as mount_commands};
 
 struct Inner {
@@ -146,6 +146,8 @@ struct StateWatches {
 #[derive(Default)]
 struct TypeAhead {
     pending: RefCell<VecDeque<AfterEntry>>,
+    /// The first workbook has reached the page. Until then the worksheet's keys wait for it.
+    opened: Cell<bool>,
     /// The next draft needs the model revision from the committed edit's frame.
     edit_frame: Cell<Option<Stamp>>,
     replaying: Cell<bool>,
@@ -329,6 +331,9 @@ impl Session {
             } else if changes.seam && matches!(client.seam(), Seam::Idle | Seam::Review(_)) {
                 inner.type_ahead.pending.borrow_mut().clear();
             }
+            if client.stamp().is_some() && client.selection().is_some() {
+                inner.type_ahead.opened.set(true);
+            }
             changes
         };
         let geometry_changed = (changes.selection || changes.stamp) && self.aim_cell_watches(&inner);
@@ -395,7 +400,7 @@ impl Session {
         if input.replaying.replace(true) {
             return;
         }
-        while input.reads.get() == 0 && self.peek(|client| matches!(client.seam(), Seam::Idle)) {
+        while input.opened.get() && input.reads.get() == 0 && self.peek(|client| matches!(client.seam(), Seam::Idle)) {
             if let Some(expected) = input.edit_frame.get() {
                 let Some(shown) = self.peek(Client::stamp) else { break };
                 if shown.workbook != expected.workbook {
@@ -407,7 +412,12 @@ impl Session {
             }
             let Some(next) = input.pending.borrow_mut().pop_front() else { break };
             match next {
-                AfterEntry::Key(key) => { self.key(&key, Focus::Stage); }
+                AfterEntry::Key(key) => {
+                    // An Alt that is held down now is no part of an earlier key.
+                    let alt = inner.alt_tap.get();
+                    self.key(&key, Focus::Stage);
+                    inner.alt_tap.set(alt);
+                }
                 AfterEntry::Action(run) => run(),
                 AfterEntry::Command(invocation) => { let _ = self.run(&invocation); }
             }
@@ -1446,6 +1456,11 @@ impl Session {
         let input = &inner.type_ahead;
         input.reads.get() != 0 || input.edit_frame.get().is_some()
             || matches!(inner.client.borrow().seam(), Seam::Queued | Seam::Previewing | Seam::Committing)
+    }
+
+    /// The page has just opened and its first workbook is not there yet.
+    fn awaiting_workbook(self) -> bool {
+        !self.inner().type_ahead.opened.get()
     }
 
     fn defer_action<F: FnOnce() + 'static>(self, run: F) -> Result<(), F> {
@@ -2490,12 +2505,23 @@ impl Session {
     pub fn key_released(self, input: &KeyInput) {
         self.inner().alt_letter.take();
         if input.key == "Alt" && self.inner().alt_tap.replace(false) {
-            if self.menus_answer_alt() {
+            // After an entry it waits its turn, and the keys that follow wait behind it.
+            let answer = move || if self.menus_answer_alt() {
                 self.call_menu(None);
             } else {
                 self.toggle_key_tips();
+            };
+            if self.awaiting_workbook() {
+                self.inner().type_ahead.pending.borrow_mut().push_back(AfterEntry::Action(Box::new(answer)));
+            } else {
+                self.after_input(answer);
             }
         }
+    }
+
+    /// The view has key tips or a menu bar that Alt goes to.
+    fn answers_alt(self, view: &ViewId) -> bool {
+        self.inner().keymap.borrow().key_tips(view).is_some() || self.menus_answer_alt()
     }
 
     /// The view with the keys has a menu bar of its own and no ribbon, so Alt and F10 are the menu bar's.
@@ -2798,7 +2824,12 @@ impl Session {
         *inner.alt_letter.borrow_mut() = (plain && input.alt && !input.alt_graph).then(|| input.key.clone());
         let mut context = self.context();
         context.component = component.map(str::to_owned);
-        if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && self.awaiting_input() {
+        let bare_alt = input.key == "Alt" && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing;
+        if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && (self.awaiting_input() || self.awaiting_workbook()) {
+            if bare_alt && (self.awaiting_workbook() || self.answers_alt(&context.view)) {
+                inner.alt_tap.set(true);
+                return true;
+            }
             // Enter has handed the draft to the service. The editor can still have
             // focus, but the next keys belong to the worksheet. Resolve again on
             // replay so each command sees the selection left by the preceding key.
@@ -2811,16 +2842,16 @@ impl Session {
                 // Capture the browser's paste event now. Queue its payload in run().
                 return false;
             }
-            if matches!(resolution, Resolution::Command(_)) || input.text().is_some() {
+            // Where there is no workbook yet, a new one or a file can still be asked for.
+            let opens = matches!(&resolution, Resolution::Command(command)
+                if matches!(command.as_str(), crate::files::NEW | crate::files::OPEN) && self.awaiting_workbook());
+            if !opens && (matches!(resolution, Resolution::Command(_)) || input.text().is_some()) {
                 inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
                 return true;
             }
         }
         let deck_keys = component.is_none() && matches!(focus, Focus::Stage | Focus::KeyTip);
-        if input.key == "Alt" && deck_keys
-            && matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
-            && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing
-            && (self.inner().keymap.borrow().key_tips(&context.view).is_some() || self.menus_answer_alt())
+        if bare_alt && deck_keys && matches!(context.mode, InputMode::Ready | InputMode::KeyTips) && self.answers_alt(&context.view)
         {
             self.inner().alt_tap.set(true);
             return true;
@@ -2918,7 +2949,7 @@ impl Session {
         if text.is_empty() || chord {
             return false;
         }
-        if self.awaiting_input() {
+        if self.awaiting_input() || self.awaiting_workbook() {
             let text = text.to_owned();
             self.inner().type_ahead.pending.borrow_mut().push_back(AfterEntry::Action(Box::new(move || {
                 self.type_on_stage(&text);

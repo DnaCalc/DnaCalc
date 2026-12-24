@@ -15,9 +15,12 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     if table.is_frame() {
         return plain::frame(table, cache, snapshot);
     }
-    let mut layout = match measured(table, cache, snapshot) {
+    // The measured shapes know no sort by the values of one row or column.
+    let one_line = table.fields.iter().any(|field| !field.sort_at.is_empty());
+    let mut layout = match if one_line { plain::layout(table, cache, snapshot) } else { measured(table, cache, snapshot) } {
         Ok(layout) => layout,
         // What the measured shapes leave is laid out field by field.
+        Err(issue) if one_line => return Err(issue),
         Err(issue) => plain::layout(table, cache, snapshot).map_err(|_| issue)?,
     };
     if truthy(table.attributes.get("showError"), false) {
@@ -40,9 +43,6 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
 fn measured(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Result<PivotLayout, PivotIssue> {
     if !truthy(table.attributes.get("showHeaders"), true) {
         return Err(refusal(&table.part, "Hidden field headers are laid out field by field"));
-    }
-    if table.fields.iter().any(|field| !field.sort_at.is_empty()) {
-        return Err(refusal(&table.part, "A sort by the values of one column is laid out field by field"));
     }
     // M7 captures a compact labels-only report with one field on each axis.
     if table.data_fields.is_empty()

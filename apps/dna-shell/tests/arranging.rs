@@ -138,7 +138,7 @@ fn dc_ukuui__order_first_tools_and_switching_are_applied_together() {
     editor::drop_view(session, &id("map"), false).unwrap();
     step(&|draft, now| draft.shift(now, &id("notebook"), true));
     step(&|draft, now| draft.offer_tool(now, Arrangement::EXPLORER_TOOL, false));
-    assert_eq!(included(session)[..3], ["classic", "notebook", "inspector"]);
+    assert_eq!(included(session)[..4], ["classic", "custom.retro", "notebook", "inspector"]);
     session.command("arrange.apply").unwrap();
     page.settle();
     let again = start(None, &store).session;
@@ -170,7 +170,7 @@ fn dc_ukuui__a_view_that_opens_first_goes_only_after_another_is_chosen() {
     assert!(editor::rename(session, &id("custom.ledger-3"), " ").is_err());
     assert!(editor::duplicate(session, &id("map")).is_err());
     let own = |session| shown(session).rows.into_iter().filter(|row| row.id.0.starts_with("custom.")).map(|row| row.name).collect::<Vec<_>>();
-    assert_eq!(own(session), ["Ledger", "Other ledger", "Third"]);
+    assert_eq!(own(session), ["Grid - Retro", "Ledger", "Other ledger", "Third"]);
     let text = editor::export(session, Some(&id("custom.ledger-3"))).unwrap();
     assert!(text.contains(r#""name": "Third""#), "{text}");
 
@@ -198,7 +198,7 @@ fn dc_ukuui__a_view_that_opens_first_goes_only_after_another_is_chosen() {
     page.settle();
     assert_eq!((session.view(), offered(session)), (id("custom.ledger-2"), vec!["custom.ledger-2".to_owned()]));
     session.command("arrange.open").unwrap();
-    assert_eq!(own(session), ["Other ledger", "Third"]);
+    assert_eq!(own(session), ["Other ledger", "Grid - Retro", "Third"]);
     // A view that Default takes in by itself goes without a trace in the arrangement.
     editor::follow(session, None).unwrap();
     editor::drop_view(session, &id("custom.ledger-3"), true).unwrap();
@@ -270,7 +270,7 @@ fn dc_ukuui__classic_takes_only_the_look_of_calm_review_and_a_copy_takes_the_res
     assert!(said[0].contains("is a skin") && said.len() > 1, "{said:?}");
     session.command("arrange.apply").unwrap();
     page.settle();
-    let copy = offered(session).into_iter().find(|view| view.starts_with("custom.")).unwrap();
+    let copy = offered(session).into_iter().find(|view| view.starts_with("custom.") && view != "custom.retro").unwrap();
     classic(&page);
     session.show(id(&copy));
     page.settle();

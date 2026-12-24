@@ -295,9 +295,11 @@ fn dc_2y7n7__a_field_is_sorted_by_the_values_of_one_column() {
     assert!(refresh(&mut book).accepted());
     assert_eq!(labels(&book, 8..=11), ["East", "Ink", "Pen", "Cap"]);
 
-    // Excel was not asked where an empty cell stands beside a negative amount, so that is refused.
+    // Ink is empty in that column and counts as zero, between the negative amount and Cap's 5.
     run(&mut book, SkinIntent::EnterCell { at: amount, text: "-3".into() });
-    assert!(!refresh(&mut book).accepted());
+    assert!(refresh(&mut book).accepted());
+    assert_eq!(labels(&book, 8..=11), ["East", "Pen", "Ink", "Cap"]);
+    run(&mut book, SkinIntent::Undo);
     run(&mut book, SkinIntent::Undo);
 
     // By the whole value field again; the file names no column then.
@@ -317,4 +319,76 @@ fn dc_2y7n7__a_field_is_sorted_by_the_values_of_one_column() {
     }));
     let field = &named(&book).fields[1];
     assert_eq!((field.sort_measure, field.sort_at.len(), field.attributes.get("sortType")), (None, 0, None));
+}
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7__empty_cells_count_as_zero_in_a_sort_by_one_row_or_column() {
+    // Excel's own tables (16.0.20625): empty cells and a record without an amount among zeros and negative amounts, rows
+    // by one column and columns by one row. A refresh here must leave every cell and item where Excel put it.
+    let mut book = open(include_bytes!("fixtures/pivot/move/dc-2y7n7-sort-by-line.xlsx"));
+    for name in ["P_plain", "P_rising", "P_falling", "P_risingY", "P_fallingY", "P_risingTotal", "P_off", "P_offback", "P_torow", "P_colByEve", "P_colByEveFalling", "P_colByGus"] {
+        let named = |book: &HostSession| book.host().model().definitions().pivots().tables().find(|table| table.name == name).unwrap().clone();
+        let before = named(&book);
+        let sheet = before.area.sheet();
+        let shown = |book: &HostSession| -> Vec<String> {
+            (1..=30).flat_map(|row| (1..=5).map(move |column| CellKey::new(sheet, row, column).unwrap())).map(|at| cell(book, at)).collect()
+        };
+        let excel = shown(&book);
+        let revision = book.host().revision().get();
+        let answer = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotRefresh { sheet, revision, part: before.part.clone() }));
+        assert!(answer.accepted(), "{name}: {answer:?}");
+        let after = named(&book);
+        assert_eq!(shown(&book), excel, "{name}");
+        assert_eq!((after.area, &after.row_items, &after.col_items), (before.area, &before.row_items, &before.col_items), "{name}");
+        assert_eq!(after.fields.iter().map(|field| &field.items).collect::<Vec<_>>(), before.fields.iter().map(|field| &field.items).collect::<Vec<_>>(), "{name}");
+    }
+}
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7__sort_from_a_cell_orders_its_row_by_the_values_of_its_column() {
+    let from = |book: &mut HostSession, cell: &str, descending: bool| {
+        let place = at(table(book).area.sheet(), cell);
+        let edits = calc_host::prepare_pivot_sort_from(book.host(), place, descending).unwrap().unwrap();
+        run(book, SkinIntent::Edit { edits });
+        assert_eq!(calc_host::prepare_pivot_sort_from(book.host(), place, descending).unwrap(), None);
+        calc_host::pivot_cell(book.host(), place).unwrap()
+    };
+    let numbers = |field, descending| Some(calc_host::PivotCellSort { field, content: calc_host::ColumnContent::Number, sorted: Some(descending) });
+
+    // Excel's steps with AutoSort: the products by Sum of Qty from the largest, then by the first quarter's amounts.
+    let (mut book, sheet) = start();
+    lay(&mut book, &[0, 1], &[-2], &[(Some(0), 3), (None, 4)], &[]);
+    let cell = from(&mut book, "C7", true);
+    assert_eq!((cell.value, cell.sort), (Some(1), numbers(1, true)));
+    assert_eq!(cells(&book, sheet), excel("q2", "inner by Qty, falling"));
+    lay(&mut book, &[0, 1], &[-2, 2], &[(Some(0), 3), (Some(1), 4)], &[]);
+    let cell = from(&mut book, "B9", false);
+    assert_eq!((cell.value, cell.sort), (Some(0), numbers(1, false)));
+    assert_eq!(cells(&book, sheet), excel("q2", "inner by Amount in the first column line, rising"));
+    assert_eq!(table(&book).fields[1].sort_at, [(2, 0)]);
+
+    // A row of an outer item orders the outer field, the column of totals names no quarter, and the grand total row
+    // orders the quarters.
+    let cell = from(&mut book, "F8", true);
+    assert_eq!((cell.value, cell.sort), (Some(0), numbers(0, true)));
+    assert!(table(&book).fields[0].sort_at.is_empty());
+    assert_eq!(super::pivot_filters::cell(&book, at(sheet, "A8")), "West");
+    lay(&mut book, &[0], &[2], &[(Some(0), 3)], &[]);
+    let last = named(CellKey::new(sheet, table(&book).area.last().row(), 2).unwrap());
+    assert_eq!(from(&mut book, &last, true).sort, numbers(2, true));
+    assert_eq!(["B6", "C6"].map(|name| super::pivot_filters::cell(&book, at(sheet, name))), ["Q2", "Q1"]);
+
+    // A label orders its own field by the labels; a total's caption and the headers order nothing.
+    let label = from(&mut book, "A7", false);
+    assert_eq!(label, calc_host::PivotCell { value: None, sort: Some(calc_host::PivotCellSort {
+        field: 0, content: calc_host::ColumnContent::Text, sorted: Some(false),
+    }) });
+    assert_eq!(super::pivot_filters::cell(&book, at(sheet, "A7")), "East");
+    assert_eq!(calc_host::pivot_cell(book.host(), at(sheet, "C6")).unwrap().sort.unwrap().field, 2);
+    for none in ["A6", "A5", &format!("A{}", table(&book).area.last().row())] {
+        assert_eq!(calc_host::pivot_cell(book.host(), at(sheet, none)), Some(calc_host::PivotCell { value: None, sort: None }), "{none}");
+    }
+    assert_eq!(calc_host::pivot_cell(book.host(), at(sheet, "J40")), None);
 }

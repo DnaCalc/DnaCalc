@@ -978,7 +978,7 @@ fn way_back(session: Session) -> impl IntoView {
         let command = dna_kit::session::show_command(session, &view);
         view! {
             <button type="button" data-dnacalc="way-back" on:click=move |_| { let _ = session.run(&command); }>
-                {format!("Back to {}", session.view_title(&view))}
+                {format!("Back to {}", session.view_name(&view))}
             </button>
         }
     })

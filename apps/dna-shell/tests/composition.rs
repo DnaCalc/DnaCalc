@@ -47,9 +47,7 @@ fn dc_bvceo__classic_and_retro_pass_the_same_layout_check_in_one_window() {
         dna_view_explorer::install_docked(registry);
         dna_view_custom::install(registry);
     });
-    for command in ["studio.new-view", "studio.try-on", "arrange.keep-suggestion-for-me"] {
-        page.session.command(command).unwrap_or_else(|refused| panic!("{command}: {refused:?}"));
-    }
+    page.session.show(ViewId(RETRO.into()));
     page.settle();
     let session = page.session;
     assert_eq!(session.view(), ViewId(RETRO.into()));

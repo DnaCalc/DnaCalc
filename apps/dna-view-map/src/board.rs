@@ -180,8 +180,8 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
                     }}
                 </div>
                 <Show when=move || state.companion.get()>
-                    <aside class="dna-map-companion" aria-label="Classic companion">
-                        <h2>"Classic companion"</h2>
+                    <aside class="dna-map-companion" aria-label="Grid companion">
+                        <h2>"Grid companion"</h2>
                         {dna_grid::picker(session)}
                     </aside>
                 </Show>

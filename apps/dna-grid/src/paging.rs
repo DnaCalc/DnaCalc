@@ -72,6 +72,8 @@ struct Paging {
     space: RwSignal<(f64, f64)>,
     /// The sheet offset where the browser's own scroll range begins (columns, rows).
     range: RwSignal<(f64, f64)>,
+    /// The first cell of the window as last laid.
+    laid: RwSignal<Option<Key>>,
 }
 
 /// The part of the sheet the browser can scroll over by itself, in pixels on each axis. A whole sheet is longer
@@ -150,6 +152,7 @@ fn lay(session: Session, grid: &HtmlElement, scroll: Option<(f64, f64)>) {
     if range != model.range.get_untracked() {
         model.range.set(range);
     }
+    model.laid.set(Some(position.shown.0));
     let (left, top) = (space.0 + scroll.0, space.1 + scroll.1);
     if (left - f64::from(grid.scroll_left())).abs() >= 1.0 {
         grid.set_scroll_left(left.round() as i32);
@@ -352,7 +355,25 @@ pub(super) fn restore(session: Session, area: Area) {
         if viewport.pending.try_get_untracked().flatten().is_none()
             && let Some(grid) = session.mounted::<super::autofit::GridElement>().0.try_get_untracked().flatten()
         {
-            lay(session, &grid, Some(window_scroll(session, &grid)));
+            let mut scroll = window_scroll(session, &grid);
+            // The start of the sheet stays the start when rows or columns that a filter hid there come back: the
+            // same window began behind them.
+            let (left, top) = range(session).get_untracked();
+            let same = |position: &Position| viewport.laid.get_untracked() == Some(position.shown.0);
+            let back = Position::read(session).filter(same).is_some_and(|position| {
+                let start = (position.column_start(position.columns.first), position.row_start(position.rows.first));
+                let back = (
+                    start.0 > 0.0 && left + f64::from(grid.scroll_left()) < 1.0,
+                    start.1 > 0.0 && top + f64::from(grid.scroll_top()) < 1.0,
+                );
+                if back.0 { scroll.0 = -start.0; }
+                if back.1 { scroll.1 = -start.1; }
+                back.0 || back.1
+            });
+            lay(session, &grid, Some(scroll));
+            if back {
+                follow(session);
+            }
         }
     });
 }

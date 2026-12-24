@@ -96,6 +96,114 @@ pub enum PivotEdit {
     /// A style by its name, or none.
     Style(Option<String>),
     Option { option: PivotOption, on: bool },
+    /// Value Field Settings of the value field at the place `value`: how it sums up, its name and what it shows the
+    /// totals as. What is not given stays. New in 1.64.
+    Value {
+        value: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<PivotSummary>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shown: Option<PivotShown>,
+    },
+    /// Change Data Source: the cells of the records, with their header row. New in 1.64.
+    Source(Area),
+}
+
+/// A calculation of Show Values As. New in 1.64.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotCalculation {
+    #[default]
+    None,
+    PercentOfTotal,
+    PercentOfColumn,
+    PercentOfRow,
+    PercentOf,
+    PercentOfParentRow,
+    PercentOfParentColumn,
+    PercentOfParent,
+    Difference,
+    PercentDifference,
+    RunningTotal,
+    PercentOfRunningTotal,
+    RankAscending,
+    RankDescending,
+    Index,
+}
+
+impl PivotCalculation {
+    /// Whether it needs a base field.
+    pub fn has_base_field(self) -> bool {
+        self.has_base_item()
+            || matches!(self, Self::PercentOfParent | Self::RunningTotal | Self::PercentOfRunningTotal | Self::RankAscending | Self::RankDescending)
+    }
+
+    /// Whether it needs a base item too.
+    pub fn has_base_item(self) -> bool {
+        matches!(self, Self::PercentOf | Self::Difference | Self::PercentDifference)
+    }
+}
+
+/// The base item of a calculation. New in 1.64.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotBase {
+    Previous,
+    Next,
+    /// By its place in [`PivotBaseField::items`].
+    Item(u32),
+}
+
+/// Show Values As of a value field. New in 1.64.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotShown {
+    pub calculation: PivotCalculation,
+    /// The base field, by its place in [`PivotFacts::fields`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<PivotBase>,
+}
+
+/// A field that a calculation can take as its base: one of the rows or columns. New in 1.64.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotBaseField {
+    pub field: u32,
+    pub name: String,
+    /// The number and the label of each shown item.
+    pub items: Vec<(u32, String)>,
+}
+
+/// What Value Field Settings shows of a value field beside [`PivotValue`]. New in 1.64.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotValueFacts {
+    pub shown: PivotShown,
+    pub bases: Vec<PivotBaseField>,
+}
+
+/// What a cell of a PivotTable says for its menu. New in 1.64.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotCell {
+    /// The value field whose total it shows, by its place among them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<u32>,
+    /// What Sort orders from here, or nothing where it cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<PivotCellSort>,
+}
+
+/// What Sort orders from a cell of a PivotTable. New in 1.64.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotCellSort {
+    /// The field whose items take another order, by its place in [`PivotFacts::fields`].
+    pub field: u32,
+    /// What decides the order: a value field's numbers, or the kind of the field's labels.
+    pub content: crate::FilterContent,
+    /// Whether it is sorted this way now, and then whether from the largest down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sorted: Option<bool>,
 }
 
 /// One field of a PivotTable's source. New in 1.60.

@@ -5037,14 +5037,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "M05 Inherited excerpt preserves coordinates and shares the Classic companion selection",
+        name: "M05 Inherited excerpt preserves coordinates and shares the Grid companion selection",
         actions: &[
             Action::Click("[data-map-open='excerpt']"),
             Action::Wait(Check::Count("[data-map-excerpt] tbody td", 84)),
             Action::Click("[data-map-excerpt] [aria-label='C2']"),
             Action::Wait(Check::Value("name-box", "C2")),
             Action::Click("[data-command='map.companion']"),
-            Action::Wait(Check::Attr("[aria-label='Classic companion'] [data-cell='C2']", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[aria-label='Grid companion'] [data-cell='C2']", "aria-selected", "true")),
         ],
         checks: &[
             Check::Attr("[data-map-excerpt]", "data-map-excerpt", "A1:L7"),
@@ -19797,6 +19797,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic starts an entry from text that arrives without a key in Ready mode",
         actions: &[
             Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Js("the caret is in the worksheet from the start", CARET_IN_SHEET)),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Value("name-box", "B2")),
             // The browser itself delivers such text at its caret only.
@@ -20862,12 +20863,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.arrange']"),
             Action::Wait(Check::Rendered("arrange-views", true)),
             Action::Keys("[id='arrange-notebook-up']", "\u{e007}"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Notebook, Inspector")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Grid - Retro, Notebook, Inspector")),
             Action::Click("[id='arrange-classic-offer']"),
             Action::Wait(Check::Js("the keys are on the question", "document.activeElement?.id === 'arrange-ask'")),
-            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[1] === 'inspector' && window.__dnaProbe().arranging.asks === 'classic'")),
+            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[2] === 'inspector' && window.__dnaProbe().arranging.asks === 'classic'")),
             Action::Click("[data-arrange=replace]"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Notebook")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Grid - Retro")),
             Action::Keys("[id='arrange-notebook-down']", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
             Action::Wait(Check::Js("cancel kept what was there",
@@ -20895,12 +20896,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Retro starts from the window, and its nine menus and two toolbars work by mouse and by key",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
-            // The start, as a person makes it.
+            // Retro comes with DNA Calc: a person picks it from the list of views.
             Action::Click("[data-node='views']"),
-            Action::Click("[data-node='views.new']"),
-            Action::Wait(Check::Rendered("[data-starter='retro']", true)),
-            Action::Click("[data-command='studio.try-on']"),
-            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Click("[data-node='views.custom.retro']"),
             Action::Wait(Check::Js("Retro is the view", "window.__dnaProbe().view === 'custom.retro'")),
             // Each menu by the mouse, passing from one to the next, then by its letter; Escape gives the keys back.
             Action::Click("[data-node='file']"),
@@ -21305,7 +21303,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-command='studio.try-on']"),
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
-            Action::Wait(Check::Rendered("[data-bar='custom.retro/formatting']", true)),
+            Action::Wait(Check::Rendered("[data-bar='custom.retro-2/formatting']", true)),
             // A second copy is as the first was.
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.new']"),
@@ -21323,8 +21321,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='views.custom.blank']"),
             Action::Wait(Check::Js("Blank has its page", "document.body.textContent.includes('The new page')")),
             Action::Click("[data-node='views']"),
-            Action::Click("[data-node='views.custom.retro']"),
-            Action::Wait(Check::Rendered("[data-bar='custom.retro/formatting']", true)),
+            Action::Click("[data-node='views.custom.retro-2']"),
+            Action::Wait(Check::Rendered("[data-bar='custom.retro-2/formatting']", true)),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.classic']"),
         ],
@@ -21722,7 +21720,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Upload("[data-dnacalc=arrange-import]", "docs/guide/skinning/examples/loan-desk.dnaview.json"),
             Action::Wait(Check::TextContains("arrange-views", "Loan desk")),
             Action::Upload("[data-dnacalc=arrange-import]", "docs/guide/skinning/examples/loan-desk.dnaarrangement.json"),
-            Action::Wait(Check::TextContains("arrange-views", "The window opens on Loan desk and offers Classic beside it.")),
+            Action::Wait(Check::TextContains("arrange-views", "The window opens on Loan desk and offers Grid beside it.")),
             Action::Click("[data-command='arrange.apply']"),
             Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
             // The arrangement came from a file and says the window opens on Loan desk: it is there at once.
@@ -24247,6 +24245,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B3]", "East")),
             Action::Wait(Check::Text("[data-cell=B4]", "Q1")),
             Action::Wait(Check::Text("[data-cell=B6]", "West")),
+            // One arrow now filters two fields.
+            Action::ClickArrow("[data-cell=B2]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=column-entry-list][aria-label='Filter Region']", true)),
+            Action::Wait(Check::Rendered("[data-filter-entry=field]", true)),
+            Action::Choose("[data-filter-entry=field]", "1"),
+            Action::Wait(Check::Rendered("[data-dnacalc=column-entry-list][aria-label='Filter Quarter']", true)),
+            Action::Click("[data-dnacalc=column-entry-list] [data-filter-entry=cancel]"),
+            Action::Wait(Check::Absent("[data-dnacalc=column-entry-list]")),
             Action::DoubleClick("[data-cell=B3]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
         ],
@@ -25987,10 +25993,136 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "18"), Check::Text("[data-cell=B4]", "running")],
     },
+    // dc-2y7n7: what a PivotTable's cells offer: rows B4 East and B5 West, the quarters in C and D, the totals in E and row 6.
+    Case {
+        name: "A PivotTable's own menu sorts by a column's values and opens Value Field Settings, and it takes another source",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "12")),
+            Action::ContextClick("[data-cell=C4]", false),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']", true)),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-descending']", "Sort Largest to Smallest")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-descending']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
+            Action::Wait(Check::Text("[data-cell=C4]", "20")),
+            // A label is sorted by its own text.
+            Action::ContextClick("[data-cell=B5]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
+            Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-ascending']", "Sort A to Z")),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-ascending']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "East")),
+            // Running Total In Region: the second row shows both.
+            Action::ContextClick("[data-cell=C4]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-value'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='pivot-value.name']", "Sum of Amount")),
+            Action::Click("[role=tab][value='show']"),
+            Action::Wait(Check::Rendered("[data-field='pivot-value.shown']", true)),
+            Action::Choose("[data-field='pivot-value.shown']", "running-total"),
+            Action::Wait(Check::Js("the dialog has the choice", "__dnaProbe().dialog.fields['pivot-value.shown'] === 'running-total'")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=C5]", "32")),
+            Action::ContextClick("[data-cell=C5]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-field-settings']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-value'][data-dialog-ready='true']", true)),
+            Action::Click("[role=tab][value='show']"),
+            Action::Wait(Check::Value("[data-field='pivot-value.shown']", "running-total")),
+            Action::Wait(Check::Rendered("[data-field='pivot-value.shown']", true)),
+            Action::Choose("[data-field='pivot-value.shown']", "none"),
+            Action::Wait(Check::Js("the dialog has the choice", "__dnaProbe().dialog.fields['pivot-value.shown'] === 'none'")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
+            // Without the last record.
+            Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableData.PivotTableEditDataSource"]),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-source'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='insert-pivot.range']", "Src!A1:D5")),
+            Action::Into("[data-field='insert-pivot.range']", "Src!$A$1:$D$4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=E6]", "40")),
+        ],
+        checks: &[Check::Text("[data-cell=D5]", ""), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // dc-a6y26: Alt was dropped before a cell had the keys, and while an entry was on its way.
+    Case {
+        name: "Classic takes Alt in its turn, as the first key of all and right after entries",
+        actions: &[
+            Action::Keys("body", "\u{e03a}wfr"),
+            Action::Wait(Check::Rendered("[data-cell=D1][class~=dna-frozen-row]", true)),
+            Action::Click("[data-cell=C4]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}3\u{e007}\u{e03a}wff"),
+            Action::Wait(Check::Text("[data-cell=C6]", "3")),
+            Action::Wait(Check::Absent("[data-cell][class~=dna-frozen-row]")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Text("[data-cell=C4]", "1"),
+            Check::Text("[data-cell=C5]", "2"),
+            Check::Text("[data-cell=C7]", ""),
+            Check::Value("name-box", "C7"),
+            Check::Text("mode", "Ready"),
+        ],
+    },
+    // The entries that were still on their way took the keys back from the Name Box, so its address went into a cell.
+    Case {
+        name: "Classic keeps an address typed in the Name Box while entries are still on their way",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}3\u{e007}4\u{e007}5\u{e007}6\u{e007}7\u{e007}8\u{e007}9\u{e007}10\u{e007}"),
+            Action::Click("[data-dnacalc=name-box]"),
+            Action::Keys("name-box", "D5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B11]", "10")),
+            Action::Wait(Check::Value("name-box", "D5")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B12]", ""),
+            Check::Attr("[data-cell=D5]", "aria-selected", "true"),
+        ],
+    },
+    // The PC trial of 0.1.0.19083: the sheet went to row 26 when the rows came back.
+    Case {
+        name: "Undoing a filter leaves the start of the sheet below a frozen row",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Head\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}a\u{e007}b\u{e007}b\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A13]", "b")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}wfr"),
+            Action::Wait(Check::Rendered("[data-cell=D1][class~=dna-frozen-row]", true)),
+            Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "data-filter-header", "true")),
+            Action::ClickArrow("[data-cell=A1]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=column-entry-list] [data-control=search]", true)),
+            Action::Wait(Check::Js("the list does not scroll sideways",
+                "getComputedStyle(document.querySelector('[data-dnacalc=column-entry-list]')).overflowX === 'hidden'")),
+            Action::Into("[data-dnacalc=column-entry-list] [data-control=search]", "b"),
+            Action::Click("[data-dnacalc=column-entry-list] [data-filter-entry=ok]"),
+            Action::WaitWorkbook(Check::Js("the first rows are hidden", "!document.querySelector('[data-cell=A5]')?.getBoundingClientRect().height")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A2]", "a")),
+        ],
+        checks: &[
+            Check::Js("row 2 stands below the frozen row", r#"(() => {
+                const at = cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect();
+                return Math.abs(at('A2').top - at('A1').bottom) <= 2;
+            })()"#),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 679;
+const DIALOG_CASES: usize = 683;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30601,4 +30733,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("dotnet-add-in", 676),
     dialog_single_case("classic-pivot-fields", 677),
     dialog_single_case("classic-stop-macro", 678),
+    dialog_single_case("classic-pivot-menu", 679),
+    dialog_single_case("classic-alt-in-turn", 680),
+    dialog_single_case("classic-address-after-entries", 681),
+    dialog_single_case("classic-filter-undo", 682),
 ];

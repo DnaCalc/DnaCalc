@@ -36,12 +36,19 @@ pub fn name_box(session: Session) -> impl IntoView {
             let _ = stage.focus();
         }
     };
+    // The address stays as it was while the box has the keys: entries on their way still move the active cell, and a new
+    // text would no longer be selected, so typing would add to it.
+    let held = RwSignal::new(None::<String>);
     view! {
         <input class="dna-book-name" aria-label="Cell address" data-dnacalc="name-box"
             disabled=move || session.active().is_none()
-            prop:value=move || typed.get().unwrap_or_else(shown)
+            prop:value=move || typed.get().or_else(|| held.get()).unwrap_or_else(shown)
             on:input=move |event| typed.set(Some(event_target_value(&event)))
-            on:blur=move |_| typed.set(None)
+            on:focus=move |_| held.set(Some(untrack(shown)))
+            on:blur=move |_| {
+                typed.set(None);
+                held.set(None);
+            }
             // A click selects the whole address, so that typing replaces it; a click in typed text places the caret.
             on:click=move |event| if typed.with_untracked(Option::is_none) {
                 event_target::<leptos::web_sys::HtmlInputElement>(&event).select();
@@ -53,7 +60,10 @@ pub fn name_box(session: Session) -> impl IntoView {
                     dna_kit::dialogs::define_name::enter_name_box(session, text);
                     to_cells();
                 }
-                "Escape" => typed.set(None),
+                "Escape" => {
+                    typed.set(None);
+                    held.set(None);
+                }
                 _ => {}
             }/>
         <select class="dna-book-names" aria-label="Names" title="Names" data-dnacalc="name-list"

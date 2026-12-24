@@ -153,13 +153,13 @@ fn dc_1eqyi__retro_stands_with_the_grid_and_a_view_is_copied_under_a_new_name() 
         (menu["label"].as_str().unwrap().to_owned(), entries)
     };
     all(&page, &[("studio.new-view", json!("blank")), ("studio.try-on", Value::Null), (KEEP, Value::Null)]);
-    all(&page, &[("studio.new-view", json!("retro")), ("studio.try-on", Value::Null), (KEEP, Value::Null)]);
-    // Retro was made last and stands directly after the grid. The names are the ones on trial.
+    all(&page, &[("view.show", json!({ "id": "custom.retro" }))]);
+    // Retro comes with DNA Calc and stands directly after the grid. The names are the ones on trial.
     let (title, entries) = labels();
     assert_eq!((title.as_str(), &entries[..3]), ("Grid - Retro", &["Grid".to_owned(), "Grid - Retro".into(), "Blank".into()][..]));
     assert!(entries.contains(&"Customize Grid - Retro".to_owned()), "{entries:?}");
 
-    // A copy has its own name and ID, and the view it started as is as it was.
+    // What came with DNA Calc is changed in a copy, which has its own name and ID, and the view it started as is as it was.
     all(&page, &[("studio.copy-view", Value::Null), ("studio.try-on", Value::Null), (KEEP, Value::Null)]);
     assert_eq!(session.view().0, "custom.retro-copy");
     let (retro, copy) = (document(session, "custom.retro"), document(session, "custom.retro-copy"));

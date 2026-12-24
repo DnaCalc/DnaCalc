@@ -871,13 +871,13 @@
     background: var(--dna-ink);
     color: var(--dna-paper);
 }
-.dna-filter-menu { padding: 0; max-block-size: calc(100vh - 1px); max-inline-size: min(22rem, 100vw - 1px); overflow: auto; }
+/* The entries' border lies outside to the right too, which must not make it scroll sideways. */
+.dna-filter-menu { padding: 0; max-block-size: calc(100vh - 1px); max-inline-size: min(22rem, 100vw - 1px); overflow: hidden auto; }
 .dna-filter-menu:focus { outline: none; }
 /* The entries bring a border of their own, which lies outside. */
 .dna-filter-menu > .dna-form { margin: -1px; }
 /* The list below them has the ground of the entries. */
 .dna-filter-menu > div > .dna-form { --dna-bg: var(--dna-paper); }
-.dna-filter-choices { display: grid; gap: 0.25rem; padding: 0.25rem 0.55rem; }
 
 /* The draft's one in-cell editor waits here while its cell is not drawn; its cell's slot adopts it. */
 .dna-editor-park { position: absolute; inset: 0 auto auto 0; inline-size: 0; block-size: 0; overflow: hidden; }
@@ -1550,14 +1550,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-deck-ribbon { flex: 1 0 100%; padding: 0; border: 0; background: none; }
 
 /* Manage views. */
-.dna-arrange { flex-basis: min(36rem, 55vw); overflow: auto; }
-.dna-arrange table { inline-size: 100%; border-collapse: collapse; }
-.dna-arrange :is(th, td) { padding: var(--dna-gap-1) var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); text-align: start; }
-.dna-arrange td small { display: block; color: var(--dna-ink-2); }
-.dna-arrange td:nth-child(4) { white-space: nowrap; }
-.dna-arrange fieldset { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); margin-block: var(--dna-gap-2); border: 1px solid var(--dna-line); }
-.dna-arrange fieldset label { inline-size: 100%; }
-.dna-arrange-end { display: flex; gap: var(--dna-gap-2); margin-block-start: var(--dna-gap-2); }
+.dna-arrange { flex-basis: min(36rem, 55vw); overflow: auto; padding: 0; }
 
 /* The Quick Access Toolbar (dc-sun2w): in the title bar, or in a row of its own under the ribbon. */
 /* The toolbar asks for the room of all its buttons (the bar measures it) and gives way when the row is too narrow;

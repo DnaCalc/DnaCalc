@@ -3010,6 +3010,24 @@
    "kind": "button",
    "command": "classic.move-pivot"
   },
+  "PivotTableEditDataSource": {
+   "kind": "split",
+   "command": "classic.pivot-source"
+  },
+  "PivotTableChangeDataSource": {
+   "kind": "button",
+   "command": "classic.pivot-source"
+  },
+  "PivotTableFieldSettings": {
+   "kind": "button",
+   "command": "grid.pivot-field-settings",
+   "state": "pivot"
+  },
+  "PivotTableShowDetails": {
+   "kind": "button",
+   "command": "grid.pivot-show-details",
+   "state": "pivot"
+  },
   "PivotClearAll": {
    "kind": "button",
    "command": "grid.pivot-clear",
