@@ -670,6 +670,12 @@ impl Board {
         self.focus_at(id, (0, -1))
     }
 
+    /// The same for a text field, with all of its text chosen also when it had the focus already.
+    pub fn choose_text(&mut self, id: &str) -> Result<Vec<Event>> {
+        let length = self.form.controls.iter().find(|control| control.id == id).and_then(line_length);
+        self.focus_at(id, (0, length.unwrap_or(-1)))
+    }
+
     /// Where the insertion point of the text field with the focus is, and how much of the text is chosen.
     fn selection(&self) -> Result<Option<(i32, i32)>> {
         let listed = calc_form_drawing::controls(&self.runtime.ask("Described")?)?;
@@ -1493,6 +1499,10 @@ mod tests {
         fewer.controls.retain(|control| control.id != "unseen");
         board.update(&fewer, look).unwrap();
         assert_eq!(board.selection().unwrap(), Some((4, 0)));
+        board.focus("text").unwrap();
+        assert_eq!(board.selection().unwrap(), Some((4, 0)), "it had the focus, so the insertion point stays");
+        board.choose_text("text").unwrap();
+        assert_eq!(board.selection().unwrap(), Some((0, 4)));
         // The spin arrows take no focus; after the list comes the drop-down.
         board.focus("list").unwrap();
         assert_eq!(board.key("keydown", 40, 0).unwrap(), [Event::Changed { id: "list".into(), value: Value::Rows(vec![2]) }]);

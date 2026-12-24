@@ -21,6 +21,7 @@ pub struct Handle {
 #[derive(Clone, Debug, PartialEq)]
 enum Move {
     To(String),
+    Text(String),
     Beside(Option<String>, bool),
 }
 
@@ -34,6 +35,11 @@ impl Handle {
     /// Give a control the focus, and the page's focus to the form.
     pub fn focus(self, id: &str) {
         self.wanted.set(Some(Move::To(id.into())));
+    }
+
+    /// Give a text field the focus with all of its text chosen, also when it has the focus already.
+    pub fn choose_text(self, id: &str) {
+        self.wanted.set(Some(Move::Text(id.into())));
     }
 
     /// Give the focus to the next control after `id`, or the one before it, as the Tab key does.
@@ -331,6 +337,7 @@ pub fn FormView(
         let moved = match live.try_borrow_mut() {
             Ok(mut live) => match &wanted {
                 Move::To(id) => live.board.focus(id),
+                Move::Text(id) => live.board.choose_text(id),
                 Move::Beside(id, forwards) => live.board.focus_beside(id.as_deref(), *forwards),
             }
             .and_then(|events| live.show().map(|()| (events, live.board.focused().ok().flatten()))),

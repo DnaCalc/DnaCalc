@@ -20539,7 +20539,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("", "\u{e007}"),
             Action::Wait(Check::Absent("[data-dnacalc=entry-message]")),
             Action::Wait(Check::Js("the entry stays, and has the keys", "document.activeElement.matches('[data-prompt-text]') && document.activeElement.value === 'many'")),
-            Action::Into("[data-prompt-text]", "12"),
+            // The entry is selected, so typing replaces it (Excel 16.0.20625).
+            Action::KeyChord("", "1"),
+            Action::KeyChord("", "2"),
             Action::KeyChord("", "\u{e007}"),
             Action::Wait(Check::Text("#dna-prompt-text", "Which cells?")),
             Action::Wait(Check::Text("[data-prompt=application-input] h2", "Input")),
