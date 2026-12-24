@@ -4080,6 +4080,20 @@ fn ets_gaps_of_very_many_steps() {
     error(forecast(&[1.0, 2.0, 3.0, 1e12, 2e12]), Num);
 }
 
+/// The step of a timeline can be below the smallest normal number (Excel 16.0.20625, dc-mdn6p.12).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_stat_gives_a_subnormal_step() {
+    let unit = f64::MIN_POSITIVE;
+    let step = call("FORECAST.ETS.STAT", vec![
+        col(&[10.0, 12.0, 15.0, 14.0]),
+        col(&[unit, 1.5 * unit, 2.0 * unit, 2.5 * unit]),
+        n(8.0),
+        n(0.0),
+    ]);
+    exact(step, 0.5 * unit);
+}
+
 /// Times past the double range (Excel 16.0.20625, sweep280 fx-fn-pe5-1; A1:A6 = 10, 12, 15, 14, 18,
 /// 21, C7 = ROUND(8E+307*2,-308), C8 = -C7): no comparison orders such a time, its reading shares
 /// the slot of the reading before it (the next one's when first), the other intervals must anchor
@@ -4110,6 +4124,8 @@ fn ets_times_past_the_double_range() {
     error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[1.0, 0.0, 3.0, 4.0], &[(1, false)])]), Num);
     error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 0.0, 4.0], &[(0, false), (2, false)])]), Num);
     error(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 0.0], &[(0, true), (3, false)])]), Num);
+    // Times C7, 2, 3, 4: the first two readings share a slot.
+    exact(call("FORECAST.ETS", vec![n(5.0), four(), timeline(&[0.0, 2.0, 3.0, 4.0], &[(0, false)])]), w(0x403025601797cc3a));
     // =FORECAST.ETS(7,VSTACK(A1:A2,C7,A3,A5:A6),VSTACK(1,2,3,3,5,6),0,1,4): MAX keeps C7.
     let values = arr_values(
         [n(10.0), n(12.0), past(false), n(15.0), n(18.0), n(21.0)].into_iter().map(|v| vec![v]).collect(),

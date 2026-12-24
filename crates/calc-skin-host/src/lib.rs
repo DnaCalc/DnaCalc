@@ -2704,16 +2704,23 @@ impl Connection {
                 state.macros.mode(),
             )
         };
-        let file = self.host.borrow_mut().macros.take_file(&name, &bytes);
+        let source = calc_host::MemorySource::new(bytes.clone());
+        let source = match self.take_open_password() {
+            Some(password) => source.with_password(password),
+            None => source,
+        };
         let mut session = calc_host::HostSession::open_named(
-            std::sync::Arc::new(calc_host::MemorySource::new(bytes)),
+            std::sync::Arc::new(source),
             &calc_host::OpenPolicy::default(),
             options,
             &name,
         )
-        .map_err(|error| Refusal::Excel {
-            reason: format!("{error:?}"),
+        .map_err(|error| match error {
+            calc_host::OpenFailure::Package(calc_host::OpenError::PasswordRequired) => Refusal::PasswordNeeded,
+            calc_host::OpenFailure::Package(calc_host::OpenError::WrongPassword) => Refusal::WrongPassword,
+            error => Refusal::Excel { reason: format!("{error:?}") },
         })?;
+        let file = self.host.borrow_mut().macros.take_file(&name, &bytes);
         if let Some((path, _)) = &file {
             session.set_file_location(path.clone());
         }
