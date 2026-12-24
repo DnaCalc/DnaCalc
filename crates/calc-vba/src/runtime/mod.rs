@@ -574,10 +574,10 @@ fn validate_project_modules(
                 .first_spelling;
             if name.len() >= prefix.len()
                 && name.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
-                && !crate::descriptor::is_delivered_document_event(source, &name[prefix.len()..])
+                && crate::descriptor::is_undelivered_document_event(source, &name[prefix.len()..])
             {
                 return Err(Error::UnsupportedSignature(format!(
-                    "document procedure {name} has an unsupported automatic-event prefix (dc-hsa5.12)"
+                    "document procedure {name} handles an Excel event that is not raised here (dc-hsa5.12)"
                 )));
             }
         }
