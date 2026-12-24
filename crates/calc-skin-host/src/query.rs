@@ -468,7 +468,7 @@ fn bound_input(state: &State, bound: &Bound) -> Result<query::BoundInputFacts, R
                 crate::names::constant_formula(entry)
                     .and_then(|formula| crate::names::prepare(state, scope.clone(), &calc_skin::NameChange::SetFormula {
                         name: name.clone(), formula, comment: None,
-                    }))
+                    }, &[]))
                     .is_ok()
             });
             Ok(query::BoundInputFacts {
