@@ -64,6 +64,12 @@ pub struct Visit {
     pub excel_seconds: f64,
     pub seconds: f64,
     pub note: String,
+    /// The behaviours this visit settled first. None for a visit from before they were counted.
+    #[serde(default)]
+    pub gained: Option<usize>,
+    /// What makes the function hard ([`super::traits`]).
+    #[serde(default)]
+    pub traits: Vec<String>,
 }
 
 pub struct Store {

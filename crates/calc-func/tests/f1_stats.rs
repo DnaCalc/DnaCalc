@@ -3006,7 +3006,7 @@ fn ets_a_season_of_five_is_found_from_a_period_of_four() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_seasons_agree_with_excels() {
-    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 1016), (include_str!("fixtures/ets-season-ties.tsv"), 38)] {
+    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 1077), (include_str!("fixtures/ets-season-ties.tsv"), 40)] {
         let agreeing = rows
             .lines()
             .filter(|row| {

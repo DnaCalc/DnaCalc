@@ -55,6 +55,7 @@ static LRESULT CALLBACK frame(HWND h, UINT m, WPARAM w, LPARAM l) {
         MoveWindow(sheet, 0, 0, x - 290, y, TRUE);
         MoveWindow(pane, x - 280, 0, 280, y, TRUE);
     }
+    if (m == WM_SETFOCUS) SetFocus(sheet);
     if (m == WM_DESTROY || m == WM_TIMER) { PostQuitMessage(0); return 0; }
     return DefWindowProcW(h, m, w, l);
 }

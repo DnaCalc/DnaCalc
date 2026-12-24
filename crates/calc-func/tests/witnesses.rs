@@ -2491,7 +2491,7 @@ fn ets_timelines_and_seasons_at_their_limits() {
         (include_bytes!("fixtures/fb1-FORECAST.ETS.json").as_slice(), 136),
         (include_bytes!("fixtures/fb1-FORECAST.ETS.CONFINT.json"), 51),
         (include_bytes!("fixtures/fb1-FORECAST.ETS.STAT.json"), 986),
-        (include_bytes!("fixtures/fb1-FORECAST.ETS.SEASONALITY.json"), 393),
+        (include_bytes!("fixtures/fb1-FORECAST.ETS.SEASONALITY.json"), 382),
     ] {
         let (rows, different) = excel_differences(rows);
         assert!(different.len() <= most, "{} of {rows} answers are not Excel's", different.len());

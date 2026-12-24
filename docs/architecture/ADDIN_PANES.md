@@ -32,6 +32,26 @@ What must be different from a common WebView2 pane:
 A message of the page runs a command of the add-in, so the workbook can be read and changed in it. A long page or message
 goes in pieces of 32,767 characters, which HtmlPane.cs does.
 
+## CalcForms panes
+
+`crates/calc-form-pane/dotnet/FormPane.cs` is one source for both programs. `OrderPane` is a small example, `Data` a whole
+add-in: worksheet functions over a SQLite database, and a pane that writes them. An author derives a class from
+`FormPane`, draws the form from its own fields in `Draw`, and changes the fields in `Happened`. After each event the form is
+drawn again, and only what differs changes on the screen.
+
+What moves without a change:
+- all of the form and its events. There is no designer and no file for the form: places are given in points;
+- C# that changes the workbook, inside `InCommand`. It may use `ExcelReference` and `XlCall`, or
+  `ExcelDnaUtil.Application`. For that, the page's build needs the library that `cargo xtask object-library` writes.
+
+What to know:
+- The controls are the common ones: label, text field, button, check box, drop-down, list with columns, and those that
+  `apps/dna-forms/src/wire.rs` names. There is no picture or chart: a web page pane has those.
+- The keys stay in the pane while it has the focus. Escape gives them back to the sheet.
+- A change that an add-in makes in Excel empties Excel's undo list, from a pane as from any command.
+- In Excel, a form that is higher than the pane isn't scrolled. In DNA Calc it is.
+- `CalcFormsPane.dll` is 24 MB. In the page the library is there already, and a pane shows in about 0.1 seconds.
+
 ## Office Add-ins
 
 DNA Calc has an Office.js of its own (`crates/calc-office-js`). An add-in is a .zip with its manifest and files. A file that

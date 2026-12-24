@@ -1233,6 +1233,17 @@ pub(super) fn plan(
     // package gains, as (part, content type).
     let mut relationships_added: Vec<(&str, String)> = Vec::new();
     let mut overrides: Vec<(String, &str)> = Vec::new();
+    // Excel refuses lists of complements that DNA Calc once wrote (dc-sdceu), so any save repairs them.
+    let bags_part = load::workbook_part_of(package, workbook_part, crate::load::checkboxes::RELATIONSHIP)
+        .map_err(|error| load_refusal(workbook_part, error))?;
+    let bags_repaired = match &bags_part {
+        // Only an XML save writes these lists; a binary one keeps its own records.
+        Some(part) if literal_calls => super::checkboxes::repaired(&read_part(package, part)?)?,
+        _ => None,
+    };
+    if let Some((part, bytes)) = bags_part.as_ref().zip(bags_repaired) {
+        out.rewritten.insert(part.clone(), bytes);
+    }
     if base.definitions().styles() != model.definitions().styles() {
         // Formats that became checkboxes name a complement of the workbook's feature property bags.
         let (held, now) = (base.definitions().styles(), model.definitions().styles());
@@ -1242,9 +1253,12 @@ pub(super) fn plan(
         if cells || differential {
             use super::checkboxes::{CONTENT_TYPE, new_part, with_checkbox};
             use crate::load::checkboxes::{COMPLEMENTS, DIFFERENTIAL, RELATIONSHIP, read_bags};
-            let part = load::workbook_part_of(package, workbook_part, RELATIONSHIP).map_err(|error| load_refusal(workbook_part, error))?;
+            let part = bags_part;
             let (name, mut xml) = match &part {
-                Some(part) => (part.clone(), read_part(package, part)?),
+                Some(part) => {
+                    let xml = read_part(package, part)?;
+                    (part.clone(), match out.rewritten.get(part) { Some(bytes) => xml.with_bytes(bytes.clone()), None => xml })
+                }
                 None => {
                     let (name, target) = new_part_name(package, workbook_part, "featurePropertyBag/featurePropertyBag");
                     relationships_added.push((RELATIONSHIP, target));
