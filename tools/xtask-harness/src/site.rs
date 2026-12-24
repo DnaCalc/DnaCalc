@@ -609,6 +609,7 @@ fn pack(
     };
     let dir = base.join(&release);
     let _ = fs::remove_dir_all(&dir);
+    add_small_copies(&staged_assets)?;
     let id = copy_assets(&staged_assets, &dir)?;
     let prefix = format!("/assets/{id}");
     let version = workspace_version(ws)?;
@@ -744,6 +745,54 @@ fn stage_app(ws: &Workspace, app: &App, out: &Path) -> Result<String, String> {
     let page = fs::read_to_string(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
     fs::remove_file(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
     Ok(page)
+}
+
+/// The smallest asset that gets a ready-compressed copy; the server compresses the others as it sends them.
+const SMALL_COPY_FROM: usize = 64 * 1024;
+
+/// Puts a Brotli copy beside every large program, script and stylesheet: at its strongest, which takes minutes
+/// and so can't be done while a browser waits. Two thirds of what gzip makes of the programs.
+fn add_small_copies(staged: &Path) -> Result<(), String> {
+    let mut large = Vec::new();
+    for name in files_under(staged)? {
+        if [".wasm", ".js", ".css"].iter().any(|end| name.ends_with(end)) {
+            let bytes = read(&staged.join(&name))?;
+            if bytes.len() >= SMALL_COPY_FROM {
+                large.push((name, bytes));
+            }
+        }
+    }
+    std::thread::scope(|scope| {
+        let running: Vec<_> = large
+            .iter()
+            .map(|(name, bytes)| {
+                scope.spawn(move || {
+                    let small = brotli_copy(bytes).map_err(|e| format!("{name}: {e}"))?;
+                    println!("SITE {name}: {} bytes, {} as sent", bytes.len(), small.len());
+                    write(&staged.join(format!("{name}{}", app::BROTLI)), &small)
+                })
+            })
+            .collect();
+        running
+            .into_iter()
+            .try_for_each(|one| one.join().map_err(|_| "compressing an asset panicked".to_owned())?)
+    })
+}
+
+/// `bytes` compressed with Brotli, read back and compared.
+fn brotli_copy(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let params = brotli::enc::BrotliEncoderParams {
+        quality: 11,
+        // The largest window every browser reads.
+        lgwin: 24,
+        size_hint: bytes.len(),
+        ..Default::default()
+    };
+    let mut small = Vec::new();
+    brotli::BrotliCompress(&mut &bytes[..], &mut small, &params).map_err(|e| e.to_string())?;
+    let mut back = Vec::with_capacity(bytes.len());
+    brotli::BrotliDecompress(&mut &small[..], &mut back).map_err(|e| e.to_string())?;
+    if back == bytes { Ok(small) } else { Err("the compressed copy does not give the file back".to_owned()) }
 }
 
 fn copy_assets(staged: &Path, release: &Path) -> Result<String, String> {
@@ -1244,8 +1293,13 @@ fn to_this_machine(url: &str) -> Result<String, String> {
 /// GETs `url` with curl (no compression asked for, so the bytes are the file's). `direct` asks
 /// the web server of this machine.
 fn fetch(url: &str, direct: bool) -> Result<Fetched, String> {
+    fetch_with(url, direct, &[])
+}
+
+/// [`fetch`] with more arguments for curl.
+fn fetch_with(url: &str, direct: bool, more: &[&str]) -> Result<Fetched, String> {
     let mut curl = Command::new("curl");
-    curl.args(["-sS", "-i", "--http1.1", "--max-time", "60"]);
+    curl.args(["-sS", "-i", "--http1.1", "--max-time", "60"]).args(more);
     if direct {
         curl.args(["--noproxy", "*", "--resolve", &to_this_machine(url)?]);
     }
@@ -1311,6 +1365,7 @@ fn verify(
         ));
     }
     let mut checked = 0;
+    let mut uncompressed = 0;
     let files = record["files"]
         .as_object()
         .ok_or("build.json has no files map")?;
@@ -1358,7 +1413,8 @@ fn verify(
                 .trim()
                 .to_ascii_lowercase()
         };
-        if essence(served) != essence(want) {
+        // Caddy names no type for a .br asked for by its own name, which no page does.
+        if essence(served) != essence(want) && !name.ends_with(app::BROTLI) {
             failures.push(format!("{path}: content type {served:?}, not {want:?}"));
         }
         for (header, value) in headers.for_path(&path) {
@@ -1370,6 +1426,23 @@ fn verify(
                 None => failures.push(format!("{path}: no {header} header")),
             }
         }
+        // Asked as a browser asks: the ready-compressed copy, still under the file's own type.
+        let small = format!("{name}{}", app::BROTLI);
+        if let Some(expected) = files.get(&small).and_then(|f| f["sha256"].as_str()) {
+            match fetch_with(&format!("{base}{path}"), direct, &["-H", "Accept-Encoding: br"]) {
+                Err(e) => failures.push(e),
+                Ok(got) if got.header("content-encoding") != Some("br") => uncompressed += 1,
+                Ok(got) => {
+                    if sha256_hex(&got.body) != expected {
+                        failures.push(format!("{path}: the compressed bytes are not build.json's"));
+                    }
+                    let served = got.header("content-type").unwrap_or_default();
+                    if essence(served) != essence(want) {
+                        failures.push(format!("{path}: compressed, its content type is {served:?}, not {want:?}"));
+                    }
+                }
+            }
+        }
         if content_site {
             discovery.remember(&path, &name, got.body, &mut failures);
         }
@@ -1377,6 +1450,10 @@ fn verify(
     }
     if content_site {
         discovery.check(&mut failures);
+    }
+    // Not a failure: a proxy in front may choose another compression, and the site works either way.
+    if uncompressed > 0 {
+        println!("SITE verify: {uncompressed} files have a Brotli copy that {base} does not send; is deploy/caddy/sites.caddy installed?");
     }
     if failures.is_empty() {
         println!(
@@ -1821,6 +1898,13 @@ mod tests {
     }
 
     /// Native-only: reads the repository's own snippet from the file system.
+    #[test]
+    fn a_large_asset_gets_a_copy_that_reads_back() {
+        let text = "the same line again and again\n".repeat(4000);
+        let small = brotli_copy(text.as_bytes()).unwrap();
+        assert!(small.len() < 200, "{}", small.len());
+    }
+
     #[test]
     fn the_snippet_gives_each_path_its_headers() {
         let text = include_str!("../../../deploy/caddy/headers.caddy");

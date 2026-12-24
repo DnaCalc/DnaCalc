@@ -14,7 +14,11 @@ dnacalc.com {
 	@bad_methods not method GET HEAD
 	respond @bad_methods 405
 
-	file_server
+	# `site pack` puts a strongly compressed .br copy beside each large program and script. A browser that
+	# reads Brotli gets that; the `encode` block of headers.caddy compresses everything else.
+	file_server {
+		precompressed br
+	}
 }
 
 www.dnacalc.com {
