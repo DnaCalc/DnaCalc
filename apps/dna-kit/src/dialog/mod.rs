@@ -7,6 +7,7 @@ mod frame;
 pub mod layout;
 pub mod model;
 mod prompt;
+mod question;
 
 pub(crate) use frame::{complete, open_with_target};
 pub use frame::{

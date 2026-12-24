@@ -2,8 +2,8 @@
 //! says what the person did. Some fields are drawn by the page, in room that the form leaves free.
 
 use super::controls::{self, Asked};
-use super::frame::{Family, Host, cancel, control, focus_of, key_input, read};
-use super::layout::{Layout, Sizes, layout};
+use super::frame::{Family, Host, cancel, custom, focus_of, key_input, read};
+use super::layout::{Layout, Part, Sizes, layout};
 use super::model::{FieldId, Focus, KeyAction, Kind};
 use crate::Session;
 use dna_forms::{Event, Form, FormView, Handle};
@@ -15,11 +15,15 @@ const POINTS: f32 = 0.75;
 
 /// Whether the page draws this kind of field, in a hole of the form.
 fn drawn_by_page(kind: &Kind) -> bool {
-    matches!(kind, Kind::Custom | Kind::Color { .. } | Kind::Palette { .. })
+    matches!(kind, Kind::Custom)
 }
 
 fn hole_element(host: Host, id: &str) -> Option<web_sys::Element> {
     host.element.get_untracked()?.query_selector(&format!("[data-dialog-hole='{id}']")).ok().flatten()
+}
+
+fn more_colors(host: Host, id: FieldId) -> Option<web_sys::HtmlElement> {
+    host.element.get_untracked()?.query_selector(&format!("[data-field-more='{id}']")).ok().flatten()?.dyn_into().ok()
 }
 
 /// What can take the focus in a hole, in the order of the page.
@@ -113,7 +117,7 @@ fn hole(session: Session, host: Host, family: &'static Family, handle: Handle, r
     let off = move || !(host.ready.get() && !host.applying(session));
     view! {
         <fieldset class="dna-dialog-hole" data-dialog-hole=id disabled=off on:keydown=keydown>
-            <div class="dna-dialog-hole-inside" node_ref=inside>{control(session, host, family, field)}</div>
+            <div class="dna-dialog-hole-inside" node_ref=inside>{custom(session, host, family, field)}</div>
         </fieldset>
     }.into_any()
 }
@@ -187,6 +191,11 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         Asked::Change(id, value) => host.change(id, value),
         Asked::Switch(id) => host.switch(id),
         Asked::Press(id) => host.press(session, id),
+        Asked::MoreColors(id) => {
+            if let Some(more) = more_colors(host, id) {
+                more.click();
+            }
+        }
         Asked::Show(tab) => host.state.update(|state| {
             if let Some(state) = state {
                 state.show(tab);
@@ -245,12 +254,36 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
     };
     // Single properties: the page's policy allows no style attribute.
     let points = |of: fn(&Layout) -> f32| move || placed.with(|placed| placed.as_ref().map(|placed| format!("{}pt", of(placed))));
+    // The browser's own color dialog, for More Colors, opens at the field.
+    let more = move || seen.with(|seen| {
+        let spec = &seen.as_ref()?.0;
+        let colors = spec.tabs.iter().flat_map(|tab| &tab.fields)
+            .filter(|field| matches!(field.kind, Kind::Color { .. } | Kind::Palette { .. })).map(|field| field.id);
+        Some(colors.map(|id| {
+            let place = move |of: fn(super::layout::Rect) -> f32| move || placed.with(|placed| {
+                let one = placed.as_ref()?.panels.iter().flatten()
+                    .find(|one| one.field == Some(id) && matches!(one.part, Part::Color | Part::Palette))?;
+                Some(format!("{}pt", of(one.at)))
+            });
+            view! {
+                <input type="color" class="dna-dialog-more-colors" data-field-more=id tabindex="-1" aria-hidden="true"
+                    style:left=place(|at| at.x) style:top=place(|at| at.bottom())
+                    prop:value=move || format!("#{}", read(session, |state| state.choice(id).and_then(controls::digits).map(str::to_owned))
+                        .flatten().unwrap_or_else(|| "000000".into()))
+                    on:input=move |event| {
+                        let value = event_target_value(&event);
+                        host.change(id, super::model::Value::Choice(Some(value.trim_start_matches('#').to_ascii_uppercase())));
+                    }/>
+            }
+        }).collect_view())
+    });
     let shown = Memo::new(move |_| form.with(|form: &Form| !form.controls.is_empty()));
     view! {
         <div class="dna-dialog-form" style:width=points(|at| at.width) style:height=points(|at| at.height) on:keydown=keydown>
             <Show when=move || shown.get()>
                 <FormView form=form handle=handle on_event=on_event on_key=on_key hole=holes.clone()/>
             </Show>
+            {more}
             <div class="dna-dialog-lines" style:left=points(|at| at.message.x) style:top=points(|at| at.message.y)
                 style:width=points(|at| at.message.width) style:height=points(|at| at.message.height)>
                 <p class="dna-dialog-status" role="status" data-dnacalc="dialog-status">{waiting}</p>
