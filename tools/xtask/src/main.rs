@@ -13,6 +13,7 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "check" => xtask::check::run(rest),
         Some((command, rest)) if command == "prune" => xtask::prune::run(rest),
         Some((command, rest)) if command == "nightly" => xtask::nightly::run(rest),
+        Some((command, rest)) if command == "libraries" => xtask::libraries::run_command(rest),
         Some((command, rest)) if command == "health" => xtask::health::run(rest),
         Some((command, rest)) if command == "refusal-owners" => xtask::refusal_owners::run(rest),
         Some((command, rest)) if command == "fuzz" && rest.first().is_some_and(|a| a == "smart") => {

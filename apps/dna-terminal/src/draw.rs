@@ -326,6 +326,10 @@ fn write(
     if wide > room {
         // Text that runs on keeps the ground of the cells under it.
         style.bg = None;
+        if style.add_modifier.contains(Modifier::REVERSED) {
+            // Its color was the ground's, not the text's.
+            style.fg = None;
+        }
         style.add_modifier -= Modifier::REVERSED | Modifier::DIM;
     }
     put(out, x, y, (from + width).saturating_sub(x), cut(&text.text, width.into()), style);

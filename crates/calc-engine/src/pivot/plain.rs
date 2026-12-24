@@ -469,7 +469,8 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
     let bad = |why: &str| refusal(&table.part, why);
     let on = |name: &str, default: bool| truthy(table.attributes.get(name), default);
     if table.fields.len() != cache.fields.len()
-        || on("gridDropZones", false)
+        // The classic layout is measured with fields on both axes and one value field, where it is the ordinary one.
+        || on("gridDropZones", false) && (table.data_fields.len() != 1 || table.row_fields.is_empty() || table.column_fields.is_empty())
         || !cache.calculated_items.is_empty()
         || cache.fields.iter().any(|field| field.attributes.contains_key("formula"))
         || table.fields.iter().any(|field| field.items.iter().any(|item| item.missing || item.calculated))
@@ -724,8 +725,6 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
             cells.insert((label_row + place, column), plain_text(caption));
         }
     }
-    // A caption for empty cells shows as zero in the cells themselves.
-    let missing_as_zero = table.attributes.contains_key("missingCaption") && on("showMissing", true);
     for (at, line) in row_lines.iter().enumerate() {
         let row = header + at as u32;
         for &(level, group) in &line.labels {
@@ -757,8 +756,8 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
                     return Err(bad("This input for a chosen subtotal is not modelled"));
                 }
                 cells.insert(at, total.result(kind));
-            } else if missing_as_zero {
-                cells.insert(at, CalcValue::number(0.0));
+            } else if let Some(shown) = super::render::empty_cell(table, function.unwrap_or(&data.subtotal)) {
+                cells.insert(at, shown);
             }
             if let Some(format) = data.attributes.get("numFmtId") {
                 formats.insert(at, format.parse().map_err(|_| bad("Invalid value-field number format"))?);
