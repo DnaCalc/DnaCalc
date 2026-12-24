@@ -880,15 +880,28 @@ impl HostState {
 
     /// Return the shape rectangle as left, top, width and height in points.
     ///
-    /// Cell-based shapes use their stored transform. Absolute shapes use their anchor.
+    /// Cell-based shapes use their stored transform. Absolute shapes use their anchor, and so does a shape of this session
+    /// that has moved with its cells.
     pub fn shape_rectangle(&self, sheet: SheetId, shape: &Shape) -> (f64, f64, f64, f64) {
         match shape.anchor {
-            ChartAnchor::TwoCell { .. } | ChartAnchor::OneCell { .. } => (
-                shape.offset.0 as f64 / EMU_PER_POINT,
-                shape.offset.1 as f64 / EMU_PER_POINT,
-                shape.extent.0 as f64 / EMU_PER_POINT,
-                shape.extent.1 as f64 / EMU_PER_POINT,
-            ),
+            ChartAnchor::TwoCell { .. } | ChartAnchor::OneCell { .. } => {
+                let stated = (
+                    shape.offset.0 as f64 / EMU_PER_POINT,
+                    shape.offset.1 as f64 / EMU_PER_POINT,
+                    shape.extent.0 as f64 / EMU_PER_POINT,
+                    shape.extent.1 as f64 / EMU_PER_POINT,
+                );
+                let on_cells = self.anchor_rectangle(sheet, &shape.anchor);
+                let on_cells = if quarter(shape.rotation) { swapped(on_cells) } else { on_cells };
+                let same = |a: f64, b: f64| (a - b).abs() < 0.01;
+                if !shape.made
+                    || same(stated.0, on_cells.0) && same(stated.1, on_cells.1) && same(stated.2, on_cells.2) && same(stated.3, on_cells.3)
+                {
+                    stated
+                } else {
+                    on_cells
+                }
+            }
             ChartAnchor::Absolute {
                 x,
                 y,
@@ -901,19 +914,8 @@ impl HostState {
                 height as f64 / EMU_PER_POINT,
             ),
         }
-        .pipe(|r| {
-            let _ = sheet;
-            r
-        })
     }
 }
-
-trait Pipe: Sized {
-    fn pipe<T>(self, f: impl FnOnce(Self) -> T) -> T {
-        f(self)
-    }
-}
-impl<T> Pipe for T {}
 
 /// How many connection sites a preset has (Excel, dc-piw0 Q7): a rectangle, rounded rectangle,
 /// text box and diamond 4, an oval 8, an isosceles triangle 6, a line or connector 2.

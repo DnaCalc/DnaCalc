@@ -462,6 +462,10 @@ pub(super) fn position_metadata_supported(
             else {
                 return Ok(false);
             };
+            // A query's part names its fields and no cell; any other part of a table may say where its cells stand.
+            if package.relationships_of(Some(target)).is_some_and(|own| own.items().iter().any(|own| !own.kind.ends_with("/queryTable"))) {
+                return Ok(false);
+            }
             if !ids.insert(rel.id.clone())
                 || !targets.insert(target.to_ascii_lowercase())
                 || package

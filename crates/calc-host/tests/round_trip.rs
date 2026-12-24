@@ -24225,10 +24225,6 @@ fn dc_p1ef1_15__worksheet_rows_and_columns_go_into_tables_with_calculated_column
     }
     assert_eq!(held(&book), before);
     assert_eq!(formula(&book, "A3"), "B3*2");
-    // A column that a formula names by its table can't be deleted yet; another one can.
-    assert!(enter(&mut book, at(s, "F1"), "=SUM(Sales[Amount])").accepted());
-    let refused = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 2, 1).unwrap()));
-    assert!(format!("{refused:?}").contains("TablePart"), "{refused:?}");
     step(&mut book, Axis::Columns, AxisChange::Delete, 1, 1);
     assert_eq!(held(&book).columns, ["Amount"]);
 }
@@ -24279,6 +24275,38 @@ fn dc_p1ef1_16__a_table_with_a_calculated_column_is_sorted_and_the_file_says_how
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(book.host().model().definitions().tables()[0].sorted.is_empty());
     assert_eq!(shown(&book)[0], number(10.));
+}
+
+/// The worksheet column of a table's column goes: what named it says `#REF!`, in the cells and in the calculated column
+/// (Excel 16.0.20625, dc-p1ef1.16).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_16__a_deleted_table_column_leaves_ref_where_it_was_named() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (a, text) in [("A1", "Item"), ("B1", "Amount"), ("C1", "Twice"), ("A2", "x"), ("B2", "5"), ("A3", "y"), ("B3", "9")] {
+        assert!(enter(&mut book, at(s, a), text).accepted());
+    }
+    let area = GridArea::new(at(s, "A1"), at(s, "C3")).unwrap();
+    assert!(table_action(&mut book, calc_host::TableChange::Create { area, name: "Sales".into() }).accepted());
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    let fill = calc_host::TableChange::CalculatedColumn { part: part.clone(), column: 3, formula: Some("=[@Amount]*2".into()) };
+    assert!(table_action(&mut book, fill).accepted());
+    assert!(enter(&mut book, at(s, "F1"), "=SUM(Sales[Amount])").accepted());
+    assert!(enter(&mut book, at(s, "F2"), "=SUM(Sales[[Item]:[Amount]])").accepted());
+    assert!(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 2, 1).unwrap())).accepted());
+    let text = |book: &HostSession, a| calc_host::search::entry_text(book.host().model().cell(at(s, a)));
+    let held = |book: &HostSession| ["B2", "B3", "E1", "E2"].map(|a| text(book, a));
+    let wanted = ["=#REF!*2", "=#REF!*2", "=SUM(#REF!)", "=SUM(#REF!)"];
+    assert_eq!(held(&book), wanted);
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert!(part_text(&saved, &part).contains(">#REF!*2</calculatedColumnFormula>"), "{}", part_text(&saved, &part));
+    let again = session(&saved);
+    assert_eq!(held(&again), wanted);
+    assert_eq!(again.host().model().definitions().tables()[0].columns, ["Item", "Twice"]);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(text(&book, "F1"), "=SUM(Sales[Amount])");
 }
 
 /// The chart, link and note of a table go with its rows, and a formula over whole columns, a hidden row below and a sheet
@@ -26360,7 +26388,6 @@ fn dc_971p_38__table_source_identities_relationships_and_unread_fields_refuse_at
             "<table ",
             "<table xmlns:v=\"urn:retained\" v:rowOrigin=\"2\" ",
         ),
-        ("</table>", "<sortState ref=\"A2:B3\"/></table>"),
         (" id=\"2\"", " id=\"1\""),
     ] {
         inputs.push(package_with_part_from(&saved, &part, |xml| {
@@ -26421,6 +26448,16 @@ fn dc_971p_38__table_source_identities_relationships_and_unread_fields_refuse_at
             header: true,
             revision: held.0.get(),
         }));
+        // A query's own part names its fields and no cell, so its table sorts.
+        if existing_wire_support::parse_zip(&bytes).entries.iter().any(|entry| entry.name == "xl/queryTables/retained.xml") {
+            assert!(result.accepted(), "{result:?}");
+            let mut kept = Vec::new();
+            book.save(&SavePolicy::default(), &mut kept).unwrap();
+            for part in [rels.as_str(), "xl/queryTables/retained.xml"] {
+                assert_eq!(part_text(&kept, part), part_text(&bytes, part));
+            }
+            continue;
+        }
         assert!(!result.accepted(), "{result:?}");
         assert_eq!(held, (book.host().revision(), book.history_depth()));
         assert_eq!(book.host().model().cell(at(s, "B2")), Some(&number(5.)));

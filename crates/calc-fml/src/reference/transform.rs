@@ -2578,28 +2578,32 @@ mod tests {
         assert_eq!(edit.cell(at(one, 1, 1)), Some(at(one, 1, 1)));
     }
 
-    /// dc-p1ef1.16: cells that move down leave whole columns alone, also where only some of them move; a range that
-    /// they would split still waits for Excel's answer.
+    /// dc-p1ef1.16: only a reference that lies wholly within the columns of the cells that move follows them. The answers
+    /// for B5:D5 are Excel 16.0.20625's.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn shifted_cells_leave_whole_columns_and_rows_alone() {
+    fn shifted_cells_take_only_the_ranges_within_their_columns_along() {
         let (catalog, one, _) = fixture();
         let at = |row, column| CellKey::new(one, row, column).unwrap();
-        let area = GridArea::new(at(3, 2), at(3, 4)).unwrap();
-        let (far, name) = (at(1, 9), false);
-        for (text, down, held) in [
-            ("VLOOKUP(H1,C:D,2,0)", true, true),
-            ("SUM(A:C)", true, true),
-            ("SUM(2:3)", false, true),
-            ("SUM(2:3)", true, false),
-            ("SUM(C:D)", false, false),
-            ("SUM(A1:C9)", true, false),
+        let area = GridArea::new(at(5, 2), at(5, 4)).unwrap();
+        let far = at(20, 9);
+        for (text, inserted, deleted) in [
+            ("A1:G12", None, None),
+            ("C5:F9", None, None),
+            ("$A$4:$C$4", None, None),
+            ("4:5", None, None),
+            ("C:D", None, None),
+            ("A5:G5", None, None),
+            ("F5:G9", None, None),
+            ("B5:D5", Some("B6:D6"), Some("#REF!")),
+            ("B4:D6", Some("B4:D7"), Some("B4:D5")),
+            ("B9:D9", Some("B10:D10"), Some("B8:D8")),
+            ("B1:D12", Some("B1:D13"), Some("B1:D11")),
         ] {
-            assert_eq!(shift_formula_supported(text, far, area, down, name, &catalog), held, "{text} {down}");
-            if held {
-                for insert in [true, false] {
-                    assert_eq!(transform_formula(text, far, &StructuralEdit::ShiftCells { area, down, insert }, &catalog), None, "{text}");
-                }
+            assert!(shift_formula_supported(text, far, area, true, false, &catalog), "{text}");
+            for (insert, wanted) in [(true, inserted), (false, deleted)] {
+                let edit = StructuralEdit::ShiftCells { area, down: true, insert };
+                assert_eq!(transform_formula(text, far, &edit, &catalog).as_deref(), wanted, "{text}");
             }
         }
     }
@@ -2686,7 +2690,7 @@ mod tests {
 }
 
 /// Checks the presently supported rectangular shift contract before any cells are changed.
-/// Partially intersecting ranges, whole-axis/3D references and relative defined names need
+/// 3D references and relative defined names need
 /// Excel readings before they can be transformed without guessing.
 pub fn shift_formula_supported(
     text: &str,
@@ -2761,21 +2765,14 @@ pub fn shift_formula_supported(
         if high < band_low || low > band_high || last < band_first {
             continue;
         }
-        // Cells that move down or up leave the columns of `A:A` what they are, and cells that move sideways the rows of
-        // `1:3`.
-        if if down { matches!(operand.shape, ReferenceShape::Columns { .. }) } else { matches!(operand.shape, ReferenceShape::Rows { .. }) } {
-            continue;
-        }
-        if low < band_low
-            || high > band_high
-            || matches!(
-                operand.shape,
-                ReferenceShape::Rows { .. } | ReferenceShape::Columns { .. }
-            )
-            // `[@Qty]` keeps its spelling where the cell moves with its table. The host refuses to move a part of a table.
-            || site.this_row && !(at.sheet() == area.sheet() && (band_low..=band_high).contains(&if down { at.column() } else { at.row() }))
-        {
+        // `[@Qty]` keeps its spelling where the cell moves with its table. The host refuses to move a part of a table.
+        if site.this_row && !(at.sheet() == area.sheet() && (band_low..=band_high).contains(&if down { at.column() } else { at.row() })) {
             return false;
+        }
+        // A range that reaches past the columns whose cells move down or up keeps its text, whole rows and columns too
+        // (Excel 16.0.20625, dc-p1ef1.16).
+        if low < band_low || high > band_high || matches!(operand.shape, ReferenceShape::Rows { .. } | ReferenceShape::Columns { .. }) {
+            continue;
         }
         if name
             && !matches!(

@@ -408,7 +408,7 @@ fn shifted_objects(
     let Some(places) = loaded.sheet_places(sheet) else {
         return refuse("the sheet has drawings or settings that could not be read");
     };
-    // What Excel does with an object or a setting there is not measured.
+    // The file's own objects have no place of their own in the model that could move.
     if host.current_areas(sheet, &places.objects).iter().any(|at| intersects(*at, tail)) {
         return refuse("a picture, shape, chart or control stands on cells that would move");
     }
@@ -416,11 +416,21 @@ fn shifted_objects(
         return refuse("a setting such as a sparkline or a data bar covers cells that would move");
     }
     let definitions = model.definitions();
-    let made = definitions.charts(sheet).iter().filter(|chart| chart.made).map(|chart| &chart.anchor)
-        .chain(definitions.shapes(sheet).iter().filter(|shape| shape.made).map(|shape| &shape.anchor));
-    if made.filter_map(|anchor| anchor_area(sheet, anchor)).any(|at| intersects(at, tail)) {
-        return refuse("a picture, shape, chart or control stands on cells that would move");
-    }
+    // An object that stands on the moving cells alone goes with them (Excel 16.0.20625). One that reaches past them stays;
+    // what Excel does there is not measured.
+    let axis = calc_doc_model::AxisEdit::new(
+        sheet,
+        if down { calc_doc_model::Axis::Rows } else { calc_doc_model::Axis::Columns },
+        if insert { calc_doc_model::AxisChange::Insert } else { calc_doc_model::AxisChange::Delete },
+        if down { area.first().row() } else { area.first().column() },
+        if down { area.last().row() - area.first().row() + 1 } else { area.last().column() - area.first().column() + 1 },
+    ).map_err(|error| format!("{error:?}"))?;
+    let carried = |anchor: &calc_doc_model::ChartAnchor, edit_as: Option<&str>| {
+        let at = anchor_area(sheet, anchor)?;
+        (tail.contains(at.first()) && tail.contains(at.last()))
+            .then(|| calc_doc_model::moved_anchor(axis, anchor, edit_as))?
+            .filter(|moved| moved != anchor)
+    };
     if definitions.auto_filter(sheet).is_some_and(|filter| intersects(filter.area, tail)) {
         return refuse("a filtered range is among the cells that would move");
     }
@@ -437,12 +447,27 @@ fn shifted_objects(
         }
     }
     let mut edits = Vec::new();
+    let mut shapes = definitions.shapes(sheet).to_vec();
+    let mut changed = false;
+    for shape in shapes.iter_mut().filter(|shape| shape.made) {
+        if let Some(anchor) = carried(&shape.anchor, shape.edit_as.as_deref()) {
+            shape.anchor = anchor;
+            changed = true;
+        }
+    }
+    if changed {
+        edits.push(CellEdit::Shapes { sheet, shapes });
+    }
     let mut known = BTreeSet::new();
     for (on, charts) in definitions.all_charts() {
         let mut charts = charts.to_vec();
         let mut changed = false;
         for chart in &mut charts {
             let made = chart.made;
+            if made && on == sheet && let Some(anchor) = carried(&chart.anchor, chart.edit_as.as_deref()) {
+                chart.anchor = anchor;
+                changed = true;
+            }
             for formula in chart.formulas_mut() {
                 known.insert(formula.clone());
                 if let Some(text) = shifted(formula)? {
