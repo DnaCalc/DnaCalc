@@ -1075,7 +1075,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
             let review = reviews.remove(&at).map(|notes| Box::new(cell_review(&notes, &mut review_bytes)));
             let sparkline = sparklines.remove(&at);
             (visible || sparkline.is_some() || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
-                let mut cell = show_cell_with(state, projected, style.as_ref(), look.as_ref());
+                let mut cell = show_cell_with(state.session().host(), projected, style.as_ref(), look.as_ref());
                 cell.hyperlink = hyperlink;
                 cell.review = review;
                 if sparkline.is_some() {
@@ -1336,19 +1336,18 @@ fn dress_font(font: &mut CellFontEffects, look: &calc_host::CellLook) {
 }
 
 pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCell {
-    show_cell_with(state, projected, None, None)
+    show_cell_with(state.session().host(), projected, None, None)
 }
 
 /// The cell as `table`, the style of its table, and `look`, its conditional formats, dress it.
 fn show_cell_with(
-    state: &State,
+    host: &calc_host::HostState,
     projected: &ProjectedCell,
     table: Option<&calc_host::StyleLook>,
     look: Option<&calc_host::CellLook>,
 ) -> WorkbookCell {
-    let held = state.session(); let host = held.host();
     let at = projected.at();
-    let (value, mut provenance) = shown_value(state, projected.value());
+    let (value, mut provenance) = shown_value_for(host, projected.value());
     // Only what the person sees: sorting, for one, takes a saved value as it is.
     if provenance == Provenance::AsSaved
         && host.calc_mode() == calc_host::CalcMode::Manual
@@ -2064,10 +2063,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::AutomaticRowContents { sheet } => {
             let area = GridArea::full_sheet(checked_sheet(host, *sheet)?);
-            query::AutomaticRowContents::encode(&fit_contents(state, area, true, true, &[], &mut meter)?)?
+            query::AutomaticRowContents::encode(&fit_contents(state.session().host(), area, true, true, &[], &mut meter)?)?
         }
         WorkbookQuery::AutoFitContents { area, rows, bands } => {
-            query::AutoFitContentsFor::encode(&fit_contents(state, grid_area(*area)?, *rows, false, bands, &mut meter)?)?
+            query::AutoFitContentsFor::encode(&fit_contents(state.session().host(), grid_area(*area)?, *rows, false, bands, &mut meter)?)?
         }
         WorkbookQuery::Formula { at } => {
             let at = cell(*at)?;
@@ -2730,23 +2729,8 @@ fn outline_bands(
         .collect()
 }
 
-fn fit_contents(
-    state: &State,
-    target: GridArea,
-    rows: bool,
-    automatic: bool,
-    bands: &[(u32, u32)],
-    meter: &mut QueryWork,
-) -> Result<AutoFitContents, Refusal> {
-    let held = state.session(); let host = held.host();
-    let sheet = checked_sheet(host, Sheet::of(target.sheet()))?;
-    let geometry = geometry(host, sheet);
-    let unsupported = |what: &str| unavailable("dc-s2xup", what);
-    let label = if rows { "AutoFit Row Height" } else { "AutoFit Column Width" };
-    if geometry.show_formulas || (!rows && geometry.default_digit_px != 7.0) {
-        return Err(unsupported(&format!("{label} in this worksheet display")));
-    }
-    let metrics = metrics::sheet_metrics(Some(metrics::SheetBands {
+fn fit_metrics(geometry: &WorksheetGeometry) -> metrics::GridMetrics {
+    metrics::sheet_metrics(Some(metrics::SheetBands {
         rows: &geometry.rows,
         columns: &geometry.columns,
         rows_hidden: geometry.rows_hidden,
@@ -2754,7 +2738,25 @@ fn fit_contents(
         default_column_width: Some(geometry.default_column_width),
         default_digit_px: Some(geometry.default_digit_px),
         ..Default::default()
-    }));
+    }))
+}
+
+fn fit_contents(
+    host: &calc_host::HostState,
+    target: GridArea,
+    rows: bool,
+    automatic: bool,
+    bands: &[(u32, u32)],
+    meter: &mut QueryWork,
+) -> Result<AutoFitContents, Refusal> {
+    let sheet = checked_sheet(host, Sheet::of(target.sheet()))?;
+    let geometry = geometry(host, sheet);
+    let unsupported = |what: &str| unavailable("dc-s2xup", what);
+    let label = if rows { "AutoFit Row Height" } else { "AutoFit Column Width" };
+    if geometry.show_formulas || (!rows && geometry.default_digit_px != 7.0) {
+        return Err(unsupported(&format!("{label} in this worksheet display")));
+    }
+    let metrics = fit_metrics(&geometry);
     let visible = |at: CellKey| metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
     let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
     let merges = host.merged_areas(sheet);
@@ -2789,13 +2791,31 @@ fn fit_contents(
         meter.work(keys.len() as u64, 0, 0)?;
         keys
     };
+    fit_samples(host, sheet, rows, automatic, keys, meter)
+}
+
+/// The texts of `keys` as their cells show them, for whoever measures them.
+fn fit_samples(
+    host: &calc_host::HostState,
+    sheet: calc_host::value::SheetId,
+    rows: bool,
+    automatic: bool,
+    keys: Vec<CellKey>,
+    meter: &mut QueryWork,
+) -> Result<AutoFitContents, Refusal> {
+    let geometry = geometry(host, sheet);
+    let metrics = fit_metrics(&geometry);
+    let merges = host.merged_areas(sheet);
+    let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
+    let unsupported = |what: &str| unavailable("dc-s2xup", what);
+    let label = if rows { "AutoFit Row Height" } else { "AutoFit Column Width" };
     let projection = calc_host::project(host, &ProjectionRequest { cells: keys })
         .map_err(|error| invalid(error.to_string()))?;
     let conditional = host.conditional_formats(sheet);
     let mut samples = Vec::new();
     for projected in projection.cells() {
         let at = projected.at();
-        let mut cell = show_cell(state, projected);
+        let mut cell = show_cell_with(host, projected, None, None);
         if cell.text.is_empty() {
             continue;
         }
@@ -2852,6 +2872,17 @@ fn fit_contents(
         samples.push(sample);
     }
     Ok(AutoFitContents { default_row_height: geometry.default_row_height, normal_face: geometry.normal_face, samples })
+}
+
+/// What `Range.AutoFit` measures in `cells` of a sheet, for a program without a page: the texts as the cells show
+/// them, with their fonts, and the width that a wrapped text has.
+pub fn autofit_contents(host: &calc_host::HostState, sheet: calc_host::value::SheetId, rows: bool, cells: Vec<CellKey>) -> Result<AutoFitContents, String> {
+    let unlimited = Budget { cells: u64::MAX, nodes: u64::MAX, edges: u64::MAX, bytes: u64::MAX, millis: u64::MAX };
+    let mut meter = QueryWork::scan(unlimited, "Choose fewer cells to fit");
+    fit_samples(host, sheet, rows, false, cells, &mut meter).map_err(|refusal| match refusal {
+        Refusal::NotModelled { what, .. } => what,
+        other => format!("{other:?}"),
+    })
 }
 
 /// A cell's formula as the evaluator of its own parts.

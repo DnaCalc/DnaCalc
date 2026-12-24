@@ -1,0 +1,21 @@
+[package]
+name = "dna-terminal"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "DNA Calc in a terminal: the worksheet, its keys and its commands over the skin contract, drawn in characters."
+
+[package.metadata.dnacalc]
+portability = "native-only"
+
+# The window works through the skin contract, as the page does. The program that starts it gives it the carrier to the
+# workbook and the files (`Host`), so no engine crate is in this closure (tools/xtask/architecture.json).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+calc-formula-kernel = { path = "../../crates/calc-formula-kernel" }
+calc-skin = { path = "../../crates/calc-skin" }
+dna-skin-runtime = { path = "../dna-skin-runtime" }
+serde_json = "=1.0.154"
+crossterm = { version = "=0.29.0", features = ["osc52"] }
+ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm"] }
+unicode-width = "=0.2.3"

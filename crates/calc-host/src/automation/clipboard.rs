@@ -96,6 +96,27 @@ impl Clip {
     }
 }
 
+/// What a copy of `area` takes: of whole columns, the rows that any sheet of the workbook uses, so that a paste also
+/// clears what the source leaves empty.
+pub(super) fn copied_part(session: &HostSession, area: GridArea) -> GridArea {
+    if area.row_count() < calc_value::MAX_ROWS {
+        return area;
+    }
+    let host = session.host();
+    let last = host.sheets().iter().filter_map(|sheet| host.used_extent(sheet.id())).map(|used| used.last().row()).max();
+    first_rows(area, last.unwrap_or(1))
+}
+
+/// Where such a copy goes when whole columns are named: the same rows.
+pub(super) fn pasted_part(copied: GridArea, to: GridArea) -> GridArea {
+    if to.row_count() < calc_value::MAX_ROWS { to } else { first_rows(to, copied.row_count()) }
+}
+
+fn first_rows(area: GridArea, rows: u32) -> GridArea {
+    let last = CellKey::new(area.sheet(), rows, area.last().column()).expect("a row of the sheet");
+    GridArea::new(area.first(), last).expect("one sheet")
+}
+
 fn failed(member: &str) -> AutoError {
     AutoError::excel(1004, format!("{member} method of Range class failed"))
 }
@@ -138,7 +159,7 @@ impl WorkbookAutomation {
                 ));
             };
             let snapshot =
-                CopySnapshot::capture(session.host(), range.areas()[0]).map_err(|e| {
+                CopySnapshot::capture(session.host(), copied_part(session, range.areas()[0])).map_err(|e| {
                     AutoError::excel(
                         1004,
                         format!(
@@ -323,6 +344,7 @@ impl WorkbookAutomation {
                 }
                 range.areas()[0]
             };
+            let to = pasted_part(snapshot.area(), to);
             // The paste writes its destination, and a Cut also clears its source.
             self.guard_area(
                 session,

@@ -14,10 +14,23 @@ pub use menu::{
 
 /// The block of non-empty cells around `at`, grown through every neighbouring non-empty cell (Excel's CurrentRegion).
 pub fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridArea {
+    region_around(at, |key| model.cell(key).is_some())
+}
+
+/// [`current_region`] that also counts the cells arrays, data tables and spilled results fill.
+pub(crate) fn current_region_of(host: &HostState, at: CellKey) -> GridArea {
+    let definitions = host.model().definitions();
+    region_around(at, |key| {
+        host.model().cell(key).is_some()
+            || definitions.arrays_meeting(GridArea::cell(key)).next().is_some()
+            || definitions.data_table_containing(key).is_some()
+            || host.spill_owner(key).is_some()
+    })
+}
+
+fn region_around(at: CellKey, filled: impl Fn(CellKey) -> bool) -> GridArea {
     let sheet = at.sheet();
-    let occupied = |row: u32, column: u32| {
-        CellKey::new(sheet, row, column).is_ok_and(|key| model.cell(key).is_some())
-    };
+    let occupied = |row: u32, column: u32| CellKey::new(sheet, row, column).is_ok_and(&filled);
     let (mut top, mut left, mut bottom, mut right) = (at.row(), at.column(), at.row(), at.column());
     loop {
         let (t, l, b, r) = (

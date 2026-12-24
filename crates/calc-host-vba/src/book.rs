@@ -6,6 +6,7 @@ use calc_host::{
     HostSession, MemorySource, OpenPolicy,
     automation::{AppCalculate, BookFactory, BookRunner, set_book_factory},
 };
+use calc_host::text_file::{TextFormat, TextLayout};
 use calc_object_model::{AutoError, AutoValue, Call, ObjectModel, ObjectRef};
 use std::{
     cell::{Cell, RefCell},
@@ -327,6 +328,19 @@ impl Factory {
     }
 }
 
+impl Factory {
+    /// The workbook of one sheet that a text file opens as.
+    fn create_from_text(
+        &self, path: &str, bytes: &[u8], format: TextFormat, layout: &TextLayout, read_only: bool,
+    ) -> Result<u64, AutoError> {
+        let package = calc_host::text_file::text_file_package(path, bytes, layout)
+            .map_err(|why| AutoError::excel(1004, format!("'{path}' could not be opened: {why}")))?;
+        let id = self.create(path, package, None, read_only, true)?;
+        self.runtime.upgrade().ok_or(AutoError::Disconnected)?.set_text_file(id, Some(format));
+        Ok(id)
+    }
+}
+
 impl BookFactory for Factory {
     fn add(&self) -> Result<u64, AutoError> {
         let n = self.blank.get() + 1;
@@ -378,8 +392,16 @@ impl BookFactory for Factory {
                 "dc-oxh8w.75",
             ));
         }
+        if let Some(format) = TextFormat::of_file(path, &bytes) {
+            return self.create_from_text(path, &bytes, format, &format.into(), read_only);
+        }
         // ww21 Workbooks.Open.password.unencrypted: Password is ignored for unencrypted files.
         self.create(path, bytes, self.options.grant.as_ref(), read_only, true)
+    }
+    fn open_text(&self, path: &str, layout: &TextLayout) -> Result<u64, AutoError> {
+        let bytes = self.read(path)?;
+        let format = TextFormat::of_file(path, &bytes).unwrap_or(TextFormat::TEXT);
+        self.create_from_text(path, &bytes, format, layout, false)
     }
 }
 

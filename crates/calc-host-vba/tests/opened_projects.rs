@@ -2649,13 +2649,13 @@ fn file_classes_share_one_session_and_declared_unsupported_members_stay_refused(
     );
     let expressions = [
         "Application.ExecuteExcel4Macro(\"1+1\")",
-        "UnsupportedSave()",
+        "ThisWorkbook.Theme.ThemeColorScheme.Colors(1).RGB",
     ];
     let mut module = "Private instance As ProbeEvents\nPublic Function NextCount() As Long\n If instance Is Nothing Then Set instance = New ProbeEvents\n NextCount = instance.NextCount()\nEnd Function\n".to_owned();
     for (index, expression) in expressions.iter().enumerate() {
         module.push_str(&format!("Public Function Unsupported{index}() As Variant\n On Error Resume Next\n Unsupported{index} = {expression}\n Unsupported{index} = 999\nEnd Function\n"));
     }
-    module.push_str("Public Function UnsupportedSave() As Long\n On Error Resume Next\n ThisWorkbook.Save\n UnsupportedSave = 999\nEnd Function\n");
+    module.push_str("Public Function SaveInACell() As Long\n On Error Resume Next\n ThisWorkbook.Save\n SaveInACell = Err.Number\nEnd Function\n");
     // Descriptor-backed workbook members routed to WorkbookAutomation (dc-piw0.5).
     module.push_str(
         "Public Function BookName() As Variant\n BookName = ThisWorkbook.Name\nEnd Function\n\
@@ -2721,7 +2721,10 @@ fn file_classes_share_one_session_and_declared_unsupported_members_stay_refused(
                 &format!("=IFERROR(Unsupported{index}(),777)"),
             );
         }
+        // A worksheet function cannot save; the error is one that On Error sees.
+        enter(&mut session, 5, 6, "=SaveInACell()");
         full(&mut session);
+        assert_eq!(value(&session, 5, 6).as_number(), Some(1004.0));
         for (index, expression) in expressions.iter().enumerate() {
             let at = calc_value::CellKey::new(session.host().sheets()[0].id(), index as u32 + 2, 4)
                 .unwrap();

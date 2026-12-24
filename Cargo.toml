@@ -63,6 +63,7 @@ members = [
     "crates/calc-chart-render",
     "apps/dna-calc-desktop",
     "apps/dnacalc",
+    "apps/dna-terminal",
     "apps/dna-onecalc-desktop",
     "apps/dna-strand",
     "platform/calc-platform-desktop",

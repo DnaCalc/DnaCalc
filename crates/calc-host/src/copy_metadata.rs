@@ -193,7 +193,7 @@ fn copied_areas(
     }
     Ok(merge(out))
 }
-fn relocate(
+pub(crate) fn relocate(
     model: &ModelRoot,
     text: &str,
     from: CellKey,
@@ -374,13 +374,15 @@ pub(crate) fn append(
     let merging = mode == PasteMode::AllMergingConditionalFormats;
     let mode = mode.base();
     if matches!(mode, PasteMode::Values | PasteMode::Formulas)
-        || (!shape.is_packed() && from == to && source.revision() == host.model().revision())
+        || (!shape.is_packed()
+            && from == to
+            && source.same_lineage(host.model())
+            && source.revision() == host.model().revision())
     {
         return Ok(());
     }
-    if !source.same_lineage(host.model()) {
-        return Err(CopyRefusal::StyleDefinitionsChanged);
-    }
+    // The rules and notes of another workbook become new ones here.
+    let foreign = !source.same_lineage(host.model());
     let cf_on = matches!(mode, PasteMode::All | PasteMode::Formats);
     let dv_on = matches!(mode, PasteMode::All | PasteMode::Validation);
     if cf_on {
@@ -571,7 +573,7 @@ pub(crate) fn append(
                 .differential_formats
                 .get(id as usize)
                 .ok_or(CopyRefusal::StyleDefinitionsChanged)?;
-            let new = if (id as usize) < loaded_dxfs {
+            let new = if !foreign && (id as usize) < loaded_dxfs {
                 if styles.differential_formats.get(id as usize) != Some(value) {
                     return Err(CopyRefusal::StyleDefinitionsChanged);
                 }
@@ -723,6 +725,7 @@ fn append_notes(
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), CopyRefusal> {
     let from = shape.bounds;
+    let foreign = !source.same_lineage(host.model());
     let mut all: BTreeMap<_, _> = host
         .model()
         .sheets()
@@ -819,7 +822,7 @@ fn append_notes(
                 }
                 let mut note = (*original).clone();
                 note.at = CellKey::new(to.sheet(), target_row, target_col).unwrap();
-                if note.at == original.at && !cut {
+                if !foreign && note.at == original.at && !cut {
                     all.entry(to.sheet()).or_default().push(note);
                     continue;
                 }
@@ -832,6 +835,11 @@ fn append_notes(
                         resolved,
                         ..
                     }) => {
+                        if foreign {
+                            return Err(refusal(
+                                "Copying threaded comments to another workbook is not modelled (dc-oxh8w.75)",
+                            ));
+                        }
                         if !cut && !original.editable {
                             return Err(refusal(
                                 "Copying annotated threaded text needs mention-ID transforms; use Cut to preserve its identities",

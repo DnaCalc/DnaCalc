@@ -470,8 +470,56 @@ fn matches_at(chars: &[char], at: usize, delimiter: &[char]) -> bool {
     chars.get(at..at + delimiter.len()) == Some(delimiter)
 }
 
+/// How a workbook opens a text file: what separates its fields, whether separators in a row count as
+/// one, and the mark around a field that holds one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextFields {
+    /// The characters that end a field.
+    pub delimiters: Vec<char>,
+    /// Whether delimiters that follow each other are one.
+    pub consecutive: bool,
+    /// The mark around a field.
+    pub qualifier: Option<char>,
+}
+
+/// The rows of a text file as a workbook opens it. A byte order mark names the encoding; a file without
+/// one is in the code page given, by default the Windows one (1252 here). None when this build does not
+/// decode that code page.
+pub fn text_file_rows(bytes: &[u8], fields: &TextFields, page: Option<i64>) -> Option<Vec<Vec<String>>> {
+    let encoding = match page {
+        None | Some(1252) => Encoding::Windows1252,
+        Some(437) => Encoding::Cp437,
+        Some(65001) => Encoding::Utf8,
+        Some(_) if bytes.is_ascii() => Encoding::Ascii,
+        Some(_) => return None,
+    };
+    let text = decode(bytes, encoding).ok()?;
+    Some(split_rows(&text, fields.qualifier, |chars, at| {
+        let ends = |at: usize| chars.get(at).is_some_and(|c| fields.delimiters.contains(c));
+        match fields.consecutive {
+            true => (at..).take_while(|&at| ends(at)).count(),
+            false => usize::from(ends(at)),
+        }
+    }))
+}
+
+/// `text` in the Windows code page 1252; a character it lacks is `?`.
+pub fn windows_1252(text: &str) -> Vec<u8> {
+    text.chars()
+        .map(|c| match u32::from(c) {
+            code @ (0..=0x7F | 0xA0..=0xFF) => code as u8,
+            _ => CP1252_HIGH.iter().position(|&high| high == c).map_or(b'?', |at| at as u8 + 0x80),
+        })
+        .collect()
+}
+
 /// The rows of a delimited text, each a list of field texts (see the module notes).
 fn delimited_rows(text: &str, delimiter: &[char]) -> Vec<Vec<String>> {
+    split_rows(text, Some('"'), |chars, at| if matches_at(chars, at, delimiter) { delimiter.len() } else { 0 })
+}
+
+/// The rows of `text`: `delimiter` gives the length of the delimiter at a position, 0 for none there.
+fn split_rows(text: &str, quote: Option<char>, delimiter: impl Fn(&[char], usize) -> usize) -> Vec<Vec<String>> {
     let chars: Vec<char> = text.chars().collect();
     let mut rows = Vec::new();
     let mut row: Vec<String> = Vec::new();
@@ -480,12 +528,12 @@ fn delimited_rows(text: &str, delimiter: &[char]) -> Vec<Vec<String>> {
     let mut field_start = true;
     while at < chars.len() {
         let c = chars[at];
-        if field_start && c == '"' {
+        if field_start && Some(c) == quote {
             at += 1;
             while at < chars.len() {
-                if chars[at] == '"' {
-                    if chars.get(at + 1) == Some(&'"') {
-                        field.push('"');
+                if Some(chars[at]) == quote {
+                    if chars.get(at + 1).copied() == quote {
+                        field.push(c);
                         at += 2;
                         continue;
                     }
@@ -496,9 +544,9 @@ fn delimited_rows(text: &str, delimiter: &[char]) -> Vec<Vec<String>> {
                 at += 1;
             }
             field_start = false;
-        } else if matches_at(&chars, at, delimiter) {
+        } else if let length @ 1.. = delimiter(&chars, at) {
             row.push(std::mem::take(&mut field));
-            at += delimiter.len();
+            at += length;
             field_start = true;
         } else if c == '\r' || c == '\n' {
             at += 1;

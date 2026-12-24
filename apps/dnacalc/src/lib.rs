@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! dnacalc serve [--port N] [--assets DIR]       the page in your browser, with the native worker
+//! dnacalc tui    [book.xlsx]                    the worksheet in this terminal
 //! dnacalc recalc book.xlsx [--out file]         recalculate; report the counts; save with --out
 //! dnacalc diff   book.xlsx                      recalculate and compare every formula cell with
 //!                                               the file's cached values
@@ -40,6 +41,7 @@ mod diff;
 mod office_addins;
 mod office_page;
 mod portability;
+mod fit;
 mod print;
 #[cfg(target_os = "linux")]
 mod sandbox;
@@ -48,6 +50,7 @@ mod session;
 mod mounts;
 pub mod serve;
 mod skin;
+mod tui;
 
 use serde_json::{Value, json};
 use std::io::Write;
@@ -58,6 +61,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
                               or LC_ALL, LC_NUMERIC or LANG)
          --deployment <file>  the views its windows offer and whether that is locked (dna.deployment/1);
                               a dnacalc-deployment.json beside the program holds instead
+  tui    [<book>] [--locale <culture>] [--colors terminal|workbook] [--no-mouse]   the worksheet in this terminal, with Excel's keys
   skin validate <document.json> [--workbook <file>]   check a skin, a page, a view, an arrangement or a deployment; with a workbook, its bindings too
   skin anchors <book>                                list the anchors a workbook's cells and ranges are bound under
   skin bind <book> <address>... --out <file>         give cells, ranges or names an anchor each, save, and print the pairs a document writes
@@ -277,6 +281,15 @@ pub fn run(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
             }
         };
     }
+    if args.first().is_some_and(|arg| arg == "tui") {
+        return match tui::run(&args[1..]) {
+            Ok(()) => 0,
+            Err(message) => {
+                let _ = writeln!(err, "dnacalc tui: {message}");
+                2
+            }
+        };
+    }
     let result = if args.first().is_some_and(|command| command == "skin") {
         // A schema and the catalogue are JSON documents: there is no other way to print them.
         let whole = matches!(args.get(1).map(String::as_str), Some("schema" | "catalogue"));
@@ -371,7 +384,7 @@ fn workbook_command(cli: Cli) -> Result<(bool, bool, Value, u8), Failure> {
         "diff" => diff::diff(&cli)?,
         "get" => cells::get(&cli)?,
         "set" => cells::set(&cli)?,
-        "run" => cells::run_macro(&cli)?,
+        "run" => calc_host::automation::with_autofit_measurement(&fit::sizes, || cells::run_macro(&cli))?,
         "print" => print::print(&cli)?,
         "portability" => portability::inspect(&cli)?,
         other => return Err(fail(format!("unknown command {other:?}\n{USAGE}"))),

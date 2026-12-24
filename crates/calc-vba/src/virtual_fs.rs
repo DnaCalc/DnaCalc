@@ -18,6 +18,7 @@ use calcvba_runtime::{
     VarType, Variant,
     ansi::{ansi_decode, ansi_encode},
     bstr::BStr,
+    safe_array::SafeArray,
     write_display_text,
 };
 use std::{
@@ -35,6 +36,9 @@ const MODE_OUTPUT: i32 = 1;
 const MODE_APPEND: i32 = 2;
 const MODE_BINARY: i32 = 3;
 const MODE_RANDOM: i32 = 4;
+
+/// The array bit of a value's type.
+const VT_ARRAY: u16 = 0x2000;
 
 const VB_READONLY: i32 = 0x0001;
 const VB_HIDDEN: i32 = 0x0002;
@@ -249,6 +253,8 @@ struct OpenHandle {
     mount_index: usize,
     rel_segments: Vec<String>,
     is_null: bool,
+    /// Opened `Access Read`.
+    read_only: bool,
     data: Vec<u8>,
     modified: bool,
     width: i32,
@@ -878,7 +884,9 @@ impl FileSystemHal for VirtualHostServices {
         let cap = CapabilityId::FileSystemIo;
         let mode_raw = self.i32_arg(&mode, cap, "open")?;
         let requested_handle = mode_raw >> 16;
-        let mode = mode_raw & 0xFFFF;
+        // The mode, then the Access and Lock clauses. Nothing else opens these files, so a lock changes nothing.
+        let mode = mode_raw & 0xF;
+        let read_only = matches!(mode, MODE_BINARY | MODE_RANDOM) && (mode_raw >> 4) & 3 == 1;
         let path_text = self.str_arg(&path, cap, "open")?;
         let mut inner = self.fs.inner.borrow_mut();
 
@@ -893,7 +901,7 @@ impl FileSystemHal for VirtualHostServices {
                 .ok_or_else(|| self.fault(cap, "open", 67, "too many open files"))?
         };
 
-        let write = mode != MODE_INPUT;
+        let write = mode != MODE_INPUT && !read_only;
         let resolved = inner
             .resolve(&path_text, write, false)
             .map_err(|code| self.fault(cap, "open", code, format!("cannot resolve {path_text:?}")))?;
@@ -908,6 +916,7 @@ impl FileSystemHal for VirtualHostServices {
                     mount_index: 0,
                     rel_segments: Vec::new(),
                     is_null: true,
+                    read_only,
                     data: Vec::new(),
                     modified: false,
                     width: 0,
@@ -934,7 +943,7 @@ impl FileSystemHal for VirtualHostServices {
             };
             let key = file_name.to_lowercase();
             match mode {
-                MODE_INPUT => {
+                _ if mode == MODE_INPUT || read_only => {
                     let Some(node) = children.get(&key) else {
                         return Err(self.fault(cap, "open", 53, "file not found"));
                     };
@@ -992,6 +1001,7 @@ impl FileSystemHal for VirtualHostServices {
                 mount_index: resolved.mount_index,
                 rel_segments: canonical_rel,
                 is_null: false,
+                read_only,
                 data: initial_data,
                 modified,
                 width: 0,
@@ -1435,7 +1445,24 @@ impl FileSystemHal for VirtualHostServices {
                 pos - 1
             };
         }
-        let bytes = encode_record(&value, entry.mode, fixed_str);
+        if entry.read_only {
+            return Err(self.fault(cap, "put", 75, "the file is open for reading"));
+        }
+        // An array is its elements' data alone. Before a dynamic array in a Random file comes a descriptor whose
+        // layout the documentation does not give.
+        let bytes = match value.as_safearray() {
+            Some(array) if entry.mode == MODE_BINARY || array.is_fixed_size() => {
+                let mut bytes = Vec::with_capacity(array.len());
+                for index in 0..array.len() {
+                    let item = array.variant_element(index).map_err(|message| self.fault(cap, "put", 13, message))?;
+                    bytes.extend(encode_record(&item, entry.mode, false).ok_or_else(|| self.fault(cap, "put", 13, "unsupported record type"))?);
+                }
+                bytes
+            }
+            Some(_) => return Err(self.fault(cap, "put", 13, "a dynamic array in a Random file")),
+            None => encode_record(&value, entry.mode, fixed_str)
+                .ok_or_else(|| self.fault(cap, "put", 13, "unsupported record type"))?,
+        };
         let start = entry.position.max(0) as usize;
         let end = start + bytes.len();
         if end > entry.data.len() {
@@ -1461,8 +1488,14 @@ impl FileSystemHal for VirtualHostServices {
     ) -> HalResult<Variant> {
         let cap = CapabilityId::FileSystemIo;
         let handle_id = self.i32_arg(&handle, cap, "get")?;
-        let vt = VarType::from_u16(self.i32_arg(&vtype, cap, "get")? as u16)
+        let code = self.i32_arg(&vtype, cap, "get")? as u16;
+        let vt = VarType::from_u16(code & !VT_ARRAY)
             .ok_or_else(|| self.fault(cap, "get", 13, "unknown VarType"))?;
+        // For an array the last argument is the array to fill.
+        let shape = (code & VT_ARRAY != 0).then(|| str_len.as_safearray()).flatten();
+        if code & VT_ARRAY != 0 && shape.is_none() {
+            return Err(self.fault(cap, "get", 13, "the target is not an array"));
+        }
         let str_len = self.i32_arg(&str_len, cap, "get").unwrap_or(0);
         let mut inner = self.fs.inner.borrow_mut();
         let entry = inner
@@ -1484,6 +1517,30 @@ impl FileSystemHal for VirtualHostServices {
             };
         }
         let start = entry.position.max(0) as usize;
+        if let Some(shape) = shape {
+            let size = fixed_record_size(vt).ok_or_else(|| self.fault(cap, "get", 13, "unsupported record type"))?;
+            let total = size.saturating_mul(shape.len());
+            let held = &entry.data[start.min(entry.data.len())..start.saturating_add(total).min(entry.data.len())];
+            entry.get_hit_eof = held.len() < total;
+            let items = (0..shape.len())
+                .map(|index| {
+                    let first = (index * size).min(held.len());
+                    decode_record(vt, &held[first..(first + size).min(held.len())])
+                })
+                .collect();
+            entry.position = if entry.mode == MODE_RANDOM && entry.record_len > 0 {
+                entry.position.saturating_add(entry.record_len)
+            } else {
+                start.saturating_add(total) as i32
+            };
+            let element = vt as u16;
+            return match shape.bounds() {
+                Some(bounds) => SafeArray::from_typed_variants_nd(bounds, element, items),
+                None => SafeArray::from_typed_variants(element, items),
+            }
+            .map(Variant::from_safearray)
+            .map_err(|message| self.fault(cap, "get", 5, message));
+        }
         if vt == VarType::String {
             let (slice, consumed) = if entry.mode == MODE_RANDOM && str_len <= 0 {
                 if start + 2 > entry.data.len() {
@@ -2178,8 +2235,9 @@ fn fixed_record_size(vt: VarType) -> Option<usize> {
     })
 }
 
-fn encode_record(value: &Variant, mode: i32, fixed_str: bool) -> Vec<u8> {
-    match value.vtype() {
+/// `None` for a value that has no form in a file here.
+fn encode_record(value: &Variant, mode: i32, fixed_str: bool) -> Option<Vec<u8>> {
+    Some(match value.vtype() {
         VarType::Byte => vec![value.as_u8().unwrap_or(0)],
         VarType::Integer => value.as_i16().unwrap_or(0).to_le_bytes().to_vec(),
         VarType::Boolean => (if value.as_bool().unwrap_or(false) { -1i16 } else { 0 })
@@ -2203,8 +2261,10 @@ fn encode_record(value: &Variant, mode: i32, fixed_str: bool) -> Vec<u8> {
                 ansi
             }
         }
-        _ => Vec::new(),
-    }
+        VarType::Currency => value.as_currency_scaled_i64()?.to_le_bytes().to_vec(),
+        VarType::Empty => Vec::new(),
+        _ => return None,
+    })
 }
 
 fn decode_record(vt: VarType, bytes: &[u8]) -> Variant {
@@ -2320,6 +2380,37 @@ fn decode_tree(bytes: &[u8], root: &mut Node) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A whole file of bytes is written and read again, as `Put #1, , bytes` and `Open For Binary Access Read`
+    /// with `Get #1, , bytes` do.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn arrays_are_written_and_read_and_access_read_writes_nothing() {
+        let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).host_services();
+        let files = files.fs();
+        let path = || Variant::from_string(r"C:\Users\Browser\Documents\bytes.bin");
+        let read_only = Variant::from_i32((1 << 16) | (1 << 4) | MODE_BINARY);
+        assert_eq!(files.open_variant(path(), read_only.clone()).unwrap_err().host_error_code, Some(53));
+
+        let bytes = |values: &[u8]| {
+            let items = values.iter().copied().map(Variant::from_u8).collect();
+            Variant::from_safearray(SafeArray::from_typed_variants(VarType::Byte as u16, items).unwrap())
+        };
+        let handle = files.open_variant(path(), Variant::from_i32((1 << 16) | MODE_BINARY)).unwrap();
+        files.put_record_variant(handle.clone(), Variant::empty(), bytes(&[1, 2, 250, 0]), Variant::from_i32(0)).unwrap();
+        files.close_variant(handle).unwrap();
+
+        let handle = files.open_variant(path(), read_only).unwrap();
+        assert_eq!(files.lof_variant(handle.clone()).unwrap().as_i32(), Some(4));
+        let kind = Variant::from_i32(i32::from(VT_ARRAY | VarType::Byte as u16));
+        let read = files.get_record_variant(handle.clone(), Variant::empty(), kind, bytes(&[0; 4])).unwrap();
+        let read = read.as_safearray().unwrap();
+        let read: Vec<_> = (0..read.len()).map(|index| read.variant_element(index).unwrap().as_u8().unwrap()).collect();
+        assert_eq!(read, [1, 2, 250, 0]);
+        let written = files.put_record_variant(handle.clone(), Variant::empty(), Variant::from_u8(1), Variant::from_i32(0));
+        assert_eq!(written.unwrap_err().host_error_code, Some(75));
+        files.close_variant(handle).unwrap();
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

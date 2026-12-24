@@ -136,6 +136,11 @@ impl WorkbookAutomation {
         })
     }
 
+    /// Give the range the style of that name, as `Range.Style = "Name"` does.
+    pub(in crate::automation) fn put_named_style(&self, target: &ObjectRef, call: &Call<'_>, name: &str) -> Reply {
+        self.put_range_style(target, &call.with(vec![AutoValue::text(name)]))
+    }
+
     fn put_range_style(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 1)?;
         let named = match call.arg(0) {
@@ -160,6 +165,13 @@ impl WorkbookAutomation {
         };
         self.mutate_areas_guarded(target, call, OWNER, guard, |session, range| {
             let styles = session.host().styles();
+            // A built-in style enters the workbook with its first use. (dc-jiaqa)
+            if let Some(name) = &named
+                && !styles.cell_styles.iter().any(|style| style.name.to_lowercase() == name.to_lowercase())
+            {
+                let edits = crate::prepare_cell_style(session.host(), range.areas(), name).map_err(|_| format_error())?;
+                return Ok(SessionCommand::Edit { edits });
+            }
             let index = match (&named, given) {
                 (Some(name), _) => styles
                     .cell_styles

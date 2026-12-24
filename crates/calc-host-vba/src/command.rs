@@ -444,6 +444,7 @@ impl WorkbookEvents {
             let _ = audit.drain();
         }
         let _ = session.drain_formula_audit();
+        self.application.alerts_were_on.set(self.automation.runtime().display_alerts());
         let progress = self.lend(session, || {
             called_by(caller.as_deref(), || self.project.run_procedure_waiting(&entry.module, &entry.name, &[], self.max_steps))
         });
@@ -622,6 +623,12 @@ impl WorkbookEvents {
         interactive: bool,
         run: FinishedRun,
     ) -> InvocationRecord {
+        // "If you set this property to False, Excel sets this property to True when the code is finished"
+        // (Application.DisplayAlerts). One that a program turned off before the macro stays off.
+        if self.application.alerts_were_on.get() {
+            let _ = self.automation.runtime()
+                .execute_app(calc_host::automation::Actor::Macro, calc_host::automation::AppCommand::SetDisplayAlerts(true));
+        }
         self.sync_current_directory(session);
         let formula_audit = session.drain_formula_audit();
         let audit = self.audit.as_ref().map(|a| a.drain()).unwrap_or_default();
@@ -751,6 +758,7 @@ impl WorkbookEvents {
                     let _ = audit.drain();
                 }
                 let _ = session.drain_formula_audit();
+                self.application.alerts_were_on.set(self.automation.runtime().display_alerts());
                 let mut execute = || {
                     self.lend(session, || {
                         let call = || self.project.run_procedure_recorded(

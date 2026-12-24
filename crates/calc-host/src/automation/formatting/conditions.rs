@@ -17,7 +17,7 @@ use super::*;
 use crate::{
     ConditionalChange, EdgeChange, EdgesPatch, SessionCommand, WorkbookCommand,
 };
-use calc_doc_model::{DifferentialFormat, Fill, NumberFormat, StyleColor};
+use calc_doc_model::{DifferentialFormat, Fill, StyleColor};
 use calc_object_model::ReportItem;
 
 /// Owner of the rule types, members and operations this port refuses.
@@ -52,11 +52,11 @@ const OPERATORS: &[(i32, &str)] = &[
     (8, "lessThanOrEqual"),
 ];
 
-fn refused() -> AutoError {
+pub(super) fn refused() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
 }
 
-fn text_of(value: &AutoValue) -> Result<Option<String>, AutoError> {
+pub(super) fn text_of(value: &AutoValue) -> Result<Option<String>, AutoError> {
     Ok(match value {
         AutoValue::Missing | AutoValue::Empty => None,
         AutoValue::Text(_) => Some(value.as_text().unwrap_or_default()),
@@ -69,7 +69,7 @@ fn text_of(value: &AutoValue) -> Result<Option<String>, AutoError> {
     })
 }
 
-fn applies_text(areas: &[GridArea]) -> String {
+pub(super) fn applies_text(areas: &[GridArea]) -> String {
     areas
         .iter()
         .map(|a| {
@@ -114,7 +114,7 @@ fn touching(session: &HostSession, sheet: SheetId, areas: &[GridArea]) -> Vec<us
     order
 }
 
-fn rule_at(
+pub(super) fn rule_at(
     session: &HostSession,
     sheet: SheetId,
     index: u32,
@@ -156,7 +156,7 @@ fn dxf_of(
         })
 }
 
-fn condition_index(target: &ObjectRef) -> Result<u32, AutoError> {
+pub(super) fn condition_index(target: &ObjectRef) -> Result<u32, AutoError> {
     match &target.key {
         ObjectKey::Report {
             item:
@@ -164,6 +164,7 @@ fn condition_index(target: &ObjectRef) -> Result<u32, AutoError> {
                 | ReportItem::ConditionInterior(n)
                 | ReportItem::ConditionFont(n)
                 | ReportItem::ConditionBorders(n)
+                | ReportItem::ConditionVisual(n, _)
                 | ReportItem::ConditionBorder(n, _),
             ..
         } => Ok(*n),
@@ -363,6 +364,34 @@ impl WorkbookAutomation {
         );
     }
 
+    /// The members the other rule classes share with `FormatCondition`.
+    pub(super) fn register_shared_rule_members(handlers: &mut Handlers<Self>) {
+        use InvokeKind::{Get, Method, Put};
+        let descriptor = Descriptor::get();
+        for class in ["Top10", "AboveAverage", "UniqueValues", "ColorScale", "Databar", "IconSetCondition"] {
+            let mut on = |member: &str, kind, handler: calc_object_model::Handler<Self>| {
+                if descriptor.id(class).is_some_and(|id| descriptor.member(id, member, kind).is_some()) {
+                    handlers.on(class, member, kind, handler);
+                }
+            };
+            on("Type", Get, Self::condition_get);
+            on("Priority", Get, Self::condition_get);
+            on("Priority", Put, Self::condition_put_priority);
+            on("StopIfTrue", Get, Self::condition_stop);
+            on("StopIfTrue", Put, Self::condition_put_stop);
+            on("Interior", Get, Self::condition_interior);
+            on("Font", Get, Self::condition_font);
+            on("Borders", Get, Self::condition_borders);
+            on("NumberFormat", Get, Self::condition_number_format);
+            on("NumberFormat", Put, Self::condition_put_number_format);
+            on("AppliesTo", Get, Self::condition_applies_to);
+            on("ModifyAppliesToRange", Method, Self::condition_modify_applies);
+            on("SetFirstPriority", Method, Self::condition_set_priority);
+            on("SetLastPriority", Method, Self::condition_set_priority);
+            on("Delete", Method, Self::condition_delete);
+        }
+    }
+
     fn range_conditions(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
         self.with_range(target, |access, _, range, _| {
@@ -400,10 +429,11 @@ impl WorkbookAutomation {
                 .ok()
                 .and_then(|n| order.get(n))
                 .ok_or_else(refused)?;
+            let (_, rule) = rule_at(session, sheet, *n as u32)?;
             Ok(report(
                 meta.workbook,
                 sheet,
-                "FormatCondition",
+                super::condition_rules::class_of(&rule.kind),
                 ReportItem::FormatCondition(*n as u32),
             ))
         })
@@ -411,7 +441,7 @@ impl WorkbookAutomation {
 
     /// `FormatConditions.Add(Type, Operator, Formula1, Formula2)` for `xlCellValue` and `xlExpression`.
     fn conditions_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if call.args.is_empty() || call.args.len() > 4 {
+        if call.args.is_empty() || call.args.len() > 8 {
             return Err(geometry::bad_count());
         }
         let kind = geometry::integer(call.arg(0)).map_err(|_| refused())? as i32;
@@ -422,7 +452,7 @@ impl WorkbookAutomation {
                     .iter()
                     .find(|(v, _)| *v == op)
                     .ok_or_else(refused)?
-                    .1;
+                    .1.to_owned();
                 let first = text_of(call.arg(2))?.ok_or_else(refused)?;
                 let mut formulas = vec![first];
                 if op <= 2 {
@@ -432,9 +462,14 @@ impl WorkbookAutomation {
             }
             2 => (
                 "expression",
-                "",
+                String::new(),
                 vec![text_of(call.arg(2))?.ok_or_else(refused)?],
             ),
+            9 | 10 | 13 | 16 | 17 => {
+                let at = self.condition_anchor(target)?;
+                let (name, operator, formula) = super::condition_rules::text_rule(kind, &at, call)?;
+                (name, operator, vec![formula])
+            }
             3..=17 if TYPES.iter().any(|(v, _)| *v == kind) => {
                 return Err(AutoError::not_modelled(
                     format!("FormatConditions.Add of type {kind}"),
@@ -443,6 +478,30 @@ impl WorkbookAutomation {
             }
             _ => return Err(refused()),
         };
+        self.add_rule(target, |applies| ConditionalChange::Condition {
+            kind: kind.into(),
+            applies,
+            color: String::new(),
+            formulas: formulas.clone(),
+            operator: operator.clone(),
+            rank: 10,
+            percent: false,
+            stop: false,
+            format: Box::default(),
+        })
+    }
+
+    /// The first cell of the range, as rule formulas name it.
+    fn condition_anchor(&self, target: &ObjectRef) -> Result<String, AutoError> {
+        let ObjectKey::RangeFormat(reference) = &target.key else { return Err(refused()) };
+        let range = object("Range", ObjectKey::Range(reference.clone()));
+        let address = self.invoke_named(&range, "Address", InvokeKind::Get, &[AutoValue::Bool(false), AutoValue::Bool(false)])?;
+        let address = address.as_text().ok_or_else(refused)?;
+        Ok(address.split([':', ',']).next().unwrap_or_default().to_owned())
+    }
+
+    /// Append the rule that `change` makes for the ranges of `target`.
+    pub(super) fn add_rule(&self, target: &ObjectRef, change: impl Fn(String) -> ConditionalChange) -> Reply {
         let mut found = None;
         self.with_range(target, |access, meta, range, _| {
             let Access::Session(session, _) = access else {
@@ -467,17 +526,7 @@ impl WorkbookAutomation {
                     sheet,
                     revision,
                     index: None,
-                    change: ConditionalChange::Condition {
-                        kind: kind.into(),
-                        applies: areas.clone(),
-                        color: String::new(),
-                        formulas: formulas.clone(),
-                        operator: operator.into(),
-                        rank: 10,
-                        percent: false,
-                        stop: false,
-                        format: Box::default(),
-                    },
+                    change: change(areas.clone()),
                 }),
             );
             if receipt.error.is_some() {
@@ -486,12 +535,15 @@ impl WorkbookAutomation {
             self.context_changed(session);
             Ok(AutoValue::Empty)
         })?;
-        Ok(report(
-            workbook,
-            sheet,
-            "FormatCondition",
-            ReportItem::FormatCondition(before as u32),
-        ))
+        let mut class = "FormatCondition";
+        let made = report(workbook, sheet, class, ReportItem::FormatCondition(before as u32));
+        if let AutoValue::Object(made) = &made {
+            self.read_host(made, |session, sheet, _| {
+                class = super::condition_rules::class_of(&rule_at(session, sheet, before as u32)?.1.kind);
+                Ok(())
+            })?;
+        }
+        Ok(report(workbook, sheet, class, ReportItem::FormatCondition(before as u32)))
     }
 
     fn conditions_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -544,7 +596,7 @@ impl WorkbookAutomation {
     }
 
     /// Dispatch one change to the rule at `index` as the Automation ingress.
-    fn rule_change(&self, sheet: SheetId, index: u32, change: ConditionalChange) -> Reply {
+    pub(super) fn rule_change(&self, sheet: SheetId, index: u32, change: ConditionalChange) -> Reply {
         self.with_write(|session| {
             self.guard_sheet_contents(session, sheet)?;
             let revision = session.host().revision().get();
@@ -646,11 +698,8 @@ impl WorkbookAutomation {
         let mut keep = None;
         self.read_host(target, |session, sheet, _| {
             let (source, rule) = rule_at(session, sheet, index)?;
-            if !matches!(rule.kind.as_str(), "cellIs" | "expression") {
-                return Err(AutoError::not_modelled(
-                    "StopIfTrue of this rule type",
-                    REMAINDER,
-                ));
+            if matches!(rule.kind.as_str(), "colorScale" | "dataBar" | "iconSet") {
+                return Err(refused());
             }
             keep = Some(source);
             Ok(AutoValue::Empty)
@@ -986,6 +1035,12 @@ impl WorkbookAutomation {
                     let bg = dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref());
                     Ok(AutoValue::I4(color_bgr(session.host(), bg, 0)?))
                 }
+                "TintAndShade" => {
+                    let bg = dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref());
+                    Ok(AutoValue::R4(super::read_style_tint(bg)?))
+                }
+                "ThemeColor" => super::read_theme_color(dxf.fill.as_ref().and_then(|f| f.bg_color.as_ref()))
+                    .map(AutoValue::I4).ok_or_else(|| AutoError::not_modelled("ThemeColor of a fill without one", REMAINDER)),
                 _ => Err(AutoError::not_modelled(
                     format!("FormatCondition.Interior.{member}"),
                     REMAINDER,
@@ -1000,28 +1055,19 @@ impl WorkbookAutomation {
         call: &Call<'_>,
     ) -> Reply {
         format_arity(call, 1)?;
-        let member = call.member.name.as_str();
-        if member != "Color" {
-            return Err(AutoError::not_modelled(
-                format!("FormatCondition.Interior.{member}"),
-                REMAINDER,
-            ));
-        }
-        let rgb = integral_format_arg(call)?;
-        if !(0..=0x00FF_FFFF).contains(&rgb) {
-            return Err(refused());
-        }
-        let color = StyleColor {
-            rgb: Some(format!("FF{:06X}", super::font::reverse_rgb(rgb as u32))),
-            ..Default::default()
-        };
+        let patch = super::interior::parse_interior_patch(call)?;
         self.condition_edit(target, move |dxf| {
-            dxf.fill = Some(Fill {
-                pattern_type: Some("solid".into()),
-                // Excel takes a differential format's solid fill from bgColor.
-                bg_color: Some(color.clone()),
-                ..Default::default()
-            });
+            let mut fill = dxf.fill.take().unwrap_or_default();
+            // A solid fill of a differential format has its color in bgColor, where a cell's has it in fgColor.
+            let turn = |fill: &mut Fill| {
+                if fill.pattern_type.as_deref().is_none_or(|kind| kind == "solid") {
+                    std::mem::swap(&mut fill.fg_color, &mut fill.bg_color);
+                }
+            };
+            turn(&mut fill);
+            let mut fill = crate::format::interior_fill(&fill, &patch).map_err(|_| refused())?;
+            turn(&mut fill);
+            dxf.fill = Some(fill);
             Ok(())
         })
     }
@@ -1102,15 +1148,21 @@ impl WorkbookAutomation {
                     Ok(())
                 })
             }
-            _ => Err(AutoError::not_modelled(
-                format!("FormatCondition.Font.{member}"),
-                REMAINDER,
-            )),
+            // A rule can change neither the font nor its size.
+            "Name" | "Size" | "Superscript" | "Subscript" | "ThemeFont" => Err(refused()),
+            _ => {
+                let patch = super::font::parse_font_patch(call)?;
+                self.condition_edit(target, move |dxf| {
+                    let before = dxf.font.take().unwrap_or_default();
+                    dxf.font = Some(crate::format::apply_font_patch(&before, &patch).map_err(|_| refused())?);
+                    Ok(())
+                })
+            }
         }
     }
 
     /// Change the rule's own differential format and write it back.
-    fn condition_edit(
+    pub(super) fn condition_edit(
         &self,
         target: &ObjectRef,
         edit: impl Fn(&mut DifferentialFormat) -> Result<(), AutoError>,

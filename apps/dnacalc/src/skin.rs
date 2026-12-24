@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::{Failure, fail};
 
 /// What a full installation has registered. A test in dna-shell writes this file from the running window.
-fn installed() -> Installed {
+pub(crate) fn installed() -> Installed {
     Installed::from_json(include_str!("../data/installation.json")).expect("the exported installation reads")
 }
 

@@ -26,6 +26,7 @@ calc-office-js = { path = "../../crates/calc-office-js" }
 calc-skin = { path = "../../crates/calc-skin" }
 calc-skin-host = { path = "../../crates/calc-skin-host" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }
+dna-terminal = { path = "../dna-terminal" }
 calc-host-vba = { path = "../../crates/calc-host-vba" }
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../../tools/calc-verdict" }
