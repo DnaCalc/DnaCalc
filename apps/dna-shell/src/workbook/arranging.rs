@@ -115,7 +115,7 @@ const PRESET: &str = "arrange-preset-";
 type Preset = (&'static str, &'static str, fn() -> Option<Arrangement>);
 const PRESETS: [Preset; 4] = [
     ("default", "Default", || Some(Arrangement::default_preset())),
-    ("classic-only", "Classic only", || Some(Arrangement::classic_only())),
+    ("classic-only", "Grid only", || Some(Arrangement::classic_only())),
     ("app-only", "App only", || Some(Arrangement::app_only())),
     ("reset", "Reset", || None),
 ];
