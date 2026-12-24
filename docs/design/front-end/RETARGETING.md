@@ -69,7 +69,9 @@ Two settings of `FormView` serve such a form. With `quiet` a click on a button l
 
 ### Menus
 
-An open menu of rows is a form of its own (`menu_form.rs` in `dna-kit`, with CalcForms' `MenuList`). The owner keeps which menus are open and where the keys are. The keys go to the unseen element of a row, and the menu marks the row that has them. The pointer's part comes back as events: a row was chosen, a row wants its submenu, the submenu was left. The bars, the cell menu and the menu of the sheet tabs use it.
+An open menu of rows is a form of its own (`menu_form.rs` in `dna-kit`, with CalcForms' `MenuList`). The owner keeps which menus are open and where the keys are. The keys go to the unseen element of a row, and the menu marks the row that has them. The pointer's part comes back as events: a row was chosen, a row wants its submenu, the submenu was left. The bars, the cell menu and the menu of the sheet tabs use it. A menu that the mouse opened leaves the keys where they were; the first Up or Down brings them into it.
+
+All forms share one drawing surface, and a form that has not changed does not draw again. So a form that wants its drawing compares the number of its own last one with the surface's, and draws in full when another form drew since.
 
 ### What still draws with page elements, in the order to move it
 

@@ -297,11 +297,9 @@ pub(super) fn view(session: Session) -> impl IntoView {
             });
         }
     });
-    let entries = Memo::new(move |_| state.with(Option::is_some).then(|| entries(session)));
-    move || {
-        let menu = state.get()?;
-        Some(dna_kit::worksheet_menu::panel_with_handler(
-            COMPONENT, "Worksheet Object", menu.x, menu.y, entries.get()?, move |command| choose(session, command),
-        ))
-    }
+    move || state.get().map(|menu| dna_kit::worksheet_menu::panel_with_submenus(
+        COMPONENT, "Worksheet Object", (menu.x, menu.y),
+        move || entries(session).into_iter().map(|entry| (entry, None)),
+        move |command| choose(session, command), |_| None, |_| {},
+    ))
 }

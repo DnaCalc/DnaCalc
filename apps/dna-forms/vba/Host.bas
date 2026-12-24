@@ -442,6 +442,17 @@ Public Sub Render()
     mForm.Render 96, 96
 End Sub
 
+' Draws the form if it has changed, and gives the number of its last drawing.
+Public Function Drawn() As String
+    mForm.Render 96, 96
+    Drawn = mForm.LastSceneToken
+End Function
+
+' Draw the whole form next time, also when nothing in it has changed.
+Public Sub Repaint()
+    mForm.Repaint
+End Sub
+
 Public Function Described() As String
     Described = mReducer.AccessibilitySnapshot
 End Function

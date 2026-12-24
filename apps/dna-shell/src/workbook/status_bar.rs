@@ -203,8 +203,6 @@ pub(super) fn chooser(session: Session) -> impl IntoView {
                 style=("--dna-menu-x", format!("{x}px")) style=("--dna-menu-y", format!("{y}px"))
                 on:keydown=move |event: leptos::ev::KeyboardEvent| {
                     match event.key().as_str() {
-                        "ArrowDown" => worksheet_menu::focus_beside(CHOOSER, true),
-                        "ArrowUp" => worksheet_menu::focus_beside(CHOOSER, false),
                         // The row that has the keys is a button, which the browser clicks.
                         "Enter" | " " => {
                             event.stop_propagation();
@@ -214,7 +212,7 @@ pub(super) fn chooser(session: Session) -> impl IntoView {
                             open.set(None);
                             to_worksheet();
                         }
-                        _ => return,
+                        _ => return worksheet_menu::step_focus("status-chooser", &event),
                     }
                     event.prevent_default();
                     event.stop_propagation();

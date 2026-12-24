@@ -3168,6 +3168,20 @@ fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
     if app.role_attribute == "data-onecalc" {
         reveal(session, &selector)?;
     }
+    // A long menu scrolls to the row that gets the keys.
+    let row = format!(
+        "const row=document.querySelector({}),menu=row?.closest('.dna-form [role=menu]');if(!menu||menu===row)return true;\
+         const r=row.getBoundingClientRect(),m=menu.getBoundingClientRect();if(r.top>=m.top&&r.bottom<=m.bottom)return true;\
+         row.focus({{preventScroll:true}});return false;",
+        serde_json::to_string(&selector).unwrap()
+    );
+    let started = Instant::now();
+    while session.script(&row)? != Value::Bool(true) {
+        if started.elapsed() >= settle() {
+            return Err(format!("{name} did not come into view in its menu"));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
     if name.starts_with("skin-") || matches!(name, "save" | "new" | "name-manager" | "format-apply")
     {
         // These buttons are disabled until earlier workbook input has answered. WebDriver

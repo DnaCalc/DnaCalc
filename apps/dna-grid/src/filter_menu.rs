@@ -122,6 +122,9 @@ impl Entry {
     }
 }
 
+/// The width of the list of values with its search field, in points.
+const LIST_WIDTH: f64 = 189.;
+
 /// The entries of the menu at `depth`, drawn.
 pub(super) fn draw(session: Session, title: &'static str, depth: usize, entries: Vec<Entry>) -> impl IntoView {
     let open = session.mounted::<Menu>().open;
@@ -145,7 +148,13 @@ pub(super) fn draw(session: Session, title: &'static str, depth: usize, entries:
             }
             row
         }).collect());
-        menu_form::form(title, rows)
+        let mut form = menu_form::form(title, rows);
+        // The first menu is as wide as the list of values below it.
+        if depth == 0 && form.width < LIST_WIDTH {
+            form.width = LIST_WIDTH;
+            form.controls[0].place.w = LIST_WIDTH;
+        }
+        form
     });
     let on_event = Callback::new(move |event: Event| match event {
         Event::Chosen { row, .. } => if let Some(Act::Run(run)) = act_of(&row) {
