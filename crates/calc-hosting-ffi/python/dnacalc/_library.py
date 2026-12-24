@@ -16,7 +16,7 @@ class Table(c.Structure):
 
 
 class Settings(c.Structure):
-    _fields_ = [("size", U), ("date_1904", U), ("locale", S), ("now", D), ("seed", L)]
+    _fields_ = [("size", U), ("date_1904", U), ("locale", S), ("now", D), ("seed", L), ("processor", U), ("reserved", U)]
 
 
 def utf16(text):
@@ -203,15 +203,32 @@ def last_error(engine):
     return c.string_at(at, 2 * lib.dna_length(at)).decode("utf-16-le")
 
 
+PROCESSORS = ("default", "this", "intel", "amd")
+
+
 class Engine:
-    """The settings of the calls. An engine belongs to the thread that made it."""
-    def __init__(self, locale="en-US", now=0.0, seed=0, date_1904=False):
+    """The settings of the calls. An engine belongs to the thread that made it.
+
+    `processor` chooses whose last bits the answers have, for Intel's and AMD's processors differ there in Excel's
+    logarithms, powers, exponentials and trigonometry: "this" machine's own, as Excel has, or a model of "intel" or "amd"
+    that is the same on every machine. The default is "this" where the library can use it, and otherwise "amd"."""
+    def __init__(self, locale="en-US", now=0.0, seed=0, date_1904=False, processor="default"):
         self.handle, self._keep = None, {}
+        if processor not in PROCESSORS:
+            raise ExcelError(f"no such processor: {processor!r}")
         made = P()
-        settings = Settings(c.sizeof(Settings), date_1904, utf16(locale), now, seed)
-        if lib.dna_engine_new(c.byref(settings), c.byref(made)):
+        settings = Settings(c.sizeof(Settings), date_1904, utf16(locale), now, seed, PROCESSORS.index(processor), 0)
+        status = lib.dna_engine_new(c.byref(settings), c.byref(made))
+        if status == 2:
+            raise ExcelError(f"this library cannot calculate as the processor {processor!r}")
+        if status:
             raise ExcelError(f"the settings are not valid: {locale!r}")
         self.handle = made
+
+    @property
+    def processor(self):
+        """Whose last bits the answers have: "this", "intel" or "amd"."""
+        return PROCESSORS[lib.dna_processor(self.handle)]
 
     def check(self, status):
         if status:

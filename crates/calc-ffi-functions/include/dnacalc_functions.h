@@ -90,11 +90,24 @@ typedef struct dna_settings {
     const dna_char *locale; /* u"en-US" */
     double now;            /* a fixed date and time for NOW and TODAY, as an Excel serial number */
     uint64_t seed;         /* a fixed start for RAND */
+    uint32_t processor;    /* one of DNA_PROCESSOR_ */
+    uint32_t reserved;     /* 0 */
 } dna_settings;
+
+/* Excel's logarithms, powers, exponentials and trigonometry use four instructions that Intel's and AMD's processors
+ * answer differently, mostly in the last bit. This chooses whose bits an engine gives, in its functions, formulas and
+ * workbooks. Values read from a file stand until they are recalculated, and the file does not remember the choice. */
+enum {
+    DNA_PROCESSOR_DEFAULT = 0, /* THIS where there is one, as Excel does; otherwise AMD (WebAssembly, ARM) */
+    DNA_PROCESSOR_THIS = 1,    /* the processor of this machine; DNA_REFUSED where the library cannot use it */
+    DNA_PROCESSOR_INTEL = 2,   /* a model of Intel's in software, the same bits on every machine; very close, not exact */
+    DNA_PROCESSOR_AMD = 3      /* a model of AMD's in software, the same bits on every machine */
+};
 
 uint32_t DNA_API dna_version(void); /* 1 */
 int32_t DNA_API dna_engine_new(const dna_settings *settings, dna_engine **engine);
 void DNA_API dna_engine_free(dna_engine *engine);
+uint32_t DNA_API dna_processor(const dna_engine *engine); /* which one is in use: THIS, INTEL or AMD */
 const dna_char *DNA_API dna_last_error(const dna_engine *engine); /* valid until the next call on the engine */
 void DNA_API dna_free(const dna_table *answer);
 

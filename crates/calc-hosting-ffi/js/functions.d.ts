@@ -6,6 +6,7 @@ export { Answer, Argument, CellError, CellInput, CellValue, Cells, DnaCalcError,
 /** The functions with settings of their own. */
 export class Functions {
     constructor(settings?: Settings);
+    readonly processor: "intel" | "amd";
     /** Call a worksheet function by its name. */
     fn(name: string, ...given: Argument[]): Answer;
     list(): FunctionInfo[];
