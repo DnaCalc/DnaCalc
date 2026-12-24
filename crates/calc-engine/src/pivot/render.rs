@@ -16,7 +16,12 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
         return plain::frame(table, cache, snapshot);
     }
     // The measured shapes know no sort by the values of one row or column.
-    let one_line = table.fields.iter().any(|field| !field.sort_at.is_empty());
+    // One chosen subtotal on the line of its item came later than they did (dc-2y7n7).
+    let one_line = table.fields.iter().any(|field| {
+        let on = |name: &str| truthy(field.attributes.get(name), true);
+        !field.sort_at.is_empty() || (on("outline") && on("subtotalTop")
+            && axis::CUSTOM_SUBTOTALS.iter().filter(|(flag, ..)| truthy(field.attributes.get(*flag), false)).count() == 1)
+    });
     let mut layout = match if one_line { plain::layout(table, cache, snapshot) } else { measured(table, cache, snapshot) } {
         Ok(layout) => layout,
         // What the measured shapes leave is laid out field by field.
@@ -69,6 +74,11 @@ fn measured(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) ->
 
 pub(super) fn truthy(value: Option<&String>, default: bool) -> bool {
     value.map_or(default, |v| v != "0" && v != "false")
+}
+/// The name that the table shows for a field: its own, or that of the source's column.
+pub(super) fn field_name<'a>(table: &'a PivotTable, cache: &'a PivotCache, field: usize) -> &'a str {
+    let own = table.fields.get(field).and_then(|field| field.attributes.get("name"));
+    own.unwrap_or(&cache.fields[field].name)
 }
 pub(super) fn label_text(group: &Group) -> Result<String, PivotIssue> {
     match group.caption.as_ref().or(group.text.as_ref()) {

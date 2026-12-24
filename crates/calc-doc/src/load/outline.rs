@@ -218,10 +218,13 @@ pub(crate) fn read(xml: &XmlPart, geometry: &mut SheetGeometry) -> Result<(), Lo
 pub(crate) fn physical(xml: &XmlPart) -> Result<SheetGeometry, LoadError> {
     let mut geometry = SheetGeometry::default();
     let mut events = Events::new(xml);
+    let mut previous = 0u32;
     loop {
         match events.next()? {
             Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "row") => {
-                if let Some(i) = e.attribute("r").and_then(|s| s.parse::<u32>().ok()) {
+                // A row without a number is the one after the row before it.
+                if let Some(i) = e.attribute("r").map_or(Some(previous + 1), |s| s.parse::<u32>().ok()) {
+                    previous = i;
                     geometry.read_row(i, &e);
                 }
             }

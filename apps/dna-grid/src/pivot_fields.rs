@@ -389,7 +389,7 @@ mod tests {
     fn dc_sei2d__an_entrys_menu_offers_only_the_moves_that_change_something() {
         let facts = PivotFacts {
             name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 9, 2)), source: None, style: None, options: Vec::new(), fixed: None,
-            fields: ["Region", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false }).to_vec(),
+            fields: ["Region", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false, source: None, settings: Default::default() }).to_vec(),
             arrangement: PivotArrangement {
                 rows: vec![PivotPlace::Field(0)],
                 values: vec![PivotValue { held: None, field: 1, summary: PivotSummary::Average, caption: String::new() }],

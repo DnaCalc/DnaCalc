@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use calc_skin::{FilterContent, ModelChange, PivotCell, PivotEdit, PivotFacts, PivotPlace, PivotSummary, query};
+use calc_skin::{FilterContent, ModelChange, PivotCell, PivotEdit, PivotFacts, PivotFieldSettings, PivotFieldSubtotals, PivotPlace, PivotSummary, query};
 use dna_kit::commands::{PivotState, StateBinding};
-use dna_kit::dialogs::{format_cells, pivot_sort, pivot_value};
+use dna_kit::dialogs::{format_cells, pivot_field, pivot_sort, pivot_value};
 use dna_kit::pivots::{ActivePivot, FieldArea, FieldListDisplay, Slot, automatic_caption, removed};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -18,6 +18,7 @@ const FIELD_LIST: &str = "grid.pivot-field-list";
 const NUMBER_FORMAT: &str = "grid.pivot-number-format";
 const DETAILS: &str = "grid.pivot-show-details";
 const SETTINGS: &str = "grid.pivot-field-settings";
+const SUBTOTAL: &str = "grid.pivot-subtotal-field";
 const ASCENDING: &str = "grid.pivot-sort-ascending";
 const DESCENDING: &str = "grid.pivot-sort-descending";
 pub(super) const REMOVE: &str = "grid.pivot-remove-field";
@@ -52,9 +53,14 @@ fn shown(facts: &PivotFacts, cell: &PivotCell) -> Option<(Slot, String)> {
     Some((Slot { area, at }, facts.fields.get(field as usize)?.name.clone()))
 }
 
-/// The entry of [`summaries`] that `cell`'s value field has now.
-pub(super) fn summary(session: Session, cell: &PivotCell) -> Option<&'static str> {
-    let now = table(session)?.arrangement.values.get(cell.value? as usize)?.summary;
+/// The entry with a tick for `cell`: how its value field sums up, or that its field has subtotals.
+pub(super) fn ticked(session: Session, cell: &PivotCell) -> Option<&'static str> {
+    let facts = table(session)?;
+    if let Some(field) = cell.label.filter(|_| cell.value.is_none()) {
+        let subtotals = &facts.fields.get(field as usize)?.settings.subtotals;
+        return (*subtotals != PivotFieldSubtotals::None).then_some(SUBTOTAL);
+    }
+    let now = facts.arrangement.values.get(cell.value? as usize)?.summary;
     SUMMARIES.iter().find(|(.., own)| *own == now).map(|(id, ..)| *id)
 }
 
@@ -65,8 +71,15 @@ pub(super) fn items(session: Session, cell: &PivotCell, copy: &'static str, sort
         items.push((NUMBER_FORMAT, "Number Format…".into()));
     }
     items.extend([(REFRESH, "Refresh".into()), (sort, "Sort".into())]);
-    if let Some((_, name)) = table(session).filter(|facts| facts.fixed.is_none()).and_then(|facts| shown(&facts, cell)) {
+    if let Some((slot, name)) = table(session).filter(|facts| facts.fixed.is_none()).and_then(|facts| shown(&facts, cell)) {
+        let label = slot.area != FieldArea::Values;
+        if label {
+            items.push((SUBTOTAL, format!("Subtotal \u{201c}{name}\u{201d}").into()));
+        }
         items.push((REMOVE, format!("Remove \u{201c}{name}\u{201d}").into()));
+        if label {
+            items.push((SETTINGS, "Field Settings…".into()));
+        }
     }
     if cell.value.is_some() {
         items.extend([(summarize, "Summarize Values By".into()), (DETAILS, "Show Details".into()), (SETTINGS, "Value Field Settings…".into())]);
@@ -116,12 +129,19 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .when("mode:ready && writable")
         .state(StateBinding::Pivot(PivotState::Any))
     };
-    // Value Field Settings, on `tab` where one is named.
+    // Value Field Settings, on `tab` where one is named, or Field Settings of a row or column field.
     let settings = |id: &'static str, label: &'static str, tab: Option<&'static str>| {
         ViewCommand::new(view, id, label, &[], move |_| {
             with_cell(session, move |cell| {
                 let Some(value) = cell.value else {
-                    return refuse(session, "Select a value of the PivotTable. The settings of a row or column field are not offered yet.");
+                    return match cell.label.filter(|_| tab.is_none()) {
+                        Some(field) => {
+                            session.local::<pivot_field::OpenField>().0.set(Some(field));
+                            let _ = session.command(pivot_field::FIELD);
+                        }
+                        None if tab.is_none() => refuse(session, "Select a value or a label of the PivotTable."),
+                        None => refuse(session, "Select a value of the PivotTable."),
+                    };
                 };
                 session.local::<pivot_value::OpenValue>().0.set(Some(value as usize));
                 if session.command(pivot_value::VALUE).is_ok() && let Some(tab) = tab {
@@ -155,6 +175,19 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         ViewCommand::new(view, DETAILS, "Show Details", &[], move |_| {
             pivot_detail::show(session, session.active().ok_or("Select a cell of a PivotTable.")?);
             Ok(())
+        })
+        .when("mode:ready && writable")
+        .state(StateBinding::Pivot(PivotState::Any)),
+        ViewCommand::new(view, SUBTOTAL, "Subtotal Field", &[], move |_| {
+            with_cell(session, move |cell| {
+                let Some((facts, field)) = table(session).zip(cell.label) else {
+                    return refuse(session, "Select a label of the PivotTable.");
+                };
+                let Some((held, stamp)) = facts.fields.get(field as usize).map(|field| &field.settings).zip(session.stamp()) else { return };
+                let subtotals = if held.subtotals == PivotFieldSubtotals::None { PivotFieldSubtotals::Automatic } else { PivotFieldSubtotals::None };
+                let change = PivotEdit::Field { field, settings: PivotFieldSettings { subtotals, ..held.clone() } };
+                session.submit(model_batch(stamp, "Subtotal Field", ModelChange::ChangePivot { at: facts.area.0, change }));
+            })
         })
         .when("mode:ready && writable")
         .state(StateBinding::Pivot(PivotState::Any)),
