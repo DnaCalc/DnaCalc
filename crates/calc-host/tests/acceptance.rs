@@ -440,7 +440,7 @@ fn chost_m1_1__atomic_prepare_failure() {
     );
 
     // A package calc-doc refuses makes no host: bytes that are no archive, and a package whose
-    // Inputs!A1 is a cell of type `d` (an ISO 8601 date), which the loader does not read.
+    // Inputs!A1 is a cell of a type SpreadsheetML does not define, which the loader does not read.
     let refused = |bytes: Vec<u8>| {
         let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes));
         HostState::open(source, &OpenPolicy::default(), HostOptions::default())
@@ -451,7 +451,7 @@ fn chost_m1_1__atomic_prepare_failure() {
     }
     let dated = INPUTS_SHEET.replace(
         r#"<c r="A1"><v>2</v></c>"#,
-        r#"<c r="A1" t="d"><v>2026-10-20</v></c>"#,
+        r#"<c r="A1" t="date"><v>2026-10-20</v></c>"#,
     );
     assert_ne!(dated, INPUTS_SHEET);
     assert_eq!(
@@ -461,7 +461,7 @@ fn chost_m1_1__atomic_prepare_failure() {
             row: 1,
             column: 1,
             error: CellError::UnsupportedType {
-                kind: "d".to_owned()
+                kind: "date".to_owned()
             },
         }))
     );

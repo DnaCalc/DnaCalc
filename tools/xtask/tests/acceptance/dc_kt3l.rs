@@ -54,7 +54,7 @@
 //!   capture leaves it unobserved (no Excel value is authored for it), classed not run with
 //!   `capture not observed`, no pass and no refusal; every other cell is classed as in the
 //!   workbook without C1, A3 matched by the 17 its evaluation returned and C1 never evaluated;
-//! - a variant calc-doc refuses (an ISO date cell, `t="d"`) must class every cell doc under the
+//! - a variant calc-doc refuses (a cell type SpreadsheetML does not define, `t="date"`) must class every cell doc under the
 //!   load error;
 //! - a run under `--exact-target` must recalculate under that Exact mode (the evaluator refuses SUM
 //!   with `ExactUnavailable`, calc-func having no Exact arithmetic yet), keyed apart from a missing
@@ -851,10 +851,10 @@ pub(super) fn every_cell_classified() {
         ));
     }
 
-    // 5. A variant calc-doc refuses (Inputs!A4 is an ISO date cell): every cell is missing with
+    // 5. A variant calc-doc refuses (Inputs!A4 is a cell of an unknown type): every cell is missing with
     // the typed error and classed doc.
     let refused = package(
-        &inputs_sheet(r#"<row r="4"><c r="A4" t="d"><v>2026-10-21</v></c></row>"#),
+        &inputs_sheet(r#"<row r="4"><c r="A4" t="date"><v>2026-10-21</v></c></row>"#),
         &calc_sheet(""),
     );
     let refused_text = authored_capture(&refused, &HAND_DERIVED, &[]);
