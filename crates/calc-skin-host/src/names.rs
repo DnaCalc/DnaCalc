@@ -61,6 +61,99 @@ pub(crate) fn facts(
     })
 }
 
+/// The entry of a name whose whole definition is one constant: a number, TRUE or FALSE, or a text.
+pub(crate) fn constant_entry(formula: &str) -> Option<String> {
+    let written = formula.trim().trim_start_matches('=').trim();
+    if plain_number(written) {
+        return Some(written.to_owned());
+    }
+    if written.eq_ignore_ascii_case("TRUE") || written.eq_ignore_ascii_case("FALSE") {
+        return Some(written.to_ascii_uppercase());
+    }
+    let inner = written.strip_prefix('"')?.strip_suffix('"')?;
+    // Inside a text every quote is written twice.
+    (!inner.replace("\"\"", "").contains('"')).then(|| inner.replace("\"\"", "\""))
+}
+
+/// The definition an entry typed into a page gives a name: what reads as a plain number, TRUE or FALSE is
+/// that, and anything else is the text. An apostrophe in front makes a text of anything. A name has no
+/// cell format, so a date or a percentage is not read here.
+pub(crate) fn constant_formula(text: &str) -> Result<String, Refusal> {
+    if text.starts_with('=') {
+        return Err(invalid("A page input accepts literal values"));
+    }
+    let trimmed = text.trim();
+    if plain_number(trimmed) {
+        return Ok(format!("={trimmed}"));
+    }
+    if trimmed.eq_ignore_ascii_case("TRUE") || trimmed.eq_ignore_ascii_case("FALSE") {
+        return Ok(format!("={}", trimmed.to_ascii_uppercase()));
+    }
+    Ok(format!("=\"{}\"", text.strip_prefix('\'').unwrap_or(text).replace('"', "\"\"")))
+}
+
+/// A number as a formula writes it: digits with a point, a sign in front, an exponent.
+fn plain_number(text: &str) -> bool {
+    text.bytes().any(|byte| byte.is_ascii_digit())
+        && text.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'+' | b'e' | b'E'))
+        && text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+/// What the name calculates to, read from `at` or from the first cell of its scope.
+pub(crate) fn value(
+    host: &calc_host::HostState,
+    scope: &NameScope,
+    name: &str,
+    at: Option<calc_host::value::CellKey>,
+    meter: &mut crate::query::QueryWork,
+) -> Result<calc_skin::DefinedNameValue, Refusal> {
+    use calc_host::value::CoreValue;
+    let facts = facts(host, scope, name)?;
+    if facts.parameters.is_some() {
+        return Err(invalid("The name is a function. It has a value only where a formula calls it."));
+    }
+    let sheet = match (at, scope) {
+        (Some(at), NameScope::Workbook) => at.sheet(),
+        (Some(at), NameScope::Sheet(own)) if at.sheet() == own.id() => at.sheet(),
+        (Some(_), NameScope::Sheet(_)) => return Err(invalid("The name belongs to another worksheet")),
+        (None, NameScope::Sheet(own)) => checked_sheet(host, *own)?,
+        (None, NameScope::Workbook) => host
+            .sheets()
+            .iter()
+            .find(|sheet| sheet.kind() == calc_doc_model::SheetKind::Worksheet)
+            .map(|sheet| sheet.id())
+            .ok_or_else(|| invalid("The workbook has no worksheet to read the name from"))?,
+    };
+    let at = match at {
+        Some(at) => at,
+        None => calc_host::value::CellKey::new(sheet, 1, 1).map_err(|_| invalid("The worksheet is unavailable"))?,
+    };
+    meter.work(0, 1, 0)?;
+    let inspection = host.inspect_formula(at).map_err(|reason| invalid(&reason))?;
+    let calculated = inspection
+        .evaluate(&format!("={}", facts.definition.name))
+        .map_err(|refusal| invalid(calc_host::inspection_reason(&refusal)))?;
+    meter.check()?;
+    let (rows, columns, all): (usize, usize, Vec<calc_skin::RawValue>) = match calculated.as_array() {
+        Some(array) => {
+            let shape = array.shape();
+            let whole = (calc_skin::MAX_NAME_VALUES / shape.cols.max(1)).max(1) * shape.cols.max(1);
+            (shape.rows, shape.cols, array.iter_row_major().take(whole).map(crate::query::raw).collect())
+        }
+        None if matches!(calculated.core(), CoreValue::Reference(_)) => {
+            return Err(invalid("The name stands for cells. Read them from its source."));
+        }
+        None => (1, 1, vec![crate::query::raw(&calculated)]),
+    };
+    Ok(calc_skin::DefinedNameValue {
+        rows: u32::try_from(rows).unwrap_or(u32::MAX),
+        columns: u32::try_from(columns).unwrap_or(u32::MAX),
+        complete: all.len() == rows.saturating_mul(columns),
+        values: all,
+        source: facts.source,
+    })
+}
+
 pub(crate) fn stable_source(host: &calc_host::HostState, id: calc_doc_model::value::NameId) -> Option<SourceRef> {
     host.stable_name_source(id).map(|(area, spill)| {
         if spill {
@@ -93,6 +186,7 @@ pub(crate) fn prepare(
     state: &State,
     scope: NameScope,
     change: &NameChange,
+    batch: &[calc_skin::Change],
 ) -> Result<(NamePlan, Vec<CellEdit>, bool), Refusal> {
     let held = state.session(); let host = held.host();
     let model_scope = model_scope(host, &scope)?;
@@ -125,6 +219,14 @@ pub(crate) fn prepare(
     };
     let used = matches!(change, NameChange::Remove { .. })
         && prior.is_some_and(|node| host.dependency_name_readers(node.id()).next().is_some());
+    // The other names this batch defines: a formula can use them before the workbook holds them.
+    let together = batch.iter().filter_map(|other| match other {
+        calc_skin::Change::Model(calc_skin::ModelChange::Name {
+            scope,
+            change: NameChange::Define { name, formula, .. } | NameChange::DefineFunction { name, formula },
+        }) => Some(self::model_scope(host, scope).map(|scope| calc_host::NameTogether { scope, name, formula })),
+        _ => None,
+    }).collect::<Result<Vec<_>, _>>()?;
     let edits = state
         .session()
         .prepare_name_edit_with_comment(NameEdit {
@@ -133,7 +235,7 @@ pub(crate) fn prepare(
             scope: model_scope,
             name: name.clone(),
             formula,
-        }, comment)
+        }, comment, &together)
         .map_err(refusal)?;
     let plan = NamePlan {
         scope,

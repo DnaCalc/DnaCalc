@@ -316,3 +316,73 @@ fn dc_ci23s__what_was_typed_or_docked_for_one_workbook_is_not_there_in_the_next(
 fn dc_ci23s__a_page_cannot_take_the_name_of_the_review() {
     dna_kit::Registry::default().page(spec("review", PageAccess::Read, InputPolicy::Live));
 }
+
+/// Native-only: writes through the workbook service.
+#[test]
+fn dc_1eqyi__a_page_input_bound_to_a_name_changes_the_name_and_what_reads_it() {
+    use calc_skin::{NameChange, NameScope, query};
+    let named = |id: u128, name: &str| Bound { anchor: AnchorId(NonZeroU128::new(id).unwrap()), address: name.into() };
+    let rate = named(7, "Rate");
+    let tax = named(8, "Tax");
+    let document = {
+        let part = |id: &str, component: &str, bound: &Bound| PageNode::Part {
+            id: id.into(),
+            component: component.into(),
+            bind: [("value".into(), bound.clone())].into(),
+            props: Default::default(),
+        };
+        let (rate, tax) = (rate.clone(), tax.clone());
+        move || Document {
+            schema: PageSchema::V1,
+            title: "Rates".into(),
+            input: InputPolicy::Live,
+            root: PageNode::Stack { children: vec![part("rate", "input", &rate), part("tax", "value", &tax)] },
+        }
+    };
+    let page = Page::with_registry(book(), {
+        let document = document.clone();
+        move |registry| {
+            dna_view_classic::install(registry);
+            registry.page(PageSpec {
+                id: "rates".into(), title: "Rates".into(), access: PageAccess::Input,
+                load: Rc::new(move |_| Ok(document())),
+            });
+        }
+    });
+    let session = page.session;
+    let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+    });
+    let bind = |bound: &Bound| Change::Presentation(PresentationChange::Bind {
+        anchor: bound.anchor,
+        source: SourceRef::Name { scope: NameScope::Workbook, name: bound.address.clone() },
+    });
+    // Each in a change of its own: dc-62ywo.
+    submit(&page, vec![define("Rate", "=0.15")]);
+    submit(&page, vec![define("Tax", "=Rate*100")]);
+    submit(&page, vec![Change::Model(ModelChange::Enter { at: page.at(3, 1), text: "=Tax".into(), over: false })]);
+    submit(&page, vec![bind(&rate), bind(&tax)]);
+    assert_eq!(page.shown(page.at(3, 1)), "15");
+
+    let facts = |bound: &Bound| {
+        use calc_skin::{WorkbookPort, query::Query};
+        let asked = query::BoundInput { bound: bound.clone() };
+        query::BoundInput::decode(page.port.ask(asked.request(), page::BUDGET).unwrap()).unwrap().body
+    };
+    assert_eq!(facts(&rate), query::BoundInputFacts { input: "0.15".into(), writable: true });
+    assert_eq!(facts(&tax), query::BoundInputFacts { input: "=Rate*100".into(), writable: false });
+
+    let owner = Owner::new();
+    let handle = owner.with(|| input::open(session, "panel:rates", &document(), PageAccess::Input));
+    assert!(handle.is_some());
+    let depth = history(&page).0;
+    run(&page, input::DRAFT, json!({ "place": "panel:rates", "source": rate, "text": "0.2" })).unwrap();
+    run(&page, input::COMMIT, json!({ "place": "panel:rates", "source": rate })).unwrap();
+    assert_eq!(session.last_refusal(), None);
+    // One step of history, the name holds the entry, and the cell that reads the other name follows.
+    assert_eq!((history(&page).0, facts(&rate).input, page.shown(page.at(3, 1))), (depth + 1, "0.2".into(), "20".into()));
+    assert!(!input::pending(session, "panel:rates"));
+    // The page takes no input at the name that is a formula.
+    assert!(run(&page, input::DRAFT, json!({ "place": "panel:rates", "source": tax, "text": "7" })).is_err());
+}

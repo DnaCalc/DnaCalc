@@ -588,7 +588,7 @@ mod tests {
                 extent: Area(at("C2"), at("C6")), r1c1: "=RC[-1]*2".into(),
                 members: vec![Area(at("C2"), at("C3")), Area(at("C5"), at("C6"))], exceptions: vec![at("C4")],
             }],
-            tables: Vec::new(), formulas: 4, standalone: Vec::new(), ports: Vec::new(), port_count: 0,
+            tables: Vec::new(), formulas: 4, standalone: Vec::new(), ports: Vec::new(), port_count: 0, values: Vec::new(), value_count: 0,
         };
         let offers = suggestions(facts(&[], Some(&structure)));
         assert_eq!(titles(&offers), ["Give C4 the formula of its column"]);

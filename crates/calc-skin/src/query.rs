@@ -86,6 +86,11 @@ query!(
     |q: &DefinedName| WorkbookQuery::DefinedName { scope: q.scope.clone(), name: q.name.clone() }
 );
 query!(
+    /// What a defined name calculates to now, a whole array included. It needs no cell that holds the name.
+    NameValue { scope: crate::NameScope, name: String, at: Option<Key> } => crate::DefinedNameValue,
+    |q: &NameValue| WorkbookQuery::NameValue { scope: q.scope.clone(), name: q.name.clone(), at: q.at }
+);
+query!(
     /// Tables and inferred formula runs in the current model.
     StructureOf { scope: SourceRef } => Evidence<Structure>, |q: &StructureOf| WorkbookQuery::Structure { scope: q.scope.clone() });
 query!(
@@ -404,6 +409,9 @@ query!(
     |q: &ConsistentBindings| WorkbookQuery::ConsistentBindings { reads: q.reads.clone() });
 query!(
     /// The authored entry and authority to edit a linked literal, at one workbook revision.
+    ///
+    /// For a defined name that stands for no cell: the constant it is defined as, writable; or its
+    /// formula, never writable.
     BoundInput { bound: crate::Bound } => BoundInputFacts,
     |q: &BoundInput| WorkbookQuery::BoundInput { bound: q.bound.clone() }
 );

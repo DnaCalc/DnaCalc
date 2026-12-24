@@ -82,9 +82,9 @@ fn poisson_hang_risk(function: &str, args: &[Value]) -> bool {
 /// loops past the worker's deadline: GAMMA.DIST(1.25e-49, a, 0.00207, TRUE) at a = 1e175 and
 /// 7.86e186 (both a * st(1/a) = 1 - 2^-53), where a = 1e3 .. 1e160 answer at once (#NUM! from 1e20 to
 /// 1e120, 0 at 1e140 and 1e160, as ours). The fuzzer's seed 1212721 met this at row 1,119 of round 0.
-/// The function fuzzer met one more at a shape of 1.48e125 (2026-12-23: x 1.08e-12, scale 1.08e137).
-/// Provisional bound below the 1e250 cut: a cumulative row with shape at or above 1e120 and
-/// x / beta below 1.1 is held.
+/// The function fuzzer met two more, both with such a shape: 1.48e125 (2026-12-23: x 1.08e-12, scale 1.08e137) and
+/// 1.87e26 (2026-12-24, GAMMADIST: x 1.43e-6, scale 4.16e119). So a cumulative row is held when its shape is one of
+/// those from 1e26 on and x / beta is below 1.1; other shapes below the 1e250 cut are asked.
 fn gamma_hang_risk(function: &str, args: &[Value]) -> bool {
     if !matches!(function, "GAMMA.DIST" | "GAMMADIST") {
         return false;
@@ -97,7 +97,7 @@ fn gamma_hang_risk(function: &str, args: &[Value]) -> bool {
     };
     match (number(0), number(1), number(2)) {
         (Some(x), Some(shape), Some(scale)) => {
-            cumulative && shape >= 1e120 && scale > 0.0 && x >= 0.0 && x / scale < 1.1
+            cumulative && shape >= 1e26 && shape * (1.0 / shape) < 1.0 && scale > 0.0 && x >= 0.0 && x / scale < 1.1
         }
         _ => false,
     }
@@ -294,9 +294,17 @@ mod tests {
             assert!(excel_hang_risk("POISSON.DIST", &[x.clone(), mean.clone(), json!("TRUE")]));
             assert!(!excel_hang_risk("POISSON.DIST", &[x, mean, json!(false)]));
         }
-        let shape = [number(1.08e-12), number(1.48e125), number(1.08e137), number(-7.3e-64)];
-        assert!(excel_hang_risk("GAMMA.DIST", &shape));
         assert!(excel_hang_risk("VDB", &[number(1.0), number(0.0), json!("1e16")]));
+    }
+
+    #[test]
+    fn a_gamma_shape_whose_step_never_reaches_1_is_held() {
+        let number = crate::fuzz::rng::hex_f64;
+        let held = |x, shape, scale, cumulative| excel_hang_risk("GAMMADIST", &[number(x), number(shape), number(scale), cumulative]);
+        assert!(held(1.4285908008048414e-6, 1.8652898877678096e26, 4.158002820575454e119, number(1.2e76)));
+        assert!(held(1.078280232873089e-12, 1.480056671110132e125, 1.075277394537204e137, number(-7.3e-64)));
+        assert!(held(1.25e-49, 1e175, 0.00207, json!(true)));
+        assert!(!held(1.25e-49, 1e160, 0.00207, json!(true)) && !held(1.25e-49, 1e175, 0.00207, json!(false)));
     }
 
     #[test]

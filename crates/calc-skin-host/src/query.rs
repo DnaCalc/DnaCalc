@@ -407,14 +407,76 @@ pub(crate) fn bound_source(state: &State, bound: &Bound) -> Result<SourceRef, Re
     Ok(source)
 }
 
-pub(crate) fn bound_cell(state: &State, bound: &Bound) -> Result<CellKey, Refusal> {
-    if let SourceRef::Cells { areas, .. } = bound_source(state, bound)?
-        && let [area] = areas.as_slice()
-        && area.0 == area.1
-    {
-        return cell(area.0);
+/// What a page's value or input is bound to.
+pub(crate) enum BoundSlot {
+    Cell(CellKey),
+    /// A defined name that calculates a value and stands for no cell.
+    Name { scope: NameScope, name: String },
+}
+
+pub(crate) fn bound_slot(state: &State, bound: &Bound) -> Result<BoundSlot, Refusal> {
+    match bound_source(state, bound)? {
+        SourceRef::Cells { areas, .. } => {
+            if let [area] = areas.as_slice()
+                && area.0 == area.1
+            {
+                return cell(area.0).map(BoundSlot::Cell);
+            }
+        }
+        SourceRef::Name { scope, name } => {
+            let held = state.session(); let host = held.host();
+            let id = crate::dependencies::lookup_name(host, &scope, &name)?;
+            match host.stable_name_source(id) {
+                Some((area, false)) if area.first() == area.last() => return Ok(BoundSlot::Cell(area.first())),
+                Some(_) => {}
+                None => return Ok(BoundSlot::Name { scope, name }),
+            }
+        }
+        _ => {}
     }
     Err(invalid("A page input must bind to one cell"))
+}
+
+pub(crate) fn bound_cell(state: &State, bound: &Bound) -> Result<CellKey, Refusal> {
+    match bound_slot(state, bound)? {
+        BoundSlot::Cell(at) => Ok(at),
+        BoundSlot::Name { .. } => Err(invalid("This needs a cell. The name stands for no cell.")),
+    }
+}
+
+/// The entry a page's control starts from, and whether the page may change it.
+fn bound_input(state: &State, bound: &Bound) -> Result<query::BoundInputFacts, Refusal> {
+    let held = state.session(); let host = held.host();
+    match bound_slot(state, bound)? {
+        BoundSlot::Cell(at) => {
+            let cell = host.model().cell(at);
+            // A control works on the number: a range slider cannot stand at `50%`.
+            let input = entry_text(cell);
+            let is_formula = matches!(cell, Some(calc_doc_model::CellInput::Formula(_)));
+            let writable = !state.read_only && !is_formula && batch::rules(&state.session(), at).is_ok();
+            Ok(query::BoundInputFacts {
+                input: if is_formula { calc_host::shown_formula_text(host.model(), at, &input) } else { input },
+                writable,
+            })
+        }
+        BoundSlot::Name { scope, name } => {
+            let definition = crate::names::facts(host, &scope, &name)?.definition;
+            let constant = crate::names::constant_entry(&definition.formula);
+            // What the entry would write is prepared here and thrown away: the rules that refuse a change
+            // to the name refuse it now.
+            let writable = !state.read_only && constant.as_ref().is_some_and(|entry| {
+                crate::names::constant_formula(entry)
+                    .and_then(|formula| crate::names::prepare(state, scope.clone(), &calc_skin::NameChange::SetFormula {
+                        name: name.clone(), formula, comment: None,
+                    }, &[]))
+                    .is_ok()
+            });
+            Ok(query::BoundInputFacts {
+                input: constant.unwrap_or_else(|| format!("={}", definition.formula.trim_start_matches('='))),
+                writable,
+            })
+        }
+    }
 }
 
 /// The cells a defined name refers to, in the order its definition lists them.
@@ -622,6 +684,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::Inventory { .. } => authored && intersects(&[], false),
         WorkbookQuery::DefinedName { .. } => authored,
+        WorkbookQuery::NameValue { .. } => authored || recalculated || rtd_changed,
         WorkbookQuery::ValidationSettings { .. } => authored,
         WorkbookQuery::CellFormat { .. } => authored || recalculated,
         // Protection can change without an authored edit (a macro's Protect), and the answer is two lookups.
@@ -1584,6 +1647,15 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             meter.work(0, 1, 0)?;
             query::DefinedName::encode(&crate::names::facts(host, scope, name)?)?
         }
+        WorkbookQuery::NameValue { scope, name, at } => {
+            if host.has_pending_calculation() {
+                return Err(invalid("Wait for calculation before reading the name."));
+            }
+            let at = at.map(cell).transpose()?;
+            let value = crate::names::value(host, scope, name, at, &mut meter)?;
+            meter.charge_bytes(&value)?;
+            query::NameValue::encode(&value)?
+        }
         WorkbookQuery::FormulaNames { cells } => {
             let mut entries = Vec::new();
             for at in cells {
@@ -2227,18 +2299,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             coverage = completeness;
             query::ConsistentBindings::encode(&snapshot)?
         }
-        WorkbookQuery::BoundInput { bound } => {
-            let at = bound_cell(state, bound)?;
-            let cell = host.model().cell(at);
-            // A control works on the number: a range slider cannot stand at `50%`.
-            let input = entry_text(cell);
-            let is_formula = matches!(cell, Some(calc_doc_model::CellInput::Formula(_)));
-            let writable = !state.read_only && !is_formula && batch::rules(&state.session(), at).is_ok();
-            query::BoundInput::encode(&query::BoundInputFacts {
-                input: if is_formula { calc_host::shown_formula_text(host.model(), at, &input) } else { input },
-                writable,
-            })?
-        }
+        WorkbookQuery::BoundInput { bound } => query::BoundInput::encode(&bound_input(state, bound)?)?,
         WorkbookQuery::PrintPreview { sheet } | WorkbookQuery::PrintIgnoringArea { sheet }
         | WorkbookQuery::PrintSelection { sheet, .. } => {
             let selected = match query {

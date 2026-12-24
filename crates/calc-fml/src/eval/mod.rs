@@ -279,6 +279,7 @@ impl CompiledPlan {
                     | Instruction::Union(_)
                     | Instruction::Implicit
                     | Instruction::ImplicitReference
+                    | Instruction::ImplicitName
                     | Instruction::ImplicitResult
                     | Instruction::HandOn
                     | Instruction::FormulaTextSource { .. }
@@ -934,6 +935,9 @@ enum Instruction {
     /// that is not read whole ([`CompiledPlan::reads_whole`]): such a reference as above, and an array
     /// as its first element.
     ImplicitReference,
+    /// Implicit intersection of an array a defined name gives, as the `@` Excel writes before a name
+    /// under an operator of a legacy formula takes of it. Any other value stays as it is.
+    ImplicitName,
     /// Pops the result of ROW, COLUMN or FILTERXML in a legacy formula and pushes the one value
     /// implicit intersection takes of it, as the `@` Excel writes before such a call does. The error
     /// these give in an array of one element, for a computed array of one element where a reference
