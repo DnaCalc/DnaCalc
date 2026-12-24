@@ -102,6 +102,35 @@ same seconds, seeds and workers: 12 of 23 found, 10 of them with both seeds.
   change. `own-table-not-in-the-key` probably cannot either, and `undone-macro-without-values` needs a case that runs a
   macro. The fuzzer has no step that hides rows.
 
+**Workbook fuzzer, 24 December 2026**, commit 413156f58, with 56 kinds of steps of which each case takes a few, tall
+columns and the properties `explained` and `kept`, same seconds, seeds and workers: 11 of 23 found, 8 of them with both
+seeds.
+
+| Fault | Seed 1 | Seed 2 | On 35a376366 |
+|---|---|---|---|
+| blank-beside-a-volatile-array | found, 29 s | found, 37 s | found |
+| sheet-back-without-its-spill | found, 48 s | found, 35 s | found |
+| automatic-again-keeps-the-cancellation | found, 63 s | found, 60 s | found |
+| displayed-precision-keeps-old-rounding | found, 68 s | found, 53 s | found |
+| resized-table-waits | found, 110 s | found, 51 s | found |
+| invalid-readers-forgotten | found, 60 s | found, 103 s | found |
+| opened-spill-lost-on-insert | found, 85 s | found, 85 s | found |
+| merge-lets-a-spill-through | found, 91 s | found, 91 s | found |
+| shared-edge-dropped | reached | found, 36 s | found |
+| table-grows-only-when-calculated | never reached | found, 92 s | reached |
+| opened-spill-loses-its-last-row | never reached | found, 107 s | one seed reached |
+| entry-into-an-opened-spill, spill-stays-after-its-formula | reached | reached | found with one seed |
+| changed-table-not-followed, own-table-not-in-the-key, span-of-one-sheet-kept, threads-skip-released-formulas, undone-macro-without-values | reached | reached | missed |
+| lost-name-makes-an-ordinary-formula, part-of-an-array-not-filled | reached | never reached | missed |
+| deleted-sheet-and-cell-unread | never reached | never reached | found |
+| released-reader-not-waited-for, unmet-work-hidden | never reached | never reached | missed |
+
+- **Of the 5 faults its author had not seen it finds 3 now, 2 before.** The new one, with one seed of two, needs a kind of
+  step the fuzzer did not have. The other two are now reached with both seeds and not noticed.
+- Of all 28, 14 are found, as on 35a376366. What the wider choice of steps won in some places it lost in others: each
+  kind gets less of the same two minutes. A longer run may tell another story; this one does not show it.
+- Of the 14 missed, 11 are reached with at least one seed. So noticing is now the weaker part, more than reaching.
+
 **Function fuzzer, 23 December 2026**, commit 0a5685d32, up to 10 visits: 7 of 10 found, 6 of them in the first visit.
 
 | Fault | Result |
