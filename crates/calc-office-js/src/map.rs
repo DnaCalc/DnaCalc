@@ -62,6 +62,17 @@ pub fn lookup(office: &str) -> Option<Mapped> {
         "activate" => m("Activate"),
         "delete" => m("Delete"),
         "add" => m("Add"),
+        "borders" => m("Borders"),
+        "font" => m("Font"),
+        "fill" => m("Interior"),
+        "bold" => m("Bold"),
+        "italic" => m("Italic"),
+        "size" => m("Size"),
+        "rowHeight" => m("RowHeight"),
+        "wrapText" => m("WrapText"),
+        "select" => m("Select"),
+        "merge" => m("Merge"),
+        "unmerge" => m("UnMerge"),
         "name" => m("Name"),
         "count" => m("Count"),
         _ => return None,
@@ -73,7 +84,9 @@ pub fn lookup(office: &str) -> Option<Mapped> {
 pub fn kinds(operation: Operation, name: &str) -> &'static [InvokeKind] {
     match operation {
         Operation::Get => &[InvokeKind::Get],
-        Operation::Call if matches!(name, "Item" | "Range" | "UsedRange") => &[InvokeKind::Get],
+        Operation::Call if matches!(name, "Item" | "Range" | "UsedRange") => {
+            &[InvokeKind::Get, InvokeKind::Method]
+        }
         Operation::Call => &[InvokeKind::Method],
         Operation::Set => &[InvokeKind::Put],
     }

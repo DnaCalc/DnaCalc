@@ -155,6 +155,30 @@ Settings written before this have no `changed` and read as "everything as it cam
 4. Fold the ribbon layer and skins into changed documents, with the one-time conversion of saved settings.
 5. Remove `Composition`, `takes_skin`, `left_out` and the starters once nothing uses them.
 
+Where this stands on 24 December 2026:
+
+- Retro ships as a document and is changed in place (`Workspace.changed`, `workspace::keep_view`).
+- The Model map is the first view of DNA Calc's own code done this way. Its work area is the block
+  `model-map`, with its commands, Escape, selection, reveal and what it shows of a large workbook registered
+  for the block (`Registry::block_commands`, `block_cancel`, `block_locate`, `block_reveal`, `block_fit`). The
+  view itself is a `Composition` of that block and five tools.
+- A composition gives its document as it came (`Composition::document`): the work area and its tools as one
+  toolbar. The window holds these in `Deployment.built_in`, which no file states. It runs the code's view
+  until the person changes it; then their document stands in its place, under the same ID and in the same
+  place in the list, and Undo customization brings the code's back. Customize in the view menu offers both
+  ways for such a view.
+- A workbook's suggestion and a view file in Manage views cannot replace one of DNA Calc's own views: a file
+  with a bare built-in ID is refused there, and a copy gets an ID that starts with `custom.`.
+- The Notebook is done the same way: block `notebook` and six tools. Its keys were tied to the view's ID and
+  now go with the block (`Session::enable_notebook_keys(block)`), so the person's version and a copy under
+  another name take keys as the Notebook does. A document knows one key profile, so the Notebook's document
+  names the Excel profile, and only the code's view names `jupyter` (`view::COMMAND_PROFILE`). A second
+  Notebook block in one window would share the one chain: the block is one per document, and the state is
+  the window's.
+- Not done: Inspector (its work area is not a block yet), Classic (its ribbon is changed in
+  Customize Ribbon; point 5 of section 3), skins (point 4), and removing `Composition` (it is now the way a
+  built-in view says what it is, so step 5 below needs another look).
+
 ## 8. Not decided
 
 - Whether the Quick Access Toolbar should instead belong to a view. This note keeps it the person's.

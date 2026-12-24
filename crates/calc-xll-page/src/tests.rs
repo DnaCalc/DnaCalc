@@ -374,6 +374,10 @@ impl MacroWorkbook for Desk {
         self.done.borrow_mut().push(format!("command {}", function & !XL_COMMAND));
         Ok(Some(CalcValue::logical(true)))
     }
+    fn look(&self, function: i32, _: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
+        self.done.borrow_mut().push(format!("look {function}"));
+        Ok(CalcValue::logical(true))
+    }
     fn object(&self, operands: &[CalcValue]) -> CalcValue {
         self.done.borrow_mut().push(format!("object call of {}", operands.len()));
         CalcValue::number(1.)

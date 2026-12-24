@@ -51,6 +51,8 @@ pub struct AddinManifest {
     pub commands: Vec<Command>,
     pub custom_functions: Vec<CustomFunctions>,
     pub shared_runtime: bool,
+    /// A content add-in: its page sits on the sheet, and `task_pane_url` names it.
+    pub on_sheet: bool,
 }
 
 impl AddinManifest {
@@ -89,6 +91,7 @@ pub fn load_json(text: &str) -> Result<AddinManifest, String> {
         commands: Vec::new(),
         custom_functions: Vec::new(),
         shared_runtime: false,
+        on_sheet: false,
     };
     if manifest.id.is_empty() {
         return Err("manifest.json has no id".into());
@@ -105,6 +108,10 @@ pub fn load_json(text: &str) -> Result<AddinManifest, String> {
             .extend(scopes.iter().map(|scope| (*scope).to_owned()));
         if !scopes.is_empty() && !scopes.iter().any(|scope| excel_host(scope)) {
             continue;
+        }
+        if let Some(page) = ext["contentRuntimes"][0]["code"]["page"].as_str() {
+            manifest.task_pane_url = Some(page.into());
+            manifest.on_sheet = true;
         }
         let mut actions = HashMap::new();
         for runtime in ext["runtimes"].as_array().into_iter().flatten() {
@@ -312,6 +319,7 @@ pub fn load_xml(text: &str) -> Result<AddinManifest, String> {
         commands: Vec::new(),
         custom_functions: Vec::new(),
         shared_runtime: false,
+        on_sheet: root.attr("type") == Some("ContentApp"),
     };
     if manifest.id.is_empty() {
         return Err("manifest has no Id".into());

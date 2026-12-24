@@ -73,6 +73,13 @@
       this.context._outs.set(out, o);
       return o;
     }
+    _part(name, Cls) {
+      const out = this.context._alloc();
+      this.context._push({ op: "get", target: this._handle, name, out });
+      const o = new Cls(this.context, out);
+      this.context._outs.set(out, o);
+      return o;
+    }
     _invoke(name) {
       this.context._push({ op: "call", target: this._handle, name });
     }
@@ -97,26 +104,110 @@
     });
   }
 
-  class Range extends ClientObject { calculate() { this._invoke("calculate"); } clear() { this._invoke("clear"); } }
-  props(Range, ["values", "formulas", "numberFormat", "text", "address", "rowIndex", "columnIndex"], ["values", "formulas", "numberFormat"]);
+  function parts(Cls, classes) {
+    for (const [name, Part] of Object.entries(classes)) Object.defineProperty(Cls.prototype, name, {
+      get() { return this._part(name, Part); },
+    });
+  }
+
+  class Collection extends ClientObject {
+    get items() { return this._prop("items"); }
+    getItemAt(index) { return this._step("getItemAt", [index], this.constructor.Item); }
+  }
+
+  class RangeFont extends ClientObject {}
+  props(RangeFont, ["bold", "color", "italic", "name", "size"], ["bold", "color", "italic", "name", "size"]);
+  class RangeFill extends ClientObject { clear() { this._invoke("clear"); } }
+  props(RangeFill, ["color"], ["color"]);
+  class RangeBorder extends ClientObject {}
+  props(RangeBorder, ["color", "style", "weight"], ["color", "style", "weight"]);
+  class RangeBorderCollection extends ClientObject {
+    getItem(edge) { return this._step("getItem", [edge], RangeBorder); }
+  }
+  class RangeFormat extends ClientObject {
+    autofitColumns() { this._invoke("autofitColumns"); }
+    autofitRows() { this._invoke("autofitRows"); }
+  }
+  props(RangeFormat, ["rowHeight", "wrapText"], ["rowHeight", "wrapText"]);
+  Object.defineProperty(RangeFormat.prototype, "columnWidth", { set(v) { this._set("columnWidth", v); } });
+  parts(RangeFormat, { borders: RangeBorderCollection, fill: RangeFill, font: RangeFont });
+
+  class Range extends ClientObject {
+    calculate() { this._invoke("calculate"); }
+    clear() { this._invoke("clear"); }
+    select() { this._invoke("select"); }
+    merge(across) { this.context._push({ op: "call", target: this._handle, name: "merge", args: [toWire(!!across, this.context)] }); }
+    unmerge() { this._invoke("unmerge"); }
+    getCell(row, column) { return this._step("getCell", [row, column], Range); }
+    getOffsetRange(rows, columns) { return this._step("getOffsetRange", [rows, columns], Range); }
+    getResizedRange(rows, columns) { return this._step("getResizedRange", [rows, columns], Range); }
+    getRow(row) { return this._step("getRow", [row], Range); }
+    getColumn(column) { return this._step("getColumn", [column], Range); }
+    getEntireRow() { return this._step("getEntireRow", [], Range); }
+    getEntireColumn() { return this._step("getEntireColumn", [], Range); }
+  }
+  props(Range, ["values", "formulas", "numberFormat", "text", "address", "rowIndex", "columnIndex", "rowCount", "columnCount"],
+    ["values", "formulas", "numberFormat"]);
+  parts(Range, { format: RangeFormat });
+
+  class TableRow extends ClientObject { getRange() { return this._step("getRange", [], Range); } }
+  class TableRowCollection extends Collection {
+    add(index, values) {
+      const rows = Array.isArray(values) && !Array.isArray(values[0]) ? [values] : values;
+      return this._step("add", [index ?? null, rows], TableRow);
+    }
+  }
+  TableRowCollection.Item = TableRow;
+  props(TableRowCollection, ["count"], []);
+  class TableColumn extends ClientObject {
+    getRange() { return this._step("getRange", [], Range); }
+    getDataBodyRange() { return this._step("getDataBodyRange", [], Range); }
+  }
+  props(TableColumn, ["name"], ["name"]);
+  class TableColumnCollection extends Collection { getItem(k) { return this._step("getItem", [k], TableColumn); } }
+  TableColumnCollection.Item = TableColumn;
+  props(TableColumnCollection, ["count"], []);
+  class Table extends ClientObject {
+    getRange() { return this._step("getRange", [], Range); }
+    getHeaderRowRange() { return this._step("getHeaderRowRange", [], Range); }
+    getDataBodyRange() { return this._step("getDataBodyRange", [], Range); }
+    delete() { this._invoke("delete"); }
+  }
+  props(Table, ["name"], ["name"]);
+  parts(Table, { columns: TableColumnCollection, rows: TableRowCollection });
+  class TableCollection extends ClientObject {
+    add(range, hasHeaders) { return this._step("add", [range, hasHeaders], Table); }
+    getItem(k) { return this._step("getItem", [k], Table); }
+    getItemOrNullObject(k) { return this._step("getItemOrNullObject", [k], Table); }
+  }
+
   class Worksheet extends ClientObject {
     get onChanged() { return new WorksheetEvents(this, "changed"); }
     get onCalculated() { return new WorksheetEvents(this, "calculated"); }
     getRange(a) { return this._step("getRange", a === undefined ? [] : [a], Range); }
+    getRangeByIndexes(row, column, rows, columns) { return this._step("getRangeByIndexes", [row, column, rows, columns], Range); }
+    getCell(row, column) { return this._step("getCell", [row, column], Range); }
+    getUsedRange() { return this._step("getUsedRange", [], Range); }
     getUsedRangeOrNullObject() { return this._step("getUsedRangeOrNullObject", [], Range); }
     calculate() { this._invoke("calculate"); }
     activate() { this._invoke("activate"); }
+    delete() { this._invoke("delete"); }
   }
   props(Worksheet, ["name"], ["name"]);
-  class WorksheetCollection extends ClientObject {
+  parts(Worksheet, { tables: TableCollection });
+  class WorksheetCollection extends Collection {
+    getActiveWorksheet() { return this._step("getActiveWorksheet", [], Worksheet); }
     getItem(k) { return this._step("getItem", [k], Worksheet); }
     getItemOrNullObject(k) { return this._step("getItemOrNullObject", [k], Worksheet); }
     add(n) { return this._step("add", n === undefined ? [] : [n], Worksheet); }
   }
+  WorksheetCollection.Item = Worksheet;
   props(WorksheetCollection, ["count"], []);
   class Workbook extends ClientObject {
-    get worksheets() { const out = this.context._alloc(); this.context._push({ op: "get", target: this._handle, name: "worksheets", out }); const o = new WorksheetCollection(this.context, out); this.context._outs.set(out, o); return o; }
+    getActiveCell() { return this._step("getActiveCell", [], Range); }
+    getSelectedRange() { return this._step("getSelectedRange", [], Range); }
   }
+  parts(Workbook, { tables: TableCollection, worksheets: WorksheetCollection });
   class Application extends ClientObject { calculate() { this._invoke("calculate"); } }
 
   class WorksheetEvents {
@@ -248,6 +339,13 @@
             const v = fromWire(w);
             obj._loaded[k] = TWO_D.has(k) && !Array.isArray(v) ? [[v]] : v;
           }
+          if (obj && op.props.some(prop => prop === "items" || prop.startsWith("items/"))) {
+            obj._loaded.items = (r.items || []).map(item => {
+              const member = new obj.constructor.Item(this, item.handle);
+              for (const [k, w] of item.loaded) member._loaded[k] = fromWire(w);
+              return member;
+            });
+          }
           if (r.null_object) { const p = outs.get(ops[r.ordinal].out); if (p) p.isNullObject = true; }
         }
         if (final && !this._workbookTracked) this._workbookLive = false;
@@ -304,11 +402,23 @@
     DialogEventReceived: "dialogEventReceived",
     DialogParentMessageReceived: "dialogParentMessageReceived",
   };
+  const names = list => Object.freeze(Object.fromEntries(list.map(name => [name, name])));
+  const HOST = { host: "Excel", platform: "PC" };
   const Office = {
-    async onReady(cb) { await root.__dnaOfficeReady; const info = { host: "Excel", platform: "PC" }; return cb ? cb(info) : info; },
+    HostType: names(["Word", "Excel", "PowerPoint", "Outlook", "OneNote", "Project", "Access"]),
+    PlatformType: names(["PC", "OfficeOnline", "Mac", "iOS", "Android", "Universal"]),
+    async onReady(cb) {
+      await root.__dnaOfficeReady;
+      // The callback finds the page's elements, also when its script stands before them.
+      if (root.document?.readyState === "loading") {
+        await new Promise(resolve => root.document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+      }
+      const info = { ...HOST };
+      return cb ? cb(info) : info;
+    },
     actions: { associate(name, fn) { actions.set(name, fn); }, _run(name, ev) { return actions.get(name)(ev); } },
     EventType,
-    context: { ui: {
+    context: { ...HOST, ui: {
       displayDialogAsync(url, options, callback) {
         if (typeof options === "function") { callback = options; options = {}; }
         if (root.__dnaOfficeDialog) return root.__dnaOfficeDialog(url, options || {}, callback);

@@ -15,7 +15,9 @@ use std::sync::Arc;
 /// What a host is opened with besides the package.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostOptions {
-    /// The numeric mode every recalculation runs under.
+    /// The numeric mode every calculation of the workbook runs under, for as long as it is open.
+    /// [`calc_func::Processor::numeric_mode`] gives the one that calculates as a processor's maker.
+    /// A saved file does not hold it, and values read from a file stand until they are recalculated.
     pub numeric: NumericMode,
     /// The most formula cells an edit may leave the workbook holding when it adds formula cells:
     /// an edit that adds more formula cells than it removes and leaves more than this is refused
@@ -38,10 +40,12 @@ pub struct HostOptions {
 }
 
 impl HostOptions {
-    /// Only the regional settings, the others at their defaults: what another workbook of the
-    /// same application opens with.
+    /// Only what the application's workbooks share, the regional settings and whose processor they
+    /// calculate as, the others at their defaults: what another workbook of the same application
+    /// opens with.
     pub fn regional(&self) -> HostOptions {
         HostOptions {
+            numeric: self.numeric.clone(),
             locale: self.locale,
             time_leading_zero: self.time_leading_zero,
             ..HostOptions::default()

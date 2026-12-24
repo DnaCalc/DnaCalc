@@ -1,7 +1,7 @@
 //! A form that a command of a C API add-in shows in a task pane (`xlDnaPane`), over packets.
 
 use calc_host::c_api_macros::MacroWorkbook;
-use calc_host::value::{CalcArray, CalcValue, ExcelText};
+use calc_host::value::{CalcArray, CalcValue, CellKey, ExcelText, GridArea};
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_macro_security::MacroPolicy;
 use calc_skin::*;
@@ -32,13 +32,33 @@ impl Addin<'_> {
                 let pieces = vec![vec![text("{\"first\":")], vec![text("true}")]];
                 show(CalcValue::array(CalcArray::from_rows(pieces).unwrap()));
             }
+            "LOOK" => {
+                // xlfActiveCell, xlfSelection and xlfGetCell
+                let (active_cell, selected, get_cell) = (94, 95, 185);
+                let look = |function, operands: &[CalcValue]| workbook.look(function, operands).unwrap();
+                let selection = look(selected, &[]);
+                let area = selection.as_reference().unwrap().areas()[0];
+                let active = look(active_cell, &[]).as_reference().unwrap().areas()[0].first();
+                self.seen.push(format!("{} cells from {}, {}", area.cell_count(), area.first().row(), active.column()));
+                workbook.set(selection.as_reference().unwrap(), Some(&CalcValue::number(1.))).unwrap();
+                assert_eq!(look(get_cell, &[CalcValue::number(48.), selection]), CalcValue::logical(false));
+            }
+            "PAGE" => {
+                show(text("html:<p>Orders</p>"));
+            }
+            "SAY" => {
+                show(text("message:\"hello\""));
+            }
             "CLOSE" => {
                 show(text(""));
             }
             _ => {
-                let event = workbook.pane(&[text("Orders")]).unwrap().as_text().unwrap().to_string_lossy();
+                let event = workbook.pane(&[text("Orders")]).unwrap();
+                let whole = |event: &CalcValue| event.as_text().unwrap().to_string_lossy();
+                // One that is longer than the longest text comes in pieces, like a long form.
+                let event = event.as_array().map_or_else(|| whole(&event), |pieces| pieces.iter_row_major().map(whole).collect());
                 if !event.contains("closed") {
-                    show(text(&format!("after {event}")));
+                    show(text(&format!("after {}", if event.len() < 100 { event.as_str() } else { "long" })));
                 }
                 self.seen.push(event);
             }
@@ -51,7 +71,7 @@ impl AddinProvider for Addin<'_> {
         Ok(None)
     }
     fn load(&mut self, _: AddinLoad<'_>) -> AddinLoaded {
-        let commands = ["SHOW", "TOLD", "CLOSE"].map(str::to_owned).to_vec();
+        let commands = ["SHOW", "TOLD", "CLOSE", "PAGE", "SAY", "LOOK"].map(str::to_owned).to_vec();
         AddinLoaded::Loaded { features: AddinFeatures { commands, ..Default::default() }, notes: Vec::new() }
     }
     fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded {
@@ -89,7 +109,9 @@ fn posted(page: &Connection) -> Vec<Value> {
 #[test]
 fn a_command_shows_a_form_and_hears_what_the_person_does_in_it() {
     let source = Arc::new(MemorySource::new(blank_package()));
-    let host = SkinHost::new(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let host = SkinHost::new(session);
     let desk = AddinDesk::new(vec![AddinRoute { kind: AddinKind::Xll, way: AddinWay::Send }]);
     host.offer_addins(desk.clone());
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
@@ -124,13 +146,36 @@ fn a_command_shows_a_form_and_hears_what_the_person_does_in_it() {
     serve(&desk);
     serve(&desk);
     assert_eq!(posted(&page), [json!({ "form": "after a", "seen": 1 }), json!({ "form": "after {\"b\":1}", "seen": 2 })]);
+    let long = "b".repeat(40_000);
+    post(json!({ "number": 3, "event": long }));
+    serve(&desk);
+    assert_eq!(posted(&page), [json!({ "form": "after long", "seen": 3 })]);
     // The page starts again, and so do its numbers.
     post(json!({ "ready": true }));
-    assert_eq!(posted(&page), [json!({ "form": "after {\"b\":1}", "seen": 0 })]);
+    assert_eq!(posted(&page), [json!({ "form": "after long", "seen": 0 })]);
+
+    // A web page is kept for a page that starts again, and what is said to it is not.
+    run("PAGE");
+    run("SAY");
+    serve(&desk);
+    serve(&desk);
+    post(json!({ "ready": true }));
+    let page_form = json!({ "form": "html:<p>Orders</p>", "seen": 0 });
+    assert_eq!(posted(&page), [page_form, json!({ "form": "message:\"hello\"", "seen": 0 }), json!({ "form": "html:<p>Orders</p>", "seen": 0 })]);
 
     run("CLOSE");
     serve(&desk);
+    // Nothing shows the page any more.
+    run("SAY");
+    serve(&desk);
     assert!(matches!(surfaces(&page).as_slice(), [SurfaceMessage::Cancel { .. }]));
+    // A command sees what the person has selected.
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    let areas = vec![grid::Area::of(GridArea::new(at(2, 2), at(4, 3)).unwrap())];
+    let select = Target::Source(SourceRef::Cells { sheet: grid::Sheet::of(sheet), areas });
+    assert!(!matches!(send(&page, WorkbookRequest::Navigate(select)), Message::Failure(_)));
+    run("LOOK");
+    serve(&desk);
     // The person closes the next one, and the add-in hears it.
     run("SHOW");
     serve(&desk);
@@ -139,5 +184,5 @@ fn a_command_shows_a_form_and_hears_what_the_person_does_in_it() {
     let closed = WorkbookRequest::SurfaceInput { id: *id, incarnation: *incarnation, revision: *revision, input: SurfaceInput::Closed };
     assert_eq!(send(&page, closed), accepted);
     serve(&desk);
-    assert_eq!(seen, ["a", "{\"b\":1}", "{\"event\":\"closed\"}"]);
+    assert_eq!(seen, ["a", "{\"b\":1}", long.as_str(), "6 cells from 2, 2", "{\"event\":\"closed\"}"]);
 }

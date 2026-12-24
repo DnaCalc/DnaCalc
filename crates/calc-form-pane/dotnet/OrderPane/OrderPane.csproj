@@ -12,7 +12,7 @@
   </PropertyGroup>
   <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0'" />
   <ItemGroup>
-    <Compile Include="../FormPane.cs" />
+    <Compile Include="../DnaPane.cs;../FormPane.cs" />
     <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaBrowserManaged)/ExcelDna.Integration.dll" Condition="'$(TargetFramework)' == 'net10.0'" />
     <PackageReference Include="ExcelDna.Integration" Version="1.9.0" Condition="'$(TargetFramework)' == 'net472'" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" Condition="'$(TargetFramework)' == 'net472'" />
