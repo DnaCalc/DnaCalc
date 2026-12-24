@@ -260,13 +260,14 @@ impl SheetGeometry {
     }
 }
 
+/// Whether an outline attribute says something unreadable; an empty one says nothing.
 fn invalid_outline(element: &XmlElement) -> bool {
     element
         .attribute("outlineLevel")
-        .is_some_and(|s| s.parse::<u8>().ok().is_none_or(|n| n > 7))
+        .is_some_and(|s| !s.is_empty() && s.parse::<u8>().ok().is_none_or(|n| n > 7))
         || element
             .attribute("collapsed")
-            .is_some_and(|s| !matches!(s, "0" | "1" | "false" | "true"))
+            .is_some_and(|s| !matches!(s, "" | "0" | "1" | "false" | "true"))
 }
 
 fn number(element: &XmlElement, name: &str) -> Option<f64> {
