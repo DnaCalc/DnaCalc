@@ -3302,7 +3302,7 @@ fn host_facts() {
         let mut region = host();
         region.profile = Some(calc_func::locale::format_profile(id));
         let value = call_in(&region, None, Some(&mut facts), "CELL", vec![t(name), b2.clone()]);
-        if row { exact(value, 2.0) } else { error(value, WorksheetErrorCode::Value) }
+        if row { exact(value, 2.0) } else { error(value, calc_func::value::WorksheetErrorCode::Value) }
     }
     let mut region = host();
     region.profile = Some(calc_func::locale::format_profile(LocaleId::DeDe));
