@@ -383,7 +383,7 @@ mod pivot_style;
 pub use pivot_cell::{PivotCell, PivotCellSort, pivot_cell, prepare_pivot_sort_from};
 pub use pivot_expand::{PivotLabel, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
 pub use pivot_design::{
-    PivotBaseItem, PivotDesign, PivotForm, PivotLook, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_look, pivot_value_at,
+    PivotBaseItem, PivotDesign, PivotFieldLook, PivotFieldSubtotals, PivotForm, PivotLook, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_field_look, pivot_look, prepare_pivot_field, pivot_value_at,
     pivot_value_look, prepare_pivot_design, prepare_pivot_rename, prepare_pivot_source, prepare_pivot_value,
 };
 pub use pivot_detail::{DetailRefusal, DetailSheet, PivotDetail, PivotDetailSheet, pivot_detail};

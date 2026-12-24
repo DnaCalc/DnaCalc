@@ -4768,7 +4768,7 @@ fn cdoc_m1_1__malformed_zip() {
         ("xl/../../cdoc_m1_1_zip_slip.xml", UnsafeName::DotSegment),
         ("xl/./cdoc_m1_1_zip_slip.xml", UnsafeName::DotSegment),
         ("/tmp/cdoc_m1_1_zip_slip.xml", UnsafeName::Absolute),
-        ("..\\cdoc_m1_1_zip_slip.xml", UnsafeName::Backslash),
+        ("..\\cdoc_m1_1_zip_slip.xml", UnsafeName::DotSegment),
         ("C:/cdoc_m1_1_zip_slip.xml", UnsafeName::Colon),
         ("xl/workbook.xml:cdoc_m1_1_zip_slip", UnsafeName::Colon),
         ("xl//cdoc_m1_1_zip_slip.xml", UnsafeName::EmptySegment),
@@ -6519,12 +6519,12 @@ fn cdoc_m1_2__authored_vs_cache() {
             },
         ),
         (
-            "a cell of type d",
-            r#"<row r="1"><c r="A1" t="d"><v>2026-10-20T00:00:00</v></c></row>"#,
+            "a cell of a type SpreadsheetML does not define",
+            r#"<row r="1"><c r="A1" t="date"><v>2026-10-20T00:00:00</v></c></row>"#,
             1,
             1,
             CellError::UnsupportedType {
-                kind: "d".to_owned(),
+                kind: "date".to_owned(),
             },
         ),
         (

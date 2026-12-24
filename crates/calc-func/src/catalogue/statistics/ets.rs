@@ -763,7 +763,9 @@ fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
     Ok(positions)
 }
 
-/// The value of the readings that share a slot. A sum past the range is 0 ([`stored`]).
+/// The value of the readings that share a slot. A sum past the range is 0 ([`stored`]). Excel adds
+/// the sorted readings from the last to the first: 2^53, 1 and 1 give 2^53 + 2, and 1, 1 and 2^53
+/// give 2^53. [`super::c_sort`] has the order it sorts readings of the same time in.
 fn aggregate(group: &mut [f64], aggregation: f64) -> f64 {
     let total = |group: &[f64]| stored(group.iter().rev().sum::<f64>());
     match aggregation as u8 {
@@ -791,13 +793,20 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
     if y.len() < 2 {
         return fail(WorksheetErrorCode::Div0);
     }
-    // A time past the double range (Excel's NaN bits) is in no order. At the end of the timeline it
-    // is only too far away; elsewhere it leaves the others without a step.
-    if let Some(first) = t.iter().position(|time| time.is_nan()) {
-        return fail(if first + 1 == t.len() { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
+    // A time past the double range (Excel's NaN bits) is in no order and counts as the time after it.
+    // The last one is only too far away, and two leave the others without a step.
+    let mut t = t;
+    if let Some(at) = t.iter().position(|time| time.is_nan()) {
+        if t[at + 1..].iter().any(|time| time.is_nan()) {
+            return fail(WorksheetErrorCode::Num);
+        }
+        let Some(&next) = t.get(at + 1) else {
+            return fail(WorksheetErrorCode::Div0);
+        };
+        t[at] = next;
     }
     let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
-    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    super::c_sort::sort(&mut pairs, |a, b| a.0 > b.0);
     let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
     times.dedup_by(|a, b| *a == *b);
     if times.len() < 2 {
@@ -2255,7 +2264,7 @@ pub(super) fn evaluate(
         0.0
     };
     if output == Output::Statistic && statistic == 8.0 {
-        return site.number(series.step);
+        return finite(site, series.step);
     }
     if output == Output::Confidence && confidence == 0.0 {
         return site.number(0.0);

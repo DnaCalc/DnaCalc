@@ -3363,6 +3363,20 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!(held.options.len(), options.len() + 1);
     assert!(held.options.contains(&PivotOption::BandedRows) && options.iter().all(|option| held.options.contains(option)));
 
+    // Field Settings: a name of its own, and what is refused leaves the field as it was.
+    use calc_skin::{PivotFieldSettings, PivotFieldSubtotals};
+    let field = |settings| ModelChange::ChangePivot { at: top, change: PivotEdit::Field { field: 1, settings } };
+    let own = held.fields[1].settings.clone();
+    assert_eq!((own.caption.as_str(), &own.subtotals, own.form), ("Product", &PivotFieldSubtotals::Automatic, PivotForm::Tabular));
+    let goods = PivotFieldSettings { caption: "Goods".into(), subtotals: PivotFieldSubtotals::None, blank_rows: true, ..own.clone() };
+    change(11, field(goods.clone())).unwrap();
+    let named = facts(20, 2).unwrap().fields[1].clone();
+    assert_eq!((named.name.as_str(), named.source_name(), &named.settings), ("Goods", "Product", &goods));
+    assert!(change(12, field(PivotFieldSettings { caption: "amount".into(), ..own.clone() })).is_err());
+    assert_eq!(facts(20, 2).unwrap().fields[1], named);
+    change(13, field(own)).unwrap();
+    assert_eq!(facts(20, 2).unwrap().fields, held.fields);
+
     // From a value: what it shows, a sort from it, and Value Field Settings.
     use calc_skin::{PivotBase, PivotCalculation, PivotCellSort, PivotShown};
     let cell = |row, column| ask(&connection, query::PivotCellAt { at: at(row, column) });
