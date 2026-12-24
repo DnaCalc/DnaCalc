@@ -284,6 +284,45 @@ the counts of the timing baseline below.
 - **Not changed:** a table whose formula reads a whole column that holds an affected cell still reads that
   column one row at a time. SkyGen reads 1.3 cells at a time on average.
 
+## Shared sum: landed (dc-flmmy)
+
+The first SUM of a whole range in a recalculation adds up as before and leaves its total, the total before
+its last number, and the blank cells it met. The next SUM of the same range takes them and records the same
+read. Nothing is kept by a read that met an error or did more than give values, during iteration, over a
+linked workbook, by a formula inside the range, or by a spill that reads the cells it fills. Any change
+that could alter a value drops all totals, by the rules of the lookup index.
+
+Asking whether many results are up to date looked through the shared range once for each result.
+`EngineState::validation` asks for many against one state, and looks once.
+
+| Cells visited, 16,000 formulas | Before | After |
+|---|---:|---:|
+| `share`, full recalculation | 256,175,999 | 207,998 |
+| `share`, freshness check | 256,048,000 | 79,999 |
+| `share-helper`, full recalculation, before and after | 208,003 | 208,003 |
+| `column`, full recalculation | 16,777,232,000 | 1,080,575 |
+
+`column` gains too, because its formulas also sum one range, a whole column. The counts of every other shape
+are the same. Times on dna-koderbot, the two programs in turn, medians of four:
+
+| Seconds, 16,000 formulas | Before | After |
+|---|---:|---:|
+| `share`, full recalculation | 21.86 | 0.22 |
+| `share`, one edit | 20.99 | 0.14 |
+| `column`, full recalculation | 0.25 | 0.18 |
+
+- **No shape is slower** beyond the clock's spread, and neither are the corpus workbooks timed. They hardly gain
+  either: the count found only two workbooks that save over 100,000 cells.
+- **Test:** random workbooks are calculated with shared sums and with every sum added up, and the values, the cells
+  read and the dependencies are compared. Of seven deliberate mistakes it finds five. The other two each remove one
+  precaution (a formula inside its range; a spill that reads its own cells), and no generated workbook gave a
+  wrong result without it.
+- **Correctness:** the corpus (78,368 of 78,392), the function bank and the Excel cases lost nothing.
+- **Not covered:** AVERAGE, COUNT and the other functions of a range, a SUM of several arguments, and ranges
+  that overlap without being equal (`prefix`).
+
+The tables under "Growth by work count" are from before this step; `growth-counts.tsv` holds the counts after it.
+
 ## Timing baseline
 
 Recorded on 23 December 2026 at `ef90ed1a1` (dc-zf3n3), on dna-koderbot (16 Haswell cores, Linux, rustc 1.94.1),

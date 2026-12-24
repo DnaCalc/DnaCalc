@@ -12,6 +12,10 @@
 //! (`schedule`, `stage`, `exclude`) or changes a spill's area (`forget_lines`), each of which drops
 //! every line. All of them take the work by `&mut`, so no evaluation holds a line then.
 //!
+//! What a SUM of a whole range came to is kept here too, by the same rules (dc-flmmy): the total, and the
+//! blank cells it met. A SUM whose read did anything but give values keeps nothing, and neither does one
+//! that met an error. The next SUM of the range takes the total for its own.
+//!
 //! The lines go with the recalculation's work when it ends, and hold at most [`MOST_CELLS`] values.
 //!
 //! [`Progress`]: crate::read::Progress
@@ -31,6 +35,8 @@ const MOST_CELLS: usize = 1 << 22;
 const MOST_LINES: usize = 1 << 16;
 /// A line of at most this many cells is read as quickly as it is looked up.
 const SHORT: u64 = 16;
+/// The most runs of blank cells a kept sum has.
+const MOST_BLANKS: usize = 32;
 
 /// A line, and the formula whose own searches it serves alone, when what that formula reads there
 /// may differ from what another reads.
@@ -42,9 +48,28 @@ pub(crate) struct Lines {
     /// `None` for a line searched once.
     lines: Mutex<HashMap<Place, Option<Arc<Mutex<Line>>>>>,
     held: AtomicUsize,
+    sums: Mutex<HashMap<GridArea, calc_fml::reference::AreaSum>>,
 }
 
 impl Lines {
+    pub(crate) fn sum(&self, area: GridArea) -> Option<calc_fml::reference::AreaSum> {
+        if area.cell_count() <= SHORT {
+            return None;
+        }
+        self.sums.lock().expect("no sum panics").get(&area).cloned()
+    }
+
+    pub(crate) fn keep_sum(&self, area: GridArea, sum: calc_fml::reference::AreaSum) {
+        // Each reader of a sum records its blank runs, which must cost less than the cells do.
+        if area.cell_count() <= SHORT || sum.blanks.len() > MOST_BLANKS {
+            return;
+        }
+        let mut sums = self.sums.lock().expect("no sum panics");
+        if sums.len() < MOST_LINES {
+            sums.insert(area, sum);
+        }
+    }
+
     /// The line `area`, from its second search on.
     pub(crate) fn searched(&self, area: GridArea, reader: Option<NodeId>) -> Option<Arc<Mutex<Line>>> {
         if area.cell_count() <= SHORT {
@@ -75,6 +100,7 @@ impl Lines {
             lines.clear();
             *self.held.get_mut() = 0;
         }
+        self.sums.get_mut().expect("no sum panics").clear();
     }
 }
 

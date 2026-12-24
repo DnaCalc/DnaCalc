@@ -34,7 +34,6 @@ serde = { version = "=1.0.229", features = ["derive"] }
 toml = "=1.1.8"
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
 base64 = "=0.22.1"
-fontdb = "0.24.0"
 getrandom = "=0.4.3"
 httparse = "=1.10.1"
 percent-encoding = "=2.3.2"

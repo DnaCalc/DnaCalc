@@ -20,7 +20,7 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_ESCAPE,
+    GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_ESCAPE, VK_F6,
     VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -29,6 +29,11 @@ use windows::core::{HSTRING, PCWSTR, w};
 const CLASS: PCWSTR = w!("CalcFormsPane");
 /// The clock of a press that is held.
 const REPEAT: usize = 1;
+/// The clock and the message of the way back to Excel's sheet.
+const LEAVE: usize = 2;
+const LEAVE_STEP: u32 = WM_APP + 1;
+/// More presses of F6 than Excel has parts to go through.
+const MOST_PRESSES: u32 = 12;
 const V: i16 = 86;
 
 type Result<T> = std::result::Result<T, String>;
@@ -47,6 +52,8 @@ pub struct Pane {
     repeats: Cell<u32>,
     held: Cell<(i32, i32)>,
     failure: RefCell<Option<String>>,
+    /// While the pane goes back to the sheet: the presses of F6 so far, and the window that got the last one.
+    leaving: Cell<Option<(u32, HWND)>>,
 }
 
 struct Open {
@@ -55,6 +62,12 @@ struct Open {
     scene: Option<calcforms_pal::scene::Scene>,
     /// The picture for a number of pixels in an inch.
     picture: Option<(u32, tiny_skia::Pixmap)>,
+}
+
+fn is_class(window: HWND, name: &str) -> bool {
+    let mut read = [0; 16];
+    let length = unsafe { GetClassNameW(window, &mut read) };
+    String::from_utf16_lossy(&read[..length.max(0) as usize]) == name
 }
 
 fn module() -> HINSTANCE {
@@ -91,6 +104,7 @@ impl Pane {
             repeats: Cell::default(),
             held: Cell::default(),
             failure: RefCell::default(),
+            leaving: Cell::default(),
         })
     }
 
@@ -240,6 +254,54 @@ impl Pane {
         }
     }
 
+    /// Gives the keys back to the program around the pane.
+    ///
+    /// Excel 16 shows no cell editor when only the focus moves to its sheet after a pane had it, not from a WinForms pane
+    /// either. Its own key F6, from part to part of its window, does the whole of it, so this presses F6 until the
+    /// sheet has the focus.
+    fn leave(&self, window: HWND) {
+        if is_class(unsafe { GetAncestor(window, GA_ROOTOWNER) }, "XLMAIN") {
+            self.leaving.set(Some((0, HWND::default())));
+            self.leave_step(window, false);
+        } else {
+            self.move_focus(window);
+        }
+    }
+
+    fn move_focus(&self, window: HWND) {
+        self.site.ui_deactivate();
+        let _ = unsafe { SetFocus(Some(GetAncestor(window, GA_ROOTOWNER))) };
+    }
+
+    /// `waited`: the program had time to answer the last press.
+    fn leave_step(&self, window: HWND, waited: bool) {
+        let Some((presses, last)) = self.leaving.get() else { return };
+        let _ = unsafe { KillTimer(Some(window), LEAVE) };
+        let focus = unsafe { GetFocus() };
+        // At the sheet, or the person has gone to another program.
+        if focus.is_invalid() || is_class(focus, "EXCEL7") {
+            self.leaving.set(None);
+            return;
+        }
+        // The keys did nothing, or went round without the sheet.
+        if presses > 0 && focus == window && waited || presses == MOST_PRESSES {
+            self.leaving.set(None);
+            self.move_focus(window);
+            return;
+        }
+        if focus == last && !waited {
+            unsafe { SetTimer(Some(window), LEAVE, 50, None) };
+            return;
+        }
+        self.leaving.set(Some((presses + 1, focus)));
+        const SCAN: isize = 0x40 << 16 | 1;
+        unsafe {
+            let _ = PostMessageW(Some(focus), WM_KEYDOWN, WPARAM(VK_F6.0.into()), LPARAM(SCAN));
+            let _ = PostMessageW(Some(focus), WM_KEYUP, WPARAM(VK_F6.0.into()), LPARAM(SCAN | 0xC000_0000));
+            let _ = PostMessageW(Some(window), LEAVE_STEP, WPARAM(0), LPARAM(0));
+        }
+    }
+
     /// Whether the form takes this key, or leaves it to the program around it.
     pub fn wants(&self, message: &MSG) -> bool {
         const F1: usize = 0x70;
@@ -247,20 +309,6 @@ impl Pane {
         message.hwnd == self.window.get()
             && matches!(message.message, WM_KEYDOWN | WM_KEYUP | WM_CHAR)
             && !(F1..=F24).contains(&message.wParam.0)
-            && !self.is_spare_escape(message)
-    }
-
-    /// Escape, which the form uses only to close an open list.
-    fn is_spare_escape(&self, message: &MSG) -> bool {
-        message.message == WM_KEYDOWN
-            && message.wParam.0 == usize::from(VK_ESCAPE.0)
-            && self.open.try_borrow().is_ok_and(|open| open.as_ref().is_some_and(|open| open.board.list_open() == Ok(false)))
-    }
-
-    /// Escape leaves the pane, and the program knows best how: what it does for its own panes, it can do here. When it
-    /// takes no notice, the key comes to the window, which gives the focus away itself.
-    pub fn offers_escape(&self, message: &MSG) -> bool {
-        message.hwnd == self.window.get() && self.is_spare_escape(message) && self.site.offers(message, shift_state())
     }
 
     fn paint(&self, window: HWND) {
@@ -363,6 +411,8 @@ impl Pane {
             }
             WM_MOUSELEAVE => self.input(|board| board.mouse("mousemove", -1, -1, 0, 0)),
             WM_CAPTURECHANGED => self.stop_repeats(),
+            LEAVE_STEP => self.leave_step(window, false),
+            WM_TIMER if first.0 == LEAVE => self.leave_step(window, true),
             WM_TIMER if first.0 == REPEAT => {
                 let delay = self.repeats.get();
                 if delay > 0 {
@@ -396,9 +446,7 @@ impl Pane {
                     board.key("keydown", code, shift)
                 });
                 if leaves {
-                    self.site.ui_deactivate();
-                    // Excel's main window, also while the pane floats. It gives the keys to the sheet.
-                    let _ = unsafe { SetFocus(Some(GetAncestor(window, GA_ROOTOWNER))) };
+                    self.leave(window);
                 }
             }
             WM_KEYUP => self.input(|board| board.key("keyup", first.0 as i16, shift_state())),

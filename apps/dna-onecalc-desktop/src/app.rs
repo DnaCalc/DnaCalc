@@ -1002,7 +1002,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "https://dnacalc.app/index.html".to_owned()
     } else {
         let page = crate::embedded::page()?;
-        app.web.serve_assets("dnacalc.app", Rc::new(page))?;
+        app.web.serve_assets("dnacalc.app", std::sync::Arc::new(page))?;
         "https://dnacalc.app/index.html".to_owned()
     };
     app.web.navigate(&target)?;

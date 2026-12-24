@@ -941,11 +941,7 @@ impl Phases {
                 }
             };
             let total = mark(3);
-            let certified = request
-                .cells
-                .iter()
-                .filter(|&&at| host.result_is_certified(at))
-                .count();
+            let certified = host.certified_results(&request.cells);
             mark(0);
             for (name, (wall, cpu, visited, compiled)) in PARTS.into_iter().zip(measures) {
                 self.work[calc][name] = json!({"visited":visited,"compiled":compiled});

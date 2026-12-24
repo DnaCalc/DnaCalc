@@ -114,7 +114,7 @@ pub enum TableChange {
 fn refusal(s: &str) -> String {
     format!("{s} (dc-971p); nothing changed")
 }
-fn cell_text(host: &HostState, at: CellKey) -> Result<String, String> {
+pub(crate) fn cell_text(host: &HostState, at: CellKey) -> Result<String, String> {
     use crate::{ProjectedValue, ProjectionRequest};
     use calc_value::CoreRef;
     let page =

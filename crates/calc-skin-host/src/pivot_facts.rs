@@ -53,7 +53,9 @@ pub(crate) fn cell(host: &HostState, at: CellKey, sorts: bool) -> Option<PivotCe
         },
         sorted: sort.sorted,
     }));
-    Some(PivotCell { value: held.value, label: held.label, sort })
+    let shown = held.value.and_then(|value| calc_host::pivot_value_look(host, at, value))
+        .and_then(|look| CALCULATIONS.iter().find(|(_, show)| *show == look.show.0).map(|(calculation, _)| *calculation));
+    Some(PivotCell { value: held.value, heading: held.heading, shown, label: held.label, sort })
 }
 
 pub(crate) fn value_facts(host: &HostState, at: CellKey, value: u32) -> Option<PivotValueFacts> {

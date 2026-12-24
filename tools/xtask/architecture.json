@@ -526,7 +526,7 @@
         "dna-onecalc-desktop",
         "calc-chart-render"
       ],
-      "reason": "the desktop platform adapter has no product dependency: windows, WebView2, WinHTTP and file dialogs only; the applications and the add-in host build on it (milestone 1 of the OneCalc desktop note)"
+      "reason": "the desktop platform adapter has no product dependency: windows, the web view (WebView2, WebKitGTK, WKWebView), HTTP and file dialogs only; the applications and the add-in host build on it (milestone 1 of the OneCalc desktop note)"
     },
     {
       "package": "calc-surrogate-wire",
