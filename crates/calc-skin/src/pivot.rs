@@ -97,7 +97,7 @@ pub enum PivotEdit {
     Style(Option<String>),
     Option { option: PivotOption, on: bool },
     /// Value Field Settings of the value field at the place `value`: how it sums up, its name and what it shows the
-    /// totals as. What is not given stays. New in 1.63.
+    /// totals as. What is not given stays. New in 1.64.
     Value {
         value: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -107,11 +107,11 @@ pub enum PivotEdit {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shown: Option<PivotShown>,
     },
-    /// Change Data Source: the cells of the records, with their header row. New in 1.63.
+    /// Change Data Source: the cells of the records, with their header row. New in 1.64.
     Source(Area),
 }
 
-/// A calculation of Show Values As. New in 1.63.
+/// A calculation of Show Values As. New in 1.64.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PivotCalculation {
@@ -146,7 +146,7 @@ impl PivotCalculation {
     }
 }
 
-/// The base item of a calculation. New in 1.63.
+/// The base item of a calculation. New in 1.64.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PivotBase {
@@ -156,7 +156,7 @@ pub enum PivotBase {
     Item(u32),
 }
 
-/// Show Values As of a value field. New in 1.63.
+/// Show Values As of a value field. New in 1.64.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotShown {
     pub calculation: PivotCalculation,
@@ -167,7 +167,7 @@ pub struct PivotShown {
     pub item: Option<PivotBase>,
 }
 
-/// A field that a calculation can take as its base: one of the rows or columns. New in 1.63.
+/// A field that a calculation can take as its base: one of the rows or columns. New in 1.64.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotBaseField {
     pub field: u32,
@@ -176,14 +176,14 @@ pub struct PivotBaseField {
     pub items: Vec<(u32, String)>,
 }
 
-/// What Value Field Settings shows of a value field beside [`PivotValue`]. New in 1.63.
+/// What Value Field Settings shows of a value field beside [`PivotValue`]. New in 1.64.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotValueFacts {
     pub shown: PivotShown,
     pub bases: Vec<PivotBaseField>,
 }
 
-/// What a cell of a PivotTable says for its menu. New in 1.63.
+/// What a cell of a PivotTable says for its menu. New in 1.64.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotCell {
     /// The value field whose total it shows, by its place among them.
@@ -194,7 +194,7 @@ pub struct PivotCell {
     pub sort: Option<PivotCellSort>,
 }
 
-/// What Sort orders from a cell of a PivotTable. New in 1.63.
+/// What Sort orders from a cell of a PivotTable. New in 1.64.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotCellSort {
     /// The field whose items take another order, by its place in [`PivotFacts::fields`].
