@@ -17,6 +17,8 @@ use std::rc::{Rc, Weak};
 
 /// A pane's width before the person changes it, in points.
 const WIDTH: f32 = 220.0;
+/// What the add-in is told when its pane was closed, but not by itself.
+const CLOSED: &str = r#"{"event":"closed"}"#;
 
 #[derive(Default)]
 pub(crate) struct FormPanes {
@@ -44,6 +46,18 @@ fn form(shown: &PaneRequest, seen: u64) -> String {
 impl State {
     pub(crate) fn addin_panes(&mut self, addin: &str) -> Rc<AddinPanes> {
         self.form_panes.addins.entry(addin.into()).or_default().clone()
+    }
+
+    /// The add-in hears that its pane is gone, in the command that it hears everything else in.
+    fn closed_by_person(&mut self, id: SurfaceId) {
+        let Some(pane) = self.form_panes.open.remove(&id) else { return };
+        let panes = self.addin_panes(&pane.addin);
+        panes.restart(&pane.shown.name);
+        let Some(desk) = self.addins.clone() else { return };
+        // An add-in that is gone too has no command, and needs to hear nothing.
+        if desk.ask_run(pane.addin.clone(), pane.shown.command.clone(), self.stamp().workbook).is_ok() {
+            panes.tell(&pane.shown.name, 0, CLOSED.to_owned());
+        }
     }
 
     fn forget_form_pane(&mut self, id: SurfaceId) {
@@ -139,7 +153,7 @@ impl SkinHost {
             let (state, number) = (Rc::downgrade(&self.state), number.clone());
             Box::new(move |_| {
                 if let Some(state) = state.upgrade() {
-                    state.borrow_mut().forget_form_pane(number.get());
+                    state.borrow_mut().closed_by_person(number.get());
                 }
             })
         };

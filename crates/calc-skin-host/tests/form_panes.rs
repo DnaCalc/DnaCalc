@@ -37,7 +37,9 @@ impl Addin<'_> {
             }
             _ => {
                 let event = workbook.pane(&[text("Orders")]).unwrap().as_text().unwrap().to_string_lossy();
-                show(text(&format!("after {event}")));
+                if !event.contains("closed") {
+                    show(text(&format!("after {event}")));
+                }
                 self.seen.push(event);
             }
         }
@@ -129,5 +131,13 @@ fn a_command_shows_a_form_and_hears_what_the_person_does_in_it() {
     run("CLOSE");
     serve(&desk);
     assert!(matches!(surfaces(&page).as_slice(), [SurfaceMessage::Cancel { .. }]));
-    assert_eq!(seen, ["a", "{\"b\":1}"]);
+    // The person closes the next one, and the add-in hears it.
+    run("SHOW");
+    serve(&desk);
+    let open = surfaces(&page);
+    let [SurfaceMessage::Open(SurfaceRequest { id, incarnation, revision, .. })] = open.as_slice() else { panic!("{open:?}") };
+    let closed = WorkbookRequest::SurfaceInput { id: *id, incarnation: *incarnation, revision: *revision, input: SurfaceInput::Closed };
+    assert_eq!(send(&page, closed), accepted);
+    serve(&desk);
+    assert_eq!(seen, ["a", "{\"b\":1}", "{\"event\":\"closed\"}"]);
 }
