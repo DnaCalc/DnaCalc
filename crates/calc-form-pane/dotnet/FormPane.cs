@@ -321,6 +321,12 @@ namespace DnaCalc.Forms
                     _taskPane.Width = 300;
                     // Excel hides a pane that the person closes.
                     _taskPane.VisibleStateChange += pane => { if (!pane.Visible) _pane.Closed(); };
+                    // Excel floats a pane as little more than its title. The size can't change while Excel tells of it.
+                    _taskPane.DockPositionStateChange += _ => ExcelAsyncUtil.QueueAsMacro(() =>
+                    {
+                        if (_taskPane != null && _taskPane.DockPosition == ExcelDna.Integration.CustomUI.MsoCTPDockPosition.msoCTPDockPositionFloating
+                            && _taskPane.Height < 200) _taskPane.Height = 450;
+                    });
                 }
                 if (!_taskPane.Visible) _taskPane.Visible = true;
             }
