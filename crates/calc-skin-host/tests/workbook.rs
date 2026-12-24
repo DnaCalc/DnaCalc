@@ -11815,6 +11815,16 @@ fn dc_p1ef1__a_table_follows_a_paste_or_delete_over_several_of_its_edge_cells() 
     let expected = (vec![None, None, some("sum"), some("custom")], vec![some("All"), some("5"), None, None]);
     assert_eq!((totals(&host), totals(&reopened(&host))), (expected.clone(), expected));
     assert_eq!(formula(&host, 13, 5), "MAX(Jobs[Chance])/2");
+    // What the arrow of a total cell offers, and the function that the cell has.
+    let choices = |row, column| ask(&port(&host), query::ColumnEntries { at: key(row, column), use_validation: true });
+    let functions = choices(13, 4).totals.unwrap();
+    let names: Vec<_> = functions.functions.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["None", "Average", "Count", "Count Numbers", "Max", "Min", "Sum", "StdDev", "Var"]);
+    assert_eq!((functions.chosen, functions.functions[0].1.as_str(), functions.functions[6].1.as_str()), (Some(6), "", "=SUBTOTAL(109,Jobs[Value])"));
+    assert_eq!((choices(13, 2).totals.unwrap().chosen, choices(13, 1).totals.unwrap().chosen), (None, None));
+    assert!(choices(12, 4).totals.is_none());
+    let geometry = ask(&port(&host), query::Geometry { sheet });
+    assert!(geometry.entry_lists.contains(&area(13, 1, 13, 8)), "{:?}", geometry.entry_lists);
     // A header and the total that names it, in one paste.
     send(&host, 4, vec![pasted(4, 4, "Worth"), pasted(13, 2, "Everyone")]);
     assert_eq!((formula(&host, 13, 4).as_str(), totals(&host).1[0].clone()), ("SUBTOTAL(109,Jobs[Worth])", some("Everyone")));

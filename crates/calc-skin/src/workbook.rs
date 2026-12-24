@@ -816,6 +816,10 @@ pub struct WorksheetGeometry {
     /// The worksheet's tables, as the Table Design tab shows them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tables: Vec<TableFacts>,
+    /// The cells that offer a list of entries while they are active: cells whose validation has a list, and the
+    /// total rows of tables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_lists: Vec<Area>,
     /// Outline groups of rows, each with its summary row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_groups: Vec<OutlineBand>,
