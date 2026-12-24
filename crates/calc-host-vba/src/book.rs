@@ -233,7 +233,8 @@ pub struct ApplicationOptions {
 }
 
 struct Factory {
-    runtime: Rc<calc_host::automation::HostRuntime>,
+    /// Weak, because the runtime holds its factory.
+    runtime: std::rc::Weak<calc_host::automation::HostRuntime>,
     options: ApplicationOptions,
     blank: Cell<u32>,
     stems: RefCell<HashMap<String, u32>>,
@@ -249,15 +250,16 @@ impl Factory {
         opening_file: bool,
     ) -> Result<u64, AutoError> {
         let fail = |what: String| AutoError::excel(1004, what);
+        let runtime = self.runtime.upgrade().ok_or(AutoError::Disconnected)?;
         let mut session = HostSession::open(
             Arc::new(MemorySource::new(bytes).named(name)),
             &OpenPolicy::default(),
-            self.runtime.regional_options(),
+            runtime.regional_options(),
         )
         .map_err(|why| fail(format!("'{name}' could not be opened: {why:?}")))?;
         let session = Rc::new(RefCell::new(session));
-        let id = self.runtime.adopt(session.clone());
-        let placement = crate::Placement::in_runtime(&self.runtime, id).with_context(self.options.context.clone());
+        let id = runtime.adopt(session.clone());
+        let placement = crate::Placement::in_runtime(&runtime, id).with_context(self.options.context.clone());
         let project = match grant {
             Some(grant) => crate::prepare_file_project_with_events(
                 &placement,
@@ -389,7 +391,7 @@ pub fn install_application(options: ApplicationOptions) {
 /// [`install_application`] on `runtime`: the workbooks it creates are adopted by that runtime and their projects join it.
 pub fn install_application_in(runtime: &Rc<calc_host::automation::HostRuntime>, options: ApplicationOptions) {
     runtime.set_book_factory(Some(Rc::new(Factory {
-        runtime: runtime.clone(),
+        runtime: Rc::downgrade(runtime),
         options,
         blank: Cell::new(0),
         stems: RefCell::new(HashMap::new()),

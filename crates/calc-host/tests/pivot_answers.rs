@@ -1,0 +1,260 @@
+//! PivotTables beside Excel 16.0.20625's own steps (dc-2y7n7): `fixtures/pivot/move/dc-2y7n7-seven.tsv` holds, for each
+//! step, the cells around the table as `cell=text` or `cell=formula>text`. Every test starts from Excel's `P_q1sort`.
+
+use super::pivot_filters::{cell, open};
+use super::pivot_m5::saved;
+use calc_host::value::{CellKey, CoreRef, GridArea, SheetId};
+use calc_host::{
+    CellEdit, CellInput, HostSession, PivotRule, PivotSort, PivotValueField, ProjectedValue, ProjectionRequest, SkinIntent,
+    WorkbookCommand, project,
+};
+
+const NAME: &str = "P_q1sort";
+
+fn table(book: &HostSession) -> calc_doc_model::pivot::PivotTable {
+    book.host().model().definitions().pivots().tables().find(|table| table.name == NAME).unwrap().clone()
+}
+
+fn named(at: CellKey) -> String {
+    format!("{}{}", char::from(b'A' + (at.column() - 1) as u8), at.row())
+}
+
+fn at(sheet: SheetId, name: &str) -> CellKey {
+    CellKey::new(sheet, name[1..].parse().unwrap(), u32::from(name.as_bytes()[0] - b'A') + 1).unwrap()
+}
+
+fn area(sheet: SheetId, first: &str, last: &str) -> GridArea {
+    GridArea::new(at(sheet, first), at(sheet, last)).unwrap()
+}
+
+/// The table's range when it stands on `sheet`, and the cells of A1:H30 there, in the form of the table of answers.
+fn cells(book: &HostSession, sheet: SheetId) -> Vec<String> {
+    let mut shown: Vec<String> = (1..=30).flat_map(|row| (1..=8).map(move |column| CellKey::new(sheet, row, column).unwrap()))
+        .filter_map(|at| {
+            let value = match project(book.host(), &ProjectionRequest { cells: vec![at] }).unwrap().cells()[0].value() {
+                ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => match value.core_ref() {
+                    CoreRef::Error(error) => error.excel_spelling().to_string(),
+                    _ => cell(book, at),
+                },
+                _ => cell(book, at),
+            };
+            let formula = match book.host().model().cell(at) {
+                Some(CellInput::Formula(formula)) => format!("={}>", formula.text().to_string_lossy().trim_start_matches('=').replace("_xlfn.", "")),
+                _ => String::new(),
+            };
+            (!value.is_empty() || !formula.is_empty()).then(|| format!("{}={formula}{value}", named(at)))
+        }).collect();
+    shown.sort();
+    let place = table(book).area;
+    if place.sheet() == sheet {
+        let range = if place.cell_count() == 1 { named(place.first()) } else { format!("{}:{}", named(place.first()), named(place.last())) };
+        shown.insert(0, range);
+    }
+    shown
+}
+
+/// Excel's cells after `step` of `case`, after the table's range when Excel's answer has it.
+fn excel(case: &str, step: &str) -> Vec<String> {
+    let line = include_str!("fixtures/pivot/move/dc-2y7n7-seven.tsv").lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>()).find(|line| line[0] == case && line[1] == step).unwrap();
+    let mut cells: Vec<String> = line[6].split(" | ").map(str::to_owned).collect();
+    cells.sort();
+    if line[3].starts_with(char::is_uppercase) {
+        cells.insert(0, line[3].to_owned());
+    }
+    cells
+}
+
+/// A workbook with Excel's table of Sum of Amount by Region from A5.
+fn start() -> (HostSession, SheetId) {
+    let book = open(include_bytes!("fixtures/pivot/move/dc-2y7n7-sort-filter.xlsx"));
+    let sheet = table(&book).area.sheet();
+    (book, sheet)
+}
+
+/// Fields: 0 Region, 1 Product, 2 Quarter, 3 Amount, 4 Qty; -2 is Values.
+fn lay(book: &mut HostSession, rows: &[i32], columns: &[i32], values: &[(Option<u32>, u32)], pages: &[u32]) {
+    let table = table(book);
+    run(book, SkinIntent::Command(WorkbookCommand::PivotSetLayout {
+        sheet: table.area.sheet(), revision: book.host().revision().get(), part: table.part,
+        rows: rows.to_vec(), columns: columns.to_vec(), pages: pages.to_vec(),
+        values: Some(values.iter().map(|&(existing, field)| PivotValueField {
+            existing, field, subtotal: "sum".into(), caption: String::new(),
+        }).collect()),
+    }));
+}
+
+fn run(book: &mut HostSession, intent: SkinIntent) {
+    let receipt = book.dispatch(intent);
+    assert!(receipt.accepted(), "{receipt:?}");
+}
+
+fn enter(book: &mut HostSession, sheet: SheetId, cell: &str, text: &str) {
+    run(book, SkinIntent::EnterCell { at: at(sheet, cell), text: text.into() });
+}
+
+fn location(book: &mut HostSession, destination: &str) {
+    let table = table(book);
+    run(book, SkinIntent::Command(WorkbookCommand::PivotMove {
+        sheet: table.area.sheet(), revision: book.host().revision().get(), part: table.part, destination: destination.into(),
+    }));
+}
+
+fn sort(book: &mut HostSession, field: usize, descending: bool, by: u32) {
+    let host = book.host();
+    let arrow = calc_host::pivot_arrows(host, table(book).area.sheet()).into_iter().find(|arrow| arrow.fields.contains(&field)).unwrap();
+    let edits = calc_host::prepare_pivot_sort(host, arrow.at, field, PivotSort::Sorted { descending, by: Some(by) }).unwrap().unwrap();
+    run(book, SkinIntent::Edit { edits });
+}
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7__a_value_field_taken_off_takes_its_sorts_and_filters_along() {
+    use calc_doc_model::pivot::{PivotCondition, PivotTest, PivotTop};
+    for (case, two) in ["q1sort", "q1value", "q1top", "q1sort2", "q1value2", "q1top2"].map(|case| (case, case.ends_with('2'))) {
+        let (mut book, sheet) = start();
+        let (both, left, again): (&[i32], &[(Option<u32>, u32)], &[(Option<u32>, u32)]) =
+            if two { (&[-2], &[(Some(1), 4)], &[(Some(0), 4), (None, 3)]) } else { (&[], &[], &[(None, 3)]) };
+        if two {
+            lay(&mut book, &[0], both, &[(Some(0), 3), (None, 4)], &[]);
+        }
+        if case.contains("sort") {
+            sort(&mut book, 0, true, 0);
+        } else {
+            let rule = if case.contains("top") {
+                PivotRule::Top { measure: 0, by: PivotTop::Items, smallest: false, amount: "2".into() }
+            } else {
+                PivotRule::Value { measure: 0, condition: PivotCondition { test: PivotTest::Greater, operand: "50".into(), upper: None, whole_days: false } }
+            };
+            let host = book.host();
+            let arrow = calc_host::pivot_arrows(host, sheet)[0].at;
+            let edits = calc_host::prepare_pivot_rule(host, arrow, 0, Some(rule)).unwrap().unwrap();
+            run(&mut book, SkinIntent::Edit { edits });
+        }
+        assert_eq!(cells(&book, sheet), excel(case, "set"), "{case}");
+        lay(&mut book, &[0], &[], left, &[]);
+        for book in [&open(&saved(&mut book)), &book] {
+            assert_eq!(cells(book, table(book).area.sheet()), excel(case, "Sum of Amount off"), "{case}");
+        }
+        lay(&mut book, &[0], both, again, &[]);
+        assert_eq!(cells(&book, sheet), excel(case, "Sum of Amount on again"), "{case}");
+    }
+}
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7__an_inner_field_is_sorted_by_the_second_value_field() {
+    let (mut book, sheet) = start();
+    lay(&mut book, &[0, 1], &[-2], &[(Some(0), 3), (None, 4)], &[]);
+    sort(&mut book, 1, true, 1);
+    assert_eq!(cells(&book, sheet), excel("q2", "inner by Qty, falling"));
+    lay(&mut book, &[0, 1], &[-2, 2], &[(Some(0), 3), (Some(1), 4)], &[]);
+    for book in [&open(&saved(&mut book)), &book] {
+        assert_eq!(cells(book, table(book).area.sheet()), excel("q2", "Quarter on the columns"));
+    }
+}
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7__a_pivot_table_moves_to_another_worksheet_and_its_formulas_follow() {
+    for (case, pages) in [("Location1", &[1u32][..]), ("Cut1", &[1]), ("Cut2", &[2, 1])] {
+        let (mut book, sheet) = start();
+        lay(&mut book, &[0], &[], &[(Some(0), 3)], pages);
+        for (cell, formula) in [("H1", "=B6"), ("H2", "=SUM(B6:B9)"), ("H3", "=GETPIVOTDATA(\"Amount\",$A$5,\"Region\",\"West\")")] {
+            enter(&mut book, sheet, cell, formula);
+        }
+        let excel_case = format!("q3{case}");
+        assert_eq!(cells(&book, sheet), excel(&excel_case, "before"), "{case}");
+        let (other, insert) = book.prepare_worksheet_insert(format!("o{case}")).unwrap();
+        run(&mut book, SkinIntent::Edit { edits: vec![insert] });
+        enter(&mut book, other, "H1", "=q1sort!B7");
+        if case == "Location1" {
+            location(&mut book, "oLocation1!$D$10");
+        } else {
+            let top = if pages.len() == 1 { "A3" } else { "A2" };
+            run(&mut book, SkinIntent::Copy { from: area(sheet, top, "B10"), to: GridArea::cell(at(other, "D10")), cut: true });
+        }
+        assert_eq!(cells(&book, sheet), excel(&excel_case, "after, old sheet"), "{case}");
+        // Excel's answer states no range for the table on the other worksheet.
+        assert_eq!(cells(&book, other)[1..], excel(&excel_case, "after, other sheet"), "{case}");
+        let mut again = open(&saved(&mut book));
+        for book in [&mut again, &mut book] {
+            let table = table(book);
+            run(book, SkinIntent::Command(WorkbookCommand::PivotRefresh {
+                sheet: table.area.sheet(), revision: book.host().revision().get(), part: table.part.clone(),
+            }));
+            run(book, SkinIntent::Recalculate);
+            assert_eq!(cells(book, table.area.sheet())[1..], excel(&excel_case, "after, other sheet"), "{case} refreshed");
+        }
+        // Undo the refresh and the move.
+        run(&mut book, SkinIntent::Undo);
+        run(&mut book, SkinIntent::Undo);
+        assert_eq!(cells(&book, sheet), excel(&excel_case, "before"), "{case} undone");
+        run(&mut book, SkinIntent::Redo);
+        assert_eq!(cells(&book, sheet), excel(&excel_case, "after, old sheet"), "{case} redone");
+    }
+}
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7__a_cut_replaces_texts_and_takes_the_cells_beside_the_table_along() {
+    let (mut book, sheet) = start();
+    let before = cells(&book, sheet);
+    for cell in ["D10", "E12", "D15"] {
+        enter(&mut book, sheet, cell, "in the way");
+    }
+    run(&mut book, SkinIntent::Copy { from: area(sheet, "A5", "B10"), to: GridArea::cell(at(sheet, "D10")), cut: true });
+    for book in [&open(&saved(&mut book)), &book] {
+        assert_eq!(cells(book, table(book).area.sheet()), excel("q4", "cut onto texts, alerts off"));
+    }
+    for _ in 0..4 {
+        run(&mut book, SkinIntent::Undo);
+    }
+    assert_eq!(cells(&book, sheet), before);
+    enter(&mut book, sheet, "C7", "beside");
+    run(&mut book, SkinIntent::Copy { from: area(sheet, "A5", "C10"), to: GridArea::cell(at(sheet, "E12")), cut: true });
+    for book in [&open(&saved(&mut book)), &book] {
+        assert_eq!(cells(book, table(book).area.sheet()), excel("q5", "cut A5:C10 to E12"));
+    }
+    // One column on, over its own old place.
+    let moved = cells(&book, sheet);
+    run(&mut book, SkinIntent::Copy { from: area(sheet, "E12", "G17"), to: GridArea::cell(at(sheet, "D12")), cut: true });
+    assert_eq!(table(&book).area, area(sheet, "D12", "E17"));
+    assert_eq!((cell(&book, at(sheet, "F14")), cell(&book, at(sheet, "G14"))), ("beside".into(), String::new()));
+    run(&mut book, SkinIntent::Undo);
+    assert_eq!(cells(&book, sheet), moved);
+}
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7__texts_merged_cells_and_spilled_arrays_leave_no_room() {
+    let grow = |book: &mut HostSession| lay(book, &[0, 1], &[], &[(Some(0), 3)], &[]);
+    let clear = |sheet| SkinIntent::Edit { edits: vec![CellEdit::Clear { area: GridArea::cell(at(sheet, "A12")) }] };
+    let (mut book, sheet) = start();
+    enter(&mut book, sheet, "A12", "text in A12");
+    grow(&mut book);
+    assert_eq!(cells(&book, sheet), excel("q6", "grown over A12"));
+    run(&mut book, clear(sheet));
+    assert_eq!(cells(&book, sheet), excel("q6", "A12 cleared by the command"));
+    run(&mut book, SkinIntent::Undo);
+    assert_eq!(cells(&book, sheet), excel("q6", "undo 1"));
+
+    let (mut book, sheet) = start();
+    let merge = |areas| SkinIntent::Edit { edits: vec![CellEdit::Merges { sheet, areas }] };
+    run(&mut book, merge(vec![area(sheet, "A12", "B12")]));
+    grow(&mut book);
+    assert_eq!(cells(&book, sheet), excel("q7merge", "grown over merged empty cells"));
+    run(&mut book, merge(Vec::new()));
+    assert_eq!(cells(&book, sheet), excel("q7merge", "merge taken away"));
+    let part = table(&book).part;
+    let revision = book.host().revision().get();
+    run(&mut book, SkinIntent::Command(WorkbookCommand::PivotRefresh { sheet, revision, part }));
+    assert_eq!(cells(&book, sheet), excel("q7merge", "refreshed"));
+
+    let (mut book, sheet) = start();
+    enter(&mut book, sheet, "A12", "=SEQUENCE(3,2)");
+    grow(&mut book);
+    assert_eq!(cells(&book, sheet), excel("q7array", "grown over a spilled array"));
+    run(&mut book, clear(sheet));
+    assert_eq!(cells(&book, sheet), excel("q7array", "array taken away"));
+}
