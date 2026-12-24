@@ -1050,6 +1050,7 @@ pub fn workbook(
 ) -> impl IntoView + use<> {
     chrome.studio.follow_workbook(session);
     chrome.studio.follow_file_skin(session);
+    dna_kit::processor::restore(session);
     let frame = NodeRef::<leptos::html::Div>::new();
     // The chrome wears the look of the view with the focus.
     let look = Memo::new(move |_| session.view_look(&session.view()));

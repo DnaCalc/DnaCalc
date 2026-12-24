@@ -5806,6 +5806,38 @@ fn dc_sei2d__calculation_options_are_told_followed_and_saved() {
     assert_eq!(total(), "12");
 }
 
+/// The processor is chosen for the application: a page's workbook is calculated again, manual calculation or not, and
+/// no file is changed by it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_vnkxi__the_processor_is_chosen_and_the_formulas_follow() {
+    use calc_skin::Processor::{Amd, Intel, This};
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let facts = || ask(&port(&host), query::Summary).processor.unwrap();
+    // LN of this number has another last bit on AMD's processors than on Intel's.
+    let differs = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(2), at(2))) }).cells.remove(0).text;
+    let first = facts();
+    assert_eq!(first.in_use, if first.this_available { This } else { Amd });
+    operator.run(Operation::SetCalculation(calc_skin::CalculationMode::Manual)).unwrap();
+    let cells = vec![
+        enter(at(1), "=14971650289+519538/2^19"),
+        enter(at(2), "=MOD((LN(A1)-23)*2^48,1000)"),
+    ];
+    operator.commit(batch(1, cells)).unwrap();
+    let model = operator.run(Operation::SetProcessor(Intel)).unwrap().model;
+    assert_eq!(facts().in_use, Intel);
+    let intel = differs();
+    let after = operator.run(Operation::SetProcessor(Amd)).unwrap();
+    assert_eq!((facts().in_use, after.model), (Amd, model));
+    assert_ne!(differs(), intel);
+    match operator.run(Operation::SetProcessor(This)) {
+        Ok(_) => assert_eq!(facts(), first),
+        Err(_) => assert!(!first.this_available && facts().in_use == Amd),
+    }
+}
+
 /// An opened rule's format is edited in one part, and the rest stays as the file has it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

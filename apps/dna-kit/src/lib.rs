@@ -20,6 +20,7 @@ pub mod dock;
 mod extension;
 pub mod files;
 pub mod fill_lists;
+pub mod processor;
 pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod focus_cell;

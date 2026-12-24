@@ -1876,6 +1876,16 @@ impl WorkbookPort for Connection {
                     CalculationMode::Manual => calc_host::CalcMode::Manual,
                 })
             }
+            Operation::SetProcessor(chosen) => {
+                self.check_write(&state)?;
+                let chosen = query::own_processor(chosen);
+                let refused = |why: calc_func::ProcessorUnavailable| Refusal::Excel { reason: why.to_string() };
+                let numeric = chosen.numeric_mode().map_err(refused)?;
+                let stamp = dispatch(&mut state, SkinIntent::SetNumericMode(numeric))?;
+                // The application's other workbooks, and those it opens later.
+                state.runtime.set_processor(chosen).map_err(refused)?;
+                return Ok(stamp);
+            }
             Operation::RefreshAll { workbook } => {
                 self.check_write(&state)?;
                 if workbook != before.workbook {

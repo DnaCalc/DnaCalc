@@ -676,7 +676,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::ResolveBound { .. } => authored || presentation,
         WorkbookQuery::ConsistentBindings { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::BoundInput { .. } => authored || presentation || recalculated,
-        WorkbookQuery::Summary => authored || presentation,
+        // A program can choose the processor, which only calculates.
+        WorkbookQuery::Summary => authored || presentation || recalculated,
         WorkbookQuery::CloseSummary | WorkbookQuery::History => authored || presentation,
         WorkbookQuery::Proposals | WorkbookQuery::AgentChat => false,
         WorkbookQuery::Census { .. } | WorkbookQuery::Issues { .. } => {
@@ -753,6 +754,26 @@ fn calculation_intersects(state: &State, prior: CalcGeneration, area: GridArea) 
         next += 1;
     }
     next != state.stamp().calc.0 + 1
+}
+
+pub(crate) fn own_processor(chosen: calc_skin::Processor) -> calc_func::Processor {
+    match chosen {
+        calc_skin::Processor::This => calc_func::Processor::This,
+        calc_skin::Processor::Intel => calc_func::Processor::Intel,
+        calc_skin::Processor::Amd => calc_func::Processor::Amd,
+    }
+}
+
+fn processor(state: &State) -> calc_skin::ProcessorFacts {
+    use calc_func::Processor as Own;
+    calc_skin::ProcessorFacts {
+        in_use: match state.runtime.processor() {
+            Own::Intel => calc_skin::Processor::Intel,
+            Own::Amd => calc_skin::Processor::Amd,
+            Own::This | Own::Default => calc_skin::Processor::This,
+        },
+        this_available: Own::This.numeric_mode().is_ok(),
+    }
 }
 
 pub(crate) fn footprint(state: &State, query: &WorkbookQuery) -> Option<GridArea> {
@@ -1623,6 +1644,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_host::CalcMode::AutomaticExceptTables => calc_skin::CalculationMode::ExceptTables,
                     calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
                 }),
+                processor: Some(processor(state)),
                 edited: stamp.model != state.saved_at.model,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
