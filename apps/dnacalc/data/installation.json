@@ -916,6 +916,7 @@
     {"id":"studio.clear-personal-skin","args":null,"label":"Clear my saved skin","enabled_when":"!editing"},
     {"id":"studio.close","args":null,"label":"Close Customisation Studio"},
     {"id":"studio.close-pages","args":null,"label":"Close workbook pages"},
+    {"id":"studio.copy-view","args":null,"label":"New view that starts as this view"},
     {"id":"studio.discard","args":null,"label":"Discard the skin preview"},
     {"id":"studio.discard-agent","args":null,"label":"Discard the agent proposal"},
     {"id":"studio.edit-view","args":{"type":["null","string"]},"label":"Edit this view"},

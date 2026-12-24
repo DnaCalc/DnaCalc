@@ -65,10 +65,10 @@ fn entries(session: Session) -> Vec<String> {
 fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     let page = start(None, false);
     let session = page.session;
-    assert_eq!(menu(session)["label"], "Classic");
+    assert_eq!(menu(session)["label"], "Grid");
     assert_eq!(
         entries(session),
-        ["*Classic", "Inspector", "Notebook", "Model map", "App", "Forms maker", "Open beside Classic", "Explore formula", "Inspector panel", "Colors and spacing…", "New Custom view…", "Manage views…"]
+        ["*Grid", "Inspector", "Notebook", "Model map", "App", "Forms maker", "Side by side with", "Explore formula", "Inspector panel", "Customize Grid", "New view…", "Colors and spacing…", "Manage views…"]
     );
     session.command("view.map").unwrap();
     assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[3].clone()), ("Model map".into(), "*Model map".into()));
@@ -77,12 +77,12 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     })).unwrap();
     arrange::install_view(session, ledger).unwrap();
     session.run(&Invocation { command: CommandId::new("view.show"), args: json!({ "id": "custom.ledger" }) }).unwrap();
-    assert_eq!(menu(session)["label"], "Custom · Ledger");
+    assert_eq!(menu(session)["label"], "Ledger");
     // The person's own order. One view alone is no list, and what the person can do stays.
     arrange::choose(session, Some(chosen(&["app", "classic"]))).unwrap();
-    assert_eq!(entries(session), ["*App", "Classic", "Open beside App", "Colors and spacing…", "New Custom view…", "Manage views…"]);
+    assert_eq!(entries(session), ["*App", "Grid", "Side by side with", "Customize App", "New view…", "Colors and spacing…", "Manage views…"]);
     arrange::choose(session, Some(chosen(&["app"]))).unwrap();
-    assert_eq!(entries(session), ["Colors and spacing…", "New Custom view…", "Manage views…"]);
+    assert_eq!(entries(session), ["Customize App", "New view…", "Colors and spacing…", "Manage views…"]);
     session.command("studio.new-view").unwrap();
     // A locked window has nothing to choose, and so no menu.
     assert_eq!(menu(start(Some(Arrangement::app_only()), true).session), Value::Null);

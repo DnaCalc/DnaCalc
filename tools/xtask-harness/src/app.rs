@@ -1373,10 +1373,10 @@ const ENTER: &str = "\u{E007}";
 const CTRL_SHIFT_ENTER: &str = "\u{E009}\u{E008}\u{E007}\u{E000}";
 const ESCAPE: &str = "\u{E00C}";
 
-/// The selector of an element: a selector as written when `name` starts with `[` (or is `body`), otherwise the
+/// The selector of an element: a selector as written when `name` starts with `[`, `#` or `.` (or is `body`), otherwise the
 /// element whose role attribute is `name`.
 fn select(app: &App, name: &str) -> String {
-    if name.starts_with('[') || name.starts_with('#') || name == "body" {
+    if name.starts_with(['[', '#', '.']) || name == "body" {
         name.to_owned()
     } else {
         format!("[{}=\"{name}\"]", app.role_attribute)

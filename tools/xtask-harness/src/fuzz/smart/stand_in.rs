@@ -86,7 +86,7 @@ impl Excel for StandIn {
         true
     }
 
-    fn misses(&self) -> usize {
+    fn misses(&self, _: Option<&str>) -> usize {
         0
     }
 
