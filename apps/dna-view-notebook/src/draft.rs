@@ -501,6 +501,8 @@ mod tests {
             standalone: standalone.iter().map(|area| area.0).collect(),
             ports: vec![],
             port_count: 0,
+            values: Vec::new(),
+            value_count: 0,
         }
     }
 
@@ -568,7 +570,7 @@ mod tests {
             columns: vec!["Qty".into(), "Cost".into()],
         }];
         book.formulas = 8;
-        book.ports = vec![NamedPort { name: "Rate".into(), scope: NameScope::Workbook, area: cell(9, 9) }];
+        book.ports = vec![NamedPort { name: "Rate".into(), scope: NameScope::Workbook, area: cell(9, 9), spill: false }];
         book.port_count = 1;
         let mut reads = graph(&[
             (cell(1, 2), cell(1, 1)),

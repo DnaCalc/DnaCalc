@@ -684,6 +684,8 @@ enum Task<'t> {
     },
     /// Keep a direct FORMULATEXT source's reference extent for INDEX.
     IndexSource { block: usize },
+    /// Intersect the operand just lowered into block `block` when it is a defined name.
+    NamedOperand { block: usize },
     /// Append to block `block` the check of the formula's final `+` or `-`, written `operator`.
     FinalSumCheck { block: usize, operator: &'t Token },
     /// Append to block `block` the store of the value on top of the stack into the next local,
@@ -820,6 +822,18 @@ impl<'c> Lowering<'c> {
         }
     }
 
+    /// Where a legacy formula intersects a range and lifts an array, Excel intersects a defined name
+    /// under an operator or given to a parameter that takes one value, whatever its formula gives (Excel
+    /// 16.0.20625, dc-o5wvo, Years the name `=SEQUENCE(4)` or `={1;2;3;4}`, Hour a number: `Range.Formula`
+    /// `=SUM(Years*Hour)` reads back as `=SUM(@Years*@Hour)`, `=SUM(+Owed)` as `=SUM(+@Owed)`,
+    /// `=SUM(ABS(Owed))` as `=SUM(ABS(@Owed))`, `=SUM(IFERROR(Owed,0))` as `=SUM(IFERROR(@Owed,0))` and `=SUM(IF(TRUE,Owed*1))` as `=SUM(IF(TRUE,@Owed*1))`,
+    /// each taking the first value; `=SUMPRODUCT(Owed*2)` stays and takes all).
+    fn intersect_name(&self, place: Place, block: usize, tasks: &mut Vec<Task<'_>>) {
+        if self.form == FormulaForm::Legacy && place == Place::Aggregate {
+            tasks.push(Task::NamedOperand { block });
+        }
+    }
+
     /// Lowers `expression`, whose reference sites are `sites`, into block `block`, and each
     /// argument of a lazy call or LAMBDA body inside it into the block it is given, in source
     /// order.
@@ -877,6 +891,12 @@ impl<'c> Lowering<'c> {
                 }
                 Task::Emit { block, instruction } => {
                     self.blocks[block].push(instruction);
+                    Ok(())
+                }
+                Task::NamedOperand { block } => {
+                    if matches!(self.blocks[block].last(), Some(Instruction::Name(_))) {
+                        self.blocks[block].push(Instruction::ImplicitName);
+                    }
                     Ok(())
                 }
                 Task::IndexSource { block } => {
@@ -1203,6 +1223,7 @@ impl<'c> Lowering<'c> {
                     },
                 });
                 for operand in [right, left] {
+                    self.intersect_name(place, block, tasks);
                     tasks.push(Task::Lower {
                         node: operand,
                         tail: false,
@@ -1242,6 +1263,7 @@ impl<'c> Lowering<'c> {
                         admission: self.admission(place),
                     },
                 });
+                self.intersect_name(place, block, tasks);
                 // Excel does not adjust a sum under a prefix sign: `=-((1+7*POWER(2,-52))-1)` is
                 // -7*2^-52 (dc-b1l).
                 tasks.push(Task::Lower {
@@ -1592,11 +1614,16 @@ impl<'c> Lowering<'c> {
                         instruction: Instruction::ImplicitReference,
                     });
                 }
+                let class = target.0.parameter_class(index);
+                let under = place.argument(spelled, index, class, false);
+                if class == Some(ParameterClass::Value) {
+                    self.intersect_name(under, block, tasks);
+                }
                 tasks.push(Task::Lower {
                     node: argument,
                     tail: false,
                     block,
-                    place: place.argument(spelled, index, target.0.parameter_class(index), false),
+                    place: under,
                 });
             }
             return Ok(());
@@ -1623,11 +1650,16 @@ impl<'c> Lowering<'c> {
                 }
                 continue;
             }
+            let class = target.0.parameter_class(index);
+            let under = place.argument(spelled, index, class, true);
+            if class == Some(ParameterClass::Value) {
+                self.intersect_name(under, first_block + index, tasks);
+            }
             tasks.push(Task::Lower {
                 node: argument,
                 tail: false,
                 block: first_block + index,
-                place: place.argument(spelled, index, target.0.parameter_class(index), true),
+                place: under,
             });
         }
         Ok(())
@@ -2332,7 +2364,13 @@ impl<'c> Lowering<'c> {
         let floor = std::mem::replace(&mut self.floor, self.scope.len());
         let in_name = std::mem::replace(&mut self.in_name, true);
         self.nesting += 1;
+        // Excel works a name's formula out as an array, also for a formula entered in the legacy way
+        // (Excel 16.0.20625, dc-o5wvo, Owed the name `=Years*Hour`, Years `=SEQUENCE(4)`: `=SUM(Owed)`,
+        // `=MAX(Owed)`, `=INDEX(Owed,2)` and `=ROWS(Owed)` entered through `Range.Formula` take all of
+        // it, 10030, 4012, 2006 and 4).
+        let form = std::mem::replace(&mut self.form, FormulaForm::Dynamic);
         let lowered = self.lower_root(expression, sites, block, false, Place::Unknown);
+        self.form = form;
         self.nesting -= 1;
         self.name_ranges.push((block, self.blocks.len()));
         self.in_name = in_name;
