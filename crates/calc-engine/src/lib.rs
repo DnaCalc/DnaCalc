@@ -100,6 +100,7 @@ mod detached;
 mod edit;
 mod external;
 mod graph;
+mod lines;
 mod linked;
 pub use linked::{LinkedInputStamp, LinkedWorkbookSnapshot};
 mod name_change;

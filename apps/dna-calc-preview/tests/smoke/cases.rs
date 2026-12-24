@@ -26121,10 +26121,84 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // The keys after F5 went into the cell while the dialog was opening, and those after its OK were lost.
+    Case {
+        name: "Classic keeps keys in order through Go To and into the cell it goes to",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "22\u{e007}\u{e035}D6\u{e007}8\u{e004}"),
+            Action::Wait(Check::Text("[data-cell=D6]", "8")),
+            Action::Wait(Check::Value("name-box", "E6")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C3]", "22"),
+            Check::Text("[data-cell=C4]", ""),
+            Check::Absent("[data-dialog]"),
+        ],
+    },
+    // The closing cell editor took Ctrl+Z, and what followed an Undo went into the cell from before it.
+    Case {
+        name: "Classic undoes an entry at once and enters the next one where Undo went",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "8\u{e007}9\u{e007}\u{e009}z\u{e000}7\u{e004}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "7")),
+            Action::Wait(Check::Value("name-box", "D4")),
+        ],
+        checks: &[Check::Text("[data-cell=C3]", "8"), Check::Text("[data-cell=C5]", "")],
+    },
+    // dc-1eqyi: a view that came with DNA Calc is changed in place, and Manage views brings it back.
+    Case {
+        name: "Grid - Retro is changed in place, Manage views says so, and Undo customization brings it back at Apply",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Wait(Check::Js("Apps stand under their own heading, after the views",
+                "(() => { const all = [...document.querySelectorAll('.dna-view-menu [role=menu] *')].filter(e => !e.children.length).map(e => e.textContent.trim()); \
+                 const at = text => all.indexOf(text); \
+                 return at('Views') >= 0 && at('Grid - Retro') === at('Grid') + 1 + (all[at('Grid') + 1] === 'Ctrl+Alt+1' ? 1 : 0) \
+                    && at('Apps in this workbook') > at('Model map') && at('App builder') > at('Apps in this workbook'); })()")),
+            Action::Click("[data-node='views.custom.retro']"),
+            Action::Wait(Check::Rendered("[data-node='window']", true)),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Click("[data-node='views.edit']"),
+            Action::Wait(Check::Js("the Window menu is taken out by hand", r#"(() => {
+                const field = document.querySelector('[data-dnacalc=skin-source]');
+                const view = JSON.parse(field.value);
+                view.chrome.menus = view.chrome.menus.filter(menu => menu.id !== 'window');
+                field.value = JSON.stringify(view);
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                return view.id === 'custom.retro';
+            })()"#)),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the view has the same place and no Window menu",
+                "window.__dnaProbe().view === 'custom.retro' && !document.querySelector(\"[data-node='window']\") && !!document.querySelector(\"[data-node='file']\") \
+                 && window.__dnaProbe().arrangement.views[1] === 'custom.retro' && window.__dnaProbe().arrangement.views.filter(id => id.startsWith('custom.retro')).length === 1")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.arrange']"),
+            Action::Wait(Check::Js("the row says customized", "window.__dnaProbe().arranging.rows.filter(row => row.customized).map(row => row.id).join() === 'custom.retro'")),
+            Action::Wait(Check::TextContains("arrange-views", "customized")),
+            Action::Click("[data-arrange=undo]"),
+            Action::Wait(Check::Js("the draft has it as it came, the window not yet",
+                "window.__dnaProbe().arranging.rows.every(row => !row.customized) && window.__dnaProbe().arranging.changed && !document.querySelector(\"[data-node='window']\")")),
+            Action::Click("[data-command='arrange.apply']"),
+            Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
+            Action::Wait(Check::Rendered("[data-node='window']", true)),
+        ],
+        checks: &[
+            Check::Js("Retro is still the view", "window.__dnaProbe().view === 'custom.retro'"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 683;
+const DIALOG_CASES: usize = 686;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30739,4 +30813,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-alt-in-turn", 680),
     dialog_single_case("classic-address-after-entries", 681),
     dialog_single_case("classic-filter-undo", 682),
+    dialog_single_case("classic-go-to-in-turn", 683),
+    dialog_single_case("classic-undo-in-turn", 684),
+    dialog_single_case("customized-view", 685),
 ];

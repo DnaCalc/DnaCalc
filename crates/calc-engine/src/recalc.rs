@@ -666,50 +666,53 @@ pub(crate) struct EvalLocal {
 /// known only once it is evaluated, and a formula before it may read it.
 #[derive(Debug, Default)]
 pub(crate) struct Sweep {
-    /// The value each formula of the sweep has now: of this sweep once evaluated in it.
-    now: BTreeMap<NodeId, Option<CalcValue>>,
-    /// The value each had when this sweep began.
-    start: BTreeMap<NodeId, Option<CalcValue>>,
+    held: BTreeMap<NodeId, SweepValue>,
     /// The place of each sheet in the order of the sheets.
     ranks: BTreeMap<calc_value::SheetId, usize>,
 }
 
+/// The value of a formula of the [`Sweep`]; `None` when its result is no value.
+#[derive(Debug)]
+pub(crate) struct SweepValue {
+    /// Its value now: of this sweep once evaluated in it.
+    pub(crate) now: Option<CalcValue>,
+    /// Its value when this sweep began.
+    pub(crate) start: Option<CalcValue>,
+}
+
 impl Sweep {
     pub(crate) fn contains(&self, node: NodeId) -> bool {
-        self.now.contains_key(&node)
+        self.held.contains_key(&node)
     }
 
-    pub(crate) fn members(&self) -> impl Iterator<Item = NodeId> + '_ {
-        self.now.keys().copied()
+    pub(crate) fn get(&self, node: NodeId) -> Option<&SweepValue> {
+        self.held.get(&node)
     }
 
-    /// Whether `reader` reads `node`, of the sweep, as the sweep began.
-    pub(crate) fn reads_start(&self, state: &EngineState, node: NodeId, reader: NodeId) -> bool {
-        self.place(state, node) >= self.place(state, reader)
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (NodeId, &SweepValue)> {
+        self.held.iter().map(|(node, value)| (*node, value))
     }
 
-    pub(crate) fn start(&self, node: NodeId) -> Option<&CalcValue> {
-        self.start.get(&node).and_then(Option::as_ref)
-    }
-
-    pub(crate) fn now(&self, node: NodeId) -> Option<&CalcValue> {
-        self.now.get(&node).and_then(Option::as_ref)
-    }
-
-    fn place(&self, state: &EngineState, node: NodeId) -> (usize, u32, u32) {
-        let at = live_anchor(state, node);
-        place_of(&self.ranks, at)
-    }
-
-    fn add(&mut self, node: NodeId, value: Option<CalcValue>) {
-        if !self.contains(node) {
-            self.now.insert(node, value.clone());
-            self.start.insert(node, value);
+    /// Whether the formula at `reader` reads the one of the sweep at `at` as the sweep began.
+    pub(crate) fn reads_start(&self, at: CellKey, reader: CellKey) -> bool {
+        if at.sheet() == reader.sheet() {
+            (at.row(), at.column()) >= (reader.row(), reader.column())
+        } else {
+            place_of(&self.ranks, at) >= place_of(&self.ranks, reader)
         }
     }
 
+    fn add(&mut self, node: NodeId, value: Option<CalcValue>) {
+        self.held.entry(node).or_insert_with(|| SweepValue {
+            now: value.clone(),
+            start: value,
+        });
+    }
+
     fn begin(&mut self) {
-        self.start.clone_from(&self.now);
+        for value in self.held.values_mut() {
+            value.start.clone_from(&value.now);
+        }
     }
 }
 
@@ -7305,6 +7308,13 @@ fn stage(
         }
     }
     let after = done.spill.as_ref().map(Spill::area);
+    // Its cells change what an area holds, and a refused spill makes the blanks it may reach unknown.
+    if before != after
+        || matches!(done.result, FormulaResult::NotModeled { .. })
+            && matches!(state.bindings.get(&node), Some(Binding::Placed(_, ArrayRole::Spill)))
+    {
+        work.progress.forget_lines();
+    }
     work.blocked_spills.remove(&at);
     if let Some(extent) = done.blocked {
         work.blocked_spills.insert(at, extent);
@@ -7319,9 +7329,8 @@ fn stage(
         work.pass_start
             .entry(node)
             .or_insert_with(|| Some(starting_value(state, node)));
-        if work.iterates.contains(node) {
-            let value = done.result.calculated().map(|(value, _)| value.clone());
-            work.iterates.now.insert(node, value);
+        if let Some(held) = work.iterates.held.get_mut(&node) {
+            held.now = done.result.calculated().map(|(value, _)| value.clone());
         }
     }
     work.progress.stage(node, done.result);
@@ -7611,6 +7620,24 @@ impl<T: ReferenceReader + ?Sized> AreaBy for T {
 }
 
 impl ReferenceReader for Observed<'_, '_> {
+    /// An observer that observes is shown the runs of an ordinary search.
+    fn search_line(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        area: GridArea,
+        key: &calc_fml::ExactKey<'_>,
+    ) -> Option<calc_fml::reference::LineSearch> {
+        if !self.silent || self.stopped.is_some() {
+            return None;
+        }
+        let found = self.cells.search_line(request, area, key)?;
+        self.footprint.borrow_mut().push(area);
+        let blanks = found.blanks.iter().map(|&(offset, len)| (area, BlankRun { offset, len }));
+        self.blanks.borrow_mut().extend(blanks);
+        self.read_values(request, area, found.read);
+        Some(found)
+    }
+
     fn can_reuse_reads(&self) -> bool {
         self.cells.can_reuse_reads() && (self.silent || self.observer.borrow().can_reuse_reads())
     }
@@ -8564,6 +8591,10 @@ fn evaluate_unstamped(
             && shared.manual_workbook()
             && state.spills.get(formula).is_some();
     }
+    let own = role != ArrayRole::Cell
+        || cells.spill_anchor_read.is_some()
+        || cells.prior_blank_read.is_some();
+    cells.lines = Some((&shared.progress.lines, own));
     let catalog = SnapshotCatalog::traced(inputs, &name_reads);
     let silent = observer.is_silent();
     let observer = RefCell::new(observer);

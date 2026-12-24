@@ -207,14 +207,9 @@ pub fn choose(session: Session, arrangement: Option<Arrangement>) -> Result<(), 
 /// A document that cannot open is refused, and what was there stays as it was.
 pub fn install_view(session: Session, view: ViewManifest) -> Result<(), String> {
     amend_ready(session)?;
-    not_the_installations(session, &view.id)?;
     session.define_view(&view)?;
-    settings(session, |settings| {
-        settings.change(|workspace| match workspace.views.iter_mut().find(|held| held.id == view.id) {
-            Some(held) => *held = view,
-            None => workspace.views.push(view),
-        });
-    })
+    let deployment = session.local::<Arranging>().held.with_value(|held| held.as_ref().and_then(|held| held.given().cloned()));
+    settings(session, |settings| settings.change(|workspace| workspace::keep_view(workspace, view, deployment.as_ref())))
 }
 
 /// This ID, or one like it that no view of the window has.
@@ -250,7 +245,24 @@ pub fn remove_view(session: Session, view: &ViewId) -> Result<(), String> {
     })?
 }
 
-/// Whether the view came with DNA Calc or the installation, so that the person changes a copy of it.
+/// Whether the person has changed this view that came with DNA Calc or the installation.
+pub fn is_customized(session: Session, view: &ViewId) -> bool {
+    session.local::<Arranging>().settings.track();
+    session.local::<Arranging>().held.with_value(|held| {
+        held.as_ref().and_then(|held| held.settings.current()).is_some_and(|own| own.changed.iter().any(|changed| changed.view.id == *view))
+    })
+}
+
+/// Undo customization: the view is as it came again, and that is saved.
+pub fn undo_customization(session: Session, view: &ViewId) -> Result<(), String> {
+    amend_ready(session)?;
+    if !is_customized(session, view) {
+        return Err(format!("{} is as it came", session.view_name(view)));
+    }
+    settings(session, |settings| settings.change(|workspace| workspace.changed.retain(|changed| changed.view.id != *view)))
+}
+
+/// Whether the view came with DNA Calc or the installation.
 pub fn came_with(session: Session, view: &ViewId) -> bool {
     not_the_installations(session, view).is_err()
 }

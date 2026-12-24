@@ -117,7 +117,8 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         started.set_value(true);
         let first = host.state.with_untracked(|state| {
             let state = state.as_ref()?;
-            state.spec.tabs.get(state.tab)?.fields.iter()
+            let fields = &state.spec.tabs.get(state.tab)?.fields;
+            fields.iter().filter(|field| field.begins).chain(fields.iter())
                 .find(|field| field.kind != Kind::Note
                     && pieces.with_untracked(|pieces| pieces.get(field.id).is_none_or(|piece| piece.first().is_some())) && (family.shown)(state, field.id) && (family.enabled)(state, field.id))
                 .map(|field| field.id)
@@ -125,6 +126,11 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         match first {
             Some(id) => focus(host, handle, pieces, id),
             None => handle.focus_beside(None, true),
+        }
+        host.hears.set(true);
+        let early = host.early.try_update(std::mem::take).unwrap_or_default();
+        if !early.is_empty() {
+            handle.press(early);
         }
     });
     let answer = move |asked: Asked| match asked {
@@ -165,6 +171,14 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         }
     });
     let on_key = Callback::new(move |(input, control): (dna_skin_runtime::commands::KeyInput, Option<String>)| {
+        // OK or Cancel was pressed and this form is on its way out: the key is for what comes next.
+        if host.family().is_none_or(|open| !std::ptr::eq(open, family)) || input.key != "Escape" && untrack(|| host.applying(session)) {
+            session.key_in_turn(input);
+            return true;
+        }
+        if super::opening_takes(session, &input) {
+            return true;
+        }
         // Enter on Cancel is Cancel's own.
         if input.key == "Enter" && control.as_deref() == Some(controls::CLOSE) {
             return false;

@@ -29,6 +29,7 @@
   "arrange.keep-suggestion-for-me": "Saves the suggested views that are tried on in the person's own settings.",
   "arrange.offer-suggestion-again": "Offers the workbook's suggested views again after the person said no.",
   "arrange.open": "Opens the Manage views screen on a draft of the window's views.",
+  "arrange.undo-customization": "Drops the person's version of the view on show, or of the view with the given id, so that it is as it came with DNA Calc or the installation. Refused when the view is as it came.",
   "arrange.reload-settings": "Takes the views that are saved now, and drops this window's change that is not.",
   "arrange.rename-suggested-view": "Gives a view of the workbook's suggestion an id that is free here. The workbook is not changed.",
   "arrange.repair-settings": "Keeps what can be read of saved views that cannot be used, and says what was left out.",

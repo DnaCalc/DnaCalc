@@ -171,3 +171,47 @@ fn dc_1eqyi__retro_stands_with_the_grid_and_a_view_is_copied_under_a_new_name() 
     all(&page, &[("view.classic", Value::Null), ("studio.copy-view", Value::Null), ("studio.try-on", Value::Null), (KEEP, Value::Null)]);
     assert_eq!(session.view().0, "custom.excel-ribbon");
 }
+
+/// Native-only: mounts the shell on the real workbook service.
+#[test]
+fn dc_1eqyi__a_view_that_came_with_dna_calc_is_changed_in_place_and_undone() {
+    let page = start();
+    let session = page.session;
+    let retro = ViewId("custom.retro".into());
+    let came = document(session, "custom.retro");
+    let offered = || session.arrangement().unwrap().resolved.stages().map(|id| id.0.clone()).collect::<Vec<_>>();
+    let before = offered();
+    assert!(!dna_kit::arrange::is_customized(session, &retro));
+    assert!(run(&page, "arrange.undo-customization", json!("custom.retro")).is_err(), "nothing to undo yet");
+
+    // The person's version stands in the place of the one that came, under the same ID and in the same place.
+    let mut mine = came.clone();
+    mine.chrome.menus.truncate(3);
+    all(&page, &[
+        ("view.show", json!({ "id": "custom.retro" })), ("studio.edit-view", Value::Null),
+        ("studio.try-on", json!(serde_json::to_string(&mine).unwrap())), (KEEP, Value::Null),
+    ]);
+    assert_eq!((session.view(), document(session, "custom.retro"), offered()), (retro.clone(), mine.clone(), before.clone()));
+    assert!(dna_kit::arrange::is_customized(session, &retro));
+
+    // Manage views says so, and its Undo customization is a step of the draft: nothing changes before Apply.
+    let rows = |session| dna_shell::workbook::probe(session)["arranging"]["rows"].clone();
+    let customized = |rows: &Value| rows.as_array().unwrap().iter().filter(|row| row["customized"] == true).map(|row| row["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    all(&page, &[("arrange.open", Value::Null)]);
+    assert_eq!(customized(&rows(session)), ["custom.retro"]);
+    dna_kit::arrange::editor::undo_customization(session, &retro).unwrap();
+    page.settle();
+    assert!(customized(&rows(session)).is_empty());
+    assert_eq!(document(session, "custom.retro"), mine, "the draft is not applied yet");
+    all(&page, &[("arrange.cancel", Value::Null)]);
+    assert_eq!(document(session, "custom.retro"), mine);
+
+    // The command undoes it at once, and the view is as it came, still on show.
+    all(&page, &[("arrange.undo-customization", Value::Null)]);
+    assert_eq!((session.view(), document(session, "custom.retro"), offered()), (retro.clone(), came.clone(), before));
+    assert!(!dna_kit::arrange::is_customized(session, &retro));
+
+    // A version equal to the one that came is no customization.
+    all(&page, &[("studio.edit-view", Value::Null), ("studio.try-on", json!(serde_json::to_string(&came).unwrap())), (KEEP, Value::Null)]);
+    assert!(!dna_kit::arrange::is_customized(session, &retro));
+}

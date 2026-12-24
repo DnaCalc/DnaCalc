@@ -46,7 +46,7 @@ pub(crate) use bind::{external_name_parts, external_operand, qualified_call, qua
 pub(crate) use notation::{a1_cell, a1_column, r1c1_reference};
 pub use calc_func::TextReference;
 pub use read::{
-    CellRead, CellRun, ReadContractError, ReferenceReader, SpillExtent, read_cell_by_area,
+    CellRead, CellRun, ReadContractError, LineSearch, ReferenceReader, SpillExtent, read_cell_by_area,
     read_cells, read_cells_with,
 };
 pub use structured::{

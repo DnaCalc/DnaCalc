@@ -83,13 +83,13 @@ In the order the corpus count gives:
 | | What it saves | Evidence | Bead |
 |---|---|---|---|
 | 1. What-if tables ([landed](#what-if-tables-landed-dc-o2rgq)) | Working out the affected cells again for every scenario | Few workbooks, but the worst single case found | dc-o2rgq |
-| 2. Repeated lookups (stopped, see below) | Searching the same column from the top for each exact lookup | 68 workbooks search over a million cells | dc-69lqt |
+| 2. Repeated lookups ([landed](#repeated-lookups-landed-dc-69lqt)) | Searching the same column from the top for each exact lookup | 68 workbooks search over a million cells | dc-69lqt |
 | 3. Shared sum | The same range added up once, not once for each formula | Review: 499 ms against 16 ms at 1,024 rows. Corpus: 2 workbooks save over 100,000 cells | dc-flmmy |
 | 4. One number varies | Compiling each formula of a column that differs in one number | Review: start of 74 ms against 13 ms at 4,096 rows. Corpus: at most 561 formulas in one workbook | dc-gvr0l |
 
 The review would try the shared sum first, and so did this plan until the count. Repeated lookups are not in the review. The baseline (dc-zf3n3) can still change the order: these are counts, not times. In particular, profile SkyGen first, because dc-o2rgq saves only the working out of the affected cells and not their calculation.
 
-**Repeated lookups stopped by its stop rule (dc-69lqt, 23 December 2026).** The search is not where most of the time goes in either workbook that was profiled. Share of the time inside a recalculation, one thread, profile perf at 69bdf2edf, the same in two runs:
+**Repeated lookups first stopped by its stop rule (dc-69lqt, 23 December 2026).** The search was not where most of the time went in either workbook that was profiled. Share of the time inside a recalculation, one thread, profile perf at 69bdf2edf, the same in two runs:
 
 | | customers.xlsx | AppalPay200112.xlsx |
 |---|---:|---:|
@@ -174,7 +174,8 @@ each phase. The regular timing run retains the longer ladder for the smaller wor
 | literal | 2,000 | 8,000 | 32,000 | linear |
 | fixed | 2,000 | 8,000 | 32,000 | linear |
 | table | 1,006,003 | 16,024,003 | 256,096,003 | quadratic |
-| exact | 627,216 | 8,512,320 | 130,071,808 | quadratic |
+| exact | 4,255 | 16,255 | 64,255 | linear |
+| lookup-table | 3,755 | 14,255 | 56,255 | linear |
 
 Visits count pending and scheduled formulas, dependency closure members, evaluations, cell reads,
 formula producers inspected for version checks, staged results installed and freshness requests.
@@ -187,6 +188,9 @@ counters and folds in each worker's totals after its work.
 `share` and `share-helper` were counted again on 24 December 2026, after dc-h25d7.2. Before it, their first
 evaluation at 16,000 visited 1,024,112,000 and 240,001. No other count changed.
 
+Every shape was counted again on 24 December 2026 with the lookup index (dc-69lqt), and `lookup-table`
+was added. Only `exact` changed: before, it visited 627,216, 8,512,320 and 130,071,808.
+
 At 16,000 rows, `literal` compiled 16,000 formulas at start and `fixed` compiled 1.
 Checking freshness took 256,048,000 visits for `share` and 80,001 for `share-helper`.
 Both use B = 2 × A and choose A1 to make the sum a power of two before and after the edit, so
@@ -194,6 +198,38 @@ every quotient is exactly representable. Prefix and window sum numeric inputs. A
 a formula in every B cell exceeded the 900-second limit for the 16,000-row prefix.
 The what-if table certified 1 of 16,001 results (the source formula).
 Its scenario results were all calculated and checked independently of certification.
+
+## Repeated lookups: landed (dc-69lqt)
+
+After dc-h25d7.1 and dc-h25d7.2 the search was the largest cost in 7 of 12 workbooks profiled again: 47% of
+a recalculation in customers.xlsx, 30% in AppalPay200112.xlsx, and up to 93%. So the bead was taken up again.
+
+The first exact lookup over a range reads it as before. From the second on, a lookup asks an index of what
+earlier ones have read, and reads on only when its value is not there (`lines.rs` in calc-engine,
+`lookup/index.rs` in calc-func). It gives the first match by the same rules for case, wildcards, errors, blanks
+and numbers. The index lives for one recalculation, and is dropped whenever a value it may hold changes. It is
+not used while a cycle iterates, for a linked workbook, or where reading a cell does more than give a value.
+
+Medians in seconds, seven rounds in turn (two for the first row), one thread, on an idle machine:
+
+| Workbook | Full, old | Full, new | Edit, old | Edit, new |
+|---|---:|---:|---:|---:|
+| ec6aff85... | 20.64 | 1.08 | 0.001 | 0.001 |
+| MayActivityDriver (daren_farmer 5802) | 0.754 | 0.038 | 0.735 | 0.039 |
+| NA Master Global Contract Report (scott_neal 38690) | 1.146 | 0.304 | 0.010 | 0.011 |
+| customers (louise_kitchen 24174) | 0.652 | 0.277 | 0.163 | 0.083 |
+| AppalPay200112 (chris_germany) | 0.577 | 0.357 | 0.186 | 0.125 |
+| StructuredRefs-lots-with-lookups | 0.452 | 0.083 | 0.454 | 0.077 |
+| Trader-Book template (kam_keiser 17832) | 0.277 | 0.025 | 0.277 | 0.026 |
+| AppalPay200112 with iteration on (index not used) | 0.453 | 0.450 | 0.259 | 0.261 |
+
+The last one's rebuild has a median 6% higher (0.945 and 1.004 s); the two ranges overlap.
+
+Correctness: the oracle corpus has no mismatch and no refusal in 156 workbooks; the full bank report is the same
+in every value with and without the index (4,979,825 of 4,982,165 rows); the 81 Excel engine cases are unchanged.
+`crates/calc-engine/tests/lookup_index.rs` calculates random workbooks with and without the index and compares
+values and the cells each result is certified as having read. Of twelve deliberate mistakes it finds eight. The
+other four remove a safeguard that another one covers, or one that only drops an index early.
 
 ## What-if tables: landed (dc-o2rgq)
 
