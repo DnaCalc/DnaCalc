@@ -26193,10 +26193,46 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // The Board and the Row panel read a table's own rules, and each change is one entry that Undo takes back.
+    Case {
+        name: "The Board groups a table, a card moves with the keyboard, and the Row panel enters into the same row",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Job\u{e004}Status\u{e004}Value\u{e007}Gate\u{e004}New\u{e004}10\u{e007}Roof\u{e004}Won\u{e004}20\u{e007}Pump\u{e004}New\u{e004}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "5")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$1:$C$4")),
+            Action::Keys("[data-field='create-table.range']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dialog]")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
+            Action::Choose("[data-board=total]", "Value"),
+            Action::Wait(Check::Text("[data-board-lane=New] [data-board-total]", "15")),
+            Action::Click("[data-board-card='2'] h3"),
+            Action::Wait(Check::Attr("[data-board-card='2']", "aria-current", "true")),
+            Action::KeyChord("\u{e009}", "\u{e014}"),
+            Action::Wait(Check::Text("[data-board-lane=Won] [data-board-total]", "30")),
+            Action::Wait(Check::Focused("[data-board-lane=Won] [data-board-card='2']")),
+            Action::Click("[data-board=row-panel]"),
+            Action::Wait(Check::Value("[data-row-field=Status] input", "Won")),
+            Action::Into("[data-row-field=Value] input", "40\u{e007}"),
+            Action::Wait(Check::Text("[data-board-lane=Won] [data-board-total]", "60")),
+            Action::Click("[data-row=next]"),
+            Action::Wait(Check::Value("[data-row-field=Job] input", "Roof")),
+        ],
+        checks: &[
+            Check::Text("[data-board-lane=New] .dna-board-count", "1"),
+            Check::Attr("[data-board=row-panel]", "aria-pressed", "true"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 686;
+const DIALOG_CASES: usize = 687;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30814,4 +30850,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-go-to-in-turn", 683),
     dialog_single_case("classic-undo-in-turn", 684),
     dialog_single_case("customized-view", 685),
+    dialog_single_case("board-and-row-panel", 686),
 ];
