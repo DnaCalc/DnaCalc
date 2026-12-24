@@ -67,6 +67,7 @@
     {"id":"arrange.save-settings","args":null,"label":"Save my views again"},
     {"id":"arrange.suggest-my-views","args":null,"label":"Suggest my views with this workbook","enabled_when":"!editing && writable"},
     {"id":"arrange.try-suggestion","args":null,"label":"Try on the workbook's views","enabled_when":"!editing"},
+    {"id":"arrange.undo-customization","args":{"type":["null","string"]},"label":"Undo customization"},
     {"id":"arrange.withdraw-suggestion","args":null,"label":"Stop suggesting views with this workbook","enabled_when":"!editing && writable"},
     {"id":"calc.automatic","args":null,"label":"Automatic","enabled_when":"!editing","state_binding":"calculation:automatic","idMso":["CalculationOptionsAutomatically"]},
     {"id":"calc.calculate","args":null,"label":"Calculate","idMso":["CalculateNow"],"chords":[{"chord":"F9","layer":"shell"}]},

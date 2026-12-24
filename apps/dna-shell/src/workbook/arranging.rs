@@ -20,6 +20,8 @@ const APPLY: &str = "arrange.apply";
 /// The choice of another view.
 const ASK: &str = "arrange-ask";
 const CANCEL: &str = "arrange.cancel";
+pub(super) const UNDO: &str = "arrange.undo-customization";
+const UNDO_ALL: &str = "arrange-undo-all";
 
 pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
     vec![
@@ -29,13 +31,18 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
             editor::cancel(session);
             Ok(())
         }),
+        ViewCommand::global(UNDO, "Undo customization", &[], move |invocation| {
+            let view = invocation.args.as_str().map_or_else(|| untrack(|| session.view()), |id| ViewId(id.into()));
+            dna_kit::arrange::undo_customization(session, &view).map_err(Into::into)
+        })
+        .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": ["null", "string"] }))),
     ]
 }
 
 pub(super) fn probe(session: Session) -> serde_json::Value {
     editor::shown(session).map_or(serde_json::Value::Null, |shown| serde_json::json!({
         "rows": shown.rows.iter().map(|row| serde_json::json!({
-            "id": row.id, "name": row.name, "from": origin(row), "included": row.included, "first": row.first, "problem": row.problem,
+            "id": row.id, "name": row.name, "from": origin(row), "customized": customized(&shown, &row.id), "included": row.included, "first": row.first, "problem": row.problem,
         })).collect::<Vec<_>>(),
         "summary": summary(&shown),
         "source": source(&shown),
@@ -55,13 +62,18 @@ fn origin(row: &Row) -> &'static str {
     }
 }
 
+/// The draft holds the person's version of this view that came with the installation.
+fn customized(shown: &Shown, view: &ViewId) -> bool {
+    shown.draft.changed.iter().any(|changed| changed.view.id == *view)
+}
+
 /// Whose arrangement this is, and why it cannot be changed where it cannot.
 fn source(shown: &Shown) -> &'static str {
     match shown.would.source {
         _ if !shown.open => "The installation holds these views, so they cannot be changed here.",
         Source::Installation => "The installation chose these views. Your own choice takes their place.",
         Source::Personal => "These are the views you chose.",
-        Source::Default => "This is Default: every view, with Classic first.",
+        Source::Default => "This is Default: every view, with Grid first.",
     }
 }
 
@@ -230,11 +242,14 @@ fn inside(session: Session, studio: Studio) -> impl IntoView {
                 }
             }
             KEEP => editor::keep_view(session),
+            UNDO_ALL => act(editor::undo_all_customization(session)),
             _ => {
                 if let Some(row) = view_of(&id, "up") {
                     act(editor::edit(session, |draft, now| draft.shift(now, &row.id, true)));
                 } else if let Some(row) = view_of(&id, "down") {
                     act(editor::edit(session, |draft, now| draft.shift(now, &row.id, false)));
+                } else if let Some(row) = view_of(&id, "undo") {
+                    act(editor::undo_customization(session, &row.id));
                 } else if let Some(row) = view_of(&id, "duplicate") {
                     act(editor::duplicate(session, &row.id));
                 } else if let Some(row) = view_of(&id, "export") {
@@ -383,7 +398,10 @@ fn screen(shown: &Shown, cut_skin: Option<&calc_skin::SkinManifest>, entered: En
     pen.column.top += 15.;
     let last = shown.rows.iter().filter(|row| row.included).count();
     for (at, row) in shown.rows.iter().enumerate() {
-        view_row(&mut pen, row, at, last, &places, entered);
+        view_row(&mut pen, row, at, last, &places, entered, customized(shown, &row.id));
+    }
+    if !shown.draft.changed.is_empty() {
+        pen.buttons(vec![(UNDO_ALL.into(), "Undo all customization", open, vec![mark("data-arrange", "undo-all")])], EDGE);
     }
     pen.column.top += GAP;
 
@@ -439,7 +457,7 @@ impl Columns {
     }
 }
 
-fn view_row(pen: &mut Pen, row: &Row, at: usize, last: usize, places: &Columns, entered: Entered) {
+fn view_row(pen: &mut Pen, row: &Row, at: usize, last: usize, places: &Columns, entered: Entered, customized: bool) {
     let Row { id, name, origin: from, included, first, problem } = row;
     let (open, top) = (pen.open, pen.column.top);
     let usable = problem.is_none();
@@ -484,12 +502,16 @@ fn view_row(pen: &mut Pen, row: &Row, at: usize, last: usize, places: &Columns, 
     }
 
     pen.column.top = top + if own { FIELD + 1. } else { 14. };
-    let what = problem.as_ref().map_or_else(|| origin(row).to_owned(), |why| format!("{} · {why}", origin(row)));
+    let came = if customized { format!("{} · customized", origin(row)) } else { origin(row).to_owned() };
+    let what = problem.as_ref().map_or_else(|| came.clone(), |why| format!("{came} · {why}"));
     pen.column.top = pen.column.text(format!("{field} from"), &what, places.name, false, Vec::new()) + 3.;
     if own || *from == Some(Origin::Installation) {
         let mut all = vec![("duplicate", "Duplicate"), ("export", "Export")];
         if own {
             all.push(("remove", "Remove"));
+        }
+        if customized {
+            all.insert(0, ("undo", "Undo customization"));
         }
         let all = all.into_iter().map(|(part, caption)| {
             (control_of(id, part), caption, open || part == "export", vec![mark("data-arrange", part), mark("aria-label", format!("{caption} {name}"))])

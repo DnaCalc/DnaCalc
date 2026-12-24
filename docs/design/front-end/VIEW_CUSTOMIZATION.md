@@ -5,14 +5,46 @@ edited freely, shipped views changed through a skin), or one simple way for ever
 settings"? This note takes the second and says what it costs. Status: proposed; the data rules in section 6
 are built (`apps/dna-skin-runtime/src/factory.rs`), nothing is drawn yet.
 
+## The test: View, App, Panel
+
+> **Does it make sense with any workbook you open? If yes, it is a view. If it only means something with this
+> workbook, it is part of the workbook.**
+
+(Govert, 24 December 2026, from the thread on the story of flexible views. These three words are the terms:
+use exactly them in the product and in the notes.)
+
+- A **View** is a way to see and work on any workbook: Grid, Grid - Retro, Notebook, Model map, a person's
+  own. Views come with DNA Calc or are the person's, and are what this note is about.
+- An **App** belongs to its workbook, as a sheet does. It is listed by its own name under "Apps in this
+  workbook", travels in the file, and is edited in the App builder, which is where "New App…" leads. The App
+  builder is not a view in the list.
+- A **Panel** stands beside whatever view is shown and is about what is selected there: Explore formula, the
+  Inspector panel. Whether Inspector is a Panel only is not decided (24 Dec).
+
+What a view or an App shows is backed by cells, by defined names, or by both. A block must be able to bind
+to a name that has no cell behind it. The contract cannot yet give such a name's value; see section 9.
+
+> **A view is never connected to a database itself. Data from a database reaches a view only through the
+> calculation engine, by functions or similar.**
+
+(Govert, 24 December 2026: "Careful - a view must not be hooked up to a database, only through the calc engine
+using functions or similar.") The same holds for an App and a Panel, and for every other source of data: the
+contract gives a page the workbook and nothing else. SQLite, CalcDb and add-ins widen what the engine can
+calculate, and so what a view can show, without the view knowing where a value came from.
+
+In the menu since 24 Dec: App and App builder (the Forms maker) stand under "Apps in this workbook", after the
+views. A workbook holds one App today, so there is no list by name and no "New App…" yet.
+
 ## 1. What a person sees
 
-- **One list of views.** Classic, Retro, Agentic, Notebook, Inspector, Model map and App come with DNA Calc. A
+- **One list of views.** Grid (Classic), Grid - Retro, Agentic, Notebook, Inspector and Model map come with DNA
+  Calc. A
   person's own views stand in the same list. The only difference is where a view came from.
 - **One "Customize" for every view**, whichever view it is. It asks one thing first: change this view
   itself, or make a new named view that starts as this one. There is no second mechanism for the shipped ones.
   (Govert, 24 Dec 2026. In the menu since that day as "Customize <name>" with the two ways under it; for the
-  views that have no document yet, both are shown as not built.)
+  views that have no document yet, both are shown as not built. Grid - Retro is changed in place: the
+  person's version is kept in `changed` of their settings, beside the one that came.)
 - **A shipped view that was changed says so** ("Grid · changed") and has **Undo customization** (Govert's
   name for it, 24 Dec 2026; "Revert to factory settings" before). The version that came with DNA Calc is
   always underneath; undoing drops the person's version and nothing else.
@@ -20,8 +52,8 @@ are built (`apps/dna-skin-runtime/src/factory.rs`), nothing is drawn yet.
   it. The ids stay `classic` and `custom.retro`. The names are in one place, `shown_name` in dna-kit's
   session, which every screen that names a view reads.
 - **Retro comes with DNA Calc since 24 Dec 2026.** A window whose installation states nothing of its own takes
-  `workspace::product()`, which brings the Retro document as a view of the installation. It cannot be changed
-  in place yet, only copied ("Make a new view that starts as Grid - Retro"). An own view a person made
+  `workspace::product()`, which brings the Retro document as a view of the installation. It can be changed in place or copied; Manage views marks a changed one "customized" and has Undo
+  customization for it and Undo all customization. An own view a person made
   earlier under the id `custom.retro` is not offered while the shipped one has that id; the window says so.
   This is a first step and not the factory layer of section 3: that replaces it.
 - **Not decided**: whether each App is a view, and whether Forms maker is a view or a tool. The menu keeps
@@ -130,3 +162,28 @@ Settings written before this have no `changed` and read as "everything as it cam
   can do that for a ribbon today; for menus and toolbars nothing can yet. This note carries nothing over.
 - Whether a workbook's suggested views may suggest a changed shipped view. This note says no: a workbook
   brings own views only.
+
+## 9. Views and Apps over defined names
+
+Govert, 24 December 2026: "We definitely should think of our views as being flexible about the backing being
+cell/grid based vs defined names based (or a mixture)."
+
+What the contract has (read on 24 Dec; the thread on the story of flexible views tried the engine):
+
+- The engine calculates a name that has no cell behind it, also when names use each other, and a cell that
+  reads it spills. It refuses an array name inside a function that takes one value (dc-b1l).
+- A page can define a name (`NameChange::Define`) and read its text (`DefinedNameFacts`: definition,
+  parameters, and `source` only for a direct range or a spill).
+- A page cannot read the value of a name that has no cell. `Structure.ports` lists only names that lead to
+  cells. So a bound block has nothing to show for such a name.
+
+What is proposed, not built:
+
+1. A query for the value of a name, a whole array included, answered with the same stamp and provenance as a
+   cell's value, and watched the same way so the page hears of a change.
+2. Names without cells in `Structure`, so the Model map and the App builder can list them as inputs and
+   outputs.
+3. A bound slot of a block may then name a cell, a range or a defined name. A write to a name's slot is
+   `NameChange::Define` with a constant.
+4. Number format and validation have no place on a name. A block that shows a name holds them in its own
+   properties.

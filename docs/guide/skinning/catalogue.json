@@ -68,6 +68,7 @@
     {"args":null,"does":"Saves again a change to the views that did not reach the store.","id":"arrange.save-settings","label":"Save my views again"},
     {"args":null,"does":"Makes the workbook suggest the views this window has.","enabled_when":"!editing && writable","id":"arrange.suggest-my-views","label":"Suggest my views with this workbook"},
     {"args":null,"does":"Opens the window with the views the workbook suggests, for now.","enabled_when":"!editing","id":"arrange.try-suggestion","label":"Try on the workbook's views"},
+    {"args":{"type":["null","string"]},"does":"Drops the person's version of the view on show, or of the view with the given id, so that it is as it came with DNA Calc or the installation. Refused when the view is as it came.","id":"arrange.undo-customization","label":"Undo customization"},
     {"args":null,"does":"Takes the suggested views out of the workbook.","enabled_when":"!editing && writable","id":"arrange.withdraw-suggestion","label":"Stop suggesting views with this workbook"},
     {"args":null,"does":"Calculates the workbook after every change.","enabled_when":"!editing","id":"calc.automatic","idMso":["CalculationOptionsAutomatically"],"label":"Automatic","state_binding":"calculation:automatic"},
     {"args":null,"chords":[{"chord":"F9","layer":"shell"}],"does":"Calculates the workbook.","id":"calc.calculate","idMso":["CalculateNow"],"label":"Calculate"},

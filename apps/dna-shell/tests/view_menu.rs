@@ -68,7 +68,7 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Grid");
     assert_eq!(
         entries(session),
-        ["*Grid", "Grid - Retro", "Inspector", "Notebook", "Model map", "App", "Forms maker", "Side by side with", "Explore formula", "Inspector panel", "Customize Grid", "New view…", "Colors and spacing…", "Manage views…"]
+        ["*Grid", "Grid - Retro", "Inspector", "Notebook", "Model map", "App", "App builder", "Side by side with", "Explore formula", "Inspector panel", "Customize Grid", "New view…", "Colors and spacing…", "Manage views…"]
     );
     session.command("view.map").unwrap();
     assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[4].clone()), ("Model map".into(), "*Model map".into()));
@@ -80,9 +80,9 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Ledger");
     // The person's own order. One view alone is no list, and what the person can do stays.
     arrange::choose(session, Some(chosen(&["app", "classic"]))).unwrap();
-    assert_eq!(entries(session), ["*App", "Grid", "Side by side with", "Customize App", "New view…", "Colors and spacing…", "Manage views…"]);
+    assert_eq!(entries(session), ["Grid", "*App", "Side by side with", "New view…", "Colors and spacing…", "Manage views…"]);
     arrange::choose(session, Some(chosen(&["app"]))).unwrap();
-    assert_eq!(entries(session), ["Customize App", "New view…", "Colors and spacing…", "Manage views…"]);
+    assert_eq!(entries(session), ["New view…", "Colors and spacing…", "Manage views…"]);
     session.command("studio.new-view").unwrap();
     // A locked window has nothing to choose, and so no menu.
     assert_eq!(menu(start(Some(Arrangement::app_only()), true).session), Value::Null);

@@ -14,6 +14,8 @@ pub struct Draft {
     pub arrangement: Option<Arrangement>,
     /// The person's own views.
     pub views: Vec<ViewManifest>,
+    /// The person's versions of views that came with the installation.
+    pub changed: Vec<crate::factory::Changed>,
     /// The person chose an arrangement here, so it stands for the installation's of today.
     chose: bool,
 }
@@ -42,7 +44,7 @@ pub struct Row {
 impl Draft {
     pub fn new(base: Option<Workspace>) -> Self {
         let own = base.clone().unwrap_or_default();
-        Self { base, arrangement: own.arrangement, views: own.views, chose: false }
+        Self { base, arrangement: own.arrangement, views: own.views, changed: own.changed, chose: false }
     }
 
     /// Whether to apply it would save anything. `amended` is as for [`Self::over`].
@@ -58,8 +60,21 @@ impl Draft {
             arrangement: self.arrangement.clone(),
             deployment: if self.chose { self.arrangement.as_ref().and(amended) } else { own.deployment.clone() },
             views: self.views.clone(),
+            changed: self.changed.clone(),
             ..own
         }
+    }
+
+    /// Undo customization: the view is as it came again. `false` when it was.
+    pub fn undo_customization(&mut self, view: &ViewId) -> bool {
+        let before = self.changed.len();
+        self.changed.retain(|changed| changed.view.id != *view);
+        self.changed.len() != before
+    }
+
+    /// Every view that came with the installation is as it came again. The answer is how many were changed.
+    pub fn undo_all_customization(&mut self) -> usize {
+        std::mem::take(&mut self.changed).len()
     }
 
     /// Follows this arrangement, or with `None` what applies without a choice.

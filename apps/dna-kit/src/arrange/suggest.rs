@@ -95,13 +95,7 @@ impl Held {
 /// Adds views to the settings, each in the place of the one with its ID.
 fn adopt(settings: &mut workspace::Workspace, views: &[ViewManifest], deployment: Option<&Deployment>) {
     for view in views {
-        if deployment.is_some_and(|given| given.bundled_views.contains(view)) {
-            continue;
-        }
-        match settings.views.iter_mut().find(|held| held.id == view.id) {
-            Some(held) => *held = view.clone(),
-            None => settings.views.push(view.clone()),
-        }
+        workspace::keep_view(settings, view.clone(), deployment);
     }
 }
 
@@ -214,7 +208,6 @@ pub fn try_offer(session: Session) -> Result<(), String> {
 /// Shows a view the person is writing as the window would show it. It may be a new state of one they have.
 pub fn try_view(session: Session, view: ViewManifest, missing: Vec<String>) -> Result<(), String> {
     amendable(session)?;
-    not_the_installations(session, &view.id)?;
     session.define_view(&view)?;
     let now = with_held(session, |held| held.resolve_as(session, None).0)?.arrangement;
     let id = view.id.clone();

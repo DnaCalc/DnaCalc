@@ -214,7 +214,24 @@ pub fn rename(session: Session, view: &ViewId, name: &str) -> Result<(), String>
 fn document(session: Session, view: &ViewId) -> Result<ViewManifest, String> {
     let own = state(session).with_untracked(|now| now.draft.as_ref()?.views.iter().find(|held| held.id == *view).cloned());
     let given = held(session, |held| Ok(held.given().and_then(|given| given.bundled_views.iter().find(|held| held.id == *view).cloned())))?;
-    own.or(given).ok_or_else(|| format!("{} has no document to copy", session.view_name(view)))
+    let changed = state(session).with_untracked(|now| Some(now.draft.as_ref()?.changed.iter().find(|held| held.view.id == *view)?.view.clone()));
+    own.or(changed).or(given).ok_or_else(|| format!("{} has no document to copy", session.view_name(view)))
+}
+
+/// Undo customization, as a step of the draft: the view is as it came once the draft is applied.
+pub fn undo_customization(session: Session, view: &ViewId) -> Result<(), String> {
+    step(session, |draft, _| match draft.undo_customization(view) {
+        true => Ok(Vec::new()),
+        false => Err("It is as it came".into()),
+    })
+}
+
+/// The same for every view that came with the installation.
+pub fn undo_all_customization(session: Session) -> Result<(), String> {
+    step(session, |draft, _| match draft.undo_all_customization() {
+        0 => Err("Every view is as it came".into()),
+        _ => Ok(Vec::new()),
+    })
 }
 
 pub fn duplicate(session: Session, view: &ViewId) -> Result<(), String> {
