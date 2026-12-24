@@ -3472,6 +3472,89 @@ fn range_value_e6_workbook_formats_preserve_excel_types_rounding_and_overflow() 
     }
 }
 
+/// Excel 16.0.20625, region en-ZA, 2026-12-24 (dc-xepkm): `Value` is a Currency where the number format holds the
+/// region's own symbol as text, and `Value2` is the number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xepkm__range_value_is_a_currency_where_the_format_holds_the_regions_symbol() {
+    use calc_func::locale::LocaleId;
+    let open = |id| {
+        let options = HostOptions {
+            locale: Some(calc_func::locale::format_profile(id)),
+            ..Default::default()
+        };
+        setup_session(
+            HostSession::open(
+                Arc::new(MemorySource::new(blank_package())),
+                &OpenPolicy::default(),
+                options,
+            )
+            .unwrap(),
+        )
+    };
+    let put = |model: &WorkbookAutomation, cell: &ObjectRef, member, value| {
+        invoke_kind(model, cell, member, InvokeKind::Put, vec![value])
+    };
+    let (_host, model) = open(LocaleId::EnZa);
+    let cell = range(&model, "A1");
+    let (red, plain) = ("R#,##0.00;[Red]-R#,##0.00", "R#,##0.00;-R#,##0.00");
+    for (code, currency) in [
+        ("R#,##0.00", true),
+        ("\"R\"#,##0.00", true),
+        ("\\R#,##0.00", true),
+        ("R#,##0", true),
+        ("R#,##0.000", true),
+        ("R#,##0.00_);[Red](R#,##0.00)", true),
+        ("_-R* #,##0.00_-;-R* #,##0.00_-;_-R* \"-\"??_-;_-@_-", true),
+        (red, true),
+        ("$#,##0.00", false),
+        ("\"$\"#,##0.00_);[Red](\"$\"#,##0.00)", false),
+        ("€#,##0.00", false),
+        ("[$R-1C09]#,##0.00", false),
+        ("[$$-409]#,##0.00", false),
+        ("_-* #,##0.00_-;-* #,##0.00_-;_-* \"-\"??_-;_-@_-", false),
+        ("0.00", false),
+        ("0 \"Rand\"", false),
+    ] {
+        put(&model, &cell, "NumberFormat", AutoValue::text(code)).unwrap();
+        for (number, units) in [(123.45678, 1_234_568), (-123.45678, -1_234_568), (0.0, 0)] {
+            put(&model, &cell, "Value2", AutoValue::R8(number)).unwrap();
+            eprintln!("{code} {number}");
+            let expected = if currency { AutoValue::Currency(units) } else { AutoValue::R8(number) };
+            assert_e6(invoke(&model, &cell, "Value", vec![]), &Ok(expected));
+            assert_e6(invoke(&model, &cell, "Value2", vec![]), &Ok(AutoValue::R8(number)));
+        }
+    }
+    // Not measured: the symbol in only some of the sections.
+    put(&model, &cell, "NumberFormat", AutoValue::text("R0;-R0;\"-\"")).unwrap();
+    assert!(matches!(
+        invoke(&model, &cell, "Value", vec![]),
+        Err(AutoError::NotModelled { .. })
+    ));
+
+    // =PMT gives its cell the format by itself.
+    let payment = range(&model, "B1");
+    put(&model, &payment, "Formula", AutoValue::text("=-PMT(0.095/12,240,250000)")).unwrap();
+    assert_e6(invoke(&model, &payment, "Value", vec![]), &Ok(AutoValue::Currency(23_303_280)));
+
+    // A Currency written to a cell is stored to the cent.
+    let written = range(&model, "C1");
+    put(&model, &written, "Value", AutoValue::Currency(1_234_567)).unwrap();
+    assert_e6(invoke(&model, &written, "Value2", vec![]), &Ok(AutoValue::R8(123.46)));
+    assert_e6(invoke(&model, &written, "Value", vec![]), &Ok(AutoValue::Currency(1_234_600)));
+    assert_eq!(text(&model, &written, "NumberFormat"), plain);
+    let dollars = range(&model, "D1");
+    put(&model, &dollars, "NumberFormat", AutoValue::text("$#,##0.00")).unwrap();
+    put(&model, &dollars, "Value", AutoValue::Currency(1_234_567)).unwrap();
+    assert_e6(invoke(&model, &dollars, "Value", vec![]), &Ok(AutoValue::R8(123.46)));
+
+    // The same rule in the American region, where the symbol is the dollar.
+    let (_host, model) = open(LocaleId::EnUs);
+    let payment = range(&model, "B1");
+    put(&model, &payment, "Formula", AutoValue::text("=-PMT(0.095/12,240,250000)")).unwrap();
+    assert_e6(invoke(&model, &payment, "Value", vec![]), &Ok(AutoValue::Currency(23_303_280)));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn range_value_uses_current_session_formats_for_held_ranges_and_keeps_unknown_classes_typed() {

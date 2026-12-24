@@ -833,6 +833,14 @@ impl WorkbookAutomation {
                                 date_cell_input(*raw, *serial, session.host().number_format(at))?;
                             (input, code.map(|code| (String::new(), calc_fml::EntryFormat::Code(code))))
                         }
+                        Put::Currency(units) => {
+                            let (input, format) = currency_cell_input(
+                                *units,
+                                session.host().number_format(at),
+                                environment.profile.as_ref(),
+                            )?;
+                            (Some(input), format.map(|format| (String::new(), format)))
+                        }
                     };
                     formatted.remove(&at);
                     // An apostrophe is remembered, and forgotten when another entry replaces the text.
@@ -1194,6 +1202,8 @@ enum Put {
     Input(Option<CellInput>),
     Text(calc_value::ExcelText),
     Date { raw: f64, serial: FiniteNumber },
+    /// A VBA Currency, in its own units of 1/10000.
+    Currency(i64),
 }
 
 fn put_value(value: &AutoValue, date_system: Option<DateSystem>) -> Result<Put, AutoError> {
@@ -1224,6 +1234,8 @@ fn put_value(value: &AutoValue, date_system: Option<DateSystem>) -> Result<Put, 
             }
             CalcValue::number(*raw)
         }
+        // What `Value2` does with a Currency is not measured.
+        AutoValue::Currency(units) if date_system.is_some() => return Ok(Put::Currency(*units)),
         _ => worksheet_function::to_calc(value)?,
     };
     Ok(Put::Input(match value.core_ref() {
@@ -1249,6 +1261,33 @@ fn put_number(value: f64) -> Result<FiniteNumber, AutoError> {
     // (NUM.SUBNORMAL.CELL-WRITE, NUM.NEGZERO.CELL, dc-0610x).
     let value = if value == 0.0 || value.is_subnormal() { 0.0 } else { value };
     FiniteNumber::new(value).ok_or_else(geometry::type_mismatch)
+}
+
+/// A Currency put through `Range.Value` is stored to the cent, and gives a General cell the region's currency
+/// format; a cell with a number format keeps it (Excel 16.0.20625, en-ZA, dc-xepkm: 123.4567 becomes 123.46).
+fn currency_cell_input(
+    units: i64,
+    format: Option<&str>,
+    profile: Option<&crate::FormatProfile>,
+) -> Result<(CellInput, Option<calc_fml::EntryFormat>), AutoError> {
+    let unmeasured = |what| AutoError::not_modelled(format!("Range.Value Currency {what}"), "dc-xepkm");
+    let profile = profile.ok_or_else(|| unmeasured("without a region"))?;
+    if profile.currency_decimals != 2 {
+        return Err(unmeasured("in a region whose currency has no cents"));
+    }
+    if format == Some("@") {
+        return Err(unmeasured("in a text cell"));
+    }
+    let cents = (units.unsigned_abs() + 50) / 100;
+    let amount = cents as f64 / 100.0;
+    let input = CellInput::Number(put_number(if units < 0 { -amount } else { amount })?);
+    if !format.is_none_or(|code| code.eq_ignore_ascii_case("General")) {
+        return Ok((input, None));
+    }
+    if crate::format::regional_currency(profile, true).is_none() {
+        return Err(unmeasured("in a General cell of this region"));
+    }
+    Ok((input, Some(calc_fml::EntryFormat::PlainCurrency)))
 }
 
 fn date_cell_input(

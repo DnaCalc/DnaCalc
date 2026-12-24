@@ -60,8 +60,7 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   `cargo build --profile web --target wasm32-unknown-unknown -p calc-ffi-functions` and copied to `js/`.
 - **Open:** a run on real Windows and with the Microsoft compiler, and a
   macOS build; Excel's VBA with `DnaCalc.bas`; in the functions library, EDATE and its like refuse an array
-  beside a range; `Range.Value` refuses a cell with a currency number format, which `=PMT(…)` gives a cell by
-  itself, until Excel is measured (dc-1nbp.6; `Value2` works); `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
+  beside a range; `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
   on Linux has no option that names the folder of a `Declare` library (a compiled program does find it).
 - Publishing to PyPI, NuGet, npm, PowerShell Gallery or a GitHub release waits for the owner's yes.
 
