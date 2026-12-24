@@ -26281,10 +26281,78 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
         ],
     },
+    // The Board and the Row panel read a table's own rules, and each change is one entry that Undo takes back.
+    Case {
+        name: "The Board groups a table, a card moves with the keyboard, and the Row panel enters into the same row",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Job\u{e004}Status\u{e004}Value\u{e007}Gate\u{e004}New\u{e004}10\u{e007}Roof\u{e004}Won\u{e004}20\u{e007}Pump\u{e004}New\u{e004}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "5")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$1:$C$4")),
+            Action::Keys("[data-field='create-table.range']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dialog]")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
+            Action::Choose("[data-board=total]", "Value"),
+            Action::Wait(Check::Text("[data-board-lane=New] [data-board-total]", "15")),
+            Action::Click("[data-board-card='2'] h3"),
+            Action::Wait(Check::Attr("[data-board-card='2']", "aria-current", "true")),
+            Action::KeyChord("\u{e009}", "\u{e014}"),
+            Action::Wait(Check::Text("[data-board-lane=Won] [data-board-total]", "30")),
+            Action::Wait(Check::Focused("[data-board-lane=Won] [data-board-card='2']")),
+            Action::Click("[data-board=row-panel]"),
+            Action::Wait(Check::Value("[data-row-field=Status] input", "Won")),
+            Action::Into("[data-row-field=Value] input", "40\u{e007}"),
+            Action::Wait(Check::Text("[data-board-lane=Won] [data-board-total]", "60")),
+            Action::Click("[data-row=next]"),
+            Action::Wait(Check::Value("[data-row-field=Job] input", "Roof")),
+        ],
+        checks: &[
+            Check::Text("[data-board-lane=New] .dna-board-count", "1"),
+            Check::Attr("[data-board=row-panel]", "aria-pressed", "true"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    // The keys that begin an entry open the cell's editor, and what came before it stood there was lost.
+    Case {
+        name: "Classic gives an entry's keys to the cell's editor as soon as it is there",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "12\u{e007}=\u{e013}+1\u{e007}\u{e013}\u{e032}\u{e003}2\u{e007}\u{e008}\u{e015}\u{e000}7\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C6]", "7")),
+            Action::Wait(Check::Value("name-box", "C5")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C3]", "12"),
+            Check::Text("[data-cell=C4]", "14"),
+            Check::Text("[data-cell=C5]", "7"),
+        ],
+    },
+    // The keys after Ctrl+' and Alt+Down did not wait for the copy and the list.
+    Case {
+        name: "Classic gives the keys after Copy from Above and Pick from List to what they open",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "a\u{e007}b\u{e007}\u{e009}'\u{e000}\u{e007}\u{e00a}\u{e015}\u{e000}\u{e015}\u{e007}\u{e007}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C7]", "5")),
+            Action::Wait(Check::Value("name-box", "C8")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C5]", "b"),
+            Check::Text("[data-cell=C6]", "b"),
+            Check::Absent("[data-dnacalc=column-entry-list]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 687;
+const DIALOG_CASES: usize = 690;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30903,4 +30971,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-undo-in-turn", 684),
     dialog_single_case("customized-view", 685),
     dialog_single_case("names-page", 686),
+    dialog_single_case("board-and-row-panel", 687),
+    dialog_single_case("classic-editor-in-turn", 688),
+    dialog_single_case("classic-list-in-turn", 689),
 ];

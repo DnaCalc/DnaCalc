@@ -66,7 +66,7 @@ pub(crate) fn auto_sum(session: Session, areas: &[Area], function: &'static str)
             return enter(formula(function, (at.2, at.3), 0, 0));
         }
         let length = left.min(WINDOW);
-        session.ask_once(query::Cells { interest: Interest::Area(window(false, length)) }, move |result| match result {
+        session.ask_in_turn(query::Cells { interest: Interest::Area(window(false, length)) }, move |result| match result {
             Ok(answer) => {
                 let count = run(at, false, length, &indexed(&answer.body.cells));
                 enter(formula(function, (at.2, at.3), 0, count));
@@ -79,7 +79,7 @@ pub(crate) fn auto_sum(session: Session, areas: &[Area], function: &'static str)
         return Ok(());
     }
     let length = above.min(WINDOW);
-    session.ask_once(query::Cells { interest: Interest::Area(window(true, length)) }, move |result| match result {
+    session.ask_in_turn(query::Cells { interest: Interest::Area(window(true, length)) }, move |result| match result {
         Ok(answer) => {
             let count = run(at, true, length, &indexed(&answer.body.cells));
             if count == 0 {
@@ -113,7 +113,7 @@ fn total_line(session: Session, first: Key, last: Key, function: &'static str) -
     let count = u64::from(end - start + 1) * u64::from(limit + 1);
     let budget = Budget { cells: count, nodes: count, edges: count, bytes: 4 * 1024 * 1024, millis: 2_000 };
     let sequence = selection.seq;
-    session.ask_once_with_budget(query::Cells { interest: Interest::Area(area) }, budget, move |result| {
+    session.ask_in_turn_with_budget(query::Cells { interest: Interest::Area(area) }, budget, move |result| {
         let Some(current) = session.stamp() else { return };
         if current.workbook != stamp.workbook || current.model != stamp.model
             || session.selection().is_none_or(|selected| selected.seq != sequence)

@@ -129,7 +129,7 @@ fn quick_sort(session: Session, descending: bool) -> Result<(), String> {
     let stamp = session.stamp();
     let view = session.view();
     let selection = session.selection();
-    session.ask_once(query::SpecialCellsOf {
+    session.ask_in_turn(query::SpecialCellsOf {
         areas: target.areas.clone(), active: target.active, kind: SpecialCells::CurrentRegion,
     }, move |result| {
         if session.stamp() != stamp || session.view() != view || session.selection() != selection

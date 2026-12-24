@@ -13,6 +13,7 @@ use std::{
         mpsc::{self, Receiver, Sender, TryRecvError},
     },
     thread::JoinHandle,
+    time::{Duration, Instant},
 };
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -73,8 +74,50 @@ enum Request {
     Worksheet(String, Vec<CalcValue>, &'static str, Reply),
     Refuse(&'static str, &'static str),
     Volatile(bool),
-    /// The call returned; `true` when it asked xlfRtd, which a calculation thread refuses.
-    Done(Result<CalcValue, String>, Vec<String>, bool),
+    /// The call returned, after this long; `true` when it asked xlfRtd, which a calculation
+    /// thread refuses.
+    Done(Result<CalcValue, String>, Vec<String>, bool, Duration),
+}
+
+/// Whether a thread-safe function's calls are so short that the owner makes them itself, as Excel
+/// makes some of them on its main thread. Handing one over costs two changes of thread, tens of
+/// microseconds, so many cells with a short function took several times longer on the pool.
+///
+/// A run of short calls on the pool brings the function here, and a few longer ones send it back.
+/// After a really long one here a longer run is wanted, for a function that is long now and then
+/// is better on the pool.
+#[derive(Debug)]
+pub(crate) struct ShortCalls {
+    run: Cell<u32>,
+    wanted: Cell<u32>,
+}
+impl Default for ShortCalls {
+    fn default() -> Self {
+        Self { run: Cell::new(0), wanted: Cell::new(8) }
+    }
+}
+impl ShortCalls {
+    const SHORT: Duration = Duration::from_micros(100);
+    const LONG: Duration = Duration::from_millis(5);
+
+    pub(crate) fn on_owner(&self) -> bool {
+        self.run.get() >= self.wanted.get()
+    }
+    pub(crate) fn note(&self, took: Duration) {
+        let (run, wanted) = (self.run.get(), self.wanted.get());
+        if took <= Self::SHORT {
+            self.run.set((run + 1).min(wanted.saturating_add(16)));
+        } else if took <= Self::LONG {
+            // A few calls in a hundred take this long for a short function too: a page read, a
+            // collection of garbage, an interruption.
+            self.run.set(run.saturating_sub(4));
+        } else {
+            if run >= wanted {
+                self.wanted.set(wanted.saturating_mul(2));
+            }
+            self.run.set(0);
+        }
+    }
 }
 struct Reader {
     sender: Sender<Request>,
@@ -166,6 +209,33 @@ impl UserFunctionContext for Reader {
     }
 }
 
+/// The arguments with the references that the function takes as values already read. The worker
+/// would ask the owner for each of them, and every question costs two changes of thread, which is
+/// many times the cost of the call. A call that is being recorded keeps the worker's own steps.
+pub(crate) fn read_arguments(
+    function: &XllFunction,
+    arguments: &[CalcValue],
+    context: &mut dyn UserFunctionContext,
+) -> Result<Vec<CalcValue>, String> {
+    let mut arguments = arguments.to_vec();
+    if crate::stage::enabled(&function.state.borrow().stage) {
+        return Ok(arguments);
+    }
+    let kinds = function.registration.info.signature.arguments.iter();
+    let kinds = kinds.filter(|kind| **kind != calc_xll_abi::XllType::AsyncHandle);
+    for (argument, kind) in arguments.iter_mut().zip(kinds) {
+        if let Some(reference) = argument.as_reference()
+            && !kind.allows_reference()
+        {
+            match context.read_argument(reference)? {
+                calc_func::ReferenceRead::Value(value) => *argument = value,
+                calc_func::ReferenceRead::Pending => return Err(calc_xll_abi::UNCALCED_RETURN.into()),
+            }
+        }
+    }
+    Ok(arguments)
+}
+
 pub(crate) fn submit(
     function: &XllFunction,
     pool: &Pool,
@@ -249,6 +319,7 @@ pub(crate) fn submit(
                     uses: Cell::new(uses),
                     cif,
                     rtd_on_owner: Cell::new(false),
+                    short: ShortCalls::default(),
                 });
                 let adapter = XllFunction {
                     early: false,
@@ -261,24 +332,27 @@ pub(crate) fn submit(
                     sender: sender.clone(),
                     caller,
                 };
+                let start = Instant::now();
                 let result = adapter.invoke_inline(
                     &arguments,
                     if has_context { Some(&mut reader) } else { None },
                 );
+                let took = start.elapsed();
                 let mut state = state.borrow_mut();
                 Ok((
                     result,
                     std::mem::take(&mut state.diagnostics),
                     state.rtd_refused_on_calculation_thread,
+                    took,
                 ))
             }));
-            let (result, diagnostics, rtd_refused) = match run {
+            let (result, diagnostics, rtd_refused, took) = match run {
                 Ok(Ok(value)) => value,
-                Ok(Err(why)) => (Err(why), Vec::new(), false),
-                Err(_) => (Err("dc-snz.2: native worker panicked".into()), Vec::new(), false),
+                Ok(Err(why)) => (Err(why), Vec::new(), false, Duration::MAX),
+                Err(_) => (Err("dc-snz.2: native worker panicked".into()), Vec::new(), false, Duration::MAX),
             };
             completion.physical_returned.store(true, Ordering::Release);
-            let _ = sender.send(Request::Done(result, diagnostics, rtd_refused));
+            let _ = sender.send(Request::Done(result, diagnostics, rtd_refused, took));
         }))
         .map_err(|_| "native calculation pool stopped")?;
     pending.entered = true;
@@ -368,7 +442,7 @@ impl PoolCall {
                     c.set_volatile(value);
                 }
             }
-            Request::Done(_, diagnostics, true) => {
+            Request::Done(_, diagnostics, true, _) => {
                 // Excel (rtd1 G, 2026-12-10): xlfRtd on a calculation thread answers
                 // xlretFailed for a topic Excel does not know, and Excel calls the whole
                 // function again on the main thread, where the topic connects; from then on a
@@ -380,7 +454,8 @@ impl PoolCall {
                 let context = context.as_mut().map(|context| &mut **context as &mut dyn UserFunctionContext);
                 return Some(self.function.invoke_inline(&self.arguments, context));
             }
-            Request::Done(result, diagnostics, false) => {
+            Request::Done(result, diagnostics, false, took) => {
+                self.function.registration.short.note(took);
                 self.state.borrow_mut().diagnostics.extend(diagnostics);
                 if let Err(why) = &result
                     && let Some(context) = context
@@ -431,6 +506,14 @@ pub(crate) fn invoke(
     arguments: &[CalcValue],
     mut context: Option<&mut dyn UserFunctionContext>,
 ) -> Result<CalcValue, String> {
+    let read;
+    let arguments = match &mut context {
+        Some(context) => {
+            read = read_arguments(function, arguments, *context)?;
+            &read
+        }
+        None => arguments,
+    };
     let mut call = submit(
         function,
         pool,
@@ -446,5 +529,30 @@ pub(crate) fn invoke(
         if let Some(result) = call.service(request, &mut context) {
             return result;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_calls_come_to_the_owner_and_long_ones_go_back() {
+        let calls = ShortCalls::default();
+        let note = |count: u32, micros| (0..count).for_each(|_| calls.note(Duration::from_micros(micros)));
+        note(7, 5);
+        assert!(!calls.on_owner());
+        note(100, 5);
+        assert!(calls.on_owner());
+        note(4, 400);
+        assert!(calls.on_owner(), "a few interruptions");
+        note(1, 400);
+        assert!(!calls.on_owner(), "no longer short");
+        note(100, 5);
+        note(1, 20_000);
+        note(15, 5);
+        assert!(!calls.on_owner(), "one long call: a longer run is wanted");
+        note(1, 5);
+        assert!(calls.on_owner());
     }
 }

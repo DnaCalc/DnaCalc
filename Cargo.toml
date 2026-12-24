@@ -55,6 +55,7 @@ members = [
     "apps/dna-view-app",
     "apps/dna-view-custom",
     "apps/dna-view-map",
+    "apps/dna-view-board",
     "apps/dna-view-explorer",
     "apps/dna-onecalc",
     "apps/dna-calc-preview",

@@ -125,7 +125,7 @@ fn run(session: Session, merge: Merge) -> Result<(), String> {
     let target = Target::selection(session)?;
     let view = session.view();
     let request = CellFormatFor { areas: target.areas.clone(), active: target.active };
-    session.ask_once(request, move |result| {
+    session.ask_in_turn(request, move |result| {
         let current = Target::selection(session).ok();
         if current.as_ref() != Some(&target) || session.view() != view || session.mode() != InputMode::Ready {
             return;
