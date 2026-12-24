@@ -11326,3 +11326,64 @@ fn dc_sei2d__notes_become_comments_and_stay_so_in_the_file() {
     change(&host, 1, ModelChange::ReviewCell { at: Key(sheet.0, sheet.1, 2, 2), change: reply }).unwrap();
     assert_eq!(shown(&host)[0].as_ref().unwrap().1.len(), 2);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+    });
+    let rate = Key(sheet.0, sheet.1, 1, 1);
+    let mut first = batch(1, vec![
+        enter(rate, "850"),
+        define("Years", "=SEQUENCE(4)"),
+        define("Hour", "=Sheet1!$A$1*1.18"),
+        define("Owed", "=Years*Hour"),
+        define("Label", "=\"per hour\""),
+        define("Grid", "=SEQUENCE(2,3)"),
+        define("Twice", "=LAMBDA(x,x*2)"),
+        define("Cells", "=Sheet1!$A$1:$A$2"),
+    ]);
+    first.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+    connection.commit(first).unwrap();
+    while host.advance() {}
+    let ask = |name: &str| connection.ask(query::NameValue { scope: NameScope::Workbook, name: name.into(), at: None }.request(), BUDGET);
+    let value = |name: &str| query::NameValue::decode(ask(name).unwrap()).unwrap().body;
+    let number = |value: f64| RawValue::Number { bits: value.to_bits() };
+
+    // One value, with no cell that holds it.
+    let hour = value("Hour");
+    assert_eq!((hour.rows, hour.columns, hour.values, hour.complete, hour.source), (1, 1, vec![number(850. * 1.18)], true, None));
+    assert_eq!(value("Label").values, [RawValue::Text("per hour".encode_utf16().collect())]);
+    // An array made of other names, by rows.
+    let years = value("Years");
+    assert_eq!((years.rows, years.columns, years.complete), (4, 1, true));
+    assert_eq!(years.values, (1..=4).map(|year| number(f64::from(year))).collect::<Vec<_>>());
+    let grid = value("Grid");
+    assert_eq!((grid.rows, grid.columns), (2, 3));
+    assert_eq!(grid.values, (1..=6).map(|at| number(f64::from(at))).collect::<Vec<_>>());
+    // A name made of other names has their shape. Its elements are what the engine calculates, which today
+    // is #VALUE! for an array name times another name (dc-62ywo); the query shows what a cell would.
+    let owed = value("Owed");
+    assert_eq!((owed.rows, owed.columns, owed.complete, owed.values.len()), (4, 1, true, 4));
+    // The answer carries the workbook's stamp, as a cell's does.
+    let stamp = connection.ask(query::Formula { at: rate }.request(), BUDGET).unwrap().stamp;
+    assert_eq!(ask("Hour").unwrap().stamp, stamp);
+
+    // A name for cells gives their values, and says where they are. An empty cell is 0, as in the cells a
+    // formula `=Cells` spills into.
+    let cells = value("Cells");
+    assert_eq!((cells.rows, cells.columns, cells.values), (2, 1, vec![number(850.), number(0.)]));
+    assert_eq!(cells.source, Some(SourceRef::Cells { sheet, areas: vec![Area(rate, Key(sheet.0, sheet.1, 2, 1))] }));
+    // A function has no value of its own, and an unknown name is refused.
+    assert!(ask("Twice").is_err());
+    assert!(ask("Nothing").is_err());
+
+    // A change to the cell the names read is in the next answer.
+    connection.commit(batch(2, vec![enter(rate, "100")])).unwrap();
+    while host.advance() {}
+    assert_eq!(value("Hour").values, [number(100. * 1.18)]);
+}
