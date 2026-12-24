@@ -10,13 +10,20 @@ It then stands among the applications as DNA Calc. From a terminal:
 
   dna-calc [book.xlsx]
   dna-calc --macros off|guarded|unguarded [--open book.xlsm]
+  dna-calc --help
 
 On another distribution, install WebKitGTK 4.1 (Fedora and Arch: webkit2gtk-4.1), unpack
 dna-calc-@VERSION@-linux-x64.tar.gz over /usr/local, or run bin/dna-calc from where you unpacked it.
 
 Settings are kept in ~/.config/dnacalc and the window's own data in ~/.local/share/dnacalc/webview.
-Macros start off; choose their level under Macros in the program. An add-in for Windows (.xll) or a
-COM add-in does not load here: an add-in must be built for Linux.
+Macros start off; choose their level under Macros in the program.
+
+Add-ins: VBA add-ins (.xlam), Office Add-ins (their zip, or manifest.xml beside its files), and C, C++,
+Excel-DNA and xlOil add-ins built for Linux. Press Alt+Q, type add-ins, press Enter. A .xll built for Windows
+does not load. A first add-in to try and change is in share/doc/dna-calc/first-addin.
+
+The guide, from here to an add-in of your own, with what works and what does not:
+https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/LINUX.md
 
 LICENSE is the MIT licence of DNA Calc. THIRD-PARTY-NOTICES.txt lists the notices of ported code and
 the crates linked in. https://dnacalc.com

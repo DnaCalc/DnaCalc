@@ -60,7 +60,7 @@
     }
   }
   const ERRORS = { 2000: "#NULL!", 2007: "#DIV/0!", 2015: "#VALUE!", 2023: "#REF!", 2029: "#NAME?", 2036: "#NUM!", 2042: "#N/A" };
-  const TWO_D = new Set(["values", "formulas", "numberFormat", "text"]);
+  const TWO_D = new Set(["values", "formulas", "formulasR1C1", "numberFormat", "text"]);
 
   class ClientObject {
     constructor(context, handle) {
@@ -146,8 +146,8 @@
     getEntireRow() { return this._step("getEntireRow", [], Range); }
     getEntireColumn() { return this._step("getEntireColumn", [], Range); }
   }
-  props(Range, ["values", "formulas", "numberFormat", "text", "address", "rowIndex", "columnIndex", "rowCount", "columnCount"],
-    ["values", "formulas", "numberFormat"]);
+  props(Range, ["values", "formulas", "formulasR1C1", "numberFormat", "text", "address", "rowIndex", "columnIndex", "rowCount", "columnCount"],
+    ["values", "formulas", "formulasR1C1", "numberFormat"]);
   parts(Range, { format: RangeFormat });
 
   class TableRow extends ClientObject { getRange() { return this._step("getRange", [], Range); } }

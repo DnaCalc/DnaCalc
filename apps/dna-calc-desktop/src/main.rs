@@ -299,6 +299,17 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(all(not(windows), feature = "window"))]
+const HELP: &str = "\
+usage: dna-calc [workbook] [options]
+  --open <file>       the workbook to open, the same as naming it first
+  --macros <level>    off, guarded or unguarded, for this run instead of the level chosen in the program
+  --addin <file>      load an add-in for this run (repeatable): .xlam or .xla, an Office Add-in's .zip or manifest,
+                      or a .so or .xll built for Linux, which needs --macros unguarded
+  --size <w>x<h>      the size of the window
+  --debug-vba         let an IDE debug the workbook's macros
+  --version, --help";
+
 fn main() -> std::process::ExitCode {
     // Before this process creates threads or loads any add-in (see `prepare_process`).
     #[cfg(windows)]
@@ -343,6 +354,10 @@ fn main() -> std::process::ExitCode {
     #[cfg(all(not(windows), feature = "window"))]
     {
         let args: Vec<String> = std::env::args().skip(1).collect();
+        if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+            println!("{HELP}");
+            return std::process::ExitCode::SUCCESS;
+        }
         if args.first().map(String::as_str) == Some("--version") {
             println!("DNA Calc {}", env!("CARGO_PKG_VERSION"));
             return std::process::ExitCode::SUCCESS;

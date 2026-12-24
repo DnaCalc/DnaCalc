@@ -414,6 +414,16 @@ fn an_office_add_in_loads_from_its_archive_and_from_its_folder() {
     program.until("its functions are gone", |program| program.shown(1).contains("Name"));
     program.ask(AddinCommand::Remove { id: loaded.id }, MacroSecurity::Guarded).unwrap();
 
+    // Named on the command line it is there for this run, and not on the person's list.
+    program.addins().load_for_this_run(&archive, MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
+    program.addins().load_for_this_run(&archive, MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
+    program.until("it calculates", |program| program.shown(1) == "42");
+    let named = program.only();
+    assert_eq!((named.state, named.origin), (AddinState::Loaded, AddinOrigin::Startup));
+    assert!(!std::fs::read_to_string(folder.join("addins.json")).unwrap().contains("Probe.zip"));
+    program.ask(AddinCommand::Unload { id: named.id.clone() }, MacroSecurity::Guarded).unwrap();
+    program.ask(AddinCommand::Remove { id: named.id }, MacroSecurity::Guarded).unwrap();
+
     // The same add-in where its author works on it, with a folder of packages beside it.
     let own = folder.join("own");
     for (name, content) in OfficeAddins::archive(PROBE).unwrap() {

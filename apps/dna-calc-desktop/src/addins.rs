@@ -272,6 +272,20 @@ impl Addins {
         Self { desk, runtime, vba: RefCell::new(vba), office, kept: RefCell::new(kept), leaving: RefCell::default() }
     }
 
+    /// Load the add-in that `--addin` names, of any kind, at the first [`Self::serve`]s. Naming it on the command line is the
+    /// person's approval, and it does not join their list.
+    pub(crate) fn load_for_this_run(&self, path: &Path, policy: MacroPolicy) -> Result<(), String> {
+        let place = place(path)?;
+        let kind = crate::office::kind(&place).filter(|kind| *kind != AddinKind::Com);
+        let kind = kind.ok_or_else(|| format!("{} is not an add-in file", path.display()))?;
+        if self.desk.list().addins.iter().any(|addin| addin.id == place && addin.state != AddinState::NotLoaded) {
+            // The person's list loads it already.
+            return Ok(());
+        }
+        self.desk.set(summary(kind, &place, AddinOrigin::Startup, AddinState::NotLoaded));
+        self.desk.ask(AddinCommand::Load { id: place, approved: true }, policy)
+    }
+
     /// Carry out the next thing the person asked for. The caller holds nothing of a workbook, and no macro waits.
     pub(crate) fn serve(&self, program: &dyn AddinProgram) -> bool {
         self.desk.waits() && self.desk.serve(&mut Provider { addins: self, program })
