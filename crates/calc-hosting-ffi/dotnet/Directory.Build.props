@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <Authors>DNA Kode, Inc.</Authors>
+    <Copyright>Copyright (c) 2026 DNA Kode, Inc.</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://dnacalc.com</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/DnaCalc/DnaCalc</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>excel;spreadsheet;formula;xlsx</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

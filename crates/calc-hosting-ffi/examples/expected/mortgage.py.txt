@@ -1,0 +1,6 @@
+payment: 2289.67
+at 8%, 9%, 10%: 2091.1 2249.31 2412.55
+milk: 21.99
+over 20: 2.0
+no such item: #N/A
+in words: Thursday 24 December 2026

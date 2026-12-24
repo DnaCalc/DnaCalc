@@ -15,7 +15,7 @@ section 0, which decides where it differs from the plan below.
 
 The headers are the contract: `include/*.h` in each crate. Everything begins with `dna_`, which the
 owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, `dotnet/`,
-`powershell/`, `vba/`, `js/`. `generate.py` writes the function names of the wrappers from the catalogue.
+`powershell/`, `vba/`, `js/`. For people and agents who use them: `docs/guide/libraries/`. `generate.py` writes the function names of the wrappers from the catalogue.
 
 - **Text** is UTF-16, inside DNA Calc and across the C boundary in both directions: cells, names, addresses,
   formulas, paths, errors. No setting changes it (owner, 2026-12-24: a setting is dangerous, build a pit of
@@ -78,7 +78,16 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
 - **Open:** a build with the Microsoft compiler, and a macOS build; Excel's VBA with `DnaCalc.bas`; in the functions library, EDATE and its like refuse an array
   beside a range; `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
   on Linux has no option that names the folder of a `Declare` library (a compiled program does find it).
-- Publishing to PyPI, NuGet, npm, PowerShell Gallery or a GitHub release waits for the owner's yes.
+- **A cell that DNA Calc cannot calculate** has kind `DNA_EMPTY` and state `DNA_UNSUPPORTED` in C. The wrappers give it a
+  value of its own (`Unsupported`, `DnaCalcUnsupported.Value`; `DnaCalc.bas` raises an error), because plain empty would be
+  a wrong answer that nobody notices. `dna_why` has the reason, still in the engine's own words.
+- **Packages** (`cargo xtask libraries`, tools/xtask/src/libraries.rs): builds the three libraries for Linux (glibc 2.28 and
+  later), 64-bit and 32-bit Windows and WebAssembly, makes the packages in `target/libraries/packages`, installs each one on Linux as a
+  user would, and runs every sample and every example of the guide against its recorded output
+  (`examples/expected/`). The nightly build runs it. `cargo xtask check` runs `--quick` when one of the three
+  crates was touched on Linux: this machine's build, without Windows and JavaScript. A missing tool is named as "not run".
+- Publishing to PyPI, NuGet, npm, PowerShell Gallery or a GitHub release waits for the owner's yes. What each place needs:
+  `deploy/libraries.md`.
 
 ## 1. Two binding interfaces
 

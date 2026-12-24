@@ -4,5 +4,16 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <Description>Excel's functions, formulas and workbooks in .NET, without Excel.</Description>
   </PropertyGroup>
+  <!-- `cargo xtask libraries` makes the package: DnaCalcFiles has the C library as runtimes/<platform>/native, and the notices. -->
+  <ItemGroup Condition="'$(DnaCalcFiles)' != ''">
+    <None Include="$(DnaCalcFiles)/runtimes/**" Pack="true" PackagePath="runtimes/" />
+    <None Include="$(DnaCalcFiles)/THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
+    <None Include="ExcelDnaNames.props;DnaCalc.targets" Pack="true" PackagePath="build/" />
+  </ItemGroup>
+  <ItemGroup><None Include="../../../../docs/guide/libraries/csharp.md" Pack="true" PackagePath="README.md" /></ItemGroup>
 </Project>

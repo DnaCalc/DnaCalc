@@ -1,0 +1,4 @@
+<Project>
+  <!-- <ExcelDnaNames>true</ExcelDnaNames> in a project gives the values Excel-DNA's names too: ExcelError, ExcelEmpty, ExcelMissing. -->
+  <Import Project="ExcelDnaNames.props" Condition="'$(ExcelDnaNames)' == 'true'" />
+</Project>

@@ -29,6 +29,7 @@ mv "$stage/dna-calc-$version-linux-x64" "$stage/$name"
 install -m 0755 "target/pkg/$target/release/dnacalc" "$stage/$name/bin/dnacalc"
 strip --strip-unneeded "$stage/$name/bin/dnacalc"
 install -m 0644 "$here/com.dnakode.dnacalc.terminal.desktop" "$stage/$name/share/applications/"
+install -D -m 0644 deploy/agent-skill/dnacalc/SKILL.md "$stage/$name/share/dna-calc/agent-skill/dnacalc/SKILL.md"
 notices dnacalc "$target" > "$stage/$name/share/doc/dna-calc/THIRD-PARTY-NOTICES-dnacalc.txt"
 chmod 0644 "$stage/$name/share/doc/dna-calc/"*
 sed "s/@VERSION@/$version/g" "$here/README-package.txt" > "$stage/$name/share/doc/dna-calc/README"

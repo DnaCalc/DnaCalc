@@ -1,0 +1,16 @@
+=IF(B1>Limit, (B1-Limit)*Rate, 0) is 46345, shown as 46,345.00
+      B1 = 520000
+      Limit = 370500
+    B1>Limit = True
+          B1 = 520000
+          Limit = 370500
+        B1-Limit = 149500
+      (B1-Limit) = 149500
+      Rate = 0.31
+    (B1-Limit)*Rate = 46345
+  IF(B1>Limit, (B1-Limit)*Rate, 0) = 46345
+F9 on B1-Limit: 149500
+it read: Sheet1!B1, Rates!B1, Rates!B2
+at 14: expected ')'
+XLOOKUP: The item matching a search in one array, taken from another, with a fallback and match options
+XLOOKUP(lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode]), argument 3
