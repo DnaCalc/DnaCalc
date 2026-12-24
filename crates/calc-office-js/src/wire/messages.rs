@@ -175,9 +175,19 @@ pub struct OpResult {
     /// Loaded property values by Office.js name (for `Load`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub loaded: Vec<(String, WireValue)>,
+    /// The members of a loaded collection.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<Item>,
     /// The `*OrNullObject` call found nothing: the proxy's `isNullObject` is true.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub null_object: bool,
+}
+
+/// One member of a loaded collection.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Item {
+    pub handle: u64,
+    pub loaded: Vec<(String, WireValue)>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

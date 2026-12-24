@@ -815,6 +815,12 @@ fn run(
             // during xlw's xlAutoOpen (X3).
             CalcValue::logical(frame.kind == FrameKind::Lifecycle)
         }
+        XLF_ACTIVE_CELL | XLF_SELECTION | XLF_GET_CELL
+            if frame.kind == FrameKind::Macro && frame.state.borrow().workbook.is_some() =>
+        {
+            let workbook = frame.state.borrow().workbook.clone().expect("it was just seen");
+            workbook.look(function, &values)?
+        }
         XL_DNA_OBJECT => {
             if frame.kind != FrameKind::Macro {
                 return Err((INVALID_FUNCTION, "dc-4oxcr: an add-in's object model is there in its macros".into()));

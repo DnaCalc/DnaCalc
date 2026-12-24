@@ -257,7 +257,9 @@ fn a_watching_page_hears_each_step() {
 mod office {
     use super::*;
     use calc_js_host::{ExecLimits, FunctionSpec, FunctionsMetadata, JsArgument, JsEngine, JsHostError, JsInvocation, JsSettled, JsStart, QuickJs};
-    use calc_skin::{SurfaceBody, SurfaceEnd, SurfaceFault, SurfaceInput, SurfaceMessage, SurfaceRequest};
+    use calc_skin::{
+        Service, ServiceOutcome, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceFault, SurfaceInput, SurfaceMessage, SurfaceRequest,
+    };
     use serde_json::json;
     use std::cell::RefCell;
 
@@ -407,6 +409,49 @@ mod office {
         assert_eq!(say(&page, &pane, batch(10, "A1", 99)), Err(SurfaceFault::Unknown));
         page.enter(3, "6");
         assert!(told(&page).is_empty() && page.shown(2) == "36");
+    }
+
+    #[test]
+    fn a_batch_waits_for_the_page_to_measure_text() {
+        let page = page();
+        let addin = page.load("Probe.zip", PROBE);
+        let pane = open(&page, &addin, "Show Task Pane");
+        let text = |text: &str| json!({ "t": "text", "v": text });
+        let fit = |id: u64| json!({ "id": id, "request": json!({ "id": id, "request": { "AutomationBatch": {
+            "batch_id": id, "context": id, "final_release": true, "ops": [
+                { "op": "root", "name": "workbook", "out": 1 },
+                { "op": "get", "target": 1, "name": "worksheets", "out": 2 },
+                { "op": "call", "target": 2, "name": "getItem", "out": 3, "args": [text("Sheet1")] },
+                { "op": "call", "target": 3, "name": "getRange", "out": 4, "args": [text("A1")] },
+                { "op": "get", "target": 4, "name": "format", "out": 5 },
+                { "op": "call", "target": 5, "name": "autofitColumns" },
+                { "op": "set", "target": 4, "name": "values", "value": { "t": "i4", "v": 21 } },
+            ],
+        } } }).to_string() });
+        let sizes = SurfaceAnswer::Service(ServiceOutcome::Fitted { sizes: vec![(1, 20.0)] });
+        let unmeasured = SurfaceAnswer::Refused(Refusal::StaleSelection);
+        for (first, answer, code) in [(5, sizes, None), (7, unmeasured, Some("ApiNotFound"))] {
+            page.enter(1, "1");
+            page.enter(2, "2");
+            told(&page);
+            say(&page, &pane, fit(first)).unwrap();
+            // What the frame asks for meanwhile waits too.
+            say(&page, &pane, batch(first + 1, "A2", 8)).unwrap();
+            let asked = told(&page);
+            let [SurfaceMessage::Open(asked)] = asked.as_slice() else { panic!("{asked:?}") };
+            assert!(matches!(asked.body, SurfaceBody::Service(Service::FitContents { rows: false, .. })), "{asked:?}");
+            assert_eq!((page.shown(1), page.shown(2)), ("1".into(), "2".into()));
+            let SurfaceRequest { id, incarnation, revision, .. } = *asked;
+            page.port.handle(Packet {
+                envelope: Envelope::new(1, Message::WorkbookRequest(R::AnswerSurface { id, incarnation, revision, answer })),
+                bytes: None,
+            });
+            let heard = posts(&page);
+            assert_eq!((heard[0]["id"].clone(), heard[1]["id"].clone()), (json!(first), json!(first + 1)));
+            let reply: serde_json::Value = serde_json::from_str(heard[0]["reply"].as_str().unwrap()).unwrap();
+            assert_eq!(reply["Reply"]["reply"]["AutomationBatch"]["error"]["code"].as_str(), code, "{reply}");
+            assert_eq!((page.shown(1), page.shown(2)), (if code.is_none() { "21" } else { "1" }.into(), "8".into()));
+        }
     }
 
     #[test]
@@ -760,12 +805,26 @@ mod office {
     }
 
     #[test]
+    fn a_web_address_in_the_manifest_is_a_file_of_the_zip() {
+        let page = page();
+        let manifest = r#"<OfficeApp xsi:type="ContentApp"><Id>1</Id><Version>1.0</Version><DisplayName DefaultValue="P"/>
+            <Hosts><Host Name="Workbook"/></Hosts><DefaultSettings>
+            <SourceLocation DefaultValue="https://example.com/site/app/parts/pane.html?at=1"/></DefaultSettings></OfficeApp>"#;
+        for (name, file, commands) in [("A.zip", "App/parts/pane.html", 1), ("B.zip", "App/pane.html", 1), ("C.zip", "App/other.html", 0)] {
+            page.load(name, &zip(&[("App/manifest.xml", manifest), (file, "<p>Here</p>")]));
+            let addin = page.list().addins.pop().unwrap();
+            assert_eq!(addin.features.commands.len(), commands, "{file}: {addin:?}");
+            assert_eq!(addin.error.is_some(), commands == 0, "{file}: {addin:?}");
+        }
+    }
+
+    #[test]
     fn the_manifest_names_files_beside_itself_only() {
         let page = page();
         let files = calc_doc::archive_files(PROBE.to_vec(), &Default::default()).unwrap();
         let (_, manifest) = files.into_iter().find(|(name, _)| name.ends_with("manifest.xml")).unwrap();
         let manifest = String::from_utf8(manifest).unwrap();
-        for address in ["https://example.com/Probe.js", "../Probe.js", "/Probe.js"] {
+        for address in ["../Probe.js", "/Probe.js"] {
             let id = page.load("Probe.zip", &zip(&[("manifest.xml", &manifest.replace("\"Probe.js\"", &format!("\"{address}\"")))]));
             let failed = page.list().addins.remove(0);
             assert!(failed.error.as_ref().unwrap().contains("must name files in the .zip"), "{address}: {failed:?}");

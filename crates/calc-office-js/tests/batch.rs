@@ -35,6 +35,19 @@ impl ApplicationHost for Headless {
 }
 
 impl AutomationHost for Headless {
+    /// What a page that measures text would say.
+    fn fit_contents(
+        &self,
+        area: calc_value::GridArea,
+        rows: bool,
+    ) -> Option<Result<Vec<(u32, f64)>, AutoError>> {
+        let first = if rows {
+            area.first().row()
+        } else {
+            area.first().column()
+        };
+        Some(Ok(vec![(first, 18.0)]))
+    }
     fn with_invocation(
         &self,
         _: &mut dyn FnMut(&mut dyn UserFunctionContext) -> Outcome,
@@ -204,7 +217,11 @@ fn worksheet_notifications_stay_with_their_workbook_incarnation() {
         .borrow_mut()
         .add_workbook_event_observer(model.observer(events.clone()));
     enter(&mut host.0.borrow_mut(), 1, "3");
-    assert!(host.0.borrow_mut().remove_workbook_event_observer(observation));
+    assert!(
+        host.0
+            .borrow_mut()
+            .remove_workbook_event_observer(observation)
+    );
     assert!(events.drain().is_empty());
 }
 
@@ -348,7 +365,9 @@ fn dc_17spk_12_failed_batch_edit_reports_its_committed_revision() {
     assert_eq!(reply.results.len(), failed);
     assert_eq!(error.ordinal, failed);
     assert!(
-        error.message.contains("synchronous calculation is unfinished"),
+        error
+            .message
+            .contains("synchronous calculation is unfinished"),
         "{error:?}"
     );
     assert!(error.committed, "{error:?}");
@@ -617,15 +636,13 @@ fn loaded_addresses_quote_sheet_names_as_excel_references() {
     }
 }
 
-/// Native-only: runs the real `client/office.js` in QuickJS against `Executor`.
+/// Native-only: runs `script` in QuickJS beside the real `client/office.js`, against `Executor`.
 #[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn office_js_excel_run_reuse_runs_against_real_executor() {
+fn run_script(host: Rc<Executor<WorkbookAutomation>>, script: &str) {
     use rquickjs::{Context, Function, Runtime};
 
     const OFFICE_JS: &str = include_str!("../client/office.js");
 
-    let host = Rc::new(host_with_extra_sheet(Some("Sheet2")));
     let runtime = Runtime::new().unwrap();
     let context = Context::full(&runtime).unwrap();
 
@@ -648,10 +665,46 @@ fn office_js_excel_run_reuse_runs_against_real_executor() {
         )
         .unwrap();
         ctx.eval::<(), _>(OFFICE_JS).unwrap();
-        ctx.eval::<(), _>(
+        ctx.eval::<(), _>(format!(
             r#"
             globalThis.__outcome = null;
-            (async () => {
+            (async () => {{
+                {script}
+            }})().then(
+                v => {{ globalThis.__outcome = {{ ok: true, value: v }}; }},
+                e => {{ globalThis.__outcome = {{ ok: false, message: (e && e.code ? e.code + ": " : "") + (e && e.message ? e.message : String(e)) }}; }}
+            );
+            "#
+        ))
+        .unwrap();
+    });
+
+    while runtime.is_job_pending() {
+        runtime.execute_pending_job().unwrap();
+    }
+
+    context.with(|ctx| {
+        let outcome: rquickjs::Object = ctx.globals().get("__outcome").unwrap();
+        let ok: bool = outcome.get("ok").unwrap();
+        if !ok {
+            let message: String = outcome.get("message").unwrap();
+            panic!("office.js against real Executor failed: {message}");
+        }
+    });
+    assert_eq!(
+        host.live_handles(),
+        0,
+        "all handles released after Excel.run"
+    );
+}
+
+/// Native-only: QuickJS runs the client library.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn office_js_excel_run_reuse_runs_against_real_executor() {
+    run_script(
+        Rc::new(host_with_extra_sheet(Some("Sheet2"))),
+        r#"
                 // 1. Track two sheets in an initial Excel.run, then reuse the context via
                 //    one object, an array of objects, and the RequestContext while calling ctx.workbook.
                 let sheet1, sheet2;
@@ -775,32 +828,80 @@ fn office_js_excel_run_reuse_runs_against_real_executor() {
                     if (range.values[0][0] !== 11) throw new Error("workbook re-root after untracked failure mismatch");
                 });
 
-                return "ok";
-            })().then(
-                v => { globalThis.__outcome = { ok: true, value: v }; },
-                e => { globalThis.__outcome = { ok: false, message: (e && e.code ? e.code + ": " : "") + (e && e.message ? e.message : String(e)) }; }
-            );
             "#,
-        )
-        .unwrap();
-    });
+    );
+}
 
-    while runtime.is_job_pending() {
-        runtime.execute_pending_job().unwrap();
-    }
+/// Native-only: QuickJS runs the client library. The calls that Microsoft's sample add-ins make.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn an_add_in_page_builds_formats_and_reads_a_table() {
+    run_script(
+        Rc::new(host()),
+        r##"
+        const same = (what, got, want) => {
+            if (JSON.stringify(got) !== JSON.stringify(want)) {
+                throw new Error(what + ": " + JSON.stringify(got) + ", not " + JSON.stringify(want));
+            }
+        };
+        await Excel.run(async ctx => {
+            const sheet = ctx.workbook.worksheets.getActiveWorksheet();
+            const cell = sheet.getRange("C4");
+            cell.select();
+            const selected = ctx.workbook.getSelectedRange().load("rowIndex,columnIndex,address");
+            const block = sheet.getRangeByIndexes(3, 2, 2, 3);
+            block.values = [[1, 2, 3], [4, 5, 6]];
+            block.load("address,rowCount,columnCount");
+            const corner = block.getCell(1, 2).load("values");
+            const wider = cell.getResizedRange(1, 1).load("address");
+            const below = cell.getOffsetRange(1, 0).load("values");
+            const last = block.getColumn(2).load("values");
+            await ctx.sync();
+            same("selection", [selected.rowIndex, selected.columnIndex], [3, 2]);
+            same("block", [block.address, block.rowCount, block.columnCount], ["Sheet1!C4:E5", 2, 3]);
+            same("cells", [corner.values, wider.address, below.values, last.values], [[[6]], "Sheet1!C4:D5", [[4]], [[3], [6]]]);
 
-    context.with(|ctx| {
-        let outcome: rquickjs::Object = ctx.globals().get("__outcome").unwrap();
-        let ok: bool = outcome.get("ok").unwrap();
-        if !ok {
-            let message: String = outcome.get("message").unwrap();
-            panic!("office.js against real Executor failed: {message}");
-        }
-    });
-    assert_eq!(
-        host.live_handles(),
-        0,
-        "all handles released after Excel.run"
+            sheet.getRange("A1:C1").values = "Title";
+            sheet.getRange("A1:C1").merge();
+            block.format.fill.color = "#FFC000";
+            block.format.font.bold = true;
+            block.format.font.color = "white";
+            block.format.columnWidth = 100;
+            block.format.borders.getItem("EdgeBottom").style = "Continuous";
+            sheet.getUsedRange().getEntireColumn().format.autofitColumns();
+            sheet.getUsedRange().getEntireRow().format.autofitRows();
+            const fill = block.format.fill.load("color"), font = cell.format.font.load("bold,color");
+            const line = block.format.borders.getItem("EdgeBottom").load("style");
+            await ctx.sync();
+            same("format", [fill.color, font.bold, font.color, line.style], ["#FFC000", true, "#FFFFFF", "Continuous"]);
+        });
+        await Excel.run(async ctx => {
+            ctx.workbook.worksheets.add("My list");
+            const table = ctx.workbook.tables.add("'My list'!B6:C6", true);
+            table.name = "People";
+            table.getHeaderRowRange().values = [["Name", "Age"]];
+            table.rows.add(null, [["Ann", 41], ["Ben", 35]]);
+            table.rows.add(null, [["Cor", 28]]);
+            table.rows.add(0, [["Abe", 60]]);
+            await ctx.sync();
+        });
+        await Excel.run(async ctx => {
+            const sheets = ctx.workbook.worksheets.load("items/name");
+            const table = ctx.workbook.tables.getItem("people");
+            const body = table.getDataBodyRange().load("values,address");
+            const ages = table.columns.getItem("Age").getDataBodyRange().load("values");
+            const missing = ctx.workbook.tables.getItemOrNullObject("Nobody");
+            await ctx.sync();
+            same("sheets", sheets.items.map(sheet => sheet.name), ["Sheet1", "My list"]);
+            same("body", [body.address, body.values], ["'My list'!B7:C10", [["Abe", 60], ["Ann", 41], ["Ben", 35], ["Cor", 28]]]);
+            same("ages", ages.values, [[60], [41], [35], [28]]);
+            same("missing", missing.isNullObject, true);
+            sheets.items.find(sheet => sheet.name === "My list").delete();
+            sheets.load("items/name");
+            await ctx.sync();
+            same("one sheet left", sheets.items.map(sheet => sheet.name), ["Sheet1"]);
+        });
+        "##,
     );
 }
 
@@ -965,7 +1066,10 @@ fn failed_used_range_read_releases_the_acquired_range() {
             let result = self.model.invoke(target, call);
             if matches!(
                 &result,
-                Ok(AutoValue::Object(ObjectRef { key: ObjectKey::Range(_), .. }))
+                Ok(AutoValue::Object(ObjectRef {
+                    key: ObjectKey::Range(_),
+                    ..
+                }))
             ) {
                 self.held_ranges.set(self.held_ranges.get() + 1);
             }

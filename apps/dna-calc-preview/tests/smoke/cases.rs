@@ -25701,6 +25701,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='classic.add-ins']", true)),
             Action::Click("[data-dnacalc=file-page] [data-command='classic.add-ins']"),
             Action::Wait(Check::Rendered("[data-dialog='add-ins'][data-dialog-ready='true']", true)),
+            // A third shows a web page of its own, which reaches nothing but the add-in.
+            Action::Click("[data-dnacalc='add-in-run'][data-command='ShowWeb']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=add-in-pane] iframe", true)),
+            Action::Wait(Check::Text("[data-cell=G6]", r#"{"event":"message","text":"\"ready sealed sealed sealed\""}"#)),
+            Action::Wait(Check::Text("[data-cell=G7]", r#"{"event":"message","text":"\"heard hello\""}"#)),
             Action::Click("add-in-load"),
             Action::Wait(Check::Rendered("[data-add-in=Page][data-state=NotLoaded]", true)),
             Action::Wait(Check::Absent("[data-dnacalc=add-in-pane]")),
