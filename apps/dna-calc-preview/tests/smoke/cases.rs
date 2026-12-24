@@ -17510,7 +17510,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js(
                 "the OK button leaves the invalid draft in the dialog",
-                "document.querySelector(\"[data-field='page.percent']\").validity.rangeUnderflow",
+                "document.querySelector(\"[data-dialog='page-setup'] [data-field='page.percent']\").value === '0'",
             )),
             Action::Keys("[data-field='page.percent']", "\u{e007}"),
             Action::Wait(Check::Text("dialog-message", "Adjust to a whole number from 10 to 400.")),
