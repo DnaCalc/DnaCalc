@@ -9,7 +9,7 @@ use calc_skin::grid::{Area, Direction, Key, Sheet};
 use css_text::CssText;
 use calc_skin::{metrics::GridMetrics, worksheet_metrics};
 use calc_skin::{
-    Batch, BorderSide, BorderStroke, CellFormatting, CellWindow, Change, FillDirection, LimitedKey,
+    Batch, CellFormatting, CellWindow, Change, LimitedKey,
     FreezeBand, Interest,
     InventoryItem, InventoryKind, ModelChange, Operation, Provenance, RawValue, Refusal, Selection,
     SheetBoundary, SourceRef, SpillExtent, Stamp, TableInfo, Target, UnderlineStyle, WorkbookId, WorksheetGeometry,
@@ -18,6 +18,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
+use dna_skin_runtime::edits::{self, Edit, Given};
 use dna_skin_runtime::movement::{
     LAST_COLUMN, LAST_ROW, Walk, column_selection_rows, containing_table, contains_cell, merge_at, next_cell, rectangle,
     row_selection_columns, shift_corner, step,
@@ -263,6 +264,25 @@ fn range_batch(
         label: Some(label.into()),
         changes: vec![Change::Model(change(*selected))],
     })
+}
+
+/// A command of [`dna_skin_runtime::edits`], which says what it does.
+fn edit_command(
+    view: &(impl dna_kit::view::Scoped + ?Sized), session: Session, id: &'static str, label: &'static str, chords: &[&'static str],
+) -> ViewCommand {
+    let rule = edits::rule(id).expect("an edit of the shared table");
+    ViewCommand::new(view, id, label, chords, move |_| {
+        let stamp = session.stamp();
+        let selected = if stamp.is_some() { selected_areas(session) } else { Vec::new() };
+        let edit = rule(&Given { selected: &selected })?;
+        let stamp = stamp.ok_or("The workbook is unavailable.")?;
+        match edit {
+            Edit::Change(change) => session.submit(model_batch(stamp, label, change)),
+            Edit::Review(change) => session.submit_for_review(model_batch(stamp, label, change)),
+        }
+        Ok(())
+    })
+    .when("mode:ready && writable")
 }
 
 fn format_batch(stamp: Stamp, label: &str, areas: Vec<Area>, format: CellFormatting) -> Batch {
@@ -962,15 +982,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         ViewCommand::new(view, id, label, &[], move |_| autosum::auto_sum(session, &selected_areas(session), function))
             .when("mode:ready && writable")
     };
-    let fill = |id, label, chords: &[&'static str], direction| {
-        ViewCommand::new(view, id, label, chords, move |_| {
-            let batch = range_batch(session, label, "Select one worksheet range to fill.",
-                |selected| ModelChange::FillRange { selected, direction })?;
-            session.submit(batch);
-            Ok(())
-        })
-        .when("mode:ready && writable")
-    };
+    let edit = |id, label, chords: &[&'static str]| edit_command(view, session, id, label, chords);
     let freeze = |id, label, band| {
         ViewCommand::new(view, id, label, &[], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
@@ -1091,14 +1103,6 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         })
             .args(dna_kit::commands::Args::Any)
             .when("mode:ready && writable")
-    };
-    let border = |id, label, chords: &[&'static str], change: fn(Area) -> ModelChange| {
-        ViewCommand::new(view, id, label, chords, move |_| {
-            let batch = range_batch(session, label, "Select one worksheet range to format.", change)?;
-            session.submit(batch);
-            Ok(())
-        })
-        .when("mode:ready && writable")
     };
     let number_format = |id: &'static str, label, chord, code: &'static str| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
@@ -1393,52 +1397,24 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         navigation("grid.extend-up", "Extend up", "Shift+ArrowUp", Direction::Up, true, false),
         navigation("grid.extend-left", "Extend left", "Shift+ArrowLeft", Direction::Left, true, false),
         navigation("grid.extend-right", "Extend right", "Shift+ArrowRight", Direction::Right, true, false),
-        fill("grid.fill-down", "Fill Down", &["Ctrl+D"], FillDirection::Down),
-        fill("grid.fill-right", "Fill Right", &["Ctrl+R"], FillDirection::Right),
-        fill("grid.fill-up", "Fill Up", &[], FillDirection::Up),
-        fill("grid.fill-left", "Fill Left", &[], FillDirection::Left),
-        ViewCommand::new(view, "grid.flash-fill", "Flash Fill", &["Ctrl+E"], move |_| {
-            let batch = range_batch(session, "Flash Fill", "Select one worksheet range to fill.",
-                |selected| ModelChange::FlashFill { selected })?;
-            session.submit_for_review(batch);
-            Ok(())
-        })
-        .when("mode:ready && writable"),
-        border("grid.all-borders", "All Borders", &[], |selected| ModelChange::SetAllBorders { selected }),
-        border("grid.outline-border", "Outline Border", &["Ctrl+Shift+&"], |selected| {
-            ModelChange::SetOutlineBorder { selected }
-        }),
-        border("grid.thick-outside-borders", "Thick Outside Borders", &[], |selected| {
-            ModelChange::SetThickOutlineBorder { selected }
-        }),
-        border("grid.double-bottom-border", "Bottom Double Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: false, bottom: BorderStroke::Double }
-        }),
-        border("grid.thick-bottom-border", "Thick Bottom Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: false, bottom: BorderStroke::Thick }
-        }),
-        border("grid.top-bottom-border", "Top and Bottom Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: true, bottom: BorderStroke::Thin }
-        }),
-        border("grid.top-thick-bottom-border", "Top and Thick Bottom Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: true, bottom: BorderStroke::Thick }
-        }),
-        border("grid.top-double-bottom-border", "Top and Double Bottom Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: true, bottom: BorderStroke::Double }
-        }),
-        border("grid.no-border", "No Border", &[], |selected| ModelChange::ClearBorders { selected }),
-        border("grid.top-border", "Top Border", &[], |selected| {
-            ModelChange::SetSideBorder { selected, side: BorderSide::Top }
-        }),
-        border("grid.bottom-border", "Bottom Border", &[], |selected| {
-            ModelChange::SetSideBorder { selected, side: BorderSide::Bottom }
-        }),
-        border("grid.left-border", "Left Border", &[], |selected| {
-            ModelChange::SetSideBorder { selected, side: BorderSide::Left }
-        }),
-        border("grid.right-border", "Right Border", &[], |selected| {
-            ModelChange::SetSideBorder { selected, side: BorderSide::Right }
-        }),
+        edit("grid.fill-down", "Fill Down", &["Ctrl+D"]),
+        edit("grid.fill-right", "Fill Right", &["Ctrl+R"]),
+        edit("grid.fill-up", "Fill Up", &[]),
+        edit("grid.fill-left", "Fill Left", &[]),
+        edit("grid.flash-fill", "Flash Fill", &["Ctrl+E"]),
+        edit("grid.all-borders", "All Borders", &[]),
+        edit("grid.outline-border", "Outline Border", &["Ctrl+Shift+&"]),
+        edit("grid.thick-outside-borders", "Thick Outside Borders", &[]),
+        edit("grid.double-bottom-border", "Bottom Double Border", &[]),
+        edit("grid.thick-bottom-border", "Thick Bottom Border", &[]),
+        edit("grid.top-bottom-border", "Top and Bottom Border", &[]),
+        edit("grid.top-thick-bottom-border", "Top and Thick Bottom Border", &[]),
+        edit("grid.top-double-bottom-border", "Top and Double Bottom Border", &[]),
+        edit("grid.no-border", "No Border", &[]),
+        edit("grid.top-border", "Top Border", &[]),
+        edit("grid.bottom-border", "Bottom Border", &[]),
+        edit("grid.left-border", "Left Border", &[]),
+        edit("grid.right-border", "Right Border", &[]),
         ViewCommand::new(view, "grid.add-selection", "Add cell to selection", &[], move |invocation| {
             let at = serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a worksheet cell.")?;
             tab_run.set_value(None);
@@ -1446,22 +1422,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             Ok(())
         })
             .args(dna_kit::commands::Args::Any).when("mode:ready"),
-        ViewCommand::new(view, "grid.clear-contents", "Clear Contents", &["Delete"], move |_| {
-            let areas = selected_areas(session);
-            let stamp = session.stamp().filter(|_| !areas.is_empty())
-                .ok_or("Select worksheet cells to clear.")?;
-            session.submit(Batch {
-                id: String::new(),
-                workbook: Some(stamp.workbook),
-                base: Some(stamp.model),
-                expects: Vec::new(),
-                selection_seq: None,
-                label: Some("Clear Contents".into()),
-                changes: vec![Change::Model(ModelChange::ClearContents { areas })],
-            });
-            Ok(())
-        })
-        .when("mode:ready && writable"),
+        edit("grid.clear-contents", "Clear Contents", &["Delete"]),
         outline("grid.group", "Group", &["Alt+Shift+ArrowRight"], Some(dna_kit::dialogs::outline_group::GROUP_CELLS),
             |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true }),
         outline("grid.ungroup", "Ungroup", &["Alt+Shift+ArrowLeft"], Some(dna_kit::dialogs::outline_group::UNGROUP_CELLS),

@@ -1,18 +1,20 @@
-//! What each command does in this window. Its name, its condition and its keys are the installation's: a command that
-//! is not here is known all the same, and says that the terminal cannot do it yet.
+//! What each command does in this window. One that is an edit of the selection does what `dna_skin_runtime::edits` says;
+//! the others are here. Its name, its condition and its keys are the installation's: a command that has no handler is
+//! known all the same, and says that the terminal cannot do it yet.
 
 use crate::clipboard::special;
 use crate::window::{TabRun, Window};
 use calc_skin::address::address;
 use calc_skin::grid::{Area, Direction, Key, Sheet, expand_for_merges};
 use calc_skin::{
-    BorderSide, BorderStroke, CalculationMode, CellFormatting, ClearWhat, DeleteShift, FillDirection, FindLookIn, FindOptions,
+    CalculationMode, CellFormatting, DeleteShift, FindLookIn, FindOptions,
     FindOrder, FindScope, FindWithin, FreezeBand, InsertShift, Interest, LimitedKey, ModelChange, NumberFormatShortcut,
     Operation, PastePart, Provenance, RawValue, RowSort, Selection, SheetBoundary, SourceRef, SpecialCells, Stamp, Target,
     UnderlineStyle, ValueKinds, query,
 };
 use dna_skin_runtime::client::{Changes, Client, Seam};
 use dna_skin_runtime::commands::{About, CommandId, CommandSpec, CommandTable, Keymap, Layer, When};
+use dna_skin_runtime::edits;
 use dna_skin_runtime::movement::{
     LAST_COLUMN, LAST_ROW, Walk, column_selection_rows, merge_at, next_cell, rectangle, row_selection_columns, shift_corner,
 };
@@ -37,7 +39,12 @@ pub(crate) fn installed(window: &Window, installed: &Installed) -> (CommandTable
             state: None,
             about: About { args: installed.commands[id].clone(), ..About::default() },
         };
-        match handlers.remove(id.as_str()) {
+        let label = about.label.clone();
+        let handler = handlers.remove(id.as_str()).or_else(|| {
+            let rule = edits::rule(id)?;
+            Some(Box::new(move |window: &Window| window.edit(&label, rule)) as Run)
+        });
+        match handler {
             Some(run) => {
                 // Not a clone of the window: the window owns the table.
                 let window = window.downgrade();
@@ -216,27 +223,6 @@ fn editing(add: &mut dyn FnMut(&'static str, Run)) {
     add("grid.anchor-reference", Box::new(|window| told(window.cycle_reference())));
     add("grid.copy-formula-above", Box::new(|window| window.copy_from_above(false)));
     add("grid.copy-value-above", Box::new(|window| window.copy_from_above(true)));
-    add("grid.clear-contents", Box::new(|window| {
-        window.submit("Clear Contents", vec![ModelChange::ClearContents { areas: window.some_areas()? }])
-    }));
-    for (id, label, what) in [
-        ("grid.clear-all", "Clear All", ClearWhat::All),
-        ("grid.clear-formats", "Clear Formats", ClearWhat::Formats),
-    ] {
-        add(id, Box::new(move |window| window.submit(label, vec![ModelChange::Clear { areas: window.some_areas()?, what }])));
-    }
-    for (id, label, direction) in [
-        ("grid.fill-down", "Fill Down", FillDirection::Down),
-        ("grid.fill-right", "Fill Right", FillDirection::Right),
-        ("grid.fill-up", "Fill Up", FillDirection::Up),
-        ("grid.fill-left", "Fill Left", FillDirection::Left),
-    ] {
-        add(id, Box::new(move |window| window.submit(label, vec![ModelChange::FillRange { selected: window.one_area()?, direction }])));
-    }
-    add("grid.flash-fill", Box::new(|window| {
-        let batch = window.batch("Flash Fill", vec![ModelChange::FlashFill { selected: window.one_area()? }])?;
-        told(window.update(|client| client.submit_for_review(batch)))
-    }));
     for (id, function) in [
         ("grid.auto-sum", "SUM"),
         ("grid.auto-average", "AVERAGE"),
@@ -316,22 +302,6 @@ fn formatting(add: &mut dyn FnMut(&'static str, Run)) {
             });
             Ok(())
         }));
-    }
-    type Border = fn(Area) -> ModelChange;
-    let borders: [(&'static str, &'static str, Border); 8] = [
-        ("grid.all-borders", "All Borders", |selected| ModelChange::SetAllBorders { selected }),
-        ("grid.outline-border", "Outline Border", |selected| ModelChange::SetOutlineBorder { selected }),
-        ("grid.no-border", "No Border", |selected| ModelChange::ClearBorders { selected }),
-        ("grid.top-border", "Top Border", |selected| ModelChange::SetSideBorder { selected, side: BorderSide::Top }),
-        ("grid.bottom-border", "Bottom Border", |selected| ModelChange::SetSideBorder { selected, side: BorderSide::Bottom }),
-        ("grid.left-border", "Left Border", |selected| ModelChange::SetSideBorder { selected, side: BorderSide::Left }),
-        ("grid.right-border", "Right Border", |selected| ModelChange::SetSideBorder { selected, side: BorderSide::Right }),
-        ("grid.top-double-bottom-border", "Top and Double Bottom Border", |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: true, bottom: BorderStroke::Double }
-        }),
-    ];
-    for (id, label, border) in borders {
-        add(id, Box::new(move |window| window.submit(label, vec![border(window.one_area()?)])));
     }
     for (id, label, rows, hidden) in [
         ("grid.hide-rows", "Hide Rows", true, true),
@@ -507,6 +477,16 @@ impl Window {
     /// The rows, or columns, that the selection covers.
     fn bands(&self, rows: bool) -> Result<Vec<(u32, u32)>, String> {
         Ok(self.some_areas()?.iter().map(|area| if rows { (area.0.2, area.1.2) } else { (area.0.3, area.1.3) }).collect())
+    }
+
+    /// Runs an edit of the table that all windows share.
+    fn edit(&self, label: &str, rule: edits::Rule) -> Done {
+        let (change, review) = match rule(&edits::Given { selected: &self.areas() })? {
+            edits::Edit::Change(change) => (change, false),
+            edits::Edit::Review(change) => (change, true),
+        };
+        let batch = self.batch(label, vec![change])?;
+        told(self.update(|client| if review { client.submit_for_review(batch) } else { client.submit(batch) }))
     }
 
     fn format(&self, label: &str, format: CellFormatting) -> Done {
