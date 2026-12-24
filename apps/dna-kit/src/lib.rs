@@ -6,6 +6,7 @@ pub mod border_pen;
 pub mod shapes;
 pub mod charts;
 pub mod checkboxes;
+pub mod pivots;
 pub mod sparklines;
 pub mod command_bar;
 pub mod dialog;

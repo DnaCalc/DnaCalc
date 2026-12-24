@@ -2,10 +2,11 @@
 //! Vtables and IDispatch lower to the same Call; only COM-owned Office members live here.
 #[cfg(target_arch = "wasm32")]
 compile_error!("calc-com-host is native-only");
-#[cfg(all(windows, not(target_arch = "x86_64")))]
-compile_error!("calc-com-host supports Windows x64 only");
+#[cfg(all(windows, not(any(target_arch = "x86_64", target_arch = "x86"))))]
+compile_error!("calc-com-host supports Windows x64 and x86");
 
 mod addins;
+pub mod registration;
 #[cfg(any(windows, test, all(unix, target_arch = "x86_64")))]
 mod arguments;
 pub use addins::{ComAddin, DiscoveryError, Registration, registered_addins};
@@ -86,11 +87,15 @@ pub mod sysv;
 #[cfg(windows)]
 mod application;
 #[cfg(windows)]
+pub use application::{NoWorksheetAddins, WorksheetAddins};
+#[cfg(windows)]
 mod automation;
 #[cfg(windows)]
 mod dispatch;
 #[cfg(windows)]
 mod events;
+#[cfg(windows)]
+pub mod in_process;
 #[cfg(windows)]
 mod interfaces;
 #[cfg(windows)]
@@ -101,7 +106,7 @@ mod projection;
 mod ribbon;
 #[cfg(windows)]
 pub use ribbon::RibbonButton;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "xll"))]
 mod rtd_native;
 #[cfg(windows)]
 mod runtime;
@@ -117,7 +122,7 @@ pub use automation::{APPLICATION_CLSID, LocalAutomation, RefusingCalls, external
 pub use typeinfo::{identity, write_type_library};
 #[cfg(windows)]
 pub use projection::Projection;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "xll"))]
 mod rtd;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "xll"))]
 pub use rtd::{RtdClient, RtdInput, rtd_client};
