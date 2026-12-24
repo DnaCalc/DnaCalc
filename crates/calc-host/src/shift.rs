@@ -409,15 +409,15 @@ fn shifted_objects(
         return refuse("the sheet has drawings or settings that could not be read");
     };
     // The file's own objects have no place of their own in the model that could move.
-    if host.current_areas(sheet, &places.objects).iter().any(|at| intersects(*at, tail)) {
+    if host.current_areas(sheet, &places.objects).iter().any(|at| tail.contains(at.first())) {
         return refuse("a picture, shape, chart or control stands on cells that would move");
     }
     if host.current_areas(sheet, &places.settings).iter().any(|at| intersects(*at, tail)) {
         return refuse("a setting such as a sparkline or a data bar covers cells that would move");
     }
     let definitions = model.definitions();
-    // An object that stands on the moving cells alone goes with them (Excel 16.0.20625). One that reaches past them stays;
-    // what Excel does there is not measured.
+    // An object goes with the cell under its top left corner, also where it reaches past the moving cells (Excel
+    // 16.0.20625).
     let axis = calc_doc_model::AxisEdit::new(
         sheet,
         if down { calc_doc_model::Axis::Rows } else { calc_doc_model::Axis::Columns },
@@ -427,8 +427,7 @@ fn shifted_objects(
     ).map_err(|error| format!("{error:?}"))?;
     let carried = |anchor: &calc_doc_model::ChartAnchor, edit_as: Option<&str>| {
         let at = anchor_area(sheet, anchor)?;
-        (tail.contains(at.first()) && tail.contains(at.last()))
-            .then(|| calc_doc_model::moved_anchor(axis, anchor, edit_as))?
+        tail.contains(at.first()).then(|| calc_doc_model::moved_anchor(axis, anchor, edit_as))?
             .filter(|moved| moved != anchor)
     };
     if definitions.auto_filter(sheet).is_some_and(|filter| intersects(filter.area, tail)) {

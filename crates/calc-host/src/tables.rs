@@ -1123,6 +1123,9 @@ pub(crate) fn prepare(
                                 });
                             }
                         } else {
+                            // The names leave the cells and come back with the row (Excel 16.0.20625, 25 December 2026).
+                            let end = CellKey::new(table.sheet, top, table.area.last().column()).unwrap();
+                            edits.push(CellEdit::Clear { area: GridArea::new(table.area.first(), end).unwrap() });
                             top += 1;
                             table.filter = None;
                         }
@@ -1468,16 +1471,25 @@ fn column_rules(host: &HostState, old: &Table, bottom: u32) -> Result<Vec<CellEd
     Ok(edits)
 }
 
-/// The table that `entered` starts right under or right beside, and the rows or the columns of `entered` as rows or
-/// columns of the table. What stands out past the table's last column or last row is not among them.
-pub(crate) fn beside(host: &HostState, entered: GridArea) -> Option<(&Table, GridArea)> {
+/// The table that `entered` stands under or beside, and the rows or the columns that would join it: `entered` starts
+/// right under its last row within its columns, or reaches past its last column within its rows. With `over`, `entered`
+/// starts in the table and reaches past its last row, and these rows are the ones that join. Cells that stand out on
+/// another side join nothing (Excel 16.0.20625, 25 December 2026, dc-p1ef1.5).
+pub(crate) fn beside(host: &HostState, entered: GridArea, over: bool) -> Option<(&Table, GridArea)> {
     let (at, end) = (entered.first(), entered.last());
     host.model().definitions().tables().iter().filter(|table| table.sheet == at.sheet()).find_map(|table| {
         let (first, last) = (table.area.first(), table.area.last());
-        let added = if at.row() == last.row() + 1 && (first.column()..=last.column()).contains(&at.column()) {
-            (CellKey::new(at.sheet(), at.row(), first.column()), CellKey::new(at.sheet(), end.row(), last.column()))
-        } else if at.column() == last.column() + 1 && (first.row()..=last.row()).contains(&at.row()) {
-            (CellKey::new(at.sheet(), first.row(), at.column()), CellKey::new(at.sheet(), last.row(), end.column()))
+        let under = if over {
+            table.area.contains(at) && end.row() > last.row()
+        } else {
+            at.row() == last.row() + 1 && at.column() >= first.column() && end.column() <= last.column()
+        };
+        let right = !over && at.column() >= first.column() && at.column() <= last.column() + 1 && end.column() > last.column()
+            && at.row() >= first.row() && end.row() <= last.row();
+        let added = if under {
+            (CellKey::new(at.sheet(), last.row() + 1, first.column()), CellKey::new(at.sheet(), end.row(), last.column()))
+        } else if right {
+            (CellKey::new(at.sheet(), first.row(), last.column() + 1), CellKey::new(at.sheet(), last.row(), end.column()))
         } else {
             return None;
         };
@@ -1485,17 +1497,24 @@ pub(crate) fn beside(host: &HostState, entered: GridArea) -> Option<(&Table, Gri
     })
 }
 
+/// The cells of `entered` that are not in the table it starts in.
+pub(crate) fn outside(host: &HostState, entered: GridArea) -> Vec<GridArea> {
+    match host.model().definitions().tables().iter().find(|table| table.area.contains(entered.first())) {
+        Some(table) => entered.subtract(table.area),
+        None => vec![entered],
+    }
+}
+
 /// Excel's table AutoExpansion after values are typed or pasted into blank cells beside a table (m5 tbl-type-below,
-/// tbl-type-right-header; m7 tbl-col-type-right, tbl-col-type-header-right): the rows under the last row, within the
-/// table's columns, or the columns right of the last column, within its rows, join the table. Of a paste that is wider
-/// than the table the columns past it stay outside (Microsoft's page "Resize a table by adding or removing rows and
-/// columns"). A new column whose
-/// header cell is blank is named after its left neighbour (`calc_doc_model::added_column_name`, m7). A table with a
-/// totals row or without one header row, or a new row or column with any other cell filled, is not measured and
-/// does not grow; nor does one the resize refuses. The edits are a separate undo step from the typing.
-pub(crate) fn auto_expansion(host: &HostState, entered: GridArea) -> Option<Vec<CellEdit>> {
-    let (table, added) = beside(host, entered)?;
-    if table.totals_rows != 0 || table.header_rows != 1 || table.axis_opaque {
+/// tbl-type-right-header; m7 tbl-col-type-right, tbl-col-type-header-right): the rows or columns that [`beside`] gives
+/// join the table. A new column whose header cell is blank is named after its left neighbour
+/// (`calc_doc_model::added_column_name`, m7). A table with a totals row takes in nothing, one without a header row only
+/// rows. A new row or column with any other cell filled is not measured and does not join; nor does one the resize
+/// refuses. With `over`, the edits belong to the undo step of the paste, else they are a step of their own.
+pub(crate) fn auto_expansion(host: &HostState, entered: GridArea, over: bool) -> Option<Vec<CellEdit>> {
+    let (table, added) = beside(host, entered, over)?;
+    let columns = added.last().column() > table.area.last().column();
+    if table.totals_rows != 0 || table.header_rows > 1 || table.header_rows == 0 && columns || table.axis_opaque {
         return None;
     }
     let (first, last) = (table.area.first(), table.area.last());
@@ -1564,6 +1583,32 @@ pub(crate) fn auto_expansion(host: &HostState, entered: GridArea) -> Option<Vec<
         }
     }
     Some(edits)
+}
+
+/// Has the total row of a table give way to a paste or fill into `entered`, which starts in the table above or on that
+/// row and reaches past it: the rows join the table, and the total row stands under them, in the same undo step
+/// (Excel 16.0.20625, 25 December 2026, dc-p1ef1.5). `edits` are those of the paste. Returns whether a table changed.
+pub fn totals_give_way(host: &HostState, entered: GridArea, edits: &mut Vec<CellEdit>) -> bool {
+    let Some((table, added)) = beside(host, entered, true) else { return false };
+    let (first, last) = (table.area.first(), table.area.last());
+    if table.totals_rows != 1 || entered.first().row() < first.row() + table.header_rows
+        || edits.iter().any(|edit| matches!(edit, CellEdit::Tables(_)))
+    {
+        return false;
+    }
+    let grown = CellKey::new(first.sheet(), added.last().row() + 1, last.column()).and_then(|end| GridArea::new(first, end));
+    let Ok(grown) = grown else { return false };
+    if grown.subtract(table.area).into_iter().any(|area| host.model().cells(area).into_iter().flatten().next().is_some()) {
+        return false;
+    }
+    let change = TableChange::Resize { part: table.part.clone(), area: grown };
+    let Ok(mut resized) = prepare(host, host.revision().get(), change) else { return false };
+    // The formats of a paste stand in a style table of their own.
+    if edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {
+        resized.retain(|edit| !matches!(edit, CellEdit::Styles(_) | CellEdit::SetFormat { .. }));
+    }
+    edits.splice(0..0, resized);
+    true
 }
 
 /// The formula in the cell `at`, just entered, for all data cells of its table column. Excel does so when the other

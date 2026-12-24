@@ -3,7 +3,7 @@
 //! 16.0.20625 in tests/fixtures/pivot/forms (dc-2y7n7).
 use crate::pivot::{PivotRecords, free_caption, operation_caption, output_extent, refresh_from, relayout_one, relayout_styled, text_equal};
 use crate::{CellEdit, HostState};
-use calc_doc_model::pivot::{PivotDataField, PivotStyle, PivotTable};
+use calc_doc_model::pivot::{PivotDataField, PivotState, PivotStyle, PivotTable};
 use calc_value::CellKey;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -278,6 +278,114 @@ pub fn pivot_look(host: &HostState, at: CellKey) -> Option<PivotLook> {
         banded_rows: on(style, "showRowStripes", false),
         banded_columns: on(style, "showColStripes", false),
         field_headers: table_on("showHeaders", true),
+    })
+}
+
+/// What PivotTable Options sets for a whole PivotTable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PivotSettings {
+    /// The PivotTable's name.
+    pub name: String,
+    /// By how many characters a row label is indented in the compact form for each field outside its own.
+    pub indent: u32,
+    /// Merge and center cells with labels.
+    pub merge_labels: bool,
+    /// Report filters stand over and then down, and not down and then over.
+    pub filters_across: bool,
+    /// How many report filters stand in one column, or in one row where they go over first; 0 for all.
+    pub filters_per_line: u32,
+    /// What cells show that no record falls into. `None` shows the summary of no records.
+    pub empty: Option<String>,
+    /// What cells show in place of an error. `None` shows the error.
+    pub error: Option<String>,
+    /// Grand totals for rows, in a column at the right.
+    pub row_totals: bool,
+    /// Grand totals for columns, in a row at the bottom.
+    pub column_totals: bool,
+    /// One field can have several kinds of filters at once.
+    pub several_filters: bool,
+    /// Items follow the custom lists when they are sorted.
+    pub custom_lists: bool,
+    /// Field captions and filter buttons.
+    pub field_headers: bool,
+    /// Show Details lists the records behind a value.
+    pub show_details: bool,
+}
+
+/// The state behind PivotTable Options.
+pub fn pivot_settings(table: &PivotTable) -> PivotSettings {
+    let on = |name, default| on(&table.attributes, name, default);
+    let number = |name: &str| table.attributes.get(name).and_then(|value| value.parse::<u32>().ok());
+    let caption = |name: &str| table.attributes.get(name).cloned().unwrap_or_default();
+    PivotSettings {
+        name: table.name.clone(),
+        indent: number("indent").map_or(1, |indent| (indent % 128 + 1) % 128),
+        merge_labels: on("mergeItem", false),
+        filters_across: on("pageOverThenDown", false),
+        filters_per_line: number("pageWrap").unwrap_or(0),
+        empty: on("showMissing", true).then(|| caption("missingCaption")),
+        error: on("showError", false).then(|| caption("errorCaption")),
+        row_totals: on("colGrandTotals", true),
+        column_totals: on("rowGrandTotals", true),
+        several_filters: on("multipleFieldFilters", true),
+        custom_lists: on("customListSort", true),
+        field_headers: on("showHeaders", true),
+        show_details: on("enableDrill", true),
+    }
+}
+
+/// Plan PivotTable Options for the PivotTable at `at`.
+pub fn prepare_pivot_settings(host: &HostState, at: CellKey, wanted: &PivotSettings) -> Result<Vec<CellEdit>, String> {
+    let table = table_with(host, at).ok_or_else(not_here)?;
+    let pivots = host.model().definitions().pivots();
+    free_name(pivots, table, &wanted.name)?;
+    if wanted.indent > 127 || wanted.filters_per_line > 255 {
+        return Err("The indent goes up to 127 characters, and a line holds up to 255 report filters".into());
+    }
+    if [&wanted.empty, &wanted.error].into_iter().flatten().any(|text| text.encode_utf16().count() > 255) {
+        return Err("A text for empty cells or errors has up to 255 characters".into());
+    }
+    let held = pivot_settings(table);
+    if held == *wanted {
+        return Ok(Vec::new());
+    }
+    relayout_one(host, pivots, table, None, None, |changed, _| {
+        changed.name = wanted.name.clone();
+        let values = &mut changed.attributes;
+        values.insert("name".into(), wanted.name.clone());
+        for (name, now, was, default) in [
+            ("mergeItem", wanted.merge_labels, held.merge_labels, false),
+            ("pageOverThenDown", wanted.filters_across, held.filters_across, false),
+            ("colGrandTotals", wanted.row_totals, held.row_totals, true),
+            ("rowGrandTotals", wanted.column_totals, held.column_totals, true),
+            ("multipleFieldFilters", wanted.several_filters, held.several_filters, true),
+            ("customListSort", wanted.custom_lists, held.custom_lists, true),
+            ("showHeaders", wanted.field_headers, held.field_headers, true),
+            ("enableDrill", wanted.show_details, held.show_details, true),
+        ] {
+            if now != was {
+                set(values, name, now, default);
+            }
+        }
+        if wanted.indent != held.indent {
+            values.insert("indent".into(), ((wanted.indent + 127) % 128).to_string());
+        }
+        if wanted.filters_per_line != held.filters_per_line {
+            values.insert("pageWrap".into(), wanted.filters_per_line.to_string());
+        }
+        for (now, was, flag, caption, default) in [
+            (&wanted.empty, &held.empty, "showMissing", "missingCaption", true),
+            (&wanted.error, &held.error, "showError", "errorCaption", false),
+        ] {
+            if now != was {
+                set(values, flag, now.is_some(), default);
+                match now.as_ref().filter(|text| !text.is_empty()) {
+                    Some(text) => values.insert(caption.into(), text.clone()),
+                    None => values.remove(caption),
+                };
+            }
+        }
+        crate::pivot::room_above(changed)
     })
 }
 
@@ -594,17 +702,23 @@ pub fn prepare_pivot_value(host: &HostState, at: CellKey, measure: u32, change: 
 pub fn prepare_pivot_rename(host: &HostState, at: CellKey, name: &str) -> Result<Vec<CellEdit>, String> {
     let table = table_with(host, at).ok_or_else(not_here)?;
     let pivots = host.model().definitions().pivots();
-    if name.is_empty() {
-        return Err("A PivotTable needs a name".into());
-    }
-    if pivots.sheet(at.sheet()).is_some_and(|sheet| sheet.tables.iter().any(|other| other.part != table.part && text_equal(&other.name, name))) {
-        return Err("A PivotTable with that name already exists on the worksheet".into());
-    }
+    free_name(pivots, table, name)?;
     relayout_one(host, pivots, table, None, None, |changed, _| {
         changed.name = name.into();
         changed.attributes.insert("name".into(), name.into());
         Ok(())
     })
+}
+
+/// Whether `table` can have this name beside the others of its worksheet.
+fn free_name(pivots: &PivotState, table: &PivotTable, name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("A PivotTable needs a name".into());
+    }
+    if pivots.sheet(table.area.sheet()).is_some_and(|sheet| sheet.tables.iter().any(|other| other.part != table.part && text_equal(&other.name, name))) {
+        return Err("A PivotTable with that name already exists on the worksheet".into());
+    }
+    Ok(())
 }
 
 /// Plan another source for the PivotTable at `at` (Change Data Source): its fields follow the new headers by name, as
