@@ -302,6 +302,22 @@ impl WindowArrangement {
     }
 }
 
+/// Keeps a view in the settings. Under the ID of a view that came with the installation it is the person's
+/// version of that view, and a version equal to the one that came is none. Any other is a view of their own.
+pub fn keep_view(workspace: &mut Workspace, view: ViewManifest, deployment: Option<&Deployment>) {
+    let came = deployment.map_or(&[][..], |given| &given.bundled_views);
+    if came.iter().any(|held| held.id == view.id) {
+        if let Ok(factory) = crate::factory::Factory::new(came.to_vec()) {
+            let _ = factory.change(workspace, view);
+        }
+        return;
+    }
+    match workspace.views.iter_mut().find(|held| held.id == view.id) {
+        Some(held) => *held = view,
+        None => workspace.views.push(view),
+    }
+}
+
 /// What DNA Calc brings where the installation states nothing of its own: the Retro view, which is in the list
 /// from the start. It names no arrangement, so the window is arranged as without it.
 pub fn product() -> Deployment {
@@ -314,6 +330,13 @@ pub fn product() -> Deployment {
 fn documents<'a>(deployment: Option<&'a Deployment>, workspace: Option<&'a Workspace>, notes: &mut Vec<String>) -> Vec<&'a ViewManifest> {
     let mut views: Vec<&ViewManifest> = deployment.map(|given| given.bundled_views.iter().collect()).unwrap_or_default();
     if !deployment.is_some_and(|given| given.locked) {
+        // The person's version of a view that came with the installation stands in its place. The one that
+        // came stays underneath, and Undo customization brings it back.
+        for view in &mut views {
+            if let Some(theirs) = workspace.and_then(|own| own.changed.iter().find(|changed| changed.view.id == view.id)) {
+                *view = &theirs.view;
+            }
+        }
         for view in workspace.into_iter().flat_map(|own| &own.views) {
             if views.iter().any(|known| known.id == view.id) {
                 notes.push(format!("{} · The installation has a view with this ID, so yours is not offered", view.id.0));

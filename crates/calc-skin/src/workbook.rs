@@ -311,6 +311,15 @@ pub enum WorkbookQuery {
     },
     SpillBlockers { anchor: Key },
     DefinedName { scope: crate::NameScope, name: String },
+    /// What a defined name calculates to now, whether or not a cell holds it. `at` is the cell the name is
+    /// read from, which matters for a name with relative references and where a sheet has a name of its own
+    /// that hides the workbook's; without it the first cell of the scope's sheet, or of the first worksheet.
+    NameValue {
+        scope: crate::NameScope,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<Key>,
+    },
     FormulaNames { cells: Vec<Key> },
     Geometry {
         sheet: Sheet,
@@ -2784,6 +2793,24 @@ pub struct DefinedNameText {
 pub enum ScenarioChange {
     Rename { to: String },
     Remove,
+}
+
+/// The most values one [`DefinedNameValue`] carries.
+pub const MAX_NAME_VALUES: usize = 4096;
+
+/// What a defined name calculates to: one value, or an array by rows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefinedNameValue {
+    pub rows: u32,
+    pub columns: u32,
+    /// The values by rows, each as a cell that the name spills into would hold it. At most
+    /// [`MAX_NAME_VALUES`]: whole rows from the first, as many as fit.
+    pub values: Vec<crate::RawValue>,
+    /// `values` holds every value of the name.
+    pub complete: bool,
+    /// The range or spill the name stands for, when it has one. Number formats live there, not here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceRef>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -359,7 +359,9 @@ ported_shared_family! {
         if let Some(code) = a.iter().find_map(CalcValue::as_error) {
             return fail(code);
         }
-        let end = date_arg(s, a, 0)?;
+        // The end is read and its range checked before the start is read: DAYS("-1","") is #NUM! (Excel 16.0.20625,
+        // function fuzzer, 2026-12-24), as DAYS(E1,"x") is for a number past Excel's largest.
+        let end = super::kit::checked_date_serial(date_arg(s, a, 0)?)?;
         let start = date_arg(s, a, 1)?;
         out(s, k::days(end, start))
     }

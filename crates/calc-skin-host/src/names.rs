@@ -61,6 +61,61 @@ pub(crate) fn facts(
     })
 }
 
+/// What the name calculates to, read from `at` or from the first cell of its scope.
+pub(crate) fn value(
+    host: &calc_host::HostState,
+    scope: &NameScope,
+    name: &str,
+    at: Option<calc_host::value::CellKey>,
+    meter: &mut crate::query::QueryWork,
+) -> Result<calc_skin::DefinedNameValue, Refusal> {
+    use calc_host::value::CoreValue;
+    let facts = facts(host, scope, name)?;
+    if facts.parameters.is_some() {
+        return Err(invalid("The name is a function. It has a value only where a formula calls it."));
+    }
+    let sheet = match (at, scope) {
+        (Some(at), NameScope::Workbook) => at.sheet(),
+        (Some(at), NameScope::Sheet(own)) if at.sheet() == own.id() => at.sheet(),
+        (Some(_), NameScope::Sheet(_)) => return Err(invalid("The name belongs to another worksheet")),
+        (None, NameScope::Sheet(own)) => checked_sheet(host, *own)?,
+        (None, NameScope::Workbook) => host
+            .sheets()
+            .iter()
+            .find(|sheet| sheet.kind() == calc_doc_model::SheetKind::Worksheet)
+            .map(|sheet| sheet.id())
+            .ok_or_else(|| invalid("The workbook has no worksheet to read the name from"))?,
+    };
+    let at = match at {
+        Some(at) => at,
+        None => calc_host::value::CellKey::new(sheet, 1, 1).map_err(|_| invalid("The worksheet is unavailable"))?,
+    };
+    meter.work(0, 1, 0)?;
+    let inspection = host.inspect_formula(at).map_err(|reason| invalid(&reason))?;
+    let calculated = inspection
+        .evaluate(&format!("={}", facts.definition.name))
+        .map_err(|refusal| invalid(calc_host::inspection_reason(&refusal)))?;
+    meter.check()?;
+    let (rows, columns, all): (usize, usize, Vec<calc_skin::RawValue>) = match calculated.as_array() {
+        Some(array) => {
+            let shape = array.shape();
+            let whole = (calc_skin::MAX_NAME_VALUES / shape.cols.max(1)).max(1) * shape.cols.max(1);
+            (shape.rows, shape.cols, array.iter_row_major().take(whole).map(crate::query::raw).collect())
+        }
+        None if matches!(calculated.core(), CoreValue::Reference(_)) => {
+            return Err(invalid("The name stands for cells. Read them from its source."));
+        }
+        None => (1, 1, vec![crate::query::raw(&calculated)]),
+    };
+    Ok(calc_skin::DefinedNameValue {
+        rows: u32::try_from(rows).unwrap_or(u32::MAX),
+        columns: u32::try_from(columns).unwrap_or(u32::MAX),
+        complete: all.len() == rows.saturating_mul(columns),
+        values: all,
+        source: facts.source,
+    })
+}
+
 pub(crate) fn stable_source(host: &calc_host::HostState, id: calc_doc_model::value::NameId) -> Option<SourceRef> {
     host.stable_name_source(id).map(|(area, spill)| {
         if spill {

@@ -16,6 +16,8 @@ const MENU: &str = "views";
 const TOOL: &str = "views.tool.";
 const BESIDE: &str = "views.beside.";
 const PANEL: &str = "views.panel.";
+/// The App of the workbook and the builder that makes it. One place, so that either is easy to move.
+const WORKBOOKS_OWN: [&str; 2] = ["app", "forms"];
 
 fn view_node(prefix: &str, session: Session, view: &ViewId) -> CommandNode {
     let command = session::show_command(session, view);
@@ -36,7 +38,15 @@ fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
     let choices = arrangement::choices(session);
     let mut groups = Vec::new();
     if choices.len() > 1 {
-        groups.push(("Views", choices.iter().map(|id| view_node("views.", session, id)).collect()));
+        // A view makes sense with any workbook. An App belongs to the workbook that is open, as a sheet does,
+        // so it stands under its own heading, with the builder that makes and changes it.
+        let (apps, views): (Vec<&ViewId>, Vec<&ViewId>) = choices.iter().partition(|id| WORKBOOKS_OWN.contains(&id.0.as_str()));
+        if !views.is_empty() {
+            groups.push(("Views", views.into_iter().map(|id| view_node("views.", session, id)).collect()));
+        }
+        if !apps.is_empty() {
+            groups.push(("Apps in this workbook", apps.into_iter().map(|id| view_node("views.", session, id)).collect()));
+        }
         let mut beside: Vec<_> = choices.iter()
             .filter(|id| session.staged(Slot::Stage).as_ref() != Some(*id))
             .map(|id| CommandNode {
@@ -92,13 +102,19 @@ fn groups(session: Session) -> Vec<(&'static str, Vec<CommandNode>)> {
             _ => studio::EDIT_VIEW,
         });
         let copy = CommandNode::button("views.copy", &format!("Make a new view that starts as {name}…"), studio::COPY_VIEW);
-        let ways = match (document.is_some() || grid, dna_kit::arrange::came_with(session, &view)) {
-            // A view document that came with DNA Calc has no changed version of the person's yet.
-            (true, true) => vec![later(itself), copy],
-            (true, false) => vec![itself, copy],
-            (false, _) => vec![later(itself), later(copy)],
+        let mut ways = match document.is_some() || grid {
+            true => vec![itself, copy],
+            false => vec![later(itself), later(copy)],
         };
-        let mut change = vec![CommandNode::menu("views.customize", &format!("Customize {name}"), ways)];
+        // The person's version of a view that came with DNA Calc goes, and the view is as it came.
+        if dna_kit::arrange::is_customized(session, &view) {
+            ways.push(CommandNode::button("views.undo", "Undo customization", arranging::UNDO));
+        }
+        // An App is changed in its builder, not as a view.
+        let mut change = match WORKBOOKS_OWN.contains(&view.0.as_str()) {
+            true => Vec::new(),
+            false => vec![CommandNode::menu("views.customize", &format!("Customize {name}"), ways)],
+        };
         if document.is_some_and(|document| document.source.chrome.ribbon.as_ref().and_then(dna_kit::ribbon::renewal).is_some()) {
             change.push(CommandNode::button("views.renew-ribbon", "Take the new Excel ribbon…", studio::RENEW_RIBBON));
         }
