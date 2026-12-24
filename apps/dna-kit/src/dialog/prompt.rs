@@ -1,14 +1,16 @@
 //! The questions a paused macro asks: VBA's MsgBox and InputBox (UI_PLAN U3.03, dc-6jmhe).
 //!
 //! The host owns the question and waits ([`calc_skin::SurfaceRequest`]); this draws the top one over whatever the
-//! window shows and sends its one answer. The dialog is native and modal, so closing it gives the focus back to
-//! where it was. A modal surface with no presenter here is answered as refused, so its caller never hangs.
+//! window shows and sends its one answer. Its inside is a form of CalcForms ([`super::question`]) in a native modal
+//! dialog, so closing it gives the focus back to where it was. A modal surface with no presenter here is answered as refused, so its caller never hangs.
 
+use super::question::{self, Button, ENTRY, Field, Question, marks};
 use crate::Session;
 use calc_skin::{
     Alert, AlertChoice, Capability, EntryFault, HelpTopic, MsgBoxButtons, MsgBoxIcon, Prompt, PromptPosition, PromptValue, Refusal, SurfaceAnswer,
     SurfaceBody, SurfaceFault, SurfaceId,
 };
+use dna_forms::{Event, Handle, Value};
 use leptos::prelude::*;
 
 /// The title Excel gives a prompt without one is its own name.
@@ -173,52 +175,97 @@ pub fn mount_deletion(session: Session) -> impl IntoView {
 }
 
 fn deletion_box(session: Session, sheet: calc_skin::grid::Sheet, text: String) -> impl IntoView {
+    const DELETE: &str = "delete";
+    let question = Signal::derive(move || {
+        // A view may still have to ask the workbook, so its sentence can come a moment later.
+        let uses = sheet_uses(session, sheet).into_iter().map(|says| (says, marks([("data-dnacalc", "delete-sheet-use")])));
+        let button = |id: &str, caption: &str, mark| Button {
+            id: id.into(), caption: caption.into(), marks: marks([("data-dnacalc", mark)]), ..Button::default()
+        };
+        Question {
+            title: APPLICATION.into(),
+            texts: std::iter::once((text.clone(), marks([("id", "dna-delete-text")]))).chain(uses).collect(),
+            buttons: vec![button(DELETE, "Delete", "delete-sheet-yes"), button(CANCEL, "Cancel", "delete-sheet-no")],
+            ..Question::default()
+        }
+    });
+    let on_event = Callback::new(move |event| match event {
+        Event::Pressed { id } if id == DELETE => {
+            session.apply_review();
+        }
+        Event::Pressed { .. } => session.cancel(),
+        _ => {}
+    });
+    alert_dialog("delete-sheet", "dna-delete", question, on_event, move || session.cancel())
+}
+
+/// The name of every Cancel button.
+pub(super) const CANCEL: &str = "cancel";
+
+/// A question of the page's own, over everything else. `name` begins the ids of its title and text.
+fn alert_dialog(
+    place: &'static str,
+    name: &'static str,
+    question: Signal<Question>,
+    on_event: Callback<Event>,
+    dismiss: impl Fn() + Copy + Send + Sync + 'static,
+) -> impl IntoView {
     let element = NodeRef::<leptos::html::Dialog>::new();
     super::show_modal(element);
-    // Closing before the element goes returns the focus to what had it.
+    close_with_owner(element);
+    let key = move |key: &str| {
+        let escape = key == "Escape";
+        if escape {
+            dismiss();
+        }
+        escape
+    };
+    view! {
+        <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn dna-prompt" node_ref=element role="alertdialog" data-dnacalc=place
+            aria-labelledby=format!("{name}-title") aria-describedby=format!("{name}-text")
+            on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); dismiss(); }
+            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                // The form has seen its own keys. This is for a key beside it.
+                event.stop_propagation();
+                if key(&event.key()) {
+                    event.prevent_default();
+                }
+            }
+            on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
+            <h2 id=format!("{name}-title")>{APPLICATION}</h2>
+            {question::view(question, Handle::default(), None, on_event, key)}
+        </dialog>
+    }
+}
+
+/// Closing before the element goes returns the focus to what had it.
+fn close_with_owner(element: NodeRef<leptos::html::Dialog>) {
     on_cleanup(move || {
         if let Some(dialog) = element.try_get_untracked().flatten() {
             dialog.close();
         }
     });
-    view! {
-        <dialog class="dna-workbook-dialog dna-dialog dna-prompt" node_ref=element role="alertdialog" data-dnacalc="delete-sheet"
-            aria-labelledby="dna-delete-title" aria-describedby="dna-delete-text"
-            on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); session.cancel(); }
-            on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                event.stop_propagation();
-                if event.key() == "Escape" {
-                    event.prevent_default();
-                    session.cancel();
-                }
-            }
-            on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
-            <h2 id="dna-delete-title">{APPLICATION}</h2>
-            <div id="dna-delete-text">
-                <p>{text}</p>
-                // A view may still have to ask the workbook, so its sentence can come a moment later.
-                {move || sheet_uses(session, sheet).into_iter()
-                    .map(|says| view! { <p data-dnacalc="delete-sheet-use">{says}</p> }).collect_view()}
-            </div>
-            <footer>
-                <button type="button" autofocus data-default="" data-dnacalc="delete-sheet-yes"
-                    on:click=move |_| session.apply_review()>"Delete"</button>
-                <button type="button" data-dnacalc="delete-sheet-no" on:click=move |_| session.cancel()>"Cancel"</button>
-            </footer>
-        </dialog>
-    }
 }
 
-/// The modal element both prompts share.
+/// What a prompt shows and hears.
+pub(super) struct Drawn<E, K> {
+    pub(super) kind: &'static str,
+    pub(super) position: Option<PromptPosition>,
+    pub(super) question: Signal<Question>,
+    pub(super) handle: Handle,
+    pub(super) icon: Option<ViewFn>,
+    pub(super) on_event: E,
+    /// Whether it took a key that is neither Enter nor Escape.
+    pub(super) key: K,
+}
+
+/// The modal element that every prompt shares. The question gets the prompt's error below its fields.
 pub(super) fn frame(
     asked: Asked,
-    kind: &'static str,
-    title: Option<String>,
-    position: Option<PromptPosition>,
-    dismiss: impl Fn() + Copy + 'static,
-    key: impl Fn(&str) -> bool + 'static,
-    body: impl IntoView,
+    drawn: Drawn<impl Fn(Event) + Send + Sync + 'static, impl Fn(&str) -> bool + Copy + Send + Sync + 'static>,
+    dismiss: impl Fn() + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
+    let Drawn { kind, position, question, handle, icon, on_event, key } = drawn;
     // A box that takes picked cells leaves the worksheet in reach.
     let picks = asked.kinds.is_some();
     if picks {
@@ -226,68 +273,90 @@ pub(super) fn frame(
     } else {
         super::show_modal(asked.element);
     }
-    // Closing before the element goes returns the focus to what had it.
-    on_cleanup(move || {
-        if let Some(dialog) = asked.element.try_get_untracked().flatten() {
-            dialog.close();
+    close_with_owner(asked.element);
+    let question = Signal::derive(move || {
+        let mut question = question.get();
+        question.after.extend(asked.error.get().map(|text| (text, marks([("role", "alert")]))));
+        question
+    });
+    let key = move |pressed: &str| {
+        if pressed == "Escape" {
+            dismiss();
+            return true;
         }
-    });
-    let place = position.map(|PromptPosition { left, top }| {
-        format!("margin: 0; inset-inline-start: {left}pt; inset-block-start: {top}pt;")
-    });
+        key(pressed)
+    };
+    // Single properties: the page's policy allows no style attribute.
+    let margin = position.map(|_| "0");
+    let left = position.map(|position| format!("{}pt", position.left));
+    let top = position.map(|position| format!("{}pt", position.top));
     view! {
-        <dialog class="dna-workbook-dialog dna-dialog dna-prompt" class:dna-prompt-picks=picks node_ref=asked.element style=place
+        <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn dna-prompt" class:dna-prompt-picks=picks node_ref=asked.element
+            style:margin=margin style:inset-inline-start=left style:inset-block-start=top
             data-dnacalc="macro-prompt" data-prompt=kind data-surface=asked.id.0.to_string() data-dna-action-field
             aria-labelledby="dna-prompt-title" aria-describedby="dna-prompt-text"
             on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); dismiss(); }
             on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                // The question owns the keyboard: the shell and the grid see none of its keys.
+                // The question owns the keyboard: the shell and the grid see none of its keys. The form has seen
+                // its own; this is for a key beside it.
                 event.stop_propagation();
-                if event.is_composing() || event.ctrl_key() || event.meta_key() {
-                    return;
-                }
-                if event.key() == "Escape" {
-                    event.prevent_default();
-                    dismiss();
-                } else if key(&event.key()) {
+                if !(event.is_composing() || event.ctrl_key() || event.meta_key()) && key(&event.key()) {
                     event.prevent_default();
                 }
             }
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
-            <h2 id="dna-prompt-title">{title.unwrap_or_else(|| APPLICATION.into())}</h2>
-            {body}
-            {move || asked.error.get().map(|text| view! { <p class="dna-dialog-message" role="alert">{text}</p> })}
+            <h2 id="dna-prompt-title">{move || question.with(|question| question.title.clone())}</h2>
+            {question::view(question, handle, icon, Callback::new(on_event), key)}
         </dialog>
     }
 }
 
+/// The question's own text, which describes the dialog.
+pub(super) fn asks(text: impl Into<String>) -> (String, Vec<(String, String)>) {
+    (text.into(), marks([("id", "dna-prompt-text")]))
+}
+
+pub(super) fn choice(id: impl Into<String>, caption: impl Into<String>) -> Button {
+    let id = id.into();
+    Button { caption: caption.into(), marks: marks([("data-prompt-button", &id)]), id, ..Button::default() }
+}
+
+const HELP: &str = "help";
+
 /// The Help button of a prompt given a help file: a page cannot open that file, so it names the topic.
-fn help_button(topic: Option<HelpTopic>) -> impl IntoView {
-    let shown = RwSignal::new(false);
-    topic.map(|HelpTopic { file, context }| view! {
-        <button type="button" data-prompt-help on:click=move |_| shown.set(true)>"Help"</button>
-        {move || shown.get().then(|| view! {
-            <p class="dna-dialog-status" role="status">{format!("See topic {context} of {file}.")}</p>
-        })}
-    })
+fn add_help(question: &mut Question, topic: Option<&HelpTopic>, shown: bool) {
+    let Some(HelpTopic { file, context }) = topic else { return };
+    question.buttons.push(Button { id: HELP.into(), caption: "Help".into(), marks: marks([("data-prompt-help", "")]), ..Button::default() });
+    if shown {
+        question.after.push((format!("See topic {context} of {file}."), marks([("role", "status")])));
+    }
 }
 
 /// A confirmation the host needs. Escape takes its last choice, which is always to stop.
 fn alert_box(asked: Asked, Alert { text, choices, default, .. }: Alert) -> impl IntoView {
     let choose = move |code: i32| asked.answer(SurfaceAnswer::Choice(code));
     let stop = choices.last().map(|choice| choice.code);
-    let dismiss = move || {
-        if let Some(code) = stop {
+    let question = Question {
+        title: APPLICATION.into(),
+        texts: vec![asks(text)],
+        default: choices.iter().position(|choice| choice.code == default).unwrap_or_default(),
+        buttons: choices.into_iter().map(|AlertChoice { code, label }| choice(code.to_string(), label)).collect(),
+        ..Question::default()
+    };
+    let on_event = move |event| {
+        if let Event::Pressed { id } = event
+            && let Ok(code) = id.parse()
+        {
             choose(code);
         }
     };
-    let choices = choices.into_iter().map(|AlertChoice { code, label }| view! {
-        <button type="button" data-prompt-button=code.to_string() autofocus=code == default
-            data-default=(code == default).then_some("") on:click=move |_| choose(code)>{label}</button>
-    }).collect_view();
-    frame(asked, "alert", None, None, dismiss, |_| false, view! {
-        <p id="dna-prompt-text">{text}</p>
-        <footer>{choices}</footer>
+    let drawn = Drawn {
+        kind: "alert", position: None, question: Signal::stored(question), handle: Handle::default(), icon: None, on_event, key: |_: &str| false,
+    };
+    frame(asked, drawn, move || {
+        if let Some(code) = stop {
+            choose(code);
+        }
     })
 }
 
@@ -301,9 +370,28 @@ fn msg_box(
     help: Option<HelpTopic>,
 ) -> impl IntoView {
     let choose = move |code: i32| asked.answer(SurfaceAnswer::Button(code));
-    let dismiss = move || {
-        if let Some(code) = dismissal(buttons) {
-            choose(code);
+    let default = usize::from(default_button.max(1)) - 1;
+    let topic = RwSignal::new(false);
+    let question = Signal::derive(move || {
+        let mut question = Question {
+            title: title.clone().unwrap_or_else(|| APPLICATION.into()),
+            icon: shown.is_some(),
+            texts: vec![asks(text.clone())],
+            buttons: buttons.results().iter().map(|code| {
+                let (caption, key) = button(*code);
+                Button { key, ..choice(code.to_string(), caption) }
+            }).collect(),
+            default: if default < buttons.results().len() { default } else { 0 },
+            ..Question::default()
+        };
+        add_help(&mut question, help.as_ref(), topic.get());
+        question
+    });
+    let on_event = move |event| {
+        let Event::Pressed { id } = event else { return };
+        match id.parse() {
+            Ok(code) => choose(code),
+            Err(_) => topic.set(true),
         }
     };
     let key = move |key: &str| {
@@ -313,60 +401,32 @@ fn msg_box(
         }
         code.is_some()
     };
-    let default = usize::from(default_button.max(1)) - 1;
-    let default = if default < buttons.results().len() { default } else { 0 };
-    let choices = buttons.results().iter().copied().enumerate().map(|(index, code)| {
-        let (caption, key) = button(code);
-        let (first, rest) = caption.split_at(usize::from(key.is_some()));
-        view! {
-            <button type="button" data-prompt-button=code.to_string() autofocus=index == default
-                data-default=(index == default).then_some("") on:click=move |_| choose(code)>
-                {(!first.is_empty()).then(|| view! { <u>{first}</u> })}{rest}
-            </button>
+    let icon = shown.map(icon).map(|(name, label, mark)| ViewFn::from(move || view! {
+        <span class="dna-prompt-icon" data-prompt-icon=name role="img" aria-label=label>{mark}</span>
+    }));
+    let drawn = Drawn { kind: "msgbox", position: None, question, handle: Handle::default(), icon, on_event, key };
+    frame(asked, drawn, move || {
+        if let Some(code) = dismissal(buttons) {
+            choose(code);
         }
-    }).collect_view();
-    frame(asked, "msgbox", title, None, dismiss, key, view! {
-        <div class="dna-prompt-body">
-            {shown.map(icon).map(|(name, label, mark)| view! {
-                <span class="dna-prompt-icon" data-prompt-icon=name role="img" aria-label=label>{mark}</span>
-            })}
-            <p id="dna-prompt-text">{text}</p>
-        </div>
-        <footer>{choices}{help_button(help)}</footer>
     })
 }
 
 /// The message box over an `Application.InputBox` that did not take its entry. The entry stays, selected.
-fn wrong_entry(asked: Asked, text: &'static str, field: NodeRef<leptos::html::Input>) -> impl IntoView {
-    let element = NodeRef::<leptos::html::Dialog>::new();
-    super::show_modal(element);
-    let close = move || {
-        // Nothing behind an open modal dialog takes the focus.
-        if let Some(dialog) = element.get_untracked() {
-            dialog.close();
-        }
-        asked.wrong.set(None);
-        if let Some(field) = field.get_untracked() {
-            let _ = field.focus();
-            field.select();
-        }
+fn wrong_entry(asked: Asked, text: &'static str, handle: Handle) -> impl IntoView {
+    let question = Question {
+        title: APPLICATION.into(),
+        texts: vec![(text.into(), marks([("id", "dna-entry-text")]))],
+        buttons: vec![Button { id: "ok".into(), caption: "OK".into(), ..Button::default() }],
+        ..Question::default()
     };
-    view! {
-        <dialog class="dna-workbook-dialog dna-dialog dna-prompt" node_ref=element role="alertdialog" data-dnacalc="entry-message"
-            aria-labelledby="dna-entry-title" aria-describedby="dna-entry-text"
-            on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); close(); }
-            on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                event.stop_propagation();
-                if event.key() == "Escape" {
-                    event.prevent_default();
-                    close();
-                }
-            }>
-            <h2 id="dna-entry-title">{APPLICATION}</h2>
-            <p id="dna-entry-text">{text}</p>
-            <footer><button type="button" autofocus data-default="" on:click=move |_| close()>"OK"</button></footer>
-        </dialog>
-    }
+    let close = move || {
+        asked.wrong.set(None);
+        // Nothing behind an open modal dialog takes the focus, and this one goes first.
+        request_animation_frame(move || handle.focus(ENTRY));
+    };
+    let on_event = Callback::new(move |event| if let Event::Pressed { .. } = event { close() });
+    alert_dialog("entry-message", "dna-entry", Signal::stored(question), on_event, close)
 }
 
 fn input_box(
@@ -378,42 +438,50 @@ fn input_box(
     help: Option<HelpTopic>,
     kinds: Option<u16>,
 ) -> impl IntoView {
-    let field = NodeRef::<leptos::html::Input>::new();
-    // VBA shows the default selected, so typing replaces it.
-    Effect::new(move |_| {
-        if let Some(field) = field.get() {
-            field.select();
-        }
-    });
+    const OK: &str = "ok";
+    let entry = RwSignal::new(default);
+    let topic = RwSignal::new(false);
+    let handle = Handle::default();
     let cancel = move || asked.answer(SurfaceAnswer::Cancelled);
-    let submit = move |event: leptos::ev::SubmitEvent| {
-        event.prevent_default();
-        if let Some(field) = field.get_untracked() {
-            let text = field.value();
-            asked.answer(SurfaceAnswer::Value(if kinds.is_some() { PromptValue::Entry(text) } else { PromptValue::Text(text) }));
-        }
-    };
     if let Some(mask) = kinds {
         crate::range_pick::start(asked.session, asked.element, move |reference| {
-            if let Some(field) = field.get_untracked() {
-                field.set_value(&if mask & 8 != 0 { reference } else { format!("={reference}") });
-                let _ = field.focus();
-            }
+            entry.set(if mask & 8 != 0 { reference } else { format!("={reference}") });
+            handle.focus(ENTRY);
         });
     }
+    let question = Signal::derive(move || {
+        let mut question = Question {
+            title: title.clone().unwrap_or_else(|| APPLICATION.into()),
+            texts: vec![asks(prompt.clone())],
+            entry: Some(Field {
+                value: Value::Text(entry.get()),
+                marks: marks([("data-prompt-text", ""), ("aria-labelledby", "dna-prompt-text")]),
+                ..Field::default()
+            }),
+            buttons: vec![choice(OK, "OK"), choice(CANCEL, "Cancel")],
+            ..Question::default()
+        };
+        add_help(&mut question, help.as_ref(), topic.get());
+        question
+    });
+    let on_event = move |event| match event {
+        Event::Changed { value: Value::Text(text), .. } => entry.set(text),
+        Event::Pressed { id } => match id.as_str() {
+            OK => {
+                let text = entry.get_untracked();
+                asked.answer(SurfaceAnswer::Value(if kinds.is_some() { PromptValue::Entry(text) } else { PromptValue::Text(text) }));
+            }
+            CANCEL => cancel(),
+            _ => topic.set(true),
+        },
+        _ => {}
+    };
     let kind = if kinds.is_some() { "application-input" } else { "inputbox" };
-    frame(asked, kind, title, position, cancel, |_| false, view! {
-        <form on:submit=submit>
-            <p id="dna-prompt-text">{prompt}</p>
-            <input type="text" node_ref=field data-prompt-text aria-labelledby="dna-prompt-text" autofocus value=default/>
-            {move || asked.wrong.get().map(|text| wrong_entry(asked, text, field))}
-            <footer>
-                <button type="submit" data-prompt-button="ok" data-default="">"OK"</button>
-                <button type="button" data-prompt-button="cancel" on:click=move |_| cancel()>"Cancel"</button>
-                {help_button(help)}
-            </footer>
-        </form>
-    })
+    let drawn = Drawn { kind, position, question, handle, icon: None, on_event, key: |_: &str| false };
+    view! {
+        {frame(asked, drawn, cancel)}
+        {move || asked.wrong.get().map(|text| wrong_entry(asked, text, handle))}
+    }
 }
 
 #[cfg(test)]

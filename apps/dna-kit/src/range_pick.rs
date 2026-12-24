@@ -132,8 +132,9 @@ pub fn start(session: Session, dialog: NodeRef<leptos::html::Dialog>, write: imp
             dragging.set_value(false);
             return;
         }
+        // A message box over the question has its own mouse and keys.
         let Some(target) = target.filter(|target| {
-            !shown_in.contains(Some(target)) && target.closest(".dna-sheet-scrollbar").ok().flatten().is_none()
+            !shown_in.contains(Some(target)) && target.closest(".dna-sheet-scrollbar, dialog:modal").ok().flatten().is_none()
         }) else {
             return;
         };

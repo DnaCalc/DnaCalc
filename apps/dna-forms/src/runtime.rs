@@ -481,6 +481,12 @@ impl Board {
         Ok(Some(self.runtime.ask("Focused")?).filter(|name| !name.is_empty()))
     }
 
+    /// Whether the control with the focus has its list open, which then takes the keys.
+    pub fn list_open(&self) -> Result<bool> {
+        self.choose()?;
+        Ok(!self.runtime.ask("ListOpen")?.is_empty())
+    }
+
     /// A text field that gets the focus has its whole text chosen, so that typing replaces it.
     pub fn focus(&mut self, id: &str) -> Result<Vec<Event>> {
         self.focus_at(id, (0, -1))
@@ -828,13 +834,16 @@ mod tests {
         Control { caption: id.into(), ..Control::new(id, kind, Place { x, y, w, h }) }
     }
 
+    fn rows(rows: &[&str]) -> Vec<Vec<String>> {
+        rows.iter().map(|row| row.split('|').map(String::from).collect()).collect()
+    }
+
     fn sample() -> Form {
         let choice = |id: &str, y: f64, on: bool| Control {
             parent: Some("kind".into()),
             value: Value::Flag(Some(on)),
             ..control(id, Kind::Choice { group: "kind".into() }, 6.0, y, 70.0, 15.0)
         };
-        let rows = |rows: &[&str]| rows.iter().map(|row| row.split('|').map(String::from).collect()).collect();
         Form {
             title: "Sample".into(),
             width: 300.0,
@@ -1000,6 +1009,34 @@ mod tests {
         let form = Form { width: 100.0, height: 60.0, controls: vec![field], ..Form::default() };
         let board = Board::open(&form, Look::default()).unwrap();
         assert_eq!((board.focused().unwrap().as_deref(), board.selection().unwrap()), (Some("percent"), Some((0, 3))));
+    }
+
+    #[test]
+    fn an_open_list_says_so() {
+        let palette = |drop| Kind::Palette {
+            columns: 2, automatic: "Automatic".into(), automatic_color: 0, none: String::new(), more: String::new(), drop,
+        };
+        let colors = |id, drop, x| Control { items: rows(&["Colors", "FF0000|Red"]), ..control(id, palette(drop), x, 9.0, 80.0, 18.0) };
+        let list = Control { items: rows(&["red", "green"]), ..control("drop", Kind::Drop, 100.0, 9.0, 80.0, 18.0) };
+        let form = Form {
+            width: 300.0,
+            height: 200.0,
+            controls: vec![colors("box", true, 9.0), list, colors("open", false, 200.0)],
+            ..Form::default()
+        };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        const F4: i16 = 115;
+        const ESCAPE: i16 = 27;
+        for id in ["box", "drop"] {
+            board.focus(id).unwrap();
+            assert!(!board.list_open().unwrap(), "{id}");
+            board.key("keydown", F4, 0).unwrap();
+            assert!(board.list_open().unwrap(), "{id}");
+            board.key("keydown", ESCAPE, 0).unwrap();
+            assert!(!board.list_open().unwrap(), "{id}");
+        }
+        board.focus("open").unwrap();
+        assert!(!board.list_open().unwrap());
     }
 
     #[test]

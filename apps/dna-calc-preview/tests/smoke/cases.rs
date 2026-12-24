@@ -20291,7 +20291,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-prompt=msgbox] h2", "Figures")),
             Action::Wait(Check::Js(
                 "the box shows its text, icon and buttons, and its second button is the default",
-                "document.querySelector('#dna-prompt-text').textContent === 'Keep the figures?\\r\\nThey are not saved.' && !!document.querySelector('[data-prompt-icon=question]') && [...document.querySelectorAll('[data-prompt=msgbox] footer button')].map(b => b.textContent).join() === 'Yes,No,Cancel' && document.activeElement.dataset.promptButton === '7'",
+                "document.querySelector('#dna-prompt-text').textContent === 'Keep the figures?\\nThey are not saved.' && !!document.querySelector('[data-prompt-icon=question]') && [...document.querySelectorAll('[data-prompt=msgbox] [data-prompt-button]')].map(b => b.textContent).join() === 'Yes,No,Cancel' && document.activeElement.dataset.promptButton === '7'",
             )),
             Action::Wait(Check::Text("[data-cell=B2]", "1")),
             Action::Wait(Check::Text("[data-cell=B3]", "")),
@@ -20574,11 +20574,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
             Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Js("the palette opens on No Color with six rows of theme colors and a row of standard ones", r#"(() => {
-                const dialog = document.querySelector("[data-dialog='tab-color']");
-                const rows = [...dialog.querySelectorAll('.dna-dialog-swatches')].map(row => row.children.length).join('|');
-                return rows === '60|10' && dialog.querySelector("input[value='none']").checked;
+                const colors = document.querySelector("[data-field='tab-color.color']");
+                const theme = [...colors.options].filter(option => option.value.startsWith('theme:')).length;
+                return theme === 60 && colors.options.length === 71 && colors.value === 'none';
             })()"#)),
-            Action::Click("[data-dialog='tab-color'] input[title='Accent 6, Lighter 60%']"),
+            Action::Wait(Check::Js("a theme color is chosen", r#"(() => {
+                const colors = document.querySelector("[data-field='tab-color.color']");
+                colors.value = [...colors.options].find(option => option.text === 'Accent 6, Lighter 60%').value;
+                colors.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+            })()"#)),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("the selected tab is washed with the theme color", r#"(() => {
                 const tab = document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)");
@@ -20594,20 +20599,20 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(2)", false),
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
             Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
-            Action::Click("[data-dialog='tab-color'] input[title='Dark Blue']"),
+            Action::Choose("[data-field='tab-color.color']", "002060"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-of-type(2)", "data-tab-color", "light")),
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
             Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
-            Action::Wait(Check::Js("the palette opens on the tab's own color", r#"document.querySelector("[data-dialog='tab-color'] input[title='Accent 6, Lighter 60%']").checked"#)),
+            Action::Wait(Check::Js("the palette opens on the tab's own color", r#"document.querySelector("[data-field='tab-color.color']").selectedOptions[0]?.text === 'Accent 6, Lighter 60%'"#)),
             Action::Wait(Check::Js("More Colors takes any color", r##"(() => {
                 const more = document.querySelector("[data-field-more='tab-color.color']");
                 more.value = '#12ab3f';
                 more.dispatchEvent(new Event('input', { bubbles: true }));
                 return true;
             })()"##)),
-            Action::Wait(Check::Rendered("[data-dialog='tab-color'] input[value='12AB3F']", true)),
+            Action::Wait(Check::Value("[data-field='tab-color.color']", "12AB3F")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("the tab has the custom color", r##"document.querySelector("[aria-label='Worksheets'] button:nth-of-type(1)").style.getPropertyValue('--dna-tab-color') === '#12AB3F'"##)),
             Action::KeyChord("\u{e009}", "z"),
@@ -20617,7 +20622,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
             Action::Click("[data-dnacalc='worksheet-tab-menu'] [data-command='classic.tab-color']"),
             Action::Wait(Check::Rendered("[data-dialog='tab-color'][data-dialog-ready='true']", true)),
-            Action::Click("[data-dialog='tab-color'] input[value='none']"),
+            Action::Choose("[data-field='tab-color.color']", "none"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("No Color clears this tab and leaves the other", r#"(() => {
                 const tabs = document.querySelectorAll("[aria-label='Worksheets'] button[data-worksheet-slot]");
@@ -22698,7 +22703,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node-open='TabHome.GroupFont.FontColorPicker']"),
             Action::Click("[data-node='TabHome.GroupFont.FontColorPicker.FontColorMoreColorsDialogExcel']"),
             Action::Wait(Check::Rendered("[data-dialog='font-colors'][data-dialog-ready='true']", true)),
-            Action::Click("[data-field='colors.color'] input[value='C00000']"),
+            Action::Choose("[data-field='colors.color']", "C00000"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Js("C3 has dark red text",
                 "getComputedStyle(document.querySelector('[data-cell=C3]')).color === 'rgb(192, 0, 0)'")),

@@ -7,7 +7,7 @@
 // controls' values to A1:A6 and unloads the form, and the macro then writes B1. TextBox1's BeforeUpdate keeps the focus
 // while the box is empty (Cancel), its Exit writes B2, and a double click on a ListBox1 row writes B3.
 // With pages.xlsm (Excel's saved form with one of every control) it turns a MultiPage page, a TabStrip tab and a
-// SpinButton, whose handlers write A1:A3, and closes with CommandButton1.
+// SpinButton, whose handlers write A1:A3, holds the SpinButton's arrow down, and closes with CommandButton1.
 // With messages.xlsm (not with --dnacalc) the form's code asks with a MsgBox while it is created and in a click.
 import { spawn } from "node:child_process";
 import { resolve, join, basename } from "node:path";
@@ -127,7 +127,8 @@ async function closedWith(addresses, expected) {
   const values = [];
   for (const address of addresses) values.push(`${address}=${await cell(address)}`);
   console.log("cells:", values.join(" "));
-  if (values.join(" ") !== expected) throw new Error(`expected ${expected}`);
+  const said = values.join(" ");
+  if (expected instanceof RegExp ? !expected.test(said) : said !== expected) throw new Error(`expected ${expected}`);
 }
 
 // Select the box's whole text and copy it: it must be on the browser's clipboard. The text stays in the box.
@@ -202,9 +203,15 @@ async function drawnPages() {
   await press(56, 163);
   await press(227, 164);
   await press(307, 80);
+  // Held, the arrow repeats: first after five times Delay (50 ms), then after each. A release ends it.
+  const arrow = await place(307, 80);
+  await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...arrow, button: "left", clickCount: 1 });
+  await page.sleep(900);
+  await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...arrow, button: "left", clickCount: 1 });
+  await page.sleep(400);
   await shot("02-drawn-pages-used.png");
   await press(318, 18);
-  await closedWith(["A1", "A2", "A3", "B1"], "A1=page Page2 A2=tab 1 A3=spin 1 B1=after");
+  await closedWith(["A1", "A2", "A3", "B1"], /^A1=page Page2 A2=tab 1 A3=spin ([4-9]|1[0-6]) B1=after$/);
 }
 
 async function shown(name) {
