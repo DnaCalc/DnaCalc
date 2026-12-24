@@ -1,4 +1,5 @@
 //! Declaration data for the existing conditional worksheet functions.
+use super::ContextFacility as Uses;
 use super::{
     ArgumentDemand, ArgumentGroups, Availability, EntryClass, EntryKind, FunctionId, Notation,
     Parameter, ResultForm, WorksheetDeclaration,
@@ -135,11 +136,11 @@ const fn conditional(
     WorksheetDeclaration {
         localized_names: None,
         context_facilities: Some(&[
-            super::ContextFacility::NumericMode,
-            super::ContextFacility::Cells,
-            super::ContextFacility::Host,
-            super::ContextFacility::Environment,
-            super::ContextFacility::NumberSeparators,
+            Uses::NumericMode,
+            Uses::Cells,
+            Uses::Environment,
+            Uses::NumberSeparators,
+            Uses::Host,
         ]),
         id,
         spelling,

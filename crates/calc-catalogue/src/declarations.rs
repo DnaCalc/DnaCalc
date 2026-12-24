@@ -1117,7 +1117,7 @@ pub struct LocalizedDisplayName {
 /// A service a kernel may use when it evaluates a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextFacility {
-    /// Selection of the calculation's numeric mode.
+    /// The numeric mode the calculation's arithmetic rounds under, its processor model included.
     NumericMode,
     /// Access to cell and reference values.
     Cells,
@@ -1125,9 +1125,10 @@ pub enum ContextFacility {
     Random,
     /// Conversion between reference text and references.
     ReferenceText,
-    /// Workbook, worksheet or application environment facts.
+    /// The calculation's environment: the region text is read and written in, the date system, the
+    /// clock (a date written without its year is read with this year's) and the compatibility version.
     Environment,
-    /// Decimal and grouping separators.
+    /// The decimal and grouping separators, the environment's or those given alone.
     NumberSeparators,
     /// Dispatch to a host service.
     Host,
@@ -1139,6 +1140,9 @@ pub enum ContextFacility {
     /// The entry may end that week start, and never reads it or leaves another (EDATE and EOMONTH). A
     /// formula that calls one leaves other formulas what a fresh pass gives them.
     WeekReset,
+    /// The sheet's transition formula evaluation option ("Lotus evaluation"): text counts as 0 and
+    /// logicals are numbers.
+    LotusEvaluation,
 }
 
 /// Data for a worksheet function whose executable kernel is attached by the caller.
@@ -1146,7 +1150,8 @@ pub enum ContextFacility {
 pub struct WorksheetDeclaration {
     /// `None` means translated names have not been recorded for this entry.
     pub localized_names: Option<&'static [LocalizedDisplayName]>,
-    /// `None` means the complete set of facilities has not been classified.
+    /// Every facility the kernel may use, `Some(&[])` when none. Builds with debug assertions refuse any
+    /// other (`calc-func/src/declared.rs`). `None` for an entry that calc-func runs no kernel for.
     pub context_facilities: Option<&'static [ContextFacility]>,
     /// The entry's stable catalogue identity.
     pub id: FunctionId,

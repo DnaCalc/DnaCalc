@@ -1,4 +1,5 @@
 //! Declaration data moved from the existing CalcFunc catalogue.
+use super::ContextFacility as Uses;
 use super::{ArgumentDemand, FunctionId, Notation, Parameter, WorksheetDeclaration};
 use calc_value::CallableArityShape;
 const R: super::ParameterClass = super::ParameterClass::ValueOrReference;
@@ -13,7 +14,7 @@ pub const SURFACE: &str = "_EUROTOOL.EUROCONVERT";
 /// Worksheet declarations in this family's member order.
 pub const ENTRIES: &[WorksheetDeclaration] = &[WorksheetDeclaration {
     localized_names: None,
-    context_facilities: None,
+    context_facilities: Some(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators]),
     id: EUROCONVERT,
     spelling: SURFACE,
     notation: Notation::Call,

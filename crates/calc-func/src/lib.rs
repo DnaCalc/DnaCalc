@@ -63,6 +63,7 @@ mod catalogue;
 mod coerce;
 mod cube;
 mod decimal;
+mod declared;
 mod fetch;
 mod file_prefix;
 mod float_status;

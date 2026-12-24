@@ -14,7 +14,7 @@ pub const IFNA: FunctionId = FunctionId::new(CODE, 2);
 pub const ENTRIES: &[WorksheetDeclaration] = &[
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: None,
+        context_facilities: Some(&[]),
         id: IFERROR,
         spelling: "IFERROR",
         notation: Notation::Call,
@@ -35,7 +35,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     .with_three_d(super::ThreeD::new(None, None, Some(&[0])).value_arguments(&[1])),
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: None,
+        context_facilities: Some(&[]),
         id: IFNA,
         spelling: "IFNA",
         notation: Notation::Call,
