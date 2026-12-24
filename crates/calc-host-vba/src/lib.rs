@@ -92,6 +92,8 @@ struct VbaAutomationHost {
     /// where its platform keeps files (a download in the browser, a file on the desktop).
     files: std::cell::RefCell<Vec<(String, Vec<u8>)>>,
     view_requests: std::cell::RefCell<Option<Vec<calc_skin::ViewRequest>>>,
+    /// Whether `Application.DisplayAlerts` was on when the running command began.
+    alerts_were_on: Cell<bool>,
     worksheet_controls: BTreeMap<SheetId, Vec<String>>,
 }
 
@@ -103,6 +105,7 @@ impl VbaAutomationHost {
             owner: Default::default(),
             files: Default::default(),
             view_requests: Default::default(),
+            alerts_were_on: Cell::new(false),
             worksheet_controls,
         }
     }
