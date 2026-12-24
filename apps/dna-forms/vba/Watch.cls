@@ -10,6 +10,7 @@ Private WithEvents D As MSForms.ComboBox
 Private WithEvents S As MSForms.SpinButton
 Private WithEvents P As MSForms.TabStrip
 Private WithEvents K As CalcFormsExtra.ColorPalette
+Private WithEvents M As CalcFormsExtra.MenuList
 
 Public Sub OnText(ByVal X As MSForms.TextBox)
     Set T = X
@@ -37,6 +38,9 @@ Public Sub OnArrows(ByVal X As MSForms.SpinButton)
 End Sub
 Public Sub OnStrip(ByVal X As MSForms.TabStrip)
     Set P = X
+End Sub
+Public Sub OnMenu(ByVal X As CalcFormsExtra.MenuList)
+    Set M = X
 End Sub
 Public Sub OnPalette(ByVal X As CalcFormsExtra.ColorPalette)
     Set K = X
@@ -88,4 +92,16 @@ Private Sub K_Change()
 End Sub
 Private Sub K_MoreClick()
     Note K.Name, "press", ""
+End Sub
+Private Sub M_Chosen(ByVal Key As String)
+    Note M.Name, "chosen", Key
+End Sub
+Private Sub M_Submenu(ByVal Key As String, ByVal Top As Single, ByVal ByPointer As Boolean)
+    Note M.Name, "submenu", IIf(ByPointer, "1", "0") & "," & CStr(CLng(Top * 100)) & "," & Key
+End Sub
+Private Sub M_SubmenuLeft()
+    Note M.Name, "submenuleft", ""
+End Sub
+Private Sub M_Leave(ByVal Way As Long)
+    Note M.Name, "leave", CStr(Way)
 End Sub
