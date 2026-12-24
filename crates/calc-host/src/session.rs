@@ -230,6 +230,8 @@ pub enum SkinIntent {
     SetCalcMode(CalcMode),
     /// Sets `Application.CalculateBeforeSave` (dc-oxh8w.53).
     SetCalculateBeforeSave(bool),
+    /// Calculates under this numeric mode from now on, and every formula again when it is another one.
+    SetNumericMode(calc_doc_model::value::NumericMode),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
     /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
@@ -2263,6 +2265,15 @@ impl HostSession {
             }
             SkinIntent::SetCalculateBeforeSave(on) => {
                 self.host.options.calculate_before_save = Some(on);
+                Ok(())
+            }
+            SkinIntent::SetNumericMode(mode) => {
+                if self.host.options.numeric != mode {
+                    self.host.revoke_calculation_handles();
+                    self.host.options.numeric = mode;
+                    calculate_full(&mut self.host);
+                    self.recalculate(&mut receipt);
+                }
                 Ok(())
             }
             SkinIntent::SetDisplayedPrecision => self.set_displayed_precision(&mut receipt),

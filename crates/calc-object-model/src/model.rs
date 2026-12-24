@@ -161,6 +161,11 @@ pub trait ObjectModel {
     fn get_dynamic_property(&self, _target: &ObjectRef, _name: &str) -> Option<Result<AutoValue, AutoError>> {
         None
     }
+    /// The members `target` has beside those of its interface in the type library: properties of the host's own,
+    /// which only a late-bound client reaches, by name.
+    fn own_members(&self, _target: &ObjectRef) -> &'static [Member] {
+        &[]
+    }
     /// Perform `call` on `target`. An object result represents one acquisition. The projection
     /// releases it when its wrapper dies, or immediately if the result is discarded or cannot
     /// be wrapped; a borrowed object argument is not a new acquisition.
