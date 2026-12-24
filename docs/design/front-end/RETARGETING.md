@@ -83,6 +83,10 @@ The Quick Access Toolbar and the toolbars of views are forms of the ribbon's but
 
 Two forms side by side (`file_page.rs` in `dna-shell`): what can be done with the file, and what is known of it or the options. The keys go through the buttons of both.
 
+### The print preview
+
+Its controls are one form beside the pages (`printing/controls.rs` in `dna-grid`). What a person entered stays with the preview until the worksheet has it. After a change the last pages stay on the screen, and the controls wait, until the new pages are there. The pages themselves are still page elements.
+
 ### Side panels
 
 A panel is a form as wide as its place in the dock (`pane_form.rs` in `dna-kit`). Its owner gives a function that places the controls in the room there is, and it runs again when the size changes. One that needs more height scrolls. `FormView` has `beside` for it: the form opens without the focus and gives it up when the focus goes elsewhere. Navigation and the PivotTable Fields use a list whose rows open and close (`Kind::Tree`, CalcForms' `TreeList`). What can be dragged says so with a mark on its page element, and so does each place that takes it, so a drag needs nothing from the form.
@@ -92,7 +96,7 @@ All forms share one drawing surface, and a form that has not changed does not dr
 ### What still draws with page elements, in the order to move it
 
 1. The formula bar, Name Box, sheet tabs and status bar.
-2. The print preview's controls and the view editor.
+2. The view editor.
 3. Menus with boxes to type in, outside the ribbon, and the icon in a message (the last `Kind::Hole`).
 
 The table under the painted grid goes when the painter's own layer answers the pointer, the keyboard, the cell editor and screen readers. The Notebook, Model map, Inspector and App views keep their page elements until one of them needs a second platform.
