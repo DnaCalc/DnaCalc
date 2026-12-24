@@ -2,10 +2,12 @@
 //!
 //! Excel asks this in three steps. Here one dialog holds them, over a preview of the first rows.
 
-use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::{BOX, Piece, known, picked};
+use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::{Area, Key};
 use calc_skin::{DateOrder, Interest, ModelChange, SplitColumn, TextSplit, query};
+use dna_forms::{Choose, Event, Kind as Drawn, Value as Shown};
 use leptos::prelude::*;
 
 const TYPE: FieldId = "text-to-columns.type";
@@ -56,7 +58,7 @@ pub(super) static FAMILY: Family = Family {
                     Choice::new("", "{none}"),
                 ])),
                 Field::new(BREAKS, "Cut after these num&bers of characters:", Kind::Edit { max_length: 255 }),
-                Field::new(PREVIEW, "", Kind::Custom),
+                Field::new(PREVIEW, "", Kind::Own(&CUT)),
                 Field::new(DESTINATION, "D&estination:", Kind::Edit { max_length: 255 }),
                 Field::new(REPLACE, "Re&place what is already there", Kind::Check),
             ],
@@ -80,7 +82,6 @@ pub(super) static FAMILY: Family = Family {
             dialog::say(session, reason);
         }
     },
-    custom: preview,
     commit: |_, _| Ok(Commit::Press(FINISH)),
     done: Family::no_done,
     modal: true,
@@ -91,6 +92,8 @@ struct Local {
     rows: RwSignal<Option<Watch<query::Cells>>>,
     /// How each field is read, the rest being general.
     reads: RwSignal<Vec<SplitColumn>>,
+    /// The first column in view.
+    from: RwSignal<usize>,
 }
 
 fn target(session: Session) -> Result<Target, String> {
@@ -104,6 +107,7 @@ fn target(session: Session) -> Result<Target, String> {
 fn begin(session: Session, target: &Target) {
     let local = session.local::<Local>();
     local.reads.set(Vec::new());
+    local.from.set(0);
     let Area(first, last) = target.areas[0];
     let last = Key(last.0, last.1, last.2.min(first.2 + ROWS - 1), last.3);
     local.rows.set(Some(session.watch(query::Cells { interest: Interest::Area(Area(first, last)) })));
@@ -192,43 +196,66 @@ fn reads() -> impl Iterator<Item = (SplitColumn, String)> {
         .chain([(SplitColumn::Skip, "Do not import (skip)".to_owned())])
 }
 
+/// How many columns are in view.
+const SHOWN: usize = 4;
+
 /// The first rows as they will be cut, under a choice for each column.
-fn preview(session: Session, _: FieldId) -> AnyView {
-    let chosen = session.local::<Local>().reads;
-    let rows = Memo::new(move |_| {
-        let split = dialog::read(session, split).and_then(Result::ok);
-        match (split, texts(session)) {
-            (Some(split), Live::Ready(texts)) => texts.iter().map(|text| split.fields(text)).collect::<Vec<_>>(),
-            _ => Vec::new(),
+static CUT: Own = Own {
+    hear: |session, event| {
+        let local = session.local::<Local>();
+        match event {
+            Event::Pressed { id } => local.from.update(|from| *from = if id == "later" { *from + SHOWN } else { from.saturating_sub(SHOWN) }),
+            event => {
+                let Some((id, row)) = picked(event) else { return };
+                let column = id.strip_prefix("read").and_then(|column| column.parse::<usize>().ok());
+                if let Some((column, (read, _))) = column.zip(reads().nth(row)) {
+                    local.reads.update(|reads| {
+                        if reads.len() <= column {
+                            reads.resize(column + 1, SplitColumn::General);
+                        }
+                        reads[column] = read;
+                    });
+                }
+            }
         }
-    });
-    let columns = Memo::new(move |_| rows.with(|rows| rows.iter().map(Vec::len).max().unwrap_or(0)));
-    view! {
-        <div class="dna-split-preview" role="group" aria-label="Data preview">
-            <table>
-                <thead><tr>{move || (0..columns.get()).map(|column| {
-                    let read = move || chosen.with(|reads| reads.get(column).copied().unwrap_or_default());
-                    view! {
-                        <th><select data-dnacalc="split-column" aria-label=format!("Format of column {}", column + 1)
-                            on:change=move |event| {
-                                let name = event_target_value(&event);
-                                if let Some((read, _)) = reads().find(|(read, _)| read_name(*read) == name) {
-                                    chosen.update(|reads| {
-                                        if reads.len() <= column { reads.resize(column + 1, SplitColumn::General); }
-                                        reads[column] = read;
-                                    });
-                                }
-                            }>
-                            {reads().map(|(one, label)| view! {
-                                <option value=read_name(one) selected=move || read() == one>{label}</option>
-                            }).collect_view()}
-                        </select></th>
-                    }
-                }).collect_view()}</tr></thead>
-                <tbody>{move || rows.get().into_iter().map(|fields| view! {
-                    <tr>{fields.into_iter().map(|field| view! { <td>{field}</td> }).collect_view()}</tr>
-                }).collect_view()}</tbody>
-            </table>
-        </div>
-    }.into_any()
-}
+    },
+    ..Own::drawn(|session| {
+        const WIDTH: f64 = 90.;
+        let mut piece = Piece::default();
+        let local = session.local::<Local>();
+        let split = dialog::read(session, split).and_then(Result::ok);
+        let rows: Vec<Vec<String>> = match (split, texts(session)) {
+            (Some(split), Live::Ready(texts)) => texts.iter().map(|text| split.fields(text)).collect(),
+            _ => Vec::new(),
+        };
+        let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+        // Another separator can leave fewer columns than the one in view.
+        let from = local.from.get().min(columns.saturating_sub(1) / SHOWN * SHOWN);
+        let chosen = local.reads.get();
+        let choices: Vec<_> = reads().collect();
+        for column in from..columns.min(from + SHOWN) {
+            let read = chosen.get(column).copied().unwrap_or_default();
+            let place = 3. + (column - from) as f64 * WIDTH;
+            let choice = piece.put(format!("read{column}"), Drawn::Drop, place, 0., WIDTH - 3., BOX);
+            choice.items = choices.iter().map(|(_, label)| vec![label.clone()]).collect();
+            choice.names = choices.iter().map(|(read, _)| read_name(*read).to_owned()).collect();
+            choice.value = Shown::Rows(choices.iter().position(|(one, _)| *one == read).into_iter().collect());
+            choice.marks = known("split-column");
+            choice.marks.push(("data-column".into(), (column + 1).to_string()));
+            choice.marks.push(("aria-label".into(), format!("Format of column {}", column + 1)));
+        }
+        let kind = Drawn::List { columns: vec![WIDTH; SHOWN], choose: Choose::One, marks: false };
+        let list = piece.put("rows", kind, 0., BOX + 3., SHOWN as f64 * WIDTH + dna_forms::SCROLL_BAR + 6., 96.);
+        list.items = rows.iter().map(|row| (from..from + SHOWN).map(|at| row.get(at).cloned().unwrap_or_default()).collect()).collect();
+        list.tab_stop = false;
+        list.marks = known("split-preview");
+        list.marks.push(("aria-label".into(), "Data preview".into()));
+        if columns > SHOWN {
+            let (mut x, y) = (0., BOX + 105.);
+            piece.button("earlier", "Earlier columns", &mut x, y).enabled = from > 0;
+            piece.button("later", "Later columns", &mut x, y).enabled = from + SHOWN < columns;
+            piece.text("which", &format!("Columns {} to {} of {columns}", from + 1, columns.min(from + SHOWN)), x, y + 4., false, 140.);
+        }
+        piece
+    })
+};

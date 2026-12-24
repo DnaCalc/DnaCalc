@@ -258,3 +258,63 @@ fn dc_2y7n7__texts_merged_cells_and_spilled_arrays_leave_no_room() {
     run(&mut book, clear(sheet));
     assert_eq!(cells(&book, sheet), excel("q7array", "array taken away"));
 }
+
+#[test]
+/// Native-only: opens a workbook that Excel saved.
+fn dc_2y7n7__a_field_is_sorted_by_the_values_of_one_column() {
+    const SCOPE: &str = "<reference field=\"4294967294\" count=\"1\" selected=\"0\"><x v=\"0\"/></reference><reference field=\"2\" count=\"1\" selected=\"0\"><x v=\"0\"/></reference>";
+    let named = |book: &HostSession| book.host().model().definitions().pivots().tables().find(|table| table.name == "P_q2").unwrap().clone();
+    let refresh = |book: &mut HostSession| {
+        let (table, revision) = (named(book), book.host().revision().get());
+        book.dispatch(SkinIntent::Command(WorkbookCommand::PivotRefresh { sheet: table.area.sheet(), revision, part: table.part }))
+    };
+    let labels = |book: &HostSession, rows: std::ops::RangeInclusive<u32>| -> Vec<String> {
+        rows.map(|row| cell(book, CellKey::new(named(book).area.sheet(), row, 1).unwrap())).collect()
+    };
+    let part = |file: &[u8]| super::pivot_m5::package_part(file, "xl/pivotTables/pivotTable7.xml");
+    let excel = excel("q2", "inner by Amount in the first column line, rising")[1..].to_vec();
+
+    // Excel's order, also after a refresh here, and in the file that is written then.
+    let mut book = open(include_bytes!("fixtures/pivot/move/dc-2y7n7-sort-filter.xlsx"));
+    let sheet = named(&book).area.sheet();
+    let (before, source) = (named(&book), book.host().sheets()[0].id());
+    assert!(refresh(&mut book).accepted());
+    let after = named(&book);
+    assert_eq!(cells(&book, sheet), excel);
+    assert_eq!((after.area, &after.row_items, &after.fields[1].items), (before.area, &before.row_items, &before.fields[1].items));
+
+    // Another amount of the first quarter gives its item another place: East's Pen now stands before Cap.
+    let amount = at(source, "D2");
+    run(&mut book, SkinIntent::EnterCell { at: amount, text: "3".into() });
+    assert!(refresh(&mut book).accepted());
+    assert_eq!(labels(&book, 8..=11), ["East", "Ink", "Pen", "Cap"]);
+    let file = saved(&mut book);
+    assert!(part(&file).contains(SCOPE), "{}", part(&file));
+    let mut book = open(&file);
+    assert_eq!(named(&book).fields[1].sort_at, [(2, 0)]);
+    assert!(refresh(&mut book).accepted());
+    assert_eq!(labels(&book, 8..=11), ["East", "Ink", "Pen", "Cap"]);
+
+    // Excel was not asked where an empty cell stands beside a negative amount, so that is refused.
+    run(&mut book, SkinIntent::EnterCell { at: amount, text: "-3".into() });
+    assert!(!refresh(&mut book).accepted());
+    run(&mut book, SkinIntent::Undo);
+
+    // By the whole value field again; the file names no column then.
+    let arrow = calc_host::pivot_arrows(book.host(), sheet).into_iter().find(|arrow| arrow.fields.contains(&1)).unwrap();
+    let by_total = PivotSort::Sorted { descending: false, by: Some(0) };
+    let edits = calc_host::prepare_pivot_sort(book.host(), arrow.at, 1, by_total).unwrap().unwrap();
+    run(&mut book, SkinIntent::Edit { edits });
+    assert_eq!(labels(&book, 8..=11), ["East", "Pen", "Cap", "Ink"]);
+    assert_eq!(calc_host::prepare_pivot_sort(book.host(), arrow.at, 1, by_total).unwrap(), None);
+    assert!(part(&saved(&mut book)).contains("<references count=\"1\">"));
+
+    // The sort by a column goes with the column's field.
+    run(&mut book, SkinIntent::Undo);
+    let (table, revision) = (named(&book), book.host().revision().get());
+    run(&mut book, SkinIntent::Command(WorkbookCommand::PivotSetLayout {
+        sheet, revision, part: table.part, rows: vec![0, 1], columns: vec![-2], pages: Vec::new(), values: None,
+    }));
+    let field = &named(&book).fields[1];
+    assert_eq!((field.sort_measure, field.sort_at.len(), field.attributes.get("sortType")), (None, 0, None));
+}

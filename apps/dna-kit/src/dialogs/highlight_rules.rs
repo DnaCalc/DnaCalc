@@ -77,7 +77,6 @@ const fn family<const N: usize>() -> Family {
         changed: Family::unlinked,
         press: Family::unlinked,
         act: Family::no_act,
-        custom: Family::no_custom,
         commit: |state, target| commit(HIGHLIGHTS[N].ask, state, target),
         done: Family::no_done,
         modal: true,

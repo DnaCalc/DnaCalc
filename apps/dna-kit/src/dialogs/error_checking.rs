@@ -1,6 +1,7 @@
 //! Error Checking: goes from one cell with an error value to the next on the worksheet, and says what the error means.
 
-use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::{Piece, known};
+use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::Key;
 use calc_skin::{ErrorIssue, Evidence, SourceRef, address, query};
@@ -28,7 +29,7 @@ pub(super) static FAMILY: Family = Family {
             id: "error-checking",
             label: "Error Checking",
             fields: vec![
-                Field::new(FOUND, "", Kind::Custom),
+                Field::new(FOUND, "", Kind::Own(&SAYS)),
                 Field::new(TRACE, "&Trace Error", Kind::Button),
                 Field::new(EDIT, "Edit in &Formula Bar", Kind::Button),
                 Field::new(PREVIOUS, "&Previous", Kind::Button),
@@ -65,7 +66,6 @@ pub(super) static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act,
-    custom: found,
     commit: |_, _| Ok(Commit::Press(NEXT)),
     done: Family::no_done,
     modal: false,
@@ -148,27 +148,30 @@ fn meaning(code: &str) -> &'static str {
     }
 }
 
-fn found(session: Session, _: FieldId) -> AnyView {
-    let local = session.local::<Local>();
-    (move || {
-        let at = local.at.get()?;
-        let Live::Ready(errors) = errors(session) else { return None };
-        let cell = format!("{}{}", address::column_letters(at.3), at.2);
-        let (title, text, count) = match errors.iter().position(|error| error.at == at) {
-            Some(index) => (
-                format!("Error in cell {cell}: {}", errors[index].code),
-                meaning(&errors[index].code),
-                format!("{} of {} on this worksheet", index + 1, errors.len()),
-            ),
-            None => (format!("Cell {cell} shows no error now."), "", format!("{} on this worksheet", errors.len())),
-        };
-        Some(view! {
-            <div data-dnacalc="error-found" role="status">
-                <p><strong>{title}</strong></p>
-                <p>{text}</p>
-                <p>{count}</p>
-            </div>
-        })
-    })
-    .into_any()
-}
+static SAYS: Own = Own::drawn(|session| {
+    let mut piece = Piece::default();
+    let Some(at) = session.local::<Local>().at.get() else { return piece };
+    let Live::Ready(errors) = errors(session) else { return piece };
+    let cell = format!("{}{}", address::column_letters(at.3), at.2);
+    let (title, text, count) = match errors.iter().position(|error| error.at == at) {
+        Some(index) => (
+            format!("Error in cell {cell}: {}", errors[index].code),
+            meaning(&errors[index].code),
+            format!("{} of {} on this worksheet", index + 1, errors.len()),
+        ),
+        None => (format!("Cell {cell} shows no error now."), "", format!("{} on this worksheet", errors.len())),
+    };
+    // The room stays the same from one error to the next, so that the buttons stay under the pointer.
+    let heading = piece.text("title", &title, 0., 0., true, WIDTH);
+    heading.marks = known("error-found");
+    heading.marks.push(("role".into(), "status".into()));
+    let mut text = piece.text("meaning", text, 0., 18., false, WIDTH).clone();
+    text.place.h = 26.;
+    piece.controls.pop();
+    piece.add(text);
+    piece.text("count", &count, 0., 48., false, WIDTH);
+    piece.width = WIDTH;
+    piece
+});
+
+const WIDTH: f64 = 230.;

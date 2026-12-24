@@ -986,7 +986,6 @@ pub static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: paste_link,
-    custom: Family::no_custom,
     commit: paste_special,
     done: Family::no_done,
     modal: true,

@@ -34,7 +34,6 @@ pub static FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit,
     act: Family::no_act,
     done: Family::no_done,

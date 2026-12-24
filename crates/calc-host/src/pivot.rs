@@ -1331,6 +1331,7 @@ pub(crate) fn prepare_set_layout(
             let Some(measure) = field.sort_measure else { continue };
             field.sort_measure = place(measure);
             if field.sort_measure.is_none() {
+                field.sort_at.clear();
                 field.attributes.remove("sortType");
             }
         }
@@ -1345,6 +1346,15 @@ pub(crate) fn prepare_set_layout(
             if !changed.filters.iter().any(|filter| filter.field as usize == index && filter.measure.is_some()) {
                 field.attributes.remove("measureFilter");
             }
+        }
+    }
+    // A sort by the values of one column goes with a field that names the column, as it goes with its value field.
+    for (index, field) in changed.fields.iter_mut().enumerate() {
+        let across = if rows.contains(&(index as i32)) { &columns } else { &rows };
+        if field.sort_at.iter().any(|(other, _)| !across.contains(&(*other as i32))) {
+            field.sort_at.clear();
+            field.sort_measure = None;
+            field.attributes.remove("sortType");
         }
     }
     // A filter goes along to the other axis and waits while its field is off the table; the page area removes it, but
@@ -2615,6 +2625,7 @@ fn stub_table(table: &PivotTable, width: usize) -> Result<PivotTable, String> {
             attributes: BTreeMap::from([("showAll".into(), "0".into())]),
             items: Vec::new(),
             sort_measure: None,
+            sort_at: Vec::new(),
             date_texts: BTreeMap::new(),
         })
         .collect();
@@ -2673,6 +2684,7 @@ fn remap_table(
         attributes: BTreeMap::from([("showAll".into(), "0".into())]),
         items: Vec::new(),
         sort_measure: None,
+        sort_at: Vec::new(),
         date_texts: BTreeMap::new(),
     };
     next.fields = (0..width).map(|_| blank()).collect();
@@ -2947,6 +2959,12 @@ pub(crate) fn refresh_from(
             .get_mut(&sheet)
             .and_then(|s| s.tables.iter_mut().find(|t| t.part == part))
             .ok_or_else(|| fail("The selected pivot is unavailable"))?;
+        for field in &mut table.fields {
+            for (other, item) in &mut field.sort_at {
+                *item = maps.get(*other as usize).and_then(|map| map.get(*item as usize).copied().flatten())
+                    .ok_or_else(|| fail("The source no longer has the column that a field is sorted by"))?;
+            }
+        }
         for (field, map) in table.fields.iter_mut().zip(&maps) {
             field.items.retain_mut(|item| {
                 if let Some(old) = item.index {
@@ -3356,6 +3374,7 @@ pub(crate) fn prepare_create_layout(
                 attributes,
                 items: Vec::new(),
                 sort_measure: None,
+                sort_at: Vec::new(),
                 date_texts: BTreeMap::new(),
             }
         })

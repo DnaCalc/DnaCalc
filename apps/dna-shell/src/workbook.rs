@@ -32,6 +32,7 @@ mod sheet_tab_menu;
 pub mod sheet_tabs;
 mod status_bar;
 pub mod strip;
+mod strip_form;
 mod studio;
 mod system_clipboard;
 mod toolbar_menu;
@@ -1279,6 +1280,7 @@ pub fn workbook(
             {dna_kit::command_bar::view_menu(session)}
             {toolbar_menu::mount(session)}
             {dna_kit::dialogs::settings_file::chooser(session)}
+            {dna_kit::dialogs::add_ins::chooser(session)}
             {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}
             {dna_kit::dialog::mount_prompts(session)}

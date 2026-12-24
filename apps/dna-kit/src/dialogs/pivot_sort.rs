@@ -1,6 +1,7 @@
 //! More Sort Options of a PivotTable's filter arrow: the order of a field's items, by their labels or by a value field.
 
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::about;
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::{FilterContent, ModelChange, PivotSort, query::PivotFilterChoices};
 use leptos::prelude::*;
@@ -51,7 +52,7 @@ pub static FAMILY: Family = Family {
             id: "sort",
             label: "Sort",
             fields: vec![
-                Field::new(NAME, "", Kind::Custom),
+                Field::new(NAME, "", Kind::Own(&ABOUT)),
                 Field::new(ORDER, "Sort options", Kind::Options(vec![Choice::new("manual", "&Manual")])),
                 Field::new(BY, "&By", Kind::DropDown(vec![Choice::new("", "")])),
             ],
@@ -65,14 +66,16 @@ pub static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: Family::no_act,
-    custom: |session, _| {
-        let name = move || session.local::<OpenArrow>().0.with(|arrow| arrow.as_ref().map(|arrow| field_name(&arrow.choices)));
-        view! { <p>"Sort the items of: " <strong data-dnacalc="pivot-sort-field">{name}</strong></p> }.into_any()
-    },
     commit: sort,
     done: Family::no_done,
     modal: true,
 };
+
+/// Whose items are sorted.
+static ABOUT: Own = Own::drawn(|session| {
+    let name = session.local::<OpenArrow>().0.with(|arrow| arrow.as_ref().map(|arrow| field_name(&arrow.choices)));
+    about("Sort the items of:", &name.unwrap_or_default(), "pivot-sort-field")
+});
 
 fn arrow(session: Session) -> Result<Target, String> {
     let target = Target::selection(session)?;

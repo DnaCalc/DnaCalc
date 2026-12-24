@@ -57,7 +57,6 @@ pub static FAMILY: Family = Family {
     shown: |_, field| field != STYLE,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit,
     act: Family::no_act,
     done: Family::no_done,

@@ -5,12 +5,14 @@
 //! wraps; Find All lists them; Replace changes the active cell's match and moves on; Replace
 //! All goes through the review seam before anything changes.
 
-use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
+use crate::dialog::piece::{Piece, known, picked};
+use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target, Value};
 use crate::{Live, Session, ViewCommand};
 use calc_skin::{
     FindLookIn, FindMatches, FindOptions, FindOrder, FindScope, FindWithin, ModelChange,
     Refusal, Stamp, WorkbookId, query,
 };
+use dna_forms::{Choose, Event, Kind as Drawn, Value as Shown};
 use leptos::prelude::*;
 
 pub const FIND: &str = "classic.find";
@@ -42,7 +44,6 @@ pub static FIND_FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act,
-    custom,
     commit: |_, _| Ok(Commit::Press(NEXT)),
     done: Family::no_done,
     modal: false,
@@ -64,7 +65,6 @@ pub static REPLACE_FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act,
-    custom,
     commit: |_, _| Ok(Commit::Press(NEXT)),
     done: Family::no_done,
     modal: false,
@@ -110,7 +110,7 @@ fn spec(id: &'static str, title: &'static str) -> Spec {
                 Field::new(EVERY, "Replace &All", Kind::Button).in_group("Actions").beside(),
                 Field::new(ONE, "&Replace", Kind::Button).in_group("Actions"),
                 Field::new(ALL, "F&ind All", Kind::Button).in_group("Actions"),
-                Field::new(RESULTS, "", Kind::Custom).beside(),
+                Field::new(RESULTS, "", Kind::Own(&LISTED)).beside(),
             ],
         }],
     }
@@ -163,6 +163,8 @@ pub fn options(state: &State) -> Result<FindOptions, String> {
 struct Found {
     /// What Find All last listed.
     matches: RwSignal<Option<ResultPage>>,
+    /// The row chosen in the list.
+    chosen: RwSignal<Option<usize>>,
     request: RwSignal<u64>,
     /// Options of the last search made in this workbook.
     options: RwSignal<Option<(WorkbookId, FindOptions)>>,
@@ -253,6 +255,7 @@ fn list(session: Session, target: Target, query: query::FindIn, size: Option<usi
         let size = size.unwrap_or(matches.cells.len());
         let limit = if matches.partial { " (search limit reached)" } else { "" };
         dialog::say(session, format!("{} cell(s) found{limit}", matches.total));
+        found.chosen.set(None);
         found.matches.set(Some(ResultPage { query, stamp: answer.stamp, size, matches }));
     });
 }
@@ -317,51 +320,74 @@ fn search(session: Session, target: Target, options: FindOptions, id: FieldId, r
     });
 }
 
-fn custom(session: Session, id: FieldId) -> AnyView {
-    if id != RESULTS {
-        return ().into_any();
-    }
-    let found = session.local::<Found>();
-    let rows = move || {
-        found.matches.get().map(|page| {
-            let matches = page.matches;
-            let start = page.query.offset;
-            let end = start + matches.cells.len();
-            let navigation = (start != 0 || end < matches.total).then(|| view! {
-                <div role="group" aria-label="Find results">
-                    <button type="button" data-dnacalc="find-previous-page" disabled={start == 0}
-                        on:click=move |_| turn_page(session, false)>"Previous page"</button>
-                    <span>{format!(" {}–{} of {} ", start + 1, end, matches.total)}</span>
-                    <button type="button" data-dnacalc="find-next-page" disabled={end >= matches.total}
-                        on:click=move |_| turn_page(session, true)>"Next page"</button>
-                </div>
-            });
-            let rows = matches.cells.into_iter().map(|cell| {
-                let at = cell.at;
-                // The cell is a button: a row is reached and chosen with the keyboard as well.
-                view! {
-                    <tr>
-                        <td>{cell.sheet}</td>
-                        <td>
-                            <button type="button" data-dnacalc="find-result" on:click=move |_| session.navigate_cell(at)>
-                                {cell.cell}
-                            </button>
-                        </td>
-                        <td>{cell.value}</td>
-                        <td>{cell.formula}</td>
-                    </tr>
-                }
-            }).collect_view();
-            view! {
-                {navigation}
-                <table class="dna-find-results" data-dnacalc="find-results">
-                    <thead><tr><th scope="col">"Sheet"</th><th scope="col">"Cell"</th><th scope="col">"Value"</th><th scope="col">"Formula"</th></tr></thead>
-                    <tbody>{rows}</tbody>
-                </table>
+/// The cells that Find All found. Choosing one goes to it.
+static LISTED: Own = Own {
+    hear: |session, event| {
+        let found = session.local::<Found>();
+        match event {
+            Event::Pressed { id } => turn_page(session, id == "next"),
+            Event::Opened { row, .. } => go_to_match(session, *row),
+            event => if let Some((_, row)) = picked(event) {
+                found.chosen.set(Some(row));
+                go_to_match(session, row);
             }
-        })
-    };
-    view! { {rows} }.into_any()
+        }
+    },
+    enter: |session, id| {
+        let chosen = session.local::<Found>().chosen.get_untracked().filter(|_| id == "rows");
+        if let Some(row) = chosen {
+            go_to_match(session, row);
+        }
+        chosen.is_some()
+    },
+    ..Own::drawn(|session| {
+        const WIDTHS: [f64; 4] = [60., 60., 100., 150.];
+        let mut piece = Piece::default();
+        let found = session.local::<Found>();
+        let chosen = found.chosen.get();
+        found.matches.with(|page| {
+            let Some(page) = page else { return };
+            let (cells, total) = (&page.matches.cells, page.matches.total);
+            let (start, end) = (page.query.offset, page.query.offset + cells.len());
+            let mut y = 0.;
+            if start != 0 || end < total {
+                let mut x = 0.;
+                let previous = piece.button("previous", "Previous page", &mut x, 0.);
+                previous.enabled = start != 0;
+                previous.marks = known("find-previous-page");
+                let next = piece.button("next", "Next page", &mut x, 0.);
+                next.enabled = end < total;
+                next.marks = known("find-next-page");
+                piece.text("page", &format!("{}–{end} of {total}", start + 1), x, 4., false, 120.);
+                y = 24.;
+            }
+            let mut x = 3.;
+            for (name, width) in ["Sheet", "Cell", "Value", "Formula"].into_iter().zip(WIDTHS) {
+                piece.text(name, name, x, y, true, width);
+                x += width;
+            }
+            let width = WIDTHS.iter().sum::<f64>() + dna_forms::SCROLL_BAR + 6.;
+            let kind = Drawn::List { columns: WIDTHS.to_vec(), choose: Choose::One, marks: false };
+            let list = piece.put("rows", kind, 0., y + 14., width, 150.);
+            list.marks = known("find-results");
+            list.marks.push(("aria-label".into(), "Find results".into()));
+            list.value = Shown::Rows(chosen.into_iter().collect());
+            list.items = cells.iter().map(|cell| vec![cell.sheet.clone(), cell.cell.clone(), cell.value.clone(), cell.formula.clone()]).collect();
+            let mark = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+            list.row_marks = cells.iter().map(|cell| vec![
+                mark("data-dnacalc", "find-result"), mark("data-sheet", &cell.sheet), mark("data-found", &cell.cell),
+                mark("data-value", &cell.value), mark("data-formula", &cell.formula),
+            ]).collect();
+        });
+        piece
+    })
+};
+
+fn go_to_match(session: Session, row: usize) {
+    let at = session.local::<Found>().matches.with_untracked(|page| page.as_ref().and_then(|page| page.matches.cells.get(row)).map(|cell| cell.at));
+    if let Some(at) = at {
+        session.navigate_cell(at);
+    }
 }
 
 #[cfg(test)]

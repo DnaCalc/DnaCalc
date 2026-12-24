@@ -61,7 +61,6 @@ pub(super) static MOVE_COPY_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: move_commit,
     act: Family::no_act,
     done: Family::no_done,
@@ -117,7 +116,7 @@ fn move_commit(state: &State, target: &Target) -> Result<Commit, String> {
 }
 
 /// The one-based place `sheet` takes in `order` after it moves before `before` (`None`: to the end).
-fn destination(order: &[Sheet], sheet: Sheet, before: Option<Sheet>) -> Option<u32> {
+pub fn destination(order: &[Sheet], sheet: Sheet, before: Option<Sheet>) -> Option<u32> {
     let rest: Vec<_> = order.iter().copied().filter(|entry| *entry != sheet).collect();
     let to = match before {
         Some(before) if before == sheet => order.iter().position(|entry| *entry == sheet)?,
@@ -162,7 +161,6 @@ pub(super) static UNHIDE_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         let sheet = state.choice(HIDDEN).and_then(parse_sheet).ok_or("Choose a sheet to unhide.")?;
         Ok(Commit::Edit(target.batch("Unhide Sheet", ModelChange::SetSheetHidden { sheet, hidden: false })))
@@ -197,7 +195,6 @@ pub(super) static TAB_COLOR_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: color_commit,
     act: Family::no_act,
     done: Family::no_done,

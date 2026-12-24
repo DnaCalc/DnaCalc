@@ -24,7 +24,6 @@ pub static NOTE: Family = Family {
     shown: |state, id| id != THREAD || !state.text(THREAD).is_empty(),
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     act: Family::no_act,
     commit,
     done: Family::no_done,

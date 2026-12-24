@@ -13,7 +13,8 @@ use serde_json::Value;
 use super::customize_ribbon;
 use crate::arrange;
 use crate::commands::{Args, CommandId, Invocation};
-use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Spec, Tab, Target};
+use crate::dialog::piece::{Piece, known};
+use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Spec, Tab, Target};
 use crate::{Session, ViewCommand, files};
 
 /// Chooses a file. With `true` it takes the file that was read last.
@@ -51,7 +52,7 @@ static QUESTION: Family = Family {
             label: "Import customizations",
             fields: vec![
                 Field::new("import.question", "Replace all your ribbon and Quick Access Toolbar customizations with those of the file?", Kind::Note),
-                Field::new(NOTES, "", Kind::Custom),
+                Field::new(NOTES, "", Kind::Own(&MISSED)),
             ],
         }],
     },
@@ -63,19 +64,21 @@ static QUESTION: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: Family::no_act,
-    custom: |session, _| {
-        let notes = session.local::<Held>().read.with_value(|read| read.as_ref().map(|read| read.notes.clone())).unwrap_or_default();
-        (!notes.is_empty()).then(|| view! {
-            <div data-dnacalc="import-notes">
-                "Not taken from the file:"
-                <ul>{notes.into_iter().map(|note| view! { <li>{note}</li> }).collect_view()}</ul>
-            </div>
-        }).into_any()
-    },
     commit: |_, _| Ok(Commit::Command(IMPORT, Value::Bool(true))),
     done: Family::no_done,
     modal: true,
 };
+
+/// What the file has that DNA Calc doesn't take.
+static MISSED: Own = Own::drawn(|session| {
+    let mut piece = Piece::default();
+    let notes = session.local::<Held>().read.with_value(|read| read.as_ref().map(|read| read.notes.clone())).unwrap_or_default();
+    if !notes.is_empty() {
+        let text = std::iter::once("Not taken from the file:".to_owned()).chain(notes.iter().map(|note| format!("•  {note}")));
+        piece.text("notes", &text.collect::<Vec<_>>().join("\n"), 0., 0., false, 300.).marks = known("import-notes");
+    }
+    piece
+});
 
 fn apply(session: Session) -> Result<(), String> {
     let read = session.local::<Held>().read.try_update_value(Option::take).flatten().ok_or("Choose a customization file first.")?;

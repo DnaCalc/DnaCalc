@@ -3,9 +3,10 @@
 //! Each is an item of the [`super::strip`].
 
 use super::strip::Place;
+use super::strip_form::{Part, PartKind};
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::{Operation, SheetViewMode, SourceRef, WorkbookId, query};
-use dna_kit::{Live, Session, Watch, menu_form::{self, Event, MenuItem, MenuRow}, worksheet_menu};
+use dna_kit::{Live, Session, Watch, pane_form::mark, menu_form::{self, Event, MenuItem, MenuRow}, worksheet_menu};
 use leptos::{ev::MouseEvent, leptos_dom::helpers::window_event_listener, prelude::*, wasm_bindgen::JsCast};
 
 /// The figures a strip can show, in Excel's order.
@@ -71,13 +72,6 @@ impl Figure {
 /// The open chooser: the strip it is for and where it was asked for.
 #[derive(Clone, Copy, Default)]
 struct Chooser(RwSignal<Option<(Place, i32, i32)>>);
-
-/// `Application.StatusBar`: the text a macro, an add-in or a COM client set.
-pub(super) fn application_status(session: Session) -> impl IntoView {
-    move || session.application_status().map(|text| view! {
-        <span class="dna-book-status-text" data-dnacalc="application-status">{text}</span>
-    })
-}
 
 /// The one watch on the selection's statistics, shared by every strip that shows figures.
 #[derive(Clone, Copy)]
@@ -148,15 +142,18 @@ impl Statistics {
     }
 }
 
-pub(super) fn figures(session: Session, place: Place) -> impl IntoView {
+/// The selection's figures, as many as the strip shows.
+pub(super) fn figures(session: Session, place: Place) -> Memo<Vec<Part>> {
     let read = SelectionFigures::read(session);
     let wanted = Memo::new(move |_| place.layout(session).figures);
-    move || {
-        let items = read.shown(&wanted.get())?.into_iter().map(|(figure, text)| view! {
-            <span data-dnacalc="status-figure" data-figure=figure.id()>{format!("{}: {text}", figure.label())}</span>
-        }).collect_view();
-        Some(view! { <span class="dna-book-figures" data-dnacalc="status-figures">{items}</span> })
-    }
+    Memo::new(move |_| {
+        read.shown(&wanted.get()).unwrap_or_default().into_iter().map(|(figure, text)| Part {
+            id: figure.id().to_owned(),
+            group: Some("status-figures"),
+            marks: vec![mark("data-figure", figure.id())],
+            ..Part::text("status-figure", format!("{}: {text}", figure.label()))
+        }).collect()
+    })
 }
 
 /// A strip's right-click: Excel's Customize Status Bar, here its selection figures.
@@ -270,66 +267,82 @@ impl SheetSettings {
     }
 }
 
+const VIEWS: [(&str, &str, SheetViewMode, &str); 3] = [
+    ("normal", "Normal", SheetViewMode::Normal, r#"<path d="M2.5 3.5h11v9h-11z"/>"#),
+    ("page-layout", "Page Layout", SheetViewMode::PageLayout, r#"<path d="M2.5 3.5h11v9h-11zM2.5 4.5h11"/>"#),
+    ("page-break-preview", "Page Break Preview", SheetViewMode::PageBreakPreview, r#"<path stroke-dasharray="2 1.2" d="M2.5 3.5h11v9h-11z"/>"#),
+];
+const ZOOM: &str = "zoom";
+const ZOOM_OUT: &str = "zoom-out";
+const ZOOM_IN: &str = "zoom-in";
+
 /// Normal, Page Layout and Page Break Preview.
-pub(super) fn sheet_views(session: Session) -> impl IntoView {
+pub(super) fn sheet_views(session: Session) -> Vec<Part> {
     let sheet = SheetSettings(session);
-    let mode = move || sheet.geometry().and_then(|g| g.view_mode).unwrap_or(SheetViewMode::Normal);
-    let button = move |id: &'static str, label: &'static str, wanted: SheetViewMode| view! {
-        <button type="button" class="dna-book-view-mode" data-dnacalc="view-mode" data-mode=id
-            aria-label=label title=label aria-pressed=move || (mode() == wanted).to_string()
-            disabled=move || !sheet.usable()
-            on:click=move |_| if let Some((workbook, sheet)) = sheet.target() {
-                session.operate(Operation::SetSheetView { workbook, sheet, mode: wanted }, None);
-            }>
-        </button>
-    };
-    view! {
-        <span class="dna-book-views" data-dnacalc="view-modes">
-            {button("normal", "Normal", SheetViewMode::Normal)}
-            {button("page-layout", "Page Layout", SheetViewMode::PageLayout)}
-            {button("page-break-preview", "Page Break Preview", SheetViewMode::PageBreakPreview)}
-        </span>
-    }
+    let mode = sheet.geometry().and_then(|g| g.view_mode).unwrap_or(SheetViewMode::Normal);
+    let enabled = sheet.usable();
+    VIEWS.into_iter().map(|(id, label, wanted, lines)| {
+        let picture = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor">{lines}</svg>"#);
+        Part {
+            id: id.to_owned(),
+            kind: PartKind::Button { picture: Some(picture.into()), on: Some(mode == wanted), enabled },
+            group: Some("view-modes"),
+            marks: vec![mark("data-mode", id)],
+            ..Part::button("view-mode", label, "")
+        }
+    }).collect()
 }
 
 /// The zoom slider with its minus and plus, which move to the next multiple of 10% as Excel's do.
-pub(super) fn zoom_slider(session: Session) -> impl IntoView {
+pub(super) fn zoom_slider(session: Session) -> Vec<Part> {
     let sheet = SheetSettings(session);
-    view! {
-        <span class="dna-book-zoom-slider" data-dnacalc="zoom-slider">
-            <button type="button" data-dnacalc="zoom-out" aria-label="Zoom Out" title="Zoom Out"
-                disabled=move || { !sheet.usable() || sheet.percent() <= 10 }
-                on:click=move |_| sheet.zoom(zoom_step(sheet.percent(), false))>"−"</button>
-            <input type="range" min="0" max="200" step="1" aria-label="Zoom" data-dnacalc="zoom-range"
-                data-dna-action-field
-                disabled=move || !sheet.usable()
-                prop:value=move || slider_position(sheet.percent()).to_string()
-                on:change=move |event| {
-                    if let Ok(position) = event_target_value(&event).parse::<u16>() {
-                        sheet.zoom(slider_percent(position));
-                    }
-                } />
-            <button type="button" data-dnacalc="zoom-in" aria-label="Zoom In" title="Zoom In"
-                disabled=move || { !sheet.usable() || sheet.percent() >= 400 }
-                on:click=move |_| sheet.zoom(zoom_step(sheet.percent(), true))>"+"</button>
-        </span>
+    let (percent, usable) = (sheet.percent(), sheet.usable());
+    let button = |name: &'static str, label: &str, text: &str, enabled| Part {
+        kind: PartKind::Button { picture: None, on: None, enabled },
+        group: Some("zoom-slider"),
+        ..Part::button(name, label, text)
+    };
+    let slider = Part {
+        kind: PartKind::Zoom { percent: percent.into(), enabled: usable },
+        group: Some("zoom-slider"),
+        marks: vec![mark("data-dna-action-field", "")],
+        ..Part::text("zoom-range", "Zoom")
+    };
+    vec![button(ZOOM_OUT, "Zoom Out", "−", usable && percent > 10), slider, button(ZOOM_IN, "Zoom In", "+", usable && percent < 400)]
+}
+
+/// The zoom percentage, which opens the Zoom dialog.
+pub(super) fn zoom_button(session: Session) -> Vec<Part> {
+    let text = SheetSettings(session).zoom_text().filter(|_| session.active().is_some());
+    text.map(|text| Part { marks: vec![mark("data-dna-action-field", "")], ..Part::button(ZOOM, "Worksheet zoom", text) }).into_iter().collect()
+}
+
+pub(super) fn zoom_level(session: Session) -> Option<String> {
+    SheetSettings(session).zoom_text()
+}
+
+/// A button of the strip was pressed.
+pub(super) fn press(session: Session, id: &str) {
+    let sheet = SheetSettings(session);
+    match id {
+        ZOOM => {
+            let _ = session.command(dna_kit::dialogs::zoom::COMMAND);
+        }
+        ZOOM_OUT => sheet.zoom(zoom_step(sheet.percent(), false)),
+        ZOOM_IN => sheet.zoom(zoom_step(sheet.percent(), true)),
+        _ => {
+            if let Some((_, _, mode, _)) = VIEWS.into_iter().find(|view| view.0 == id)
+                && let Some((workbook, sheet)) = sheet.target()
+            {
+                session.operate(Operation::SetSheetView { workbook, sheet, mode }, None);
+            }
+        }
     }
 }
 
-pub(super) fn zoom_button(session: Session) -> impl IntoView {
-    let sheet = SheetSettings(session);
-    view! {
-        <button type="button" data-dnacalc="zoom" data-dna-action-field title="Worksheet zoom"
-            hidden=move || session.active().is_none()
-            disabled=move || sheet.geometry().is_none()
-            on:click=move |_| { let _ = session.command(dna_kit::dialogs::zoom::COMMAND); }>
-            {move || sheet.zoom_text()}
-        </button>
-    }
-}
-
-pub(super) fn zoom_level(session: Session) -> impl IntoView {
-    view! { <span data-dnacalc="zoom" title="Worksheet zoom">{move || SheetSettings(session).zoom_text()}</span> }
+/// The zoom slider was let go.
+pub(super) fn zoom_to(session: Session, percent: f64) {
+    SheetSettings(session).zoom(percent.round().clamp(10., 400.) as u16);
 }
 
 fn zoom_step(percent: u16, inward: bool) -> u16 {
@@ -337,25 +350,6 @@ fn zoom_step(percent: u16, inward: bool) -> u16 {
         (percent / 10 * 10 + 10).min(400)
     } else {
         (percent.saturating_sub(1) / 10 * 10).max(10)
-    }
-}
-
-/// Excel's slider puts 100% in the middle: 10% to 100% on the left half, 100% to 400% on the right.
-fn slider_position(percent: u16) -> u16 {
-    let percent = percent.clamp(10, 400);
-    if percent <= 100 {
-        ((f64::from(percent - 10) / 0.9).round() as u16).min(100)
-    } else {
-        100 + ((f64::from(percent - 100) / 3.0).round() as u16).min(100)
-    }
-}
-
-fn slider_percent(position: u16) -> u16 {
-    let position = position.min(200);
-    if position <= 100 {
-        10 + (f64::from(position) * 0.9).round() as u16
-    } else {
-        100 + (position - 100) * 3
     }
 }
 
@@ -371,13 +365,5 @@ mod tests {
         assert_eq!(zoom_step(110, false), 100);
         assert_eq!(zoom_step(400, true), 400);
         assert_eq!(zoom_step(10, false), 10);
-    }
-
-    #[test]
-    fn the_zoom_slider_has_one_hundred_percent_in_the_middle() {
-        for (percent, position) in [(10, 0), (100, 100), (400, 200), (55, 50), (250, 150)] {
-            assert_eq!(slider_position(percent), position);
-            assert_eq!(slider_percent(position), percent);
-        }
     }
 }

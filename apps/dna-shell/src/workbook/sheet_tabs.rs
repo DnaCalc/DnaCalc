@@ -5,9 +5,13 @@
 //! menu was opened on is the tab it acts on wherever the tabs are placed.
 
 use super::{click_tab, select_tab, sheet_rename, sheet_tab_menu, visible_tab};
+use calc_skin::grid::Sheet;
+use calc_skin::{Batch, Change, ModelChange, SheetSummary};
+use dna_forms::{Control, Event, Form, Kind, Place, SheetTab, Value};
 use dna_kit::page::blocks::{BlockCommand, BlockFocus, BlockSpec, Cardinality, Region, props};
 use dna_kit::{InputMode, Registry, Session, dialogs::protection};
-use leptos::prelude::*;
+use dna_kit::pane_form::mark;
+use leptos::{prelude::*, wasm_bindgen::JsCast};
 use serde_json::json;
 
 /// The chrome's stage element, kept with the session so a part outside it can hand the keys back when it
@@ -48,104 +52,199 @@ fn ink(rgb: &str) -> &'static str {
     if luma < 128.0 { "light" } else { "dark" }
 }
 
+/// The colors of the references of an open formula by their slot, and that of the one being changed.
+const REFERENCES: [u32; 5] = [0x1B5F6B, 0x2D6A8A, 0x2E6E5B, 0x4A5D7A, 0x6E4775];
+const REFERENCE_NOW: u32 = 0x8A5A00;
+/// How high the tabs are, in points.
+const HEIGHT: f64 = 21.;
+
+fn id_of(sheet: Sheet) -> String {
+    format!("{}:{}", sheet.0, sheet.1)
+}
+
+/// The element of a tab, or of the New Sheet button, that an event came from.
+fn element_at(event: &leptos::web_sys::Event, selector: &str) -> Option<leptos::web_sys::Element> {
+    event.target()?.dyn_into::<leptos::web_sys::Element>().ok()?.closest(selector).ok().flatten()
+}
+
+/// The sheet whose tab an event came from.
+fn entry_at(session: Session, event: &leptos::web_sys::Event) -> Option<SheetSummary> {
+    let id = element_at(event, "[data-sheet-tab]")?.get_attribute("data-sheet-tab")?;
+    session.summary()?.sheets.into_iter().find(|entry| id_of(entry.sheet) == id)
+}
+
 pub fn sheet_tabs(session: Session, options: SheetTabs) -> impl IntoView {
     let formula_bar = session.local::<dna_kit::formula_bar::FormulaBar>();
     let sheet_rename = session.local::<sheet_rename::SheetRename>();
     let sheet_tab_menu = session.local::<sheet_tab_menu::SheetTabMenu>();
     let stage_node = session.local::<StageNode>().0;
-    let sheet = move || formula_bar.point_sheet().or_else(|| session.active_sheet());
-    let reference_tabs = Memo::new(move |_| {
-        let Some(book) = session.summary() else { return Vec::new() };
-        formula_bar.point_sheet_extent(&book.sheets).unwrap_or_default()
-            .iter().map(|sheet| sheet.sheet).collect::<Vec<_>>()
-    });
-    view! {
-    <nav class="dna-book-sheets" aria-label="Worksheets">
-        {move || session.summary().into_iter().flat_map(|book| book.sheets)
-            .filter(|entry| visible_tab(session, entry)).map(|entry| {
-                let id = entry.sheet;
-                let worksheet = entry.worksheet;
-                let chart = entry.chart;
-                let name = entry.name.clone();
-                let context_entry = entry.clone();
-                let select_context_tab = move || {
-                    if session.active_sheet() != Some(id) {
-                        select_tab(session, &context_entry, false);
-                    }
-                };
-                let select_keyboard_tab = select_context_tab.clone();
-                let color = entry.tab_color.as_ref().map(|tab| tab.rgb.clone());
-                let renaming = move || sheet_rename.showing(session, id);
-                let badges = Memo::new(move |_| {
-                    if !options.badges || sheet() == Some(id) { Vec::new() } else { formula_bar.reference_badges(id) }
-                });
-                view! {
-                    <button type="button" aria-current=move || (sheet() == Some(id)).to_string()
-                        hidden=renaming
-                        data-worksheet-slot=worksheet.then_some(id.0)
-                        data-worksheet-generation=worksheet.then_some(id.1)
-                        data-sheet-tab=format!("{}:{}", id.0, id.1)
-                        aria-haspopup=move || {
-                            let context = session.context();
-                            (options.context_menu && session.layout().places("grid") && !context.read_only).then_some("menu")
-                        }
-                        data-dnacalc=chart.then_some("chart-tab")
-                        data-tab-color=color.as_deref().map(ink)
-                        style:--dna-tab-color=color.as_ref().map(|rgb| format!("#{rgb}"))
-                        disabled=move || chart && session.mode().editing()
-                        data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
-                        data-grouped=move || session.selection().is_some_and(|s| s.grouped.contains(&id)).then_some("true")
-                        aria-description=move || badges.with(|badges| (!badges.is_empty()).then(|| {
-                            let numbers = badges.iter().map(|badge| (badge.slot + 1).to_string()).collect::<Vec<_>>();
-                            format!("Formula references {}", numbers.join(", "))
-                        }))
-                        on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                            if event.button() == 0 && formula_bar.can_point_on_sheet() {
-                                event.prevent_default();
-                            }
-                        }
-                        on:click=move |event: leptos::ev::MouseEvent| click_tab(session, &entry, event.ctrl_key(), event.shift_key())
-                        on:contextmenu=move |event: leptos::ev::MouseEvent| {
-                            if options.context_menu && sheet_tab_menu.mouse(session, id, &event) {
-                                select_context_tab();
-                            }
-                        }
-                        on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                            if options.context_menu && sheet_tab_menu.keyboard(session, id, &event) {
-                                select_keyboard_tab();
-                            }
-                        }
-                        on:dblclick=move |_| {
-                            if protection::structure_protected(session) {
-                                session.say(protection::STRUCTURE_LOCKED);
-                            } else {
-                                let _ = sheet_rename.open(session, id);
-                            }
-                        }>
-                        {name}
-                        {move || badges.get().into_iter().map(|badge| view! {
-                            <span class="dna-sheet-reference" data-dnacalc="sheet-reference"
-                                data-slot=badge.slot data-label=badge.label
-                                data-active=badge.current.to_string() aria-hidden="true"></span>
-                        }).collect_view()}
-                    </button>
-                    <Show when=renaming>
-                        {sheet_rename.input(session, stage_node)}
-                    </Show>
-                }
-            }).collect_view()}
-        // Excel's New Sheet button: a worksheet after the active one (dc-e0v7r).
-        <button type="button" class="dna-book-new-sheet" data-dnacalc="new-sheet"
-            aria-label="New sheet" title="New sheet"
-            hidden=move || {
-                let context = session.context();
-                !options.show_add || !session.layout().places("grid") || context.read_only
+    let nav = NodeRef::<leptos::html::Nav>::new();
+    let size = dna_kit::pane_form::watched(nav);
+    let form = Memo::new(move |_| {
+        let sheets = session.summary().map(|book| book.sheets).unwrap_or_default();
+        let shown = formula_bar.point_sheet().or_else(|| session.active_sheet());
+        let span: Vec<Sheet> = formula_bar.point_sheet_extent(&sheets).unwrap_or_default().iter().map(|sheet| sheet.sheet).collect();
+        let grouped = session.selection().map(|selection| selection.grouped).unwrap_or_default();
+        let context = session.context();
+        let places = session.layout().places("grid");
+        let editing = session.mode().editing();
+        let ready = session.mode() == InputMode::Ready && !protection::structure_protected(session);
+        let shown_sheets: Vec<&SheetSummary> = sheets.iter().filter(|entry| visible_tab(session, entry)).collect();
+        let tab = |entry: &&SheetSummary| {
+            let id = entry.sheet;
+            let current = shown == Some(id);
+            let (selected, in_span) = (grouped.contains(&id), span.contains(&id));
+            let color = entry.tab_color.as_ref().map(|tab| tab.rgb.as_str());
+            let badges = if !options.badges || current { Vec::new() } else { formula_bar.reference_badges(id) };
+            let mut marks = vec![mark("aria-current", current.to_string()), mark("data-sheet-tab", id_of(id))];
+            if entry.worksheet {
+                marks.extend([mark("data-worksheet-slot", id.0.to_string()), mark("data-worksheet-generation", id.1.to_string())]);
             }
-            disabled=move || session.mode() != InputMode::Ready || protection::structure_protected(session)
-            on:click=move |_| { let _ = session.command("grid.new-worksheet"); }>"+"</button>
+            marks.extend((options.context_menu && places && !context.read_only).then(|| mark("aria-haspopup", "menu")));
+            marks.extend(entry.chart.then(|| mark("data-dnacalc", "chart-tab")));
+            marks.extend(color.into_iter().flat_map(|rgb| [mark("data-tab-color", ink(rgb)), mark("data-tab-rgb", rgb)]));
+            marks.extend(in_span.then(|| mark("data-point-span", "true")));
+            marks.extend(selected.then(|| mark("data-grouped", "true")));
+            marks.extend((!badges.is_empty()).then(|| {
+                let numbers: Vec<_> = badges.iter().map(|badge| (badge.slot + 1).to_string()).collect();
+                mark("aria-description", format!("Formula references {}", numbers.join(", ")))
+            }));
+            let note = |badge: &dna_kit::formula_bar::ReferenceBadge| {
+                let ink = if badge.current { REFERENCE_NOW } else { REFERENCES[badge.slot % REFERENCES.len()] };
+                (badge.label.to_owned(), ink, vec![
+                    mark("data-dnacalc", "sheet-reference"), mark("data-slot", badge.slot.to_string()), mark("data-label", badge.label),
+                    mark("data-active", badge.current.to_string()), mark("aria-hidden", "true"),
+                ])
+            };
+            SheetTab {
+                id: id_of(id),
+                text: entry.name.clone(),
+                color: color.and_then(|rgb| Some((u32::from_str_radix(rgb, 16).ok()?, ink(rgb) == "light"))),
+                selected,
+                in_span,
+                enabled: !(entry.chart && editing),
+                vacant: sheet_rename.showing(session, id),
+                notes: badges.iter().map(note).collect(),
+                marks,
+            }
+        };
+        let tabs: Vec<SheetTab> = shown_sheets.iter().map(tab).collect();
+        let active = shown_sheets.iter().position(|entry| shown == Some(entry.sheet));
+        // Excel's New Sheet button: a worksheet after the active one (dc-e0v7r).
+        let add = (options.show_add && places && !context.read_only).then_some(ready);
+        let width = size.get().0;
+        Form {
+            title: "Worksheets".to_owned(),
+            width,
+            height: HEIGHT,
+            controls: vec![Control {
+                sheets: tabs,
+                value: Value::Rows(active.into_iter().collect()),
+                arrow_marks: vec![mark("data-dnacalc", "new-sheet"), mark("aria-label", "New sheet"), mark("title", "New sheet")],
+                ..Control::new(
+                    "tabs",
+                    Kind::SheetTabs { add, moves: places && ready && !context.read_only && grouped.is_empty() },
+                    Place { x: 0., y: 0., w: width, h: HEIGHT },
+                )
+            }],
+        }
+    });
+    let on_event = Callback::new(move |event: Event| if let Event::Dropped { tab, before, copies, .. } = event {
+        drop_tab(session, &tab, before.as_deref(), copies);
+    });
+    // The tab a menu acts on is the active one.
+    let select_context_tab = move |entry: &SheetSummary| {
+        if session.active_sheet() != Some(entry.sheet) {
+            select_tab(session, entry, false);
+        }
+    };
+    let renaming = Memo::new(move |_| {
+        let sheets = session.summary().map(|book| book.sheets).unwrap_or_default();
+        sheets.into_iter().map(|entry| entry.sheet).find(|sheet| sheet_rename.showing(session, *sheet))
+    });
+    let ready = dna_kit::pane_form::ready();
+    view! {
+    <nav class="dna-book-sheets" aria-label="Worksheets" node_ref=nav
+        on:pointerdown=move |event: leptos::ev::PointerEvent| {
+            if event.button() == 0 && formula_bar.can_point_on_sheet() && element_at(&event, "[data-sheet-tab]").is_some() {
+                event.prevent_default();
+            }
+        }
+        on:click=move |event: leptos::ev::MouseEvent| {
+            if element_at(&event, "[data-dnacalc=new-sheet]").is_some() {
+                let _ = session.command("grid.new-worksheet");
+            } else if let Some(entry) = entry_at(session, &event) {
+                click_tab(session, &entry, event.ctrl_key(), event.shift_key());
+            }
+        }
+        on:contextmenu:capture=move |event: leptos::ev::MouseEvent| {
+            if options.context_menu
+                && let Some(entry) = entry_at(session, &event)
+                && sheet_tab_menu.mouse(session, entry.sheet, &event)
+            {
+                select_context_tab(&entry);
+            }
+        }
+        on:keydown=move |event: leptos::ev::KeyboardEvent| {
+            if options.context_menu
+                && let Some(entry) = entry_at(session, &event)
+                && sheet_tab_menu.keyboard(session, entry.sheet, &event)
+            {
+                select_context_tab(&entry);
+            }
+        }
+        on:dblclick=move |event: leptos::ev::MouseEvent| {
+            let Some(entry) = entry_at(session, &event) else { return };
+            if protection::structure_protected(session) {
+                session.say(protection::STRUCTURE_LOCKED);
+            } else {
+                let _ = sheet_rename.open(session, entry.sheet);
+            }
+        }>
+        <Show when=move || ready.get() && size.with(|size| size.0 > 0.)>
+            {dna_kit::menu_form::drawn(form.into(), on_event)}
+        </Show>
+        {move || renaming.get().map(|sheet| {
+            let left = RwSignal::new(String::new());
+            request_animation_frame(move || {
+                // The tab keeps its place in the form while the field covers it.
+                let tab = document().query_selector(&format!("[data-sheet-tab='{}']", id_of(sheet))).ok().flatten();
+                let place = tab.and_then(|tab| tab.dyn_into::<leptos::web_sys::HtmlElement>().ok())
+                    .and_then(|tab| tab.style().get_property_value("left").ok());
+                left.try_set(place.unwrap_or_default());
+            });
+            view! { <div class="dna-sheet-rename" style:left=move || left.get()>{sheet_rename.input(session, stage_node)}</div> }
+        })}
     </nav>
     {options.context_menu.then(|| sheet_tab_menu.view(session))}
     }
+}
+
+/// A tab was dragged to another place: its sheet moves there, or with Ctrl a copy of it is made there.
+fn drop_tab(session: Session, tab: &str, before: Option<&str>, copies: bool) {
+    let (Some(book), Some(stamp)) = (session.summary(), session.stamp()) else { return };
+    let find = |id: &str| book.sheets.iter().find(|entry| id_of(entry.sheet) == id);
+    let Some(moved) = find(tab).cloned() else { return };
+    let before = before.and_then(find).map(|entry| entry.sheet);
+    let sheet = moved.sheet;
+    let change = if copies {
+        ModelChange::CopySheet { sheet, before }
+    } else {
+        let order: Vec<Sheet> = book.sheets.iter().map(|entry| entry.sheet).collect();
+        let Some(position) = dna_kit::dialogs::sheet_tabs::destination(&order, sheet, before) else { return };
+        ModelChange::MoveSheet { sheet, position }
+    };
+    session.submit_then(Batch {
+        id: String::new(),
+        workbook: Some(stamp.workbook),
+        base: Some(stamp.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some(if copies { "Copy Sheet" } else { "Move Sheet" }.into()),
+        changes: vec![Change::Model(change)],
+    }, move || if !copies && session.active_sheet() != Some(sheet) {
+        select_tab(session, &moved, false);
+    });
 }
 
 /// The descriptor of the tabs block.

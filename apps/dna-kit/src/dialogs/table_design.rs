@@ -41,7 +41,6 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, sp
         shown: Family::always,
         changed: Family::unlinked,
         press: Family::unlinked,
-        custom: Family::no_custom,
         commit: resize,
         act: Family::no_act,
         done: Family::no_done,

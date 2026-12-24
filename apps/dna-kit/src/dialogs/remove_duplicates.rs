@@ -1,6 +1,7 @@
 //! Remove Duplicates: the columns to compare, whether the first row holds headings, and what was removed.
 
-use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::{self, Piece};
+use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
 use calc_skin::grid::Area;
 use calc_skin::{ModelChange, address, query};
@@ -30,7 +31,7 @@ pub(super) static FAMILY: Family = Family {
                 Field::new(SELECT_ALL, "Select &All", Kind::Button),
                 Field::new(UNSELECT_ALL, "&Unselect All", Kind::Button),
                 Field::new(HEADER, "&My data has headers", Kind::Check),
-                Field::new(COLUMNS, "", Kind::Custom),
+                Field::new(COLUMNS, "", Kind::Own(&LIST)),
             ],
         }],
     },
@@ -42,7 +43,6 @@ pub(super) static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act,
-    custom: columns,
     commit: |_, _| Ok(Commit::Press(REMOVE)),
     done: |session, _, _| {
         if let Some(message) = session.local::<Local>().message.try_update(Option::take).flatten() {
@@ -134,19 +134,20 @@ fn act(session: Session, state: &State, field: FieldId) {
 }
 
 /// One box for each column, named by its heading or its letter.
-fn columns(session: Session, _: FieldId) -> AnyView {
-    let local = session.local::<Local>();
-    let names = Memo::new(move |_| {
-        let Some(Live::Ready(answer)) = local.range.get().map(|watch| session.read(watch)) else { return Vec::new() };
+static LIST: Own = Own {
+    hear: |session, event| piece::check(event, session.local::<Local>().chosen),
+    ..Own::drawn(|session| {
+        let local = session.local::<Local>();
+        let Some(Live::Ready(answer)) = local.range.get().map(|watch| session.read(watch)) else { return Piece::default() };
         let headings = dialog::read(session, |state| state.flag(HEADER)) == Some(Some(true));
         let Area(first, _) = answer.body.area;
-        (first.3..)
+        let names: Vec<_> = (first.3..)
             .zip(answer.body.first_row)
             .map(|(column, text)| match text {
                 text if headings && !text.is_empty() => text,
                 _ => format!("Column {}", address::column_letters(column)),
             })
-            .collect::<Vec<_>>()
-    });
-    super::column_boxes("Columns", "remove-duplicates-column", names, local.chosen)
-}
+            .collect();
+        local.chosen.with(|chosen| piece::checks("Columns:", "remove-duplicates-column", &names, chosen))
+    })
+};
