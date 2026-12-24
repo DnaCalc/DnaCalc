@@ -90,10 +90,16 @@ fn thumb(session: dna_kit::Session, axis: Axis, grid: NodeRef<Div>) -> impl Into
         {
             let _ = grid.focus();
         }
+        if held.try_get_untracked() == Some(true) {
+            super::paging::hold(session, false);
+        }
         held.try_set(false);
         label.try_set(None);
     });
     let cancel = window_event_listener(leptos::ev::pointercancel, move |_| {
+        if held.try_get_untracked() == Some(true) {
+            super::paging::hold(session, false);
+        }
         held.try_set(false);
         label.try_set(None);
     });
@@ -115,6 +121,7 @@ fn thumb(session: dna_kit::Session, axis: Axis, grid: NodeRef<Div>) -> impl Into
                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
                     if event.button() == 0 {
                         held.set(true);
+                        super::paging::hold(session, true);
                         update_label();
                     }
                 }
