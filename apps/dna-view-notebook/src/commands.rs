@@ -23,10 +23,9 @@ const SURVEY: calc_skin::Budget = calc_skin::Budget {
     millis: 5_000,
 };
 
-pub(super) fn install(state: State) -> Vec<ViewCommand> {
-    let id = ViewId(ID.into());
+pub(super) fn install(id: &dna_kit::view::Scope, state: State) -> Vec<ViewCommand> {
     let command = |id_str, label, chords, run: fn(State, &Invocation) -> Result<(), String>| {
-        ViewCommand::new(&id, id_str, label, chords, move |action| {
+        ViewCommand::new(id, id_str, label, chords, move |action| {
             if id_str != "notebook.delete-key" {
                 state
                     .workspace

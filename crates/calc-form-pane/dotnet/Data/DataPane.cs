@@ -38,6 +38,8 @@ public sealed class DataPane : FormPane
     readonly List<Filter> _filters = new List<Filter>();
     List<string[]> _first = new List<string[]>();
     (int Row, int Column)? _cell;
+    // Whether the formula below that cell is one of this pane's, so that Give speaks of it.
+    bool _below;
     bool _wrong;
 
     public DataPane() : base("Data", "Database") { }
@@ -66,10 +68,11 @@ public sealed class DataPane : FormPane
         }
         form.Label("shape label", "Give", left, y += 3, half, 12);
         form.Label("most label", "Rows at most", left + half + 6, y, half, 12);
-        form.Drop("shape", s_shapes, _shape, left, y += 13, half, 17);
-        form.Field("most", _most, left + half + 6, y, half, 17);
+        bool gives = _cell == null || _below;
+        form.Drop("shape", s_shapes, gives ? _shape : -1, left, y += 13, half, 17, gives);
+        form.Field("most", gives ? _most : "", left + half + 6, y, half, 17, enabled: gives);
         y += 20;
-        if (_shape == 1)
+        if (gives && _shape == 1)
         {
             form.Label("of label", "Total of", left, y, half, 12);
             form.Label("group label", "For each", left + half + 6, y, half, 12);
@@ -77,7 +80,7 @@ public sealed class DataPane : FormPane
             form.Drop("group", _columns, _group, left + half + 6, y, half, 17);
             y += 20;
         }
-        bool ready = _table >= 0 && !_wrong && int.TryParse(_most, out int most) && most > 0;
+        bool ready = _table >= 0 && !_wrong && (!gives || int.TryParse(_most, out int most) && most > 0);
         form.Button("put", _cell is var (row, column) ? "Change " + Address(row, column) : "Put in the sheet", left, y += 5, 90, 20, isDefault: true, enabled: ready);
         if (_cell != null) form.Button("new", "New", left + 96, y, 44, 20);
         form.Label("said", _said, left, y += 24, wide, 24, bold: true, wrap: true);
@@ -187,6 +190,8 @@ public sealed class DataPane : FormPane
 
     // The sheet
 
+    static string Plain(Group part) => part.Value.Replace("\"\"", "\"");
+
     static string Quoted(string text) => "\"" + text.Replace("\"", "\"\"") + "\"";
 
     static string Written(object value) => value is double number ? number.ToString("R", CultureInfo.InvariantCulture) : Quoted((string)value);
@@ -200,6 +205,13 @@ public sealed class DataPane : FormPane
             formula = $"DB.WHERE({formula},{Quoted(_columns[filter.Column])},{Written(ValueOf(filter.Value))}{(comparison == "=" ? "" : "," + Quoted(comparison))})";
         }
         return "=" + formula;
+    }
+
+    /// <summary>The formula for the cell below the reference, which stands at `at`.</summary>
+    string Rows(string at)
+    {
+        string from = _shape == 0 ? at : $"DB.GROUP({at},{Quoted(_columns[_group])},{Quoted(_columns[_of])})";
+        return $"=DB.ROWS({from},1,{int.Parse(_most)})";
     }
 
     static string Address(int row, int column)
@@ -217,6 +229,7 @@ public sealed class DataPane : FormPane
             if (_cell is var (oldRow, oldColumn))
             {
                 app.ActiveSheet.Cells[oldRow, oldColumn].Formula2 = Formula();
+                if (_below) app.ActiveSheet.Cells[oldRow + 1, oldColumn].Formula2 = Rows(Address(oldRow, oldColumn));
                 _said = Address(oldRow, oldColumn) + " changed.";
                 return;
             }
@@ -230,9 +243,9 @@ public sealed class DataPane : FormPane
             }
             cell.Formula2 = Formula();
             string at = Address(row, column);
-            string from = _shape == 0 ? at : $"DB.GROUP({at},{Quoted(_columns[_group])},{Quoted(_columns[_of])})";
-            below.Formula2 = $"=DB.ROWS({from},1,{int.Parse(_most)})";
+            below.Formula2 = Rows(at);
             _cell = (row, column);
+            _below = true;
             _said = $"{at} stands for the rows. They are below it.";
         });
         _wrong = false;
@@ -242,6 +255,8 @@ public sealed class DataPane : FormPane
     static readonly Regex s_table = new Regex($"^=(?:DB\\.WHERE\\()*DB\\.TABLE\\({TextPart}(?:,{TextPart})?\\)", RegexOptions.IgnoreCase);
     static readonly Regex s_where = new Regex($"\\G,{TextPart},(?:{TextPart}|(-?[0-9.]+(?:E[+-]?[0-9]+)?))(?:,{TextPart})?\\)", RegexOptions.IgnoreCase);
 
+    static readonly Regex s_rows = new Regex($"^=DB\\.ROWS\\((?:([A-Z]+[0-9]+)|DB\\.GROUP\\(([A-Z]+[0-9]+),{TextPart},{TextPart}\\)),1,([0-9]{{1,9}})\\)$", RegexOptions.IgnoreCase);
+
     /// <summary>Take what the selected cell says, if it has a formula that this pane could have written.</summary>
     public void TakeCell()
     {
@@ -250,7 +265,6 @@ public sealed class DataPane : FormPane
         dynamic cell = ((dynamic)ExcelDnaUtil.Application).ActiveCell;
         string formula = cell == null ? "" : cell.Formula2 as string ?? "";
         Match table = s_table.Match(formula);
-        string Plain(Group part) => part.Value.Replace("\"\"", "\"");
         var steps = new List<Match>();
         if (table.Success)
         {
@@ -273,9 +287,24 @@ public sealed class DataPane : FormPane
                 string value = step.Groups[3].Success ? double.Parse(step.Groups[3].Value, CultureInfo.InvariantCulture).ToString(CultureInfo.CurrentCulture) : Plain(step.Groups[2]);
                 _filters.Add(new Filter { Column = column, Comparison = comparison, Value = value });
             }
-            if (_said == "") _cell = ((int)cell.Row, (int)cell.Column);
+            if (_said == "")
+            {
+                int row = (int)cell.Row, column = (int)cell.Column;
+                _cell = (row, column);
+                TakeBelow(((dynamic)ExcelDnaUtil.Application).ActiveSheet.Cells[row + 1, column].Formula2 as string ?? "", Address(row, column));
+            }
         }
         else if (_table < 0) Open("", null);
         Look();
+    }
+
+    void TakeBelow(string formula, string at)
+    {
+        Match rows = s_rows.Match(formula);
+        bool groups = rows.Groups[2].Success;
+        int group = groups ? Array.IndexOf(_columns, Plain(rows.Groups[3])) : 0, of = groups ? Array.IndexOf(_columns, Plain(rows.Groups[4])) : _of;
+        _below = rows.Success && string.Equals(rows.Groups[groups ? 2 : 1].Value, at, StringComparison.OrdinalIgnoreCase) && group >= 0 && of >= 0;
+        if (!_below) return;
+        (_shape, _group, _of, _most) = (groups ? 1 : 0, group, of, rows.Groups[5].Value);
     }
 }

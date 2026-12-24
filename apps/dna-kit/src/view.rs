@@ -335,11 +335,17 @@ impl Composition {
         } else {
             serde_json::json!([{ "id": "tools", "label": self.title, "items": items }])
         };
+        // A document knows one profile. A work area that takes keys as commands brings them with its block.
+        let profile = if self.profile == dna_skin_runtime::view::COMMAND_PROFILE {
+            dna_skin_runtime::view::PROFILE
+        } else {
+            self.profile
+        };
         serde_json::from_value(serde_json::json!({
             "schema": "dna.view/1", "id": self.id, "name": self.title,
             "stage": { "id": "main", "block": area },
             "chrome": { "toolbars": toolbars, "status": ["mode", "calculation", "notice"] },
-            "keymap": { "profile": self.profile, "bindings": [] },
+            "keymap": { "profile": profile, "bindings": [] },
         })).ok()
     }
 
