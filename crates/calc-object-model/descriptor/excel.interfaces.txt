@@ -102,3 +102,8 @@ FullSeriesCollection
 PivotTables
 PivotTable
 PivotCache
+
+# Controls and embedded objects on a sheet: Worksheet.OLEObjects
+OLEObjects
+_OLEObject
+OLEObject

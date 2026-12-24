@@ -1,6 +1,6 @@
 //! One form with every kind of control, to look at in a browser. See `sample.html`.
 
-use dna_forms::{Control, Event, Form, FormView, Handle, Kind, MenuItem, MenuRow, Place, Value, menu_size};
+use dna_forms::{Choose, Control, Event, Form, FormView, Handle, Kind, MenuItem, MenuRow, Place, Value, menu_size};
 use leptos::prelude::*;
 
 fn control(id: &str, kind: Kind, caption: &str, [x, y, w, h]: [f64; 4]) -> Control {
@@ -24,8 +24,8 @@ fn sample() -> Form {
     };
     let label = |id: &str, caption: &str, y: f64| control(id, Kind::Label { wrap: false }, caption, [110.0, y, 60.0, 14.0]);
     let text = Kind::Text { lines: false, secret: false, locked: false, most: 0 };
-    let list = Kind::List { columns: vec![60.0, 80.0], many: false, marks: false };
-    let marked = Kind::List { columns: vec![], many: true, marks: true };
+    let list = Kind::List { columns: vec![60.0, 80.0], choose: Choose::One, marks: false };
+    let marked = Kind::List { columns: vec![], choose: Choose::Many, marks: true };
     Form {
         title: "Series".into(),
         width: 400.0,

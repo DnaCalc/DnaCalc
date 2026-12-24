@@ -6,6 +6,7 @@ use dna_kit::{
     Invocation, Live, Session, ViewCommand,
     commands::{CommandId, StateBinding},
     note_display::WatchDisplay,
+    pane_form::{self, Choose, Control, Event, KeyInput, Kind, Pane, Place, Room, Value, mark},
     view::{DockSide, DockSpec},
 };
 use leptos::prelude::*;
@@ -51,19 +52,7 @@ fn mount(session: Session, side: DockSide) -> AnyView {
     view! { <Show when=move || visible(session)>{move || pane(session)}</Show> }.into_any()
 }
 
-/// The rows chosen after a click on `at`: that one alone, or with Ctrl the others too.
-fn choose(chosen: &mut Vec<Key>, at: Key, more: bool) {
-    let held = chosen.contains(&at);
-    if !more {
-        chosen.clear();
-        chosen.push(at);
-    } else if held {
-        chosen.retain(|other| *other != at);
-    } else {
-        chosen.push(at);
-    }
-}
-
+/// Takes the chosen cells off the list.
 fn remove(session: Session, chosen: RwSignal<Vec<Key>>) {
     let cells = chosen.get_untracked();
     if cells.is_empty() {
@@ -75,94 +64,96 @@ fn remove(session: Session, chosen: RwSignal<Vec<Key>>) {
     }
 }
 
+const COLUMNS: [&str; 6] = ["Book", "Sheet", "Name", "Cell", "Value", "Formula"];
+/// The width of each column but the last, in points: the last one takes what is left.
+const WIDTHS: [f64; 5] = [54., 46., 40., 34., 46.];
+
 fn pane(session: Session) -> AnyView {
     let watched = session.following::<query::WatchedCellsOf>();
     let chosen = RwSignal::new(Vec::<Key>::new());
-    let add = move |_| {
-        let _ = session.run(&Invocation { command: CommandId::new("classic.add-watch"), args: serde_json::Value::Null });
+    let cells = Memo::new(move |_| match watched.at(Some(query::WatchedCellsOf {})) {
+        Live::Ready(answer) if answer.body.cells.is_empty() => Err("No cell is watched.".to_owned()),
+        Live::Ready(answer) => Ok(answer.body.cells),
+        Live::Refused(reason) => Err(dna_kit::refusal_text(reason)),
+        _ => Err("Reading the watched cells…".to_owned()),
+    });
+    let at = move |row: usize| cells.with_untracked(|cells| cells.as_ref().ok()?.get(row).map(|cell| cell.at));
+    let body = move |room: Room| {
+        let button = |id: &str, caption: &str, x: f64, w: f64| Control {
+            caption: caption.to_owned(),
+            marks: vec![mark("data-dnacalc", format!("watch-{id}"))],
+            ..Control::new(id, Kind::Button { default: false }, Place { x, y: room.top, w, h: 18. })
+        };
+        let delete = Control { enabled: chosen.with(|chosen| !chosen.is_empty()), ..button("delete", "Delete Watch", room.left + 70., 66.) };
+        let mut controls = vec![button("add", "Add Watch…", room.left, 64.), delete];
+        let top = room.top + 24.;
+        cells.with(|cells| match cells {
+            Err(text) => controls.push(pane_form::words("words", text.clone(), room, top)),
+            Ok(cells) => {
+                let mut x = room.left + 6.;
+                for (at, name) in COLUMNS.into_iter().enumerate() {
+                    let w = WIDTHS.get(at).copied().unwrap_or(room.left + room.width - x);
+                    controls.push(Control {
+                        caption: name.to_owned(),
+                        bold: true,
+                        ..Control::new(format!("column-{at}"), Kind::Label { wrap: false }, Place { x, y: top, w, h: 12. })
+                    });
+                    x += w;
+                }
+                controls.push(list(session, cells, &chosen.get(), Place {
+                    x: room.left, y: top + 14., w: room.width, h: (room.top + room.height - top - 14.).max(40.),
+                }));
+            }
+        });
+        controls
     };
-    view! {
-        <aside class="dna-selection-pane dna-watch-pane" aria-label="Watch Window" data-dnacalc="watch-window">
-            <header>
-                <h2>"Watch Window"</h2>
-                <button type="button" aria-label="Close Watch Window" data-dnacalc="watch-window-close"
-                    on:click=move |_| toggle(session)>"×"</button>
-            </header>
-            <div class="dna-watch-tools">
-                <button type="button" data-dnacalc="watch-add" on:click=add>"Add Watch…"</button>
-                <button type="button" data-dnacalc="watch-delete" disabled=move || chosen.with(Vec::is_empty)
-                    on:click=move |_| remove(session, chosen)>"Delete Watch"</button>
-            </div>
-            {move || match watched.at(Some(query::WatchedCellsOf {})) {
-                Live::Ready(answer) if answer.body.cells.is_empty() => view! { <p>"No cell is watched."</p> }.into_any(),
-                Live::Ready(answer) => table(session, answer.body.cells, chosen),
-                Live::Refused(reason) => view! { <p role="alert">{dna_kit::refusal_text(reason)}</p> }.into_any(),
-                _ => view! { <p>"Reading the watched cells…"</p> }.into_any(),
-            }}
-        </aside>
-    }
-    .into_any()
+    let on_event = move |event: Event| match event {
+        Event::Pressed { id } if id == "add" => {
+            let _ = session.run(&Invocation { command: CommandId::new("classic.add-watch"), args: serde_json::Value::Null });
+        }
+        Event::Pressed { id } if id == "delete" => remove(session, chosen),
+        Event::Changed { value: Value::Rows(rows), .. } => chosen.set(rows.into_iter().filter_map(at).collect()),
+        Event::Opened { row, .. } => drop(at(row).map(|at| session.navigate_cell(at))),
+        _ => {}
+    };
+    let on_key = move |input: &KeyInput, id: Option<&str>| {
+        if id != Some(LIST) || input.ctrl || input.alt || input.shift {
+            return false;
+        }
+        match input.key.as_str() {
+            "Enter" => chosen.with_untracked(|chosen| chosen.last().copied()).map(|at| session.navigate_cell(at)).is_some(),
+            "Delete" => {
+                remove(session, chosen);
+                true
+            }
+            _ => false,
+        }
+    };
+    let close = Callback::new(move |()| toggle(session));
+    pane_form::pane(session, Pane { component: "watch-window", title: "Watch Window", close, dropped: None }, body, on_event, on_key)
 }
 
-fn table(session: Session, cells: Vec<WatchedCell>, chosen: RwSignal<Vec<Key>>) -> AnyView {
+const LIST: &str = "cells";
+
+fn list(session: Session, cells: &[WatchedCell], chosen: &[Key], place: Place) -> Control {
     let summary = session.summary();
     let book = summary.as_ref().map(|summary| summary.name.clone()).unwrap_or_default();
-    let tab = move |at: Key| {
+    let tab = |at: Key| {
         summary.as_ref()
             .and_then(|summary| summary.sheets.iter().find(|tab| tab.sheet == Sheet(at.0, at.1)))
             .map(|tab| tab.name.clone())
             .unwrap_or_default()
     };
-    view! {
-        <table>
-            <thead><tr>{["Book", "Sheet", "Name", "Cell", "Value", "Formula"].map(|name| view! { <th scope="col">{name}</th> })}</tr></thead>
-            <tbody>{cells.into_iter().map(|cell| {
-                let at = cell.at;
-                let place = address::address(at.2, at.3);
-                let mark = place.clone();
-                view! {
-                    <tr tabindex="0" data-watch=mark
-                        aria-selected=move || chosen.with(|chosen| chosen.contains(&at)).to_string()
-                        on:click=move |event| chosen.update(|chosen| choose(chosen, at, event.ctrl_key() || event.meta_key()))
-                        on:dblclick=move |_| session.navigate_cell(at)
-                        on:keydown=move |event| match event.key().as_str() {
-                            "Enter" => session.navigate_cell(at),
-                            " " => {
-                                event.prevent_default();
-                                chosen.update(|chosen| choose(chosen, at, true));
-                            }
-                            "Delete" => remove(session, chosen),
-                            _ => {}
-                        }>
-                        <td>{book.clone()}</td>
-                        <td>{tab(at)}</td>
-                        <td>{cell.name}</td>
-                        <td>{place}</td>
-                        <td>{cell.value}</td>
-                        <td>{cell.formula}</td>
-                    </tr>
-                }
-            }).collect_view()}</tbody>
-        </table>
-    }
-    .into_any()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn dc_sei2d__a_click_chooses_one_watch_and_ctrl_several() {
-        let [one, two] = [Key(0, 1, 1, 1), Key(0, 1, 2, 1)];
-        let mut chosen = Vec::new();
-        choose(&mut chosen, one, false);
-        choose(&mut chosen, two, true);
-        assert_eq!(chosen, [one, two]);
-        choose(&mut chosen, one, true);
-        assert_eq!(chosen, [two]);
-        choose(&mut chosen, one, false);
-        assert_eq!(chosen, [one]);
+    let row = |cell: &WatchedCell| {
+        vec![book.clone(), tab(cell.at), cell.name.clone().unwrap_or_default(), address::address(cell.at.2, cell.at.3), cell.value.clone(), cell.formula.clone().unwrap_or_default()]
+    };
+    let mut columns = WIDTHS.to_vec();
+    columns.push((place.w - WIDTHS.iter().sum::<f64>() - 4.).max(60.));
+    Control {
+        items: cells.iter().map(row).collect(),
+        names: cells.iter().map(|cell| address::address(cell.at.2, cell.at.3)).collect(),
+        row_marks: cells.iter().map(|cell| vec![mark("data-watch", address::address(cell.at.2, cell.at.3))]).collect(),
+        value: Value::Rows(cells.iter().enumerate().filter(|(_, cell)| chosen.contains(&cell.at)).map(|(at, _)| at).collect()),
+        ..Control::new(LIST, Kind::List { columns, choose: Choose::Extended, marks: false }, place)
     }
 }

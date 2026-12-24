@@ -9,6 +9,6 @@ mod form;
 pub mod runtime;
 mod view;
 
-pub use form::{Arrow, Control, Event, FONT_SIZE, Face, Form, Kind, Look, MenuItem, MenuRow, Pick, Place, Value};
-pub use runtime::{menu_row_top, menu_size, ready, text_size, warm, warm_soon};
+pub use form::{Arrow, Captions, Choose, Control, Event, FONT_SIZE, Face, Form, Kind, Look, MenuItem, MenuRow, Pick, Place, TreeRow, Value};
+pub use runtime::{SCROLL_BAR, TREE_ROW, gallery_size, menu_row_top, menu_size, ready, text_size, warm, warm_soon};
 pub use view::{FormView, Handle, Hole, KeyFilter};

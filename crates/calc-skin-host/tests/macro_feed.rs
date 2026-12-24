@@ -981,3 +981,54 @@ fn dc_838pc__with_macros_off_a_vba_functions_saved_value_stays_until_a_recalcula
         assert_eq!(value, RawValue::Error("#NAME?".into()), "{provenance:?}");
     }
 }
+
+/// Excel 16.0.20625 opening a manual workbook (stale-values-calcid, 24 Dec 2026): Format Stale Values strikes every
+/// saved value through when an older engine or an unknown one calculated the file, and only the volatile cells'
+/// when the same or a newer one did. F9 clears the lines.
+/// Native-only: loads a real file through the shared calc-doc fixture helpers.
+#[test]
+fn dc_wfr1q__saved_values_are_stale_when_a_manual_workbook_opens_as_in_excel() {
+    let part = "xl/workbook.xml";
+    let text = support::d1::part_text(MACRO_FIXTURE, part);
+    for (id, stale) in [
+        (r#"calcId="191029""#, false),
+        (r#"calcId="179021""#, true),
+        ("", true),
+        (r#"fullCalcOnLoad="1""#, true),
+        (r#"calcId="999999""#, false),
+    ] {
+        let manual = text.replace(r#"<calcPr calcId="191029"/>"#, &format!(r#"<calcPr {id} calcMode="manual"/>"#));
+        assert_ne!(manual, text);
+        let bytes = support::d1::replace_part(MACRO_FIXTURE, part, manual.as_bytes());
+        let session = HostSession::open_named(Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(), HostOptions::default(), "local.xlsm").unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let host = SkinHost::new(session);
+        host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::default(), calc_host_vba::FileOrigin::Local).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.welcome().unwrap();
+        // B9 is =SUM(2); B5 is =NotThere(2), which Excel saved with ca="1".
+        let shown = || {
+            while host.has_pending_calculation() {
+                host.advance();
+            }
+            [9, 5].map(|row| {
+                let at = Key::of(calc_host::value::CellKey::new(sheet, row, 2).unwrap());
+                let q = query::Cells { interest: Interest::Area(calc_skin::grid::Area(at, at)) };
+                let answer = query::Cells::decode(page.ask(q.request(), Budget {
+                    cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000,
+                }).unwrap()).unwrap();
+                answer.body.cells[0].shown.provenance.clone()
+            })
+        };
+        let [plain, always] = shown();
+        let waits = |shown: &Provenance| matches!(shown, Provenance::Stale { cause: StaleCause::ManualMode, .. });
+        assert_eq!(waits(&plain), stale, "{id}: {plain:?}");
+        assert!(stale || plain == Provenance::AsSaved, "{id}: {plain:?}");
+        assert!(waits(&always), "{id}: {always:?}");
+        page.run(Operation::CalculateFull).unwrap();
+        for calculated in shown() {
+            assert!(matches!(calculated, Provenance::Calculated { .. }), "{id}: {calculated:?}");
+        }
+    }
+}
