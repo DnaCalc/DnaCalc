@@ -475,8 +475,22 @@ mod tests {
         click();
         assert_eq!(cell(&hosted, 2), "x");
         close();
-        // Its code never ends: the run is stopped and the window goes.
+        // Its code never ends, until the person stops it: then the window goes too.
+        thread_local!(static NOW: std::cell::Cell<f64> = const { std::cell::Cell::new(46_000.0) });
+        hosted.set_local_clock(|| NOW.get());
         answer("Leave?", 2);
+        assert!(hosted.host.advance() && hosted.runtime.macro_waits());
+        NOW.set(46_001.0);
+        assert!(hosted.host.advance());
+        let packets = page.next_packets().unwrap();
+        let stop = packets.iter().find_map(|packet| match &packet.envelope.message {
+            Message::Surface(SurfaceMessage::Open(request)) => Some(request.clone()),
+            _ => None,
+        });
+        let SurfaceRequest { id, incarnation, revision, body: SurfaceBody::Alert(alert), .. } = stop.expect("a box") else {
+            panic!("{packets:?}")
+        };
+        ask(&page, R::AnswerSurface { id, incarnation, revision, answer: SurfaceAnswer::Choice(alert.default) }, None);
         assert!(!hosted.runtime.macro_waits());
         assert_eq!(sent.borrow().last().unwrap()["close"], form());
         assert_eq!((cell(&hosted, 1).as_str(), cell(&hosted, 2).as_str()), ("None", "x"));

@@ -10,6 +10,9 @@
 //! A modal UserForm in a browser's worker parks the run between two inputs of the person: the form's window
 //! brings them, and [`SkinHost::form_input_came`](crate::SkinHost::form_input_came) takes the run on.
 //!
+//! A run also pauses after each slice of its steps, and the carrier's next turn takes it on. A long one shows a box
+//! that stops it (dc-jpzps).
+//!
 //! What a page did not ask to run waits the same way (dc-z412h): the handler of an event its edit raised, and a
 //! macro the application started. Nobody gets a reply for those, so their prompt is the only thing sent.
 
@@ -33,8 +36,21 @@ enum Came {
     Surface(SurfaceOutcome),
     Time,
     FormInput,
-    /// The person stopped the wait.
+    Turn,
+    /// The person stopped the wait or the run.
     Stop,
+}
+
+/// The slices of a run.
+#[derive(Default)]
+pub(crate) struct Turns {
+    taken: u32,
+    /// The local time of its first slice.
+    since: Option<f64>,
+    /// The box that can stop it, while a page shows it.
+    shown: Option<SurfaceId>,
+    /// The person wants it to stop, and its code decides how.
+    interrupt: bool,
 }
 
 /// What a run that can pause keeps from its start to its end.
@@ -54,6 +70,7 @@ pub(crate) struct MacroStart {
     pub application_input: bool,
     /// The workbook as it was at the open question.
     pub asked_at: Stamp,
+    pub turns: Turns,
 }
 
 pub(crate) struct WaitingMacro {
@@ -68,6 +85,8 @@ enum WaitsFor {
     Time(Until),
     /// The person's next input to a modal form.
     Form,
+    /// The carrier's next turn.
+    Turn,
 }
 
 struct Until {
@@ -119,6 +138,12 @@ const STOP: i32 = 2;
 /// The page shows a box while more than this many seconds of an `Application.Wait` are left.
 const LONG_WAIT: f64 = 10.0;
 
+/// The slices a run takes at once, so that a short macro is over before the page asks for anything else.
+const FIRST_SLICES: u32 = 25;
+
+/// The page shows a box for a run that takes more than this many seconds.
+const LONG_RUN: f64 = 2.0;
+
 fn choice(code: i32, label: impl Into<String>) -> AlertChoice {
     AlertChoice { code, label: label.into() }
 }
@@ -143,6 +168,7 @@ fn body(question: DialogQuestion, stamp: Stamp) -> SurfaceBody {
     let prompt = match question {
         DialogQuestion::Until { .. } => unreachable!("the clock answers, not a page"),
         DialogQuestion::FormInput => unreachable!("the form's window answers"),
+        DialogQuestion::NextTurn => unreachable!("the carrier's turn answers"),
         DialogQuestion::FitContents { area, rows } => {
             return SurfaceBody::Service(Service::FitContents { job, area: Area::of(area), rows });
         }
@@ -244,8 +270,13 @@ impl State {
         loop {
             match progress {
                 MacroProgress::Finished(record, views) => {
+                    self.end_turns(&mut start);
                     self.end_macro_history(&mut start);
                     return Some((self.macro_receipt(&start.project, record, before), views));
+                }
+                MacroProgress::Waiting(DialogQuestion::NextTurn, paused) if start.turns.taken < FIRST_SLICES => {
+                    self.begin_turn(&mut start);
+                    progress = paused.answer(&mut self.session_mut(), DialogReply::NextTurn);
                 }
                 MacroProgress::Waiting(question, paused) => {
                     match self.ask(start, question, Paused::Asked(paused), before) {
@@ -270,6 +301,11 @@ impl State {
         before: Stamp,
     ) -> Option<(MacroStart, Paused)> {
         let mut question = question;
+        if let DialogQuestion::NextTurn = question {
+            self.park(start, paused, WaitsFor::Turn, before);
+            return None;
+        }
+        self.end_turns(&mut start);
         if let DialogQuestion::Until { time } = question {
             // Without a clock no tick would ever take the run on.
             if local_time(&self.runtime).is_none() {
@@ -309,6 +345,66 @@ impl State {
         self.record_macro_changes(before, &paused.procedure());
         start.application.set_waiting(true);
         self.waiting_macro = Some(WaitingMacro { start, paused, waits_for });
+    }
+
+    fn begin_turn(&self, start: &mut MacroStart) {
+        start.turns.taken += 1;
+        if start.turns.since.is_none() {
+            start.turns.since = local_time(&self.runtime);
+        }
+    }
+
+    /// The run is over, or asks the person something.
+    fn end_turns(&mut self, start: &mut MacroStart) {
+        if let Some(id) = std::mem::take(&mut start.turns).shown {
+            self.surfaces.withdraw(id);
+        }
+    }
+
+    /// Whether a run goes on at the carrier's next turn.
+    pub(crate) fn macro_runs(&self) -> bool {
+        self.waiting_macro.as_ref().is_some_and(|waiting| matches!(waiting.waits_for, WaitsFor::Turn))
+    }
+
+    /// Take a run on that used up its slice. Whether there was one.
+    pub(crate) fn take_turn(&mut self) -> bool {
+        let Some(mut waiting) = self.waiting_macro.take_if(|waiting| matches!(waiting.waits_for, WaitsFor::Turn)) else {
+            return false;
+        };
+        self.begin_turn(&mut waiting.start);
+        self.show_running(&mut waiting);
+        self.go_on(waiting, Came::Turn);
+        true
+    }
+
+    /// Show the page that a long run can be stopped, unless its code forbids that.
+    fn show_running(&mut self, waiting: &mut WaitingMacro) {
+        let WaitingMacro { start, paused, .. } = waiting;
+        if self.runtime.stop_raises_error().is_none() {
+            if let Some(id) = start.turns.shown.take() {
+                self.surfaces.withdraw(id);
+            }
+            return;
+        }
+        let long = |since| local_time(&self.runtime).is_some_and(|now| seconds_until(now, since) > LONG_RUN);
+        if start.turns.shown.is_some() || start.turns.interrupt || !start.turns.since.is_some_and(long) {
+            return;
+        }
+        let procedure = paused.procedure();
+        let state = start.state.clone();
+        let spec = SurfaceSpec {
+            connection: start.connection,
+            parent: None,
+            modal: true,
+            body: SurfaceBody::Alert(Alert {
+                text: format!("{procedure} is running. Press Esc to stop it."),
+                choices: vec![choice(STOP, "Stop")],
+                default: STOP,
+                reason: "run".into(),
+            }),
+            owner: SurfaceOwner::Macro { procedure },
+        };
+        start.turns.shown = self.open_surface(spec, Box::new(move |outcome| run_box_ended(&state, outcome))).ok();
     }
 
     /// Show the page until when a macro waits, with a way to stop it. Whether a page shows it now.
@@ -356,10 +452,15 @@ impl State {
         let reply = match came {
             Came::Time => Ok(DialogReply::TimeReached),
             Came::FormInput => Ok(DialogReply::FormInput),
+            Came::Turn if std::mem::take(&mut start.turns.interrupt) => Ok(DialogReply::Interrupt),
+            Came::Turn => Ok(DialogReply::NextTurn),
             Came::Surface(SurfaceOutcome::Answered(answer)) => Ok(self.reply(&start, answer)),
             Came::Surface(SurfaceOutcome::Ended(reason)) => Err(reason),
             Came::Stop => Err(SurfaceEnd::Cancelled),
         };
+        if reply.is_err() {
+            self.end_turns(&mut start);
+        }
         let paused = match paused {
             Paused::Asked(paused) => paused,
             started => {
@@ -392,8 +493,12 @@ impl State {
                 if reason == SurfaceEnd::Disconnected {
                     return;
                 }
-                let place = if matches!(waits_for, WaitsFor::Time(_)) { "while it waited" } else { "at its prompt" };
-                (Err(Refusal::Excel { reason: format!("{procedure} was stopped {place}.") }), Vec::new())
+                let place = match waits_for {
+                    WaitsFor::Turn => "",
+                    WaitsFor::Time(_) => " while it waited",
+                    WaitsFor::Answer | WaitsFor::Form => " at its prompt",
+                };
+                (Err(Refusal::Excel { reason: format!("{procedure} was stopped{place}.") }), Vec::new())
             }
         };
         if let Some((connection, request)) = asker {
@@ -409,6 +514,11 @@ impl State {
         before: Stamp,
     ) {
         while let Some((question, paused)) = waiting.take() {
+            if question == DialogQuestion::NextTurn && start.turns.taken < FIRST_SLICES {
+                self.begin_turn(&mut start);
+                waiting = self.answer_started(Paused::Started(paused), DialogReply::NextTurn);
+                continue;
+            }
             match self.ask(start, question, Paused::Started(paused), before) {
                 None => return,
                 Some((unasked, paused)) => {
@@ -431,6 +541,7 @@ impl State {
     }
 
     fn end_started(&mut self, mut start: MacroStart, before: Stamp) {
+        self.end_turns(&mut start);
         self.end_macro_history(&mut start);
         self.session_mut().set_screen_updating(true);
         if std::mem::take(&mut self.macros.recalculate) {
@@ -473,6 +584,7 @@ impl State {
                 format!("A macro is waiting until {until}. Change the workbook when it has ended.")
             }
             Some(WaitsFor::Form) => "A form is open. Close it first.".into(),
+            Some(WaitsFor::Turn) => "A macro is running. Change the workbook when it has ended.".into(),
             Some(WaitsFor::Answer) | None => "A macro is waiting for an answer. Answer its message first.".into(),
         };
         Refusal::Excel { reason }
@@ -512,6 +624,27 @@ fn wait_box_ended(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
     if !waits && let Some(waiting) = state.waiting_macro.take() {
         state.go_on(waiting, Came::Stop);
     }
+}
+
+/// The person stopped a run that takes long, or its page is gone: then another page gets the box.
+fn run_box_ended(state: &Weak<RefCell<State>>, outcome: SurfaceOutcome) {
+    let Some(state) = state.upgrade() else { return };
+    let mut state = state.borrow_mut();
+    let raises_error = state.runtime.stop_raises_error();
+    let Some(mut waiting) = state.waiting_macro.take_if(|waiting| matches!(waiting.waits_for, WaitsFor::Turn)) else {
+        return;
+    };
+    waiting.start.turns.shown = None;
+    if !matches!(outcome, SurfaceOutcome::Ended(SurfaceEnd::Disconnected)) {
+        if raises_error == Some(false) {
+            state.go_on(waiting, Came::Stop);
+            return;
+        }
+        waiting.start.turns.interrupt = raises_error == Some(true);
+        // The code may go on after the error, and may then be stopped again.
+        waiting.start.turns.since = None;
+    }
+    state.waiting_macro = Some(waiting);
 }
 
 /// Take a run on whose `Application.Wait` is over, or show a page that it still waits. Whether the page has news.
@@ -566,6 +699,7 @@ pub(crate) fn show_started(host: &Rc<RefCell<State>>, connection: Option<u64>) {
         application: state.runtime.begin_pausable_macro(),
         application_input: false,
         asked_at: before,
+        turns: Turns::default(),
     };
     state.advance_started(start, Some((question, paused)), before);
 }

@@ -23,6 +23,8 @@ struct Window {
     turns: RefCell<VecDeque<String>>,
     caption: RefCell<String>,
     open: Cell<bool>,
+    /// What the form said last about the press that is held.
+    repeat: Cell<Option<i32>>,
 }
 struct Presenter(Rc<Window>);
 struct View(Rc<Window>);
@@ -50,6 +52,10 @@ impl FormView for View {
     }
     fn wait_until_closed(&self) -> Result<(), String> {
         Err("no macro waits for a modeless form".into())
+    }
+    fn repeat(&self, delay: i32) -> Result<(), String> {
+        self.0.repeat.set(Some(delay));
+        Ok(())
     }
     fn try_input(&self) -> Result<Option<String>, String> {
         Ok(self.0.turns.borrow_mut().pop_front())
@@ -316,5 +322,46 @@ fn the_lifecycle_workbook_keeps_a_forms_life() {
             ],
             "{backend:?}",
         );
+    }
+}
+
+/// Code as people write it around their forms, and an arrow that the person holds down. The host has the
+/// clock of the repeats, and the form tells it after each turn whether the press still repeats.
+#[test]
+fn a_form_is_used_as_people_write_it() {
+    let steps = r#"
+Public Function Idioms() As String
+    Dim Second As Object, Box As Object
+    WorkbookGreeter("InputName").Text = "Lin"
+    WorkbookGreeter!InputName.Text = WorkbookGreeter!InputName.Text & "a"
+    Idioms = WorkbookGreeter.Controls("InputName").Text
+    Set Second = UserForms.Add("WorkbookGreeter")
+    Idioms = Idioms & " " & UserForms.Count & " " & (Second Is WorkbookGreeter)
+    Unload Second
+    On Error Resume Next
+    Set Box = WorkbookGreeter.Controls("None")
+    Idioms = Idioms & " " & Err.Number
+End Function
+Public Sub AddSpin()
+    With WorkbookGreeter.Controls.Add("Forms.SpinButton.1", "Spin")
+        .Move 0, 0, 15, 30
+        .Delay = 40
+    End With
+End Sub
+Public Function Spun() As Long
+    Spun = WorkbookGreeter!Spin.Value
+End Function
+"#;
+    for backend in [Backend::Interpreter, Backend::Jit] {
+        let mut book = Book::open(include_bytes!("fixtures/calcforms/workbook-greeter.xlsm"), steps, backend);
+        book.run("ShowGreeter");
+        assert_eq!(book.text("Steps.Idioms"), "Lina 2 False -2147024809", "{backend:?}");
+        book.run("Steps.AddSpin");
+        for (kind, delay) in [("mousedown", Some(40)), ("repeat", Some(40)), ("mouseup", None)] {
+            book.window.repeat.set(None);
+            book.input(&[&format!("mouse\t{kind}\t5\t5\t1\t0")]);
+            assert_eq!(book.window.repeat.get(), delay, "{kind}, {backend:?}");
+        }
+        assert_eq!(book.run("Steps.Spun"), ProcedureResult::Number(2.0), "{backend:?}");
     }
 }

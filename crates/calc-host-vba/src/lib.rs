@@ -1064,7 +1064,13 @@ fn prepare_project(
                 kind,
             })
         })
-        .chain(calcforms.then(calc_vba::calcforms::support_modules).into_iter().flatten().map(Ok))
+        .chain(
+            calcforms
+                .then(|| calc_vba::calcforms::support_modules(form_designs.keys().map(String::as_str)))
+                .into_iter()
+                .flatten()
+                .map(Ok),
+        )
         .collect::<Result<Vec<_>, String>>()?;
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a Guarded placement stays
@@ -1190,7 +1196,7 @@ fn prepare_project(
 impl WorkbookEvents {
     /// Tell the project one host event, a handler of which may wait for the page.
     fn delivering<T>(&self, tell: impl FnOnce() -> T) -> T {
-        let (told, paused) = self.project.deliver_event(self.resumes.take(), &self.page, tell);
+        let (told, paused) = self.project.deliver_event(self.resumes.take(), &self.page, self.max_steps, tell);
         self.paused.set(paused);
         if paused {
             self.automation.runtime().hold_for_macro();
