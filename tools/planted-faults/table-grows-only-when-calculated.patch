@@ -4,13 +4,13 @@ Fault: A table does not grow for a neighbour typed while its header formula is s
 diff --git a/crates/calc-host/src/session.rs b/crates/calc-host/src/session.rs
 --- a/crates/calc-host/src/session.rs
 +++ b/crates/calc-host/src/session.rs
-@@ -1964,7 +1964,8 @@ impl HostSession {
-                             && self.host.has_pending_calculation()
-                             && !matches!(receipt.recalc, Some(HostProgress::Waiting { .. } | HostProgress::Failed(_)))
-                         {
--                            self.recalculate(&mut receipt);
-+                            PLANTED_FAULT_REACHED!();
-+                            break;
-                         }
-                     }
-                     if let Some(edits) = crate::tables::auto_expansion(&self.host, at) {
+@@ -1897,7 +1897,8 @@ impl HostSession {
+                 && self.host.has_pending_calculation()
+                 && !matches!(typed.recalc, Some(HostProgress::Waiting { .. } | HostProgress::Failed(_)))
+             {
+-                self.recalculate(typed);
++                PLANTED_FAULT_REACHED!();
++                break;
+             }
+         }
+         let edits = crate::tables::auto_expansion(&self.host, entered)?;

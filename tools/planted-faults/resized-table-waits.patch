@@ -4,8 +4,8 @@ Fault: Under manual calculation the formulas a longer table takes have no value 
 diff --git a/crates/calc-host/src/session.rs b/crates/calc-host/src/session.rs
 --- a/crates/calc-host/src/session.rs
 +++ b/crates/calc-host/src/session.rs
-@@ -1914,7 +1914,9 @@ impl HostSession {
-                         let edits = self.authored_edits(edits);
+@@ -2074,7 +2074,9 @@ impl HostSession {
+                         let results = self.data_table_results(&edits);
                          let mut entered = self.spills_entered_into(&edits);
                          if resized {
 -                            entered.extend(self.formulas_entered(&edits));
