@@ -1,0 +1,142 @@
+//! The lines one recalculation's exact lookups have searched, each with an index of what they
+//! read (dc-69lqt), so that many lookups over one table read it once.
+//!
+//! The first search of a line reads it as if there were no index. From the second on, a search
+//! asks the line's index, and only when its lookup value is not there reads on from where the
+//! last one stopped, adding what it reads. So no search reads a cell the ordinary search would not
+//! have read, and a single lookup over a range costs what it did.
+//!
+//! No index outlives the values it was made from: the authored cells and the published results
+//! stand still while a recalculation lives (`step` gives up one whose revision or inputs moved), and
+//! whatever changes a value the recalculation itself has handed out goes through [`Progress`]
+//! (`schedule`, `stage`, `exclude`) or changes a spill's area (`forget_lines`), each of which drops
+//! every line. All of them take the work by `&mut`, so no evaluation holds a line then.
+//!
+//! The lines go with the recalculation's work when it ends, and hold at most [`MOST_CELLS`] values.
+//!
+//! [`Progress`]: crate::read::Progress
+
+use crate::contract::BlankRun;
+use calc_fml::{ExactKey, Indexed, LineIndex};
+use calc_value::{CalcValue, GridArea, NodeId};
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// The most values the indexes of one recalculation hold together. A line that would go past it
+/// is searched without one.
+const MOST_CELLS: usize = 1 << 22;
+/// The most lines a recalculation notes. Any other is searched without an index.
+const MOST_LINES: usize = 1 << 16;
+/// A line of at most this many cells is read as quickly as it is looked up.
+const SHORT: u64 = 16;
+
+/// A line, and the formula whose own searches it serves alone, when what that formula reads there
+/// may differ from what another reads.
+type Place = (GridArea, Option<NodeId>);
+
+/// See the module documentation.
+#[derive(Debug, Default)]
+pub(crate) struct Lines {
+    /// `None` for a line searched once.
+    lines: Mutex<HashMap<Place, Option<Arc<Mutex<Line>>>>>,
+    held: AtomicUsize,
+}
+
+impl Lines {
+    /// The line `area`, from its second search on.
+    pub(crate) fn searched(&self, area: GridArea, reader: Option<NodeId>) -> Option<Arc<Mutex<Line>>> {
+        if area.cell_count() <= SHORT {
+            return None;
+        }
+        let mut lines = self.lines.lock().expect("no search panics");
+        let room = lines.len() < MOST_LINES;
+        match lines.entry((area, reader)) {
+            Entry::Occupied(mut line) => Some(line.get_mut().get_or_insert_with(Arc::default).clone()),
+            Entry::Vacant(first) => {
+                if room {
+                    first.insert(None);
+                }
+                None
+            }
+        }
+    }
+
+    /// Whether `more` values may be added, which they then count as.
+    pub(crate) fn admit(&self, more: usize) -> bool {
+        self.held.fetch_add(more, Ordering::Relaxed) + more <= MOST_CELLS
+    }
+
+    /// Drops every line: a value one of them was made from may have changed.
+    pub(crate) fn forget(&mut self) {
+        let lines = self.lines.get_mut().expect("no search panics");
+        if !lines.is_empty() {
+            lines.clear();
+            *self.held.get_mut() = 0;
+        }
+    }
+}
+
+/// One line as far as its searches have read it, from its first cell.
+#[derive(Debug, Default)]
+pub(crate) struct Line {
+    index: LineIndex,
+    /// Where each run the reader reported ends: a search has read every cell of a run it met.
+    ends: Vec<u64>,
+    blanks: Vec<BlankRun>,
+    /// The line holds something an index cannot answer for.
+    closed: bool,
+}
+
+impl Line {
+    /// How many cells of the line, from its first, have been read.
+    pub(crate) fn covered(&self) -> u64 {
+        self.ends.last().copied().unwrap_or(0)
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    pub(crate) fn close(&mut self) {
+        *self = Line { closed: true, ..Line::default() };
+    }
+
+    /// Adds a run of values and says where the search for `key` from the start ends in it. The
+    /// whole run is added, as the reader hands it out whole.
+    pub(crate) fn values(&mut self, values: &[CalcValue], key: &ExactKey<'_>) -> Indexed {
+        let from = self.covered();
+        let mut found = Indexed::Absent;
+        for (at, value) in (from..).zip(values) {
+            match self.index.push(at, value, key) {
+                Indexed::Undecided => return Indexed::Undecided,
+                Indexed::At(at) if found == Indexed::Absent => found = Indexed::At(at),
+                _ => {}
+            }
+        }
+        self.ends.push(from + values.len() as u64);
+        found
+    }
+
+    pub(crate) fn blank(&mut self, len: u64) {
+        let offset = self.covered();
+        self.blanks.push(BlankRun { offset, len });
+        self.ends.push(offset + len);
+    }
+
+    pub(crate) fn find(&self, key: &ExactKey<'_>) -> Indexed {
+        self.index.find(key)
+    }
+
+    /// How many cells a search that ended at `at` has read, and the blank runs among them, as the
+    /// reader reports them to a search that reads the line itself.
+    pub(crate) fn read_to(&self, at: Option<u64>) -> (u64, &[BlankRun]) {
+        let read = match at {
+            Some(at) => self.ends[self.ends.partition_point(|&end| end <= at)],
+            None => self.covered(),
+        };
+        let blanks = self.blanks.partition_point(|run| run.offset < read);
+        (read, &self.blanks[..blanks])
+    }
+}

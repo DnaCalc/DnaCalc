@@ -7308,6 +7308,13 @@ fn stage(
         }
     }
     let after = done.spill.as_ref().map(Spill::area);
+    // Its cells change what an area holds, and a refused spill makes the blanks it may reach unknown.
+    if before != after
+        || matches!(done.result, FormulaResult::NotModeled { .. })
+            && matches!(state.bindings.get(&node), Some(Binding::Placed(_, ArrayRole::Spill)))
+    {
+        work.progress.forget_lines();
+    }
     work.blocked_spills.remove(&at);
     if let Some(extent) = done.blocked {
         work.blocked_spills.insert(at, extent);
@@ -7613,6 +7620,24 @@ impl<T: ReferenceReader + ?Sized> AreaBy for T {
 }
 
 impl ReferenceReader for Observed<'_, '_> {
+    /// An observer that observes is shown the runs of an ordinary search.
+    fn search_line(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        area: GridArea,
+        key: &calc_fml::ExactKey<'_>,
+    ) -> Option<calc_fml::reference::LineSearch> {
+        if !self.silent || self.stopped.is_some() {
+            return None;
+        }
+        let found = self.cells.search_line(request, area, key)?;
+        self.footprint.borrow_mut().push(area);
+        let blanks = found.blanks.iter().map(|&(offset, len)| (area, BlankRun { offset, len }));
+        self.blanks.borrow_mut().extend(blanks);
+        self.read_values(request, area, found.read);
+        Some(found)
+    }
+
     fn can_reuse_reads(&self) -> bool {
         self.cells.can_reuse_reads() && (self.silent || self.observer.borrow().can_reuse_reads())
     }
@@ -8566,6 +8591,10 @@ fn evaluate_unstamped(
             && shared.manual_workbook()
             && state.spills.get(formula).is_some();
     }
+    let own = role != ArrayRole::Cell
+        || cells.spill_anchor_read.is_some()
+        || cells.prior_blank_read.is_some();
+    cells.lines = Some((&shared.progress.lines, own));
     let catalog = SnapshotCatalog::traced(inputs, &name_reads);
     let silent = observer.is_silent();
     let observer = RefCell::new(observer);

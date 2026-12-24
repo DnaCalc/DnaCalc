@@ -408,6 +408,11 @@ impl CellReader for ReaderCells<'_, '_> {
         Err(Unreadable)
     }
 
+    fn search_line(&mut self, area: GridArea, key: &calc_func::ExactKey<'_>) -> Option<Option<u64>> {
+        let mut reader = self.shared.reader.borrow_mut();
+        reader.search_line(self.shared.request, area, key).map(|found| found.at)
+    }
+
     fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
         self.shared.reader.borrow_mut().rows_hold_a_cell(sheet, first_row, last_row)
     }
