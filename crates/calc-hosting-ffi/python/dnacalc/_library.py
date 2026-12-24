@@ -214,6 +214,8 @@ class Engine:
     that is the same on every machine. The default is "this" where the library can use it, and otherwise "amd"."""
     def __init__(self, locale="en-US", now=0.0, seed=0, date_1904=False, processor="default"):
         self.handle, self._keep = None, {}
+        if processor not in PROCESSORS:
+            raise ExcelError(f"no such processor: {processor!r}")
         made = P()
         settings = Settings(c.sizeof(Settings), date_1904, utf16(locale), now, seed, PROCESSORS.index(processor), 0)
         status = lib.dna_engine_new(c.byref(settings), c.byref(made))
