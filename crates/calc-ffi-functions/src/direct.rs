@@ -195,6 +195,7 @@ pub struct Call<'a> {
     pub target: FunctionCallTarget<'a>,
     pub cells: &'a Cells,
     pub environment: &'a CalcEnvironment,
+    pub numeric: &'a NumericMode,
     pub random: &'a mut dyn RandomSource,
     /// The last argument that the last call of the function asked for.
     pub asked: usize,
@@ -277,7 +278,7 @@ impl Call<'_> {
             }
             lifted.sort_unstable();
         }
-        if lifted.is_empty() || target.selects_whole_result(&arguments, &NumericMode::Fast) {
+        if lifted.is_empty() || target.selects_whole_result(&arguments, self.numeric) {
             let value = self.once(&arguments, &mut week)?;
             return Ok(self.finished(value));
         }
@@ -394,7 +395,7 @@ impl Call<'_> {
             });
         }
         let (mut cells, mut host, mut text) = (self.cells, NoWorkbook, NoWorkbook);
-        let mut services = EvalServices::with_cells(&NumericMode::Fast, &mut cells)
+        let mut services = EvalServices::with_cells(self.numeric, &mut cells)
             .with_host(&mut host)
             .with_reference_text(&mut text)
             .with_environment(self.environment)

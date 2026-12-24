@@ -1,5 +1,6 @@
-//! Which function to visit next: the much used, those whose code has changed, those not visited for long, and
-//! those whose relatives have just shown a difference.
+//! Which function to visit next: the much used, those whose code has changed, those not visited for long, those
+//! whose relatives have just shown a difference, and those where Excel's time has settled most, going by their own
+//! last visits and by those of functions that are hard in the same way.
 
 use super::store::Visit;
 use smart_fuzz::hash64;
@@ -35,6 +36,40 @@ pub fn read_order(root: &Path) -> Result<BTreeMap<String, Known>, String> {
         .collect())
 }
 
+/// Functions that get little time for now and whose differences stay in the run's folder: they come up again in full
+/// with the next Excel build.
+pub const LATER: &[&str] = &["TEXT"];
+
+/// One visit in so many goes to the function that has waited longest, so that none is left out.
+pub const LONGEST: u64 = 4;
+
+/// What a second of Excel's time gave: behaviours settled first, and findings, which are worth many.
+fn gain(visits: &[&Visit]) -> Option<(f64, f64)> {
+    let counted: Vec<&&Visit> = visits.iter().filter(|v| v.gained.is_some()).collect();
+    let worth = counted.iter().map(|v| v.gained.unwrap_or(0) as f64 + 50.0 * v.findings as f64).sum();
+    (!counted.is_empty()).then(|| (worth, counted.iter().map(|v| v.excel_seconds).sum()))
+}
+
+/// How much more or less than the average visit one of each function gives for its time: its own last three visits,
+/// drawn towards those of all functions with the same traits while they are few.
+fn yields(visits: &[Visit]) -> BTreeMap<&str, f64> {
+    let mut mine: BTreeMap<&str, Vec<&Visit>> = BTreeMap::new();
+    let mut alike: BTreeMap<&[String], Vec<&Visit>> = BTreeMap::new();
+    for visit in visits.iter().rev().filter(|v| v.asked > 0) {
+        let own = mine.entry(&visit.function).or_default();
+        if own.len() < 3 {
+            own.push(visit);
+            alike.entry(&visit.traits).or_default().push(visit);
+        }
+    }
+    let rate = |(worth, seconds): (f64, f64), prior: f64| (worth + prior * 30.0) / (seconds + 30.0);
+    let all: Vec<&Visit> = alike.values().flatten().copied().collect();
+    let Some((worth, seconds)) = gain(&all) else { return BTreeMap::new() };
+    let average = (worth / seconds.max(1.0)).max(1e-3);
+    let of = |visits: &[&Visit], prior: f64| gain(visits).map_or(prior, |seen| rate(seen, prior));
+    mine.into_iter().map(|(function, own)| (function, (of(&own, of(&alike[&own[0].traits[..]], average)) / average).clamp(0.25, 4.0))).collect()
+}
+
 /// How much a function is worth a visit. `hours` is the time since its last visit, None when there was none.
 fn worth(known: &Known, hours: Option<f64>, changed: bool, relatives: usize, last: Option<&Visit>) -> f64 {
     let waited = match hours {
@@ -43,7 +78,8 @@ fn worth(known: &Known, hours: Option<f64>, changed: bool, relatives: usize, las
     };
     let taught = 1.0 + relatives.min(8) as f64 / 2.0;
     // Behaviour of our code that Excel has not agreed on is work left.
-    let left = last.map_or(1.0, |v| 0.3 + v.seen.saturating_sub(v.settled) as f64 / v.seen.max(1) as f64);
+    // A visit from before traits were known says little of it.
+    let left = last.filter(|v| v.gained.is_some()).map_or(1.0, |v| 0.3 + v.seen.saturating_sub(v.settled) as f64 / v.seen.max(1) as f64);
     (1.0 + known.usage) * waited * taught * left * if changed { 20.0 } else { 1.0 }
 }
 
@@ -56,6 +92,7 @@ pub fn order(
     source: impl Fn(&str) -> String,
 ) -> Vec<String> {
     let last: BTreeMap<&str, &Visit> = visits.iter().map(|visit| (visit.function.as_str(), visit)).collect();
+    let yields = yields(visits);
     let nobody = Known::default();
     let of = |function: &str| known.get(function).unwrap_or(&nobody);
     let mut out: Vec<(f64, &String)> = all
@@ -72,11 +109,19 @@ pub fn order(
             });
             let changed = visited.is_some_and(|v| v.code != format!("{:016x}", hash64(source(&mine.source).as_bytes())));
             let hours = visited.map(|v| hours_between(&v.at, now));
-            (worth(mine, hours, changed, news.map(|v| v.findings).sum(), visited), function)
+            let yields = yields.get(function.as_str()).copied().unwrap_or(1.0);
+            let share = if LATER.contains(&function.as_str()) { 0.05 } else { 1.0 };
+            (share * yields * worth(mine, hours, changed, news.map(|v| v.findings).sum(), visited), function)
         })
         .collect();
     out.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
     out.into_iter().map(|(_, function)| function.clone()).collect()
+}
+
+/// The function visited longest ago, or never.
+pub fn longest<'a>(all: &'a [String], visits: &[Visit]) -> Option<&'a String> {
+    let last: BTreeMap<&str, &str> = visits.iter().map(|visit| (visit.function.as_str(), visit.at.as_str())).collect();
+    all.iter().filter(|function| !LATER.contains(&function.as_str())).min_by_key(|function| last.get(function.as_str()).copied().unwrap_or_default())
 }
 
 /// How long a function whose visit got no answer from Excel is left alone: the others come first.
@@ -119,6 +164,27 @@ mod tests {
     }
 
     #[test]
+    fn time_goes_where_it_gave_most_and_no_function_waits_for_ever() {
+        let visit = |function: &str, at: &str, gained: usize, of: &str| Visit {
+            function: function.to_owned(), at: at.to_owned(), asked: 100, excel_seconds: 30.0, gained: Some(gained), seen: 100, settled: 100,
+            traits: vec![of.to_owned()], code: format!("{:016x}", hash64(b"")), ..Visit::default()
+        };
+        let day = |day: u32| format!("2026-12-{day}T10:00:00Z");
+        let visits = [
+            visit("ERF", &day(23), 900, "numerics"), visit("PHI", &day(22), 300, "numerics"),
+            visit("CODE", &day(23), 5, "text"), visit("CHAR", &day(23), 300, "text"),
+            visit("TEXT", &day(21), 900, "text"),
+        ];
+        let rates = yields(&visits);
+        assert!(rates["ERF"] > rates["PHI"] && rates["CHAR"] < rates["PHI"] && rates["CODE"] < rates["CHAR"], "{rates:?}");
+        let all = ["CHAR", "CODE", "ERF", "PHI", "TEXT"].map(str::to_owned);
+        let order = order(&all, &BTreeMap::new(), &visits, &day(24), |_| String::new());
+        let place = |function: &str| order.iter().position(|f| f == function);
+        assert!(place("ERF") < place("CHAR") && place("CHAR") < place("CODE") && place("CODE") < place("TEXT"), "{order:?}");
+        assert_eq!(longest(&all, &visits).unwrap(), "PHI");
+    }
+
+    #[test]
     fn changed_code_and_news_from_relatives_go_first() {
         let known = |usage: f64, source: &str| Known { usage, family: String::new(), source: source.to_owned() };
         let table = BTreeMap::from([
@@ -130,7 +196,7 @@ mod tests {
         let all: Vec<String> = table.keys().cloned().collect();
         let code = format!("{:016x}", hash64(b"text"));
         let visit = |function: &str, at: &str, findings: usize| Visit {
-            function: function.to_owned(), at: at.to_owned(), code: code.clone(), findings, seen: 100, settled: 90, ..Visit::default()
+            function: function.to_owned(), at: at.to_owned(), code: code.clone(), findings, seen: 100, settled: 90, gained: Some(9), ..Visit::default()
         };
         let mut visits = vec![
             visit("SUM", "2026-12-22T10:00:00Z", 0),

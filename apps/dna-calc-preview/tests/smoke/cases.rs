@@ -26430,10 +26430,58 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
         ],
     },
+    // dc-1eqyi: the Notebook is changed in place with its chain, its keys and its commands, and put back.
+    Case {
+        name: "The Notebook is changed in place and keeps its chain and its keys, and Undo customization puts it back",
+        actions: &[
+            Action::WriteCast("SalesNotebook"),
+            Action::UploadDownloadTo("SalesNotebook.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "SalesNotebook.xlsx")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.notebook']"),
+            Action::WaitWorkbook(Check::TextContains("[title='scopeTotal']", "4667700")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Click("[data-node='views.edit']"),
+            Action::Wait(Check::Js("four of its six tools are taken out by hand", r#"(() => {
+                const field = document.querySelector('[data-dnacalc=skin-source]');
+                const view = JSON.parse(field.value);
+                const tools = view.chrome.toolbars[0].items;
+                if (view.id !== 'notebook' || view.stage.block !== 'notebook' || tools.length !== 6) return false;
+                view.chrome.toolbars[0].items = tools.slice(0, 2);
+                field.value = JSON.stringify(view);
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            })()"#)),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the person's Notebook stands in its place with two tools and the same work area",
+                "window.__dnaProbe().view === 'notebook' && !!document.querySelector('[data-dnacalc=custom-view] [data-dnacalc=notebook]') \
+                 && document.querySelectorAll('[data-dnacalc=toolbar] button').length === 2")),
+            Action::WaitWorkbook(Check::TextContains("[title='scopeTotal']", "4667700")),
+            // The Notebook's own key still opens its inserter: the keys go with the work area.
+            Action::Click("[title='scopeTotal'][data-command='notebook.follow-source']"),
+            Action::Keys("notebook", "/"),
+            Action::Wait(Check::Count("[aria-label='Insert Notebook block']", 1)),
+            Action::Keys("notebook", "/"),
+            Action::Wait(Check::Absent("[aria-label='Insert Notebook block']")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Click("[data-node='views.undo']"),
+            Action::Wait(Check::Js("the Notebook is as it came",
+                "window.__dnaProbe().view === 'notebook' && !document.querySelector('[data-dnacalc=custom-view]') && !!document.querySelector('[data-dnacalc=notebook]')")),
+        ],
+        checks: &[
+            Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "4667700"),
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 691;
+const DIALOG_CASES: usize = 692;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31056,4 +31104,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-editor-in-turn", 688),
     dialog_single_case("classic-list-in-turn", 689),
     dialog_single_case("customized-map", 690),
+    dialog_single_case("customized-notebook", 691),
 ];

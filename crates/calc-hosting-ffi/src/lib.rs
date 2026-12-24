@@ -163,12 +163,13 @@ fn application(engine: &Engine) -> Done<Rc<Application>> {
 }
 
 impl Application {
-    fn runtime(&self, locale: FormatProfile) -> Rc<HostRuntime> {
+    fn runtime(&self, engine: &Engine, locale: FormatProfile) -> Rc<HostRuntime> {
         let mut held = self.runtime.borrow_mut();
         held.get_or_insert_with(|| {
             let runtime = HostRuntime::new();
             runtime.set_regional_options(&HostOptions {
                 locale: Some(locale),
+            numeric: engine.numeric.clone(),
                 ..HostOptions::default()
             });
             let loader = self.reader.get().map(|(read, user)| {
@@ -204,10 +205,11 @@ impl Application {
 
     fn open(&self, engine: &Engine, name: &str, bytes: Vec<u8>) -> Done<Box<Book>> {
         let locale = FormatProfile::for_culture(&engine.locale).expect("the engine checked it");
-        let runtime = self.runtime(locale);
+        let runtime = self.runtime(engine, locale);
         let level = self.level.get();
         let options = HostOptions {
             locale: Some(locale),
+            numeric: engine.numeric.clone(),
             ..HostOptions::default()
         };
         let source = Arc::new(MemorySource::new(bytes).named(name));
@@ -843,5 +845,59 @@ pub unsafe extern "system" fn dna_release(book: *mut Book, object: u64) {
             }
             Ok(())
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dnacalc_formulas::functions::value::{Payload, terminated};
+    use dnacalc_formulas::functions::{Settings, dna_engine_free, dna_engine_new, dna_free, dna_processor};
+    use dnacalc_formulas::{dna_formula_new, dna_formula_set, dna_formula_value};
+    use std::ptr::null;
+
+    /// LN of a number whose logarithm Intel's and AMD's processors round differently, in a formula and in a cell.
+    #[test]
+    fn a_formula_and_a_workbook_calculate_as_the_engines_processor() {
+        for (processor, bits) in [(2, 0x4037_6dee_bfb7_f46d), (3, 0x4037_6dee_bfb7_f46e)] {
+            let given = Value {
+                kind: 1,
+                state: 0,
+                length: 0,
+                payload: Payload {
+                    number: f64::from_bits(0x420b_e30a_078f_ed72),
+                },
+            };
+            let settings = Settings {
+                size: size_of::<Settings>() as u32,
+                date_1904: 0,
+                locale: null(),
+                now: 0.0,
+                seed: 0,
+                processor,
+                reserved: 0,
+            };
+            let mut engine = std::ptr::null_mut();
+            let mut formula = std::ptr::null_mut();
+            let mut book = std::ptr::null_mut();
+            let mut answer: *const Table = null();
+            let (a1, b1, logarithm) = (terminated("A1"), terminated("B1"), terminated("=LN(A1)"));
+            unsafe {
+                assert_eq!(dna_engine_new(&settings, &mut engine), 0);
+                assert_eq!(dna_processor(engine), processor);
+                assert_eq!(dna_formula_new(engine, logarithm.as_ptr(), &mut formula), 0);
+                assert_eq!(dna_formula_set(formula, a1.as_ptr(), &given, 1), 0);
+                assert_eq!(dna_formula_value(formula, &mut answer), 0);
+                assert_eq!((*(*answer).cells).payload.number.to_bits(), bits);
+                dna_free(answer);
+                assert_eq!(dna_workbook_new(engine, &mut book), 0);
+                assert_eq!(dna_set(book, a1.as_ptr(), &given, 1), 0);
+                assert_eq!(dna_enter(book, b1.as_ptr(), logarithm.as_ptr()), 0);
+                assert_eq!(dna_get(book, b1.as_ptr(), &mut answer), 0);
+                assert_eq!((*(*answer).cells).payload.number.to_bits(), bits);
+                dna_free(answer);
+                dna_engine_free(engine);
+            }
+        }
     }
 }

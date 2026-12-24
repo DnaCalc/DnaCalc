@@ -15,7 +15,7 @@
    ],
    "guard": "tools/xtask-harness/src/fuzz/known.rs",
    "id": "unique-mixed-table",
-   "likely_cause": "The same data was answered at once in a plain Excel, so the data alone is not enough. What else it takes is not known: chance, how our service puts the cells in, or what that Excel had done before. SORTBY fails in the same way, which points to one sorting routine used by both. Not proved.",
+   "likely_cause": "A right answer comes first, and Excel ends later on the same formula. So the fault seems to depend on something left in memory, and one sorting routine used by both functions may hold it. Not proved.",
    "outcome": "excel-ended",
    "pattern": "UNIQUE by rows over a table of 22 to 24 rows and 4 columns whose first two columns mix numbers, texts, logicals, blanks and error values. The arguments by_col and exactly_once make no difference.",
    "readings": [
@@ -30,9 +30,16 @@
      "date": "2026-12-24",
      "excel": "16.0.20625.20232",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
-     "note": "with the right rows",
-     "seconds": 0.5,
-     "outcome": "answered"
+     "note": "the right rows each time, about 80 times",
+     "outcome": "answered",
+     "seconds": 0.5
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "a program of our own, without the service",
+     "note": "Excel ended in two runs of two, after giving right answers",
+     "outcome": "excel-ended"
     }
    ],
    "status": "preliminary",
@@ -52,7 +59,7 @@
    ],
    "guard": "tools/xtask-harness/src/fuzz/known.rs",
    "id": "sortby-mixed-keys",
-   "likely_cause": "The same data was answered at once in a plain Excel, so the data alone is not enough. What else it takes is not known: chance, how our service puts the cells in, or what that Excel had done before. UNIQUE fails in the same way, which points to one sorting routine used by both. Not proved.",
+   "likely_cause": "A right answer comes first, and Excel ends later on the same formula. So the fault seems to depend on something left in memory, and one sorting routine used by both functions may hold it. Not proved.",
    "outcome": "excel-ended",
    "pattern": "SORTBY of 24 rows by three keys that mix numbers, texts, logicals, blanks and error values. The first key holds numbers that differ only past the 15th digit; which of these matters is not known.",
    "readings": [
@@ -67,11 +74,18 @@
      "date": "2026-12-24",
      "excel": "16.0.20625.20232",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
-     "seconds": 0.5,
-     "outcome": "answered"
+     "note": "typing it gave a right answer, and that same Excel ended on it later; one run",
+     "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "a program of our own, without the service",
+     "note": "Excel ended in four runs of four, while two simpler formulas on the same cells never failed",
+     "outcome": "excel-ended"
     }
    ],
-   "status": "preliminary",
+   "status": "repeated",
    "title": "several keys that mix values, blanks and errors"
   },
   {

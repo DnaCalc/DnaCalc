@@ -4,6 +4,7 @@
 
 use super::case::Case;
 use super::make::{Maker, a_number, at_mut, halfway};
+use super::traits::{Traits, move_to_life, two_kinds};
 use crate::fuzz::rng::{Rng, hex_f64, parse_hex_bits};
 use crate::fuzz::spec_gen::validate_generated_args;
 use crate::fuzz::steer::{classify_outcome, evaluate_traced};
@@ -84,18 +85,25 @@ fn too_large(answer: &str) -> bool {
 pub struct Candidate {
     pub case: Case,
     pub arm: String,
-    /// The unsettled behaviours it showed first.
+    /// The unsettled places in our code and kinds of answer it showed first.
     pub new: usize,
+    /// The same for what the function's traits add.
+    pub marks: usize,
     pub seconds: f64,
 }
 
 pub struct Explorer<'a> {
     pub maker: Maker<'a>,
     pub context: &'a WitnessInvocation,
+    /// What makes the function hard.
+    pub traits: Traits,
     /// What Excel has agreed on.
     settled: Corpus<Case>,
     /// The same and everything seen since, asked or not.
     seen: Corpus<Case>,
+    /// What the traits add, apart: it is so much more that it would push out what the code shows.
+    marks_settled: Corpus<()>,
+    marks_seen: Corpus<()>,
     waiting: VecDeque<Candidate>,
     asked: BTreeSet<u64>,
     rng: Rng,
@@ -114,10 +122,13 @@ impl<'a> Explorer<'a> {
     pub fn new(maker: Maker<'a>, context: &'a WitnessInvocation, seed: u64) -> Self {
         let function = maker.spec.function.clone();
         Self {
+            traits: Traits::of(&maker.spec.merged, context),
             maker,
             context,
             settled: Corpus::default(),
             seen: Corpus::default(),
+            marks_settled: Corpus::default(),
+            marks_seen: Corpus::default(),
             waiting: VecDeque::new(),
             asked: BTreeSet::new(),
             rng: Rng::from_seed_and_tag(seed, &function),
@@ -129,15 +140,29 @@ impl<'a> Explorer<'a> {
 
     /// Settles what `case` shows: Excel agrees on it. How many of its behaviours were not settled before.
     pub fn settle(&mut self, case: &Case) -> usize {
-        let behaviours = look(case, self.context).behaviours;
+        let seen = look(case, self.context);
+        let marks = self.traits.marks(&self.maker.spec.merged, case, &seen.answer);
         self.asked.insert(case.key());
-        self.seen.offer(case.clone(), behaviours.clone());
-        self.settled.offer(case.clone(), behaviours)
+        self.seen.offer(case.clone(), seen.behaviours.clone());
+        self.marks_seen.offer((), marks.clone());
+        self.settled.offer(case.clone(), seen.behaviours) + self.marks_settled.offer((), marks)
+    }
+
+    /// The ways to make a case: the maker's, and those of the function's traits.
+    fn arms(&self) -> BTreeSet<String> {
+        let (mut out, function) = (BTreeSet::from_iter(self.maker.arms()), &self.maker.spec.function);
+        if self.traits.numerics && self.maker.spec.merged.args.iter().any(super::traits::takes_figures) {
+            out.insert(format!("alive/plain/{function}"));
+        }
+        if self.traits.combinations {
+            out.insert(format!("pair/kinds/{function}"));
+        }
+        out
     }
 
     /// The behaviours settled and those seen.
     pub fn behaviours(&self) -> (usize, usize) {
-        (self.settled.behaviours(), self.seen.behaviours())
+        (self.settled.behaviours() + self.marks_settled.behaviours(), self.seen.behaviours() + self.marks_seen.behaviours())
     }
 
     fn sound(&self, case: &Case) -> bool {
@@ -157,7 +182,7 @@ impl<'a> Explorer<'a> {
             return 0;
         }
         let seen = look(&case, self.context);
-        let candidate = Candidate { case: case.clone(), arm: arm.to_owned(), new: 0, seconds: seen.seconds };
+        let candidate = Candidate { case: case.clone(), arm: arm.to_owned(), new: 0, marks: 0, seconds: seen.seconds };
         if self.slowest.as_ref().is_none_or(|slowest| slowest.seconds < candidate.seconds) {
             self.slowest = Some(candidate.clone());
         }
@@ -172,16 +197,31 @@ impl<'a> Explorer<'a> {
             }
             return 0;
         }
+        let marks = self.marks_seen.offer((), self.traits.marks(&self.maker.spec.merged, &case, &seen.answer));
         let new = self.seen.offer(case, seen.behaviours);
-        if new > 0 {
-            self.waiting.push_back(Candidate { new, ..candidate });
+        if new + marks > 0 {
+            self.waiting.push_back(Candidate { new, marks, ..candidate });
         }
-        new
+        new + marks.div_ceil(8)
     }
 
     /// A case made the way `arm` says. Of the everyday ones that only answer with an error few are taken: people
     /// have those in their workbooks too, but not often.
     fn made(&mut self, arm: &str, kept: Option<&Case>) -> Option<Case> {
+        let way = arm.split('/').next().unwrap_or_default();
+        if way == "alive" || way == "pair" {
+            let everyday = arm.replacen(&arm[..arm.rfind('/')?], "ordinary/plain", 1);
+            let mut case = match kept {
+                Some(kept) if self.rng.chance(0.3) => kept.clone(),
+                _ => self.made(&everyday, None)?,
+            };
+            if way == "pair" {
+                two_kinds(&self.maker.spec.merged, &mut case, &mut self.rng);
+            } else {
+                move_to_life(&self.maker.spec.merged, &mut case, self.context, &mut self.rng);
+            }
+            return Some(case);
+        }
         let mut case = self.maker.make(arm, kept, &mut self.rng)?;
         for _ in 0..5 {
             if !arm.starts_with("ordinary/") || self.rng.chance(0.15) || !look(&case, self.context).answer.starts_with("error:") {
@@ -194,7 +234,7 @@ impl<'a> Explorer<'a> {
 
     /// Makes and runs up to `count` cases within [`ROUND`], shared among the arms by what they have been worth.
     pub fn explore(&mut self, count: usize, arms: &mut Arms) {
-        let declared: BTreeSet<String> = self.maker.arms().into_iter().collect();
+        let declared = self.arms();
         for arm in &declared {
             arms.declare(arm);
         }
@@ -214,7 +254,8 @@ impl<'a> Explorer<'a> {
                 }
             } else {
                 let mut kept = None;
-                for i in 0..share {
+                // A number takes some twenty calls to be moved to where the answer moves.
+                for i in 0..if arm.starts_with("alive/") { share.div_ceil(20) } else { share } {
                     if Instant::now() > until {
                         break;
                     }
@@ -278,44 +319,54 @@ impl<'a> Explorer<'a> {
             new += self.run(case.clone(), arm);
             // The two sides are asked even when their routes are known: the border itself is what is new.
             if self.waiting.back().is_none_or(|last| last.case != case) && self.sound(&case) {
-                self.waiting.push_back(Candidate { case, arm: arm.to_owned(), new: 0, seconds: 0.0 });
+                self.waiting.push_back(Candidate { case, arm: arm.to_owned(), new: 1, marks: 0, seconds: 0.0 });
             }
         }
         new
     }
 
     /// Up to `count` cases to ask: half of them everyday ones, whatever they reach, because a wrong number
-    /// can come from code that has been reached a thousand times; the others by what they showed.
+    /// can come from code that has been reached a thousand times; the others by what they showed. Where digits
+    /// matter, every third everyday case has its numbers where the answer moves with them. What only the traits
+    /// call new gets a third of the other half.
     pub fn choose(&mut self, count: usize) -> Vec<Candidate> {
         let mut out: Vec<Candidate> = Vec::with_capacity(count);
-        let mut waiting: Vec<Candidate> = self.waiting.drain(..).collect();
+        let (mut waiting, mut by_marks): (Vec<Candidate>, Vec<Candidate>) = self.waiting.drain(..).partition(|c| c.new > 0);
         // The everyday among them first, then those that show most.
         waiting.sort_by_key(|c| (!c.case.ordinary(), std::cmp::Reverse(c.new)));
-        let arm = format!("ordinary/plain/{}", self.maker.spec.function);
+        let function = self.maker.spec.function.clone();
+        let everyday = format!("ordinary/plain/{function}");
+        let ways = if self.arms().contains(&format!("alive/plain/{function}")) { vec![everyday.clone(), format!("alive/plain/{function}"), everyday] } else { vec![everyday] };
         let mut fresh = Vec::new();
         for _ in 0..count * 4 {
             if fresh.len() >= count / 2 {
                 break;
             }
-            if let Some(case) = self.made(&arm, None)
+            let arm = &ways[fresh.len() % ways.len()];
+            if let Some(case) = self.made(arm, None)
                 && self.sound(&case)
                 && !self.asked.contains(&case.key())
             {
-                fresh.push(Candidate { case, arm: arm.clone(), new: 0, seconds: 0.0 });
+                fresh.push(Candidate { case, arm: arm.clone(), new: 0, marks: 0, seconds: 0.0 });
             }
         }
+        by_marks.sort_by_key(|c| std::cmp::Reverse(c.marks));
         let room = count - fresh.len();
+        let marked = by_marks.len().min((room / 3).max(room.saturating_sub(waiting.len())));
+        let later = by_marks.split_off(marked);
+        let room = room - marked;
         let mut rest = waiting.into_iter();
         // One in four places goes to the odd ones, so that everyday cases do not hold them back for ever.
         let first: Vec<Candidate> = rest.by_ref().take(room - room / 4).collect();
         let mut rest: Vec<Candidate> = rest.collect();
         let odd = rest.split_off(rest.len().saturating_sub(room / 4));
-        for candidate in first.into_iter().chain(odd).chain(fresh) {
+        for candidate in first.into_iter().chain(odd).chain(by_marks).chain(fresh) {
             if out.len() < count && self.asked.insert(candidate.case.key()) {
                 out.push(candidate);
             }
         }
         rest.truncate(2000);
+        rest.extend(later.into_iter().take(2000));
         self.waiting = rest.into();
         out
     }
@@ -332,7 +383,7 @@ impl<'a> Explorer<'a> {
                 && self.sound(&made)
                 && self.asked.insert(made.key())
             {
-                out.push(Candidate { case: made, arm: arm.clone(), new: 0, seconds: 0.0 });
+                out.push(Candidate { case: made, arm: arm.clone(), new: 0, marks: 0, seconds: 0.0 });
             }
         }
         out
