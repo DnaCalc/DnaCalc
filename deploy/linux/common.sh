@@ -3,11 +3,11 @@
 # The page's block for the executables, built into $1 unless DNACALC_CALC_PAGE names one that is there already.
 page_block() {
   if [ -n "${DNACALC_CALC_PAGE:-}" ]; then
-    realpath "$DNACALC_CALC_PAGE"
+    realpath -e "$DNACALC_CALC_PAGE"
     return
   fi
-  cargo xtask app bundle classic-preview --out "$1/page" --pack "$1/calc-page.block" >&2
-  realpath "$1/calc-page.block"
+  cargo xtask app bundle classic-preview --out "$1/page" --pack "$1/calc-page.block" >&2 || return
+  realpath -e "$1/calc-page.block"
 }
 
 # The notices the repository keeps for ported code, then the crate licences of what the executable of package $1
