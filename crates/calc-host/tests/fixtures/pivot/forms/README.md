@@ -14,4 +14,4 @@ Made by Excel 16.0.20625 on 23 December 2026, region en-ZA, through its object m
   two PivotTables of the same data after Change Data Source. The totals of South are zero, and those of Q3 and Q4 too.
 - `subtotals.xlsx` (Excel 16.0.20625.20232, 24 December 2026, en-ZA): chosen subtotals of an outer, an innermost, a single
   and a column field in every layout, with two value fields, as a share of the grand total and with a collapsed item, and a
-  field with a name of its own. Its sheet `Answers` names the cases.
+  field with a name of its own, alone in tabular form too. Its sheet `Answers` names the cases.

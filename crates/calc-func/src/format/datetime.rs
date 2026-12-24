@@ -501,7 +501,10 @@ pub(super) fn render_with_datetime_tokens(
     let hijri_lcid = name_lcid.and_then(|key| u16::try_from(key).ok());
     let japanese_names = super::names::same_names(name_lcid, 0x0411);
     let korean_names = super::names::same_names(name_lcid, 0x0412);
-    let japanese_era_tag = super::names::writes_japanese_era(name_lcid);
+    // Without a tag the Japanese region itself has eras: workbooks saved there hold 5 for
+    // TEXT(date,"e") in 2023 and 明治33年1月0日 for TEXT(0,"ggge年m月d日").
+    let japanese_era_tag = super::names::writes_japanese_era(name_lcid)
+        || (name_lcid.is_none() && profile.id == LocaleId::JaJp);
     let calendar_lcid = packed_designator_lcid(name_lcid);
     let gregorian_lcid = if name_lcid == Some(0x0400) {
         Some(0x0409)

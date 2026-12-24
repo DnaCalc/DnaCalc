@@ -115,6 +115,8 @@ pub enum PivotEdit {
     Field { field: u32, settings: PivotFieldSettings },
     /// Change Data Source: the cells of the records, with their header row. New in 1.64.
     Source(Area),
+    /// Change Data Source to a table, a defined name or a range as typed on the PivotTable's worksheet. New in 1.69.
+    SourceText(String),
 }
 
 /// A calculation of Show Values As. New in 1.64.
@@ -193,11 +195,17 @@ pub struct PivotValueFacts {
 }
 
 /// What a cell of a PivotTable says for its menu. New in 1.64.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotCell {
     /// The value field whose total it shows, by its place among them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<u32>,
+    /// It shows that field's name and not a total. New in 1.68.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub heading: bool,
+    /// What that field's totals are shown as. New in 1.68.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<PivotCalculation>,
     /// The field of a row or a column whose label it shows, by its place in [`PivotFacts::fields`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<u32>,

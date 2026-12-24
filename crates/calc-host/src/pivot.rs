@@ -281,17 +281,7 @@ pub(crate) fn source_area(
         if let Some(table) = host.model().definitions().tables().iter().find(|t| {
             t.name.eq_ignore_ascii_case(name) || t.display_name.eq_ignore_ascii_case(name)
         }) {
-            if table.header_rows != 1 || table.area.row_count() <= table.totals_rows {
-                return Err(fail("The source table needs one header row"));
-            }
-            let last = CellKey::new(
-                table.sheet,
-                table.area.last().row() - table.totals_rows,
-                table.area.last().column(),
-            )
-            .map_err(|_| fail("Invalid table extent"))?;
-            return GridArea::new(table.area.first(), last)
-                .map_err(|_| fail("Invalid table source"));
+            return table_records(table);
         }
     }
     let reference = match (&cache.source_sheet, &cache.source_range, &cache.source_name) {
@@ -940,22 +930,29 @@ fn label_indents(table: &PivotTable) -> impl Iterator<Item = (CellKey, u32)> + '
     let on = |attributes: &BTreeMap<String, String>, name: &str| {
         attributes.get(name).is_none_or(|value| !matches!(value.as_str(), "0" | "false"))
     };
-    let mut fields = table.row_fields.iter().filter_map(|&field| table.fields.get(usize::try_from(field).ok()?)).peekable();
-    let compact = size("firstDataCol") > 0 && fields.peek().is_some() && fields.all(|field| on(&field.attributes, "compact") && on(&field.attributes, "outline"));
-    // The first level that stands in the second column.
-    let values = table.row_fields.iter().position(|&field| field == -2);
-    let second = values.filter(|_| size("firstDataCol") > 1).map_or(u32::MAX, |at| at as u32 + 1);
+    let fields = || table.row_fields.iter().filter_map(|&field| table.fields.get(usize::try_from(field).ok()?));
+    // Every field keeps the flag, and not all are tabular (Excel's P15 and P16 in forms/subtotals.xlsx).
+    let compact = size("firstDataCol") > 0 && fields().all(|field| on(&field.attributes, "compact"))
+        && fields().any(|field| on(&field.attributes, "outline"));
+    // The column of each level and its indent there. A tabular field and, over a second column, Values end their column.
+    let several = size("firstDataCol") > 1;
+    let mut places = Vec::new();
+    let (mut column, mut indent) = (0, 0);
+    for &field in &table.row_fields {
+        places.push((column, indent));
+        let tabular = usize::try_from(field).ok().and_then(|field| table.fields.get(field)).is_some_and(|field| !on(&field.attributes, "outline"));
+        (column, indent) = if tabular || (field == -2 && several) { (column + 1, 0) } else { (column, indent + 1) };
+    }
     let first = table.area.first();
     let top = first.row() + size("firstDataRow");
     table.row_items.iter().zip(top..).filter(move |_| compact).flat_map(move |(item, row)| {
         let last = match item.kind.as_str() {
             "grand" | "blank" => 0,
-            _ => (item.repeat + item.indexes.len() as u32).saturating_sub(1),
+            _ => (item.repeat as usize + item.indexes.len()).saturating_sub(1),
         };
-        let inner = (last >= second).then(|| (1, last - second));
-        // Values and what is outside it stand on the line of the first item inside.
-        let outer = (last < second || item.repeat < second).then(|| (0, last.min(second.saturating_sub(1))));
-        [outer, inner].into_iter().flatten().filter_map(move |(column, indent)| {
+        // Values and what is outside it stand on the line of the first item inside. The innermost label of a column shows.
+        let shown = places.iter().take(last + 1).skip(last.min(item.repeat as usize)).copied().collect::<BTreeMap<u32, u32>>();
+        shown.into_iter().filter_map(move |(column, indent)| {
             let at = CellKey::new(first.sheet(), row, first.column() + column).ok()?;
             table.area.contains(at).then_some((at, indent))
         })
@@ -1486,8 +1483,9 @@ pub(crate) fn prepare_move(
         return Err(fail("The workbook changed before moving the pivot"));
     }
     let (from, to, corner) = moved_extent(host, sheet, part, destination)?;
-    let mut edits = move_table(host, sheet, part, corner, &[])?;
-    crate::copy::move_outside_references(host, from, to, host.model().definitions(), &mut edits);
+    let mut edits = move_table(host, sheet, part, corner, &[], None)?;
+    let moving = crate::copy::move_coordinates(host, from, to.first());
+    crate::copy::move_outside_references(host, from, to, &moving, host.model().definitions(), &mut edits);
     Ok(edits)
 }
 
@@ -1502,6 +1500,10 @@ fn moved_extent(host: &HostState, sheet: SheetId, part: &str, destination: &str)
         calc_fml::reference::TextReference::Area(area) if area.cell_count() == 1 => area.first(),
         _ => return Err(fail("Enter one destination cell, including its sheet when needed")),
     };
+    extent_at(selected, destination)
+}
+
+fn extent_at(selected: &PivotTable, destination: CellKey) -> Result<(GridArea, GridArea, CellKey), String> {
     let corner = below_pages(destination, selected.page_places(selected.page_fields.len() as u32).1.0)?;
     let from = output_extent(selected);
     let above = selected.area.first().row() - from.first().row();
@@ -1539,7 +1541,7 @@ pub(crate) fn prepare_cut(host: &HostState, from: GridArea, to: GridArea) -> Res
     };
     let target = GridArea::new(place(extent.first())?, place(extent.last())?).map_err(|_| CopyRefusal::PastTheGrid)?;
     let mut edits = vec![CellEdit::Clear { area: from }, CellEdit::Clear { area: to }];
-    edits.extend(move_table(host, table.area.sheet(), &table.part, place(table.area.first())?, &edits).map_err(CopyRefusal::Pivot)?);
+    edits.extend(move_table(host, table.area.sheet(), &table.part, place(table.area.first())?, &edits, None).map_err(CopyRefusal::Pivot)?);
     Ok(Some(PivotCut { edits, from: extent, to: target }))
 }
 
@@ -1551,9 +1553,26 @@ pub(crate) struct PivotCut {
     pub(crate) to: GridArea,
 }
 
+/// The edits that take the pivot at `at` off its worksheet with its report filters: their contents, formats and notes
+/// (Excel 16.0.20625, dc-2y7n7). Cells beside the filters stay, and so does the cache, as when all its cells are cleared.
+pub fn prepare_pivot_delete(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
+    let table = crate::pivot_design::table_with(host, at).ok_or("Choose a cell inside the PivotTable")?;
+    let filters = if table.collapsed { 0 } else { table.page_fields.len() };
+    let areas = [vec![table.area], page_cells(table, table.area.first(), filters)?].concat();
+    let range = calc_value::ReferenceLike::from_areas(areas.clone()).map_err(|_| fail("Invalid pivot area"))?;
+    let mut edits = crate::prepare_clear(host, &range, crate::ClearWhat::All)?;
+    let mut after = (**host.model().definitions().pivots()).clone();
+    for sheet in after.sheets.values_mut() {
+        sheet.tables.retain(|held| held.part != table.part);
+    }
+    edits.push(CellEdit::Pivots(Arc::new(after)));
+    Ok(edits)
+}
+
 /// Draws the pivot `part` on `sheet` with its first cell at `destination`, on any worksheet, and empties its old cells.
 /// `pending` are edits of cells that go before it.
-fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey, pending: &[CellEdit]) -> Result<Vec<CellEdit>, String> {
+/// The edits that draw the pivot `part` at `destination`, which can stand on `added`, a worksheet that the batch adds.
+fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey, pending: &[CellEdit], added: Option<SheetId>) -> Result<Vec<CellEdit>, String> {
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
     let revision = host.revision().get();
     let before = host.model().definitions().pivots();
@@ -1642,7 +1661,7 @@ fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey
             "Moving a pivot over part of another pivot is not modelled",
         ));
     }
-    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, pending)?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, added, pending)?;
     let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, pending)?;
     if blocked.iter().any(|(blocked, _)| blocked.as_str() != part) {
         return Err(unmeasured(
@@ -3173,7 +3192,7 @@ pub(crate) fn prepare_create(
     prepare_create_layout(
         host,
         revision,
-        source,
+        &source.into(),
         PivotPlace::At(destination),
         &[row],
         &[],
@@ -3198,9 +3217,65 @@ pub(crate) fn new_cache_names(host: &HostState, before: &PivotState) -> Result<(
     Ok((id, name("pivotCache/dnaCache"), name("pivotCache/dnaRecords")))
 }
 
+/// Where a PivotTable's records come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PivotRecords {
+    /// Cells with the names of the fields in the first row.
+    Cells(GridArea),
+    /// A table, a defined name or a range as the person types it in a cell of the worksheet of `at`.
+    Named { text: String, at: CellKey },
+}
+
+impl From<GridArea> for PivotRecords {
+    fn from(area: GridArea) -> Self {
+        Self::Cells(area)
+    }
+}
+
+/// The sheet, the range and the name by which a cache names its source.
+type SourceNames = (Option<String>, Option<String>, Option<String>);
+
+impl PivotRecords {
+    /// The cells, and how the cache names them.
+    pub(crate) fn of(&self, host: &HostState) -> Result<(GridArea, SourceNames), String> {
+        let (text, at) = match self {
+            Self::Cells(area) => return Ok((*area, source_reference(host, *area)?)),
+            Self::Named { text, at } => (text.trim().trim_start_matches('=').trim(), *at),
+        };
+        let definitions = host.model().definitions();
+        if let Some(table) = definitions.tables().iter().find(|table| text_equal(&table.display_name, text)) {
+            let area = table_records(table)?;
+            return Ok((area, (None, None, Some(table.display_name.clone()))));
+        }
+        let area = match host.resolve_reference_text(at, text) {
+            calc_fml::reference::TextReference::Area(area) => area,
+            _ => return Err("Data source reference is not valid.".into()),
+        };
+        // A name of the worksheet goes with the worksheet's.
+        let (sheet, name) = text.rsplit_once('!').map_or((at.sheet(), text), |(_, name)| (area.sheet(), name));
+        for scope in [calc_doc_model::NameScope::Sheet(sheet), calc_doc_model::NameScope::Workbook] {
+            if let Some(found) = definitions.name_table().lookup(scope, name) {
+                let of = matches!(scope, calc_doc_model::NameScope::Sheet(_)).then(|| host.model().sheet_by_id(sheet)).flatten();
+                return Ok((area, (of.map(|sheet| sheet.name().text().to_string_lossy()), None, Some(found.definition().name.clone()))));
+            }
+        }
+        Ok((area, source_reference(host, area)?))
+    }
+}
+
+/// The header and the data rows of a table.
+fn table_records(table: &calc_doc_model::Table) -> Result<GridArea, String> {
+    if table.header_rows != 1 || table.area.row_count() <= table.totals_rows {
+        return Err(fail("The source table needs one header row"));
+    }
+    let last = CellKey::new(table.sheet, table.area.last().row() - table.totals_rows, table.area.last().column())
+        .map_err(|_| fail("Invalid table extent"))?;
+    GridArea::new(table.area.first(), last).map_err(|_| fail("Invalid table source"))
+}
+
 /// How a cache names its source: the sheet, the range and the name. A whole table goes by its name, so that the pivot
 /// follows its rows.
-pub(crate) fn source_reference(host: &HostState, source: GridArea) -> Result<(Option<String>, Option<String>, Option<String>), String> {
+pub(crate) fn source_reference(host: &HostState, source: GridArea) -> Result<SourceNames, String> {
     if let Some(table) = host.model().definitions().tables().iter().find(|table| {
         table.header_rows == 1 && table.sheet == source.sheet() && table.area.first() == source.first()
             && table.area.last().column() == source.last().column()
@@ -3217,15 +3292,15 @@ pub(crate) fn source_reference(host: &HostState, source: GridArea) -> Result<(Op
 pub(crate) enum PivotPlace<'a> {
     /// A cell of the workbook, as the person writes it.
     At(&'a str),
-    /// A cell of a worksheet that the same batch adds.
-    NewSheet(CellKey),
+    /// A cell, also of a worksheet that the same batch adds.
+    Cell(CellKey),
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_create_layout(
     host: &HostState,
     revision: u64,
-    source: GridArea,
+    records: &PivotRecords,
     destination: PivotPlace<'_>,
     rows: &[u32],
     columns: &[u32],
@@ -3244,6 +3319,7 @@ pub(crate) fn prepare_create_layout(
             "Unread pivot metadata must be resolved before creating another pivot",
         ));
     }
+    let (source, (source_sheet, source_range, source_name)) = records.of(host)?;
     let names = source_fields(host, source)?;
     if rows
         .iter()
@@ -3282,7 +3358,7 @@ pub(crate) fn prepare_create_layout(
         });
     }
     let destination = match destination {
-        PivotPlace::NewSheet(at) => at,
+        PivotPlace::Cell(at) => at,
         PivotPlace::At(text) => match host.resolve_reference_text(source.first(), text) {
             calc_fml::reference::TextReference::Area(area) if area.cell_count() == 1 => area.first(),
             _ => {
@@ -3317,7 +3393,6 @@ pub(crate) fn prepare_create_layout(
                     .any(|t| t.name.eq_ignore_ascii_case(name))
         })
         .ok_or_else(|| fail("Pivot table names are exhausted"))?;
-    let (source_sheet, source_range, source_name) = source_reference(host, source)?;
     // The number format of a field is the one of its first record.
     let first_format = |column: usize| {
         CellKey::new(source.sheet(), source.first().row() + 1, source.first().column() + column as u32).ok()
@@ -3584,8 +3659,10 @@ pub struct PivotSheet {
     pub sheet: SheetId,
     /// Its name.
     pub name: String,
-    /// The PivotTable's first cell, which Excel leaves selected.
+    /// The PivotTable's first cell.
     pub at: CellKey,
+    /// What Excel leaves selected: the first cell of a new PivotTable, and the whole of a moved one with its filters.
+    pub selected: GridArea,
     /// The batch, the worksheet's insertion first.
     pub edits: Vec<CellEdit>,
 }
@@ -3593,15 +3670,43 @@ pub struct PivotSheet {
 impl crate::HostSession {
     /// Plan a PivotTable on a new worksheet left of `before`, from A3 on, as "New Worksheet" in Excel's Insert
     /// PivotTable dialog makes it.
-    pub fn prepare_pivot_on_new_sheet(&self, source: GridArea, before: SheetId, fields: &PivotFields) -> Result<PivotSheet, String> {
+    pub fn prepare_pivot_on_new_sheet(&self, records: impl Into<PivotRecords>, before: SheetId, fields: &PivotFields) -> Result<PivotSheet, String> {
         let host = self.host();
         let name = self.next_default_sheet_name();
         let (sheet, insert) = self.prepare_worksheet_insert_at(name.clone(), Some(before)).map_err(|error| error.to_string())?;
         let place = CellKey::new(sheet, 3, 1).map_err(|_| fail("Invalid pivot cell"))?;
         let created = prepare_create_layout(
-            host, host.revision().get(), source, PivotPlace::NewSheet(place), &fields.rows, &fields.columns, &fields.values, &fields.pages,
+            host, host.revision().get(), &records.into(), PivotPlace::Cell(place), &fields.rows, &fields.columns, &fields.values, &fields.pages,
         )?;
         let at = below_pages(place, fields.pages.len() as u32)?;
-        Ok(PivotSheet { sheet, name, at, edits: std::iter::once(insert).chain(created).collect() })
+        Ok(PivotSheet { sheet, name, at, selected: GridArea::cell(at), edits: std::iter::once(insert).chain(created).collect() })
+    }
+
+    /// Plan an empty PivotTable at a cell of the workbook.
+    pub fn prepare_pivot_at(&self, records: &PivotRecords, to: CellKey) -> Result<Vec<CellEdit>, String> {
+        let host = self.host();
+        prepare_create_layout(host, host.revision().get(), records, PivotPlace::Cell(to), &[], &[], &[], &[])
+    }
+
+    /// Plan the PivotTable at `at`, any of its cells, on a new worksheet left of its own, from A3 on as a new one. Formulas that read
+    /// it follow, as with Excel's Location on another worksheet.
+    pub fn prepare_pivot_move_to_new_sheet(&self, at: CellKey) -> Result<PivotSheet, String> {
+        let host = self.host();
+        let table = crate::pivot_design::table_with(host, at).ok_or("Choose a cell inside the PivotTable")?;
+        let from_sheet = table.area.sheet();
+        let name = self.next_default_sheet_name();
+        let (sheet, insert) = self.prepare_worksheet_insert_at(name.clone(), Some(from_sheet)).map_err(|error| error.to_string())?;
+        let place = CellKey::new(sheet, 3, 1).map_err(|_| fail("Invalid pivot cell"))?;
+        let (from, to, corner) = extent_at(table, place)?;
+        let mut edits = vec![insert];
+        edits.extend(move_table(host, from_sheet, &table.part, corner, &[], Some(sheet))?);
+        let moving = match crate::copy::move_coordinates(host, from, to.first()) {
+            calc_fml::reference::StructuralEdit::MoveCells { area, to, source_name, .. } => {
+                calc_fml::reference::StructuralEdit::MoveCells { area, to, source_name, target_name: name.clone() }
+            }
+            other => other,
+        };
+        crate::copy::move_outside_references(host, from, to, &moving, host.model().definitions(), &mut edits);
+        Ok(PivotSheet { sheet, name, at: corner, selected: to, edits })
     }
 }

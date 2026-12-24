@@ -110,7 +110,8 @@ pub(super) fn read(
     root: &XmlElement,
     sheet: SheetId,
 ) -> Result<(Option<AutoFilter>, Option<BTreeSet<u32>>), LoadError> {
-    let Some((r, c, b, d)) = root.attribute("ref").and_then(address::area) else {
+    // Some programs write the range with `$`.
+    let Some((r, c, b, d)) = root.attribute("ref").and_then(|text| address::area(&text.replace('$', ""))) else {
         return Err(events.invalid("the AutoFilter range is invalid"));
     };
     let area = GridArea::new(

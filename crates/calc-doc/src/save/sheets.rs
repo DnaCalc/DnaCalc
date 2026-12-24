@@ -249,6 +249,44 @@ pub(super) fn workbook(
     Ok(splice.finish())
 }
 
+/// The parts that `sheet`'s relationships reach and nothing else does once the sheets `removed` are gone.
+fn only_used_by(package: &Package, sheet: &str, removed: &[&Cow<'_, LoadedSheet>], out: &Changes) -> Vec<String> {
+    let reach = |from: Option<&str>, blocked: &dyn Fn(&str) -> bool| {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut open = vec![from.map(str::to_owned)];
+        while let Some(source) = open.pop() {
+            let Some(rels) = package.relationships_of(source.as_deref()) else {
+                continue;
+            };
+            for part in rels.items().iter().filter_map(|r| r.resolved.as_deref()) {
+                if !blocked(part) && seen.insert(part.to_owned()) {
+                    open.push(Some(part.to_owned()));
+                }
+            }
+        }
+        seen
+    };
+    let gone = |part: &str| removed.iter().any(|sheet| sheet.part().name().eq_ignore_ascii_case(part));
+    let kept = reach(None, &gone);
+    // A relationship this save writes, such as that of a chart moved to another sheet, keeps its part too.
+    let written = |part: &str| {
+        let file = part.rsplit('/').next().unwrap_or(part).as_bytes();
+        let added = out.added.iter().map(|(name, bytes)| (name, bytes));
+        out.rewritten.iter().chain(added).any(|(name, bytes)| {
+            name.ends_with(".rels")
+                && package.relationships_of(Some(sheet)).is_none_or(|own| own.part() != name)
+                && bytes.windows(file.len()).any(|held| held == file)
+                && !package.relationships().iter().any(|rels| {
+                    rels.part() == name && rels.source().is_some_and(|source| !kept.contains(source))
+                })
+        })
+    };
+    reach(Some(sheet), &|part| kept.contains(part) || gone(part))
+        .into_iter()
+        .filter(|part| !written(part) && package.part(part).is_some())
+        .collect()
+}
+
 pub(super) fn finish(
     package: &Package,
     workbook: &str,
@@ -298,7 +336,22 @@ pub(super) fn finish(
         }
         out.rewritten.remove(sheet.part().name());
         out.removed.push(sheet.part().name().to_owned());
-        if sheet.preserved_kind().is_some() {
+        if sheet.preserved_kind().is_none() {
+            // What only a worksheet used goes with it: its drawings, tables, notes and controls.
+            for part in only_used_by(package, sheet.part().name(), &removed, out) {
+                out.rewritten.remove(&part);
+                if let Some(rels) = package.relationships_of(Some(&part)) {
+                    out.rewritten.remove(rels.part());
+                    out.removed.push(rels.part().to_owned());
+                }
+                out.removed.push(part.clone());
+                gone_parts.push(part);
+            }
+            if let Some(own) = package.relationships_of(Some(sheet.part().name())) {
+                out.rewritten.remove(own.part());
+                out.removed.push(own.part().to_owned());
+            }
+        } else {
             // The sheet's relationships go, and the drawing and controls only it used with them (its chart part stays: the
             // chart may have moved to another sheet, which then refers to it).
             if let Some(own) = package.relationships_of(Some(sheet.part().name())) {

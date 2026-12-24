@@ -1435,30 +1435,11 @@ fn stage_slice<T>(
                     owner: "dc-2g5fn",
                 });
             }
-            // The model rewrites the references of the charts this session made, and the save those of the file's.
-            let on_chart_sheet = host
-                .model
-                .sheet_by_id(*sheet)
-                .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart);
-            if host.loaded.defined_names_outside_model() != 0
-                || !host.loaded.layout_warnings().is_empty()
-                || host.model.definitions().unloaded_cells().next().is_some()
-                || !host.loaded.sheet_reference_metadata_supported()
-                || host.loaded.sheets().iter().any(|s| !host.loaded.sheet_rename_metadata_supported(s.id())
-                    || s.conditional_formats().iter().any(|b| b.unread_container)
-                    || s.charts().unread != 0 || s.is_macro_sheet()
-                    || s.preserved_kind().is_some_and(|kind| !matches!(kind, "chart sheet" | "dialog sheet")))
-                || host.model.definitions().all_conditional_rules().flat_map(|(_, r)| r).any(|source| {
-                    calc_doc::conditional_rule(source).is_ok_and(|r| r.extension_id.is_some())
-                })
-                || (is_remove && (
-                    host.model.layout().blocks().iter().any(|b| b.anchor().is_some_and(|a| a.sheet() == *sheet))
-                    || !on_chart_sheet && host.model.definitions().charts(*sheet).iter().any(|chart| !chart.made)))
-            {
-                return Err(CommandError::Document(EditError::SheetOperation(
-                    "Renaming or deleting sheets with layout, table, rule, chart or other package references is not modelled (dc-971p); nothing changed"
-                        .to_owned(),
-                )));
+            if let Some(cause) = keeps_the_sheet_name(host, *sheet, is_remove) {
+                return Err(CommandError::Document(EditError::SheetOperation(format!(
+                    "{} (dc-971p); nothing changed",
+                    cause
+                ))));
             }
         }
         let identity = if let calc_doc_model::SheetEdit::Insert { key, .. } | calc_doc_model::SheetEdit::InsertChartSheet { key, .. } = edit {
@@ -1920,4 +1901,55 @@ fn axis_transform(edit: AxisEdit) -> calc_fml::reference::StructuralEdit {
             count: edit.count(),
         },
     }
+}
+
+/// Why renaming or deleting `sheet` would leave its old name in the file, as a sentence for the person; `None` when
+/// everything that names it follows. The model rewrites the references of cells, names, tables, rules and the charts
+/// this session made, and the save those of the file's charts. The rest of the file keeps what it says, so only what
+/// names this very sheet stands in the way.
+fn keeps_the_sheet_name(host: &HostState, sheet: calc_value::SheetId, removes: bool) -> Option<String> {
+    let edit = if removes { "deleted" } else { "renamed" };
+    let model = &host.model;
+    let held = |id| model.sheet_by_id(id).map(|entry| entry.name().text().to_string_lossy());
+    let mut names: Vec<String> = held(sheet).into_iter().collect();
+    if let Some(before) = host.loaded.model().sheet_by_id(sheet) {
+        names.push(before.name().text().to_string_lossy());
+        names.dedup();
+    }
+    if host.loaded.defined_names_outside_model() != 0 {
+        return Some(format!("The sheet can't be {edit}: the workbook has a name that belongs to no sheet"));
+    }
+    if !host.loaded.layout_warnings().is_empty() {
+        return Some(format!("The sheet can't be {edit}: the workbook's layout could not be read"));
+    }
+    if removes && model.layout().blocks().iter().any(|block| block.anchor().is_some_and(|at| at.sheet() == sheet)) {
+        return Some("The sheet can't be deleted: a layout block stands on it".to_owned());
+    }
+    for loaded in host.loaded.sheets() {
+        let id = loaded.id();
+        if removes && id == sheet || model.sheet_by_id(id).is_none() {
+            continue;
+        }
+        if loaded.is_macro_sheet()
+            || loaded.preserved_kind().is_some_and(|kind| !matches!(kind, "chart sheet" | "dialog sheet"))
+        {
+            return Some(format!("The sheet can't be {edit}: the formulas of a macro sheet may name it"));
+        }
+        let rules = model.definitions().conditional_rules(id).iter().any(|source| {
+            calc_doc::conditional_rule(source).is_ok_and(|rule| rule.extension_id.is_some())
+                && source
+                    .formulas
+                    .iter()
+                    .chain(&source.threshold_formulas)
+                    .any(|formula| calc_doc::names_a_sheet(formula, &names))
+        });
+        let what = if rules { Some("a rule") } else { host.loaded.unread_sheet_reference(id, &names) };
+        if let Some(what) = what {
+            let on = held(id).unwrap_or_default();
+            return Some(format!("The sheet can't be {edit}: {what} on the sheet '{on}' names it"));
+        }
+    }
+    host.loaded
+        .unread_workbook_sheet_reference(&names)
+        .map(|what| format!("The sheet can't be {edit}: {what} names it"))
 }

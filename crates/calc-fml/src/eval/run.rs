@@ -1580,6 +1580,11 @@ impl Run<'_, '_> {
                             .push(refops::implicit(&value, instance.anchor.cell()).worked_out());
                         Ok(())
                     }
+                    Instruction::ThisRow => {
+                        let value = self.stack.pop().expect("an operand");
+                        self.stack.push(refops::this_row(&value, instance.anchor.cell()));
+                        Ok(())
+                    }
                     Instruction::ImplicitReference => {
                         let value = self.stack.pop().expect("an operand");
                         let legacy = instance.plan.form == FormulaForm::Legacy;

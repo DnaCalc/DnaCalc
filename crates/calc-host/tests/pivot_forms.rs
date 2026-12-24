@@ -723,6 +723,9 @@ fn dc_2y7n7__field_settings_give_a_row_field_chosen_subtotals_a_name_and_a_layou
     assert_eq!(shown(&book), "A3:C13: Area|Product|Sum of Amount / North|Ink|20 / North|Pen|70 / North Count||3 / South|Ink|40 / \
         South|Pen|110 / South Count||3 / West|Ink|70 / West|Pen|50 / West Count||2 / Grand Total||360");
     design(&mut book, PivotForm::Compact);
+    // Alone in tabular form, it shares the header with the others (Excel's P15).
+    set(&mut book, 0, &PivotFieldLook { caption: Some("Area".into()), form: PivotForm::Tabular, ..automatic.clone() });
+    assert!(shown(&book).starts_with("A3:C13: Row Labels|Product|Sum of Amount / North|Ink|20 / |Pen|70 / North Total||90 / "), "{}", shown(&book));
     // With the values' names inside the rows, each function has a line for each value field.
     set(&mut book, 0, &chosen(&["sum", "average"]));
     lay(&mut book, &[0, 1, -2], &[], &[(Some(0), 3), (None, 4)], &[]);
@@ -745,4 +748,105 @@ fn dc_2y7n7__field_settings_give_a_row_field_chosen_subtotals_a_name_and_a_layou
     assert!(shown(&book).contains("Row Labels|Sum of Amount / North| / Ink|20 / Pen|70 / | / South|"), "{}", shown(&book));
     set(&mut book, 0, &automatic);
     assert_eq!(shown(&book), before);
+}
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__a_pivot_table_moves_to_a_new_worksheet_with_its_filters_and_its_readers() {
+    let mut book = started(&PivotFields { rows: vec![0], values: vec![(3, "sum".into())], pages: vec![2], ..Default::default() });
+    let table = |book: &HostSession| book.host().model().definitions().pivots().tables().next().unwrap().clone();
+    let (was, cells) = (table(&book), shown(&book));
+    let from = was.area.first();
+    let reader = CellKey::new(from.sheet(), 1, 9).unwrap();
+    let total = was.area.last();
+    assert!(book.dispatch(SkinIntent::EnterCell { at: reader, text: format!("=B{}*2", total.row()) }).accepted());
+    assert_eq!(cell(&book, reader), "720");
+    let sheets = book.host().model().sheets().len();
+    let plan = book.prepare_pivot_move_to_new_sheet(from).unwrap();
+    commit(&mut book, plan.edits);
+    let now = table(&book);
+    assert_eq!((now.area.first(), now.area.first().sheet(), book.host().model().sheets().len()), (plan.at, plan.sheet, sheets + 1));
+    // Its first cell is A3, one filter stands in A1, and all of it is selected (Excel 16.0.20625).
+    let corners = |area: GridArea| [area.first(), area.last()].map(|at| (at.row(), at.column()));
+    assert_eq!((corners(now.area)[0], corners(plan.selected)), ((3, 1), [(1, 1), corners(now.area)[1]]));
+    assert_eq!(shown(&book), cells);
+    assert_eq!(cell(&book, from), "");
+    assert_eq!(cell(&book, reader), "720");
+    let formula = calc_host::shown_formula(book.host().model(), reader).unwrap();
+    assert!(formula.ends_with(&format!("!B{}*2", now.area.last().row())) && formula.contains(&plan.name), "{formula}");
+    // The reader goes on reading it, and one step takes the move back.
+    let source = CellKey::new(from.sheet(), 61, 4).unwrap();
+    let old = cell(&book, source);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!((table(&book).area, book.host().model().sheets().len()), (was.area, sheets));
+    assert_eq!((shown(&book), cell(&book, reader).as_str(), cell(&book, source)), (cells.clone(), "720", old));
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    assert_eq!((shown(&book), cell(&book, reader).as_str()), (cells, "720"));
+    reopens(&mut book);
+}
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__a_deleted_pivot_table_leaves_the_cells_beside_its_filters() {
+    let mut book = started(&PivotFields { rows: vec![0], values: vec![(3, "sum".into())], pages: vec![2], ..Default::default() });
+    let tables = |book: &HostSession| book.host().model().definitions().pivots().tables().count();
+    let (cells, table) = (shown(&book), book.host().model().definitions().pivots().tables().next().unwrap().clone());
+    let first = table.area.first();
+    let at = |row: u32, column: u32| CellKey::new(first.sheet(), row, column).unwrap();
+    let (filter, beside) = (at(first.row() - 2, 1), at(first.row() - 2, 5));
+    assert_ne!(cell(&book, filter), "");
+    assert!(book.dispatch(SkinIntent::EnterCell { at: beside, text: "mine".into() }).accepted());
+    let edits = calc_host::prepare_pivot_delete(book.host(), first).unwrap();
+    commit(&mut book, edits);
+    assert_eq!((tables(&book), cell(&book, filter), cell(&book, first), cell(&book, beside)), (0, String::new(), String::new(), "mine".into()));
+    assert_eq!(book.host().number_format(table.area.last()), book.host().number_format(at(40, 20)));
+    assert_eq!(calc_host::prepare_pivot_delete(book.host(), first).unwrap_err(), "Choose a cell inside the PivotTable");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!((tables(&book), shown(&book), cell(&book, beside).as_str()), (1, cells, "mine"));
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    assert_eq!(cell(&book, beside), "mine");
+    let place = book.host().sheets().iter().position(|sheet| sheet.id() == first.sheet()).unwrap();
+    let book = open(&saved(&mut book));
+    let sheet = book.host().sheets()[place].id();
+    let again = |at: CellKey| cell(&book, CellKey::new(sheet, at.row(), at.column()).unwrap());
+    assert_eq!((tables(&book), again(first), again(beside)), (0, String::new(), "mine".into()));
+}
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__a_pivot_table_reads_a_table_or_a_defined_name_by_its_name() {
+    use calc_host::PivotRecords;
+    let mut book = started(&PivotFields { rows: vec![0], values: vec![(3, "sum".into())], ..Default::default() });
+    let table = |book: &HostSession| book.host().model().definitions().pivots().tables().next().unwrap().clone();
+    let source = |book: &HostSession| {
+        let held = table(book);
+        let cache = book.host().model().definitions().pivots().caches.caches.get(&held.cache_id).unwrap().clone();
+        (cache.source_sheet.clone(), cache.source_range.clone(), cache.source_name.clone())
+    };
+    let (sheet, range, _) = source(&book);
+    let sheet = sheet.unwrap();
+    let id = book.host().model().sheets().iter().find(|entry| entry.name().text().to_string_lossy() == sheet).unwrap().id();
+    commit(&mut book, vec![calc_host::CellEdit::SetName {
+        name: "Records".into(), scope: calc_doc_model::NameScope::Workbook, formula: Some(format!("'{sheet}'!$A$60:$E$64")),
+    }]);
+    let ask = |book: &HostSession, text: &str| calc_host::prepare_pivot_source(book.host(), table(book).area.first(), PivotRecords::Named { text: text.into(), at: table(book).area.first() });
+    let edits = ask(&book, "records").unwrap();
+    commit(&mut book, edits);
+    assert_eq!(source(&book), (None, None, Some("Records".into())));
+    assert!(shown(&book).ends_with("Row Labels|Sum of Amount / North|30 / South|70 / Grand Total|100"), "{}", shown(&book));
+    reopens(&mut book);
+    assert_eq!(ask(&book, "Nowhere").unwrap_err(), "Data source reference is not valid.");
+    let edits = ask(&book, &format!("'{sheet}'!{}", range.as_ref().unwrap())).unwrap();
+    commit(&mut book, edits);
+    assert_eq!(source(&book), (Some(sheet.clone()), range, None));
+    let area = GridArea::new(CellKey::new(id, 60, 1).unwrap(), CellKey::new(id, 68, 5).unwrap()).unwrap();
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Table {
+        revision: book.host().revision().get(), change: calc_host::TableChange::Create { area, name: "Sales".into() },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let edits = ask(&book, "sales").unwrap();
+    commit(&mut book, edits);
+    assert_eq!(source(&book), (None, None, Some("Sales".into())));
+    assert!(shown(&book).ends_with("Grand Total|360"), "{}", shown(&book));
+    reopens(&mut book);
 }

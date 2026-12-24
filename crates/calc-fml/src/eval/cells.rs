@@ -413,6 +413,14 @@ impl CellReader for ReaderCells<'_, '_> {
         reader.search_line(self.shared.request, area, key).map(|found| found.at)
     }
 
+    fn shared_sum(&mut self, area: GridArea) -> Option<calc_func::RunningSum> {
+        self.shared.reader.borrow_mut().shared_sum(self.shared.request, area).map(|kept| kept.sum)
+    }
+
+    fn keep_sum(&mut self, area: GridArea, sum: calc_func::RunningSum) {
+        self.shared.reader.borrow_mut().keep_sum(area, crate::reference::AreaSum { sum, blanks: Vec::new() });
+    }
+
     fn rows_hold_a_cell(&mut self, sheet: SheetId, first_row: u32, last_row: u32) -> Option<bool> {
         self.shared.reader.borrow_mut().rows_hold_a_cell(sheet, first_row, last_row)
     }

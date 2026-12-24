@@ -2143,7 +2143,7 @@ impl Client {
             (Pending::Open { locked }, Err(reason)) => {
                 match self.opening.take() {
                     Some((name, bytes)) if reason == Refusal::PasswordNeeded => {
-                        locked(name, bytes);
+                        self.completions.push(Box::new(move || locked(name, bytes)));
                         Changes::default()
                     }
                     _ => self.refuse(reason),

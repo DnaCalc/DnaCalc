@@ -114,7 +114,7 @@ pub enum TableChange {
 fn refusal(s: &str) -> String {
     format!("{s} (dc-971p); nothing changed")
 }
-fn cell_text(host: &HostState, at: CellKey) -> Result<String, String> {
+pub(crate) fn cell_text(host: &HostState, at: CellKey) -> Result<String, String> {
     use crate::{ProjectedValue, ProjectionRequest};
     use calc_value::CoreRef;
     let page =
@@ -1460,53 +1460,47 @@ fn column_rules(host: &HostState, old: &Table, bottom: u32) -> Result<Vec<CellEd
     Ok(edits)
 }
 
-/// The table whose next row or next column the cell `at` stands in.
-pub(crate) fn beside(host: &HostState, at: CellKey) -> Option<&Table> {
-    host.model().definitions().tables().iter().find(|t| {
-        let (first, last) = (t.area.first(), t.area.last());
-        t.sheet == at.sheet()
-            && ((at.row() == last.row() + 1
-                && (first.column()..=last.column()).contains(&at.column()))
-                || (at.column() == last.column() + 1
-                    && (first.row()..=last.row()).contains(&at.row())))
+/// The table that `entered` starts right under or right beside, and the rows or the columns of `entered` as rows or
+/// columns of the table. What stands out past the table's last column or last row is not among them.
+pub(crate) fn beside(host: &HostState, entered: GridArea) -> Option<(&Table, GridArea)> {
+    let (at, end) = (entered.first(), entered.last());
+    host.model().definitions().tables().iter().filter(|table| table.sheet == at.sheet()).find_map(|table| {
+        let (first, last) = (table.area.first(), table.area.last());
+        let added = if at.row() == last.row() + 1 && (first.column()..=last.column()).contains(&at.column()) {
+            (CellKey::new(at.sheet(), at.row(), first.column()), CellKey::new(at.sheet(), end.row(), last.column()))
+        } else if at.column() == last.column() + 1 && (first.row()..=last.row()).contains(&at.row()) {
+            (CellKey::new(at.sheet(), first.row(), at.column()), CellKey::new(at.sheet(), last.row(), end.column()))
+        } else {
+            return None;
+        };
+        Some((table, GridArea::new(added.0.ok()?, added.1.ok()?).ok()?))
     })
 }
 
-/// Excel's table AutoExpansion after a value is typed into a blank cell beside a table (m5 tbl-type-below,
-/// tbl-type-right-header; m7 tbl-col-type-right, tbl-col-type-header-right): the row under the last row, within the
-/// table's columns, or the column right of the last column, within its rows, joins the table. A new column whose
+/// Excel's table AutoExpansion after values are typed or pasted into blank cells beside a table (m5 tbl-type-below,
+/// tbl-type-right-header; m7 tbl-col-type-right, tbl-col-type-header-right): the rows under the last row, within the
+/// table's columns, or the columns right of the last column, within its rows, join the table. Of a paste that is wider
+/// than the table the columns past it stay outside (Microsoft's page "Resize a table by adding or removing rows and
+/// columns"). A new column whose
 /// header cell is blank is named after its left neighbour (`calc_doc_model::added_column_name`, m7). A table with a
 /// totals row or without one header row, or a new row or column with any other cell filled, is not measured and
 /// does not grow; nor does one the resize refuses. The edits are a separate undo step from the typing.
-pub(crate) fn auto_expansion(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>> {
-    let table = beside(host, at)?;
+pub(crate) fn auto_expansion(host: &HostState, entered: GridArea) -> Option<Vec<CellEdit>> {
+    let (table, added) = beside(host, entered)?;
     if table.totals_rows != 0 || table.header_rows != 1 || table.axis_opaque {
         return None;
     }
     let (first, last) = (table.area.first(), table.area.last());
-    let column = at.column() == last.column() + 1;
-    let (new_first, new_last) = if column {
-        (
-            CellKey::new(at.sheet(), first.row(), at.column()).ok()?,
-            CellKey::new(at.sheet(), last.row(), at.column()).ok()?,
-        )
-    } else {
-        (
-            CellKey::new(at.sheet(), at.row(), first.column()).ok()?,
-            CellKey::new(at.sheet(), at.row(), last.column()).ok()?,
-        )
-    };
-    let added = GridArea::new(new_first, new_last).ok()?;
     if host
         .model()
         .cells(added)
         .into_iter()
         .flatten()
-        .any(|(cell, _)| cell != at)
+        .any(|(cell, _)| !entered.contains(cell))
     {
         return None;
     }
-    let grown = GridArea::new(first, if column { new_last } else { added.last() }).ok()?;
+    let grown = GridArea::new(first, added.last()).ok()?;
     let mut edits = prepare(
         host,
         host.revision().get(),
@@ -1540,16 +1534,24 @@ pub(crate) fn auto_expansion(host: &HostState, at: CellKey) -> Option<Vec<CellEd
     if moved {
         edits.push(CellEdit::Pivots(std::sync::Arc::new(next)));
     }
-    if column && new_first != at {
-        let name = calc_doc_model::added_column_name(&table.columns, table.columns.len());
+    for column in last.column() + 1..=added.last().column() {
+        let header = CellKey::new(first.sheet(), first.row(), column).ok()?;
+        if host.model().cell(header).is_some() {
+            continue;
+        }
+        let place = (column - first.column()) as usize;
+        let grown = edits.iter_mut().find_map(|edit| match edit {
+            CellEdit::Tables(tables) => tables.iter_mut().find(|t| t.part == table.part),
+            _ => None,
+        })?;
+        // The names after it are its own or not given yet.
+        let mut others = grown.columns.clone();
+        others.remove(place);
+        let name = calc_doc_model::added_column_name(&others, place);
+        grown.columns[place] = name.clone();
         for edit in &mut edits {
-            match edit {
-                CellEdit::Tables(tables) => {
-                    let grown = tables.iter_mut().find(|t| t.part == table.part)?;
-                    *grown.columns.last_mut()? = name.clone();
-                }
-                CellEdit::Set { at, input } if *at == new_first => *input = text(&name),
-                _ => {}
+            if let CellEdit::Set { at, input } = edit && *at == header {
+                *input = text(&name);
             }
         }
     }

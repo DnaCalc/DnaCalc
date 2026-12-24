@@ -192,13 +192,15 @@ step 2 for users without `apt` (one downloadable file with icon and desktop inte
 built from the same staged files with `appimagetool`. Recommendation: offer it only if someone asks;
 the tarball and the .deb cover the first preview.
 
-**Later:** a native desktop shell on Linux needs a second backend in `calc-platform-desktop` (the
-only crate that owns windows and the web view; WebKitGTK is the candidate). When it exists, the
-.deb gains the dependency on the WebKitGTK package, and AppImage or Flatpak become the routes for
-other distributions. An apt repository, an .rpm and an arm64 build are added on demand; none is
+**With its own window** (dc-icq4.3, 2026-12-24): `deploy/linux/package-desktop.sh` makes
+`dna-calc_<v>_amd64.deb` and `dna-calc-<v>-linux-x64.tar.gz`. They need the system's GTK 3 and
+WebKitGTK 4.1, so the build machine is the oldest system they run on (Ubuntu 24.04 today). They install
+beside the `dnacalc` runner. AppImage or Flatpak are the routes for other distributions. An apt repository, an .rpm and an arm64 build are added on demand; none is
 planned now.
 
 ## 6. Route (e): macOS, seams only
+
+[MAC_PLAN.md](MAC_PLAN.md) has the steps, packaging and signing included (2026-12-24).
 
 No Mac work now. What keeps the door open:
 

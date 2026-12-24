@@ -159,6 +159,8 @@ pub(crate) struct Prepared {
     pub copied: Option<calc_host::SheetCopy>,
     /// The change deletes a sheet that holds something, and the person has not accepted that yet.
     pub unconfirmed: bool,
+    /// The cells that a paste on one worksheet writes over.
+    pub pasted: Option<GridArea>,
 }
 
 /// The sheet a page's tab command names. A very hidden sheet has no tab: only a macro reaches it.
@@ -823,7 +825,15 @@ fn prepare_grouped(
     }
     preview.writes = crate::proposal::write_diffs(&before, &after, written.into_iter().filter_map(Key::cell));
     let change = if moves.is_empty() { PreparedChange::Edits(edits) } else { PreparedChange::Moves(moves) };
-    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false })
+    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false, pasted: None })
+}
+
+/// The rectangle that holds `area` and `at`.
+fn around(area: GridArea, at: CellKey) -> Option<GridArea> {
+    let (first, last) = (area.first(), area.last());
+    let first = CellKey::new(first.sheet(), first.row().min(at.row()), first.column().min(at.column())).ok()?;
+    let last = CellKey::new(at.sheet(), last.row().max(at.row()), last.column().max(at.column())).ok()?;
+    GridArea::new(first, last).ok()
 }
 
 /// `member`: one sheet's part of a group's change, whose shape [`prepare_grouped`] has checked.
@@ -856,6 +866,7 @@ fn prepare_one(
     let mut presentation = Vec::new();
     let mut warnings = Vec::new();
     let mut paste_plan = None;
+    let mut pasted: Option<GridArea> = None;
     let mut checked_copy = false;
     let mut names = Vec::new();
     let mut scenario_changes = Vec::new();
@@ -909,6 +920,7 @@ fn prepare_one(
                     }
                     let held = state.session(); let host = held.host();
                     let target = paste.target();
+                    pasted = Some(target);
                     let prepared = paste
                         .clone()
                         .into_edits(host)
@@ -1236,6 +1248,9 @@ fn prepare_one(
                     if matches!(change, ModelChange::Enter { .. } | ModelChange::PasteText { .. } | ModelChange::EnterStyled { .. }) {
                         typed.push(entry.clone());
                     }
+                    if matches!(change, ModelChange::PasteText { .. } | ModelChange::EnterStyled { .. }) {
+                        pasted = pasted.map_or(Some(GridArea::cell(at)), |held| around(held, at));
+                    }
                     edits.extend(entry.edits);
                     areas.push(GridArea::cell(at));
                 }
@@ -1545,6 +1560,7 @@ fn prepare_one(
                         },
                     })?;
                     let target = plan.target();
+                    pasted = Some(target);
                     areas.push(target);
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
@@ -2666,34 +2682,37 @@ fn prepare_one(
                         pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
                     }
                 }
-                ModelChange::InsertPivot { source, to } => {
+                ModelChange::InsertPivot { to, .. } | ModelChange::InsertPivotFrom { to, .. } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Insert the PivotTable in a single workbook change"));
                     }
-                    let source = grid_area(*source)?;
+                    // A new worksheet stands before the one with the records, or with a name before the one in front.
+                    let (records, before) = match change {
+                        ModelChange::InsertPivotFrom { source, at, .. } => {
+                            let at = cell(*at)?;
+                            (calc_host::PivotRecords::Named { text: source.clone(), at }, at.sheet())
+                        }
+                        ModelChange::InsertPivot { source, .. } => {
+                            let source = grid_area(*source)?;
+                            (source.into(), source.sheet())
+                        }
+                        _ => unreachable!("matched above"),
+                    };
                     let Some(to) = to else {
                         let session = state.session();
-                        let plan = session.prepare_pivot_on_new_sheet(source, source.sheet(), &calc_host::PivotFields::default())
+                        let plan = session.prepare_pivot_on_new_sheet(records, before, &calc_host::PivotFields::default())
                             .map_err(invalid)?;
                         inserted = Some((Sheet::of(plan.sheet), plan.name));
                         show = Some(plan.sheet);
-                        selection = Some(calc_host::Selection { active: Some(plan.at), areas: vec![GridArea::cell(plan.at)] });
+                        selection = Some(calc_host::Selection { active: Some(plan.selected.first()), areas: vec![plan.selected] });
                         edits.extend(plan.edits);
                         continue;
                     };
                     let to = cell(*to)?;
                     let held = state.session();
                     allowed(held.host(), GridArea::cell(to), calc_host::ProtectedEdit::Sheet)?;
-                    edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotCreateLayout {
-                        revision: held.host().revision().get(),
-                        source,
-                        destination: crate::pivot_facts::reference(held.host(), to)?,
-                        rows: Vec::new(),
-                        columns: Vec::new(),
-                        values: Vec::new(),
-                        pages: Vec::new(),
-                    }).map_err(refusal)?);
+                    edits.extend(held.prepare_pivot_at(&records, to).map_err(invalid)?);
                     areas.push(GridArea::cell(to));
                 }
                 ModelChange::ArrangePivot { at, arrangement } => {
@@ -2727,7 +2746,7 @@ fn prepare_one(
                     let held = state.session();
                     let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
                     // Another source reads its records anew, which a protected sheet refuses as it refuses Refresh.
-                    let edit = if matches!(change, calc_skin::PivotEdit::Source(_)) { calc_host::ProtectedEdit::Sheet } else { calc_host::ProtectedEdit::PivotFilter };
+                    let edit = if matches!(change, calc_skin::PivotEdit::Source(_) | calc_skin::PivotEdit::SourceText(_)) { calc_host::ProtectedEdit::Sheet } else { calc_host::ProtectedEdit::PivotFilter };
                     allowed(held.host(), table.area, edit)?;
                     edits.extend(crate::pivot_facts::change(held.host(), at, change)?);
                     areas.push(table.area);
@@ -2752,6 +2771,39 @@ fn prepare_one(
                     areas.push(table.area);
                     areas.push(GridArea::cell(to));
                     pivot_cache = Some(table.cache_id);
+                }
+                ModelChange::DeletePivot { at } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Delete the PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
+                    allowed(held.host(), table.area, calc_host::ProtectedEdit::Sheet)?;
+                    let prepared = calc_host::prepare_pivot_delete(held.host(), at).map_err(invalid)?;
+                    let cleared: Vec<_> = prepared.iter().filter_map(|edit| match edit {
+                        calc_host::CellEdit::Clear { area } => Some(*area),
+                        _ => None,
+                    }).collect();
+                    edits.extend(prepared);
+                    areas.extend(cleared.iter().copied());
+                    ranges_with_metadata.extend(cleared);
+                }
+                ModelChange::MovePivotToNewSheet { at } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Move the PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let session = state.session();
+                    let table = crate::pivot_facts::table_at(session.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
+                    allowed(session.host(), table.area, calc_host::ProtectedEdit::Sheet)?;
+                    let plan = session.prepare_pivot_move_to_new_sheet(at).map_err(invalid)?;
+                    inserted = Some((Sheet::of(plan.sheet), plan.name));
+                    show = Some(plan.sheet);
+                    selection = Some(calc_host::Selection { active: Some(plan.selected.first()), areas: vec![plan.selected] });
+                    edits.extend(plan.edits);
                 }
                 ModelChange::FilterPivot { at, field, shown } => {
                     require_current_model(request, base.model)?;
@@ -3289,7 +3341,7 @@ fn prepare_one(
         }
         None => PreparedChange::Edits(edits),
     };
-    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed })
+    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed, pasted })
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
@@ -3523,6 +3575,9 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::CopySheet { .. }
             | ModelChange::ShowPivotDetail { .. }
             | ModelChange::InsertPivot { to: None, .. }
+            | ModelChange::InsertPivotFrom { to: None, .. }
+            | ModelChange::MovePivotToNewSheet { .. }
+            | ModelChange::DeletePivot { .. }
             | ModelChange::MoveChart { .. }
             | ModelChange::InsertChartSheet { .. }
             | ModelChange::RenameSheet { .. }

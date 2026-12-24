@@ -1,10 +1,10 @@
 //! The commands of Excel's PivotTable Design and Analyze tabs: report layout, subtotals, grand totals, blank rows, the
 //! style, Value Field Settings, Change Data Source and the name. What each writes follows the workbooks of Excel
 //! 16.0.20625 in tests/fixtures/pivot/forms (dc-2y7n7).
-use crate::pivot::{free_caption, operation_caption, output_extent, refresh_from, relayout_one, relayout_styled, source_reference, text_equal};
+use crate::pivot::{PivotRecords, free_caption, operation_caption, output_extent, refresh_from, relayout_one, relayout_styled, text_equal};
 use crate::{CellEdit, HostState};
 use calc_doc_model::pivot::{PivotDataField, PivotStyle, PivotTable};
-use calc_value::{CellKey, GridArea};
+use calc_value::CellKey;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -483,7 +483,10 @@ pub fn prepare_pivot_field(host: &HostState, at: CellKey, field: u32, look: &Piv
         for (function, flag) in FUNCTIONS {
             set(saved, flag, matches!(&look.subtotals, PivotFieldSubtotals::Chosen(chosen) if chosen.contains(&function)), false);
         }
-        set(saved, "compact", look.form == PivotForm::Compact, true);
+        // A tabular field keeps the flag, which has no say there (Excel 16.0.20625, forms/subtotals.xlsx P15).
+        if look.form != PivotForm::Tabular {
+            set(saved, "compact", look.form == PivotForm::Compact, true);
+        }
         set(saved, "outline", look.form != PivotForm::Tabular, true);
         set(saved, "subtotalTop", look.subtotals_on_top, true);
         set(saved, "fillDownLabels", look.repeats_labels, false);
@@ -606,7 +609,7 @@ pub fn prepare_pivot_rename(host: &HostState, at: CellKey, name: &str) -> Result
 
 /// Plan another source for the PivotTable at `at` (Change Data Source): its fields follow the new headers by name, as
 /// in a refresh.
-pub fn prepare_pivot_source(host: &HostState, at: CellKey, source: GridArea) -> Result<Vec<CellEdit>, String> {
+pub fn prepare_pivot_source(host: &HostState, at: CellKey, records: impl Into<PivotRecords>) -> Result<Vec<CellEdit>, String> {
     let table = table_with(host, at).ok_or_else(not_here)?;
     let pivots = host.model().definitions().pivots();
     let mut state = (**pivots).clone();
@@ -627,6 +630,6 @@ pub fn prepare_pivot_source(host: &HostState, at: CellKey, source: GridArea) -> 
     if changed.source_type != "worksheet" {
         return Err("Only a PivotTable of worksheet cells can take another source (dc-2y7n7)".into());
     }
-    (changed.source_sheet, changed.source_range, changed.source_name) = source_reference(host, source)?;
+    (changed.source_sheet, changed.source_range, changed.source_name) = records.into().of(host)?.1;
     refresh_from(host, &state, table.area.sheet(), &table.part)
 }

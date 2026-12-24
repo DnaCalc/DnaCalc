@@ -38,6 +38,10 @@
 //! whose endpoint B is no name). A line feed after the text reads as a space (`A1` and a line
 //! feed is A1).
 //!
+//! A table's name (`Sales`, its data rows) and a structured reference that names its table
+//! (`Sales[Qty]`) name a reference as in a formula, except the formula's own row, which is not
+//! measured.
+//!
 //! Text that names no reference is [`TextReference::Invalid`], INDIRECT's #REF!: text of neither
 //! a reference's nor a defined name's form, a coordinate outside the grid that no name can spell
 //! (`$A$1048577`, `R0C1`, `1:1048577`), an unknown sheet, a name the workbook does not define. An
@@ -57,9 +61,10 @@
 
 use super::bind::pair;
 use super::notation::{self, Spelled};
+use super::structured::{TableLookup, bind_structured};
 use super::{
-    AxisRef, FormulaAnchor, NameDefinition, NameScope, ReferenceCatalog, ReferenceNotation,
-    ReferenceShape,
+    AxisRef, BindError, FormulaAnchor, NameDefinition, NameScope, ReferenceCatalog,
+    ReferenceNotation, ReferenceOperand, ReferenceShape,
 };
 use calc_func::TextReference;
 use calc_func::value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
@@ -136,6 +141,9 @@ pub fn bind_text_without_context(text: &[u16], notation: ReferenceNotation) -> T
     {
         return TextReference::NotModelled;
     }
+    if super::structured::is_selector(text) {
+        return TextReference::NotModelled;
+    }
     let address = text.strip_suffix('#').unwrap_or(text);
     if address != text && address.contains(':') {
         return TextReference::Invalid;
@@ -171,6 +179,12 @@ fn bind_str(
         return TextReference::NotModelled;
     }
     let text = text.trim_end_matches(' ');
+    // Before the qualifier is split off: a column's name may hold any character, a `!` too.
+    // `R1C[-4]` spells a cell in R1C1 notation.
+    let cell = notation == ReferenceNotation::R1C1 && matches!(target(text, notation, Some(base)), Ok(Target::Shape(_)));
+    if !cell && let Some(table) = table_part(text, anchor, catalog) {
+        return table;
+    }
     let (qualifier, rest) = match split_qualifier(text, catalog) {
         Ok(split) => split,
         Err(outcome) => return outcome,
@@ -213,6 +227,37 @@ fn bind_str(
     }
 }
 
+/// The area `text` names when it is a structured reference that names its table (`Sales[Qty]`,
+/// `Sales[[#Headers],[Qty]]`), `None` when it is none. Saved by Excel (a web workbook of a list of
+/// tables, dc-ztvv): `=SMALL(INDIRECT(B7&"[ID]"),1)` is the least number of the column ID of the
+/// table that B7 names. Its rules are a formula's ([`bind_structured`]); a table, column or part
+/// the workbook does not have is no reference. The formula's own row (`Sales[@Qty]`) is not
+/// measured, and a part with no table name (`[Qty]`) is left to the qualifier's reading.
+fn table_part(
+    text: &str,
+    anchor: FormulaAnchor,
+    catalog: &dyn ReferenceCatalog,
+) -> Option<TextReference> {
+    let table = &text[..text.find('[')?];
+    if !name_form(table) {
+        return None;
+    }
+    Some(match bind_structured(text, anchor, catalog)? {
+        Ok(bound) if bound.this_row => TextReference::NotModelled,
+        Ok(bound) => operand_area(bound.operand, anchor),
+        Err(BindError::TablesNotModelled) => TextReference::NotModelled,
+        Err(_) => TextReference::Invalid,
+    })
+}
+
+/// The area a table's part names: none when the table does not show that part.
+fn operand_area(operand: ReferenceOperand, anchor: FormulaAnchor) -> TextReference {
+    match operand.instantiate(anchor) {
+        Ok(area) => TextReference::Area(area),
+        Err(_) => TextReference::Invalid,
+    }
+}
+
 /// The reference the defined name `name`, looked up from `scope`, names, as INDIRECT reads it:
 /// none (#REF!) when the workbook defines no such name (Excel 16.0.20430: `NoSuchName`,
 /// `data!Foo` and `XFE1` are #REF!, bead dc-51ka's oracle rows), and the area its formula names
@@ -235,7 +280,13 @@ fn bind_name(
         .name_binding(name, scope, parent)
         .and_then(|proof| proof.resolved);
     match catalog.defined_name(name, scope) {
-        NameDefinition::Unknown => TextReference::Invalid,
+        // Tables and defined names share one namespace; a table's name alone names its data rows.
+        NameDefinition::Unknown => match (scope, catalog.table(name)) {
+            (NameScope::Formula(_), TableLookup::Found(table)) => {
+                operand_area(table.data_body(), anchor)
+            }
+            _ => TextReference::Invalid,
+        },
         NameDefinition::NotModelled => TextReference::NotModelled,
         NameDefinition::Formula(_) if depth >= MAX_NAME_DEPTH => TextReference::NotModelled,
         NameDefinition::Formula(formula) => {

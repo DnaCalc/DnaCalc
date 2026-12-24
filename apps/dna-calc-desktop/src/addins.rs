@@ -183,11 +183,13 @@ fn routes(com: bool) -> Vec<AddinRoute> {
             kind: AddinKind::Com,
             way: if com {
                 AddinWay::Listed
+            } else if cfg!(not(windows)) {
+                refused("COM add-ins need Windows.")
             } else {
                 refused("COM add-ins run with all your rights, so they are listed and loaded only when macro security is Unguarded.")
             },
         },
-        AddinRoute { kind: AddinKind::Office, way: refused("DNA Calc for Windows cannot load Office Add-ins yet.") },
+        AddinRoute { kind: AddinKind::Office, way: refused("The DNA Calc program cannot load Office Add-ins yet.") },
     ]
 }
 
@@ -227,7 +229,7 @@ impl Addins {
         restore: bool,
         policy: MacroPolicy,
     ) -> Self {
-        let desk = AddinDesk::new(routes(policy.level() == MacroSecurity::Unguarded));
+        let desk = AddinDesk::new(routes(cfg!(windows) && policy.level() == MacroSecurity::Unguarded));
         let named = |kind, place: &str, features| AddinSummary {
             features,
             ..summary(kind, place, AddinOrigin::Startup, AddinState::Loaded)

@@ -70,6 +70,7 @@ members = [
     "platform/calc-xll-shim",
     "tools/calc-verdict",
     "tools/com-descriptor",
+    "tools/small-copy",
     "tools/smart-fuzz",
     "tools/touchstone-client",
     "tools/ui-fuzz",
@@ -95,6 +96,12 @@ opt-level = 2
 # avoids making hashing dominate debug runs; calculation crates retain fast unoptimised builds.
 [profile.dev.package.calc-verdict]
 opt-level = 2
+
+# `cargo xtask site pack` compresses the site's programs through this small crate.
+[profile.dev.package.small-copy]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
 
 # The browser bundles of DNA OneCalc and DNA Calc (`cargo xtask app bundle`): release code
 # optimised for speed (opt-level 3), with link-time optimisation in one codegen unit. Speed over

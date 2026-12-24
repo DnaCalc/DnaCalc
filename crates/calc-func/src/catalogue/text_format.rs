@@ -89,8 +89,12 @@ fn read_text(
 /// its negation -2^-1023, VALUE(2^-1022*(1+2^-52)-2^-1022) 2^-1074, VALUE of the NaN
 /// ROUND(2^1023*(2-2^-52),-307) gives that NaN), a blank as 0, a logical #VALUE!, text read as
 /// number text, a date or a time.
-fn value(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
+/// On a sheet with the Lotus evaluation option a logical is 1 or 0 and empty text 0 (Excel 16.0.20625, ww35
+/// `tev1-matrix-live.tsv`).
+fn value(site: &Site<'_>, a: &[CalcValue], lotus: bool) -> Step<CalcValue> {
     match a[0].core_ref() {
+        CoreRef::Logical(b) if lotus => Ok(CalcValue::number(if b { 1.0 } else { 0.0 })),
+        CoreRef::Text(text) if lotus && text.utf16_code_units().is_empty() => Ok(CalcValue::number(0.0)),
         CoreRef::Number(n) if n == 0.0 => Ok(CalcValue::number(0.0)),
         CoreRef::Number(_) => Ok(a[0].clone()),
         CoreRef::Empty | CoreRef::Missing => Ok(CalcValue::number(0.0)),
@@ -1143,7 +1147,7 @@ fn width_conversion(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// PHONETIC are not measured (ja-JP, ko-KR, zh-CN). A call without a locale profile is refused.
 fn double_byte_language(site: &Site<'_>) -> bool {
     !matches!(site.environment().and_then(|e| e.profile.as_ref()),
-        Some(profile) if !matches!(profile.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn))
+        Some(profile) if !matches!(profile.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn | LocaleId::ZhTw))
 }
 
 /// PHONETIC under a language with no phonetic guide is #N/A, for a text cell and a blank one
@@ -1863,7 +1867,7 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
 ported_shared_family! {
     code: CODE;
     declarations: DECLARATIONS;
-    1 value_fn |s, a, sv| { value(s, a) }
+    1 value_fn |s, a, sv| { value(s, a, sv.lotus_evaluation()) }
     2 text_fn |s, a, sv| { text(s, a) }
     3 fixed_fn |s, a, sv| { fixed(s, a) }
     4 dollar_fn |s, a, sv| { dollar(s, a) }

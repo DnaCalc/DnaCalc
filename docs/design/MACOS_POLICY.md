@@ -1,5 +1,7 @@
 # DNA Calc on the Mac: policy and plan
 
+To build and run it on a Mac, step by step: [MAC_PLAN.md](../plan/MAC_PLAN.md). This page says what it should be, and why.
+
 Status: agreed by the owner, 2026-12-10 (section 6). Work: epics dc-qoj5k (native code) and dc-17spk.23 (Mac).
 It builds on [PORTABLE_EXECUTION.md](PORTABLE_EXECUTION.md) (hosts, verdicts, paths) and
 [CODE_EXECUTION_POLICY.md](../architecture/CODE_EXECUTION_POLICY.md) (Off, Guarded, Unguarded).

@@ -53,7 +53,9 @@ pub(crate) fn cell(host: &HostState, at: CellKey, sorts: bool) -> Option<PivotCe
         },
         sorted: sort.sorted,
     }));
-    Some(PivotCell { value: held.value, label: held.label, sort })
+    let shown = held.value.and_then(|value| calc_host::pivot_value_look(host, at, value))
+        .and_then(|look| CALCULATIONS.iter().find(|(_, show)| *show == look.show.0).map(|(calculation, _)| *calculation));
+    Some(PivotCell { value: held.value, heading: held.heading, shown, label: held.label, sort })
 }
 
 pub(crate) fn value_facts(host: &HostState, at: CellKey, value: u32) -> Option<PivotValueFacts> {
@@ -245,6 +247,10 @@ pub(crate) fn change(host: &HostState, at: CellKey, change: &PivotEdit) -> Resul
                 )),
             };
             return calc_host::prepare_pivot_value(host, at, *value, &change).map_err(crate::invalid);
+        }
+        PivotEdit::SourceText(text) => {
+            let records = calc_host::PivotRecords::Named { text: text.clone(), at };
+            return calc_host::prepare_pivot_source(host, at, records).map_err(crate::invalid);
         }
         PivotEdit::Source(source) => {
             return calc_host::prepare_pivot_source(host, at, crate::grid_area(*source)?).map_err(crate::invalid);

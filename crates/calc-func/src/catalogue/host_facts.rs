@@ -24,6 +24,7 @@ use crate::call::{CalculationMode, CellFormatFacts, HorizontalAlignment, Workboo
 use crate::coerce;
 use crate::format::cell_info;
 use crate::kernel::{Exit, Site, Step};
+use crate::locale::LocaleId;
 use crate::ported::address;
 use crate::value::{
     CalcArray, CalcValue, CellKey, CoreRef, ExcelText, MAX_COLUMNS, MAX_ROWS,
@@ -147,6 +148,73 @@ impl CellInfo {
             _ => return None,
         })
     }
+
+    /// The type that `name` names in the language of a region, from Microsoft's page of CELL in that language
+    /// (support.microsoft.com, read 2026-12-24): Excel in German reads `CELL("dateiname")` and in French
+    /// `CELL("nomfichier")`, as five public workbooks saved there show.
+    fn named_in(id: LocaleId, name: &str) -> Option<Self> {
+        let names = match id {
+            LocaleId::DeDe | LocaleId::DeCh => [
+                "adresse", "spalte", "farbe", "inhalt", "dateiname", "format", "klammern", "präfix", "schutz", "zeile", "typ", "breite",
+            ],
+            LocaleId::FrFr => [
+                "adresse", "col", "couleur", "contenu", "nomfichier", "format", "parentheses", "prefixe", "protege", "ligne", "type", "largeur",
+            ],
+            LocaleId::EsEs | LocaleId::EsMx | LocaleId::EsCo | LocaleId::EsCl | LocaleId::EsAr => [
+                "dirección", "columna", "color", "contenido", "archivo", "formato", "paréntesis", "prefijo", "proteger", "fila", "tipo", "ancho",
+            ],
+            LocaleId::ItIt => [
+                "indirizzo", "col", "colore", "contenuto", "nomefile", "formato", "parentesi", "prefisso", "proteggi", "riga", "tipo", "larghezza",
+            ],
+            LocaleId::NlNl => [
+                "adres", "kolom", "kleur", "inhoud", "bestandsnaam", "notatie", "haakjes", "voorvoegsel", "bescherming", "rij", "type", "breedte",
+            ],
+            LocaleId::PtBr => [
+                "endereço", "col", "cor", "conteúdo", "arquivo", "formato", "parênteses", "prefixo", "proteção", "linha", "tipo", "largura",
+            ],
+            LocaleId::CsCz => [
+                "odkaz", "sloupec", "barva", "obsah", "názevsouboru", "formát", "závorky", "prefix", "zámek", "řádek", "typ", "šířka",
+            ],
+            LocaleId::SvSe => [
+                "adress", "kol", "färg", "innehåll", "filnamn", "format", "parenteser", "prefix", "skydd", "rad", "typ", "bredd",
+            ],
+            LocaleId::DaDk => [
+                "adresse", "kolonne", "farve", "indhold", "filnavn", "format", "parenteser", "præfiks", "beskyt", "række", "type", "bredde",
+            ],
+            LocaleId::NbNo | LocaleId::NnNo => [
+                "adresse", "kol", "farge", "innhold", "filnavn", "format", "parenteser", "prefiks", "beskytt", "rad", "type", "bredde",
+            ],
+            LocaleId::FiFi => [
+                "osoite", "sarake", "väri", "sisältö", "tiedostonimi", "muoto", "sulkeet", "etuliite", "suojaus", "rivi", "tyyppi", "leveys",
+            ],
+            LocaleId::HuHu => [
+                "cím", "oszlop", "szín", "tartalom", "fájlnév", "forma", "zárójelek", "előtag", "védett", "sor", "típus", "széles",
+            ],
+            LocaleId::RuRu => [
+                "адрес", "столбец", "цвет", "содержимое", "имяфайла", "формат", "скобки", "префикс", "защита", "строка", "тип", "ширина",
+            ],
+            LocaleId::TrTr => [
+                "adres", "sütun", "renk", "içerik", "dosyaadı", "biçim", "ayraçlar", "önek", "koruma", "satır", "tip", "genişlik",
+            ],
+            _ => return None,
+        };
+        let types = [
+            CellInfo::Address,
+            CellInfo::Col,
+            CellInfo::Color,
+            CellInfo::Contents,
+            CellInfo::Filename,
+            CellInfo::Format,
+            CellInfo::Parentheses,
+            CellInfo::Prefix,
+            CellInfo::Protect,
+            CellInfo::Row,
+            CellInfo::Type,
+            CellInfo::Width,
+        ];
+        let name = name.to_lowercase();
+        names.iter().position(|&known| known == name).map(|at| types[at])
+    }
 }
 
 /// CELL (dc-uar). The info type is matched without regard to case and is not trimmed
@@ -168,8 +236,18 @@ impl CellInfo {
 ///   with whether it is the sheet's default width: the array {width, default}, which a legacy
 ///   formula intersects to the width.
 fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let Some(info) = CellInfo::named(&text_arg(site, a, 0)?.to_string_lossy()) else {
-        return fail(WorksheetErrorCode::Value);
+    let name = text_arg(site, a, 0)?.to_string_lossy();
+    let info = match CellInfo::named(&name) {
+        Some(info) => info,
+        None => {
+            let region = sv.environment().and_then(|environment| environment.profile).map(|profile| profile.id);
+            match region.and_then(|id| CellInfo::named_in(id, &name)) {
+                // Excel in another language has letters of its own for these two (German "w" for a value).
+                Some(CellInfo::Type | CellInfo::Format) => return Err(site.not_modelled(Some(0))),
+                Some(info) => info,
+                None => return fail(WorksheetErrorCode::Value),
+            }
+        }
     };
     // Without a reference, the active cell. A value given for it, an omitted one a formula gives
     // included, never reaches here (`crate::call`'s not_a_reference; `=CELL("row",)` cannot be

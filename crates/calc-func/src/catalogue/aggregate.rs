@@ -34,7 +34,7 @@
 //! SUMSQ(1E-200) and SUMPRODUCT(1E-200,1E-200) are 0 in Excel 16.0.20430).
 
 use super::FunctionId;
-use crate::call::{CellReader, EvalServices, FunctionFault, Unreadable};
+use crate::call::{CellReader, EvalServices, FunctionFault, RunningSum, Unreadable};
 use crate::coerce::{self, Numeric, Stop};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{
@@ -69,7 +69,8 @@ attach_eager_family! {
 /// direct text argument (a literal, a function result or an array element, numeric text included) read as 0
 /// (dc-4oy5). Excel 16.0.20625 (en-ZA, ww35 `tev1-matrix-live.tsv`): `SUM("5",5)` is 5, `PRODUCT("abc",2)` 0,
 /// `MAX("abc",1)` 1, `COUNT("abc")` 1 and `AVERAGE("abc",3)` 1.5. Text that a reference holds keeps its
-/// reading except in PRODUCT, where it is 0 (`PRODUCT(A1,2)` is 0; not replayed here: open on dc-4oy5).
+/// reading except in PRODUCT, where it is 0 (`PRODUCT(A1,2)` and `PRODUCT(A1:A5)` are 0), and SUM reads a logical that a
+/// reference holds as 1 or 0 ([`Held::NumbersAndLogicals`]: `SUM(A4,5)` over TRUE is 6).
 /// `None` when the option is off or no direct argument is text.
 fn lotus_direct(arguments: &[CalcValue], services: &EvalServices<'_>) -> Option<Vec<CalcValue>> {
     let text = |a: &CalcValue| matches!(a.core_ref(), CoreRef::Text(_));
@@ -96,6 +97,24 @@ fn sum(
     let lotus = lotus_direct(arguments, services);
     let arguments = lotus.as_deref().unwrap_or(arguments);
     let site = Site::new(SUM, services);
+    let shared = match arguments {
+        [only] => match only.core_ref() {
+            CoreRef::Reference(reference) => match reference.areas() {
+                &[area] => Some(area),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    };
+    let held_values = if services.lotus_evaluation() { Held::NumbersAndLogicals } else { Held::Numbers };
+    if let Some(area) = shared
+        && matches!(held_values, Held::Numbers)
+        && let Some(sum) = services.cells().and_then(|cells| cells.shared_sum(area))
+    {
+        let sum = crate::adjust_final_sum(sum.last_left, sum.total);
+        return Site::finish(super::kit::out_with_subnormal(&site, Ok(sum)));
+    }
     let mut total = 0.0;
     let mut last_left = 0.0;
     let read_through = read_through_held_arrays(arguments);
@@ -110,7 +129,7 @@ fn sum(
             &site,
             arguments,
             services,
-            Held::Numbers,
+            held_values,
             &mut |n| {
                 last_left = total;
                 total = site.add(total, n)?;
@@ -118,6 +137,11 @@ fn sum(
             },
         )
     });
+    if let (Some(area), true) = (shared, read.is_ok())
+        && let Some(cells) = services.cells()
+    {
+        cells.keep_sum(area, RunningSum { total, last_left });
+    }
     Site::finish(read.and_then(|()| {
         super::kit::out_with_subnormal(&site, Ok(crate::adjust_final_sum(last_left, total)))
     }))
@@ -164,6 +188,7 @@ fn product(
 ) -> Result<CalcValue, FunctionFault> {
     let lotus = lotus_direct(arguments, services);
     let arguments = lotus.as_deref().unwrap_or(arguments);
+    let held_values = if services.lotus_evaluation() { Held::AverageValues } else { Held::Numbers };
     let site = Site::new(PRODUCT, services);
     let given: Vec<CalcValue> = arguments
         .iter()
@@ -178,7 +203,7 @@ fn product(
             &site,
             arguments,
             services,
-            Held::Numbers,
+            held_values,
             &mut |n| {
                 // Preserve the first incoming factor (including a subnormal) without a spurious `* 1`
                 // flush; flush each subsequent multiplication whose product lands in the subnormal
@@ -958,6 +983,8 @@ pub(super) enum Origin {
 pub(super) enum Held {
     /// Numbers only: text, logicals and blank cells are skipped.
     Numbers,
+    /// [`Held::Numbers`], except that a logical in a reference is 1 or 0: SUM under the Lotus evaluation option.
+    NumbersAndLogicals,
     /// MODE skips text/logicals, but a direct blank or omission is #VALUE!.
     /// A single-cell reference follows that scalar rule; larger ranges skip blanks.
     ModeNumbers,
@@ -1010,12 +1037,12 @@ pub(super) fn number_of(
         (_, CoreRef::Error(code)) => Err(Exit::Error(code)),
         (Held::AverageValues, CoreRef::Text(_)) => Ok(Some(0.0)),
         (Held::Values, CoreRef::Text(_)) if origin == Origin::Held => Ok(Some(0.0)),
-        (Held::Values | Held::AverageValues, CoreRef::Logical(b)) if origin == Origin::Held => {
+        (Held::Values | Held::AverageValues | Held::NumbersAndLogicals, CoreRef::Logical(b)) if origin == Origin::Held => {
             Ok(Some(if b { 1.0 } else { 0.0 }))
         }
         (Held::Values | Held::AverageValues, CoreRef::Text(_) | CoreRef::Logical(_)) => Ok(None),
         (
-            Held::Numbers | Held::ModeNumbers,
+            Held::Numbers | Held::NumbersAndLogicals | Held::ModeNumbers,
             CoreRef::Text(_) | CoreRef::Logical(_),
         )
         | (_, CoreRef::Empty | CoreRef::Missing) => Ok(None),

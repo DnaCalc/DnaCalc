@@ -1,4 +1,4 @@
-//! Exact lookups over one range share an index (dc-69lqt). An index changes nothing a workbook
+//! Exact lookups over one range share an index (dc-69lqt), and sums of one range its total (dc-flmmy). Neither changes anything a workbook
 //! shows: here every workbook is calculated twice, once as the application does and once under an
 //! observer that is shown every run read, which the engine serves by the ordinary search alone. The
 //! values, and the cells each result is certified as having read, must be the same, over random tables of
@@ -112,6 +112,26 @@ fn lookup(draw: &mut Draw) -> String {
     }
 }
 
+/// A SUM of a range that others sum too, beside other functions and in parts not always calculated.
+fn sum(draw: &mut Draw) -> String {
+    let range = draw.of(&[
+        "$A$1:$A$40", "$A$1:$B$40", "$B$1:$B$40", "$A$3:$C$35", "$A:$A", "$A$50:$Z$51", "$A$1:$F$30", "$I$1:$O$40",
+        "INDIRECT(\"A1:A40\")", "OFFSET($B$1,0,0,40,1)", "$B$20:$B$60",
+    ]);
+    match draw.below(12) {
+        // The last addition nearly cancels, which SUM makes 0.
+        11 => "SUM($S$1:$S$20)".into(),
+        9 => format!("COUNT({range})+COUNT($B$1:$B$40)+SUM({range})"),
+        10 => format!("SUM({range})-MAX($A$1:$A$40)*COUNTBLANK({range})"),
+        0..=3 => format!("SUM({range})"),
+        4 => format!("H1/SUM({range})"),
+        5 => format!("SUM({range})+SUM({range})"),
+        6 => format!("IF(H2>1,SUM({range}),H3)"),
+        7 => format!("IFERROR(SUM({range}),-1)+SUM({range},1)"),
+        _ => format!("SUM(H1:H4,{range})-SUM({range})"),
+    }
+}
+
 struct Book {
     sheet: SheetId,
     root: Arc<ModelRoot>,
@@ -127,7 +147,14 @@ impl Book {
 
 /// Tables in A1:C40 and A50:Z51, inputs in H1:H4 with I1 a formula of them, lookups in F and, when
 /// `extras`, a spill down B whose length is H3 and a what-if table over H1.
-fn book(draw: &mut Draw, extras: bool) -> Book {
+fn book(draw: &mut Draw, extras: bool, sums: bool) -> Book {
+    // Most sums meet an error in a table as mixed as a lookup's, and one that does shares nothing.
+    let held = |draw: &mut Draw| loop {
+        let input = held(draw);
+        if !sums || draw.below(12) == 0 || !matches!(input, Some(CellInput::Error(_) | CellInput::Formula(_))) {
+            return input;
+        }
+    };
     let mut ids: IdAllocator<SheetId> = IdAllocator::new();
     let sheet = ids.issue().unwrap();
     let at = |row, column| CellKey::new(sheet, row, column).unwrap();
@@ -149,13 +176,16 @@ fn book(draw: &mut Draw, extras: bool) -> Book {
         put(50, column, held(draw));
         put(51, column, held(draw));
     }
+    for (row, value) in [(1, 0.1), (2, 0.2), (3, -0.3)] {
+        put(row, 19, sums.then(|| number(value)));
+    }
     for row in 1..=4 {
         put(row, 8, Some(number(draw.below(4) as f64)));
     }
     put(1, 9, Some(formula("J1*1")));
     put(1, 10, Some(formula("H1+H2")));
     for row in 1..=60 {
-        let source = lookup(draw);
+        let source = if sums && draw.below(4) > 0 { sum(draw) } else { lookup(draw) };
         put(row, 6, Some(formula(&source)));
     }
     let (mut arrays, mut tables) = (Vec::new(), Vec::new());
@@ -173,6 +203,14 @@ fn book(draw: &mut Draw, extras: bool) -> Book {
         arrays.push(ArrayFormula::new(GridArea::cell(at(1, 15)), ArrayKind::Dynamic { collapsed: false }));
         for row in 1..=4 {
             put(row, 17, Some(formula(&format!("MATCH({row},$O$1:$O$40,0)"))));
+        }
+        if sums {
+            // The same for a spill that sums the cells it fills, among sums of them.
+            put(1, 21, Some(formula("_xlfn.SEQUENCE(H4+2)+SUM(INDIRECT(\"U2:U40\"))")));
+            arrays.push(ArrayFormula::new(GridArea::cell(at(1, 21)), ArrayKind::Dynamic { collapsed: false }));
+            for row in 1..=8 {
+                put(row, 23, Some(formula("SUM($U$2:$U$40)")));
+            }
         }
         put(30, 2, Some(formula("_xlfn.SEQUENCE(H3+1)")));
         arrays.push(ArrayFormula::new(GridArea::cell(at(30, 2)), ArrayKind::Dynamic { collapsed: false }));
@@ -289,6 +327,14 @@ fn compare(book: &Book, indexed: &EngineState, plain: &EngineState, says: &str) 
             })
         };
         assert_eq!(cached(a), cached(b), "{says}: a cached value used by one alone");
+        // The cells it depends on beside those its text names.
+        if !formula.contains("MATCH(") && !formula.contains("LOOKUP(") {
+            let further = |state: &EngineState| {
+                let node = state.nodes().find(|node| node.anchor() == cell);
+                node.map(|node| format!("{:?}", node.dynamic_prerequisites()))
+            };
+            assert_eq!(further(indexed), further(plain), "{says}: depends on other cells");
+        }
         let ([read, blank], [plain_read, plain_blank]) = (reads(a), reads(b));
         let both: BTreeSet<_> = read.intersection(&plain_read).copied().collect();
         for only in read.symmetric_difference(&plain_read) {
@@ -331,10 +377,15 @@ fn edit(states: [&mut EngineState; 2], book: &mut Book, operations: Vec<Workbook
 }
 
 fn run(seeds: std::ops::Range<u64>, extras: bool, threads: usize, budget: WorkBudget) -> u64 {
+    run_with(seeds, extras, false, threads, budget).0
+}
+
+/// How many searches the index answered, and how many sums an earlier one did.
+fn run_with(seeds: std::ops::Range<u64>, extras: bool, sums: bool, threads: usize, budget: WorkBudget) -> (u64, u64) {
     let _ = take_spill_work();
     for seed in seeds {
         let draw = &mut Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        let mut book = book(draw, extras);
+        let mut book = book(draw, extras, sums);
         let mut indexed = EngineState::new(&book.root);
         indexed.set_threads(threads);
         indexed.set_parallel_minimum(1, 1);
@@ -369,7 +420,32 @@ fn run(seeds: std::ops::Range<u64>, extras: bool, threads: usize, budget: WorkBu
             }
         }
     }
-    take_spill_work().indexed_searches
+    let work = take_spill_work();
+    (work.indexed_searches, work.shared_sums)
+}
+
+#[test]
+fn a_shared_sum_is_the_sum() {
+    let (_, shared) = run_with(200..260, false, true, 1, WorkBudget::UNLIMITED);
+    assert!(shared > 1_000, "{shared} sums were shared");
+}
+
+#[test]
+fn a_shared_sum_is_the_sum_step_by_step() {
+    let (_, shared) = run_with(260..285, false, true, 1, WorkBudget::evaluations(1));
+    assert!(shared > 300, "{shared} sums were shared");
+}
+
+#[test]
+fn a_shared_sum_is_the_sum_on_several_threads() {
+    run_with(285..320, false, true, 3, WorkBudget::UNLIMITED);
+}
+
+#[test]
+fn a_shared_sum_is_the_sum_beside_spills_and_what_if_tables() {
+    let (_, shared) = run_with(320..370, true, true, 1, WorkBudget::UNLIMITED);
+    assert!(shared > 300, "{shared} sums were shared");
+    run_with(370..390, true, true, 1, WorkBudget::evaluations(1));
 }
 
 #[test]

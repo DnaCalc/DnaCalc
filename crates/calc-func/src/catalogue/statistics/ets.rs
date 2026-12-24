@@ -898,21 +898,6 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
     Ok(Series { calendar, values: completed, first, last, step })
 }
 
-/// TwoSum retains the addition's rounding residue. Final extrapolation is
-/// admitted only when its product and sum are exact; private rounded expression
-/// order outside this region has not been identified.
-fn sum_and_error(a: f64, b: f64) -> Option<(f64, f64)> {
-    let sum = a + b;
-    let part = sum - a;
-    let residue = (a - (sum - part)) + (b - part);
-    sum.is_finite().then_some((sum, residue))
-}
-
-fn exact_sum(a: f64, b: f64) -> Option<f64> {
-    let (sum, residue) = sum_and_error(a, b)?;
-    (residue == 0.0).then_some(sum)
-}
-
 // R39's fixed parameter family, completed with `(0.998, 0.249)` and ordered by
 // ascending `beta` then descending `alpha` under strict `<` (Excel 16.0.20625,
 // Touchstone cx3 / dc-5xl4u: 160/160 fc14, 24/24 fc13, 80/80 fresh 2-point and
@@ -2216,29 +2201,22 @@ pub(super) fn evaluate(
             Some(h) => h,
             None => (target - series.last) / series.step,
         };
-        if (-0.999..-0.001).contains(&along) {
+        // A calendar horizon does not snap: times a year apart give zero a quarter of a day from
+        // either end (sweep-FORECAST.ETS.CONFINT-20261224T1641-1).
+        let inside = if series.calendar.is_some() {
+            -1.0 < along && along < 0.0
+        } else {
+            (-0.999..-0.001).contains(&along)
+        };
+        if inside {
             return site.number(0.0);
         }
         return fail(WorksheetErrorCode::Num);
     }
     let horizon = if offset == 1 {
-        let rounded_distance = target - series.last;
-        if output == Output::Confidence && rounded_distance.is_finite()
-            && rounded_distance < (i32::MAX as f64) * series.step
-        {
-            // Excel forms the normal probability from a stored x87 complement.
-            // When it rounds to one half, the confidence interval is zero.
-            let tail = crate::ported::excel_numeric::excel_x87_sub(1.0, confidence);
-            let probability = crate::ported::excel_numeric::excel_x87_sub(1.0, tail / 2.0);
-            if probability == 0.5 {
-                return site.number(0.0);
-            }
-        }
-        // An inexact subtraction or division takes Excel's binary64 horizon
-        // (the rounded quotient), which then snaps within 0.001 of a
-        // timestamp: bank2 rows with targets one ULP from a timestamp.
-        let exact_distance = exact_sum(target, -series.last);
-        let distance = exact_distance.unwrap_or(target - series.last);
+        // The rounded quotient, which snaps within 0.001 of a timestamp below: bank2 rows with targets
+        // one ULP from a timestamp.
+        let distance = target - series.last;
         let calendar = series.calendar.and_then(|k| calendar_horizon(series.last, target, k));
         let h = calendar.unwrap_or(distance / series.step);
         // The first dated period may start after serial zero even with
@@ -2266,23 +2244,9 @@ pub(super) fn evaluate(
     if output == Output::Statistic && statistic == 8.0 {
         return finite(site, series.step);
     }
-    if output == Output::Confidence && confidence == 0.0 {
-        return site.number(0.0);
-    }
     if matches!(output, Output::Forecast | Output::Confidence) && horizon.fract() != 0.0 {
         let lower_horizon = horizon.floor();
         let fraction = horizon - lower_horizon;
-        // The interval is NUM at the last timestamp itself, and its forecast
-        // variance grows linearly from zero across the first step.
-        if output == Output::Confidence && lower_horizon == 0.0 {
-            if fraction <= 0.001 {
-                return fail(WorksheetErrorCode::Num);
-            }
-            if 1.0 - fraction <= 0.001 {
-                return evaluate_fitted(site, &series, output, statistic, confidence, season, 1.0);
-            }
-            return evaluate_fitted(site, &series, output, statistic, confidence, season, horizon);
-        }
         // Excel snaps targets within 0.001 of a timeline point; otherwise
         // FORECAST.ETS interpolates the two fitted forecasts with stored x87
         // operations and CONFINT interpolates the forecast error variance. The distance to the next
@@ -2292,6 +2256,10 @@ pub(super) fn evaluate(
         // the next year's mark answers h = 1 - 0.25/365, not 1).
         let snap = series.calendar.is_none();
         if snap && fraction <= 0.001 {
+            // The interval has no value at the last time itself.
+            if output == Output::Confidence && lower_horizon == 0.0 {
+                return fail(WorksheetErrorCode::Num);
+            }
             return evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon);
         }
         if snap && (lower_horizon + 1.0) - horizon <= 0.001 {

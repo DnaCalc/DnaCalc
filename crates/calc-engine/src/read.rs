@@ -1555,6 +1555,15 @@ impl<'a> WorkbookReader<'a> {
         self
     }
 
+    /// Where the sums of whole ranges are kept, for a reader that reads them as every other does: not
+    /// one that reads its own spill's cells its own way, nor in an iterating cycle, whose values change as it
+    /// goes, nor over a link's cells, which are read with their own effects.
+    fn sums(&self, area: GridArea) -> Option<&'a crate::lines::Lines> {
+        let (lines, own) = self.lines?;
+        (!own && self.view.iterates.is_none() && self.external_sheet(area.sheet()).is_none())
+            .then_some(lines)
+    }
+
     /// Puts `effects` in the place of those the reads so far left, which it returns.
     fn swap_effects(&self, effects: ReadEffects) -> ReadEffects {
         fn swap<T: Default>(cell: Option<&Cell<T>>, value: T) -> T {
@@ -2365,7 +2374,7 @@ impl<'a> WorkbookReader<'a> {
         let (first, last) = (area.first(), area.last());
         let width = u64::from(area.column_count());
         let ref_error = [CalcValue::error(WorksheetErrorCode::Ref)];
-        let gap = |count: u64, sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>| {
+        let gap = |from: u64, count: u64, sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>| {
             if count == 0 {
                 return ControlFlow::Continue(());
             }
@@ -2375,8 +2384,13 @@ impl<'a> WorkbookReader<'a> {
             if !held.refresh_error {
                 return sink(CellRun::Blank(count));
             }
-            for _ in 0..count {
-                sink(CellRun::Values(&ref_error))?;
+            for index in from..from + count {
+                let at = (first.row() + (index / width) as u32, first.column() + (index % width) as u32);
+                if held.blanks.contains(&at) {
+                    sink(CellRun::Blank(1))?;
+                } else {
+                    sink(CellRun::Values(&ref_error))?;
+                }
             }
             ControlFlow::Continue(())
         };
@@ -2395,11 +2409,11 @@ impl<'a> WorkbookReader<'a> {
                 continue;
             }
             let index = u64::from(row - first.row()) * width + u64::from(column - first.column());
-            gap(index - next, sink)?;
+            gap(next, index - next, sink)?;
             sink(CellRun::Values(&[cached.to_value()]))?;
             next = index + 1;
         }
-        gap(end - next, sink)
+        gap(next, end - next, sink)
     }
 }
 
@@ -2723,6 +2737,25 @@ impl ReferenceReader for WorkbookReader<'_> {
             read,
             blanks: blanks.iter().map(|run| (run.offset, run.len)).collect(),
         })
+    }
+
+    fn shared_sum(&mut self, _: calc_fml::ReadRequest, area: GridArea) -> Option<calc_fml::reference::AreaSum> {
+        let kept = self.sums(area)?.sum(area)?;
+        #[cfg(feature = "growth-counts")]
+        crate::work_count::visit(1);
+        crate::work_count::add(|work| work.shared_sums += 1);
+        Some(kept)
+    }
+
+    /// Kept unless this evaluation's reads did more than give values.
+    fn keep_sum(&mut self, area: GridArea, sum: calc_fml::reference::AreaSum) {
+        let Some(lines) = self.sums(area) else { return };
+        let effects = self.swap_effects(ReadEffects::default());
+        let clean = effects == ReadEffects::default();
+        self.swap_effects(effects);
+        if clean {
+            lines.keep_sum(area, sum);
+        }
     }
 
     /// What SUBTOTAL and AGGREGATE leave out of `area`: the cells whose bound formula calls

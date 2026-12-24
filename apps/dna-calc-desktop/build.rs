@@ -13,8 +13,10 @@ fn main() {
         println!("cargo:rerun-if-changed={}", block.display());
         println!("cargo:rustc-cfg=embedded_page");
         println!("cargo:rustc-env=CALC_PAGE_BLOCK={}", block.display());
-        // The packaged executable is a window program: no console opens beside it.
-        println!("cargo:rustc-link-arg-bin=dna-calc-desktop=/SUBSYSTEM:WINDOWS");
-        println!("cargo:rustc-link-arg-bin=dna-calc-desktop=/ENTRY:mainCRTStartup");
+        // The packaged executable is a window program: on Windows no console opens beside it.
+        if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+            println!("cargo:rustc-link-arg-bin=dna-calc-desktop=/SUBSYSTEM:WINDOWS");
+            println!("cargo:rustc-link-arg-bin=dna-calc-desktop=/ENTRY:mainCRTStartup");
+        }
     }
 }

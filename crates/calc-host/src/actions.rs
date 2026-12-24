@@ -1128,7 +1128,7 @@ pub(crate) fn prepare(
         } => crate::pivot::prepare_create_layout(
             host,
             revision,
-            source,
+            &source.into(),
             crate::pivot::PivotPlace::At(&destination),
             &rows,
             &columns,
