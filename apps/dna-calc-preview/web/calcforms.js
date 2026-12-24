@@ -24,11 +24,13 @@
 
   // The width of each letter: the runtime lays text out with them. Numbers are ten-thousandths of
   // the font size. Faces and styles that this computer draws alike share a table. Measuring every letter
-  // of every face takes seconds, so the browser keeps the tables for as long as one text measures the
-  // same in every font. The first time, the face of DNA Calc's own windows stands in for all of them
-  // until the page has had time for the rest.
+  // of every face takes seconds, and one text in every font still half a second, because the computer reads
+  // each font for it. So the browser keeps the tables, a start takes them as they are, and later, when the
+  // page has nothing to do, one text in every font shows whether they still hold. The very first time, the
+  // face of DNA Calc's own windows stands in for all of them until the page has had time for the rest.
   var KEPT = "dnacalc.letter-widths.1", OWN = "segoe ui";
   var RANGES = [[0x20, 0x7e], [0xa0, 0x17f], [0x384, 0x3ce], [0x400, 0x45f], [0x2010, 0x2026], [0x20a0, 0x20bf], [0x2190, 0x2193], [0x2460, 0x2473]];
+  // `widths`, and `next`: what is left to do when the page has time, one face a call; true while there is more.
   var letters = null;
   function measured() {
     if (letters) { return letters; }
@@ -38,111 +40,237 @@
     var sample = "Hg\u0160\u00e9\u03c0\u0416\u20ac";
     for (var letter = 0x20; letter < 0x7f; letter++) { sample += String.fromCharCode(letter); }
     var faces = Object.keys(FACES);
-    var mark = navigator.userAgent + JSON.stringify(faces.map(function (face) {
+    function markOf(face) {
       return [0, 1, 2, 3].map(function (style) {
         canvas.font = fontOf(face, style, 1000);
         var line = canvas.measureText(sample);
-        return [part(line.width), part(line.fontBoundingBoxAscent), part(line.fontBoundingBoxDescent)];
-      });
-    }));
-    try {
-      var kept = JSON.parse(localStorage.getItem(KEPT));
-      if (kept && kept.mark === mark) { return letters = { widths: kept.widths, next: null }; }
-    } catch {}
-    var tables = [], known = new Map(), of = {};
-    function measure(face) {
-      of[face] = [0, 1, 2, 3].map(function (style) {
-        canvas.font = fontOf(face, style, 1000);
-        var line = canvas.measureText("Hg");
-        var numbers = [part(line.fontBoundingBoxAscent), part(line.fontBoundingBoxDescent), part(canvas.measureText("\u4e00").width)];
-        RANGES.forEach(function (range) {
-          for (var code = range[0]; code <= range[1]; code++) { numbers.push(part(canvas.measureText(String.fromCharCode(code)).width)); }
-        });
-        var words = numbers.join();
-        if (!known.has(words)) { known.set(words, tables.push(numbers) - 1); }
-        return known.get(words);
-      });
-      letters.widths = { ranges: RANGES, tables: tables, faces: faces.map(function (face) { return [face, of[face] || of[OWN]]; }) };
+        return [part(line.width), part(line.fontBoundingBoxAscent), part(line.fontBoundingBoxDescent)].join();
+      }).join(" ");
     }
-    letters = {
-      // Measures one more face, and says whether another is left.
-      next: function () {
-        var left = faces.filter(function (face) { return !of[face]; });
-        if (left.length) { measure(left[0]); }
-        if (left.length > 1) { return true; }
-        letters.next = null;
-        try { localStorage.setItem(KEPT, JSON.stringify({ mark: mark, widths: letters.widths })); } catch {}
-        return false;
+    function anew() {
+      var tables = [], known = new Map(), of = {}, marks = {};
+      function measure(face) {
+        marks[face] = markOf(face);
+        of[face] = [0, 1, 2, 3].map(function (style) {
+          canvas.font = fontOf(face, style, 1000);
+          var line = canvas.measureText("Hg");
+          var numbers = [part(line.fontBoundingBoxAscent), part(line.fontBoundingBoxDescent), part(canvas.measureText("\u4e00").width)];
+          RANGES.forEach(function (range) {
+            for (var code = range[0]; code <= range[1]; code++) { numbers.push(part(canvas.measureText(String.fromCharCode(code)).width)); }
+          });
+          var words = numbers.join();
+          if (!known.has(words)) { known.set(words, tables.push(numbers) - 1); }
+          return known.get(words);
+        });
+        letters.widths = { ranges: RANGES, tables: tables, faces: faces.map(function (face) { return [face, of[face] || of[OWN]]; }) };
       }
-    };
-    measure(OWN);
+      letters = {
+        next: function () {
+          var left = faces.filter(function (face) { return !of[face]; });
+          if (left.length) { measure(left[0]); }
+          if (left.length > 1) { return true; }
+          letters.next = null;
+          try { localStorage.setItem(KEPT, JSON.stringify({ mark: navigator.userAgent, faces: marks, widths: letters.widths })); } catch {}
+          return false;
+        }
+      };
+      measure(OWN);
+    }
+    var kept = null;
+    try { kept = JSON.parse(localStorage.getItem(KEPT)); } catch {}
+    if (kept && kept.mark === navigator.userAgent && kept.faces) {
+      var left = faces.slice();
+      letters = {
+        widths: kept.widths,
+        next: function () {
+          var face = left.pop();
+          if (markOf(face) !== kept.faces[face]) { anew(); return true; }
+          if (left.length) { return true; }
+          letters.next = null;
+          return false;
+        }
+      };
+    } else { anew(); }
     return letters;
   }
   function letterWidths() { return measured().widths; }
-  // Gives `tell` the widths there are now, and once more when the page has measured every face.
+  // Gives `tell` the widths there are now, and once more when it finds that they differ.
   function followLetters(tell) {
-    tell(letterWidths());
+    var told = letterWidths();
+    tell(told);
     if (!letters.next) { return; }
     var idle = window.requestIdleCallback || function (run) { setTimeout(run, 200); };
     function more() {
-      if (letters.next && letters.next()) { idle(more); } else { tell(letters.widths); }
+      if (letters.next && letters.next()) { idle(more); } else if (letters.widths !== told) { tell(letters.widths); }
     }
     setTimeout(function () { idle(more); }, 5000);
   }
 
+  // The canvases on the page, each with what draws it anew. The scale changes when a window goes to another
+  // screen or a person zooms the page: a canvas drawn before that would be stretched.
+  var onPage = new Map(), watched = null;
+  function redrawAll() {
+    watched = null;
+    Array.from(onPage).forEach(function (pair) {
+      if (pair[0].isConnected) { pair[1](); } else { onPage.delete(pair[0]); }
+    });
+  }
+  // A window in the middle of another easily stands on half a pixel, and the browser then blurs what is in it.
+  // So each canvas moves to the nearest whole one. That is once a frame, when everything has its place.
+  var moved = 0;
+  function align() {
+    moved = 0;
+    var ratio = window.devicePixelRatio || 1;
+    var places = Array.from(onPage.keys()).filter(function (canvas) { return canvas.isConnected; }).map(function (canvas) {
+      var place = canvas.getBoundingClientRect();
+      return [canvas, "left", place.left, "top", place.top];
+    });
+    function put(canvas, side, at) {
+      var own = at - (parseFloat(canvas.style[side]) || 0), wanted = Math.round(own * ratio) / ratio - own;
+      var now = Math.abs(wanted) * ratio < 0.02 ? "0px" : wanted.toFixed(4) + "px";
+      if (canvas.style[side] !== now) { canvas.style[side] = now; }
+    }
+    places.forEach(function (place) {
+      put(place[0], place[1], place[2]);
+      put(place[0], place[3], place[4]);
+    });
+  }
+  function alignSoon() { if (!moved && onPage.size) { moved = requestAnimationFrame(align); } }
+  window.addEventListener("resize", alignSoon);
+  function keepSharp(canvas, redraw) {
+    Array.from(onPage.keys()).forEach(function (other) { if (!other.isConnected) { onPage.delete(other); } });
+    if (!onPage.has(canvas)) { canvas.style.position = "relative"; }
+    onPage.set(canvas, redraw);
+    alignSoon();
+    if (!watched) {
+      watched = matchMedia("(resolution: " + (window.devicePixelRatio || 1) + "dppx)");
+      watched.addEventListener("change", redrawAll, { once: true });
+    }
+  }
+
+  // Shows a form, `width` by `height` points large. Each pixel of the canvas is one of the screen: the canvas is
+  // a whole number of them, and the margins make up for what the form has more or less. `redraw` is called when
+  // the form has to be shown again.
+  function show(canvas, state, pictures, redraw) {
+    var ratio = window.devicePixelRatio || 1, scale = ZOOM * ratio;
+    var width = Math.round(state.width * scale), height = Math.round(state.height * scale);
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    canvas.style.width = width / ratio + "px";
+    canvas.style.height = height / ratio + "px";
+    canvas.style.marginRight = state.width * ZOOM - width / ratio + "px";
+    canvas.style.marginBottom = state.height * ZOOM - height / ratio + "px";
+    draw(canvas, state.steps, scale, pictures);
+    keepSharp(canvas, redraw);
+  }
+
+  // Everything is drawn in pixels of the screen, and what has straight edges begins and ends at whole ones.
+  // Without `alpha` the browser gives letters the same colored edges as the page's own text; a form fills all
+  // of its canvas.
   function draw(canvas, steps, scale, pictures) {
-    var c = canvas.getContext("2d");
-    var pixel = 1 / scale;
-    c.setTransform(scale, 0, 0, scale, 0, 0);
+    var c = canvas.getContext("2d", { alpha: false });
+    c.setTransform(1, 0, 0, 1, 0, 0);
     c.fontKerning = "none";
-    function rect(x, y, w, h, color) { c.fillStyle = color; c.fillRect(x, y, w, h); }
+    var ground = steps.find(function (step) { return step[0] === "fill"; });
+    c.fillStyle = "#ffffff";
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    if (ground) { c.fillStyle = ground[5]; c.fillRect(0, 0, canvas.width, canvas.height); }
+    // From the points of a step to pixels: the scale and the place of its upper left corner.
+    var now = { sx: scale, sy: scale, tx: 0, ty: 0 }, before = [];
+    function px(x) { return x * now.sx + now.tx; }
+    function py(y) { return y * now.sy + now.ty; }
+    // A rectangle on whole pixels. What has a size keeps at least one.
+    function whole(x, y, w, h) {
+      var left = Math.round(px(x)), top = Math.round(py(y));
+      return [
+        left, top,
+        w > 0 ? Math.max(1, Math.round(px(x + w)) - left) : 0,
+        h > 0 ? Math.max(1, Math.round(py(y + h)) - top) : 0
+      ];
+    }
+    function rect(at, color) { c.fillStyle = color; c.fillRect(at[0], at[1], at[2], at[3]); }
+    function thickness(width) { return Math.max(1, Math.round(width * now.sy)); }
+    // The middle of a line that covers whole pixels.
+    function middle(at, thick) { return Math.round(at - thick / 2) + thick / 2; }
     function finish(fill, line) {
       if (fill) { c.fillStyle = fill; c.fill(); }
-      if (line) { c.strokeStyle = line[0]; c.lineWidth = Math.max(line[1], pixel); c.stroke(); }
+      if (line) { c.strokeStyle = line[0]; c.lineWidth = thickness(line[1]); c.stroke(); }
     }
     var draws = {
-      save: function (sx, sy, tx, ty) { c.save(); c.transform(sx, 0, 0, sy, tx, ty); },
-      restore: function () { c.restore(); },
-      clip: function (x, y, w, h) { c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); },
-      fill: rect,
+      save: function (sx, sy, tx, ty) {
+        c.save();
+        before.push(now);
+        now = { sx: now.sx * sx, sy: now.sy * sy, tx: px(tx), ty: py(ty) };
+      },
+      restore: function () { c.restore(); now = before.pop(); },
+      clip: function (x, y, w, h) {
+        c.save();
+        before.push(now);
+        var at = whole(x, y, w, h);
+        c.beginPath(); c.rect(at[0], at[1], at[2], at[3]); c.clip();
+      },
+      fill: function (x, y, w, h, color) { rect(whole(x, y, w, h), color); },
       frame: function (x, y, w, h, line) {
-        var half = Math.max(line[1], pixel) / 2;
-        c.beginPath(); c.rect(x + half, y + half, w - 2 * half, h - 2 * half);
+        var at = whole(x, y, w, h), thick = thickness(line[1]);
+        c.beginPath(); c.rect(at[0] + thick / 2, at[1] + thick / 2, at[2] - thick, at[3] - thick);
         finish(null, line);
       },
-      round: function (x, y, w, h, radius, fill, line) { c.beginPath(); c.roundRect(x, y, w, h, radius); finish(fill, line); },
+      round: function (x, y, w, h, radius, fill, line) {
+        var thick = line ? thickness(line[1]) : 0;
+        var left = middle(px(x), thick), top = middle(py(y), thick);
+        c.beginPath();
+        c.roundRect(left, top, middle(px(x + w), thick) - left, middle(py(y + h), thick) - top, radius * now.sy);
+        finish(fill, line);
+      },
       ellipse: function (x, y, w, h, fill, line) {
-        c.beginPath(); c.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 2 * Math.PI);
+        c.beginPath(); c.ellipse(px(x + w / 2), py(y + h / 2), w / 2 * now.sx, h / 2 * now.sy, 0, 0, 2 * Math.PI);
         finish(fill, line);
       },
       line: function (points, closed, fill, line) {
+        // A level or upright line is as sharp as a frame; a slanted one stays where it is.
+        var straight = points.length === 4 && line && (points[0] === points[2]) !== (points[1] === points[3]);
+        var thick = straight ? thickness(line[1]) : 0, level = straight && points[1] === points[3];
         c.beginPath();
-        for (var at = 0; at < points.length; at += 2) { c.lineTo(points[at], points[at + 1]); }
+        for (var at = 0; at < points.length; at += 2) {
+          var x = px(points[at]), y = py(points[at + 1]);
+          c.lineTo(straight ? level ? Math.round(x) : middle(x, thick) : x, straight ? level ? middle(y, thick) : Math.round(y) : y);
+        }
         if (closed) { c.closePath(); }
         finish(fill, line);
       },
       edge: function (x, y, w, h, inside, near, far, on) {
-        var p = pixel;
-        x += inside * p; y += inside * p; w -= 2 * inside * p; h -= 2 * inside * p;
-        if (on[1]) { rect(x, y, w, p, near); }
-        if (on[0]) { rect(x, y, p, h, near); }
-        if (on[3]) { rect(x, y + h - p, w, p, far); }
-        if (on[2]) { rect(x + w - p, y, p, h, far); }
+        var at = whole(x, y, w, h);
+        var left = at[0] + inside, top = at[1] + inside, wide = at[2] - 2 * inside, high = at[3] - 2 * inside;
+        if (on[1]) { rect([left, top, wide, 1], near); }
+        if (on[0]) { rect([left, top, 1, high], near); }
+        if (on[3]) { rect([left, top + high - 1, wide, 1], far); }
+        if (on[2]) { rect([left + wide - 1, top, 1, high], far); }
       },
       text: function (text, x, base, size, color, key, font) {
-        c.font = fontOf(font[0], font[1], size);
+        // Letters stand on a whole pixel, as in the page's own text.
+        var left = Math.round(px(x)), foot = Math.round(py(base)), high = size * now.sy, stretch = now.sx / now.sy;
+        c.font = fontOf(font[0], font[1], high);
         c.fillStyle = color;
-        c.fillText(text, x, base);
-        if (key) { c.fillRect(x + key[0], base + pixel, key[1] - key[0], pixel); }
-        var thick = Math.max(pixel, size / 14);
-        if (font[2] & 1) { c.fillRect(x, base + size / 10, font[3], thick); }
-        if (font[2] & 2) { c.fillRect(x, base - size * 0.28, font[3], thick); }
+        if (Math.abs(stretch - 1) < 0.001) { c.fillText(text, left, foot); }
+        else {
+          c.save();
+          c.transform(stretch, 0, 0, 1, left, foot);
+          c.fillText(text, 0, 0);
+          c.restore();
+        }
+        var thick = Math.max(1, Math.round(high / 14));
+        function under(from, to, y, thick) {
+          var start = Math.round(left + from * now.sx);
+          c.fillRect(start, y, Math.round(left + to * now.sx) - start, thick);
+        }
+        if (key) { under(key[0], key[1], foot + 1, 1); }
+        if (font[2] & 1) { under(0, font[3], Math.round(foot + high / 10), thick); }
+        if (font[2] & 2) { under(0, font[3], Math.round(foot - high * 0.28), thick); }
       },
       picture: function (id, part, x, y, w, h) {
         var image = pictures.get(id);
         if (!image || !image.complete || !image.naturalWidth) { return; }
-        var iw = image.naturalWidth, ih = image.naturalHeight;
-        c.drawImage(image, part[0] * iw, part[1] * ih, part[2] * iw, part[3] * ih, x, y, w, h);
+        var iw = image.naturalWidth, ih = image.naturalHeight, at = whole(x, y, w, h);
+        c.drawImage(image, part[0] * iw, part[1] * ih, part[2] * iw, part[3] * ih, at[0], at[1], at[2], at[3]);
       }
     };
     steps.forEach(function (step) { draws[step[0]].apply(null, step.slice(1)); });
@@ -439,7 +567,7 @@
     function take(sent) {
       Object.keys(sent || {}).forEach(function (id) {
         var image = new Image();
-        image.onload = function () { if (shown) { show(shown); } };
+        image.onload = function () { if (shown) { paint(); } };
         image.src = sent[id];
         pictures.set(id, image);
       });
@@ -458,19 +586,10 @@
           send(["mouse", "repeat", held[0], held[1], 1, 0].join("\t"));
         }, repeats ? delay : delay * 5);
       },
-      draw: function (state) { take(state.pictures); shown = state; show(state); }
+      draw: function (state) { take(state.pictures); shown = state; paint(); }
     };
-    function show(state) {
-      var scale = ZOOM * (window.devicePixelRatio || 1);
-      var width = Math.round(state.width * scale), height = Math.round(state.height * scale);
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width; canvas.height = height;
-        canvas.style.width = state.width * ZOOM + "px";
-        canvas.style.height = state.height * ZOOM + "px";
-      }
-      draw(canvas, state.steps, scale, pictures);
-    }
+    function paint() { show(canvas, shown, pictures, paint); }
   }
 
-  window.__dnacalcCalcForms = { letterWidths: letterWidths, followLetters: followLetters, open: open, draw: draw };
+  window.__dnacalcCalcForms = { letterWidths: letterWidths, followLetters: followLetters, open: open, show: show };
 })();

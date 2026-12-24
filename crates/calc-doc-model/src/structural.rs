@@ -285,20 +285,6 @@ impl ModelRoot {
                     current.axis_edit(*edit, rewriter, pivots)
                 }
                 WorkbookOp::EditSheet(edit) => {
-                    let sheet = match edit {
-                        SheetEdit::Insert { .. }
-                        | SheetEdit::InsertChartSheet { .. }
-                        | SheetEdit::SetVisibility { .. } => None,
-                        SheetEdit::Rename { sheet, .. }
-                        | SheetEdit::Move { sheet, .. }
-                        | SheetEdit::Remove { sheet } => Some(*sheet),
-                    };
-                    if sheet.is_some_and(|sheet| current.pivot_uses_sheet(sheet)) {
-                        return Err(ApplyError::PivotStructural {
-                            operation,
-                            reason: "Structural edits on pivot output or source sheets need measured transforms (dc-8wp.16)",
-                        });
-                    }
                     current.sheet_edit(operation, edit, rewriter, issue_sheet)?
                 }
                 _ => {
@@ -328,47 +314,21 @@ impl ModelRoot {
         Ok(current.rebuilt(current.parts(), revision))
     }
 
-    // This layer cannot resolve arbitrary defined names. Keep those sources protected until the
-    // reference is known, while allowing edits on unrelated sheets for direct and table sources.
-    fn pivot_uses_sheet(&self, sheet: SheetId) -> bool {
-        let pivots = self.definitions().pivots();
-        if !pivots.caches.issues.is_empty()
-            || pivots.sheets.values().any(|s| !s.issues.is_empty())
-            || (pivots.tables().next().is_some() && self.definitions().data_model().is_some())
-        {
-            return true;
+    /// The PivotTables' records under a new name of `sheet`: a source that names the sheet follows, as a formula's
+    /// reference does. `None` when no source names it.
+    fn pivots_after_rename(&self, sheet: SheetId, to: &str) -> Option<Arc<crate::pivot::PivotState>> {
+        let from = calc_value::fold_workbook_name(&self.sheet_by_id(sheet)?.name().text().to_string_lossy());
+        let mut next = (**self.definitions().pivots()).clone();
+        let mut changed = false;
+        for cache in next.caches.caches.values_mut() {
+            if cache.source_part.is_none()
+                && cache.source_sheet.as_ref().is_some_and(|source| calc_value::fold_workbook_name(source) == from)
+            {
+                Arc::make_mut(cache).source_sheet = Some(to.to_owned());
+                changed = true;
+            }
         }
-        let Some(name) = self
-            .sheet_by_id(sheet)
-            .map(|s| s.name().text().to_string_lossy())
-        else {
-            return false;
-        };
-        pivots.tables().any(|table| {
-            if table.area.sheet() == sheet {
-                return true;
-            }
-            let Some(cache) = pivots.caches.caches.get(&table.cache_id) else {
-                return true;
-            };
-            if cache.source_type != "worksheet" {
-                return true;
-            }
-            if let Some(source) = &cache.source_name {
-                return self
-                    .definitions()
-                    .tables()
-                    .iter()
-                    .find(|t| {
-                        t.name.eq_ignore_ascii_case(source)
-                            || t.display_name.eq_ignore_ascii_case(source)
-                    })
-                    .is_none_or(|t| t.sheet == sheet);
-            }
-            cache.source_sheet.as_ref().is_none_or(|source| {
-                !source.is_ascii() || !name.is_ascii() || source.eq_ignore_ascii_case(&name)
-            })
-        })
+        changed.then(|| Arc::new(next))
     }
 
     fn require_sheet(&self, operation: usize, sheet: SheetId) -> Result<(), ApplyError> {
@@ -416,6 +376,108 @@ impl ModelRoot {
             .collect()
     }
 
+    /// The formulas that `table` keeps for its columns after `edit`: their references follow it, and each formula is
+    /// the one of the first data row that `edit` leaves. `table` still has its place from before.
+    fn column_formulas_follow(&self, edit: AxisEdit, rewriter: &dyn FormulaRewriter, table: &mut crate::definitions::Table) {
+        let change = StructuralChange::Axis(edit);
+        let (sheet, first, last) = (table.sheet, table.area.first(), table.area.last());
+        let top = first.row() + table.header_rows;
+        let end = last.row() - table.totals_rows;
+        let Some(after) = moved_area(edit, table.area) else { return };
+        let after_top = after.first().row() + table.header_rows;
+        // The first data row that the edit leaves.
+        let kept = if edit.sheet() == sheet && edit.axis() == Axis::Rows && edit.change() == AxisChange::Delete && edit.first() <= top && top <= edit.last() {
+            edit.last() + 1
+        } else {
+            top
+        };
+        let cell = |row, column| CellKey::new(sheet, row, column).ok();
+        let follow = |source: &str, from: CellKey, kept: CellKey, anchor: Option<u32>| -> Option<String> {
+            let text = FormulaText::with_form(ExcelText::from_utf16_code_units(source.encode_utf16().collect()), crate::FormulaForm::Legacy).ok()?;
+            // A formula without a relative reference says the same in every row.
+            let relocated = |formula: &FormulaText, from: CellKey, to: CellKey| {
+                if from == to {
+                    return None;
+                }
+                let next = rewriter.relocate(self, formula, from, to)?;
+                (rewriter.relocate(self, formula, from, from).as_ref() != Some(&next)).then_some(next)
+            };
+            let moved = relocated(&text, from, kept);
+            let text = moved.clone().unwrap_or(text);
+            let rewritten = rewriter.formula(self, &text, kept, &change);
+            let text = rewritten.clone().unwrap_or(text);
+            let now = moved_cell(edit, kept)?;
+            let home = anchor.and_then(|row| cell(row, now.column())).and_then(|to| relocated(&text, now, to));
+            if moved.is_none() && rewritten.is_none() && home.is_none() {
+                return None;
+            }
+            Some(home.unwrap_or(text).text().to_string_lossy().trim_start_matches('=').to_owned())
+        };
+        if kept <= end {
+            for (index, slot) in table.column_formulas.iter_mut().enumerate() {
+                let Some(source) = slot else { continue };
+                let column = first.column() + index as u32;
+                let (Some(from), Some(kept)) = (cell(top, column), cell(kept, column)) else { continue };
+                if let Some(next) = follow(source, from, kept, Some(after_top)) {
+                    *source = next;
+                }
+            }
+        }
+        // The cells of a total row that shows have its formulas; those of a hidden one stand under the table's last row.
+        for (index, slot) in table.totals_formulas.iter_mut().enumerate().filter(|_| table.totals_rows == 0) {
+            let Some(source) = slot else { continue };
+            let Some(under) = cell(last.row(), first.column() + index as u32) else { continue };
+            if let Some(next) = follow(source, under, under, None) {
+                *source = next;
+            }
+        }
+    }
+
+    /// The cells of calculated columns in the rows that `edits` insert into tables, with their formulas: Excel fills
+    /// them when a worksheet row is inserted inside a table. The cells are where the edits leave them.
+    pub fn calculated_cells_of_new_rows(&self, edits: &[AxisEdit], rewriter: &dyn FormulaRewriter) -> Vec<(CellKey, FormulaText)> {
+        let mut out = Vec::new();
+        for table in self.definitions().tables().iter().filter(|table| table.column_formulas.iter().any(Option::is_some)) {
+            let mut table = table.clone();
+            let mut new: Vec<u32> = Vec::new();
+            for &edit in edits {
+                if edit.sheet() != table.sheet {
+                    self.column_formulas_follow(edit, rewriter, &mut table);
+                    continue;
+                }
+                let before = table.area;
+                let Some(area) = moved_area(edit, before) else {
+                    new.clear();
+                    break;
+                };
+                if edit.axis() == Axis::Rows {
+                    new = new.into_iter().filter_map(|row| moved_position(edit, row)).collect();
+                    if edit.change() == AxisChange::Insert && before.first().row() < edit.first() && edit.first() <= before.last().row() {
+                        new.extend(edit.first()..=edit.last());
+                    }
+                }
+                self.column_formulas_follow(edit, rewriter, &mut table);
+                if edit.axis() == Axis::Columns {
+                    edit_table_columns(edit, before, &mut table);
+                }
+                table.area = area;
+            }
+            let top = table.area.first().row() + table.header_rows;
+            for (index, source) in table.column_formulas.iter().enumerate() {
+                let Some(source) = source else { continue };
+                let column = table.area.first().column() + index as u32;
+                let Ok(first) = CellKey::new(table.sheet, top, column) else { continue };
+                let Ok(formula) = FormulaText::with_form(ExcelText::from_utf16_code_units(source.encode_utf16().collect()), crate::FormulaForm::Legacy) else { continue };
+                for &row in &new {
+                    let Ok(at) = CellKey::new(table.sheet, row, column) else { continue };
+                    let filled = if at == first { Some(formula.clone()) } else { rewriter.relocate(self, &formula, first, at) };
+                    out.extend(filled.map(|formula| (at, formula)));
+                }
+            }
+        }
+        out
+    }
+
     fn axis_edit(
         &self,
         edit: AxisEdit,
@@ -452,9 +514,11 @@ impl ModelRoot {
                 let area = moved_area(edit, table.area)?;
                 let before = table.area;
                 let mut table = table.clone();
+                self.column_formulas_follow(edit, rewriter, &mut table);
                 table.area = area;
                 if edit.axis() == Axis::Columns && table.sheet == edit.sheet() {
-                    for (position, name) in edit_table_columns(edit, before, &mut table) {
+                    let inserted = edit_table_columns(edit, before, &mut table);
+                    for (position, name) in inserted.into_iter().filter(|_| table.header_rows > 0) {
                         headers.push((
                             CellKey::new(table.sheet, table.area.first().row(), position)
                                 .expect("a header cell"),
@@ -508,6 +572,7 @@ impl ModelRoot {
                 }
             });
         let mut next = Definitions::new(arrays, names, tables, unloaded)
+            .with_unmoved(definitions)
             .with_pivots(pivots.unwrap_or_else(|| Arc::clone(definitions.pivots())))
             .with_styles(if definitions.styles().runs.iter().next().is_some() {
                 let mut styles = (**definitions.styles()).clone();
@@ -924,6 +989,9 @@ impl ModelRoot {
             }
             SheetEdit::Rename { sheet, name } => {
                 let at = position_of(&parts, *sheet)?;
+                if let Some(pivots) = self.pivots_after_rename(*sheet, &name.text().to_string_lossy()) {
+                    parts.definitions = parts.definitions.with_pivots(pivots);
+                }
                 let change = StructuralChange::RenameSheet {
                     sheet: *sheet,
                     name: name.clone(),
@@ -1211,12 +1279,13 @@ fn edit_table_columns(
 //   staying, as Excel does;
 // - a worksheet-range source follows the edit as a reference range does ([`moved_run`]); a range all of which
 //   is deleted keeps its text (a refresh then fails, as in Excel); a table source follows its table.
-// Anything this cannot place (a defined-name source, load issues, a data model) keeps the old refusal.
+// - a source that is a defined name follows its name, and one in another file or in the data model stays as it is.
+// What could not be read keeps the refusal: a PivotTable on the edited sheet, or any of the records.
 
 /// Why a pivot cannot follow a row or column edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PivotEditRefusal {
-    /// The pivots cannot be moved by this layer (names, issues, data model, other source kinds).
+    /// A PivotTable of the sheet, or the records of one, could not be read.
     Unplaceable,
     /// The edit lands inside a pivot's output.
     InsideOutput { table: String },
@@ -1227,13 +1296,30 @@ impl PivotEditRefusal {
     pub fn message(&self) -> &'static str {
         match self {
             PivotEditRefusal::Unplaceable => {
-                "Structural edits on this pivot's sheet need a source this layer can place (dc-8wp.16)"
+                "We can't make this change: DNA Calc could not read a PivotTable of this workbook, which may read or cover these cells (dc-8wp.16)"
             }
             PivotEditRefusal::InsideOutput { .. } => {
                 "We can't make this change for the selected cells because it will affect a PivotTable. Use the field list to change the report. If you are trying to insert or delete cells, move the PivotTable and try again."
             }
         }
     }
+}
+
+/// Whole columns or rows, such as `A:D` or `$2:$14`: which of the two, the first and the last.
+fn whole_run(text: &str) -> Option<(Axis, u32, u32)> {
+    let text = text.replace('$', "");
+    let (first, last) = text.split_once(':')?;
+    let (axis, ends) = if let (Ok(first), Ok(last)) = (first.parse(), last.parse()) {
+        (Axis::Rows, (first, last))
+    } else {
+        let column = |letters: &str| parse_source_range(&format!("{letters}1")).map(|(_, column, _, _)| column);
+        let letters = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_alphabetic());
+        if !letters(first) || !letters(last) {
+            return None;
+        }
+        (Axis::Columns, (column(first)?, column(last)?))
+    };
+    (ends.0 >= 1 && ends.0 <= ends.1).then_some((axis, ends.0, ends.1))
 }
 
 /// `B2:E14` or `$B$2:$E$14` or one cell, as (top, left, bottom, right).
@@ -1278,14 +1364,13 @@ impl ModelRoot {
             return Ok(None);
         }
         if !pivots.caches.issues.is_empty()
-            || pivots.sheets.values().any(|s| !s.issues.is_empty())
-            || self.definitions().data_model().is_some()
+            || pivots.sheets.get(&edit.sheet()).is_some_and(|s| !s.issues.is_empty())
         {
             return Err(PivotEditRefusal::Unplaceable);
         }
         let Some(name) = self
             .sheet_by_id(edit.sheet())
-            .map(|s| s.name().text().to_string_lossy())
+            .map(|s| calc_value::fold_workbook_name(&s.name().text().to_string_lossy()))
         else {
             return Ok(None);
         };
@@ -1334,34 +1419,21 @@ impl ModelRoot {
         }
         // Sources.
         let mut caches = BTreeMap::new();
-        for table in pivots.tables() {
-            let Some(cache) = pivots.caches.caches.get(&table.cache_id) else {
-                return Err(PivotEditRefusal::Unplaceable);
+        for cache in pivots.caches.caches.values() {
+            // A source by name follows its name or table; one in another file or in the data model isn't here.
+            let (Some(sheet), Some(range), None) = (&cache.source_sheet, &cache.source_range, &cache.source_part) else {
+                continue;
             };
-            if cache.source_type != "worksheet" {
-                return Err(PivotEditRefusal::Unplaceable);
-            }
-            if let Some(source) = &cache.source_name {
-                let known = self.definitions().tables().iter().any(|t| {
-                    t.name.eq_ignore_ascii_case(source)
-                        || t.display_name.eq_ignore_ascii_case(source)
-                });
-                if !known {
-                    return Err(PivotEditRefusal::Unplaceable);
-                }
+            if cache.source_type != "worksheet" || cache.source_name.is_some() || calc_value::fold_workbook_name(sheet) != name {
                 continue;
             }
-            let (Some(sheet), Some(range)) = (&cache.source_sheet, &cache.source_range) else {
-                return Err(PivotEditRefusal::Unplaceable);
+            let (whole, (top, left, bottom, right)) = match whole_run(range) {
+                // Whole columns stay where rows are inserted, and the other way round.
+                Some((axis, _, _)) if axis != edit.axis() => continue,
+                Some((Axis::Rows, first, last)) => (true, (first, 1, last, 1)),
+                Some((Axis::Columns, first, last)) => (true, (1, first, 1, last)),
+                None => (false, parse_source_range(range).ok_or(PivotEditRefusal::Unplaceable)?),
             };
-            if !sheet.is_ascii() || !name.is_ascii() {
-                return Err(PivotEditRefusal::Unplaceable);
-            }
-            if !sheet.eq_ignore_ascii_case(&name) {
-                continue;
-            }
-            let (top, left, bottom, right) =
-                parse_source_range(range).ok_or(PivotEditRefusal::Unplaceable)?;
             let (start, end) = match edit.axis() {
                 Axis::Rows => (top, bottom),
                 Axis::Columns => (left, right),
@@ -1374,7 +1446,11 @@ impl ModelRoot {
                 Axis::Rows => (start, end, left, right),
                 Axis::Columns => (top, bottom, start, end),
             };
-            let text = if (top, left) == (bottom, right) && !range.contains(':') {
+            let text = if whole && edit.axis() == Axis::Rows {
+                format!("{top}:{bottom}")
+            } else if whole {
+                format!("{}:{}", column_letters(left), column_letters(right))
+            } else if (top, left) == (bottom, right) && !range.contains(':') {
                 format!("{}{}", column_letters(left), top)
             } else {
                 format!(

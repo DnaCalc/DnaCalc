@@ -83,39 +83,36 @@ enum Request {
 /// makes some of them on its main thread. Handing one over costs two changes of thread, tens of
 /// microseconds, so many cells with a short function took several times longer on the pool.
 ///
-/// A run of short calls on the pool brings the function here, and a few longer ones send it back.
-/// After a really long one here a longer run is wanted, for a function that is long now and then
-/// is better on the pool.
-#[derive(Debug)]
+/// The calls are weighed together: each has [`ShortCalls::SHORT`] to spend, what it leaves is
+/// saved, and a function with savings is called here. So a short function stays while the machine
+/// interrupts it now and then, and one that is long every so often goes to the pool.
+#[derive(Debug, Default)]
 pub(crate) struct ShortCalls {
-    run: Cell<u32>,
-    wanted: Cell<u32>,
-}
-impl Default for ShortCalls {
-    fn default() -> Self {
-        Self { run: Cell::new(0), wanted: Cell::new(8) }
-    }
+    /// Microseconds.
+    saved: Cell<i64>,
+    on_owner: Cell<bool>,
 }
 impl ShortCalls {
-    const SHORT: Duration = Duration::from_micros(100);
-    const LONG: Duration = Duration::from_millis(5);
+    /// About what handing a call over costs, in microseconds.
+    const SHORT: i64 = 100;
+    /// The savings that bring a function here: eight very short calls.
+    const ENOUGH: i64 = 700;
+    /// The most that is saved, so that one call this long always sends the function back.
+    const MOST: i64 = 50_000;
+    /// The most that is owed, some fifty short calls.
+    const DEBT: i64 = -5_000;
 
     pub(crate) fn on_owner(&self) -> bool {
-        self.run.get() >= self.wanted.get()
+        self.on_owner.get()
     }
     pub(crate) fn note(&self, took: Duration) {
-        let (run, wanted) = (self.run.get(), self.wanted.get());
-        if took <= Self::SHORT {
-            self.run.set((run + 1).min(wanted.saturating_add(16)));
-        } else if took <= Self::LONG {
-            // A few calls in a hundred take this long for a short function too: a page read, a
-            // collection of garbage, an interruption.
-            self.run.set(run.saturating_sub(4));
-        } else {
-            if run >= wanted {
-                self.wanted.set(wanted.saturating_mul(2));
-            }
-            self.run.set(0);
+        let took = i64::try_from(took.as_micros()).unwrap_or(i64::MAX);
+        let saved = self.saved.get().saturating_add(Self::SHORT).saturating_sub(took).clamp(Self::DEBT, Self::MOST);
+        self.saved.set(saved);
+        if saved >= Self::ENOUGH {
+            self.on_owner.set(true);
+        } else if saved <= 0 {
+            self.on_owner.set(false);
         }
     }
 }
@@ -542,17 +539,29 @@ mod tests {
         let note = |count: u32, micros| (0..count).for_each(|_| calls.note(Duration::from_micros(micros)));
         note(7, 5);
         assert!(!calls.on_owner());
-        note(100, 5);
-        assert!(calls.on_owner());
-        note(4, 400);
-        assert!(calls.on_owner(), "a few interruptions");
-        note(1, 400);
-        assert!(!calls.on_owner(), "no longer short");
-        note(100, 5);
-        note(1, 20_000);
-        note(15, 5);
-        assert!(!calls.on_owner(), "one long call: a longer run is wanted");
         note(1, 5);
         assert!(calls.on_owner());
+        // A short function, interrupted now and then on a busy machine.
+        for _ in 0..50 {
+            note(1000, 5);
+            assert!(calls.on_owner());
+            note(1, 20_000);
+        }
+        assert!(calls.on_owner());
+        note(1, 60_000);
+        assert!(!calls.on_owner(), "a really long call");
+        note(50, 5);
+        assert!(!calls.on_owner(), "it has to be made good");
+        note(20, 5);
+        assert!(calls.on_owner());
+        // Long every so often, and always a little long.
+        for _ in 0..5 {
+            note(1, 100_000);
+            note(40, 5);
+            assert!(!calls.on_owner());
+        }
+        note(1000, 5);
+        note(1000, 200);
+        assert!(!calls.on_owner());
     }
 }

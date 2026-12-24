@@ -148,6 +148,7 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
         source_sheet: None,
         source_range: None,
         source_name: None,
+        source_part: None,
         fields: Vec::new(),
         calculated_items: Vec::new(),
         attributes: attrs(&root),
@@ -269,6 +270,11 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                             cache.source_sheet = e.attribute("sheet").map(str::to_owned);
                             cache.source_range = e.attribute("ref").map(str::to_owned);
                             cache.source_name = e.attribute("name").map(str::to_owned);
+                            cache.source_part = rid(&e).map(|id| {
+                                let target = package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items())
+                                    .find(|rel| rel.id == id).map(|rel| rel.target.clone());
+                                target.unwrap_or_else(|| id.to_owned())
+                            });
                         }
                         (["cacheFields"], "cacheField") => {
                             group_items_seen = false;

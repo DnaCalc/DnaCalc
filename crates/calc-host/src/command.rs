@@ -853,39 +853,6 @@ fn stage_slice<T>(
             .operations
             .push(WorkbookOp::SetPivots(std::sync::Arc::new(next)));
     }
-    let pivots = host.model.definitions().pivots();
-    for op in &batch.operations {
-        let sheet = match op {
-            // Row and column edits are placed (or refused with Excel's text) by the model: ModelRoot::pivots_after_axis_edit.
-            WorkbookOp::EditSheet(
-                calc_doc_model::SheetEdit::Rename { sheet, .. }
-                | calc_doc_model::SheetEdit::Move { sheet, .. }
-                | calc_doc_model::SheetEdit::Remove { sheet },
-            ) => Some(*sheet),
-            _ => None,
-        };
-        let Some(sheet) = sheet else {
-            continue;
-        };
-        if !pivots.caches.issues.is_empty()
-            || pivots.sheets.values().any(|s| !s.issues.is_empty())
-            || pivots.tables().any(|table| {
-                table.area.sheet() == sheet
-                    || pivots
-                        .caches
-                        .caches
-                        .get(&table.cache_id)
-                        .and_then(|cache| {
-                            crate::pivot::source_area(host, cache, table.area.first()).ok()
-                        })
-                        .is_none_or(|area| area.sheet() == sheet)
-            })
-        {
-            return Err(refuse(
-                "Structural edits on pivot output or source sheets need measured transforms",
-            ));
-        }
-    }
     for op in &batch.operations {
         if let WorkbookOp::SetDataModel(next) = op {
             let Some(current) = host.model.definitions().data_model() else {
@@ -927,7 +894,7 @@ fn stage_slice<T>(
         if let WorkbookOp::SetPivots(state) = op {
             for (id, cache) in &state.caches.caches {
                 if let Some(snapshot) = cache.snapshot.as_deref() {
-                    let previous = pivots
+                    let previous = host.model.definitions().pivots()
                         .caches
                         .caches
                         .get(id)
@@ -1154,29 +1121,6 @@ fn stage_slice<T>(
             }
         }
     }
-    if batch
-        .operations
-        .iter()
-        .filter_map(|op| {
-            if let WorkbookOp::EditAxis(e) = op {
-                Some(*e)
-            } else {
-                None
-            }
-        })
-        .any(|edit| {
-            host.model
-                .definitions()
-                .tables()
-                .iter()
-                .any(|t| !crate::tables::axis_compatible(host, t, edit))
-        })
-    {
-        return Err(CommandError::Document(EditError::SheetOperation(
-            "Axis edits with unsupported imported table metadata are not modelled (dc-971p); nothing changed"
-                .into(),
-        )));
-    }
     for op in &batch.operations {
         if let WorkbookOp::SetAxisFormat(edit) = op {
             if edit.axis() == calc_doc_model::Axis::Rows
@@ -1402,6 +1346,9 @@ fn stage_slice<T>(
         )));
     }
     batch.operations.extend(filling);
+    let filled = host.model.calculated_cells_of_new_rows(&axis_edits, &calc_engine::ReferenceRewriter);
+    batch.operations.splice(axis_edits.len()..axis_edits.len(), filled.into_iter()
+        .map(|(at, formula)| WorkbookOp::SetCell { at, input: CellInput::Formula(formula) }));
     let sheet_edit = batch.operations.iter().find_map(|op| match op {
         WorkbookOp::EditSheet(edit) => Some(edit),
         _ => None,
@@ -1435,30 +1382,11 @@ fn stage_slice<T>(
                     owner: "dc-2g5fn",
                 });
             }
-            // The model rewrites the references of the charts this session made, and the save those of the file's.
-            let on_chart_sheet = host
-                .model
-                .sheet_by_id(*sheet)
-                .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart);
-            if host.loaded.defined_names_outside_model() != 0
-                || !host.loaded.layout_warnings().is_empty()
-                || host.model.definitions().unloaded_cells().next().is_some()
-                || !host.loaded.sheet_reference_metadata_supported()
-                || host.loaded.sheets().iter().any(|s| !host.loaded.sheet_rename_metadata_supported(s.id())
-                    || s.conditional_formats().iter().any(|b| b.unread_container)
-                    || s.charts().unread != 0 || s.is_macro_sheet()
-                    || s.preserved_kind().is_some_and(|kind| !matches!(kind, "chart sheet" | "dialog sheet")))
-                || host.model.definitions().all_conditional_rules().flat_map(|(_, r)| r).any(|source| {
-                    calc_doc::conditional_rule(source).is_ok_and(|r| r.extension_id.is_some())
-                })
-                || (is_remove && (
-                    host.model.layout().blocks().iter().any(|b| b.anchor().is_some_and(|a| a.sheet() == *sheet))
-                    || !on_chart_sheet && host.model.definitions().charts(*sheet).iter().any(|chart| !chart.made)))
-            {
-                return Err(CommandError::Document(EditError::SheetOperation(
-                    "Renaming or deleting sheets with layout, table, rule, chart or other package references is not modelled (dc-971p); nothing changed"
-                        .to_owned(),
-                )));
+            if let Some(cause) = keeps_the_sheet_name(host, *sheet, is_remove) {
+                return Err(CommandError::Document(EditError::SheetOperation(format!(
+                    "{} (dc-971p); nothing changed",
+                    cause
+                ))));
             }
         }
         let identity = if let calc_doc_model::SheetEdit::Insert { key, .. } | calc_doc_model::SheetEdit::InsertChartSheet { key, .. } = edit {
@@ -1920,4 +1848,58 @@ fn axis_transform(edit: AxisEdit) -> calc_fml::reference::StructuralEdit {
             count: edit.count(),
         },
     }
+}
+
+/// Why renaming or deleting `sheet` would leave its old name in the file, as a sentence for the person; `None` when
+/// everything that names it follows. The model rewrites the references of cells, names, tables, rules and the charts
+/// this session made, and the save those of the file's charts. The rest of the file keeps what it says, so only what
+/// names this very sheet stands in the way.
+fn keeps_the_sheet_name(host: &HostState, sheet: calc_value::SheetId, removes: bool) -> Option<String> {
+    let edit = if removes { "deleted" } else { "renamed" };
+    let model = &host.model;
+    let held = |id| model.sheet_by_id(id).map(|entry| entry.name().text().to_string_lossy());
+    let mut names: Vec<String> = held(sheet).into_iter().collect();
+    if let Some(before) = host.loaded.model().sheet_by_id(sheet) {
+        names.push(before.name().text().to_string_lossy());
+        names.dedup();
+    }
+    if host.loaded.defined_names_outside_model() != 0 {
+        return Some(format!("The sheet can't be {edit}: the workbook has a name that belongs to no sheet"));
+    }
+    if !host.loaded.layout_warnings().is_empty() {
+        return Some(format!("The sheet can't be {edit}: the workbook's layout could not be read"));
+    }
+    if removes && model.layout().blocks().iter().any(|block| block.anchor().is_some_and(|at| at.sheet() == sheet)) {
+        return Some("The sheet can't be deleted: a layout block stands on it".to_owned());
+    }
+    if removes && let Some(table) = model.definitions().pivots().sheet(sheet).and_then(|held| held.tables.iter().find(|table| host.loaded.slicer_filters(&table.name))) {
+        return Some(format!("The sheet can't be deleted: a slicer or timeline filters its PivotTable {}", table.name));
+    }
+    for loaded in host.loaded.sheets() {
+        let id = loaded.id();
+        if removes && id == sheet || model.sheet_by_id(id).is_none() {
+            continue;
+        }
+        if loaded.is_macro_sheet()
+            || loaded.preserved_kind().is_some_and(|kind| !matches!(kind, "chart sheet" | "dialog sheet"))
+        {
+            return Some(format!("The sheet can't be {edit}: the formulas of a macro sheet may name it"));
+        }
+        let rules = model.definitions().conditional_rules(id).iter().any(|source| {
+            calc_doc::conditional_rule(source).is_ok_and(|rule| rule.extension_id.is_some())
+                && source
+                    .formulas
+                    .iter()
+                    .chain(&source.threshold_formulas)
+                    .any(|formula| calc_doc::names_a_sheet(formula, &names))
+        });
+        let what = if rules { Some("a rule") } else { host.loaded.unread_sheet_reference(id, &names) };
+        if let Some(what) = what {
+            let on = held(id).unwrap_or_default();
+            return Some(format!("The sheet can't be {edit}: {what} on the sheet '{on}' names it"));
+        }
+    }
+    host.loaded
+        .unread_workbook_sheet_reference(&names)
+        .map(|what| format!("The sheet can't be {edit}: {what} names it"))
 }

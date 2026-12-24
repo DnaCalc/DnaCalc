@@ -310,7 +310,7 @@ impl LocaleId {
             0x0416 => Some(LocaleId::PtBr),
             0x0411 => Some(LocaleId::JaJp),
             0x0412 => Some(LocaleId::KoKr),
-            0x0804 | 0x1004 | 0x0404 | 0x0C04 => Some(LocaleId::ZhCn),
+            0x0804 | 0x1004 | 0x0C04 => Some(LocaleId::ZhCn),
             0x040E => Some(LocaleId::HuHu),
             0x041D => Some(LocaleId::SvSe),
             0x0406 => Some(LocaleId::DaDk),

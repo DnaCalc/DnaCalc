@@ -35,11 +35,13 @@ fn settings(
     span: (usize, usize),
     sheet: SheetId,
     layout: &AxisLayouts,
+    // Whether the sheet has groups: without any, only an element that is there is written.
+    active: bool,
 ) -> Result<Vec<u8>, SaveRefusal> {
     let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
     let prefix = String::from_utf8_lossy(tag.prefix());
     let mut out = tag.rebuilt(&[], false);
-    let mut written = false;
+    let mut written = !active;
     loop {
         match reader.expect()? {
             (XmlEvent::Start(e), start) if e.name.is(MAIN_NAMESPACE, "outlinePr") => {
@@ -190,7 +192,7 @@ pub(super) fn rewrite(
                 }
                 if e.name.is(MAIN_NAMESPACE, "sheetPr") {
                     have_pr = true;
-                    out.extend(settings(&mut reader, xml, start, sheet, layout)?);
+                    out.extend(settings(&mut reader, xml, start, sheet, layout, active)?);
                 } else if e.name.is(MAIN_NAMESPACE, "sheetFormatPr") {
                     have_format = true;
                     let end = reader.element_end()?;

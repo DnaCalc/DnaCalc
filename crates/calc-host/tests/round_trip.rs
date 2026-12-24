@@ -4053,19 +4053,10 @@ fn d2b_structural__edits_excel_refuses_are_refused() {
         matches!(error, calc_host::EditError::ArrayPart { .. }),
         "{error:?}"
     );
-    // The table Sales (Data!D1:E6 with its header in row 1): deleting the header row, or
-    // inserting a column inside it, is refused.
+    // The table Sales (Data!D1:E6 with its header in row 1): deleting the header row is refused.
     let error = refused(
         &mut session,
         AxisEdit::new(data, Axis::Rows, AxisChange::Delete, 1, 1).unwrap(),
-    );
-    assert!(
-        matches!(error, calc_host::EditError::TablePart { .. }),
-        "{error:?}"
-    );
-    let error = refused(
-        &mut session,
-        AxisEdit::new(data, Axis::Columns, AxisChange::Insert, 5, 1).unwrap(),
     );
     assert!(
         matches!(error, calc_host::EditError::TablePart { .. }),
@@ -19390,6 +19381,98 @@ fn dc_971p_39__unmodelled_imported_outline_refuses_dimension_changes_and_retains
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e5t02_8__a_collapsed_mark_without_a_group_stops_no_row_edit_and_custom_views_move() {
+    let bytes = package_with_part_from(
+        &calc_host::blank_package(),
+        "xl/worksheets/sheet1.xml",
+        |xml| {
+            xml.replace(
+                "<sheetData/>",
+                concat!(
+                    r#"<cols><col min="1" max="2" width="12" customWidth="1" collapsed="1"/></cols>"#,
+                    r#"<sheetData><row r="6" collapsed=""><c r="A6"><v>1</v></c></row></sheetData><dataConsolidate/>"#,
+                    r#"<customSheetViews><customSheetView guid="{0F8D9A5B-5D0F-4C1C-9E0B-1C5E5B0A7D11}" topLeftCell="A4">"#,
+                    r#"<selection activeCell="B6" sqref="B6:C7"/>"#,
+                    r#"<rowBreaks count="1" manualBreakCount="1"><brk id="5" max="16383" man="1"/></rowBreaks>"#,
+                    r#"<autoFilter ref="A5:B9"/></customSheetView></customSheetViews>"#,
+                ),
+            )
+        },
+    );
+    let mut book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    let inserted = book.dispatch(SkinIntent::Edit {
+        edits: vec![CellEdit::Axis(
+            calc_host::AxisEdit::new(s, calc_host::Axis::Rows, calc_host::AxisChange::Insert, 3, 1).unwrap(),
+        )],
+    });
+    assert!(inserted.accepted(), "{inserted:?}");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    for text in [
+        r#"topLeftCell="A5""#,
+        r#"activeCell="B7" sqref="B7:C8""#,
+        r#"<brk id="6""#,
+        r#"<autoFilter ref="A6:B10"/>"#,
+        "<dataConsolidate/>",
+        r#"collapsed="1""#,
+    ] {
+        assert!(xml.contains(text), "missing {text}: {xml}");
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e5t02_8__deleted_cells_take_their_extension_items_and_free_their_shared_formulas() {
+    let bytes = package_with_part_from(
+        &calc_host::blank_package(),
+        "xl/worksheets/sheet1.xml",
+        |xml| {
+            xml.replace(
+                "<sheetData/>",
+                concat!(
+                    r#"<sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c></row>"#,
+                    r#"<row r="2"><c r="A2"><v>1</v></c><c r="B2"><v>2</v></c><c r="C2"><v>3</v></c></row>"#,
+                    r#"<row r="3"><c r="A3"><f t="shared" ref="A3:C3" si="0">SUM(A1:A2)</f><v>2</v></c>"#,
+                    r#"<c r="B3"><f t="shared" si="0"/><v>4</v></c><c r="C3"><f t="shared" si="0"/><v>6</v></c></row></sheetData>"#,
+                    r#"<extLst><ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
+                    r#"<x14:dataValidations count="2" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">"#,
+                    r#"<x14:dataValidation type="list"><x14:formula1><xm:f>$C$1:$C$2</xm:f></x14:formula1><xm:sqref>E2:F2</xm:sqref></x14:dataValidation>"#,
+                    r#"<x14:dataValidation type="list"><x14:formula1><xm:f>$C$1:$C$2</xm:f></x14:formula1><xm:sqref>E8:F8</xm:sqref></x14:dataValidation>"#,
+                    r#"</x14:dataValidations></ext></extLst>"#,
+                ),
+            )
+        },
+    );
+    let delete = |book: &mut HostSession, axis, at| {
+        let s = book.host().sheets()[0].id();
+        let deleted = book.dispatch(SkinIntent::Edit {
+            edits: vec![CellEdit::Axis(calc_host::AxisEdit::new(s, axis, calc_host::AxisChange::Delete, at, 1).unwrap())],
+        });
+        assert!(deleted.accepted(), "{deleted:?}");
+    };
+    let save = |book: &mut HostSession| {
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        session(&saved);
+        part_text(&saved, "xl/worksheets/sheet1.xml")
+    };
+    let mut book = session(&bytes);
+    delete(&mut book, calc_host::Axis::Rows, 2);
+    let xml = save(&mut book);
+    assert!(xml.contains(r#"<x14:dataValidations count="1""#) && !xml.contains("E2:F2") && xml.contains("E7:F7"), "{xml}");
+    delete(&mut book, calc_host::Axis::Rows, 7);
+    let xml = save(&mut book);
+    assert!(!xml.contains("dataValidation") && !xml.contains("<ext "), "{xml}");
+    // The cell that holds the group's formula goes, after a change that leaves the others without a group.
+    delete(&mut book, calc_host::Axis::Columns, 1);
+    let xml = save(&mut book);
+    assert!(xml.contains("SUM(A1:A1)") || xml.contains("SUM(A1)"), "{xml}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_39__inserting_outline_settings_preserves_tab_color_child_order_and_extensions() {
     use calc_host::{OutlineChange as O, WorkbookCommand as W};
     let bytes = package_with_part_from(
@@ -23887,13 +23970,13 @@ fn dc_971p_41__imported_custom_totals_and_linked_tables_keep_their_source() {
         if linked {
             assert_eq!(book.host().revision(), revision);
         }
-        assert!(
-            !book
-                .dispatch(SkinIntent::EditAxis(
-                    AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 2, 1).unwrap()
-                ))
-                .accepted()
-        );
+        // A worksheet row goes into either: what the file says of the columns stays (dc-p1ef1.15).
+        let row = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 2, 1).unwrap()));
+        assert!(row.accepted(), "{row:?}");
+        let mut grown = Vec::new();
+        book.save(&SavePolicy::default(), &mut grown).unwrap();
+        assert!(part_text(&grown, &part).contains(if linked { "connectionId=\"7\"" } else { "totalsRowFunction=\"custom\"" }));
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
         // A function that this layer can't write, or a formula of its own without the formula.
         let mut raw = book.host().model().definitions().tables().to_vec();
         raw[0].totals_functions[0] = Some(if linked { "sum" } else { "custom" }.into());
@@ -24063,7 +24146,7 @@ fn dc_971p_41__imported_filter_revision_identity_survives_criteria_changes() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_41__axis_edits_refuse_imported_column_formula_rewrites_atomically() {
+fn dc_p1ef1_15__worksheet_rows_and_columns_go_into_tables_with_calculated_columns() {
     let mut book = session(&calc_host::blank_package());
     let (s, part) = create_test_table(&mut book);
     assert!(enter(&mut book, at(s, "A2"), "=B2*2").accepted());
@@ -24079,6 +24162,10 @@ fn dc_971p_41__axis_edits_refuse_imported_column_formula_rewrites_atomically() {
         );
         let mut xml = xml.to_owned();
         xml.replace_range(start..end, &replacement);
+        let columns = xml.find("<tableColumns").unwrap();
+        xml.insert_str(columns, r#"<sortState ref="A2:B3"><sortCondition ref="B2:B3"/></sortState>"#);
+        let end = xml.rfind("</table>").unwrap();
+        xml.insert_str(end, r#"<extLst><ext uri="{504A1905-F514-4f6f-8877-14C23A59335A}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:table altText="Sales of the week"/></ext></extLst>"#);
         xml
     });
     let mut book = session(&augmented);
@@ -24087,27 +24174,54 @@ fn dc_971p_41__axis_edits_refuse_imported_column_formula_rewrites_atomically() {
     assert!(table.opaque);
     assert!(!table.axis_opaque);
     assert_eq!(table.column_formulas[0].as_deref(), Some("B2*2"));
-    let revision = book.host().revision();
-    assert!(
-        !book
-            .dispatch(SkinIntent::EditAxis(
-                AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 1, 1).unwrap()
-            ))
-            .accepted()
-    );
-    assert_eq!(book.host().revision(), revision);
-    assert!(
-        book.dispatch(SkinIntent::EditAxis(
-            AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 20, 1).unwrap()
-        ))
-        .accepted()
-    );
+    let formula = |book: &HostSession, a: &str| match book.host().model().cell(at(s, a)) {
+        Some(CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+        other => format!("{other:?}"),
+    };
+    let held = |book: &HostSession| book.host().model().definitions().tables()[0].clone();
+    let before = held(&book);
+    let step = |book: &mut HostSession, axis, change, first, count| {
+        let done = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, axis, change, first, count).unwrap()));
+        assert!(done.accepted(), "{axis:?} {change:?} {first}: {done:?}");
+    };
+    // A row above the table moves the column's formula with it.
+    step(&mut book, Axis::Rows, AxisChange::Insert, 1, 1);
+    assert_eq!(held(&book).column_formulas[0].as_deref(), Some("B3*2"));
+    // Rows inside it are filled: one between the data rows, and one under the header.
+    step(&mut book, Axis::Rows, AxisChange::Insert, 4, 1);
+    assert_eq!((formula(&book, "A3"), formula(&book, "A4"), formula(&book, "A5")), ("B3*2".into(), "B4*2".into(), "B5*2".into()));
+    step(&mut book, Axis::Rows, AxisChange::Insert, 3, 2);
+    assert_eq!((formula(&book, "A3"), formula(&book, "A4"), formula(&book, "A5")), ("B3*2".into(), "B4*2".into(), "B5*2".into()));
+    assert_eq!(held(&book).column_formulas[0].as_deref(), Some("B3*2"));
+    // The first data row deleted: the formula is that of the next one.
+    step(&mut book, Axis::Rows, AxisChange::Delete, 3, 1);
+    assert_eq!(held(&book).column_formulas[0].as_deref(), Some("B3*2"));
+    // A column inside the table joins it, and the formula follows the column it reads.
+    step(&mut book, Axis::Columns, AxisChange::Insert, 2, 1);
+    let table = held(&book);
+    assert_eq!(table.columns.len(), 3);
+    assert_eq!((table.column_formulas[0].as_deref(), formula(&book, "A3")), (Some("C3*2"), "C3*2".into()));
+    // The file has all of it, with the range of the last sort in its new place.
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
-    assert!(
-        part_text(&saved, &part)
-            .contains("<calculatedColumnFormula>B2*2</calculatedColumnFormula>")
-    );
+    let xml = part_text(&saved, &part);
+    assert!(xml.contains(">C3*2</calculatedColumnFormula>"), "{xml}");
+    assert!(xml.contains(r#"<sortState ref="A4:C6"><sortCondition ref="C4:C6"/></sortState>"#), "{xml}");
+    assert!(xml.contains(r#"altText="Sales of the week""#), "{xml}");
+    let again = session(&saved);
+    let read = &again.host().model().definitions().tables()[0];
+    assert_eq!((read.area.last().row(), &read.columns, &read.column_formulas), (6, &table.columns, &table.column_formulas));
+    for _ in 0..5 {
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+    }
+    assert_eq!(held(&book), before);
+    assert_eq!(formula(&book, "A3"), "B3*2");
+    // A column that a formula names by its table can't be deleted yet; another one can.
+    assert!(enter(&mut book, at(s, "F1"), "=SUM(Sales[Amount])").accepted());
+    let refused = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 2, 1).unwrap()));
+    assert!(format!("{refused:?}").contains("TablePart"), "{refused:?}");
+    step(&mut book, Axis::Columns, AxisChange::Delete, 1, 1);
+    assert_eq!(held(&book).columns, ["Amount"]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -24794,7 +24908,7 @@ fn dc_971p_41__all_six_medium_presets_round_trip_with_their_flags() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_41__calculated_row_insert_and_filtered_fill_refuse_atomically() {
+fn dc_971p_41__calculated_row_insert_fills_and_filtered_fill_refuses_atomically() {
     use calc_host::{
         FilterChange as F, FilterCriteria as C, TableChange as T, WorkbookCommand as W,
     };
@@ -24811,16 +24925,12 @@ fn dc_971p_41__calculated_row_insert_and_filtered_fill_refuse_atomically() {
         )
         .accepted()
     );
-    let before = book.host().revision();
     let definitions = book.host().model().definitions().tables().to_vec();
-    assert!(
-        !book
-            .dispatch(SkinIntent::EditAxis(
-                AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 3, 1).unwrap()
-            ))
-            .accepted()
-    );
-    assert_eq!(book.host().revision(), before);
+    let row = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 3, 1).unwrap()));
+    assert!(row.accepted(), "{row:?}");
+    assert_eq!(calculated(book.host(), at(s, "A3")), Some(CalcValue::number(0.)));
+    assert_eq!(calculated(book.host(), at(s, "A4")), Some(CalcValue::number(18.)));
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(book.host().model().definitions().tables(), definitions);
     assert_eq!(
         calculated(book.host(), at(s, "A3")),
@@ -32850,23 +32960,31 @@ fn dc_1nbp_17__rename_follows_chart_series_rules_and_tables() {
 }
 
 /// Removing a sheet a chart series names writes `#REF!` for the series (Excel's exact spelling
-/// is probe E6 in `~/codex-runs/p10g/windows`), keeps the other series, and
-/// refuses (typed, nothing changed) to remove the sheet that owns the chart.
+/// is probe E6 in `~/codex-runs/p10g/windows`) and keeps the other series. A sheet's own charts go with it, parts
+/// and relationships too, and come back with Undo.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_1nbp_17__remove_writes_ref_error_for_series_and_refuses_owned_objects() {
+fn dc_1nbp_17__remove_writes_ref_error_for_series_and_takes_owned_objects() {
     use calc_host::{SheetChange, WorkbookCommand};
     let bytes = dc_1nbp_17_book_with_chart_naming_extra();
     let mut book = session(&bytes);
     let data = book.host().sheets()[0].id();
     let extra = book.host().sheets()[1].id();
-    let revision = book.host().revision();
     let owned = book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
         sheet: Some(data),
         change: SheetChange::Remove,
     }));
-    assert!(!owned.accepted());
-    assert_eq!(book.host().revision(), revision);
+    assert!(owned.accepted(), "{owned:?}");
+    let without = saved_bytes(&mut book);
+    let kept: Vec<String> = existing_wire_support::parse_zip(&without)
+        .entries
+        .iter()
+        .map(|entry| entry.name.clone())
+        .filter(|name| name.contains("drawing") || name.contains("chart") || name.contains("worksheets/sheet1"))
+        .collect();
+    assert!(kept.is_empty(), "{kept:?}");
+    assert_eq!(session(&without).host().sheets().len(), 1);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
     let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
         sheet: Some(extra),
         change: SheetChange::Remove,
@@ -34100,6 +34218,123 @@ fn dc_e6b0j__manual_save_with_a_refused_cell_calculates_the_rest_and_keeps_the_r
     assert_eq!(cache.value(), &cached_of(&CalcValue::number(1.25)));
 }
 
+/// An ordinary save of an automatic workbook keeps the file's value of a formula that DNA Calc can't calculate (NOW
+/// with no clock is refused) and of a formula that reads it, both marked to be calculated again, and the metadata of a
+/// value that stays the same. A formula entered since has no value of the file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e6b0j__an_automatic_save_keeps_the_values_of_refused_formulas() {
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
+        xml.replace("<sheetData/>", r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><f>A1*2</f><v>2</v></c><c r="C1"><f>NOW()</f><v>39028.656119097221</v></c><c r="D1" t="str"><f>IF(C1&gt;0,"late","early")</f><v>late</v></c><c r="E1"><f>NOW()+2</f><v>7</v></c><c r="F1"><f t="array" ref="F1:G1">NOW()+{1,2}</f><v>8</v></c><c r="G1"><v>9</v></c></row></sheetData>"#)
+    });
+    let mut book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    enter(&mut book, at(s, "A1"), "6");
+    enter(&mut book, at(s, "E1"), "=NOW()+3");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"<c r="B1"><f>A1*2</f><v>12</v></c>"#), "{xml}");
+    assert!(xml.contains(r#"<c r="C1"><f ca="1">NOW()</f><v>39028.65611909722</v></c>"#), "{xml}");
+    assert!(xml.contains(r#"<c r="D1" t="str"><f ca="1">IF(C1&gt;0,"late","early")</f><v>late</v></c>"#), "{xml}");
+    assert!(xml.contains(r#"<c s="1" r="E1"><f ca="1">NOW()+3</f></c>"#), "{xml}");
+    assert!(xml.contains(r#"<c r="F1"><f aca="1" ca="1" t="array" ref="F1:G1">NOW()+{1,2}</f><v>8</v></c><c r="G1"><v>9</v></c>"#), "{xml}");
+}
+
+/// Inserting a row keeps what doesn't stand in cells: tab colors, and the scenarios and watched cells of other sheets
+/// (they left the model with the first insertion, and the file with the next save).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e6b0j__an_inserted_row_keeps_tab_colors_and_other_sheets_records() {
+    let mut book = session(&calc_host::blank_package());
+    let add = calc_host::SheetChange::Add { name: "Other".into() };
+    assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: None, change: add })).accepted());
+    let bytes = package_with_part_from(&saved_bytes(&mut book), "xl/worksheets/sheet1.xml", |xml| {
+        let root = xml.find("<worksheet").unwrap();
+        let (head, rest) = xml.split_at(root + xml[root..].find('>').unwrap() + 1);
+        let rest = rest.replace("<sheetData/>", r#"<sheetData><row r="5"><c r="A5"><v>1</v></c></row></sheetData>"#);
+        format!(r#"{head}<sheetPr><tabColor rgb="FFFF0000"/></sheetPr>{rest}"#)
+    });
+    let other = existing_wire_support::parse_zip(&bytes)
+        .entries
+        .iter()
+        .map(|entry| entry.name.clone())
+        .find(|name| name.starts_with("xl/worksheets/") && name.ends_with(".xml") && name != "xl/worksheets/sheet1.xml")
+        .expect("the second sheet's part");
+    let bytes = package_with_part_from(&bytes, &other, |xml| {
+        xml.replace(
+            "<sheetData/>",
+            r#"<sheetData/><scenarios><scenario name="Best" count="1"><inputCells r="A5" val="2"/></scenario></scenarios><cellWatches><cellWatch r="B2"/></cellWatches>"#,
+        )
+    });
+    let mut book = session(&bytes);
+    let sheets: Vec<_> = book.host().sheets().iter().map(|sheet| sheet.id()).collect();
+    let red = book.host().model().definitions().tab_color(sheets[0]).cloned();
+    assert!(red.is_some());
+    let edit = AxisEdit::new(sheets[0], Axis::Rows, AxisChange::Insert, 2, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    let definitions = book.host().model().definitions().clone();
+    assert_eq!(definitions.tab_color(sheets[0]).cloned(), red);
+    assert!(definitions.scenarios(sheets[1]).is_some());
+    assert_eq!(definitions.watches(sheets[1]), [at(sheets[1], "B2")]);
+    let before = part_text(&bytes, &other);
+    let bytes = saved_bytes(&mut book);
+    assert_eq!(part_text(&bytes, &other), before);
+    let xml = part_text(&bytes, "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"<sheetPr><tabColor rgb="FFFF0000"/></sheetPr>"#), "{xml}");
+}
+
+/// A sheet takes another name, or goes, although its workbook has content no model record holds: only what names that
+/// very sheet stands in the way, and the message says what it is.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p__a_sheet_is_renamed_unless_unread_content_names_it() {
+    let package = |links: &str| {
+        let mut book = session(&calc_host::blank_package());
+        let add = calc_host::SheetChange::Add { name: "R&D's plan".into() };
+        assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: None, change: add })).accepted());
+        let links = links.to_owned();
+        package_with_part_from(&saved_bytes(&mut book), "xl/worksheets/sheet1.xml", move |xml| {
+            assert!(xml.contains("<sheetData/>"), "{xml}");
+            xml.replace("<sheetData/>", &format!("<sheetData/><hyperlinks>{links}</hyperlinks>"))
+        })
+    };
+    let outcome = |bytes: &[u8], change: calc_host::SheetChange| {
+        let mut book = session(bytes);
+        let sheet = book.host().sheets()[1].id();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: Some(sheet), change }));
+        if receipt.accepted() {
+            let saved = saved_bytes(&mut book);
+            session(&saved);
+            Ok(part_text(&saved, "xl/workbook.xml"))
+        } else {
+            Err(format!("{:?}", receipt.error))
+        }
+    };
+    let rename = || calc_host::SheetChange::Rename { name: "Plan".into() };
+    let first = r#"<hyperlink ref="A1" location="Sheet1!B2" display="back"/>"#;
+    assert!(outcome(&package(first), rename()).unwrap().contains(r#"name="Plan""#));
+    assert!(!outcome(&package(first), calc_host::SheetChange::Remove).unwrap().contains("plan"));
+    let second = r#"<hyperlink ref="A1" location="'r&amp;d''s PLAN'!B2" display="there"/>"#;
+    let refused = outcome(&package(second), rename()).unwrap_err();
+    assert!(refused.contains("a hyperlink on the sheet 'Sheet1' names it"), "{refused}");
+    assert!(outcome(&package(second), calc_host::SheetChange::Remove).is_err());
+}
+
+/// Some programs write a sheet's AutoFilter range with `$`, which Excel's own files don't have.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e6b0j__an_absolute_filter_range_opens() {
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
+        xml.replace("<sheetData/>", r#"<sheetData><row r="1"><c r="A1"><v>5</v></c></row><row r="2"><c r="A2"><v>6</v></c></row></sheetData><autoFilter ref="$A$1:$A$2"/>"#)
+    });
+    let book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    let filter = book.host().model().definitions().auto_filter(s).expect("the filter is read");
+    assert_eq!(filter.area.first(), at(s, "A1"));
+    assert_eq!(filter.area.last(), at(s, "A2"));
+}
+
 /// Replacing a refused formula with another refused formula must not write the old formula's file cache onto the
 /// new one when saving (rw12 finding 5, dc-iq8o8): the new formula has no cache of its own.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -34164,6 +34399,12 @@ fn dc_n9otb__second_save_keeps_the_unedited_refused_formulas_file_cache() {
 }
 
 /// Reopens `book` saved under the default policy.
+fn saved_bytes(book: &mut HostSession) -> Vec<u8> {
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).expect("saves");
+    saved
+}
+
 fn saved_and_reopened(book: &mut HostSession) -> HostSession {
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved)

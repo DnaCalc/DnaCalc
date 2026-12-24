@@ -3446,6 +3446,9 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     change(42, ModelChange::InsertPivotFrom { source: table.clone(), at: at_new, to: None }).unwrap();
     let last = ask(&connection, query::Summary);
     assert_eq!(ask(&connection, query::PivotAt { at: own(last.sheets[0].sheet) }).unwrap().source, Some(table));
+    change(43, ModelChange::DeletePivot { at: at_new }).unwrap();
+    assert_eq!(ask(&connection, query::PivotAt { at: at_new }), None);
+    assert!(change(44, ModelChange::DeletePivot { at: at_new }).is_err());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -11867,6 +11870,82 @@ fn dc_p1ef1__a_table_follows_a_paste_or_delete_over_several_of_its_edge_cells() 
     send(&host, 5, vec![ModelChange::ClearContents { areas: vec![area(13, 1, 13, 8)] }]);
     assert_eq!(totals(&host), (vec![None; 4], vec![None; 4]));
     assert_eq!(text(&host, 13, 4), "");
+}
+
+/// What is pasted into empty cells right under or beside a table joins it, as Microsoft's page "Resize a table by adding
+/// or removing rows and columns" describes: all rows of the paste, and none of its columns past the table's.
+#[test]
+/// Native-only: opens a workbook file.
+fn dc_p1ef1_5__a_table_takes_in_the_rows_and_columns_pasted_beside_it() {
+    let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+    let source = || Arc::new(MemorySource::new(include_bytes!("fixtures/jobs-list.xlsx").to_vec()));
+    let jobs = || SkinHost::new(HostSession::open(source(), &OpenPolicy::default(), options.clone()).unwrap());
+    let send = |host: &SkinHost, id: u64, changes: Vec<ModelChange>| {
+        let port = port(host);
+        let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, changes.into_iter().map(Change::Model).collect());
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+    };
+    let sheet = ask(&port(&jobs()), query::Summary).sheets[0].sheet;
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |top, left, bottom, right| Area(key(top, left), key(bottom, right));
+    let text = |host: &SkinHost, row, column| {
+        let cells = ask(&port(host), query::Cells { interest: Interest::Area(area(row, column, row, column)) }).cells;
+        cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    let end = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        let last = session.host().model().definitions().tables()[0].area.last();
+        (last.row(), last.column())
+    });
+    let undo = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    let pasted = |row, column, text: &str| ModelChange::PasteText { at: key(row, column), text: text.into() };
+    let copied = |host: &SkinHost, id, from: Area, to: Area, part, transpose| {
+        let port = port(host);
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: id, from }).unwrap();
+        let contents = PasteContents::Special { part, transpose, skip_blanks: false, arithmetic: None };
+        send(host, id, vec![ModelChange::PasteCopied { copy: id, to, contents }]);
+    };
+    assert_eq!(end(&jobs()), (12, 8));
+
+    // Texts of another program, three rows of two cells. The calculated column has its formula in each new row.
+    let host = jobs();
+    send(&host, 1, (13..16).flat_map(|row| [pasted(row, 1, "New"), pasted(row, 2, "Van Wyk")]).collect());
+    assert_eq!((end(&host), text(&host, 15, 1), text(&host, 15, 6)), ((15, 8), "New".into(), "0".into()));
+    undo(&host);
+    assert_eq!((end(&host), text(&host, 15, 1), text(&host, 15, 6)), ((12, 8), "New".into(), String::new()));
+    undo(&host);
+    assert_eq!(text(&host, 15, 1), "");
+
+    // Cells of the sheet, also turned, wider than the table, and with formats alone.
+    for (part, transpose, from, to, expected) in [
+        (PastePart::All, false, area(5, 1, 6, 8), area(13, 1, 13, 1), (14, 8)),
+        (PastePart::Values, false, area(5, 1, 6, 5), area(13, 4, 13, 4), (14, 8)),
+        (PastePart::All, true, area(20, 11, 20, 13), area(13, 1, 13, 1), (15, 8)),
+        (PastePart::Formats, false, area(5, 1, 6, 8), area(13, 1, 13, 1), (12, 8)),
+        (PastePart::Values, false, area(5, 1, 6, 2), area(14, 1, 14, 1), (12, 8)),
+        (PastePart::Values, false, area(5, 1, 6, 2), area(5, 9, 5, 9), (12, 10)),
+    ] {
+        let host = jobs();
+        send(&host, 1, (11..14).map(|column| pasted(20, column, "x")).collect());
+        copied(&host, 2, from, to, part, transpose);
+        assert_eq!(end(&host), expected, "{part:?} {from:?} {to:?}");
+    }
+
+    // Columns: the pasted headers name them, and a column without one gets a name.
+    let host = jobs();
+    send(&host, 1, vec![pasted(4, 9, "Phone"), pasted(5, 9, "1"), pasted(4, 10, ""), pasted(5, 10, "2"), pasted(5, 11, "3")]);
+    assert_eq!((end(&host), text(&host, 4, 9)), ((12, 11), "Phone".to_owned()));
+    let names = [text(&host, 4, 10), text(&host, 4, 11)];
+    assert_eq!(names, ["Column1", "Column2"]);
+
+    // Another cell in the new rows keeps the table as it is, and so does a paste over cells that held something.
+    let host = jobs();
+    send(&host, 1, vec![pasted(20, 3, "mine"), pasted(14, 5, "mine")]);
+    send(&host, 2, vec![pasted(13, 1, "a"), pasted(14, 1, "b")]);
+    assert_eq!(end(&host), (12, 8));
 }
 
 /// What a new row of the jobs list has of its columns' formats, as in Excel 16.0.20625 (24 December 2026): the format

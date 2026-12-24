@@ -1,0 +1,249 @@
+//! Where a package names a sheet in content that neither the model nor the writer changes (dc-1nbp.17, dc-971p).
+//!
+//! A rename or removal of a sheet rewrites the cells' formulas, defined names, tables, rules and chart series. What
+//! other parts say, such as the target of a shape's click or a control's linked cell, is kept as it was read. The edit
+//! is refused only where such content names the sheet itself.
+use std::collections::BTreeSet;
+
+use super::LoadedSheet;
+use crate::opc::{Package, TargetMode};
+use crate::xml::{XmlEvent, XmlPart};
+
+/// Relationships whose parts hold no reference to a sheet, or hold references the edit rewrites.
+const FOLLOWED: [&str; 24] = [
+    "calcChain", "chart", "chartColorStyle", "chartStyle", "chartsheet", "comments", "dialogsheet", "externalLink",
+    "image", "person", "pivotCacheRecords", "powerPivotData", "printerSettings", "rdRichValue", "sharedStrings",
+    "sheetMetadata", "styles", "table", "theme", "threadedComment", "vbaProject", "volatileDependencies", "worksheet",
+    "xlMacrosheet",
+];
+
+/// The elements of a worksheet whose references the edit rewrites, or that hold none.
+const REWRITTEN: [&str; 30] = [
+    "autoFilter", "brk", "colBreaks", "cols", "conditionalFormatting", "dataValidations", "dimension", "drawing",
+    "drawingHF", "headerFooter", "ignoredErrors", "legacyDrawing", "legacyDrawingHF", "mergeCells", "pageMargins",
+    "pageSetup", "phoneticPr", "picture", "printOptions", "protectedRanges", "rowBreaks", "sheetCalcPr", "sheetData",
+    "sheetFormatPr", "sheetPr", "sheetProtection", "sheetViews", "sortState", "tableParts", "worksheet",
+];
+
+/// Whether `text`, a formula or a target, names one of the sheets `names` in a reference.
+pub fn names_a_sheet(text: &str, names: &[String]) -> bool {
+    let text = text.to_lowercase();
+    names.iter().any(|name| {
+        let name = name.to_lowercase();
+        let quoted = name.replace('\'', "''");
+        !name.is_empty() && (named(&text, &name) || quoted != name && named(&text, &quoted))
+    })
+}
+
+fn named(text: &str, name: &str) -> bool {
+    text.match_indices(name).any(|(at, _)| {
+        let (before, after) = (&text[..at], &text[at + name.len()..]);
+        if before.chars().next_back().is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '.')) {
+            return false;
+        }
+        // `Sheet1!A1`, `'Sheet 1'!A1`, `Sheet1:Sheet3!A1`, and the attribute of a pivot table's source.
+        after.starts_with(['!', '\'', ':'])
+            || after.starts_with(['"'])
+                && before.strip_suffix('"').is_some_and(|before| before.trim_end().ends_with("sheet="))
+    })
+}
+
+/// The characters XML and a relationship's target hide: entities and percent signs.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let Some(end) = rest.char_indices().take(12).find(|(_, c)| *c == ';').map(|(end, _)| end) else {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        };
+        let entity = &rest[1..end];
+        let character = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            _ => entity
+                .strip_prefix("#x")
+                .map(|hex| u32::from_str_radix(hex, 16))
+                .or_else(|| entity.strip_prefix('#').map(str::parse))
+                .and_then(Result::ok)
+                .and_then(char::from_u32),
+        };
+        match character {
+            Some(character) => out.push(character),
+            None => out.push_str(&rest[..=end]),
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn without_percent(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let digits = (bytes[at] == b'%').then(|| text.get(at + 1..at + 3)).flatten();
+        match digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                at += 3;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn bytes_name(part: &str, bytes: &[u8], names: &[String]) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    if [".xml", ".vml", ".rels"].iter().any(|end| part.to_ascii_lowercase().ends_with(end)) {
+        return names_a_sheet(&plain(&text), names);
+    }
+    // A control's or an object's record, whose texts are of one or two bytes a character.
+    let wide = |from: usize| {
+        let units: Vec<u16> =
+            bytes[from.min(bytes.len())..].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+        String::from_utf16_lossy(&units)
+    };
+    names_a_sheet(&text, names) || names_a_sheet(&wide(0), names) || names_a_sheet(&wide(1), names)
+}
+
+/// The top elements of `xml` that `kept` accepts name one of `names`: the element's name.
+fn element_naming(xml: &XmlPart, names: &[String], kept: impl Fn(&str) -> bool) -> Result<Option<String>, ()> {
+    let mut reader = xml.reader();
+    if !matches!(reader.next_event(), Ok(Some(XmlEvent::Start(_)))) {
+        return Err(());
+    }
+    loop {
+        match reader.next_event().map_err(|_| ())? {
+            Some(XmlEvent::Start(element)) => {
+                let start = reader.span().0;
+                let end = reader.skip_element().map_err(|_| ())?;
+                if kept(&element.name.local)
+                    && names_a_sheet(&plain(&String::from_utf8_lossy(&xml.bytes()[start..end])), names)
+                {
+                    return Ok(Some(element.name.local.as_str().to_owned()));
+                }
+            }
+            Some(_) => {}
+            None => return Ok(None),
+        }
+    }
+}
+
+/// The records' description without the element that says where they come from.
+fn without_source(bytes: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(bytes);
+    match text.split_once("worksheetSource") {
+        Some((before, after)) => {
+            let after = after.split_once('>').map_or("", |(_, after)| after);
+            format!("{before}>{after}").into_bytes()
+        }
+        None => bytes.to_vec(),
+    }
+}
+
+/// What names one of `names` in the parts that `source` relates to, in words.
+fn related(
+    package: &Package,
+    source: &str,
+    names: &[String],
+    charts_unread: bool,
+    seen: &mut BTreeSet<String>,
+) -> Option<&'static str> {
+    let rels = package.relationships_of(Some(source))?;
+    for relationship in rels.items() {
+        let kind = relationship.kind.rsplit('/').next().unwrap_or("");
+        let what = match kind {
+            "hyperlink" => "a hyperlink",
+            "drawing" | "vmlDrawing" | "chartUserShapes" => "a drawing or a control",
+            "control" | "ctrlProp" | "activeXControlBinary" => "a control",
+            "oleObject" | "package" => "an embedded object",
+            "pivotTable" | "pivotCacheDefinition" => "a PivotTable",
+            "slicer" | "slicerCache" | "timeline" | "timelineCache" => "a slicer or a timeline",
+            "queryTable" | "connections" => "a data connection",
+            "chart" | "chartEx" => "a chart",
+            _ => "a part of the file",
+        };
+        if relationship.mode == TargetMode::External || relationship.target.starts_with('#') {
+            if names_a_sheet(&without_percent(&plain(&relationship.target)), names) {
+                return Some(what);
+            }
+            continue;
+        }
+        let Some(part) = relationship.resolved.as_deref() else {
+            continue;
+        };
+        if matches!(kind, "worksheet" | "chartsheet" | "dialogsheet" | "xlMacrosheet") || !seen.insert(part.to_owned()) {
+            continue;
+        }
+        if !FOLLOWED.contains(&kind) || kind == "chart" && charts_unread {
+            match package.read_part(part) {
+                // The source of a PivotTable's records follows the sheet, or is a sheet of another file.
+                Ok(bytes) if kind == "pivotCacheDefinition" && !bytes_name(part, &without_source(&bytes), names) => {}
+                Ok(bytes) if !bytes_name(part, &bytes, names) => {}
+                _ => return Some(what),
+            }
+        }
+        if let Some(found) = related(package, part, names, charts_unread, seen) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// What on `sheet` names one of the sheets `names` and would keep the old name, in words.
+pub(crate) fn on_sheet(
+    package: &Package,
+    sheet: &LoadedSheet,
+    // Whether the sheet has formulas that the model doesn't hold.
+    unread_formulas: bool,
+    names: &[String],
+) -> Option<&'static str> {
+    let part = sheet.part().name();
+    let unread_rules = sheet.conditional_formats().iter().any(|block| block.unread_container);
+    let Ok(xml) = package.read_xml(part) else {
+        return Some("a part of the file");
+    };
+    let kept = |name: &str| match name {
+        "conditionalFormatting" => unread_rules,
+        "sheetData" => unread_formulas,
+        name => !REWRITTEN.contains(&name),
+    };
+    match element_naming(&xml, names, kept) {
+        Ok(None) => {}
+        Ok(Some(element)) => {
+            return Some(match element.as_str() {
+                "hyperlinks" => "a hyperlink",
+                "conditionalFormatting" | "extLst" => "a rule or a sparkline",
+                "sheetData" => "a formula DNA Calc can't read",
+                "controls" | "oleObjects" => "a control",
+                "dataConsolidate" => "a consolidation",
+                _ => "a part of the file",
+            });
+        }
+        Err(()) => return Some("a part of the file"),
+    }
+    related(package, part, names, sheet.charts().unread != 0, &mut BTreeSet::new())
+}
+
+/// What outside the sheets names one of the sheets `names` and would keep the old name, in words.
+pub(crate) fn in_workbook(package: &Package, workbook: &str, names: &[String]) -> Option<&'static str> {
+    let Ok(xml) = package.read_xml(workbook) else {
+        return Some("a part of the file");
+    };
+    match element_naming(&xml, names, |name| !matches!(name, "sheets" | "definedNames")) {
+        Ok(None) => related(package, workbook, names, false, &mut BTreeSet::new()),
+        _ => Some("a setting of the workbook"),
+    }
+}

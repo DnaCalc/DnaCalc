@@ -4836,6 +4836,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
             Action::Wait(Check::Js("the Controls workbook opened", "document.querySelector('.dna-book-title')?.textContent === 'form-controls.xlsx'")),
+            // The workbook has no App yet, so the menu lists only the builder, which leads to the empty App.
+            Action::Click("[data-command='view.forms']"),
             Action::Click("[data-command='view.app']"),
             Action::Click("[data-command='app.draft-from-file']"),
             Action::Wait(Check::Rendered("[data-dnacalc=app-draft]", true)),
@@ -20815,7 +20817,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("", "\u{e015}"),
             Action::Wait(Check::Js("the first entry has the keys", "document.activeElement.dataset.node === 'views.classic'")),
             Action::KeyChord("", "\u{e010}"),
-            Action::Wait(Check::Js("End goes to the last entry", "document.activeElement.dataset.node === 'views.arrange'")),
+            Action::Wait(Check::Js("End goes to the last entry", "document.activeElement.dataset.node === 'views.customize'")),
             Action::KeyChord("", "\u{e011}"),
             Action::KeyChord("", "n"),
             Action::Wait(Check::Js("a letter finds the entry", "document.activeElement.dataset.node === 'views.notebook'")),
@@ -20867,20 +20869,22 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.arrange']"),
             Action::Wait(Check::Rendered("arrange-views", true)),
             Action::Keys("[id='arrange-map-up']", "\u{e007}"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Grid - Retro, Model map, Notebook")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "offers Retro Grid, Board, Model map, Notebook")),
             Action::Click("[id='arrange-classic-offer']"),
             Action::Wait(Check::Js("the keys are on the question", "document.activeElement?.id === 'arrange-ask'")),
-            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[2] === 'notebook' && window.__dnaProbe().arranging.asks === 'classic'")),
+            Action::Wait(Check::Js("the window is as it was", "window.__dnaProbe().arrangement.views[3] === 'notebook' && window.__dnaProbe().arranging.asks === 'classic'")),
             Action::Click("[data-arrange=replace]"),
-            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Grid - Retro")),
+            Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on Retro Grid")),
             Action::Keys("[id='arrange-notebook-down']", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
             Action::Wait(Check::Js("cancel kept what was there",
                 "window.__dnaProbe().arrangement.source === 'default' && window.__dnaProbe().view === 'classic'")),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.arrange']"),
             Action::Click("[data-arrange-preset='app-only']"),
             Action::Wait(Check::TextContains("[data-arrange=summary]", "opens on App and stays there")),
@@ -20889,6 +20893,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "window.__dnaProbe().view === 'app' && window.__dnaProbe().arrangement.views.join() === 'app'")),
             // The way back stays in the title bar.
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.arrange']"),
             Action::Click("[data-arrange-preset='reset']"),
             Action::Click("[data-command='arrange.apply']"),
@@ -21067,6 +21072,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("formula-bar", true)),
             // Beside a second view of the person's own, each has its own bars, and the menus are those of the one in use.
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-starter='excel-ribbon']"),
             Action::Click("[data-command='studio.try-on']"),
@@ -21238,6 +21244,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             // A copy of the ribbon under a name of its own, with its keys.
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.new']"),
             Action::Wait(Check::Js("Retro is chosen first", "document.querySelector('[data-starter=retro]').checked")),
             Action::Click("[data-starter='excel-ribbon']"),
@@ -21286,6 +21293,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"#)),
             // Blank grows a page.
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-starter='blank']"),
             Action::Click("[data-command='studio.try-on']"),
@@ -21307,12 +21315,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
             Action::Wait(Check::Js("the new page shows", "document.body.textContent.includes('The new page')")),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-command='studio.try-on']"),
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
             Action::Wait(Check::Rendered("[data-bar='custom.retro-2/formatting']", true)),
             // A second copy is as the first was.
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-starter='excel-ribbon']"),
             Action::Click("[data-command='studio.try-on']"),
@@ -21558,6 +21568,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A4]", "6")),
             Action::Click("[data-cell=A3]"),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.panels']"),
             Action::Click("[data-node='views.tool.formula-explorer']"),
             Action::Wait(Check::Text("explorer-caller", "Sheet1!A3")),
             Action::Wait(Check::Text("explorer-inputs", "Reads A1 = 1, A2 = 2")),
@@ -21716,6 +21727,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Upload("open-file", "docs/guide/skinning/examples/Loan.xlsx"),
             Action::Wait(Check::Text("[data-cell=B2]", "0.05")),
             Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-command='arrange.open']"),
             Action::Wait(Check::Js("Manage views takes files", "!!document.querySelector('[data-dnacalc=arrange-import]')")),
             Action::Upload("[data-dnacalc=arrange-import]", "docs/guide/skinning/examples/loan-desk.dnaview.json"),
@@ -21819,7 +21831,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("[data-field='dv.error-message']", "From 1 to 10 only."),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
-            // The empty App leads to its page in Forms maker.
+            // The builder leads to the empty App, and the empty App to its page in the builder.
+            Action::Click("[data-command='view.forms']"),
             Action::Click("[data-command='view.app']"),
             Action::Click("[data-dnacalc=create-app]"),
             Action::Wait(Check::Js("Forms maker has the new page", "__dnaProbe().view === 'forms' && !!document.querySelector('[data-command=\"forms.title\"]')")),
@@ -22594,6 +22607,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=A1]", true)),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-starter='agentic']"),
             Action::Click("[data-command='studio.try-on']"),
@@ -22668,6 +22682,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 return true;
             })()"#)),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-starter='agentic']"),
             Action::Click("[data-command='studio.try-on']"),
@@ -22912,6 +22927,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-starter='excel-ribbon']"),
             Action::Wait(Check::Rendered("[data-dnacalc=include-excel-customizations]", true)),
@@ -23515,6 +23531,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "=ROW()\u{e007}"),
             Action::WaitWorkbook(Check::Text("[data-cell=C4]", "4")),
             Action::Wait(Check::Text("[data-cell=C2]", "2")),
+            // Cells pasted beside it join it too.
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "\u{e008}\u{e015}\u{e000}"),
+            Action::Keys("grid", "\u{e009}c\u{e000}"),
+            Action::Click("[data-cell=D2]"),
+            Action::Keys("grid", "\u{e009}v\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=D3]", "3")),
+            Action::Wait(Check::TextContains("[data-cell=D1]", "Column3")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A5]", "c")],
     },
@@ -24097,6 +24121,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.new']"),
             Action::Click("[data-starter='excel-ribbon']"),
             Action::Wait(Check::Rendered("[data-dnacalc=include-excel-customizations]", true)),
@@ -24905,7 +24930,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::UploadDownloadsTo(&["Twice.xlam"], "add-in-file"),
             Action::Wait(Check::Rendered("[data-add-in=Twice][data-state=Failed]", true)),
             Action::Wait(Check::TextContains("[data-error]", "Macro security is Off")),
-            Action::Click("dialog-cancel"),
+            // Each pixel of a form is one of the screen, and its letters have the edges of the page's own text.
+            Action::Wait(Check::Js("the form stands on whole pixels", "(() => {
+                const canvas = document.querySelector('[data-dialog=add-ins] canvas'), at = canvas.getBoundingClientRect();
+                const whole = place => Math.abs(place * devicePixelRatio - Math.round(place * devicePixelRatio)) < 0.05;
+                return !canvas.getContext('2d').getContextAttributes().alpha && whole(at.left) && whole(at.top)
+                    && Math.abs(at.width * devicePixelRatio - canvas.width) < 0.05
+                    && Math.abs(at.height * devicePixelRatio - canvas.height) < 0.05;
+            })()")),
+            Action::KeyChord("", "\u{e00c}"),
             Action::Wait(Check::Absent("dialog")),
             Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
             Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
@@ -26190,6 +26223,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("dialog")),
             Action::WaitWorkbook(Check::Text("[data-cell=D7]", "40")),
             Action::Wait(Check::Text("[data-cell=A3]", "Sum of Amount")),
+            // Off the worksheet, and back.
+            Action::ContextClick("[data-cell=A3]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-delete']"),
+            Action::WaitWorkbook(Check::Text("[data-cell=D7]", "")),
+            Action::Wait(Check::Text("[data-cell=A3]", "")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=D7]", "40")),
         ],
         checks: &[Check::Text("[data-cell=C6]", ""), Check::Value("name-box", "A3"), Check::Absent("[data-dnacalc=refusal]")],
     },
@@ -26290,15 +26330,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     },
     // dc-1eqyi: a view that came with DNA Calc is changed in place, and Manage views brings it back.
     Case {
-        name: "Grid - Retro is changed in place, Manage views says so, and Undo customization brings it back at Apply",
+        name: "Retro Grid is changed in place, Manage views says so, and Undo customization brings it back at Apply",
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-node='views']"),
-            Action::Wait(Check::Js("Apps stand under their own heading, after the views",
-                "(() => { const all = [...document.querySelectorAll('.dna-view-menu [role=menu] *')].filter(e => !e.children.length).map(e => e.textContent.trim()); \
+            Action::Wait(Check::Js("the views stand first, a line parts them from the App builder, there are no headings and no keys beside a view",
+                "(() => { const menu = document.querySelector('.dna-view-menu [role=menu]'); \
+                 const all = [...menu.querySelectorAll('*')].filter(e => !e.children.length).map(e => e.textContent.trim()).filter(text => text); \
                  const at = text => all.indexOf(text); \
-                 return at('Views') >= 0 && at('Grid - Retro') === at('Grid') + 1 + (all[at('Grid') + 1] === 'Ctrl+Alt+1' ? 1 : 0) \
-                    && at('Apps in this workbook') > at('Model map') && at('App builder') > at('Apps in this workbook'); })()")),
+                 return at('Retro Grid') === at('Grid') + 1 && at('Board') === at('Grid') + 2 && at('App builder') > at('Model map') \
+                    && !!menu.querySelector('[role=separator]') && !all.includes('Views') && !all.includes('Apps in this workbook') && !all.includes('App') \
+                    && !all.some(text => /^(Ctrl\\+Alt|Alt\\+Shift)\\+\\d$/.test(text)) && at('Panels') > at('Side by side with') && at('Customize') > at('Panels'); })()")),
             Action::Click("[data-node='views.custom.retro']"),
             Action::Wait(Check::Rendered("[data-node='window']", true)),
             Action::Click("[data-node='views']"),
@@ -26319,6 +26361,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "window.__dnaProbe().view === 'custom.retro' && !document.querySelector(\"[data-node='window']\") && !!document.querySelector(\"[data-node='file']\") \
                  && window.__dnaProbe().arrangement.views[1] === 'custom.retro' && window.__dnaProbe().arrangement.views.filter(id => id.startsWith('custom.retro')).length === 1")),
             Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-node='views.arrange']"),
             Action::Wait(Check::Js("the row says customized", "window.__dnaProbe().arranging.rows.filter(row => row.customized).map(row => row.id).join() === 'custom.retro'")),
             Action::Wait(Check::TextContains("arrange-views", "customized")),
@@ -26343,6 +26386,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B2]", "6")),
             Action::Wait(Check::Text("[data-cell=B3]", "15")),
             Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
             Action::Click("[data-command='arrange.open']"),
             Action::Wait(Check::Js("Manage views takes files", "!!document.querySelector('[data-dnacalc=arrange-import]')")),
             Action::Upload("[data-dnacalc=arrange-import]", "apps/dna-calc-preview/tests/fixtures/names-page.dnaview.json"),
@@ -26660,8 +26704,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 /// case that reads it has it beside the grid.
 const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", r#"(() => {
     if (document.querySelector('[data-inspector-dock]')) return true;
-    const entry = document.querySelector("[data-node='views.tool.inspector.trace']");
-    (entry ?? document.querySelector("[data-dnacalc=view-menu] [data-node='views']")).click();
+    const shown = name => [...document.querySelectorAll(`[data-node='${name}']`)].find(e => e.getClientRects().length);
+    (shown('views.tool.inspector.trace') ?? shown('views.panels') ?? document.querySelector("[data-dnacalc=view-menu] [data-node='views']")).click();
     return false;
 })()"#));
 

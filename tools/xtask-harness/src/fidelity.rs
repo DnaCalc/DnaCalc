@@ -19,7 +19,14 @@
 //!      ones (but the two cells entered), and how many formula cells are saved with the value the
 //!      session calculated as their cached value.
 //!
-//!    The two saved packages are written to `<out>/packages/` for an Excel run that opens them
+//!    - *moved*, *sheets* and *formatted* saves: a session each, in which rows and columns are inserted
+//!      and deleted, sheets are added, renamed, moved and removed, or cells, rows and columns formatted.
+//!      A change that is refused is listed and the others are still made.
+//!
+//!      All saves are also compared with the opened package part by part (`parts` in the record,
+//!      `fidelity_parts.rs`): what was lost, added or changed, by part, element and attribute.
+//!
+//!    The saved packages are written to `<out>/packages/` for an Excel run that opens them
 //!    without repair.
 //! 4. **The summary.** `<out>/summary.json` and `<out>/summary.md`: the counts, refusals by reason
 //!    and differences by kind; each workbook's record is `<out>/workbooks/<name>.json`.
@@ -38,10 +45,10 @@
 //! Exit codes: 0 when the summary was written, whatever it says; 1 when it cannot be written; 2 on
 //! a usage error.
 
-use calc_host::value::{CellKey, MAX_COLUMNS, SheetId};
+use calc_host::value::{CellKey, GridArea, MAX_COLUMNS, SheetId};
 use calc_host::{
-    HostOptions, HostSession, HostState, MemorySource, ModelRoot, OpenPolicy, PackageRead,
-    ProjectedValue, ProjectionRequest, SavePolicy, SkinIntent, project,
+    Axis, AxisChange, AxisEdit, FormatPatch, HostOptions, HostSession, HostState, MemorySource, ModelRoot, OpenPolicy, PackageRead,
+    ProjectedValue, ProjectionRequest, SavePolicy, SheetChange, SkinIntent, WorkbookCommand, project,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -371,6 +378,9 @@ fn one(file: &Path, out: &Path, twins: bool) -> Result<(), String> {
                 &host,
                 &packages.join(saved_name(&name, "edited", macros)),
             );
+            for what in ["moved", "sheets", "formatted"] {
+                record[what] = changed(&bytes, &host, what, &packages.join(saved_name(&name, what, macros)));
+            }
         }
     }
     record["total_s"] = json!(started.elapsed().as_secs_f64());
@@ -488,17 +498,27 @@ fn unchanged(bytes: &[u8], host: &HostState, path: &Path) -> Value {
     }
     let _ = fs::write(path, &saved);
     let opened = saved == bytes;
+    let parts = parts(bytes, &saved);
     match open(&saved) {
-        Err(e) => json!({"failure": format!("reopen: {e}"), "byte_equal": opened}),
+        Err(e) => json!({"failure": format!("reopen: {e}"), "byte_equal": opened, "parts": parts}),
         Ok(again) => {
             let difference = model_difference(host.model(), again.model(), true);
             json!({
                 "byte_equal": opened,
+                "parts": parts,
                 "model_equal": difference.is_none(),
                 "difference": difference.map(|(kind, detail)| json!({"kind": kind, "detail": detail})),
             })
         }
     }
+}
+
+/// What the save changed in the package ([`crate::fidelity_parts`]).
+fn parts(opened: &[u8], saved: &[u8]) -> Value {
+    if opened == saved {
+        return json!({});
+    }
+    crate::fidelity_parts::differences(opened, saved).map_or_else(|why| json!({"failure": why}), |found| json!(found))
 }
 
 /// The cells the edit enters: two cells right of the first visible sheet's used area (below it
@@ -580,9 +600,10 @@ fn edited(bytes: &[u8], host: &HostState, path: &Path) -> Value {
         return json!({"failure": format!("save: {e}"), "recalc_s": recalc_s});
     }
     let _ = fs::write(path, &saved);
+    let parts = parts(bytes, &saved);
     let again = match open(&saved) {
         Ok(again) => again,
-        Err(e) => return json!({"failure": format!("reopen: {e}"), "recalc_s": recalc_s}),
+        Err(e) => return json!({"failure": format!("reopen: {e}"), "recalc_s": recalc_s, "parts": parts}),
     };
     let difference = model_difference(session.host().model(), again.model(), false);
     let formats = formats_difference(host, &again, &[value_at, formula_at]);
@@ -590,11 +611,104 @@ fn edited(bytes: &[u8], host: &HostState, path: &Path) -> Value {
     json!({
         "cells": [format!("{}{}", letters(value_at.column()), value_at.row()), format!("{}{}", letters(formula_at.column()), formula_at.row())],
         "recalc_s": recalc_s,
+        "parts": parts,
         "model_equal": difference.is_none(),
         "difference": difference.map(|(kind, detail)| json!({"kind": kind, "detail": detail})),
         "formats_equal": formats.is_none(),
         "formats_difference": formats,
         "caches": caches,
+    })
+}
+
+/// The changes of the save `what`, on the first visible worksheet: rows and columns inserted and deleted,
+/// sheets added, renamed, copied, moved and removed, or cells, rows and columns formatted.
+fn changes(host: &HostState, what: &str) -> Vec<(&'static str, SkinIntent)> {
+    let Some((sheet, ..)) = edit_cells(host) else {
+        return Vec::new();
+    };
+    let axis = |axis, change, first| SkinIntent::EditAxis(AxisEdit::new(sheet, axis, change, first, 1).expect("inside the grid"));
+    let tab = |sheet, change| SkinIntent::Command(WorkbookCommand::Sheet { sheet, change });
+    let area = |a: (u32, u32), b: (u32, u32)| {
+        GridArea::new(CellKey::new(sheet, a.0, a.1).unwrap(), CellKey::new(sheet, b.0, b.1).unwrap()).unwrap()
+    };
+    let band = |rows, first, size: Option<f64>, hidden| {
+        SkinIntent::Command(WorkbookCommand::AxisFormat { sheet, rows, first, count: 1, size_bits: size.map(f64::to_bits), hidden })
+    };
+    match what {
+        "moved" => vec![
+            ("insert a row", axis(Axis::Rows, AxisChange::Insert, 3)),
+            ("insert a column", axis(Axis::Columns, AxisChange::Insert, 2)),
+            ("delete a row", axis(Axis::Rows, AxisChange::Delete, 6)),
+            ("delete a column", axis(Axis::Columns, AxisChange::Delete, 4)),
+        ],
+        "sheets" => {
+            let last = host.sheets().last().filter(|last| last.id() != sheet).map(|last| last.id());
+            let mut list = vec![
+                ("add a sheet", tab(None, SheetChange::Add { name: "Added & new".into() })),
+                ("rename a sheet", tab(Some(sheet), SheetChange::Rename { name: "It's renamed".into() })),
+                ("move a sheet", tab(Some(sheet), SheetChange::Move { position: 1 })),
+            ];
+            list.extend(last.map(|last| ("remove a sheet", tab(Some(last), SheetChange::Remove))));
+            list
+        }
+        _ => vec![
+            (
+                "format cells",
+                SkinIntent::Command(WorkbookCommand::FormatCells {
+                    areas: vec![area((2, 1), (4, 3))],
+                    patch: FormatPatch {
+                        number_format: Some("0.00 \"kg\"".into()),
+                        horizontal: Some("center".into()),
+                        bold: Some(true),
+                        font_color: Some("FF0000".into()),
+                        fill: Some("FFFF00".into()),
+                        ..FormatPatch::default()
+                    },
+                }),
+            ),
+            ("size a row", band(true, 2, Some(33.0), None)),
+            ("hide a row", band(true, 5, None, Some(true))),
+            ("size a column", band(false, 1, Some(20.0), None)),
+            ("hide a column", band(false, 5, None, Some(true))),
+        ],
+    }
+}
+
+/// One session's changes ([`changes`]) saved and opened again. What a change was refused for is listed; the
+/// others are still made.
+fn changed(bytes: &[u8], host: &HostState, what: &str, path: &Path) -> Value {
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
+    let mut session = match HostSession::open(source, &OpenPolicy::default(), HostOptions::default()) {
+        Ok(session) => session,
+        Err(e) => return json!({"failure": format!("session: {e}")}),
+    };
+    let mut refused = BTreeMap::new();
+    for (name, intent) in changes(host, what) {
+        let receipt = session.dispatch(intent);
+        if !receipt.accepted() {
+            refused.insert(name, clip(&format!("{:?}", receipt.error)));
+        }
+    }
+    let receipt = session.dispatch(SkinIntent::Recalculate);
+    if !receipt.accepted() {
+        return json!({"failure": format!("recalculate: {:?}", receipt.error), "refused": refused});
+    }
+    let mut saved = Vec::new();
+    if let Err(e) = session.save(&SavePolicy::default(), &mut saved) {
+        return json!({"failure": format!("save: {e}"), "refused": refused});
+    }
+    let _ = fs::write(path, &saved);
+    let parts = parts(bytes, &saved);
+    let again = match open(&saved) {
+        Ok(again) => again,
+        Err(e) => return json!({"failure": format!("reopen: {e}"), "refused": refused, "parts": parts}),
+    };
+    let difference = model_difference(session.host().model(), again.model(), false);
+    json!({
+        "refused": refused,
+        "parts": parts,
+        "model_equal": difference.is_none(),
+        "difference": difference.map(|(kind, detail)| json!({"kind": kind, "detail": detail})),
     })
 }
 
@@ -607,21 +721,32 @@ fn model_difference(a: &ModelRoot, b: &ModelRoot, revision: bool) -> Option<(Str
             format!("{:?} and {:?}", a.revision(), b.revision()),
         ));
     }
-    if a.sheets() != b.sheets() {
-        return Some((
-            "sheets".to_owned(),
-            format!("{:?}\n{:?}", a.sheets(), b.sheets()),
-        ));
+    // Sheets are compared by their place: a session that added or removed one numbers them otherwise.
+    let shown = |root: &ModelRoot| -> Vec<String> {
+        root.sheets()
+            .iter()
+            .map(|entry| format!("{:?} {:?} {:?}", entry.name(), entry.visibility(), entry.kind()))
+            .collect()
+    };
+    if shown(a) != shown(b) {
+        return Some(("sheets".to_owned(), format!("{:?}\n{:?}", shown(a), shown(b))));
     }
-    for entry in a.sheets() {
-        let cells = |root: &ModelRoot| -> BTreeMap<CellKey, calc_host::CellInput> {
-            root.sheet_cells(entry.id())
+    let placed = |root: &ModelRoot, text: String| {
+        root.sheets().iter().enumerate().fold(text, |text, (place, entry)| {
+            text.replace(&format!("{:?}", entry.id()), &format!("sheet {place}"))
+        })
+    };
+    for (entry, other) in a.sheets().iter().zip(b.sheets()) {
+        let cells = |root: &ModelRoot, sheet: SheetId| -> BTreeMap<CellKey, calc_host::CellInput> {
+            root.sheet_cells(sheet)
                 .into_iter()
                 .flatten()
-                .map(|(at, input)| (at, input.clone()))
+                .map(|(at, input)| {
+                    (CellKey::new(entry.id(), at.row(), at.column()).expect("a cell of the sheet"), input.clone())
+                })
                 .collect()
         };
-        let (x, y) = (cells(a), cells(b));
+        let (x, y) = (cells(a, entry.id()), cells(b, other.id()));
         if x != y {
             let first = x
                 .iter()
@@ -697,15 +822,17 @@ fn model_difference(a: &ModelRoot, b: &ModelRoot, revision: bool) -> Option<(Str
             format!("{:?}", db.workbook_name()),
         ),
     ];
+    let same_ids = a.sheets().iter().map(|s| s.id()).eq(b.sheets().iter().map(|s| s.id()));
     for (kind, x, y) in parts {
+        let (x, y) = if same_ids { (x, y) } else { (placed(a, x), placed(b, y)) };
         if x != y {
             return Some((kind.to_owned(), clip(&format!("{x}\n{y}"))));
         }
     }
-    if da.cell_formats().ne(db.cell_formats()) {
+    if same_ids && da.cell_formats().ne(db.cell_formats()) {
         return Some(("formats".to_owned(), String::new()));
     }
-    if a.layout() != b.layout() {
+    if same_ids && a.layout() != b.layout() {
         return Some(("layout".to_owned(), String::new()));
     }
     None

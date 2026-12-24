@@ -191,27 +191,12 @@ pub(crate) fn read(xml: &XmlPart, geometry: &mut SheetGeometry) -> Result<(), Lo
     let mut layouts = AxisLayouts::default();
     geometry.add_to_model(sheet, &mut layouts);
     for axis in [Axis::Rows, Axis::Columns] {
-        let markers: Vec<_> = match axis {
-            Axis::Rows => geometry
-                .rows
-                .iter()
-                .filter(|(_, f)| f.collapsed)
-                .map(|(i, _)| *i)
-                .collect(),
-            Axis::Columns => geometry
-                .columns
-                .iter()
-                .filter(|f| f.collapsed)
-                .flat_map(|f| f.first..=f.last)
-                .collect(),
-        };
-        geometry.outline_unsupported |= markers
-            .into_iter()
-            .any(|i| layouts.get(sheet, axis, i).collapsed() == 0)
-            || layouts
-                .outline_groups(sheet, axis)
-                .iter()
-                .any(|g| g.summary < 1 || g.summary > axis.size());
+        // A `collapsed` mark on a row or column that sums up no hidden group says nothing the model holds: some programs
+        // put it on every column (Apache POI, EPPlus). It stays in the file until the row or column is changed.
+        geometry.outline_unsupported |= layouts
+            .outline_groups(sheet, axis)
+            .iter()
+            .any(|g| g.summary < 1 || g.summary > axis.size());
     }
     Ok(())
 }

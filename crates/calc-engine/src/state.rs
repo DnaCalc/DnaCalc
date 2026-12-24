@@ -254,7 +254,12 @@ pub(crate) struct Bindings {
     /// Slots whose current binding may call WEEKNUM or ISOWEEKNUM, data tables included (their
     /// cells run other formulas): a pass's WEEKNUM state is known only to a formula alone here.
     week_slots: BTreeSet<u32>,
+    /// The formulas that can spill, by column, found on first use and dropped when one changes.
+    spill_columns: std::sync::OnceLock<SpillColumns>,
 }
+
+/// The formulas that can spill, by sheet and column, each column's from the top.
+type SpillColumns = BTreeMap<(SheetId, u32), Vec<(u32, NodeId)>>;
 
 impl Bindings {
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&NodeId, &Binding)> {
@@ -280,6 +285,45 @@ impl Bindings {
         })
     }
 
+    /// The formulas whose spill could reach a blank of `region`, in the order of [`Self::spill_iter`]:
+    /// in each column up to the region's last, those beside it and the nearest at or above its first
+    /// row. One above that never can ([`crate::contract::potential_blank`]): the rectangle it would fill
+    /// holds the nearest one's own cell. Each blank read went through every such formula of the
+    /// workbook (dc-h25d7.6: 26,000).
+    pub(crate) fn spills_reaching(
+        &self,
+        region: GridArea,
+        anchor: impl Fn(NodeId) -> Option<CellKey>,
+    ) -> Vec<(NodeId, &Binding)> {
+        if self.spill_slots.is_empty() {
+            return Vec::new();
+        }
+        let columns = self.spill_columns.get_or_init(|| {
+            let mut columns = SpillColumns::new();
+            for (node, _) in self.spill_iter() {
+                if let Some(at) = anchor(*node) {
+                    columns.entry((at.sheet(), at.column())).or_default().push((at.row(), *node));
+                }
+            }
+            columns.values_mut().for_each(|column| column.sort_unstable());
+            columns
+        });
+        let (sheet, first, last) = (region.sheet(), region.first(), region.last());
+        let mut found = Vec::new();
+        for (_, column) in columns.range((sheet, 1)..=(sheet, last.column())) {
+            let from = column.partition_point(|(row, _)| *row <= first.row()).saturating_sub(1);
+            let to = column.partition_point(|(row, _)| *row <= last.row());
+            found.extend(column[from.min(to)..to].iter().map(|(_, node)| *node));
+        }
+        found.sort_unstable_by_key(|node| node.slot());
+        found.into_iter().filter_map(|node| Some((node, self.get(&node)?))).collect()
+    }
+
+    /// The nodes' anchors moved.
+    pub(crate) fn anchors_moved(&mut self) {
+        self.spill_columns.take();
+    }
+
     /// Whether `node` is the only bound formula that may call WEEKNUM or ISOWEEKNUM (dc-amhpx):
     /// no other call of them runs in its calculation pass.
     pub(crate) fn alone_with_week(&self, node: &NodeId) -> bool {
@@ -297,8 +341,9 @@ impl Bindings {
         }
         if matches!(binding, Binding::Placed(_, ArrayRole::Spill)) {
             self.spill_slots.insert(node.slot());
-        } else {
-            self.spill_slots.remove(&node.slot());
+            self.spill_columns.take();
+        } else if self.spill_slots.remove(&node.slot()) {
+            self.spill_columns.take();
         }
         let week = match &binding {
             Binding::Placed(instance, _) => instance
@@ -320,7 +365,9 @@ impl Bindings {
         if let Some(entry) = self.slots.get_mut(node.slot() as usize)
             && entry.as_ref().is_some_and(|(held, _)| held == node)
         {
-            self.spill_slots.remove(&node.slot());
+            if self.spill_slots.remove(&node.slot()) {
+                self.spill_columns.take();
+            }
             self.week_slots.remove(&node.slot());
             *entry = None;
         }
@@ -369,8 +416,8 @@ pub struct EngineState {
     /// use the graph's invalidation and publication candidates instead of a workbook scan.
     pub(crate) certificate_watch: BTreeSet<NodeId>,
     /// The file cache a formula had when its recalculation was refused: kept for Save only, as the cell's cache with
-    /// its file provenance. It is never read as calculated (dc-e6b0j).
-    pub(crate) refused_file_caches: BTreeMap<NodeId, FileCached>,
+    /// its file provenance, and the values its array filled. It is never read as calculated (dc-e6b0j).
+    pub(crate) refused_file_caches: BTreeMap<NodeId, (FileCached, Option<Spill>)>,
     /// Topic to the nodes whose published result stamp read it (dc-snz.23.2). Entries are added
     /// when a result is published and verified against the current stamp when used, so a node
     /// that no longer reads the topic is dropped lazily and never dirtied.
@@ -597,6 +644,7 @@ impl EngineState {
         })
     }
     pub(crate) fn publish_result(&mut self, node: NodeId, at: CellKey, result: FormulaResult) {
+        let array = self.cached_arrays.remove(at);
         let group = self.result_group(node, at);
         let watch = result.stamp().is_some_and(|stamp| {
             !stamp.reads.absences.is_empty()
@@ -624,7 +672,7 @@ impl EngineState {
                 // replaced formula's (rw12 finding 5, dc-iq8o8).
                 match self.results.of(node) {
                     Some(FormulaResult::FileCached(cache)) if !self.entered.contains(&node) => {
-                        self.refused_file_caches.insert(node, cache.clone());
+                        self.refused_file_caches.insert(node, (cache.clone(), array));
                     }
                     // Refused again with no edit in between: the cache the first refusal kept stays (rw13 finding 1).
                     Some(FormulaResult::NotModeled { .. }) if !self.entered.contains(&node) => {}
@@ -1431,9 +1479,24 @@ impl EngineState {
             return None;
         }
         match self.results.of(node)? {
-            FormulaResult::NotModeled { .. } => self.refused_file_caches.get(&node),
+            FormulaResult::NotModeled { .. } => self.refused_file_caches.get(&node).map(|(cache, _)| cache),
             _ => None,
         }
+    }
+
+    /// The values the file held for an array formula that isn't calculated, for Save: as [`Self::cached_array`] while
+    /// the file's values still show, or as [`Self::refused_file_cache`] once the calculation was refused.
+    pub fn uncalculated_file_array(&self, anchor: CellKey) -> Option<Spill> {
+        let node = self.node_at(anchor)?;
+        if self.entered.contains(&node) {
+            return None;
+        }
+        let array = match self.results.of(node)? {
+            FormulaResult::FileCached(_) => self.cached_arrays.get(anchor),
+            FormulaResult::NotModeled { .. } => self.refused_file_caches.get(&node)?.1.as_ref(),
+            FormulaResult::Calculated { .. } => None,
+        }?;
+        array.moved_to(anchor)
     }
 
     /// A local obligation, including Manual range demand retained for the next command.
@@ -2014,6 +2077,12 @@ impl EngineState {
         self.plans.stats()
     }
 
+    /// [`Bindings::spills_reaching`].
+    pub(crate) fn spills_reaching(&self, region: GridArea) -> Vec<(NodeId, &Binding)> {
+        self.bindings
+            .spills_reaching(region, |node| self.node(node).map(|record| record.anchor()))
+    }
+
     /// The nodes anchored inside `area`, each once, in no particular order: for an area taller
     /// than it is wide, found column by column ([`AnchorIndex::in_columns`]), otherwise by ranging
     /// over the anchors in cell order between its corners.
@@ -2227,6 +2296,7 @@ impl EngineState {
             self.by_anchor.insert(at, node);
         }
         self.anchor_index = AnchorIndex::build(&self.by_anchor);
+        self.bindings.anchors_moved();
         self.anchor_epoch = self
             .anchor_epoch
             .checked_add(1)

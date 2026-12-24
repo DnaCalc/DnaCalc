@@ -449,7 +449,7 @@ impl Mounts {
 /// 2026-12-24, and Forms maker is the App builder since that day: change them here and nowhere else. A view whose own title has changed keeps that title.
 pub fn shown_name(id: &str, title: &str) -> String {
     const TRIAL: [(&str, &str, &str); 3] =
-        [("classic", "Classic", "Grid"), ("custom.retro", "Retro", "Grid - Retro"), ("forms", "Forms maker", "App builder")];
+        [("classic", "Classic", "Grid"), ("custom.retro", "Retro", "Retro Grid"), ("forms", "Forms maker", "App builder")];
     match TRIAL.iter().find(|(known, was, _)| *known == id && *was == title) {
         Some((.., name)) => (*name).to_owned(),
         None => title.to_owned(),

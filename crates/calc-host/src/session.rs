@@ -1817,15 +1817,15 @@ impl HostSession {
         )
     }
 
-    /// Let the table beside `at` take in the row or column of that cell, which held nothing before it was typed in
-    /// (Excel's table AutoExpansion). It is a step of its own in the history after the typing, told by `entry`.
+    /// Let the table beside `entered` take in the rows or columns of those cells, which held nothing before they were
+    /// typed or pasted (Excel's table AutoExpansion). It is a step of its own in the history after the typing, told by `entry`.
     pub fn dispatch_table_growth(
         &mut self,
-        at: CellKey,
+        entered: GridArea,
         entry: calc_session_types::HistoryEntry,
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
-        self.grow_table(at, Some(entry), typed)
+        self.grow_table(entered, Some(entry), typed)
     }
 
     /// Fill the table column of `at` with the formula just entered there, where Excel does. It is a step of its own in
@@ -1859,22 +1859,25 @@ impl HostSession {
 
     fn grow_table(
         &mut self,
-        at: CellKey,
+        entered: GridArea,
         entry: Option<calc_session_types::HistoryEntry>,
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
         // A new column takes its name from what its header cell shows, so a formula typed there is calculated first
         // (dc-v3ikr.13).
-        if crate::tables::beside(&self.host, at).is_some_and(|table| table.area.first().row() == at.row()) {
-            while matches!(self.host.model().cell(at), Some(calc_doc_model::CellInput::Formula(_)))
-                && self.host.engine.result(at).is_none()
+        let top = entered.first();
+        if crate::tables::beside(&self.host, entered).is_some_and(|(table, _)| table.area.first().row() == top.row()) {
+            let waits = |host: &HostState| (top.column()..=entered.last().column())
+                .filter_map(|column| CellKey::new(top.sheet(), top.row(), column).ok())
+                .any(|at| matches!(host.model().cell(at), Some(calc_doc_model::CellInput::Formula(_))) && host.engine.result(at).is_none());
+            while waits(&self.host)
                 && self.host.has_pending_calculation()
                 && !matches!(typed.recalc, Some(HostProgress::Waiting { .. } | HostProgress::Failed(_)))
             {
                 self.recalculate(typed);
             }
         }
-        let edits = crate::tables::auto_expansion(&self.host, at)?;
+        let edits = crate::tables::auto_expansion(&self.host, entered)?;
         Some(self.follow_entry(edits, entry, typed))
     }
 
@@ -2091,7 +2094,7 @@ impl HostSession {
                         self.enter(typed.edits, &mut receipt)
                     });
                 if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
-                    let _ = self.grow_table(at, None, &mut receipt);
+                    let _ = self.grow_table(GridArea::cell(at), None, &mut receipt);
                 }
                 if done.is_ok() {
                     let _ = self.dispatch_column_fill(at, None, &mut receipt);

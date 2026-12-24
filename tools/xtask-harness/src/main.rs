@@ -126,6 +126,7 @@ mod bench;
 mod collation;
 #[cfg(not(target_arch = "wasm32"))]
 mod fidelity;
+mod fidelity_parts;
 // calc-oracle-excel, which the capture command calls, is not a dependency of a wasm32 build of
 // xtask (it refuses wasm32 itself), so neither is this command: such a build then fails through
 // xtask's own refusal alone, and compiles when that refusal is disabled.
