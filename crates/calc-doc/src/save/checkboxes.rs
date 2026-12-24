@@ -4,7 +4,7 @@
 //! and that at one of the type `Checkbox` (MS-XLSX 2.3.9). [`crate::load::checkboxes`] reads them.
 
 use super::{SaveRefusal, reader::Reader, text::RawTag};
-use crate::load::checkboxes::{COMPLEMENTS, Complements, MAPPED, NAMESPACE};
+use crate::load::checkboxes::{COMPLEMENTS, Complements, DIFFERENTIAL, MAPPED, NAMESPACE};
 use crate::xml::{XmlEvent, XmlPart};
 
 pub(super) const CONTENT_TYPE: &str = "application/vnd.ms-excel.featurepropertybag+xml";
@@ -27,6 +27,52 @@ fn bags(prefix: &str, first: usize) -> String {
          <{prefix}bag type=\"XFComplement\"><{prefix}bagId k=\"XFControls\">{}</{prefix}bagId></{prefix}bag>",
         first + 1
     )
+}
+
+/// The attribute without which Excel refuses the whole workbook (16.0.20625, 24 Dec 2026, dc-sdceu), although
+/// MS-XLSX 2.6.233 calls it unused.
+const REFERENCE: &str = "extRef";
+
+/// What Excel writes there in the list of complements of the kind `list`.
+fn reference(list: &str) -> Option<String> {
+    [COMPLEMENTS, DIFFERENTIAL].contains(&list).then(|| format!("{list}MapperExtRef"))
+}
+
+/// The part `xml` with [`REFERENCE`] in each list of complements that lacks it, as DNA Calc wrote them on 23 and 24
+/// December 2026. None where nothing is missing.
+pub(super) fn repaired(xml: &XmlPart) -> Result<Option<Vec<u8>>, SaveRefusal> {
+    let mut reader = Reader::new(xml);
+    let mut depth = 0;
+    let mut missing = Vec::new();
+    loop {
+        match reader.expect()? {
+            (XmlEvent::Start(element), span) => {
+                if depth == 1 && element.name.is(NAMESPACE, "bag") && element.attribute(REFERENCE).is_none() {
+                    missing.extend(element.attribute("type").and_then(reference).map(|reference| (span, reference)));
+                }
+                depth += 1;
+            }
+            (XmlEvent::End(_), _) => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if missing.is_empty() {
+        return Ok(None);
+    }
+    let (bytes, mut out, mut from) = (xml.bytes(), Vec::new(), 0);
+    for (span, reference) in missing {
+        let name = span.0 + 1 + RawTag::parse(&bytes[span.0..span.1]).qualified_name().len();
+        out.extend_from_slice(&bytes[from..name]);
+        out.extend_from_slice(format!(" {REFERENCE}=\"{reference}\"").as_bytes());
+        from = name;
+    }
+    out.extend_from_slice(&bytes[from..]);
+    Ok(Some(out))
 }
 
 /// The part `xml`, whose bags are `held`, with a checkbox added to the complements of the kind `list`, and that
@@ -82,8 +128,9 @@ pub(super) fn with_checkbox(xml: &XmlPart, held: &Complements, list: &str) -> Re
         }
         Some(_) => return Err(reader.invalid("the list of format complements is empty")),
         None => {
+            let reference = reference(list).unwrap_or_default();
             added.push_str(&format!(
-                "<{prefix}bag type=\"{list}\"><{prefix}a k=\"{MAPPED}\">{id}</{prefix}a></{prefix}bag>"
+                "<{prefix}bag type=\"{list}\" {REFERENCE}=\"{reference}\"><{prefix}a k=\"{MAPPED}\">{id}</{prefix}a></{prefix}bag>"
             ));
             0
         }
@@ -141,7 +188,24 @@ mod tests {
         assert_eq!(index, 0);
         let written = String::from_utf8(bytes).unwrap();
         assert!(written.ends_with(&format!(
-            "<bag type=\"{COMPLEMENTS}\"><a k=\"{MAPPED}\"><bagId>3</bagId></a></bag></FeaturePropertyBags>"
+            "<bag type=\"{COMPLEMENTS}\" extRef=\"XFComplementsMapperExtRef\"><a k=\"{MAPPED}\"><bagId>3</bagId></a></bag></FeaturePropertyBags>"
         )), "{written}");
+    }
+
+    /// dc-sdceu: the lists of a file that Excel refuses get what they lack, and one that has it stays as it is.
+    #[test]
+    fn lists_without_a_reference_get_the_one_that_excel_writes() {
+        let list = |kind: &str, more: &str| format!("<x:bag type=\"{kind}\"{more}><x:a k=\"{MAPPED}\"/></x:bag>");
+        let part_of = |first: &str, second: &str| part(format!(
+            "<x:FeaturePropertyBags xmlns:x=\"{NAMESPACE}\"><x:bag type=\"Checkbox\"/>{first}{second}</x:FeaturePropertyBags>"
+        ).into_bytes());
+        let whole = part_of(
+            &list(COMPLEMENTS, " extRef=\"XFComplementsMapperExtRef\""), &list(DIFFERENTIAL, " extRef=\"DXFComplementsMapperExtRef\""));
+        assert_eq!(repaired(&whole).unwrap(), None);
+        let bytes = repaired(&part_of(&list(COMPLEMENTS, ""), &list(DIFFERENTIAL, ""))).unwrap().unwrap();
+        let written = String::from_utf8(bytes.clone()).unwrap();
+        assert!(written.contains("<x:bag extRef=\"XFComplementsMapperExtRef\" type=\"XFComplements\">"), "{written}");
+        assert!(written.contains("<x:bag extRef=\"DXFComplementsMapperExtRef\" type=\"DXFComplements\">"), "{written}");
+        assert_eq!(repaired(&part(bytes)).unwrap(), None);
     }
 }

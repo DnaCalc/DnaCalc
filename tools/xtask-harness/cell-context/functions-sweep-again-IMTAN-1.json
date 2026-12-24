@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"sweep-again-IMTAN-1":{"names":{},"sheets":[{"cells":{"A1":"text:4/5"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=IMTAN(A1)","function":"IMTAN","id":"sweep-again-IMTAN-1 0000","layout":"sweep-again-IMTAN-1","layout_sha":"9bd547a96b464c637c4c072bd62084e2edf4e55ec2ad6d1ca4209acfefec8251"}
+]}
