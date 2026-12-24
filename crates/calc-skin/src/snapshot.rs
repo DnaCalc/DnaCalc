@@ -28,6 +28,8 @@ pub enum BindingValue {
     Rows(RowPage),
     Chart(ChartImage),
     Comparison(Option<NumericComparison>),
+    /// The value of a defined name that stands for no cell, read with `BindingKind::Value`.
+    Name(crate::DefinedNameValue),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

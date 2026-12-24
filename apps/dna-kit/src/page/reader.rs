@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use calc_skin::{BindingKind, BindingSnapshot, BindingValue, Bound};
+use calc_skin::{BindingKind, BindingSnapshot, BindingValue, Bound, SourceRef};
 use leptos::prelude::*;
 
 use crate::{Live, Session};
@@ -19,6 +19,9 @@ pub(super) fn prose(
                 snapshot.with_value(|snapshot| match snapshot.get(bound, BindingKind::Value) {
                     Some(BindingValue::Cell(cell)) => view! {
                         <span class="dna-page-live-value">{super::shown_value(cell.clone(), Some(name))}</span>
+                    }.into_any(),
+                    Some(BindingValue::Name(value)) => view! {
+                        <span class="dna-page-live-value">{super::shown_name_value(value, Some(name))}</span>
                     }.into_any(),
                     _ => super::missing(),
                 })
@@ -57,6 +60,7 @@ fn chip(session: Session, label: String, bound: Bound) -> impl IntoView {
             }
             .into_any()
         }
+        Live::Ready(source @ SourceRef::Name { .. }) => super::named_value(session, source, Some(label.clone())),
         Live::Refused(_) | Live::Ready(_) => super::missing(),
         _ => view! { <small aria-busy="true">"Reading value…"</small> }.into_any(),
     };
