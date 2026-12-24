@@ -1,0 +1,39 @@
+{
+  "schema": "dna.view/1",
+  "id": "custom.rates",
+  "name": "Rates",
+  "stage": { "id": "main", "block": "page", "props": { "page": "rates" } },
+  "chrome": {
+    "toolbars": [
+      {
+        "id": "rates-tools",
+        "label": "Rates",
+        "items": [
+          { "id": "undo", "kind": "button", "label": "Undo", "command": "edit.undo" },
+          { "id": "classic", "kind": "button", "label": "Show the grid", "command": "view.classic" }
+        ]
+      }
+    ],
+    "status": [ "mode", "calculation", "notice" ]
+  },
+  "pages": {
+    "rates": {
+      "schema": "dna.page/1",
+      "title": "Rates",
+      "input": "live",
+      "root": {
+        "kind": "stack",
+        "children": [
+          { "kind": "part", "id": "rate", "component": "input", "props": { "label": "Rate" },
+            "bind": { "value": { "anchor": "00000000-0000-0000-0000-000000000001", "address": "Rate" } } },
+          { "kind": "part", "id": "owner", "component": "input", "props": { "label": "Owner" },
+            "bind": { "value": { "anchor": "00000000-0000-0000-0000-000000000004", "address": "Owner" } } },
+          { "kind": "part", "id": "tax", "component": "value", "props": { "label": "Tax in percent" },
+            "bind": { "value": { "anchor": "00000000-0000-0000-0000-000000000002", "address": "Tax" } } },
+          { "kind": "part", "id": "steps", "component": "value", "props": { "label": "Steps" },
+            "bind": { "value": { "anchor": "00000000-0000-0000-0000-000000000003", "address": "Steps" } } }
+        ]
+      }
+    }
+  }
+}
