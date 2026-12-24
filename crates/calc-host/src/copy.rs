@@ -40,7 +40,7 @@ use std::fmt;
 use std::sync::Arc;
 
 /// Why a copy made no edit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CopyRefusal {
     /// The affected workbook metadata cannot be copied or moved by this operation.
     Metadata(&'static str),
@@ -73,6 +73,10 @@ pub enum CopyRefusal {
         /// Anchor of the legacy array at the source.
         anchor: CellKey,
     },
+    /// A cut holds a part of a PivotTable, which moves only whole, with its report filters.
+    PartOfPivot,
+    /// A PivotTable cannot move to the target, with the reason.
+    Pivot(String),
     /// The cells captured for a cut have since changed.
     SourceChanged,
     /// Captured format definitions belong to another workbook or unsupported source records.
@@ -115,6 +119,10 @@ impl fmt::Display for CopyRefusal {
             Self::LegacyFill => f.write_str(
                 "fill from a legacy array is not modelled; copy its whole extent instead",
             ),
+            Self::PartOfPivot => f.write_str(
+                "We can't make this change for the selected cells because it will affect a PivotTable. Use the field list to change the report. If you are trying to insert or delete cells, move the PivotTable and try again.",
+            ),
+            Self::Pivot(reason) => f.write_str(reason),
             Self::SourceChanged => {
                 f.write_str("the cut source changed; cut it again before moving it")
             }
@@ -1039,12 +1047,13 @@ pub(crate) fn copy_edits(
 
 /// Under Manual calculation Excel places a copied or filled formula together with the value its source
 /// cell shows, stale or not (Excel 16.0.20625.20108, engine case manual-range-ops, states 3 to 6;
-/// dc-brv78). The source's published result, for each destination cell the source tiles onto.
+/// dc-brv78). The source's published result, for each destination cell the source tiles onto. A formula that spills
+/// comes with its first value, and with its spill when all of that is copied (dc-v3ikr.43).
 pub(crate) fn shown_values_of_sources(
     host: &HostState,
     from: GridArea,
     to: GridArea,
-) -> Vec<(CellKey, calc_engine::FormulaResult)> {
+) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
     use calc_engine::FormulaResult::{Calculated, FileCached};
     let (rows, columns) = (from.row_count(), from.column_count());
     // A single target cell takes the source's shape.
@@ -1053,9 +1062,10 @@ pub(crate) fn shown_values_of_sources(
     } else if to.row_count() % rows == 0 && to.column_count() % columns == 0 {
         (to.row_count(), to.column_count())
     } else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
     let mut held = Vec::new();
+    let mut spills = Vec::new();
     for row in 0..to_rows {
         for column in 0..to_columns {
             let source = CellKey::new(
@@ -1071,8 +1081,24 @@ pub(crate) fn shown_values_of_sources(
             let (Ok(source), Ok(at)) = (source, at) else {
                 continue;
             };
-            if host.engine.spill_covering(source).is_some() {
-                continue;
+            if let Some(spill) = host.engine.spill_covering(source).or(host.engine.cached_array_covering(source)) {
+                if spill.anchor() != source {
+                    // A part of an old array formula is copied as an array of its own, with the values it shows.
+                    let value = spill.value_at(source);
+                    let shown = match host.engine.result(spill.anchor()) {
+                        Some(Calculated { calculation, .. }) => {
+                            Some(Calculated { value: value.clone(), calculation: calculation.clone() })
+                        }
+                        Some(FileCached(cache)) => crate::save::cached(value)
+                            .map(|value| FileCached(calc_doc_model::FileCached::new(value, cache.source().clone()))),
+                        _ => None,
+                    };
+                    held.extend(shown.filter(|_| spill.is_fixed()).map(|shown| (at, shown)));
+                    continue;
+                }
+                if from.contains(spill.area().last()) {
+                    spills.extend(spill.moved_to(at));
+                }
             }
             if let Some(result @ (Calculated { .. } | FileCached(_))) =
                 host.engine.result(source)
@@ -1081,7 +1107,7 @@ pub(crate) fn shown_values_of_sources(
             }
         }
     }
-    held
+    (held, spills)
 }
 
 /// The shown values a sort moves with its formulas: the published result of each formula cell of the
@@ -1112,6 +1138,109 @@ pub(crate) fn shown_values_of_moved_rows(
         }
     }
     held
+}
+
+/// A cut moves every reference to the moved cells, in formulas outside the source as well.
+fn move_outside_references(
+    host: &HostState,
+    from: GridArea,
+    to: GridArea,
+    definitions: &calc_doc_model::Definitions,
+    edits: &mut Vec<CellEdit>,
+) {
+    let model = &host.model;
+    let target_cells: BTreeSet<CellKey> = edits
+        .iter()
+        .filter_map(|edit| match edit {
+            CellEdit::Set { at, .. } => Some(*at),
+            _ => None,
+        })
+        .collect();
+    for entry in model.sheets() {
+        for (at, input) in model.sheet_cells(entry.id()).into_iter().flatten() {
+            let CellInput::Formula(formula) = input else {
+                continue;
+            };
+            if from.contains(at) || to.contains(at) || target_cells.contains(&at) {
+                continue;
+            }
+            if let Some(moved) =
+                calc_engine::move_references(model, formula, at, from, to.first())
+            {
+                if let Some(array) = definitions
+                    .array_containing(at)
+                    .filter(|a| a.anchor() == at)
+                {
+                    edits.push(CellEdit::SetArray {
+                        array: *array,
+                        formula: moved,
+                    });
+                } else {
+                    edits.push(CellEdit::Set {
+                        at,
+                        input: CellInput::Formula(moved),
+                    });
+                }
+            }
+        }
+    }
+    // Definition edits rebind their graph users through scoped name watches.
+    let mut moved_names: Vec<(String, calc_doc_model::NameScope, String)> = Vec::new();
+    for name in definitions.name_table().definitions() {
+        if let Some(formula) =
+            calc_engine::move_name(model, &name.formula, name.scope, from, to.first())
+        {
+            moved_names.push((name.name.clone(), name.scope, formula.clone()));
+            edits.push(CellEdit::SetName {
+                name: name.name.clone(),
+                scope: name.scope,
+                formula: Some(formula),
+            });
+        }
+    }
+    // A formula moved to another sheet that uses a name scoped to its old sheet, without the
+    // sheet, takes the name with it: the target sheet is given a name of that scope with the
+    // same formula, unless it holds one already, as Excel does (Excel 16.0.20430, 2026-10-27:
+    // =LocalIn*2 moved from Data to Other kept its text and Other gained LocalIn =
+    // Data!$A$2; tests/fixtures/dc_gf0/cut-excel.json, local-name-to-other).
+    if from.sheet() != to.sheet() {
+        let source = calc_doc_model::NameScope::Sheet(from.sheet());
+        let target = calc_doc_model::NameScope::Sheet(to.sheet());
+        let moving: Vec<String> = model
+            .cells(from)
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, input)| match input {
+                CellInput::Formula(formula) => {
+                    Some(fold_defined_name(&formula.text().to_string_lossy()))
+                }
+                _ => None,
+            })
+            .collect();
+        for name in definitions
+            .name_table()
+            .definitions()
+            .filter(|name| name.scope == source)
+        {
+            let lower = fold_defined_name(&name.name);
+            let taken = definitions
+                .name_table()
+                .lookup(target, &name.name)
+                .is_some();
+            if taken || !moving.iter().any(|text| uses_name(text, &lower)) {
+                continue;
+            }
+            let formula = moved_names
+                .iter()
+                .find(|(moved, scope, _)| *scope == source && moved == &name.name)
+                .map_or_else(|| name.formula.clone(), |(_, _, formula)| formula.clone());
+            edits.push(CellEdit::SetName {
+                name: name.name.clone(),
+                scope: target,
+                formula: Some(formula),
+            });
+        }
+    }
 }
 
 fn copy_edits_from(
@@ -1192,6 +1321,10 @@ fn copy_edits_from(
         return Err(CopyRefusal::TooLarge {
             cells: to.cell_count(),
         });
+    }
+    if cut && let Some(mut edits) = crate::pivot::prepare_cut(host, from, to.first())? {
+        move_outside_references(host, from, to, source_model.definitions(), &mut edits);
+        return Ok(edits);
     }
     // The legacy arrays that lie in the source whole, and those with only a part in it.
     let definitions = source_model.definitions();
@@ -1606,100 +1739,8 @@ fn copy_edits_from(
             edits.push(edit);
         }
     }
-    // A cut moves every reference to the moved cells, in formulas outside the source as well.
     if cut {
-        let target_cells: BTreeSet<CellKey> = edits
-            .iter()
-            .filter_map(|edit| match edit {
-                CellEdit::Set { at, .. } => Some(*at),
-                _ => None,
-            })
-            .collect();
-        for entry in model.sheets() {
-            for (at, input) in model.sheet_cells(entry.id()).into_iter().flatten() {
-                let CellInput::Formula(formula) = input else {
-                    continue;
-                };
-                if from.contains(at) || to.contains(at) || target_cells.contains(&at) {
-                    continue;
-                }
-                if let Some(moved) =
-                    calc_engine::move_references(model, formula, at, from, to.first())
-                {
-                    if let Some(array) = definitions
-                        .array_containing(at)
-                        .filter(|a| a.anchor() == at)
-                    {
-                        edits.push(CellEdit::SetArray {
-                            array: *array,
-                            formula: moved,
-                        });
-                    } else {
-                        edits.push(CellEdit::Set {
-                            at,
-                            input: CellInput::Formula(moved),
-                        });
-                    }
-                }
-            }
-        }
-        // Definition edits rebind their graph users through scoped name watches.
-        let mut moved_names: Vec<(String, calc_doc_model::NameScope, String)> = Vec::new();
-        for name in definitions.name_table().definitions() {
-            if let Some(formula) =
-                calc_engine::move_name(model, &name.formula, name.scope, from, to.first())
-            {
-                moved_names.push((name.name.clone(), name.scope, formula.clone()));
-                edits.push(CellEdit::SetName {
-                    name: name.name.clone(),
-                    scope: name.scope,
-                    formula: Some(formula),
-                });
-            }
-        }
-        // A formula moved to another sheet that uses a name scoped to its old sheet, without the
-        // sheet, takes the name with it: the target sheet is given a name of that scope with the
-        // same formula, unless it holds one already, as Excel does (Excel 16.0.20430, 2026-10-27:
-        // =LocalIn*2 moved from Data to Other kept its text and Other gained LocalIn =
-        // Data!$A$2; tests/fixtures/dc_gf0/cut-excel.json, local-name-to-other).
-        if from.sheet() != to.sheet() {
-            let source = calc_doc_model::NameScope::Sheet(from.sheet());
-            let target = calc_doc_model::NameScope::Sheet(to.sheet());
-            let moving: Vec<String> = model
-                .cells(from)
-                .into_iter()
-                .flatten()
-                .filter_map(|(_, input)| match input {
-                    CellInput::Formula(formula) => {
-                        Some(fold_defined_name(&formula.text().to_string_lossy()))
-                    }
-                    _ => None,
-                })
-                .collect();
-            for name in definitions
-                .name_table()
-                .definitions()
-                .filter(|name| name.scope == source)
-            {
-                let lower = fold_defined_name(&name.name);
-                let taken = definitions
-                    .name_table()
-                    .lookup(target, &name.name)
-                    .is_some();
-                if taken || !moving.iter().any(|text| uses_name(text, &lower)) {
-                    continue;
-                }
-                let formula = moved_names
-                    .iter()
-                    .find(|(moved, scope, _)| *scope == source && moved == &name.name)
-                    .map_or_else(|| name.formula.clone(), |(_, _, formula)| formula.clone());
-                edits.push(CellEdit::SetName {
-                    name: name.name.clone(),
-                    scope: target,
-                    formula: Some(formula),
-                });
-            }
-        }
+        move_outside_references(host, from, to, definitions, &mut edits);
     }
     if spliced_table.cell_formats.len() != styles_before {
         // Replaces a restored-table edit, which the mixed table extends.

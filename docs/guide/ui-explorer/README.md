@@ -26,3 +26,13 @@ It needs Node and Playwright with Chromium (`NODE_PATH` must reach `playwright`)
 `parts.json` names a line of source for each part. When that line is gone the capture stops and says so. A scene or a button that cannot be captured also stops it.
 
 Add a scene in `lanes` in `capture.mjs`. Add a part in `parts.json`: `select` finds it in the page, `level` is `region`, `block`, `view` or `arrangement`.
+
+## Press everything
+
+`press-everything.mjs` is a check, not a part of the explorer. It opens every tab of Classic's ribbon and presses every button and menu entry, each on the same cell of the same workbook, and lists the ones that stop the page, report a fault or cannot be reached. It also lists the places that have no command yet.
+
+```
+node docs/guide/ui-explorer/press-everything.mjs http://127.0.0.1:8099/
+```
+
+All tabs take about ten minutes. Name tab ids to press only those, for example `r w` for Review and View.

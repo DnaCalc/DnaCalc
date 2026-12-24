@@ -1,4 +1,4 @@
-//! x87 hardware backend: the x87 instructions themselves, on x86_64.
+//! x87 hardware backend: the x87 instructions themselves, on x86_64 and 32-bit x86.
 //!
 //! # What this is
 //! The double-rounded binary operations (`add`, `sub`, `mul`, `div`, `recip`: one x87
@@ -17,7 +17,7 @@
 //!
 //! # Containment
 //! With `super::nt_chains`, this is the only place in the crate that emits x87 assembly. Every
-//! public entry point in [`super`] dispatches here on `x86_64` and to the software x87 elsewhere.
+//! public entry point in [`super`] dispatches here on x86 and to the software x87 elsewhere.
 
 use core::arch::asm;
 
@@ -518,15 +518,16 @@ pub(super) mod raw {
             $(#[$m])*
             pub fn $name(x: &Ext80, modulus: &Ext80, cw: u16) -> Ext80 {
                 let mut out = Ext80([0u8; 10]);
-                let mut cw_save: u16 = 0;
+                // The control word of the core and the one to restore: one register for both, as 32-bit x86 has few.
+                let mut words = [cw, 0u16];
                 // SAFETY: two pushes, both popped; the reduction loop repeats
                 // the instruction until status C2 clears (complete reduction),
                 // as the ISA requires for widely separated exponents. Clobbers
                 // ax (fnstsw) and flags (test).
                 unsafe {
                     asm!(
-                        "fnstcw word ptr [{save}]",
-                        "fldcw word ptr [{cw}]",
+                        "fnstcw word ptr [{words} + 2]",
+                        "fldcw word ptr [{words}]",
                         "fld tbyte ptr [{m}]",     // st0 = modulus
                         "fld tbyte ptr [{x}]",     // st0 = x, st1 = modulus
                         "2:",
@@ -536,12 +537,11 @@ pub(super) mod raw {
                         "jnz 2b",
                         "fstp tbyte ptr [{out}]",
                         "fstp st(0)",              // drop modulus
-                        "fldcw word ptr [{save}]",
+                        "fldcw word ptr [{words} + 2]",
                         x = in(reg) x.0.as_ptr(),
                         m = in(reg) modulus.0.as_ptr(),
                         out = in(reg) out.0.as_mut_ptr(),
-                        cw = in(reg) &cw,
-                        save = in(reg) &mut cw_save,
+                        words = in(reg) words.as_mut_ptr(),
                         out("ax") _,
                     );
                 }
@@ -567,13 +567,14 @@ pub(super) mod raw {
     /// `sin(x) = (-1)^Q sin(r)` sign fixup after reducing by π.
     pub fn ext_prem1_quo(x: &Ext80, modulus: &Ext80, cw: u16) -> (Ext80, u8) {
         let mut out = Ext80([0u8; 10]);
-        let mut cw_save: u16 = 0;
-        let mut status: u16 = 0;
-        // SAFETY: as in ext_prem1; additionally stores the final status word.
+        // The control word of the core and the one to restore: one register for both, as 32-bit x86 has few.
+        let mut words = [cw, 0u16];
+        let status: u16;
+        // SAFETY: as in ext_prem1; ax keeps the final status word.
         unsafe {
             asm!(
-                "fnstcw word ptr [{save}]",
-                "fldcw word ptr [{cw}]",
+                "fnstcw word ptr [{words} + 2]",
+                "fldcw word ptr [{words}]",
                 "fld tbyte ptr [{m}]",
                 "fld tbyte ptr [{x}]",
                 "2:",
@@ -581,17 +582,14 @@ pub(super) mod raw {
                 "fnstsw ax",
                 "test ah, 4",
                 "jnz 2b",
-                "mov word ptr [{st}], ax",
                 "fstp tbyte ptr [{out}]",
                 "fstp st(0)",
-                "fldcw word ptr [{save}]",
+                "fldcw word ptr [{words} + 2]",
                 x = in(reg) x.0.as_ptr(),
                 m = in(reg) modulus.0.as_ptr(),
                 out = in(reg) out.0.as_mut_ptr(),
-                st = in(reg) &mut status,
-                cw = in(reg) &cw,
-                save = in(reg) &mut cw_save,
-                out("ax") _,
+                words = in(reg) words.as_mut_ptr(),
+                out("ax") status,
             );
         }
         // Status: C0 = bit 8, C1 = bit 9, C3 = bit 14.
@@ -654,7 +652,7 @@ pub(super) mod raw {
     );
 }
 
-/// Native-only: the x87 assembly these tests run compiles only on x86_64.
+/// Native-only: the x87 assembly these tests run compiles only on x86.
 #[cfg(test)]
 mod tests {
     use super::*;

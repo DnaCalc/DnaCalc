@@ -208,7 +208,7 @@ pub(crate) fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<Dr
                 Some(kept) => format!("{kept}: {label}"),
                 None => label,
             }),
-            description: media.description.clone(),
+            description: shape.description.clone(),
         });
     let degrees = shape.rotation as f64 / 60_000.0;
     let (custom, custom_text) = match custom_geometry.as_ref() {

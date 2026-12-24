@@ -71,6 +71,37 @@ faults are there. That one depends on the timing of threads and is not proven. W
   found by asking Excel. They are expected misses: every route through DNA Calc agrees on the wrong answer.
 - `released-reader-not-waited-for` and `threads-skip-released-formulas` took a run of hours the first time.
 
+**Workbook fuzzer again, 23 December 2026**, commit 35a376366, after its cases and checks were improved on these faults,
+same seconds, seeds and workers: 12 of 23 found, 10 of them with both seeds.
+
+| Fault | Seed 1 | Seed 2 | Before |
+|---|---|---|---|
+| sheet-back-without-its-spill | found, 25 s | found, 31 s | reached |
+| automatic-again-keeps-the-cancellation | found, 42 s | found, 51 s | found |
+| opened-spill-lost-on-insert | found, 42 s | found, 48 s | found |
+| merge-lets-a-spill-through | found, 47 s | found, 42 s | never reached |
+| resized-table-waits | found, 49 s | found, 65 s | never reached |
+| displayed-precision-keeps-old-rounding | found, 53 s | found, 57 s | never reached |
+| blank-beside-a-volatile-array | found, 56 s | found, 55 s | found with one seed |
+| deleted-sheet-and-cell-unread | found, 71 s | found, 87 s | never reached |
+| shared-edge-dropped | found, 110 s | found, 72 s | never reached |
+| invalid-readers-forgotten | found, 118 s | found, 92 s | found with one seed |
+| spill-stays-after-its-formula | found, 94 s | reached | found |
+| entry-into-an-opened-spill | reached | found, 117 s | found with one seed |
+| table-grows-only-when-calculated | reached | reached | found |
+| opened-spill-loses-its-last-row | reached | never reached | found |
+| changed-table-not-followed, span-of-one-sheet-kept, undone-macro-without-values | reached | reached | reached |
+| lost-name-makes-an-ordinary-formula, threads-skip-released-formulas | never reached | reached | reached |
+| own-table-not-in-the-key, part-of-an-array-not-filled, released-reader-not-waited-for, unmet-work-hidden | never reached | never reached | never reached, but the second reached once |
+
+- **Faults its author had not seen tell another story: 2 of 5 found before, the same 2 after.** The improvement taught the
+  fuzzer these faults more than it made it better at finding others. The five stay out of this folder, so that they can
+  measure the next change too.
+- Two faults found before are now missed. More kinds of steps share the same two minutes.
+- `changed-table-not-followed` cannot be seen through a session, because the host makes the engine anew after a table
+  change. `own-table-not-in-the-key` probably cannot either, and `undone-macro-without-values` needs a case that runs a
+  macro. The fuzzer has no step that hides rows.
+
 **Function fuzzer, 23 December 2026**, commit 0a5685d32, up to 10 visits: 7 of 10 found, 6 of them in the first visit.
 
 | Fault | Result |
@@ -91,5 +122,5 @@ data or the bins of FREQUENCY, tried narrow ranges among hundreds of millions of
 range at the sheet's last column. More visits did not help with these; they need another way of making cases.
 
 The function fuzzer got those ways in 6c6b654d7. Its owner then ran the four faults that were missed or found late, and
-all four are found in the first visit; the other six, run again at about the same commit, are too. As these faults are what it was improved on,
-the ten no longer measure it fairly; the next measurement needs faults its owner has not seen.
+all four are found in the first visit; the other six, run again at about the same commit, are too. As these faults are
+what it was improved on, the ten no longer measure it fairly; the next measurement needs faults its owner has not seen.

@@ -21,7 +21,7 @@ fn refuse(sheet: &str, detail: impl Into<String>) -> SaveRefusal {
     SaveRefusal::ChartNotModelled { part: sheet.into(), detail: detail.into(), owner: "dc-wgh7b" }
 }
 
-fn quoted(value: &str) -> String {
+pub(super) fn quoted(value: &str) -> String {
     let mut out = Vec::new();
     attribute_value(value, &mut out);
     String::from_utf8(out).expect("attribute text is UTF-8")

@@ -1809,13 +1809,13 @@ pub fn ribbon_with(
                                 }
                             }>
                             {move || if is_narrow.get() {
-                                let name = whole.with_value(|(_, named, _, _)| named.clone());
+                                let (name, picture) = whole.with_value(|(_, named, nodes, _)| (named.clone(), first_picture(nodes)));
                                 view! {
                                     <button type="button" class="dna-ribbon-group-button" aria-haspopup="true"
                                         aria-expanded=move || open.get().to_string()
                                         on:mousedown=move |event| event.prevent_default()
                                         on:click=move |_| flyout.update(|now| *now = if *now == Some(index) { None } else { Some(index) })>
-                                        {name}
+                                        {picture}<span class="dna-ribbon-group-name">{name}</span>
                                     </button>
                                     {move || open.get().then(|| {
                                         // Towards the side with room: a group in the right half opens leftwards.
@@ -1847,6 +1847,13 @@ pub fn ribbon_with(
         </div>
     }
     .into_any()
+}
+
+/// The picture of a group drawn as one button: that of its first command that has one.
+fn first_picture(nodes: &[CommandNode]) -> Option<AnyView> {
+    nodes.iter().find_map(|node| node.icon.as_deref().and_then(crate::icons::picture).map(|inside| view! {
+        <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>
+    }.into_any()).or_else(|| first_picture(&node.children)))
 }
 
 fn mount_ribbon(part: PartContext) -> AnyView {

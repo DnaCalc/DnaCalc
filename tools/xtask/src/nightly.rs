@@ -20,8 +20,9 @@
 //!    checked again; the repair is pushed only when that check passes, and dropped (kept as a
 //!    patch in logs/) when it does not.
 //! 4. After a pass, dnacalc.com is packed from exactly that commit, opened in a browser, published
-//!    and compared with what was packed. `site publish --checked` puts the previous release back
-//!    when the live site differs.
+//!    and compared with what was packed. `site publish --checked` asks the web server
+//!    itself and puts the previous release back when it differs. A second look the way a visitor
+//!    comes, through https://dnacalc.com, only reports.
 //!
 //! 5. Last, whatever DNA Calc's result, CalcVBA's master is tested in ~/nightly-build/CalcVBA:
 //!    natively and as WebAssembly in Node (its GitHub checks are off). That result has a column
@@ -279,7 +280,8 @@ needs.",
         }
     }
 
-    /// Packs dnacalc.com from the green commit and publishes it. The result is the release.
+    /// Packs dnacalc.com from the green commit and publishes it. The result is the release, and
+    /// what a visitor would see differently.
     fn publish(&self, sha: &str) -> Result<String, String> {
         git(&self.root, &["checkout", "-q", "--detach", sha])?;
         let result = self.site(&["pack", "content"]).and_then(|()| {
@@ -288,11 +290,12 @@ needs.",
             self.site(&["smoke", "content", "--release", &path, "--quick"])?;
             let nights = self.dir.join("nights.tsv").to_string_lossy().into_owned();
             self.site(&["publish", "content", "--release", &path, "--local", "--checked", &nights])?;
-            Ok(release.file_name().unwrap_or_default().to_string_lossy().into_owned())
+            let seen = self.site(&["verify", "content", "--url", "https://dnacalc.com/", "--release", &path]);
+            Ok((release.file_name().unwrap_or_default().to_string_lossy().into_owned(), seen.is_ok()))
         });
         // The record of what is live is the only file a publish changes.
         git(&self.root, &["checkout", "-q", "master"])?;
-        if let Ok(release) = &result {
+        if let Ok((release, _)) = &result {
             git(&self.root, &["add", "deploy/site/published.json"])?;
             let message = format!(
                 "dc-ysl: dnacalc.com serves {release} (nightly build)\n\nAgent-Log: dna-koderbot:{}",
@@ -301,7 +304,13 @@ needs.",
             git(&self.root, &["commit", "-q", "-m", &message])?;
             self.push()?;
         }
-        result
+        result.map(|(release, seen)| {
+            if seen {
+                release
+            } else {
+                format!("{release}; seen through https://dnacalc.com something differs (publish log)")
+            }
+        })
     }
 
     fn night(&mut self, repair: bool, publish: bool) -> Result<(), String> {

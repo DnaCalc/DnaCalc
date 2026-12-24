@@ -52,6 +52,8 @@ mod cast;
 mod commands;
 #[path = "app_paint.rs"]
 mod paint;
+#[path = "app_fuzz.rs"]
+mod fuzz;
 #[path = "app_play.rs"]
 mod play;
 #[path = "app_xll.rs"]
@@ -68,7 +70,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]\n       cargo xtask app commands classic-preview [--out <file>] [--bundle <dir> | --url <page>] [--attach <host:port>]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app play classic-preview <scenario.txt>... [--bundle <dir>] [--out <dir>]\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
+pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]\n       cargo xtask app commands classic-preview [--out <file>] [--bundle <dir> | --url <page>] [--attach <host:port>]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app play classic-preview <scenario.txt>... [--bundle <dir>] [--out <dir>]\n       cargo xtask app fuzz classic-preview [--bundle <dir>] [--seconds <s>] [--seed <n>] [--out <dir>] [--replay <case.json>]\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
        cargo xtask onecalc bundle|smoke ... (the same, for onecalc)";
 
 /// Independent page scenario. `core` is a prefix, so it has no omitted prerequisites.
@@ -228,6 +230,7 @@ pub static APPS: [App; 2] = [
             "apps/dna-calc-preview/web/extension-worker.js",
             "apps/dna-calc-preview/web/form-carrier.js",
             "apps/dna-calc-preview/web/calcforms.js",
+            "apps/dna-calc-preview/web/own-forms.js",
             "apps/dna-calc-preview/web/userform.js",
             "crates/calc-js-host/src/browser_worker.js",
         ],
@@ -340,6 +343,7 @@ pub fn run(raw: &[String]) -> ExitCode {
             }
         },
         "commands" if app.key == "classic-preview" => commands::run(&ws, app, rest),
+        "fuzz" if app.key == "classic-preview" => fuzz::run(&ws, app, rest),
         "play" if app.key == "classic-preview" => play::run(&ws, app, rest),
         "paint-compare" if app.key == "classic-preview" => paint::run(&ws, app, rest),
         "xll-accept" if app.key == "onecalc" => xll::run(&ws, rest),
@@ -470,7 +474,7 @@ pub(crate) fn bind_web_entry(
     bindgen: &Path,
     package: &str,
     target: [&str; 2],
-    stack: Option<u64>,
+    links: &[&str],
     out: &Path,
 ) -> Result<(), String> {
     let [target_kind, entry] = target;
@@ -483,12 +487,12 @@ pub(crate) fn bind_web_entry(
     let target_dir = ws.target_dir();
     let profile = profile();
     let mut build = Command::new(cargo::cargo_program());
-    // `cargo rustc` hands the link argument to the final binary alone, so no dependency is
-    // rebuilt for it. The worker keeps the linker's default stack.
+    // `cargo rustc` hands link arguments to the final binary alone, so no dependency is rebuilt
+    // for them.
     build
         .current_dir(&ws.root)
         .args([
-            if stack.is_some() { "rustc" } else { "build" },
+            "rustc",
             "--locked",
             "--profile",
             &profile,
@@ -499,9 +503,10 @@ pub(crate) fn bind_web_entry(
         ])
         .args(["--target", WASM_TARGET])
         .arg("--target-dir")
-        .arg(&target_dir);
-    if let Some(bytes) = stack {
-        build.args(["--", "-C", &format!("link-arg=-zstack-size={bytes}")]);
+        .arg(&target_dir)
+        .arg("--");
+    for link in links {
+        build.args(["-C", &format!("link-arg={link}")]);
     }
     let built = cargo::output(&mut build)?;
     if !built.status.success() {
@@ -535,9 +540,16 @@ pub(crate) fn bundle(ws: &Workspace, app: &App, out: &Path) -> Result<Vec<(Strin
             "{} building {} for {WASM_TARGET} (profile {})",
             app.label, entry, profile()
         );
-        // Only the app's page needs the larger shadow stack.
-        let stack = (entry == app.entry).then_some(app.stack_bytes);
-        bind_web_entry(ws, &bindgen, package, ["--bin", entry], stack, out)?;
+        let stack = format!("-zstack-size={}", app.stack_bytes);
+        let links: &[&str] = if entry == app.entry {
+            // Only the app's page needs the larger shadow stack.
+            &[&stack]
+        } else {
+            // For the worker that runs VBA: its JIT adds functions to the program's table, and gives a
+            // macro that can wait a stack of its own. The other worker is no different for it.
+            &["--growable-table", "--export=__stack_pointer"]
+        };
+        bind_web_entry(ws, &bindgen, package, ["--bin", entry], links, out)?;
     }
     fs::copy(ws.root.join(app.page), out.join("index.html"))
         .map_err(|e| format!("cannot copy {}: {e}", app.page))?;

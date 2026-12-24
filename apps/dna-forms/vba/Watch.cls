@@ -1,0 +1,91 @@
+Option Explicit
+' Notes what the person does with one control, for the host to read after each input.
+Private WithEvents T As MSForms.TextBox
+Private WithEvents C As MSForms.CheckBox
+Private WithEvents O As MSForms.OptionButton
+Private WithEvents B As MSForms.CommandButton
+Private WithEvents G As MSForms.ToggleButton
+Private WithEvents L As MSForms.ListBox
+Private WithEvents D As MSForms.ComboBox
+Private WithEvents S As MSForms.SpinButton
+Private WithEvents P As MSForms.TabStrip
+Private WithEvents K As CalcFormsExtra.ColorPalette
+
+Public Sub OnText(ByVal X As MSForms.TextBox)
+    Set T = X
+End Sub
+Public Sub OnCheck(ByVal X As MSForms.CheckBox)
+    Set C = X
+End Sub
+Public Sub OnOption(ByVal X As MSForms.OptionButton)
+    Set O = X
+End Sub
+Public Sub OnButton(ByVal X As MSForms.CommandButton)
+    Set B = X
+End Sub
+Public Sub OnToggle(ByVal X As MSForms.ToggleButton)
+    Set G = X
+End Sub
+Public Sub OnList(ByVal X As MSForms.ListBox)
+    Set L = X
+End Sub
+Public Sub OnDrop(ByVal X As MSForms.ComboBox)
+    Set D = X
+End Sub
+Public Sub OnArrows(ByVal X As MSForms.SpinButton)
+    Set S = X
+End Sub
+Public Sub OnStrip(ByVal X As MSForms.TabStrip)
+    Set P = X
+End Sub
+Public Sub OnPalette(ByVal X As CalcFormsExtra.ColorPalette)
+    Set K = X
+End Sub
+
+Private Sub T_Change()
+    Note T.Name, "text", T.Text
+End Sub
+Private Sub C_Change()
+    If IsNull(C.Value) Then Note C.Name, "flag", "" Else Note C.Name, "flag", IIf(C.Value, "1", "0")
+End Sub
+Private Sub O_Change()
+    If O.Value Then Note O.Name, "flag", "1"
+End Sub
+Private Sub B_Click()
+    Note B.Name, "press", ""
+End Sub
+Private Sub G_Change()
+    Note G.Name, "flag", IIf(G.Value, "1", "0")
+End Sub
+Private Sub L_Change()
+    Dim R As Long, Rows As String
+    If L.MultiSelect = fmMultiSelectSingle Then
+        Note L.Name, "rows", CStr(L.ListIndex)
+    Else
+        For R = 0 To L.ListCount - 1
+            If L.Selected(R) Then Rows = Rows & "," & CStr(R)
+        Next R
+        Note L.Name, "rows", Mid$(Rows, 2)
+    End If
+End Sub
+Private Sub L_DblClick(ByVal Cancel As MSForms.ReturnBoolean)
+    Note L.Name, "open", CStr(L.ListIndex)
+End Sub
+Private Sub D_Change()
+    If D.Style = 2 Then Note D.Name, "rows", CStr(D.ListIndex) Else Note D.Name, "text", D.Text
+End Sub
+Private Sub S_SpinUp()
+    Note S.Name, "step", "1"
+End Sub
+Private Sub S_SpinDown()
+    Note S.Name, "step", "-1"
+End Sub
+Private Sub P_Change()
+    Note P.Name, "rows", CStr(P.Value)
+End Sub
+Private Sub K_Change()
+    If K.Value <> -4 Then Note K.Name, "color", CStr(K.Value)
+End Sub
+Private Sub K_MoreClick()
+    Note K.Name, "press", ""
+End Sub

@@ -10,6 +10,7 @@ use calc_doc_model::{
     ChartAnchor, DrawingPoint, Shape, ShapeConnection, ShapeFill, ShapeKind, ShapeLine,
 };
 use calc_value::SheetId;
+use std::collections::{BTreeMap, BTreeSet};
 
 const EMU_PER_POINT: f64 = 12_700.0;
 /// The pixel density shape positions are measured at (dc-piw0 Q9): points are DPI free, a
@@ -101,6 +102,13 @@ pub enum ShapeChange {
         id: u32,
         /// Whether the drawing object is visible.
         visible: bool,
+    },
+    /// Set the alternative text, or take it away.
+    Description {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The new text.
+        text: Option<String>,
     },
     /// Set any of the rectangle’s coordinates or dimensions in points. Each `None` keeps its value.
     Place {
@@ -411,6 +419,36 @@ fn base_name(kind: ShapeKind, geometry: &str) -> &'static str {
     }
 }
 
+/// The place of each shape among all objects. The file's shapes share their places in the file in the order they
+/// have now; a new one lies just above the shape before it.
+pub fn shape_layers(layers: &[(u32, String)], shapes: impl Iterator<Item = u32> + Clone) -> BTreeMap<u32, u32> {
+    let now: BTreeSet<u32> = shapes.clone().collect();
+    let mut places = layers.iter().enumerate().filter(|(_, (id, _))| now.contains(id)).map(|(place, _)| place as u32);
+    let held: BTreeSet<u32> = layers.iter().map(|(id, _)| *id).collect();
+    let mut left = now.intersection(&held).count();
+    let mut below = 0;
+    shapes.map(|id| {
+        if held.contains(&id) {
+            left -= 1;
+            below = places.next().unwrap_or(below);
+        } else if left == 0 {
+            below = layers.len() as u32;
+        }
+        (id, below)
+    }).collect()
+}
+
+/// One object of a sheet's drawing, as `Shapes` counts it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawingItem {
+    /// A chart, by its place in the sheet's charts.
+    Chart(usize),
+    /// A shape, by its identity.
+    Shape(u32),
+    /// A form control, by its identity.
+    Control(u32),
+}
+
 /// The identities a session has issued (see [`HostState::next_drawing_id`]).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct IssuedIds {
@@ -423,6 +461,44 @@ impl HostState {
     /// The drawing objects of `sheet` other than charts, in drawing order.
     pub fn shapes(&self, sheet: SheetId) -> &[Shape] {
         self.model().definitions().shapes(sheet)
+    }
+
+    /// The objects of `sheet`'s drawing from the bottom to the top, which is how Excel counts
+    /// `Shapes` (16.0.20625, dc-jfzn3): the file's in the order it stacks them, then those of this
+    /// session in the order they were made.
+    pub fn drawing_order(&self, sheet: SheetId) -> Vec<DrawingItem> {
+        let layers = self.loaded().sheet(sheet).map_or(&[][..], |sheet| sheet.shapes().layers.as_slice());
+        let top = layers.len() as u32;
+        let layer = |is: &dyn Fn(&(u32, String)) -> bool| layers.iter().position(is).map_or(top, |at| at as u32);
+        let definitions = self.model().definitions();
+        let controls = definitions.controls(sheet);
+        // Some files carry a hidden DrawingML caption shape with the control's identity.
+        let shapes = || {
+            let shapes = self.shapes(sheet).iter().map(|shape| shape.id);
+            shapes.filter(|id| !controls.iter().any(|control| control.id == *id))
+        };
+        let places = shape_layers(layers, shapes());
+        // Shapes made in this session keep their own order; the charts made between them are told by the counter
+        // that both take their identities from.
+        let mut made: Vec<u32> = shapes().filter(|id| places[id] == top).collect();
+        made.sort_unstable();
+        let mut made = made.into_iter();
+        let mut items: Vec<((u32, u32), DrawingItem)> = Vec::new();
+        for id in shapes() {
+            let within = if places[&id] == top { made.next().unwrap_or(id) } else { 0 };
+            items.push(((places[&id], within), DrawingItem::Shape(id)));
+        }
+        for (at, chart) in definitions.charts(sheet).iter().enumerate() {
+            // The file's chart keeps its name but not its identity.
+            let held = || layer(&|(id, name)| *name == chart.name && !places.contains_key(id));
+            let place = chart.drawing_id.map_or_else(|| (held(), 0), |id| (top, id));
+            items.push((place, DrawingItem::Chart(at)));
+        }
+        for control in controls {
+            items.push(((layer(&|(id, _)| *id == control.id), 0), DrawingItem::Control(control.id)));
+        }
+        items.sort_by_key(|(place, _)| *place);
+        items.into_iter().map(|(_, item)| item).collect()
     }
 
     /// The next shape identity of `sheet`: charts and shapes share one counter that starts at 2
@@ -1418,6 +1494,7 @@ pub(crate) fn prepare(
             shape.geometry = Some("rect".into());
             shape.offset = (emu_of(left), emu_of(top));
             shape.extent = (emu_of(width), emu_of(height));
+            shape.description = description;
             shape.media = Some(calc_doc_model::ShapePicture {
                 image: Some(calc_doc_model::PictureMedia {
                     part: String::new(),
@@ -1427,7 +1504,6 @@ pub(crate) fn prepare(
                 }),
                 svg: None,
                 crop: [0; 4],
-                description,
             });
             shapes.push(shape);
         }
@@ -1453,6 +1529,10 @@ pub(crate) fn prepare(
         ShapeChange::Visibility { id, visible } => {
             let index = find_editable(&shapes, id, true)?;
             shapes[index].hidden = !visible;
+        }
+        ShapeChange::Description { id, text } => {
+            let index = find_editable(&shapes, id, true)?;
+            shapes[index].description = text;
         }
         ShapeChange::Place {
             id,

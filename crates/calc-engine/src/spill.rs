@@ -36,7 +36,7 @@ impl Spill {
     }
 
     /// The same values from the anchor `at`; `None` where they leave the grid.
-    pub(crate) fn moved_to(&self, at: CellKey) -> Option<Self> {
+    pub fn moved_to(&self, at: CellKey) -> Option<Self> {
         let row = at.row() + self.area.row_count() - 1;
         let column = at.column() + self.area.column_count() - 1;
         let area = GridArea::new(at, CellKey::new(at.sheet(), row, column).ok()?).ok()?;

@@ -525,6 +525,9 @@ pub struct SheetSummary {
     /// How the sheet's contents are protected; `None` when they are not. New in 1.20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protection: Option<crate::SheetProtection>,
+    /// What may be changed while it is protected (contract 1.59).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edit_ranges: Vec<crate::EditRange>,
 }
 
 impl SheetSummary {
@@ -1769,6 +1772,9 @@ pub enum ModelChange {
     },
     /// Removes every outline group of the worksheet's rows and columns. Hidden rows and columns stay hidden.
     ClearOutline { sheet: Sheet },
+    /// Groups the rows and columns that the worksheet's summary formulas are about, in place of the groups there are:
+    /// those of the formulas in `area`, or of the whole worksheet. New in 1.58.
+    AutoOutline { sheet: Sheet, area: Option<Area> },
     /// Puts the summary rows of the worksheet's outline below or above their detail, and the summary columns
     /// right or left of it.
     OutlineSummary { sheet: Sheet, below: bool, right: bool },
@@ -2288,6 +2294,8 @@ pub enum DrawingEdit {
     Ungroup,
     /// The text of one shape or text box, one line for each paragraph.
     Text(String),
+    /// The alternative text of one object, a chart too. Empty text takes it away. New in 1.56.
+    AltText(String),
     /// The color inside, or none.
     Fill(Option<crate::FormatColor>),
     /// The color of the outline or the line, or none.
@@ -2333,6 +2341,68 @@ pub enum ChartEdit {
     /// Change Chart Type > Combo: how each series is drawn and by which axes, in the order of
     /// [`crate::ChartFacts::series`]. New in 1.52.
     Series(Vec<SeriesLook>),
+    /// Add Chart Element > Lines. New in 1.58.
+    Lines(ChartLines),
+    /// Bars between the first and the last series of a line chart. New in 1.58.
+    UpDownBars(bool),
+    /// Error bars for every series, or none. New in 1.58.
+    ErrorBars(Option<ErrorBars>),
+    /// One more trendline, or with none all of them go. New in 1.58.
+    Trendline(Option<Trendline>),
+    /// The table of the numbers under the chart, with or without the legend's keys, or none. New in 1.58.
+    DataTable(Option<bool>),
+}
+
+/// The lines a line or area chart draws from its points. New in 1.58.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChartLines {
+    None,
+    /// From each point down to the category axis.
+    Drop,
+    /// From the highest to the lowest point of each category.
+    HighLow,
+}
+
+/// How long the error bars are, with Excel's own amounts. New in 1.58.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ErrorBars {
+    StandardError,
+    /// Five percent of each value.
+    Percentage,
+    /// One standard deviation.
+    StandardDeviation,
+}
+
+/// A trendline to add to one series of a chart. New in 1.58.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trendline {
+    /// The place of the series in [`crate::ChartFacts::series`].
+    pub series: u32,
+    pub kind: TrendlineKind,
+    /// How far it goes on after the last point and before the first, in categories or units of X, and where it crosses
+    /// the value axis. Each is a number as text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backward: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intercept: Option<String>,
+}
+
+/// New in 1.58.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrendlineKind {
+    Exponential,
+    Linear,
+    Logarithmic,
+    /// Of this order, from 2 to 6.
+    Polynomial(u32),
+    Power,
+    /// Over this many points, at least 2.
+    MovingAverage(u32),
 }
 
 /// How one series of a combination chart is drawn. New in 1.52.
@@ -2874,6 +2944,8 @@ pub enum Operation {
     CancelCalculation,
     /// Formulas > Calculation Options. New in 1.30.
     SetCalculation(CalculationMode),
+    /// Data > Refresh All: every PivotTable reads its source again. New in 1.59.
+    RefreshAll { workbook: WorkbookId },
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
     /// Show or hide the sheet view's row and column headings. New in 1.24.
     ToggleHeadings { workbook: WorkbookId, sheet: Sheet },
@@ -2929,6 +3001,26 @@ pub enum Operation {
         allowed: crate::SheetAllowance,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         credential: Option<crate::SecretHandle>,
+    },
+    /// Add a range that may be changed while `sheet` is protected, change the one titled `range`, or take that one away
+    /// (`to` left out). A protected sheet refuses. It leaves no step to undo.
+    ChangeEditRange {
+        workbook: WorkbookId,
+        sheet: Sheet,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<crate::EditRangeChange>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        credential: Option<crate::SecretHandle>,
+    },
+    /// Give the password of the range titled `range`: its cells can be changed until the sheet is protected again or
+    /// the workbook is closed. Refused with [`Refusal::WrongPassword`] for another one.
+    UnlockRange {
+        workbook: WorkbookId,
+        sheet: Sheet,
+        range: String,
+        credential: crate::SecretHandle,
     },
     /// End a protection. Refused with [`Refusal::PasswordNeeded`] or [`Refusal::WrongPassword`] when it has a
     /// password and `credential` does not name the right one.

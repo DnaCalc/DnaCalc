@@ -5,13 +5,13 @@
 //! Bridge, Stage, Sheet Tabs and Strip from the session, registers the commands that belong to
 //! no view, and hands every key press to the session's keymap.
 
-use calc_skin::grid::{Key, Sheet};
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query;
-use calc_skin::{CalculationMode, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
+use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, Stamp, ViewId, address};
 use dna_kit::session::ViewCause;
-use dna_kit::commands::{CommandId, CommandSpec, Layer, StateBinding, When};
+use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::{
-    DockSide, Focus, Invocation, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
+    DockSide, Focus, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
 };
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 use std::rc::Rc;
@@ -391,6 +391,31 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             Ok(())
         });
     }
+    session.register(spec("calc.refresh-all", "Refresh All", "writable && !editing"), move |_| {
+        let workbook = session.stamp().ok_or("Open the workbook first.")?.workbook;
+        session.operate(Operation::RefreshAll { workbook }, None);
+        Ok(())
+    });
+    let mut refresh = spec("calc.refresh-pivot", "Refresh PivotTable", "writable && !editing");
+    refresh.about.args = Args::Any;
+    session.register(refresh, move |invocation| {
+        let (at, expected): (Key, Stamp) = if invocation.args.is_null() {
+            let at = session.active().ok_or("Choose a cell in a PivotTable.")?;
+            (at, session.stamp().ok_or("Open the workbook first.")?)
+        } else {
+            serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a PivotTable to refresh.")?
+        };
+        session.submit(Batch {
+            id: String::new(),
+            workbook: Some(expected.workbook),
+            base: Some(expected.model),
+            expects: vec![SourceRef::Cells { sheet: Sheet(at.0, at.1), areas: vec![Area(at, at)] }],
+            selection_seq: None,
+            label: Some("Refresh PivotTable".into()),
+            changes: vec![Change::Model(ModelChange::RefreshPivot { at, expected })],
+        });
+        Ok(())
+    });
     for (id, label, mode) in [
         ("calc.automatic", "Automatic", CalculationMode::Automatic),
         ("calc.partial", "Partial", CalculationMode::ExceptTables),
@@ -504,6 +529,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         session.bind(Layer::Safety, when, chord, CommandId::new(command));
     }
     session.bind(Layer::Shell, When::ALWAYS, "F9", CommandId::new("calc.calculate"));
+    session.bind(Layer::Shell, When::ALWAYS, "Ctrl+Alt+F5", CommandId::new("calc.refresh-all"));
+    session.bind(Layer::Shell, When::ALWAYS, "Alt+F5", CommandId::new("calc.refresh-pivot"));
     for (chord, command) in [
         ("Shift+F9", "calc.calculate-sheet"),
         ("Ctrl+Alt+F9", "calc.calculate-full"),
@@ -1025,6 +1052,16 @@ pub fn workbook(
     let stage = stage::areas(session, chrome.studio, census);
     let own_chrome = Memo::new(move |_| session.document().is_some());
     let own_ribbon = Memo::new(move |_| session.layout().ribbon && !own_chrome.get());
+    // The name of the ribbon the view shows, where it shows one.
+    let ribbon_profile = move || {
+        let profile = own_ribbon.get().then(|| chrome.views.with_value(|views| views.iter()
+            .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile)))??;
+        Some(dna_kit::arrange::ribbon::profile(session, &profile))
+    };
+    let found = move |text: &str| {
+        let ribbon = ribbon_profile().and_then(|profile| dna_kit::ribbon::RibbonProfile::resolved(&profile));
+        dna_kit::search::found(session, &ribbon.map(dna_kit::ribbon::Resolved::leaves).unwrap_or_default(), text)
+    };
     let bridge_parts = Memo::new(move |_| {
         // The Formula Bar switch takes the name box with it.
         let hidden = !session.local::<dna_kit::formula_bar::FormulaBar>().shown();
@@ -1070,7 +1107,15 @@ pub fn workbook(
                         formula_bar.update_caret();
                     }
                 } else if let Some(stage) = stage_node.get_untracked() {
-                    let _ = stage.focus();
+                    // A person may be typing elsewhere by now, in the Name Box or a dialog. Those keys are not the
+                    // worksheet's.
+                    let elsewhere = document().active_element().is_some_and(|active| {
+                        matches!(active.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA") && !stage.contains(Some(&active))
+                            && !formula_input.get_untracked().is_some_and(|input| input.is_same_node(Some(&active)))
+                    });
+                    if !elsewhere {
+                        let _ = stage.focus();
+                    }
                 }
             });
         }
@@ -1189,10 +1234,8 @@ pub fn workbook(
                     </div>
                 })}
                 {move || own_ribbon.get().then(|| {
-                    let profile = chrome.views.with_value(|views| views.iter()
-                        .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile))?;
                     // With what the person changed of it, and its key tips with it.
-                    let profile = dna_kit::arrange::ribbon::profile(session, &profile);
+                    let profile = ribbon_profile()?;
                     if let Some(tips) = dna_kit::ribbon::key_tips(&profile) {
                         untrack(|| session.set_key_tips(session.view(), tips));
                     }
@@ -1280,11 +1323,10 @@ pub fn workbook(
                 event.prevent_default();
                 let text = search_text.get_untracked();
                 let wanted = text.trim();
-                let command = session.search(wanted).into_iter()
-                    .find(|spec| spec.label.eq_ignore_ascii_case(wanted) || spec.id.as_str().eq_ignore_ascii_case(wanted));
+                let command = dna_kit::search::exact(&untrack(|| found(wanted)), wanted);
                 chrome.search.set(false);
                 match command {
-                    Some(spec) => { let _ = session.run(&Invocation::of(spec.id)); }
+                    Some(command) => { let _ = session.run(&command); }
                     None if !wanted.is_empty() => session.go_to(wanted.to_owned()),
                     None => (),
                 }
@@ -1296,14 +1338,17 @@ pub fn workbook(
                     {move || {
                         let text = search_text.get();
                         if !chrome.search.get() || text.trim().is_empty() { return ().into_any(); }
-                        session.search(&text).into_iter().take(8).map(|spec| {
-                            let id = spec.id.clone();
-                            let data = spec.id.to_string();
+                        dna_kit::search::first(found(&text)).into_iter().map(|dna_kit::search::Found { label, location, keys, run }| {
+                            let data = run.command.to_string();
                             view! {
                                 <li role="option"><button type="button" data-command=data on:click=move |_| {
                                     chrome.search.set(false);
-                                    let _ = session.run(&Invocation::of(id.clone()));
-                                }>{spec.label.to_string()}</button></li>
+                                    let _ = session.run(&run);
+                                }>
+                                    <span>{label}</span>
+                                    {location.map(|location| view! { <small>{location}</small> })}
+                                    {(!keys.is_empty()).then(|| view! { <kbd>{keys}</kbd> })}
+                                </button></li>
                             }
                         }).collect_view().into_any()
                     }}

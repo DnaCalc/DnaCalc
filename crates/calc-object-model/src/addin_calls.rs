@@ -85,7 +85,17 @@ impl AddinObjects {
             Some(number) => self.object(number)?,
             None => return Err(crate::geometry::type_mismatch()),
         };
-        let kinds: &[InvokeKind] = match how.as_str() {
+        let mut types = types.split_ascii_whitespace();
+        let args = given
+            .iter()
+            .map(|value| self.argument(types.next().unwrap_or("v"), value))
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::member(model, &target, name, how, args)
+    }
+
+    /// Call member `name` of `target` by its name, with Automation values: `how` is `get`, `put` or `call`.
+    pub fn member(model: &dyn ObjectModel, target: &ObjectRef, name: &str, how: &str, mut args: Vec<AutoValue>) -> Result<AutoValue, AutoError> {
+        let kinds: &[InvokeKind] = match how {
             "get" => &[InvokeKind::Get, InvokeKind::Method],
             "put" => &[InvokeKind::Put, InvokeKind::Putref],
             "call" => &[InvokeKind::Method, InvokeKind::Get],
@@ -94,15 +104,10 @@ impl AddinObjects {
         let descriptor = Descriptor::get();
         let interface = target.interface;
         let member = kinds.iter().find_map(|kind| descriptor.member(interface, name, *kind)).ok_or_else(|| {
-            let class = class(&target);
+            let class = class(target);
             AutoError::excel(438, format!("Object doesn't support this property or method: {class}.{name}"))
         })?;
         let declared = member.arguments().count();
-        let mut types = types.split_ascii_whitespace();
-        let mut args = given
-            .iter()
-            .map(|value| self.argument(types.next().unwrap_or("v"), value))
-            .collect::<Result<Vec<_>, _>>()?;
         // The assigned value is the last argument, after the optional ones that were left out.
         if how == "put" && !args.is_empty() && args.len() < declared {
             let assigned = args.pop().expect("it is not empty");
@@ -111,7 +116,7 @@ impl AddinObjects {
         }
         // `Cells(1, 10)`: Cells takes no argument, so they are for the default member of what it answers.
         if declared == 0 && how != "put" && !args.is_empty() && member.invoke == InvokeKind::Get {
-            let got = model.invoke(&target, &Call { interface, member, args: Vec::new(), lcid: 0 })?;
+            let got = model.invoke(target, &Call { interface, member, args: Vec::new(), lcid: 0 })?;
             let AutoValue::Object(found) = &got else { return Err(crate::geometry::bad_count()) };
             let members = descriptor.members(found.interface);
             let default = members.into_iter().find(|member| member.dispid == 0 && member.invoke == InvokeKind::Get);
@@ -120,7 +125,7 @@ impl AddinObjects {
             model.released(found);
             return answer;
         }
-        model.invoke(&target, &Call { interface, member, args, lcid: 0 })
+        model.invoke(target, &Call { interface, member, args, lcid: 0 })
     }
 
     fn argument(&self, kind: &str, value: &CalcValue) -> Result<AutoValue, AutoError> {

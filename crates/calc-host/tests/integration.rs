@@ -88,6 +88,9 @@ mod pivot_detail;
 #[path = "pivot_filters.rs"]
 mod pivot_filters;
 
+#[path = "pivot_forms.rs"]
+mod pivot_forms;
+
 #[path = "pivot_m5.rs"]
 mod pivot_m5;
 

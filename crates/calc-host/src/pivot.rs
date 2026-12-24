@@ -662,6 +662,20 @@ fn snapshot(
 fn overlaps(a: GridArea, b: GridArea) -> bool {
     a.intersection(b).is_some()
 }
+/// The cells of `area` that hold something once `pending`, edits of cells that go before this change, are made.
+fn filled_after(host: &HostState, area: GridArea, pending: &[CellEdit]) -> BTreeSet<CellKey> {
+    let mut filled: BTreeSet<CellKey> = host.model().cells(area).into_iter().flatten().map(|(at, _)| at).collect();
+    for edit in pending {
+        match edit {
+            CellEdit::Clear { area } => filled.retain(|at| !area.contains(*at)),
+            CellEdit::Set { at, .. } if area.contains(*at) => {
+                filled.insert(*at);
+            }
+            _ => {}
+        }
+    }
+    filled
+}
 /// Checks where each pivot of the cache will sit. A hard problem (protection, the source, a table, an array, a
 /// spill, merged cells) is an error; the protection of the sheet `let_through` was asked for this change already. Output that would grow over another pivot or over nonblank cells is not: Excel
 /// lets the pivot take one cell, so those pivots are returned with the reason, for [`collapse`].
@@ -672,6 +686,7 @@ fn preflight_output_collapsing(
     source: GridArea,
     cache_id: u32,
     let_through: Option<SheetId>,
+    pending: &[CellEdit],
 ) -> Result<Vec<(String, String)>, String> {
     if after
         .tables()
@@ -721,11 +736,7 @@ fn preflight_output_collapsing(
                 "Pivot output cannot overwrite a table or array result",
             ));
         }
-        if host
-            .loaded()
-            .sheet(area.sheet())
-            .is_some_and(|s| s.merged_areas().iter().any(|m| overlaps(area, *m)))
-        {
+        if host.merged_areas(area.sheet()).iter().any(|merged| overlaps(area, *merged)) {
             return Err(fail("Pivot output cannot cross merged cells"));
         }
         if changed
@@ -745,14 +756,11 @@ fn preflight_output_collapsing(
         let old = before
             .tables()
             .find(|t| t.part == table.part)
-            .map(|t| t.area);
-        if host
-            .model()
-            .cells(area)
-            .into_iter()
-            .flatten()
-            .any(|(at, _)| old.is_none_or(|a| !a.contains(at)))
-        {
+            .map_or_else(Vec::new, |t| {
+                let filters = if t.collapsed { 0 } else { t.page_fields.len() };
+                [vec![t.area], page_cells(t, t.area.first(), filters).unwrap_or_default()].concat()
+            });
+        if filled_after(host, area, pending).into_iter().any(|at| !old.iter().any(|old| old.contains(at))) {
             blocked.push((
                 table.part.clone(),
                 fail("Move the cells beside this pivot before refreshing into a larger range"),
@@ -769,7 +777,7 @@ fn preflight_output(
     source: GridArea,
     cache_id: u32,
 ) -> Result<(), String> {
-    match preflight_output_collapsing(host, before, after, source, cache_id, None)?
+    match preflight_output_collapsing(host, before, after, source, cache_id, None, &[])?
         .into_iter()
         .next()
     {
@@ -783,6 +791,12 @@ fn collapse(after: &mut PivotState, blocked: &[(String, String)]) {
     for tables in after.sheets.values_mut() {
         for table in &mut tables.tables {
             if blocked.iter().any(|(part, _)| *part == table.part) {
+                for name in ["rowPageCount", "colPageCount"] {
+                    table.location.remove(name);
+                }
+                for name in ["firstHeaderRow", "firstDataRow", "firstDataCol"] {
+                    table.location.insert(name.into(), "0".into());
+                }
                 table.area = GridArea::cell(table.area.first());
                 table.collapsed = true;
             }
@@ -841,6 +855,9 @@ fn direct_data_fills_to_clear(
                 sheet
                     .explicit_styles()
                     .filter_map(|(row, col, _)| CellKey::new(table.area.sheet(), row, col).ok())
+                    // The file's cells, where the rows and columns inserted and deleted since have put them.
+                    .filter_map(|at| host.axis_edits.iter().try_fold(GridArea::cell(at), |area, edit| calc_doc_model::moved_area(*edit, area)))
+                    .map(|area| area.first())
                     .filter(|&at| in_body(at)),
             );
         }
@@ -908,26 +925,33 @@ fn leave_label_formats(host: &HostState, before: &PivotState, cache: u32, format
 }
 
 /// The row labels of a PivotTable in compact form, each with its indent. Excel aligns them all left, a grand total and an
-/// empty line too, and indents a label once for each field outside its own (all 343 tables of the Excel-saved workbooks
-/// in tests/fixtures). Labels in outline or tabular form, and the only row of a table without row fields, have none.
+/// empty line too, and indents a label once for each field outside its own in the same column (all tables of the
+/// Excel-saved workbooks in tests/fixtures). Fields inside Values can have the next column. Without a row field of the
+/// source, or with one in outline or tabular form, no label is aligned.
 fn label_indents(table: &PivotTable) -> impl Iterator<Item = (CellKey, u32)> + '_ {
     let size = |name: &str| table.location.get(name).and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
     let on = |attributes: &BTreeMap<String, String>, name: &str| {
         attributes.get(name).is_none_or(|value| !matches!(value.as_str(), "0" | "false"))
     };
-    let compact = !table.row_fields.is_empty()
-        && size("firstDataCol") == 1
-        && table.row_fields.iter().filter_map(|&field| table.fields.get(usize::try_from(field).ok()?))
-            .all(|field| on(&field.attributes, "compact") && on(&field.attributes, "outline"));
+    let mut fields = table.row_fields.iter().filter_map(|&field| table.fields.get(usize::try_from(field).ok()?)).peekable();
+    let compact = size("firstDataCol") > 0 && fields.peek().is_some() && fields.all(|field| on(&field.attributes, "compact") && on(&field.attributes, "outline"));
+    // The first level that stands in the second column.
+    let values = table.row_fields.iter().position(|&field| field == -2);
+    let second = values.filter(|_| size("firstDataCol") > 1).map_or(u32::MAX, |at| at as u32 + 1);
     let first = table.area.first();
     let top = first.row() + size("firstDataRow");
-    table.row_items.iter().zip(top..).filter(move |_| compact).filter_map(move |(item, row)| {
-        let indent = match item.kind.as_str() {
+    table.row_items.iter().zip(top..).filter(move |_| compact).flat_map(move |(item, row)| {
+        let last = match item.kind.as_str() {
             "grand" | "blank" => 0,
             _ => (item.repeat + item.indexes.len() as u32).saturating_sub(1),
         };
-        let at = CellKey::new(first.sheet(), row, first.column()).ok()?;
-        table.area.contains(at).then_some((at, indent))
+        let inner = (last >= second).then(|| (1, last - second));
+        // Values and what is outside it stand on the line of the first item inside.
+        let outer = (last < second || item.repeat < second).then(|| (0, last.min(second.saturating_sub(1))));
+        [outer, inner].into_iter().flatten().filter_map(move |(column, indent)| {
+            let at = CellKey::new(first.sheet(), row, first.column() + column).ok()?;
+            table.area.contains(at).then_some((at, indent))
+        })
     })
 }
 
@@ -977,10 +1001,11 @@ fn append_layout_formats(
     cache: u32,
     mut formats: BTreeMap<CellKey, u32>,
     clear_fills: &BTreeSet<CellKey>,
+    styles: Option<calc_doc_model::StyleTable>,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
     leave_label_formats(host, before, cache, &mut formats);
-    append_cell_formats(host, &formats, clear_fills, &label_alignments(host, before, after, cache), edits)
+    append_cell_formats(host, &formats, clear_fills, &label_alignments(host, before, after, cache), styles, edits)
 }
 
 fn append_cell_formats(
@@ -988,12 +1013,13 @@ fn append_cell_formats(
     formats: &BTreeMap<CellKey, u32>,
     clear_fills: &BTreeSet<CellKey>,
     alignments: &BTreeMap<CellKey, Option<calc_doc_model::Alignment>>,
+    styles: Option<calc_doc_model::StyleTable>,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
-    if formats.is_empty() && clear_fills.is_empty() && alignments.is_empty() {
+    if styles.is_none() && formats.is_empty() && clear_fills.is_empty() && alignments.is_empty() {
         return Ok(());
     }
-    let mut styles = (**host.styles()).clone();
+    let mut styles = styles.unwrap_or_else(|| (**host.styles()).clone());
     let mut assignments = Vec::new();
     let mut derived = std::collections::HashMap::new();
     let points: BTreeSet<_> = formats
@@ -1234,31 +1260,11 @@ pub(crate) fn prepare_set_layout(
     }
     // Report filters as M5 measured them (lay-clean-page-product): each shows (All), one row each in the first two
     // columns of the table, down from the top, with one blank row between them and the table.
-    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.15)");
     let old_pages: Vec<u32> = selected.page_fields.iter().map(|p| p.field).collect();
-    if selected.page_fields.iter().any(|p| {
-        // Several chosen items are the ticks of the field, which it takes along wherever it goes.
-        p.selected_item.is_some() || selected.fields.get(p.field as usize).is_none()
-    }) {
-        return Err(unmeasured(
-            "Changing a pivot whose report filter selects one item is not modelled",
-        ));
-    }
-    if !old_pages.is_empty()
-        && (selected.location.get("rowPageCount") != Some(&old_pages.len().to_string())
-            || selected.location.get("colPageCount").map(String::as_str) != Some("1")
-            || selected
-                .attributes
-                .get("pageOverThenDown")
-                .is_some_and(|v| v != "0" && v != "false")
-            || selected
-                .attributes
-                .get("pageWrap")
-                .is_some_and(|v| v != "0"))
-    {
-        return Err(unmeasured(
-            "Report filters arranged across or in several columns are not modelled",
-        ));
+    // Several chosen items are the ticks of the field, which it takes along wherever it goes. One chosen item is the
+    // report filter's: a field that leaves the filters shows all its items (Excel 16.0.20625, dc-2y7n7).
+    if selected.page_fields.iter().any(|p| selected.fields.get(p.field as usize).is_none()) {
+        return Err(fail("Invalid report filter field"));
     }
     let mut seen = std::collections::BTreeSet::new();
     let page_axis: Vec<i32> = pages.iter().map(|&field| field as i32).collect();
@@ -1272,10 +1278,6 @@ pub(crate) fn prepare_set_layout(
             ));
         }
     }
-    let pages_changed = pages != old_pages;
-    if pages_changed && pages.len() > 1 {
-        return Err(unmeasured("Several report filters are not modelled"));
-    }
     let cache = before
         .caches
         .caches
@@ -1288,7 +1290,7 @@ pub(crate) fn prepare_set_layout(
             layout_value_fields(selected, &names, values)?
         }
     };
-    if data_fields.is_empty() || (data_fields.len() > 1) != seen.contains(&-2) {
+    if (data_fields.len() > 1) != seen.contains(&-2) {
         return Err(fail("This layout change needs a valid Values position"));
     }
     let axis_fields: Vec<usize> = rows
@@ -1344,17 +1346,16 @@ pub(crate) fn prepare_set_layout(
         .iter()
         .map(|&field| PivotPageField {
             field,
-            selected_item: None,
+            selected_item: selected.page_fields.iter().find(|page| page.field == field).and_then(|page| page.selected_item),
         })
         .collect();
+    changed.area = GridArea::cell(below_pages(changed.area.first(), changed.page_places(pages.len() as u32).1.0)?);
+    place_values(changed);
     if pages.is_empty() {
         changed.location.remove("rowPageCount");
         changed.location.remove("colPageCount");
     } else {
-        changed
-            .location
-            .insert("rowPageCount".into(), pages.len().to_string());
-        changed.location.insert("colPageCount".into(), "1".into());
+        count_pages(changed);
     }
     for field in &mut changed.fields {
         if matches!(
@@ -1422,20 +1423,9 @@ pub(crate) fn prepare_set_layout(
             }
         }
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, &[])?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, &[])?;
     collapse(&mut after, &blocked);
-    let page_edits = if pages_changed {
-        if blocked.iter().any(|(blocked, _)| blocked.as_str() == part)
-            && !(old_pages.is_empty() && pages.is_empty())
-        {
-            return Err(unmeasured(
-                "A report filter on a pivot without room for its output is not modelled",
-            ));
-        }
-        page_block_edits(host, &after, selected, &old_pages, &pages, &cache)?
-    } else {
-        Vec::new()
-    };
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
         .check_pivot_state(&after)
@@ -1446,7 +1436,7 @@ pub(crate) fn prepare_set_layout(
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
     edits.extend(page_edits);
-    append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), &mut edits)?;
+    append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), None, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -1462,14 +1452,10 @@ pub(crate) fn prepare_move(
     part: &str,
     destination: &str,
 ) -> Result<Vec<CellEdit>, String> {
-    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
     if revision != host.revision().get() {
         return Err(fail("The workbook changed before moving the pivot"));
     }
     let before = host.model().definitions().pivots();
-    if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
-        return Err(fail("Unread pivot definitions prevent a move"));
-    }
     let selected = before
         .sheet(sheet)
         .and_then(|s| s.tables.iter().find(|t| t.part == part))
@@ -1482,16 +1468,55 @@ pub(crate) fn prepare_move(
             ));
         }
     };
+    move_table(host, sheet, part, destination)
+}
+
+/// The edits of a cut of `from` pasted at `to`, when `from` holds a pivot. The corner of the report filters goes to the
+/// place that `to` gives it, so a pivot without room above it is no matter here (Excel 16.0.20625, dc-2y7n7).
+/// `None` when no pivot stands in `from`.
+pub(crate) fn prepare_cut(host: &HostState, from: GridArea, to: CellKey) -> Result<Option<Vec<CellEdit>>, crate::copy::CopyRefusal> {
+    use crate::copy::CopyRefusal;
+    let state = host.model().definitions().pivots();
+    let held: Vec<&PivotTable> = state.tables().filter(|table| overlaps(output_extent(table), from)).collect();
+    let Some(&table) = held.first() else { return Ok(None) };
+    let refuse = |reason: &str| Err(CopyRefusal::Pivot(reason.into()));
+    let extent = output_extent(table);
+    if !from.contains(extent.first()) || !from.contains(extent.last()) {
+        return Err(CopyRefusal::PartOfPivot);
+    }
+    if held.len() > 1 || host.model().cells(from).into_iter().flatten().any(|(at, _)| !extent.contains(at)) {
+        return refuse("Moving a PivotTable together with other cells is not modelled (dc-2y7n7); move the PivotTable by itself");
+    }
+    let place = |at: CellKey| CellKey::new(to.sheet(), to.row() + at.row() - from.first().row(), to.column() + at.column() - from.first().column());
+    let (Ok(first), Ok(last), Ok(corner)) = (place(extent.first()), place(extent.last()), place(table.area.first())) else {
+        return Err(CopyRefusal::PastTheGrid);
+    };
+    let target = GridArea::new(first, last).map_err(|_| CopyRefusal::PastTheGrid)?;
+    if host.model().cells(target).into_iter().flatten().any(|(at, _)| !extent.contains(at)) {
+        return refuse("Moving a PivotTable over cells that hold something is not modelled (dc-2y7n7); clear them first");
+    }
+    move_table(host, table.area.sheet(), &table.part, corner).map(Some).map_err(CopyRefusal::Pivot)
+}
+
+/// Draws the pivot `part` on `sheet` with its first cell at `destination`, and empties its old cells.
+fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey) -> Result<Vec<CellEdit>, String> {
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
+    let revision = host.revision().get();
+    let before = host.model().definitions().pivots();
+    if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
+        return Err(fail("Unread pivot definitions prevent a move"));
+    }
+    let selected = before
+        .sheet(sheet)
+        .and_then(|s| s.tables.iter().find(|t| t.part == part))
+        .ok_or_else(|| fail("The selected pivot is unavailable"))?;
     if destination.sheet() != sheet {
         return Err(unmeasured(
             "Moving a pivot to another worksheet is not modelled",
         ));
     }
-    if !selected.page_fields.is_empty() || selected.collapsed {
-        return Err(unmeasured(
-            "Moving a pivot with report filters or without room for its output is not modelled",
-        ));
-    }
+    // The filters stand above the cell. Without room for them the table moves down (Excel 16.0.20625, dc-2y7n7).
+    let destination = below_pages(destination, selected.page_places(selected.page_fields.len() as u32).1.0)?;
     if !selected.unsupported.is_empty() {
         return Err(fail(
             "Moving a pivot with unsupported metadata is not modelled",
@@ -1526,6 +1551,7 @@ pub(crate) fn prepare_move(
         .iter()
         .chain(&selected.column_fields)
         .filter_map(|&field| usize::try_from(field).ok())
+        .chain(selected.page_fields.iter().map(|page| page.field as usize))
         .collect();
     let (area, cache) = layout_cache(host, cache, revision, selected.area.first(), axis_fields)?;
     let mut after = (**before).clone();
@@ -1562,7 +1588,8 @@ pub(crate) fn prepare_move(
             "Moving a pivot over part of another pivot is not modelled",
         ));
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, &[])?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, &[])?;
     if blocked.iter().any(|(blocked, _)| blocked.as_str() != part) {
         return Err(unmeasured(
             "A move that leaves another pivot of the cache without room is not modelled",
@@ -1578,7 +1605,8 @@ pub(crate) fn prepare_move(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
-    append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), &mut edits)?;
+    edits.extend(page_edits);
+    append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), None, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -1586,14 +1614,19 @@ pub(crate) fn prepare_move(
 /// A pivot's output as Excel's TableRange2 has it: the table and, above it, its report filters and the blank row
 /// under them.
 pub(crate) fn output_extent(table: &PivotTable) -> GridArea {
-    let first = table.area.first();
-    let top = first
-        .row()
-        .saturating_sub(table.page_fields.len() as u32 + u32::from(!table.page_fields.is_empty()))
-        .max(1);
-    CellKey::new(first.sheet(), top, first.column())
-        .ok()
-        .and_then(|start| GridArea::new(start, table.area.last()).ok())
+    if table.page_fields.is_empty() || table.collapsed {
+        return table.area;
+    }
+    let number = |name: &str| table.location.get(name).and_then(|count| count.parse::<u32>().ok());
+    let rows = number("rowPageCount").unwrap_or(table.page_fields.len() as u32);
+    // Each column of report filters has a name, an item and a gap to the next.
+    let columns = number("colPageCount").unwrap_or(1).max(1) * 3 - 1;
+    let (first, last) = (table.area.first(), table.area.last());
+    let top = first.row().saturating_sub(rows + 1).max(1);
+    let right = last.column().max(first.column() + columns - 1).min(calc_value::MAX_COLUMNS);
+    CellKey::new(first.sheet(), top, first.column()).ok()
+        .zip(CellKey::new(last.sheet(), last.row(), right).ok())
+        .and_then(|(start, end)| GridArea::new(start, end).ok())
         .unwrap_or(table.area)
 }
 
@@ -1950,7 +1983,72 @@ pub(crate) fn relayout_one(
     added: Option<usize>,
     change: impl FnOnce(&mut PivotTable, &mut PivotCache) -> Result<(), String>,
 ) -> Result<Vec<CellEdit>, String> {
-    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
+    relayout_styled(host, before, table, let_through, added, None, &[], change)
+}
+
+/// The cells of a value field that gave up its number format show as General again.
+fn general_values(host: &HostState, before: &PivotTable, after: &PivotTable, formats: &mut BTreeMap<CellKey, u32>) {
+    let format = |data: &PivotDataField| data.attributes.get("numFmtId").and_then(|id| id.parse::<u32>().ok()).filter(|id| *id != 0);
+    let given_up: Vec<u32> = before.data_fields.iter().zip(&after.data_fields)
+        .filter(|(_, now)| format(now).is_none()).filter_map(|(was, _)| format(was)).collect();
+    let number = |name: &str| after.location.get(name).and_then(|value| value.parse::<u32>().ok()).unwrap_or(0);
+    let (first, last) = (after.area.first(), after.area.last());
+    if given_up.is_empty() {
+        return;
+    }
+    for row in first.row() + number("firstDataRow")..=last.row() {
+        for column in first.column() + number("firstDataCol")..=last.column() {
+            let Ok(at) = CellKey::new(first.sheet(), row, column) else { continue };
+            if !formats.contains_key(&at) && host.number_format_id(at).is_some_and(|id| given_up.contains(&id)) {
+                formats.insert(at, 0);
+            }
+        }
+    }
+}
+
+/// The edits that bring back the pivots that show #SPILL!, when `edits` clear the cells in their way. Excel 16.0.20625
+/// does so at once, without a refresh (dc-2y7n7).
+pub(crate) fn returning(host: &HostState, edits: &[CellEdit]) -> Vec<CellEdit> {
+    let cleared = |sheet| edits.iter().any(|edit| matches!(edit, CellEdit::Clear { area } if area.sheet() == sheet));
+    let state = host.model().definitions().pivots();
+    let waiting: Vec<&PivotTable> = state.tables().filter(|table| table.collapsed && cleared(table.area.sheet())).collect();
+    // An edit that changes more than cells decides about the pivots itself.
+    if waiting.is_empty() || edits.iter().any(|edit| !matches!(edit, CellEdit::Clear { .. } | CellEdit::Set { .. } | CellEdit::SetFormat { .. } | CellEdit::View(_))) {
+        return Vec::new();
+    }
+    let (mut now, mut more) = ((**state).clone(), Vec::new());
+    for table in waiting {
+        if edits.iter().any(|edit| matches!(edit, CellEdit::Clear { area } if overlaps(*area, table.area))) {
+            continue;
+        }
+        let Ok(mut found) = relayout_styled(host, &now, table, None, None, None, edits, |_, _| Ok(())) else { continue };
+        let Some(CellEdit::Pivots(after)) = found.pop() else { continue };
+        let styled = |edits: &[CellEdit]| edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_)));
+        if after.tables().any(|other| other.part == table.part && other.collapsed) || (styled(&more) && styled(&found)) {
+            continue;
+        }
+        more.append(&mut found);
+        now = (*after).clone();
+    }
+    if !more.is_empty() {
+        more.push(CellEdit::Pivots(Arc::new(now)));
+    }
+    more
+}
+
+/// [`relayout_one`] with a style table that already holds the number formats the change brings, and `pending` edits of
+/// cells that go before it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn relayout_styled(
+    host: &HostState,
+    before: &PivotState,
+    table: &PivotTable,
+    let_through: Option<SheetId>,
+    added: Option<usize>,
+    styles: Option<calc_doc_model::StyleTable>,
+    pending: &[CellEdit],
+    change: impl FnOnce(&mut PivotTable, &mut PivotCache) -> Result<(), String>,
+) -> Result<Vec<CellEdit>, String> {
     if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
         return Err(fail("Unread pivot definitions prevent this pivot change"));
     }
@@ -1999,11 +2097,11 @@ pub(crate) fn relayout_one(
             }
         }
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, let_through)?;
-    if !blocked.is_empty() {
-        return Err(unmeasured(
-            "Changing a pivot without room for its output is not modelled",
-        ));
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, let_through, pending)?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, pending)?;
+    collapse(&mut after, &blocked);
+    if let Some(now) = after.tables().find(|now| now.part == table.part) {
+        general_values(host, table, now, &mut formats);
     }
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
@@ -2014,15 +2112,65 @@ pub(crate) fn relayout_one(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
-    append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), &mut edits)?;
+    edits.extend(page_edits);
+    append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), styles, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
 
-/// The cells of a report filter block: for each page field a row holding its caption and `(All)` in the first two
-/// columns of the table, the last such row two rows above the table (m5 lay-clean-page-product). The old block is
-/// cleared and the new one written as the plain cells a saved workbook holds there. A block that would leave the
-/// sheet or meet any cell that is not blank is not measured and is refused.
+/// Writes which axis holds Values and, unless it stands last there, at which place.
+fn place_values(table: &mut PivotTable) {
+    table.attributes.remove("dataOnRows");
+    table.attributes.remove("dataPosition");
+    for (axis, on_rows) in [(&table.row_fields, true), (&table.column_fields, false)] {
+        let Some(place) = axis.iter().position(|&field| field == -2) else { continue };
+        if on_rows {
+            table.attributes.insert("dataOnRows".into(), "1".into());
+        }
+        if place + 1 < axis.len() {
+            table.attributes.insert("dataPosition".into(), place.to_string());
+        }
+    }
+}
+
+/// The size of a table's block of report filters, as the file states it.
+fn count_pages(table: &mut PivotTable) {
+    let (_, (rows, columns)) = table.page_places(table.page_fields.len() as u32);
+    table.location.insert("rowPageCount".into(), rows.to_string());
+    table.location.insert("colPageCount".into(), columns.to_string());
+}
+
+/// Where a pivot at `first` stands under `rows` rows of report filters and a blank row: the same cell, or further down
+/// when the sheet has no such rows above it.
+fn below_pages(first: CellKey, rows: u32) -> Result<CellKey, String> {
+    let row = if rows == 0 { 1 } else { rows + 2 };
+    CellKey::new(first.sheet(), first.row().max(row), first.column()).map_err(|_| fail("Invalid report filter cell"))
+}
+
+/// The label and the item of each of `count` report filters over a table at `first`, and the first two cells of the
+/// blank row under them.
+fn page_cells(table: &PivotTable, first: CellKey, count: usize) -> Result<Vec<GridArea>, String> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let (places, (rows, _)) = table.page_places(count as u32);
+    let Some(top) = first.row().checked_sub(rows + 1).filter(|row| *row >= 1) else {
+        return Err(fail("There is no room above the pivot for its report filters"));
+    };
+    places.into_iter().map(|(row, column)| (top + row, column * 3)).chain([(first.row() - 1, 0)])
+        .map(|(row, column)| {
+            let at = |more| CellKey::new(first.sheet(), row, first.column() + column + more).map_err(|_| fail("Invalid report filter cell"));
+            GridArea::new(at(0)?, at(1)?).map_err(|_| fail("Invalid report filter area"))
+        })
+        .collect()
+}
+
+/// The cells of a report filter block: for each page field its caption and `(All)`, a row each from the first column of
+/// the table or as `PivotTable::page_places` has them, the last row two rows above the table (m5
+/// lay-clean-page-product). The old block is
+/// cleared and the new one written as the plain cells a saved workbook holds there.
+///
+/// `None` when other cells are in the way.
 fn page_block_edits(
     host: &HostState,
     after: &PivotState,
@@ -2030,70 +2178,28 @@ fn page_block_edits(
     old_pages: &[u32],
     pages: &[u32],
     cache: &PivotCache,
-) -> Result<Vec<CellEdit>, String> {
-    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.15)");
-    let first = before.area.first();
-    let block = |count: usize| -> Result<Option<GridArea>, String> {
-        if count == 0 {
-            return Ok(None);
-        }
-        let top = first
-            .row()
-            .checked_sub(count as u32 + 1)
-            .filter(|r| *r >= 1);
-        let Some(top) = top else {
-            return Err(unmeasured(
-                "Excel moves a pivot down to make room for its report filters; that move is not modelled",
-            ));
-        };
-        let start = CellKey::new(first.sheet(), top, first.column())
-            .map_err(|_| fail("Invalid report filter cell"))?;
-        let end = CellKey::new(first.sheet(), first.row() - 1, first.column() + 1)
-            .map_err(|_| fail("Invalid report filter cell"))?;
-        Ok(Some(
-            GridArea::new(start, end).map_err(|_| fail("Invalid report filter area"))?,
-        ))
-    };
-    let old = block(old_pages.len())?;
-    let new = block(pages.len())?;
-    let mut edits = Vec::new();
-    if let Some(old) = old {
-        edits.push(CellEdit::Clear { area: old });
+    pending: &[CellEdit],
+) -> Result<Option<Vec<CellEdit>>, String> {
+    let placed = after.tables().find(|table| table.part == before.part);
+    let first = placed.unwrap_or(before).area.first();
+    let old = page_cells(before, before.area.first(), old_pages.len())?;
+    let new = page_cells(before, first, pages.len())?;
+    let mut edits: Vec<_> = old.iter().map(|&area| CellEdit::Clear { area }).collect();
+    if new.is_empty() {
+        return Ok(Some(edits));
     }
-    let Some(new) = new else {
-        return Ok(edits);
+    // These cells must be empty (or those of the old filters) and lie in no pivot.
+    let taken = |new: GridArea| {
+        let definitions = host.model().definitions();
+        filled_after(host, new, pending).into_iter().any(|at| !old.iter().any(|old| old.contains(at)) && !before.area.contains(at))
+            || after.tables().any(|t| t.part != before.part && overlaps(t.area, new))
+            || definitions.tables().iter().any(|t| overlaps(t.area, new))
+            || definitions.arrays_meeting(new).next().is_some()
+            || host.engine.spills().any(|s| overlaps(new, s.area()))
+            || host.merged_areas(new.sheet()).iter().any(|merged| overlaps(new, *merged))
     };
-    // The block and the blank row under it must be empty (or the old block being replaced) and lie in no pivot.
-    if host
-        .model()
-        .cells(new)
-        .into_iter()
-        .flatten()
-        .any(|(at, _)| old.is_none_or(|old| !old.contains(at)))
-        || after
-            .tables()
-            .any(|t| t.part != before.part && overlaps(t.area, new))
-        || host
-            .model()
-            .definitions()
-            .tables()
-            .iter()
-            .any(|t| overlaps(t.area, new))
-        || host
-            .model()
-            .definitions()
-            .arrays_meeting(new)
-            .next()
-            .is_some()
-        || host.engine.spills().any(|s| overlaps(new, s.area()))
-        || host
-            .loaded()
-            .sheet(new.sheet())
-            .is_some_and(|s| s.merged_areas().iter().any(|m| overlaps(new, *m)))
-    {
-        return Err(unmeasured(
-            "Cells above this pivot are in the way of its report filter; that case is not modelled",
-        ));
+    if new.iter().any(|&area| taken(area)) {
+        return Ok(None);
     }
     let text = |value: &str| {
         calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(
@@ -2109,27 +2215,76 @@ fn page_block_edits(
             .and_then(|f| f.attributes.get("name"))
             .or_else(|| cache.fields.get(field as usize).map(|f| &f.name))
             .ok_or_else(|| fail("Invalid report filter field"))?;
-        let label = CellKey::new(
-            first.sheet(),
-            new.first().row() + row as u32,
-            first.column(),
-        )
-        .map_err(|_| fail("Invalid report filter cell"))?;
-        let item = CellKey::new(label.sheet(), label.row(), label.column() + 1)
-            .map_err(|_| fail("Invalid report filter cell"))?;
-        crate::can_edit(host, label)?;
-        crate::can_edit(host, item)?;
+        let (label, item) = (new[row].first(), new[row].last());
+        // A sheet that this batch adds is not there to ask.
+        if host.model().sheet_by_id(label.sheet()).is_some() {
+            crate::can_edit(host, label)?;
+            crate::can_edit(host, item)?;
+        }
         edits.push(CellEdit::Set {
             at: label,
             input: text(caption)?,
         });
-        edits.push(CellEdit::Set {
-            at: item,
-            input: text(match after.tables().find(|table| table.part == before.part) {
-                Some(table) if table.fields[field as usize].items.iter().any(|item| item.hidden) => "(Multiple Items)",
-                _ => "(All)",
-            })?,
-        });
+        // A chosen item stays in the cell as it stands there.
+        let chosen = placed.and_then(|table| Some((table, table.page_fields.iter().find(|page| page.field == field)?.selected_item?)));
+        let input = if let Some((table, chosen)) = chosen {
+            let shown = old_pages.iter().position(|&page| page == field).map(|row| old[row].last())
+                .and_then(|at| host.model().cells(GridArea::cell(at)).into_iter().flatten().next().map(|(_, input)| input.clone()));
+            match shown {
+                Some(shown) => shown,
+                None => text(&calc_engine::pivot::item_label(table, cache, field as usize, chosen as usize).map_err(|issue| fail(issue.detail))?)?,
+            }
+        } else {
+            let items = placed.and_then(|table| table.fields.get(field as usize)).map_or(&[][..], |field| &field.items);
+            let mut shown = items.iter().enumerate().filter(|(_, item)| item.kind == "data" && !item.hidden);
+            match (placed, shown.next(), shown.next()) {
+                _ if !items.iter().any(|item| item.hidden) => text("(All)")?,
+                // One item left of the ticks shows by its name.
+                (Some(table), Some((only, _)), None) => {
+                    text(&calc_engine::pivot::item_label(table, cache, field as usize, only).map_err(|issue| fail(issue.detail))?)?
+                }
+                _ => text("(Multiple Items)")?,
+            }
+        };
+        edits.push(CellEdit::Set { at: item, input });
+    }
+    Ok(Some(edits))
+}
+
+/// The cells of the report filters when the tables of `cache` go from `before` to `after`. A table named by `blocked`
+/// takes its filters off the sheet. One whose filters have no room joins them: Excel 16.0.20625 shows #SPILL! at once,
+/// asks nothing, and leaves the cells in the way as they are (dc-2y7n7). A table that comes back brings its filters.
+fn settle_pages(
+    host: &HostState,
+    before: &PivotState,
+    after: &mut PivotState,
+    cache: &PivotCache,
+    blocked: &mut Vec<(String, String)>,
+    pending: &[CellEdit],
+) -> Result<Vec<CellEdit>, String> {
+    let pages = |table: &PivotTable| table.page_fields.iter().map(|page| page.field).collect::<Vec<u32>>();
+    let mut edits = Vec::new();
+    for table in before.tables().filter(|table| table.cache_id == cache.id) {
+        let Some(now) = after.tables().find(|now| now.part == table.part) else { continue };
+        let old = if table.collapsed { Vec::new() } else { pages(table) };
+        let is_blocked = blocked.iter().any(|(part, _)| *part == table.part);
+        if !is_blocked && old == pages(now) && (old.is_empty() || table.area.first() == now.area.first()) {
+            continue;
+        }
+        let new = if is_blocked { Vec::new() } else { pages(now) };
+        match page_block_edits(host, after, table, &old, &new, cache, pending)? {
+            Some(changed) => {
+                edits.extend(changed);
+                let part = &table.part;
+                if let Some(now) = after.sheets.values_mut().flat_map(|sheet| &mut sheet.tables).find(|now| now.part == *part && !new.is_empty()) {
+                    count_pages(now);
+                }
+            }
+            None => {
+                blocked.push((table.part.clone(), fail("Cells above this pivot are in the way of its report filters")));
+                edits.extend(page_block_edits(host, after, table, &old, &[], cache, pending)?.unwrap_or_default());
+            }
+        }
     }
     Ok(edits)
 }
@@ -2255,7 +2410,7 @@ fn source_names(host: &HostState, area: GridArea) -> Result<Vec<String>, String>
     }
     Ok(names)
 }
-fn text_equal(a: &str, b: &str) -> bool {
+pub(crate) fn text_equal(a: &str, b: &str) -> bool {
     calc_fml::text_order(
         &a.encode_utf16().collect::<Vec<_>>(),
         &b.encode_utf16().collect::<Vec<_>>(),
@@ -2515,7 +2670,16 @@ pub(crate) fn prepare_refresh(
     if revision != host.revision().get() {
         return Err(fail("The workbook changed before pivot refresh"));
     }
-    let before = host.model().definitions().pivots();
+    refresh_from(host, host.model().definitions().pivots(), sheet, part)
+}
+
+/// Refresh the pivot `part` of `before`, which is the workbook's own state, or that state with another source.
+pub(crate) fn refresh_from(
+    host: &HostState,
+    before: &PivotState,
+    sheet: SheetId,
+    part: &str,
+) -> Result<Vec<CellEdit>, String> {
     let selected = before
         .sheet(sheet)
         .and_then(|s| s.tables.iter().find(|t| t.part == part))
@@ -2583,7 +2747,7 @@ pub(crate) fn prepare_refresh(
             .caches
             .caches
             .insert(selected.cache_id, Arc::new(read));
-        let blocked = preflight_output_collapsing(host, original, &state, area, selected.cache_id, None)?;
+        let blocked = preflight_output_collapsing(host, original, &state, area, selected.cache_id, None, &[])?;
         collapse(&mut state, &blocked);
         host.loaded()
             .check_pivot_state(&state)
@@ -2770,7 +2934,8 @@ pub(crate) fn prepare_refresh(
             }
         }
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, &[])?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, &[])?;
     collapse(&mut after, &blocked);
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
@@ -2781,8 +2946,9 @@ pub(crate) fn prepare_refresh(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
+    edits.extend(page_edits);
     let clear_fills = direct_data_fills_to_clear(host, before, cache.id)?;
-    append_layout_formats(host, before, &after, cache.id, formats, &clear_fills, &mut edits)?;
+    append_layout_formats(host, before, &after, cache.id, formats, &clear_fills, None, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -2825,7 +2991,7 @@ pub fn source_fields(host: &HostState, area: GridArea) -> Result<Vec<String>, St
 }
 /// The operation word of a value field's default caption (`Sum of Amount`) for the aggregations a pivot is created
 /// or edited with.
-fn operation_caption(subtotal: &str) -> Option<&'static str> {
+pub(crate) fn operation_caption(subtotal: &str) -> Option<&'static str> {
     Some(match subtotal {
         "sum" => "Sum",
         "count" => "Count",
@@ -2833,8 +2999,22 @@ fn operation_caption(subtotal: &str) -> Option<&'static str> {
         "min" => "Min",
         "max" => "Max",
         "average" => "Average",
+        "product" => "Product",
+        "stdDev" => "StdDev",
+        "stdDevp" => "StdDevp",
+        "var" => "Var",
+        "varp" => "Varp",
         _ => return None,
     })
+}
+
+/// Excel's caption of a new value field: `Sum of Amount`, and `Sum of Amount2` for the next one of the same name.
+pub(crate) fn free_caption(caption: String, names: &[String], taken: &[String]) -> String {
+    let free = |caption: &String| !names.iter().chain(taken).any(|other| text_equal(other, caption));
+    if free(&caption) {
+        return caption;
+    }
+    (2..).map(|number| format!("{caption}{number}")).find(free).expect("a free caption exists")
 }
 
 /// The value fields of a layout change. A kept value field keeps its number format and display settings and takes the
@@ -2846,11 +3026,6 @@ fn layout_value_fields(
     values: &[crate::PivotValueField],
 ) -> Result<Vec<PivotDataField>, String> {
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.15)");
-    if values.is_empty() {
-        return Err(unmeasured(
-            "A layout change that removes every value field is not modelled",
-        ));
-    }
     let mut kept = BTreeSet::new();
     let mut captions: Vec<String> = Vec::new();
     let mut fields = Vec::new();
@@ -2861,7 +3036,7 @@ fn layout_value_fields(
         let operation = operation_caption(&value.subtotal)
             .ok_or_else(|| fail("Choose a supported value aggregation"))?;
         let caption = if value.caption.is_empty() {
-            format!("{operation} of {name}")
+            free_caption(format!("{operation} of {name}"), names, &captions)
         } else {
             value.caption.clone()
         };
@@ -2926,19 +3101,59 @@ pub(crate) fn prepare_create(
         host,
         revision,
         source,
-        destination,
+        PivotPlace::At(destination),
         &[row],
         &[],
         &[(value, subtotal.into())],
         &[],
     )
 }
+
+/// The names of the parts that the PivotTables and their caches have.
+fn part_names(before: &PivotState) -> Vec<String> {
+    let caches = before.caches.caches.values().flat_map(|cache| std::iter::once(cache.part.clone()).chain(cache.records_part.clone()));
+    before.tables().map(|table| table.part.clone()).chain(caches).collect()
+}
+
+/// The identity of a further cache, and the names of its definition and its records.
+pub(crate) fn new_cache_names(host: &HostState, before: &PivotState) -> Result<(u32, String, String), String> {
+    let id = (0..u32::MAX)
+        .find(|id| !before.caches.caches.contains_key(id))
+        .ok_or_else(|| fail("Pivot cache identities are exhausted"))?;
+    let reserved = part_names(before);
+    let name = |stem: &str| host.loaded().available_part_name(stem, "xml", &reserved);
+    Ok((id, name("pivotCache/dnaCache"), name("pivotCache/dnaRecords")))
+}
+
+/// How a cache names its source: the sheet, the range and the name. A whole table goes by its name, so that the pivot
+/// follows its rows.
+pub(crate) fn source_reference(host: &HostState, source: GridArea) -> Result<(Option<String>, Option<String>, Option<String>), String> {
+    if let Some(table) = host.model().definitions().tables().iter().find(|table| {
+        table.header_rows == 1 && table.sheet == source.sheet() && table.area.first() == source.first()
+            && table.area.last().column() == source.last().column()
+            && table.area.last().row() - table.totals_rows == source.last().row()
+    }) {
+        return Ok((None, None, Some(table.display_name.clone())));
+    }
+    let sheet = host.model().sheet_by_id(source.sheet()).ok_or_else(|| fail("The source worksheet is unavailable"))?;
+    let range = format!("{}:{}", crate::chart::cell_a1(source.first()), crate::chart::cell_a1(source.last()));
+    Ok((Some(sheet.name().text().to_string_lossy()), Some(range), None))
+}
+
+/// Where a new pivot goes.
+pub(crate) enum PivotPlace<'a> {
+    /// A cell of the workbook, as the person writes it.
+    At(&'a str),
+    /// A cell of a worksheet that the same batch adds.
+    NewSheet(CellKey),
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_create_layout(
     host: &HostState,
     revision: u64,
     source: GridArea,
-    destination: &str,
+    destination: PivotPlace<'_>,
     rows: &[u32],
     columns: &[u32],
     values: &[(u32, String)],
@@ -2947,15 +3162,8 @@ pub(crate) fn prepare_create_layout(
     if revision != host.revision().get() {
         return Err(fail("The source changed; choose its fields again"));
     }
-    // One report filter, as Excel lays it out over a new pivot (m2 layout-page-filter-medium2: the pivot made at A3,
-    // Product as its filter in A1:B1); several are not measured.
-    if pages.len() > 1 {
-        return Err("Several report filters are not modelled (dc-8wp.15)".into());
-    }
-    if host.loaded().workbook_part().ends_with(".bin") || !host.axis_edits.is_empty() {
-        return Err(fail(
-            "Save as XLSX and reopen before creating pivots after structural edits",
-        ));
+    if host.loaded().workbook_part().ends_with(".bin") {
+        return Err(fail("Save the workbook as XLSX and reopen it before creating a pivot"));
     }
     let before = host.model().definitions().pivots();
     if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
@@ -2964,15 +3172,13 @@ pub(crate) fn prepare_create_layout(
         ));
     }
     let names = source_fields(host, source)?;
-    if rows.is_empty()
-        || values.is_empty()
-        || rows
-            .iter()
-            .chain(columns)
-            .any(|&i| i as usize >= names.len())
+    if rows
+        .iter()
+        .chain(columns)
+        .any(|&i| i as usize >= names.len())
         || values.iter().any(|(i, _)| *i as usize >= names.len())
     {
-        return Err(fail("Choose source row and value fields"));
+        return Err(fail("Choose fields of the source"));
     }
     let mut unique = std::collections::BTreeSet::new();
     if rows
@@ -2984,11 +3190,12 @@ pub(crate) fn prepare_create_layout(
     {
         return Err(fail("Choose distinct row, column and filter fields"));
     }
-    let mut data_fields = Vec::new();
+    let mut data_fields: Vec<PivotDataField> = Vec::new();
     for (value, subtotal) in values {
         let operation = operation_caption(subtotal)
             .ok_or_else(|| fail("Choose a supported value aggregation"))?;
-        let caption = format!("{operation} of {}", names[*value as usize]);
+        let taken: Vec<String> = data_fields.iter().filter_map(|data| data.name.clone()).collect();
+        let caption = free_caption(format!("{operation} of {}", names[*value as usize]), &names, &taken);
         data_fields.push(PivotDataField {
             name: Some(caption.clone()),
             field: *value,
@@ -3001,47 +3208,30 @@ pub(crate) fn prepare_create_layout(
             ]),
         });
     }
-    let destination = match host.resolve_reference_text(source.first(), destination) {
-        calc_fml::reference::TextReference::Area(area) if area.cell_count() == 1 => area.first(),
-        _ => {
-            return Err(fail(
-                "Enter one destination cell, including its sheet when needed",
-            ));
-        }
+    let destination = match destination {
+        PivotPlace::NewSheet(at) => at,
+        PivotPlace::At(text) => match host.resolve_reference_text(source.first(), text) {
+            calc_fml::reference::TextReference::Area(area) if area.cell_count() == 1 => area.first(),
+            _ => {
+                return Err(fail(
+                    "Enter one destination cell, including its sheet when needed",
+                ));
+            }
+        },
     };
-    let target = host
-        .loaded()
-        .sheet(destination.sheet())
-        .ok_or_else(|| fail("Save and reopen the new destination worksheet first"))?;
-    if target.is_macro_sheet() || host.sheet_edit_refused(destination.sheet()) {
+    let added = host.model().sheet_by_id(destination.sheet()).is_none().then_some(destination.sheet());
+    if host.loaded().sheet(destination.sheet()).is_some_and(|target| target.is_macro_sheet())
+        || host.sheet_edit_refused(destination.sheet())
+    {
         return Err(fail("The destination worksheet must be editable"));
     }
     if before.tables().any(|t| overlaps(source, t.area)) {
         return Err(fail("A pivot source cannot read another pivot output"));
     }
-    let cache_id = (0..u32::MAX)
-        .find(|id| !before.caches.caches.contains_key(id))
-        .ok_or_else(|| fail("Pivot cache identities are exhausted"))?;
-    let reserved = before
-        .tables()
-        .map(|t| t.part.clone())
-        .chain(
-            before
-                .caches
-                .caches
-                .values()
-                .flat_map(|c| std::iter::once(c.part.clone()).chain(c.records_part.clone())),
-        )
-        .collect::<Vec<_>>();
+    let (cache_id, cache_part, records_part) = new_cache_names(host, before)?;
     let part = host
         .loaded()
-        .available_part_name("pivotTables/dnaPivot", "xml", &reserved);
-    let cache_part = host
-        .loaded()
-        .available_part_name("pivotCache/dnaCache", "xml", &reserved);
-    let records_part = host
-        .loaded()
-        .available_part_name("pivotCache/dnaRecords", "xml", &reserved);
+        .available_part_name("pivotTables/dnaPivot", "xml", &part_names(before));
     let name = (1u32..)
         .map(|i| format!("PivotTable{i}"))
         .find(|name| {
@@ -3054,18 +3244,7 @@ pub(crate) fn prepare_create_layout(
                     .any(|t| t.name.eq_ignore_ascii_case(name))
         })
         .ok_or_else(|| fail("Pivot table names are exhausted"))?;
-    let sheet_name = host
-        .model()
-        .sheet_by_id(source.sheet())
-        .ok_or_else(|| fail("The source worksheet is unavailable"))?
-        .name()
-        .text()
-        .to_string_lossy();
-    let source_range = format!(
-        "{}:{}",
-        crate::chart::cell_a1(source.first()),
-        crate::chart::cell_a1(source.last())
-    );
+    let (source_sheet, source_range, source_name) = source_reference(host, source)?;
     // The number format of a field is the one of its first record.
     let first_format = |column: usize| {
         CellKey::new(source.sheet(), source.first().row() + 1, source.first().column() + column as u32).ok()
@@ -3078,9 +3257,9 @@ pub(crate) fn prepare_create_layout(
         record_count: Some(0),
         source_type: "worksheet".into(),
         source_connection_id: None,
-        source_sheet: Some(sheet_name),
-        source_range: Some(source_range),
-        source_name: None,
+        source_sheet,
+        source_range,
+        source_name,
         calculated_items: Vec::new(),
         fields: names
             .iter()
@@ -3134,7 +3313,7 @@ pub(crate) fn prepare_create_layout(
         name: name.clone(),
         part,
         cache_id,
-        area: GridArea::cell(destination),
+        area: GridArea::cell(below_pages(destination, pages.len() as u32)?),
         collapsed: false,
         row_fields: rows.iter().map(|&i| i as i32).collect(),
         column_fields,
@@ -3208,6 +3387,7 @@ pub(crate) fn prepare_create_layout(
             existing.name
         ));
     }
+    place_values(&mut table);
     crate::pivot_filter::write_date_texts(host, &mut table, &cache);
     let layout = calc_engine::pivot::layout(&table, &cache).map_err(|e| fail(e.detail))?;
     let mut after = (**before).clone();
@@ -3219,7 +3399,7 @@ pub(crate) fn prepare_create_layout(
         .tables
         .push(layout.table);
     // Nonblank cells or another pivot in the way: the new pivot takes its one corner cell (measured, ovl-create-onto-nonblank).
-    let blocked = preflight_output_collapsing(host, before, &after, source, cache_id, None)?;
+    let blocked = preflight_output_collapsing(host, before, &after, source, cache_id, added, &[])?;
     collapse(&mut after, &blocked);
     let mut edits = Vec::new();
     if !pages.is_empty() {
@@ -3247,14 +3427,16 @@ pub(crate) fn prepare_create_layout(
             &[],
             pages,
             &cache,
-        )?);
+            &[],
+        )?
+        .ok_or("Cells above the new pivot are in the way of its report filters (dc-8wp.15)")?);
     }
     let mut number_formats = layout.number_formats;
     number_formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
         .check_pivot_state(&after)
         .map_err(|e| e.to_string())?;
-    append_layout_formats(host, before, &after, cache_id, number_formats, &BTreeSet::new(), &mut edits)?;
+    append_layout_formats(host, before, &after, cache_id, number_formats, &BTreeSet::new(), None, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -3269,6 +3451,7 @@ mod label_tests {
     fn dc_2y7n7__row_labels_are_aligned_as_in_each_workbook_excel_saved() {
         let mut folders = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pivot"))];
         let (mut tables, mut labels) = (0, 0);
+        let mut wrong = Vec::new();
         while let Some(folder) = folders.pop() {
             for entry in std::fs::read_dir(folder).unwrap() {
                 let path = entry.unwrap().path();
@@ -3287,15 +3470,64 @@ mod label_tests {
                     let top = table.location.get("firstDataRow").and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
                     tables += 1;
                     for row in table.area.first().row() + top..=table.area.last().row() {
-                        let at = CellKey::new(table.area.sheet(), row, table.area.first().column()).unwrap();
-                        let alignment = host.styles().cell_formats[host.cell_style(at) as usize].alignment.clone()
-                            .filter(|alignment| alignment.horizontal.is_some());
-                        assert_eq!(alignment, expected.get(&at).map(|&indent| label_alignment(indent)), "{path:?} {} row {row}", table.name);
-                        labels += expected.contains_key(&at) as usize;
+                        for column in 0..table.location.get("firstDataCol").and_then(|size| size.parse::<u32>().ok()).unwrap_or(0).max(1) {
+                            let at = CellKey::new(table.area.sheet(), row, table.area.first().column() + column).unwrap();
+                            let alignment = host.styles().cell_formats[host.cell_style(at) as usize].alignment.clone()
+                                .filter(|alignment| alignment.horizontal.is_some());
+                            let (excel, ours) = (alignment, expected.get(&at).map(|&indent| label_alignment(indent)));
+                            if excel != ours {
+                                let say = |alignment: Option<calc_doc_model::Alignment>| alignment.map(|alignment| alignment.indent.unwrap_or_default());
+                                wrong.push(format!("{path:?} {} row {row} column {column}: Excel {:?}, DNA Calc {:?}", table.name, say(excel), say(ours)));
+                            }
+                            labels += expected.contains_key(&at) as usize;
+                        }
                     }
                 }
             }
         }
+        assert!(wrong.is_empty(), "{} differences\n{}", wrong.len(), wrong.join("\n"));
         assert!(tables > 200 && labels > 1000, "{tables} tables, {labels} labels");
+    }
+}
+
+/// The fields of a new PivotTable, by their places in the source; none at all makes Excel's empty PivotTable.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PivotFields {
+    /// The row labels, outermost first.
+    pub rows: Vec<u32>,
+    /// The column labels, outermost first.
+    pub columns: Vec<u32>,
+    /// Source field and aggregation token of each value field.
+    pub values: Vec<(u32, String)>,
+    /// The report filters, top to bottom.
+    pub pages: Vec<u32>,
+}
+
+/// A PivotTable planned on a worksheet of its own.
+#[derive(Clone, Debug)]
+pub struct PivotSheet {
+    /// The identity the new worksheet gets when the plan is committed.
+    pub sheet: SheetId,
+    /// Its name.
+    pub name: String,
+    /// The PivotTable's first cell, which Excel leaves selected.
+    pub at: CellKey,
+    /// The batch, the worksheet's insertion first.
+    pub edits: Vec<CellEdit>,
+}
+
+impl crate::HostSession {
+    /// Plan a PivotTable on a new worksheet left of `before`, from A3 on, as "New Worksheet" in Excel's Insert
+    /// PivotTable dialog makes it.
+    pub fn prepare_pivot_on_new_sheet(&self, source: GridArea, before: SheetId, fields: &PivotFields) -> Result<PivotSheet, String> {
+        let host = self.host();
+        let name = self.next_default_sheet_name();
+        let (sheet, insert) = self.prepare_worksheet_insert_at(name.clone(), Some(before)).map_err(|error| error.to_string())?;
+        let place = CellKey::new(sheet, 3, 1).map_err(|_| fail("Invalid pivot cell"))?;
+        let created = prepare_create_layout(
+            host, host.revision().get(), source, PivotPlace::NewSheet(place), &fields.rows, &fields.columns, &fields.values, &fields.pages,
+        )?;
+        let at = below_pages(place, fields.pages.len() as u32)?;
+        Ok(PivotSheet { sheet, name, at, edits: std::iter::once(insert).chain(created).collect() })
     }
 }

@@ -1036,7 +1036,7 @@ fn region(
             } else if across > 0. {
                 alignment::across_text(text, general, across, false, None)
             } else if !text.is_empty() && (general.is_some() || horizontal==H::Fill || shrink) {
-                alignment::fitted(text,general,horizontal==H::Fill,shrink,false,None)
+                crate::fitting::fitted(text,general,horizontal==H::Fill,shrink,false,None)
             } else if cell.is_some_and(|c|c.wrap_text) || matches!(horizontal,H::Justify|H::Distributed) {
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
                 view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{text}</span>}.into_any()

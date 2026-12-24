@@ -50,7 +50,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut deployment = None;
     let mut addins = Vec::new();
     let mut locale = None;
-    let mut calcforms = false;
+    let mut calcforms = true;
     // Without the option the level is Off and the person may choose Guarded in the page.
     let mut policy = MacroPolicy::default();
     let mut args = args.iter();
@@ -151,7 +151,7 @@ struct Policy {
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
-        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?, false)
+        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?, true)
     }
 
     /// Every window this server starts follows the deployment.
@@ -274,6 +274,22 @@ fn response(
     write_response(stream, status, kind, body, &csp, "same-origin")
 }
 
+/// The worksheet's characters: drawn by Windows there, elsewhere from the font files of this computer.
+#[cfg(windows)]
+fn characters(wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
+    calc_platform_desktop::characters::draw(wanted)
+}
+
+#[cfg(not(windows))]
+fn characters(wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
+    static FONTS: Mutex<Option<calc_grid_draw::Fonts>> = Mutex::new(None);
+    let mut fonts = FONTS.lock().ok()?;
+    if fonts.is_none() {
+        *fonts = crate::print::fonts().ok();
+    }
+    fonts.as_ref()?.characters(wanted)
+}
+
 fn write_response(
     stream: &mut TcpStream,
     status: &str,
@@ -355,7 +371,14 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
         )
         .map_err(|e| e.to_string());
     }
-    let name = name.unwrap().split('?').next().unwrap_or("");
+    let (name, query) = name.unwrap().split_once('?').unwrap_or((name.unwrap(), ""));
+    if name == "characters" {
+        let set = calc_glyphs::Wanted::parse(query).and_then(|wanted| characters(&wanted));
+        return match &set {
+            Some(set) => response(&mut stream, "200 OK", "application/octet-stream", &set.write(), policy),
+            None => response(&mut stream, "404 Not Found", "text/plain", b"Not found", policy),
+        }.map_err(|e| e.to_string());
+    }
     if name == "socket" {
         if get("origin") != Some(policy.origin.as_str()) {
             return response(
@@ -595,6 +618,8 @@ struct Owner {
     forms: userforms::BrowserForms,
     /// Where the doors for agents are, without the secret of each.
     agents: String,
+    /// How long the pages' calculations keep this thread at a time.
+    pace: calc_skin_host::Pace,
 }
 
 /// The list of add-ins that starts with what `--addin` loaded.
@@ -680,6 +705,7 @@ impl Owner {
             macros: Default::default(),
             forms,
             agents,
+            pace: Default::default(),
         };
         let mut last_tick = std::time::Instant::now();
         loop {
@@ -1110,7 +1136,11 @@ impl Owner {
             for (&channel, entry) in &mut conn.channels {
                 let mut posts = Packets::new();
                 match entry {
-                    Entry::Skin(skin, _) => posts = skin.tick(elapsed),
+                    Entry::Skin(skin, _) => {
+                        let start = std::time::Instant::now();
+                        posts = skin.tick(elapsed, self.pace.formulas());
+                        self.pace = self.pace.after(start.elapsed());
+                    }
                     Entry::Office(_) => {}
                 }
                 for (control, bytes) in posts {
@@ -1409,6 +1439,7 @@ mod tests {
         let office_path = manifest.to_str().unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1472,6 +1503,7 @@ mod tests {
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1555,6 +1587,7 @@ mod tests {
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1620,6 +1653,7 @@ mod tests {
         let addins = ApplicationAddins::load(&[library.display().to_string()], level, &NO_DOCUMENT).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             desk: startup_desk(&vba, &addins),
             vba,
             runtime: american_runtime(),
@@ -1680,6 +1714,7 @@ mod tests {
         let addins = ApplicationAddins::load(&[manifest.display().to_string()], level, &NO_DOCUMENT).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1734,6 +1769,7 @@ mod tests {
         let level = MacroSecurity::Guarded;
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1781,6 +1817,7 @@ mod tests {
             runtime.set_regional_options(&regional_options(Some(culture)).unwrap());
             let mut owner = Owner {
                 agents: String::new(),
+                pace: Default::default(),
                 vba: VbaAddins::default(),
                 desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
                 runtime,
@@ -1832,6 +1869,7 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             desk: startup_desk(&vba, &addins),
             vba,
             runtime,
@@ -2015,6 +2053,7 @@ End Sub
         ] {
             let mut owner = Owner {
                 agents: String::new(),
+                pace: Default::default(),
                 vba: VbaAddins::default(),
                 desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
                 runtime: american_runtime(),

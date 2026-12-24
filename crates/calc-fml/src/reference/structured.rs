@@ -257,6 +257,15 @@ pub fn rename_table(text: &str, old: &str, new: &str) -> Result<Option<String>, 
     Ok(respell(text, &mut |token| named(token)))
 }
 
+/// `text` with each reference to the table `name` lost, as its formulas say after the table's worksheet is deleted:
+/// `SUM(Stock[Qty])` becomes `SUM(#REF!)` (Excel 16.0.20625, dc-v3ikr.44). `None` when nothing changes.
+pub fn lose_table(text: &str, name: &str) -> Option<String> {
+    respell(text, &mut |token| {
+        let end = token.find('[').unwrap_or(token.len());
+        same_name(&token[..end], name).then(|| "#REF!".to_owned())
+    })
+}
+
 /// `text` with each reference to `table` written as the absolute cells it stands for, as its formulas say after Convert
 /// to Range. `at` is the formula's own cell: the row of `#This Row`, and the cell that may leave the table's name out.
 /// Another worksheet's formula, or one without a cell, gets `sheet` in front, which ends in `!`.

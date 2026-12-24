@@ -181,6 +181,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::CalculateRebuild
         | Operation::CalculateObserved
         | Operation::SetCalculation(_)
+        | Operation::RefreshAll { .. }
         | Operation::ToggleGridlines { .. }
         | Operation::ToggleHeadings { .. }
         | Operation::ToggleFormulas { .. }
@@ -195,7 +196,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::CopyObjects { .. }
         | Operation::TakeMarkedCopy { .. } => true,
         // These change the workbook in ways a second run would not repeat exactly.
-        Operation::EnableFileMacros { .. } | Operation::RunMacro { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
+        Operation::EnableFileMacros { .. } | Operation::RunMacro { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
         // These leave the workbook as it is.
         Operation::SetMacroSecurity(_)
         | Operation::Propose(_)
@@ -422,6 +423,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         | Operation::CalculateRebuild
         | Operation::CalculateObserved => "Calculate",
         Operation::SetCalculation(_) => "Calculation options",
+        Operation::RefreshAll { .. } => "Refresh All",
         Operation::CancelCalculation => "Cancel calculation",
         Operation::ToggleGridlines { .. } => "Gridlines",
         Operation::ToggleHeadings { .. } => "Headings",
@@ -434,6 +436,8 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::CutCells { .. } => "Cut",
         Operation::Protect { .. } => "Protection",
         Operation::Unprotect { .. } => "Unprotect",
+        Operation::ChangeEditRange { .. } => "Allow Edit Ranges",
+        Operation::UnlockRange { .. } => "Unlock Range",
         Operation::ClearCopyMark { .. } => "Clear copy mark",
         Operation::Addin(_) => "Add-ins",
         Operation::PinBaseline { .. } => "Baseline",
@@ -545,6 +549,7 @@ impl Recovered {
                     }
                     match &mut operation {
                         Operation::ToggleGridlines { workbook, .. }
+                        | Operation::RefreshAll { workbook }
                         | Operation::ToggleHeadings { workbook, .. }
                         | Operation::ToggleFormulas { workbook, .. }
                         | Operation::ToggleOutlineSymbols { workbook, .. }

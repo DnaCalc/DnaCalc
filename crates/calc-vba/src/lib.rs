@@ -7,6 +7,9 @@ use calc_func::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, Wor
 use calc_func::value::{CellKey, ReferenceLike, fold_workbook_name};
 use calc_func::{UserFunction, UserFunctionContext};
 pub use calcvba_host::{Backend, JitDecline};
+/// The way from a page's event into VBA that lets a macro on the JIT wait for the page.
+#[cfg(all(feature = "browser-jit", target_arch = "wasm32"))]
+pub use calcvba_host::wasm_code::coroutine::enter as enter_from_page;
 pub mod calcforms;
 mod context;
 pub mod debug;
@@ -37,6 +40,17 @@ use std::{cell::RefCell, collections::BTreeSet, fmt, rc::Rc};
 
 thread_local! {
     static CODE_CACHE: RefCell<CodeCache> = RefCell::new(CodeCache::new(16,8*1024*1024));
+}
+
+/// The engine of a load that names none. In a browser that is the JIT, where a macro on it can wait
+/// for the page: the browser has JSPI and the load came through `enter_from_page`. The desktop
+/// follows with dc-irxz8.
+fn default_backend() -> Backend {
+    #[cfg(all(feature = "browser-jit", target_arch = "wasm32"))]
+    if calcvba_host::wasm_code::coroutine::available() {
+        return Backend::Jit;
+    }
+    Backend::Interpreter
 }
 
 /// Process-local diagnostics for the current thread's bounded immutable-code cache.
@@ -184,7 +198,7 @@ fn prepare_project(
             .map(|f| (f.name.clone(), f.qualified_name.clone(), NEEDS_A_WORKBOOK)),
     );
     let values_only = profile == Profile::ValuesOnly;
-    let backend = backend.unwrap_or(Backend::Interpreter);
+    let backend = backend.unwrap_or_else(default_backend);
     let session = prepare_module(module, backend, model, values_only).map_err(|e| e.to_string())?;
     let session = Rc::new(session);
     let sheets = Rc::new(RefCell::new(Sheets(

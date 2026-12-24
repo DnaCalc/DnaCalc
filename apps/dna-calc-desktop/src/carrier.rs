@@ -8,7 +8,7 @@
 
 use crate::agent_door::AgentDoors;
 use calc_xll_host::Region;
-use calc_skin_host::{SKIN_HANDSHAKE, WireSession, is_skin_control};
+use calc_skin_host::{Pace, SKIN_HANDSHAKE, WireSession, is_skin_control};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -90,6 +90,7 @@ pub struct SkinCarrier {
     /// How long the last update sent to a page took to prepare. In a large workbook this is far
     /// longer than one tick's calculation, which then gets as much time (dc-sr88m).
     publish_cost: Cell<Duration>,
+    pace: Cell<Pace>,
     agents: AgentDoors,
 }
 
@@ -239,7 +240,9 @@ impl SkinCarrier {
             let mut worked = ticked;
             while skin.host().has_pending_calculation() {
                 worked = true;
-                skin.advance();
+                let step = Instant::now();
+                skin.advance_at_most(self.pace.get().formulas());
+                self.pace.set(self.pace.get().after(step.elapsed()));
                 if started.elapsed() >= slice_budget {
                     break;
                 }

@@ -269,9 +269,10 @@ pub(crate) fn inverse_coordinates(
     }
 }
 
-/// The areas each edit touches, in order.
+/// The areas each edit touches, each once, in order.
 fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
     let mut areas: Vec<GridArea> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for edit in edits {
         let area = match edit {
             CellEdit::Set { at, .. } => GridArea::cell(*at),
@@ -314,7 +315,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::RestoreNames(_)
             | CellEdit::SetIteration(_) => continue,
         };
-        if !areas.contains(&area) {
+        if seen.insert(area) {
             areas.push(area);
         }
     }
@@ -397,6 +398,10 @@ pub(crate) fn inverse(
             prior.entry(at).or_insert_with(|| input.clone());
         }
     }
+    // A file holds the #SPILL! of a pivot without room in its cell; the pivot shows it, and no command can write it.
+    prior.retain(|at, input| {
+        !matches!(input, CellInput::Error(_)) || !definitions.pivots().tables().any(|table| table.collapsed && table.area.contains(*at))
+    });
     let mut inverse: Vec<CellEdit> = areas
         .into_iter()
         .map(|area| CellEdit::Clear { area })

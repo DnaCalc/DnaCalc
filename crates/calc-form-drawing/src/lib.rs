@@ -1,5 +1,6 @@
-//! A form's drawing as one list of plain steps in painting order, so that a page or a window
-//! can draw it with no knowledge of CalcForms' scene.
+//! A CalcForms form as plain data for a page: its drawing as one list of steps in painting order
+//! ([`steps`]) and its controls for a screen reader ([`controls`]). The page needs no knowledge of
+//! CalcForms. Text is measured with the letters of the page's own canvas ([`PageLetters`]).
 //!
 //! Each step is an array: its name, then numbers in points and colors as CSS text.
 //! `save` (scale x, scale y, move x, move y) and `clip` (rectangle) hold until their `restore`.
@@ -7,6 +8,7 @@
 
 use base64::Engine as _;
 use calcforms_pal::Color;
+use calcforms_pal::accessibility::AccessibilitySnapshot;
 use calcforms_pal::picture::Picture;
 use calcforms_pal::scene::{
     Affine, CaretTable, EdgeBorder, EdgeEffect, FontFace, Paint, Prim, PrimSink, RectF, RunMetrics, Scene, Stroke, TextAlign,
@@ -17,14 +19,36 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The steps that draw `scene` whole.
-pub(crate) fn steps(scene: &Scene) -> Value {
+pub fn steps(scene: &Scene) -> Value {
     let mut list = List { scene, steps: Vec::new() };
     render_full(scene, &mut list);
     Value::Array(list.steps)
 }
 
+/// The visible controls of CalcForms' accessibility rows, as the page reads them. The form itself is
+/// the first, without a name, and has the focus when no control does.
+pub fn controls(rows: &str) -> Result<Value, String> {
+    let list = AccessibilitySnapshot::parse(rows).map_err(|error| format!("{error:?}"))?;
+    let controls: Vec<_> = list
+        .nodes
+        .iter()
+        .filter(|node| node.visible)
+        .map(|node| {
+            json!({
+                "role": node.role, "name": if node.role == "form" { "" } else { &node.name },
+                "value": node.value, "caption": node.caption, "tip": node.tip,
+                "enabled": node.enabled, "focused": node.focused, "focusable": node.focusable,
+                "place": node.place, "tab": node.tab_index,
+                "start": node.selection_start, "length": node.selection_length, "chosen": node.selection_text,
+                "rows": node.row_count, "multiLine": node.patterns.iter().any(|pattern| pattern == "multiline"),
+            })
+        })
+        .collect();
+    Ok(controls.into())
+}
+
 /// The pictures that `scene` shows and a page can draw. A metafile holds no pixels: no page draws it.
-pub(crate) fn pictures(scene: &Scene) -> Vec<Arc<Picture>> {
+pub fn pictures(scene: &Scene) -> Vec<Arc<Picture>> {
     let prims = scene.nodes.iter().flat_map(|node| &node.prims);
     prims
         .filter_map(|prim| match prim {
@@ -35,7 +59,7 @@ pub(crate) fn pictures(scene: &Scene) -> Vec<Arc<Picture>> {
         .collect()
 }
 
-pub(crate) fn data_url(picture: &Picture) -> String {
+pub fn data_url(picture: &Picture) -> String {
     let bytes = base64::engine::general_purpose::STANDARD.encode(&picture.bytes);
     format!("data:{};base64,{bytes}", picture.mime().unwrap_or_default())
 }
@@ -290,7 +314,7 @@ impl TextShaper for PageLetters {
     fn shape(&self, key: &TextKey, text: &str) -> TextRun {
         match Self::told() {
             Some(widths) => widths.shape(key, text),
-            None => calcforms_calcvba_adapter::StubShaper.shape(key, text),
+            None => calcforms_pal::scene::StubShaper.shape(key, text),
         }
     }
 }

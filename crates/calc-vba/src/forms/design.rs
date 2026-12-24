@@ -297,6 +297,9 @@ pub struct FormDesign {
     pub font: FontDesign,
     /// Controls in site order; a Frame's children follow the frame.
     pub controls: Vec<ControlDesign>,
+    /// The same form as CalcForms read it from the file, with every property that CalcForms has,
+    /// or why it could not. Nothing for a form that no file holds.
+    pub saved: Option<Result<std::sync::Arc<calcforms_calcvba_adapter::office::SavedForm>, String>>,
 }
 
 impl Default for FormDesign {
@@ -314,6 +317,7 @@ impl Default for FormDesign {
             picture_fit: PictureFit::default(),
             font: FontDesign::default(),
             controls: Vec::new(),
+            saved: None,
         }
     }
 }

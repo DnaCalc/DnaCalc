@@ -26,6 +26,17 @@ impl Default for ActiveChart {
     }
 }
 
+/// The kind of trendline the ribbon asked for, and its forecast, where the chart has several series. The dialog that asks for the series
+/// takes it.
+#[derive(Clone, Copy)]
+pub struct AskedTrendline(pub RwSignal<Option<(calc_skin::TrendlineKind, Option<String>)>>);
+
+impl Default for AskedTrendline {
+    fn default() -> Self {
+        Self(RwSignal::new(None))
+    }
+}
+
 /// The height and the width of the selected objects in inches, each where they all have the same. The worksheet states
 /// it as it draws them.
 #[derive(Clone, Copy)]

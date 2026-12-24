@@ -186,7 +186,7 @@ mod drawing_edit;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject};
-pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, primary_axis};
+pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 mod chart_source;
 mod command;
 mod domain;
@@ -329,6 +329,8 @@ pub use calc_fml::{
 pub use calc_fml::reference::TextReference as ReferenceTarget;
 
 mod presentation_commands;
+mod edit_ranges;
+pub use edit_ranges::{EditRangeTo, RangePassword};
 mod sheet_protection;
 pub use sheet_protection::{Allow, Editor, ProtectSheet, ProtectedEdit, ProtectionRefusal, SheetProtection};
 pub use calc_engine::{
@@ -359,7 +361,7 @@ pub use calc_doc_model::{
     ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeShadow, ShapeStyle,
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
-pub use shapes::{Points, ShapeChange, ShapeOrder};
+pub use shapes::{DrawingItem, Points, ShapeChange, ShapeOrder, shape_layers};
 pub use sparkline_styles::{SPARKLINE_COLORS, SparklineStyle, sparkline_style_of, sparkline_styles};
 pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineSources, SparklineView};
 mod review;
@@ -371,11 +373,16 @@ mod copy_metadata;
 pub use calc_doc_model::note_segments;
 
 mod pivot;
+mod pivot_design;
 mod pivot_detail;
 mod pivot_expand;
 mod pivot_filter;
 mod pivot_style;
 pub use pivot_expand::{PivotLabel, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
+pub use pivot_design::{
+    PivotBaseItem, PivotDesign, PivotForm, PivotLook, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_look, pivot_value_at,
+    pivot_value_look, prepare_pivot_design, prepare_pivot_rename, prepare_pivot_source, prepare_pivot_value,
+};
 pub use pivot_detail::{DetailRefusal, DetailSheet, PivotDetail, PivotDetailSheet, pivot_detail};
 pub use calc_doc_model::pivot::{PivotCondition, PivotTest, PivotTop};
 pub use pivot_filter::{PivotArrow, PivotFieldChoices, PivotRule, PivotSort, pivot_arrows, pivot_field_choices, pivot_cache_at, prepare_pivot_filter, prepare_pivot_rule, prepare_pivot_sort};
@@ -384,7 +391,7 @@ mod table_look;
 pub use table_look::{StyleLook, TableLooks};
 
 pub use pivot::{
-    PivotCacheInspection, PivotDataReference, data_reference as pivot_data_reference,
+    PivotCacheInspection, PivotDataReference, PivotFields, PivotSheet, data_reference as pivot_data_reference,
     inspect_cache as inspect_pivot_cache,
     source_fields as pivot_source_fields,
 };

@@ -20,8 +20,8 @@ use crate::load::sheet::collapsed;
 use crate::load::{self, LoadError, SHARED_STRINGS};
 use crate::opc::{Package, TargetMode};
 use crate::xml::XmlElement;
-use calc_doc_model::value::{CellKey, GridArea, WorksheetErrorCode};
-use calc_doc_model::{CachedValue, CellInput, DefinedName, NameScope, SheetName};
+use calc_doc_model::value::{CellKey, GridArea, SheetId, WorksheetErrorCode};
+use calc_doc_model::{CachedValue, CellInput, DefinedName, ModelRoot, NameScope, SheetName};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -553,13 +553,8 @@ pub(super) fn plan(
         changes[index].insert((at.row(), at.column()), input);
         pivot_output_cells[index].insert((at.row(), at.column()));
     }
-    // (The empty pivot, a frame with no field, has no output.)
-    for table in model.definitions().pivots().tables().filter(|t| {
-        !(t.row_fields.is_empty()
-            && t.column_fields.is_empty()
-            && t.page_fields.is_empty()
-            && t.data_fields.is_empty())
-    }) {
+    // (The empty pivot has no output.)
+    for table in model.definitions().pivots().tables().filter(|t| !t.is_frame()) {
         if model
             .definitions()
             .pivots()
@@ -936,6 +931,9 @@ pub(super) fn plan(
                         .formulas()
                         .any(|(_, _, record)| record.cache().is_some())
                     || (values.is_some() && formulas)
+                    // A data table can be all that a worksheet holds (dc-v3ikr.48).
+                    || data_tables_of(model, sheet.id()) != data_tables_of(base, sheet.id())
+                    || (values.is_some() && !data_tables_of(model, sheet.id()).is_empty())
             })
             .collect();
         for (index, sheet) in sheets.iter().enumerate() {
@@ -1654,9 +1652,12 @@ pub(super) fn plan(
         let bytes = super::protection::rewrite_workbook(current.as_ref().unwrap_or(&original), protection.as_ref())?;
         out.rewritten.insert(workbook_part.to_owned(), bytes);
     }
-    if let Some(views) = views.filter(|v| !v.protections.is_empty()) {
+    if let Some(views) = views.filter(|v| !v.protections.is_empty() || !v.edit_ranges.is_empty()) {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
-            let Some(protection) = views.protections.get(&sheet.id()) else { continue };
+            let (protection, ranges) = (views.protections.get(&sheet.id()), views.edit_ranges.get(&sheet.id()));
+            if protection.is_none() && ranges.is_none() {
+                continue;
+            }
             if super::sheets::is_chart_sheet_part(sheet.part().name()) {
                 continue;
             }
@@ -1667,10 +1668,17 @@ pub(super) fn plan(
                 return Err(SaveRefusal::PreservedSheetChanged { part: sheet.part().name().to_owned(), kind });
             }
             let original = super::sheets::read_sheet(package, sheet.part().name())?;
-            let current = out.rewritten.remove(sheet.part().name()).map(|bytes| original.with_bytes(bytes));
-            let xml = current.as_ref().unwrap_or(&original);
-            let bytes = super::protection::rewrite(xml, protection.as_ref())?;
-            out.rewritten.insert(sheet.part().name().to_owned(), bytes);
+            let mut xml = match out.rewritten.remove(sheet.part().name()) {
+                Some(bytes) => original.with_bytes(bytes),
+                None => original,
+            };
+            if let Some(protection) = protection {
+                xml = xml.with_bytes(super::protection::rewrite(&xml, protection.as_ref())?);
+            }
+            if let Some(ranges) = ranges {
+                xml = xml.with_bytes(super::protection::rewrite_ranges(&xml, ranges)?);
+            }
+            out.rewritten.insert(sheet.part().name().to_owned(), xml.bytes().to_vec());
         }
     }
     if conditional_changed {
@@ -1961,4 +1969,9 @@ pub(super) fn plan(
         )?;
     }
     Ok(out)
+}
+
+/// The data tables of a worksheet.
+fn data_tables_of(model: &ModelRoot, sheet: SheetId) -> Vec<calc_doc_model::DataTable> {
+    model.definitions().data_tables().iter().copied().filter(|table| table.area().sheet() == sheet).collect()
 }

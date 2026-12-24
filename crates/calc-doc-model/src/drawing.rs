@@ -190,8 +190,8 @@ pub struct PictureMedia {
     pub bytes: std::sync::Arc<[u8]>,
 }
 
-/// A picture's image (`a:blip r:embed`, with the SVG of an `asvg:svgBlip` beside it), its crop and its
-/// description, as the file states them (dc-zjsg.3).
+/// A picture's image (`a:blip r:embed`, with the SVG of an `asvg:svgBlip` beside it) and its crop, as the file
+/// states them (dc-zjsg.3).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ShapePicture {
     /// The blip's own image: PNG, JPEG, GIF, BMP, EMF, WMF, ...
@@ -200,8 +200,6 @@ pub struct ShapePicture {
     pub svg: Option<PictureMedia>,
     /// `a:srcRect` `l`, `t`, `r`, `b` in thousandths of a percent (negative extends the image).
     pub crop: [i64; 4],
-    /// `cNvPr descr`.
-    pub description: Option<String>,
 }
 
 /// A text body's properties as the drawing part states them (`a:bodyPr`, the paragraphs' `a:pPr algn`
@@ -307,6 +305,8 @@ pub struct Shape {
     pub id: u32,
     /// `cNvPr name`, e.g. `Rectangle 1`.
     pub name: String,
+    /// The alternative text, `cNvPr descr`.
+    pub description: Option<String>,
     /// The saved DrawingML macro assignment, if any.
     pub macro_name: Option<String>,
     pub kind: ShapeKind,
@@ -348,7 +348,7 @@ pub struct Shape {
     pub picture: Option<String>,
     /// The `r:embed` of the picture's `asvg:svgBlip`.
     pub picture_svg: Option<String>,
-    /// The picture's media, crop and description (read from a file, or made for a new picture).
+    /// The picture's media and crop (read from a file, or made for a new picture).
     pub media: Option<ShapePicture>,
     /// A connector's ends (`a:stCxn`, `a:endCxn`).
     pub begin: Option<ShapeConnection>,
@@ -380,6 +380,7 @@ impl Shape {
         Shape {
             id,
             name,
+            description: None,
             macro_name: None,
             kind,
             anchor,

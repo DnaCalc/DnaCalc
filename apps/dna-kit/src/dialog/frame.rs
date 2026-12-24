@@ -89,6 +89,8 @@ pub enum Commit {
     Run(Operation, Option<String>),
     /// Protect or unprotect, or ask for the password again first.
     Protection(crate::dialogs::protection::Step),
+    /// Change a range that may be changed on a protected sheet, or give its password.
+    EditRange(crate::dialogs::edit_ranges::Step),
     /// Keep these as the user's own fill lists. No workbook changes.
     FillLists(Vec<Vec<String>>),
     /// Move the selection to an address, as Go To does.
@@ -168,18 +170,18 @@ struct Open {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Host {
+pub(super) struct Host {
     family: RwSignal<Option<Open>>,
     target: RwSignal<Option<Target>>,
-    state: RwSignal<Option<State>>,
-    ready: RwSignal<bool>,
+    pub(super) state: RwSignal<Option<State>>,
+    pub(super) ready: RwSignal<bool>,
     submitted: RwSignal<bool>,
     confirmation: RwSignal<Option<Batch>>,
     /// Why the dialog cannot show the selection.
     failure: RwSignal<Option<String>>,
     /// The tab each dialog showed when it last closed: Excel reopens a dialog on it.
     last_tab: RwSignal<Vec<(&'static str, &'static str)>>,
-    element: NodeRef<leptos::html::Dialog>,
+    pub(super) element: NodeRef<leptos::html::Dialog>,
 }
 
 #[derive(Clone, Copy)]
@@ -196,7 +198,7 @@ impl Host {
         self.family.get_untracked().map(|open| open.family)
     }
 
-    fn applying(self, session: Session) -> bool {
+    pub(super) fn applying(self, session: Session) -> bool {
         self.submitted.get() && !matches!(session.seam(), Seam::Idle)
     }
 
@@ -204,7 +206,7 @@ impl Host {
         self.family().is_some_and(|family| (family.shown)(state, id) && (family.enabled)(state, id))
     }
 
-    fn change(self, id: FieldId, value: Value) {
+    pub(super) fn change(self, id: FieldId, value: Value) {
         let Some(family) = self.family() else { return };
         self.state.update(|state| {
             if let Some(state) = state {
@@ -214,7 +216,7 @@ impl Host {
         });
     }
 
-    fn press(self, session: Session, id: FieldId) {
+    pub(super) fn press(self, session: Session, id: FieldId) {
         let Some(family) = self.family() else { return };
         self.state.update(|state| {
             if let Some(state) = state {
@@ -227,7 +229,7 @@ impl Host {
         }
     }
 
-    fn switch(self, id: FieldId) {
+    pub(super) fn switch(self, id: FieldId) {
         let Some(family) = self.family() else { return };
         self.state.update(|state| {
             if let Some(state) = state {
@@ -470,6 +472,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         (family.done)(session, target, commit);
     };
     let confirmed = matches!(commit, Commit::Protection(_)).then(|| crate::dialogs::protection::confirmed(session)).flatten();
+    let range = matches!(commit, Commit::EditRange(_)).then(|| crate::dialogs::edit_ranges::confirmed(session)).flatten();
     if !matches!(commit, Commit::Edit(_)) {
         finish(&target, &commit);
     }
@@ -492,6 +495,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         }
         Commit::Review(batch) => session.submit_for_review(batch),
         Commit::Protection(step) => crate::dialogs::protection::proceed(session, target, step, confirmed)?,
+        Commit::EditRange(step) => crate::dialogs::edit_ranges::proceed(session, target, step, range)?,
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::FillLists(lists) => crate::fill_lists::set(session, lists),
         Commit::GoTo(address) => session.go_to(address),
@@ -527,7 +531,7 @@ pub fn say(session: Session, message: String) {
     });
 }
 
-fn cancel(session: Session) {
+pub(super) fn cancel(session: Session) {
     if session.local::<Host>().family().is_some() && !matches!(session.seam(), Seam::Idle) {
         session.cancel();
     } else {
@@ -600,6 +604,7 @@ pub fn mount(session: Session) -> impl IntoView {
     Effect::new(move |_| {
         close_left(session);
     });
+    crate::dialogs::edit_ranges::follow_refusals(session);
     view! { <Show when=move || drawing.get()>{mount_where(session, true)}</Show> }
 }
 
@@ -664,7 +669,7 @@ fn marked(text: String) -> impl IntoView {
     }
 }
 
-fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
+pub(super) fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
     KeyInput {
         key: event.key(),
         ctrl: event.ctrl_key(),
@@ -676,7 +681,7 @@ fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
     }
 }
 
-fn focus_of(event: &leptos::ev::KeyboardEvent, state: &State) -> Focus {
+pub(super) fn focus_of(event: &leptos::ev::KeyboardEvent, state: &State) -> Focus {
     let Some(element) = event.target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok()) else {
         return Focus::Frame;
     };
@@ -703,7 +708,10 @@ fn focus(host: Host, selector: String) {
     }
 }
 
-fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView {
+/// The dialogs that the page still draws itself.
+const IN_PAGE: &[&str] = &[];
+
+fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
     if family.modal {
         super::show_modal(host.element);
     } else {
@@ -800,6 +808,22 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
             }
         })
     };
+    if !IN_PAGE.contains(&family.id) {
+        let body = super::canvas::body(session, host, family, waiting.into_any(), message.into_any());
+        return view! {
+            <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn" class:dna-dialog-docked=!family.modal node_ref=host.element
+                data-dnacalc="dialog" data-dialog=family.id
+                data-dna-action-field aria-labelledby="dna-dialog-title"
+                data-dialog-ready=move || if ready() { "true" } else { "false" }
+                aria-busy=move || host.applying(session).to_string()
+                on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); cancel(session); }
+                on:keydown=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()
+                on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
+                <h2 id="dna-dialog-title">{spec.title}</h2>
+                {body}
+            </dialog>
+        }.into_any();
+    }
     let accept_label = spec.accept;
     let cancel_label = if accept_label.is_empty() { "Close" } else { "Cancel" };
     view! {
@@ -834,7 +858,7 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
                 </footer>
             </form>
         </dialog>
-    }
+    }.into_any()
 }
 
 fn options(choices: Memo<Vec<Choice>>, chosen: impl Fn() -> Option<String> + Copy + Send + Sync + 'static) -> impl IntoView {
@@ -864,7 +888,7 @@ pub const STANDARD_COLORS: [(&str, &str); 12] = [
     ("7030A0", "Purple"),
 ];
 
-fn control(session: Session, host: Host, family: &'static Family, field: Field) -> AnyView {
+pub(super) fn control(session: Session, host: Host, family: &'static Family, field: Field) -> AnyView {
     let id = field.id;
     let enabled = move || read(session, |state| (family.enabled)(state, id)).unwrap_or(false);
     let hidden = move || !read(session, |state| (family.shown)(state, id)).unwrap_or(false);

@@ -1044,6 +1044,15 @@ impl HostSession {
         receipt.recalc.expect("one step always reports progress")
     }
 
+    /// [`Self::advance_calculation`] under `budget` instead of the session's own.
+    pub fn advance_calculation_within(&mut self, budget: WorkBudget) -> HostProgress {
+        let own = self.recalc_budget;
+        self.set_calculation_budget(budget);
+        let progress = self.advance_calculation();
+        self.recalc_budget = own;
+        progress
+    }
+
     /// Optional bounded physical compaction. No user code runs and no result certificate changes.
     pub fn compact_result_storage(
         &mut self,
@@ -1512,6 +1521,7 @@ impl HostSession {
                 display_objects: None,
                 sheets: BTreeMap::new(),
                 protections: BTreeMap::new(),
+                edit_ranges: BTreeMap::new(),
                 book_protection: None,
             }));
             Arc::make_mut(views).active_sheet.get_or_insert(active);
@@ -1916,6 +1926,7 @@ impl HostSession {
                             return Ok(());
                         }
                         let edits = self.authored_edits(edits);
+                        let results = self.data_table_results(&edits);
                         let mut entered = self.spills_entered_into(&edits);
                         if resized {
                             entered.extend(self.formulas_entered(&edits));
@@ -1928,7 +1939,8 @@ impl HostSession {
                             &mut receipt,
                         );
                         if done.is_ok() {
-                            self.hold_shown(held, &mut receipt);
+                            self.hold_shown(held, Vec::new(), &mut receipt);
+                            self.show_zeros(results, &mut receipt);
                             self.collapse_spills(entered, &mut receipt);
                         }
                         done
@@ -2034,6 +2046,7 @@ impl HostSession {
                 history => {
                     let edits = self.authored_edits(edits);
                     let anchors = self.spills_entered_into(&edits);
+                    let results = self.data_table_results(&edits);
                     let shown = history.as_ref().and_then(|history| {
                         if let SkinHistory::Showing { sheet, selection, .. } = history {
                             // A chart sheet that these edits insert is not in the workbook yet.
@@ -2068,6 +2081,7 @@ impl HostSession {
                         &mut receipt,
                     );
                     if done.is_ok() {
+                        self.show_zeros(results, &mut receipt);
                         self.collapse_spills(anchors, &mut receipt);
                     }
                     done
@@ -2080,13 +2094,13 @@ impl HostSession {
                         let edits = self.authored_edits(edits);
                         let coordinates = cut
                             .then(|| crate::copy::move_coordinates(&self.host, from, to.first()));
-                        let held = (!cut && self.host.calc_mode() == CalcMode::Manual)
+                        let (held, spills) = (!cut && self.host.calc_mode() == CalcMode::Manual)
                             .then(|| crate::copy::shown_values_of_sources(&self.host, from, to))
                             .unwrap_or_default();
                         let anchors = self.spills_entered_into(&edits);
                         let done = self.edit_coordinates(edits, coordinates, None, &mut receipt);
                         if done.is_ok() {
-                            self.hold_shown(held, &mut receipt);
+                            self.hold_shown(held, spills, &mut receipt);
                             self.collapse_spills(anchors, &mut receipt);
                         }
                         done
@@ -3253,13 +3267,47 @@ impl HostSession {
         entered.collect()
     }
 
+    /// The result cells of the data tables `edits` make; none under automatic calculation, which has them.
+    fn data_table_results(&self, edits: &[CellEdit]) -> Vec<CellKey> {
+        // A copy of a worksheet is no new table.
+        if self.host.calc_mode() == CalcMode::Automatic || edits.iter().any(|edit| matches!(edit, CellEdit::Sheet(_))) {
+            return Vec::new();
+        }
+        let made = edits.iter().filter_map(|edit| match edit {
+            CellEdit::SetDataTable(table) => Some(table.cells()),
+            _ => None,
+        });
+        made.flatten().collect()
+    }
+
+    /// A new data table that is not calculated at once shows 0 in its results until Calculate (Excel 16.0.20625,
+    /// dc-v3ikr.48).
+    fn show_zeros(&mut self, cells: Vec<CellKey>, receipt: &mut IntentReceipt) {
+        if cells.is_empty() {
+            return;
+        }
+        let manual = self.host.calc_mode() == CalcMode::Manual;
+        for at in cells.into_iter().filter(|at| manual || self.host.engine.result(*at).is_none()).collect::<Vec<_>>() {
+            self.host.engine.hold_value(at, calc_doc_model::value::CalcValue::number(0.0));
+        }
+        receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
+    }
+
     /// Shows each result in its cell as a value held from before, and tells the subscribers (dc-v3ikr.12).
-    fn hold_shown(&mut self, held: Vec<(CellKey, calc_engine::FormulaResult)>, receipt: &mut IntentReceipt) {
+    fn hold_shown(
+        &mut self,
+        held: Vec<(CellKey, calc_engine::FormulaResult)>,
+        spills: Vec<calc_engine::Spill>,
+        receipt: &mut IntentReceipt,
+    ) {
         if held.is_empty() {
             return;
         }
         for (at, result) in held {
             self.host.engine.hold_result(at, result);
+        }
+        for spill in spills {
+            self.host.engine.hold_spill(spill);
         }
         receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
     }
@@ -3455,13 +3503,14 @@ impl HostSession {
     /// Commit `edits`, which already carry the view part through each of `coordinates`, as one history step.
     fn record_edit(
         &mut self,
-        edits: Vec<CellEdit>,
+        mut edits: Vec<CellEdit>,
         coordinates: Vec<calc_fml::reference::StructuralEdit>,
         after_shown: Option<Shown>,
         skin: Option<calc_session_types::HistoryEntry>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let before = self.shown();
+        edits.extend(crate::pivot::returning(&self.host, &edits));
         let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);

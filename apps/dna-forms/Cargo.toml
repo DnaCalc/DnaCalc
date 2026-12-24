@@ -1,0 +1,26 @@
+[package]
+name = "dna-forms"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "DNA Calc's own forms on CalcForms: a form as data in, its drawing and the person's changes out"
+
+[package.metadata.dnacalc]
+portability = "portable"
+
+[dependencies]
+calc-form-drawing = { path = "../../crates/calc-form-drawing" }
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "62eb5e6295d226909ea85b2dae328dc65f332e20", default-features = false }
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "62eb5e6295d226909ea85b2dae328dc65f332e20" }
+calcvba-com = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "745146c3843c2022ba40666943c3e3f2dae3c4d5" }
+calcvba-hal = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "745146c3843c2022ba40666943c3e3f2dae3c4d5" }
+calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "745146c3843c2022ba40666943c3e3f2dae3c4d5", default-features = false }
+calcvba-runtime = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "745146c3843c2022ba40666943c3e3f2dae3c4d5" }
+calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "745146c3843c2022ba40666943c3e3f2dae3c4d5" }
+dna-skin-runtime = { path = "../dna-skin-runtime" }
+js-sys = "=0.3.94"
+leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
+serde_json = "=1.0.154"
+wasm-bindgen = "=0.2.117"
+web-sys = { version = "=0.3.94", features = ["Clipboard", "Navigator", "Window"] }

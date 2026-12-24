@@ -1,0 +1,26 @@
+case	step	said	TableRange1	TableRange2	texts of A1:H24
+locD10	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+locD10	after	error: 0x800A03EC	A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+cutD10	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+cutD10	after	no error	D13:E17	D10:E17	D10=Quarter | E10=(All) | D11=Product | E11=(All) | D13=Row Labels | E13=Sum of Amount | D14=North | E14=30 | D15=South | E15=70 | D16=West | E16=50 | D17=Grand Total | E17=150
+locD1	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+locD1	after	error: 0x800A03EC	A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+cutD1	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+cutD1	after	no error	D4:E8	D1:E8	D1=Quarter | E1=(All) | D2=Product | E2=(All) | D4=Row Labels | E4=Sum of Amount | D5=North | E5=30 | D6=South | E6=70 | D7=West | E7=50 | D8=Grand Total | E8=150
+cut1D10	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+cut1D10	after	error: We can't make this change for the selected cells because it will affect a PivotTable. Use the field list to change the report. If you are trying to insert or delete cells, move the PivotTable and try again.	A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+grow	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+grow	after	no error	A5	A5	A5=#SPILL! | A12=text in A12
+grow	textCleared		A5:B12	A2:B12	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=2025 | B7=30 | A8=South | B8=70 | A9=2026 | B9=70 | A10=West | B10=50 | A11=2025 | B11=50 | A12=Grand Total | B12=150
+grow	afterRefresh		A5:B12	A2:B12	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=2025 | B7=30 | A8=South | B8=70 | A9=2026 | B9=70 | A10=West | B10=50 | A11=2025 | B11=50 | A12=Grand Total | B12=150
+grow	keptInFile		A5	A5	A5=#SPILL! | A12=text in A12
+A1D10	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+A1D10	after	no error	D10:E14	D7:E14	D7=Quarter | E7=(All) | D8=Product | E8=(All) | D10=Row Labels | E10=Sum of Amount | D11=North | E11=30 | D12=South | E12=70 | D13=West | E13=50 | D14=Grand Total | E14=150
+absD10	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+absD10	after	no error	D10:E14	D7:E14	D7=Quarter | E7=(All) | D8=Product | E8=(All) | D10=Row Labels | E10=Sum of Amount | D11=North | E11=30 | D12=South | E12=70 | D13=West | E13=50 | D14=Grand Total | E14=150
+absD1	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+absD1	after	no error	D4:E8	D1:E8	D1=Quarter | E1=(All) | D2=Product | E2=(All) | D4=Row Labels | E4=Sum of Amount | D5=North | E5=30 | D6=South | E6=70 | D7=West | E7=50 | D8=Grand Total | E8=150
+absD3	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+absD3	after	no error	D4:E8	D1:E8	D1=Quarter | E1=(All) | D2=Product | E2=(All) | D4=Row Labels | E4=Sum of Amount | D5=North | E5=30 | D6=South | E6=70 | D7=West | E7=50 | D8=Grand Total | E8=150
+read	before		A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150
+read	after	error: Location reads 	A5:B9	A2:B9	A2=Quarter | B2=(All) | A3=Product | B3=(All) | A5=Row Labels | B5=Sum of Amount | A6=North | B6=30 | A7=South | B7=70 | A8=West | B8=50 | A9=Grand Total | B9=150

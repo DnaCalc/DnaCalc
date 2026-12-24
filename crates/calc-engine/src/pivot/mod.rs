@@ -43,6 +43,7 @@ mod axis;
 mod filter;
 mod formula;
 mod model;
+mod plain;
 mod records;
 mod render;
 use aggregate::Total;
@@ -83,15 +84,13 @@ pub(crate) fn calculate(state: &PivotState, tick: CalcTick) -> PivotResults {
         let Some(cache) = state.caches.caches.get(&table.cache_id) else {
             continue;
         };
-        let Some(snapshot) = cache.snapshot.as_ref() else {
-            continue;
-        };
         if table.collapsed {
-            // No room for the output: one cell, the top-left, holds the error Excel shows (code 2045).
+            // No room for the output: one cell, the top-left, holds the error Excel shows (code 2045). It needs no
+            // records, so a pivot that its file saved in this state shows it too.
             let calculation = Calculation::new(
-                AuthoredRevision::new(snapshot.source_revision),
+                AuthoredRevision::new(cache.snapshot.as_ref().map_or(0, |snapshot| snapshot.source_revision)),
                 tick,
-                snapshot.numeric.clone(),
+                cache.snapshot.as_ref().map(|snapshot| snapshot.numeric.clone()).unwrap_or_default(),
             );
             out.cells.insert(
                 table.area.first(),
@@ -99,11 +98,10 @@ pub(crate) fn calculate(state: &PivotState, tick: CalcTick) -> PivotResults {
             );
             continue;
         }
-        if table.row_fields.is_empty()
-            && table.column_fields.is_empty()
-            && table.page_fields.is_empty()
-            && table.data_fields.is_empty()
-        {
+        let Some(snapshot) = cache.snapshot.as_ref() else {
+            continue;
+        };
+        if table.is_frame() {
             // The empty pivot: Excel's placeholder frame holds no value (m7-names stub-*).
             continue;
         }

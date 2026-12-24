@@ -835,7 +835,7 @@ pub enum CalcEvent {
 use crate::read::Progress;
 use crate::state::{ArrayRole, Binding};
 use crate::{EngineState, FormulaResult};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Generation-checked persistent node metadata. Requirement pins and formula target
 /// generations share the existing bounded slot pages; a reused slot is a different key.
@@ -877,7 +877,8 @@ pub(crate) struct ContractState {
     generations: NodeCut<u64>,
     requirements: RequirementCut,
     pub demanded: BTreeSet<NodeId>,
-    writes: Vec<(GridArea, u64)>,
+    /// The epoch of the latest write to each area written as one.
+    writes: HashMap<GridArea, u64>,
     occupancy: Vec<(GridArea, u64)>,
     pub facility_roots: BTreeSet<NodeId>,
     pub force_all: bool,
@@ -910,7 +911,7 @@ impl ContractState {
             generations: NodeCut::default(),
             requirements: RequirementCut::default(),
             demanded: BTreeSet::new(),
-            writes: Vec::new(),
+            writes: HashMap::new(),
             occupancy: Vec::new(),
             facility_roots: BTreeSet::new(),
             force_all: false,
@@ -996,11 +997,7 @@ impl ContractState {
         self.require_at(nodes, epoch);
     }
     pub fn write(&mut self, region: GridArea, epoch: u64) {
-        if let Some((_, version)) = self.writes.iter_mut().find(|(held, _)| *held == region) {
-            *version = epoch;
-        } else {
-            self.writes.push((region, epoch));
-        }
+        self.writes.insert(region, epoch);
     }
     pub fn record_occupancy(&mut self, region: GridArea, version: u64) {
         if let Some((_, held)) = self.occupancy.iter_mut().find(|(area, _)| *area == region) {
@@ -1020,7 +1017,7 @@ impl ContractState {
     pub fn authored(&self, region: GridArea) -> u64 {
         self.writes
             .iter()
-            .filter(|(held, _)| meets(*held, region))
+            .filter(|(held, _)| meets(**held, region))
             .map(|(_, v)| *v)
             .max()
             .unwrap_or(0)

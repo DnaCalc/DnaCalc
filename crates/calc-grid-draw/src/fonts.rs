@@ -111,6 +111,29 @@ impl Fonts {
         self.load(id)
     }
 
+    /// Characters for a worksheet on a screen ([`calc_glyphs`]), from the face that the same cell is printed in.
+    pub fn characters(&self, wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
+        let wanted_face = CellFace { name: wanted.family.clone(), size: 11. };
+        let face = self.face(&wanted_face, wanted.bold, wanted.italic)?;
+        let mut set = calc_glyphs::outline::draw(&face.data, face.index, wanted).ok()?;
+        for &character in wanted.characters.iter().filter(|c| !set.glyphs.contains_key(c)).collect::<Vec<_>>() {
+            let one = calc_glyphs::Wanted { characters: vec![character], ..wanted.clone() };
+            if let Some(other) = self.spare(character)
+                && let Ok(found) = calc_glyphs::outline::draw(&other.data, other.index, &one)
+            {
+                set.glyphs.extend(found.glyphs);
+            }
+        }
+        // A face that stands in for the cell's own has wider digits at some sizes, and a number has to fit as in Excel.
+        let own = self.db.faces().any(|face| face.families.iter().any(|(name, _)| name.eq_ignore_ascii_case(&wanted.family)));
+        if let Some(digit) = wanted_face.digit(f64::from(wanted.pixels)).filter(|_| !own) {
+            for (_, glyph) in set.glyphs.iter_mut().filter(|(c, _)| c.is_ascii_digit()) {
+                glyph.advance = digit as i16;
+            }
+        }
+        Some(set)
+    }
+
     /// How the fonts are found for the text of a chart, picture or shape.
     pub(crate) fn svg(&self) -> usvg::Options<'static> {
         usvg::Options {

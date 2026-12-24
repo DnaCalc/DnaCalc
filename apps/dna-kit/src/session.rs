@@ -953,6 +953,14 @@ impl Session {
         offer
     }
 
+    /// The workbook that [`Self::summary`] tells about: the change it was read after.
+    pub fn summary_stamp(self) -> Option<Stamp> {
+        match self.read(self.inner().summary.get()?) {
+            Live::Ready(answer) => Some(answer.stamp),
+            _ => None,
+        }
+    }
+
     pub fn summary(self) -> Option<WorkbookSummary> {
         let watch = self.inner().summary.get()?;
         match self.read(watch) {
@@ -1147,10 +1155,22 @@ impl Session {
     /// opens the entry the cell has, as soon as the host has said what it is.
     pub fn begin_edit(self, at: Key, text: Option<String>) {
         self.dismiss_key_tips();
+        if self.entry_refused(at) && crate::dialogs::edit_ranges::ask(self, at) {
+            return;
+        }
         match text {
             Some(text) => self.update(|client| client.begin_edit(at, Some(text), "")),
             None => self.open_edit_at(at, EditSurface::Cell, None),
         }
+    }
+
+    /// Whether the workbook has said that typing into `at`, the active cell, is refused.
+    fn entry_refused(self, at: Key) -> bool {
+        let inner = self.inner();
+        let held = inner.state_watches.borrow();
+        held.as_ref().filter(|held| held.active == at).is_some_and(|held| {
+            matches!(inner.client.borrow().read(held.permissions), Live::Ready(answer) if !answer.body.entry)
+        })
     }
 
     /// Copy an entry into the active draft without changing the workbook yet.
@@ -1519,10 +1539,20 @@ impl Session {
         password: Option<String>,
         make: impl FnOnce(Option<calc_skin::SecretHandle>) -> Operation + 'static,
     ) {
-        let Some(password) = password else { return self.operate(make(None), None) };
+        self.operate_with_secret_then(password, make, |_| {});
+    }
+
+    /// The same, and `complete` learns how the operation went.
+    pub(crate) fn operate_with_secret_then(
+        self,
+        password: Option<String>,
+        make: impl FnOnce(Option<calc_skin::SecretHandle>) -> Operation + 'static,
+        complete: impl FnOnce(Result<Stamp, Refusal>) + 'static,
+    ) {
+        let Some(password) = password else { return self.operate_then(make(None), None, complete) };
         self.update(|client| {
             client.hold_secret(password, move |held| match held {
-                Ok(handle) => self.operate(make(Some(handle)), None),
+                Ok(handle) => self.operate_then(make(Some(handle)), None, complete),
                 Err(reason) => self.refuse(reason),
             });
             Changes::default()

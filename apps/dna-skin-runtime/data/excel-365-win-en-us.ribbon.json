@@ -710,6 +710,9 @@
   "GroupAlignmentExcel": {
    "kind": "group"
   },
+  "GroupAltText": {
+   "kind": "group"
+  },
   "GroupClipboard": {
    "kind": "group"
   },
@@ -793,6 +796,10 @@
   },
   "MenuMacros": {
    "kind": "split",
+   "command": "macro.review"
+  },
+  "PlayMacro": {
+   "kind": "button",
    "command": "macro.review"
   },
   "MergeCenter": {
@@ -1241,6 +1248,10 @@
    "kind": "toggle",
    "command": "classic.print-headings",
    "state": "print-headings"
+  },
+  "ReviewAllowUsersToEditRangesCoauth": {
+   "kind": "button",
+   "command": "classic.edit-ranges"
   },
   "SheetProtect": {
    "kind": "button",
@@ -2666,6 +2677,10 @@
    "kind": "button",
    "command": "grid.previous-note"
   },
+  "AltTextPaneRibbon": {
+   "kind": "button",
+   "command": "classic.alt-text"
+  },
   "ConvertComments": {
    "kind": "button",
    "command": "classic.convert-notes"
@@ -2778,6 +2793,22 @@
   "DataValidationClearValidationCircles": {
    "kind": "button",
    "command": "grid.clear-validation-circles"
+  },
+  "RefreshAllMenu": {
+   "kind": "split",
+   "command": "calc.refresh-all"
+  },
+  "RefreshAll": {
+   "kind": "button",
+   "command": "calc.refresh-all"
+  },
+  "Refresh": {
+   "kind": "button",
+   "command": "calc.refresh-pivot"
+  },
+  "OutlineAuto": {
+   "kind": "button",
+   "command": "grid.auto-outline"
   },
   "OutlineClear": {
    "kind": "button",
@@ -3667,6 +3698,26 @@
   "ChartLegend": {
    "kind": "menu"
   },
+  "ChartDataTable": {
+   "kind": "menu"
+  },
+  "ChartErrorBars": {
+   "kind": "menu"
+  },
+  "ChartLines": {
+   "kind": "menu"
+  },
+  "ChartTrendline": {
+   "kind": "menu"
+  },
+  "ChartUpDownBars": {
+   "kind": "menu"
+  },
+  "ChartTrendlineOptionsDialog": {
+   "kind": "button",
+   "command": "classic.chart-trendline",
+   "state": "chart-trendline"
+  },
   "ChartSwitchRowColumn": {
    "kind": "button",
    "command": "grid.chart-switch-rows",
@@ -3826,6 +3877,108 @@
    "label": "Primary Minor Vertical",
    "command": "grid.chart-gridlines-minor-vertical",
    "state": "chart-gridlines:minor-horizontal"
+  },
+  "dna:chart-error-bars.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-error-bars-none",
+   "state": "chart-error-bars:none"
+  },
+  "dna:chart-error-bars.standard-error": {
+   "kind": "toggle",
+   "label": "Standard Error",
+   "command": "grid.chart-error-bars-standard-error",
+   "state": "chart-error-bars:standard-error"
+  },
+  "dna:chart-error-bars.percentage": {
+   "kind": "toggle",
+   "label": "Percentage",
+   "command": "grid.chart-error-bars-percentage",
+   "state": "chart-error-bars:percentage"
+  },
+  "dna:chart-error-bars.standard-deviation": {
+   "kind": "toggle",
+   "label": "Standard Deviation",
+   "command": "grid.chart-error-bars-standard-deviation",
+   "state": "chart-error-bars:standard-deviation"
+  },
+  "dna:chart-lines.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-lines-none",
+   "state": "chart-lines:none"
+  },
+  "dna:chart-lines.drop": {
+   "kind": "toggle",
+   "label": "Drop Lines",
+   "command": "grid.chart-lines-drop",
+   "state": "chart-lines:drop"
+  },
+  "dna:chart-lines.high-low": {
+   "kind": "toggle",
+   "label": "High-Low Lines",
+   "command": "grid.chart-lines-high-low",
+   "state": "chart-lines:high-low"
+  },
+  "dna:chart-trendline.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-trendline-none",
+   "state": "chart-trendline:none"
+  },
+  "dna:chart-trendline.linear": {
+   "kind": "button",
+   "label": "Linear",
+   "command": "grid.chart-trendline-linear",
+   "state": "chart-trendline"
+  },
+  "dna:chart-trendline.exponential": {
+   "kind": "button",
+   "label": "Exponential",
+   "command": "grid.chart-trendline-exponential",
+   "state": "chart-trendline"
+  },
+  "dna:chart-trendline.forecast": {
+   "kind": "button",
+   "label": "Linear Forecast",
+   "command": "grid.chart-trendline-forecast",
+   "state": "chart-trendline"
+  },
+  "dna:chart-trendline.moving-average": {
+   "kind": "button",
+   "label": "Moving Average",
+   "command": "grid.chart-trendline-moving-average",
+   "state": "chart-trendline"
+  },
+  "dna:chart-data-table.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-data-table-none",
+   "state": "chart-data-table:none"
+  },
+  "dna:chart-data-table.legend-keys": {
+   "kind": "toggle",
+   "label": "With Legend Keys",
+   "command": "grid.chart-data-table-legend-keys",
+   "state": "chart-data-table:legend-keys"
+  },
+  "dna:chart-data-table.no-legend-keys": {
+   "kind": "toggle",
+   "label": "No Legend Keys",
+   "command": "grid.chart-data-table-no-legend-keys",
+   "state": "chart-data-table:no-legend-keys"
+  },
+  "dna:chart-up-down-bars.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-up-down-bars-none",
+   "state": "chart-up-down-bars:none"
+  },
+  "dna:chart-up-down-bars.show": {
+   "kind": "toggle",
+   "label": "Up/Down Bars",
+   "command": "grid.chart-up-down-bars-show",
+   "state": "chart-up-down-bars:shown"
   },
   "dna:chart-legend.none": {
    "kind": "toggle",
@@ -4441,6 +4594,7 @@
   "LineageShowChanges": "changes",
   "MacroPlay": "macros",
   "MacroRecord": "macro-record",
+  "AltTextPaneRibbon": "accessibility",
   "MenuAccessibility": "accessibility",
   "MenuMacros": "macros",
   "NameCreateFromSelection": "names-from-selection",
@@ -6591,6 +6745,46 @@
            ]
           },
           {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable",
+           "ref": "ChartDataTable",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.none",
+             "ref": "dna:chart-data-table.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.legend-keys",
+             "ref": "dna:chart-data-table.legend-keys"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.no-legend-keys",
+             "ref": "dna:chart-data-table.no-legend-keys"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars",
+           "ref": "ChartErrorBars",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.none",
+             "ref": "dna:chart-error-bars.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.standard-error",
+             "ref": "dna:chart-error-bars.standard-error"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.percentage",
+             "ref": "dna:chart-error-bars.percentage"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.standard-deviation",
+             "ref": "dna:chart-error-bars.standard-deviation"
+            }
+           ]
+          },
+          {
            "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery",
            "ref": "ChartGridlinesGallery",
            "children": [
@@ -6637,6 +6831,68 @@
              "ref": "dna:chart-legend.bottom"
             }
            ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines",
+           "ref": "ChartLines",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.none",
+             "ref": "dna:chart-lines.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.drop",
+             "ref": "dna:chart-lines.drop"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.high-low",
+             "ref": "dna:chart-lines.high-low"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline",
+           "ref": "ChartTrendline",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.none",
+             "ref": "dna:chart-trendline.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.linear",
+             "ref": "dna:chart-trendline.linear"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.exponential",
+             "ref": "dna:chart-trendline.exponential"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.forecast",
+             "ref": "dna:chart-trendline.forecast"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.moving-average",
+             "ref": "dna:chart-trendline.moving-average"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.options",
+             "ref": "ChartTrendlineOptionsDialog"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars",
+           "ref": "ChartUpDownBars",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars.none",
+             "ref": "dna:chart-up-down-bars.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars.show",
+             "ref": "dna:chart-up-down-bars.show"
+            }
+           ]
           }
          ]
         }
@@ -6648,6 +6904,17 @@
      "key": "chart-format",
      "ref": "TabChartToolsFormatNew",
      "children": [
+      {
+       "key": "TabSetChartTools.TabChartToolsFormatNew.GroupAltText",
+       "ref": "GroupAltText",
+       "children": [
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupAltText.AltTextPaneRibbon",
+         "ref": "AltTextPaneRibbon",
+         "line": "tall"
+        }
+       ]
+      },
       {
        "key": "TabSetChartTools.TabChartToolsFormatNew.GroupArrange",
        "ref": "GroupArrange",
@@ -6983,6 +7250,17 @@
        ]
       },
       {
+       "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupAltText",
+       "ref": "GroupAltText",
+       "children": [
+        {
+         "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupAltText.AltTextPaneRibbon",
+         "ref": "AltTextPaneRibbon",
+         "line": "tall"
+        }
+       ]
+      },
+      {
        "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor",
        "ref": "GroupArrangeWith3DEditor",
        "children": [
@@ -7203,6 +7481,17 @@
            ]
           }
          ]
+        }
+       ]
+      },
+      {
+       "key": "TabSetPictureTools.TabPictureToolsFormat.GroupAltText",
+       "ref": "GroupAltText",
+       "children": [
+        {
+         "key": "TabSetPictureTools.TabPictureToolsFormat.GroupAltText.AltTextPaneRibbon",
+         "ref": "AltTextPaneRibbon",
+         "line": "tall"
         }
        ]
       },

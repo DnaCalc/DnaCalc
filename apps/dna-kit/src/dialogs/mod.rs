@@ -3,7 +3,8 @@
 pub mod add_ins;
 pub mod advanced_filter;
 mod add_watch;
-pub mod apply_names;
+pub mod alt_text;
+mod apply_names;
 pub mod axis_size;
 pub mod colors;
 mod cell_read;
@@ -25,6 +26,7 @@ mod data_table;
 mod goal_seek;
 mod remove_duplicates;
 mod error_checking;
+pub mod edit_ranges;
 mod new_cell_style;
 mod consolidate;
 mod subtotal;
@@ -74,6 +76,7 @@ pub const FAMILIES: &[&Family] = &[
     &chart_design::FAMILIES[1],
     &chart_design::FAMILIES[2],
     &chart_design::FAMILIES[3],
+    &chart_design::FAMILIES[4],
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,
@@ -166,6 +169,8 @@ pub const FAMILIES: &[&Family] = &[
     &column_filter::FAMILIES[0],
     &column_filter::FAMILIES[1],
     &convert_notes::FAMILY,
+    &alt_text::FAMILY,
+    &edit_ranges::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
@@ -224,4 +229,29 @@ pub fn parse_range(text: &str, sheet: calc_skin::grid::Sheet) -> Option<Area> {
 pub fn absolute_area(area: Area) -> String {
     let cell = |at: calc_skin::grid::Key| format!("${}${}", calc_skin::address::column_letters(at.3), at.2);
     if area.0 == area.1 { cell(area.0) } else { format!("{}:{}", cell(area.0), cell(area.1)) }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use crate::dialog::{State, Target, layout::{layout, tests::{SIZES, sound}}};
+    use calc_skin::grid::{Area, Key, Sheet};
+
+    #[test]
+    fn dc_sei2d__every_dialog_has_a_place_for_each_control() {
+        let at = Key(0, 1, 1, 1);
+        let target = Target {
+            workbook: calc_skin::WorkbookId(1),
+            revision: calc_skin::Revision(1),
+            sheet: Sheet(0, 1),
+            areas: vec![Area(at, at)],
+            active: at,
+        };
+        for family in super::FAMILIES {
+            let spec = (family.spec)(&target);
+            let state = State::new(spec.clone(), []);
+            let placed = layout(&spec, &|id| (family.shown)(&state, id), SIZES);
+            sound(family.id, &placed);
+            assert!(placed.width < 1000. && placed.height < 560., "{}: {} by {}", family.id, placed.width, placed.height);
+        }
+    }
 }

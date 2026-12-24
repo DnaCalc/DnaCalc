@@ -80,7 +80,7 @@ pub(super) fn across_text(
     strike: Option<&'static str>,
 ) -> AnyView {
     let ink = if number.is_some() {
-        fitted(text, number, false, false, false, None)
+        crate::fitting::fitted(text, number, false, false, false, None)
     } else {
         text.into_any()
     };
@@ -122,7 +122,7 @@ pub(super) fn beside_icon(
 }
 
 /// What a conditional format's icon takes of the width of a cell that also shows its value.
-fn icon_room(cell: Option<&WorkbookCell>, normal: Option<&CellFace>, scale: f64) -> f64 {
+pub(super) fn icon_room(cell: Option<&WorkbookCell>, normal: Option<&CellFace>, scale: f64) -> f64 {
     cell.filter(|cell| cell.draws_text() && cell.mark.as_ref().is_some_and(|mark| mark.icon.is_some()))
         .map_or(0., |cell| crate::cell_icons::room(points(cell, normal), scale))
 }
@@ -142,12 +142,12 @@ pub(super) struct Overflow {
     pub left: f64,
     pub right: f64,
     /// The gridlines the text runs over, as distances outward from the cell's left and right edges.
-    left_lines: Vec<f64>,
-    right_lines: Vec<f64>,
+    pub left_lines: Vec<f64>,
+    pub right_lines: Vec<f64>,
 }
 
 /// At least the width of `text`, so that text which fits is left alone. The shares are above those of the worksheet faces.
-fn widest(text: &str, em: f64) -> f64 {
+pub(super) fn widest(text: &str, em: f64) -> f64 {
     text.chars().map(|ch| match ch {
         'm' | 'w' | 'M' | 'W' | '@' | '%' => 1.1,
         'A'..='Z' => 0.9,
@@ -451,15 +451,15 @@ pub(super) fn printed_before<'a>(
 }
 
 #[derive(Debug, PartialEq)]
-struct Incoming {
+pub(super) struct Incoming {
     /// The width over which the text is drawn, from the start of the landing.
-    reach: f64,
+    pub reach: f64,
     /// From the left edge of the text's own cell to the landing.
-    distance: f64,
-    room: Overflow,
+    pub distance: f64,
+    pub room: Overflow,
 }
 
-fn reaching(source: &WorkbookCell, landing: &Landing, merges: &[Area], em: f64, width: &impl Fn(u32) -> f64) -> Option<Incoming> {
+pub(super) fn reaching(source: &WorkbookCell, landing: &Landing, merges: &[Area], em: f64, width: &impl Fn(u32) -> f64) -> Option<Incoming> {
     let (from, at) = (source.at, landing.at);
     if merges.iter().any(|&Area(a, b)| (a.2..=b.2).contains(&at.2) && a.3 < at.3 && b.3 >= from.3) {
         return None;
@@ -530,7 +530,7 @@ pub(super) fn caret(event: &leptos::ev::MouseEvent) -> Option<(String, u32)> {
     caret
 }
 
-fn copies(width: f64, unit: f64) -> usize {
+pub(super) fn copies(width: f64, unit: f64) -> usize {
     if unit <= 0. {
         return 1;
     }
@@ -551,7 +551,7 @@ pub(super) struct NumberFit {
 }
 
 impl NumberFit {
-    fn available(self, content: f64) -> f64 {
+    pub fn available(self, content: f64) -> f64 {
         // The two insets and the grid line take whole pixels (CellFace::css).
         // Allow for the scaled five-pixel column margin when fitting text.
         (content + Self::margin(self.zoom) - 5. * self.zoom).max(0.)
@@ -562,7 +562,7 @@ impl NumberFit {
         2. * (0.15 * (15. * zoom).round()).round().max(1.) + 1.
     }
 
-    fn mask_pitch(self) -> f64 {
+    pub fn mask_pitch(self) -> f64 {
         (self.digit * self.zoom).round().max(1.)
     }
 
@@ -570,7 +570,7 @@ impl NumberFit {
     // even when a continuously scaled browser font still fits. Budget
     // whole pixel positions for digits and scientific notation. Leave
     // other glyphs and integer pitches to the mounted span.
-    fn minimum(self, text: &str) -> f64 {
+    pub fn minimum(self, text: &str) -> f64 {
         // The grid sets the font size to twice the Normal digit.
         let pitch = (2. * self.digit * self.zoom).round() / 2.;
         if pitch.fract() == 0. {
@@ -586,7 +586,7 @@ impl NumberFit {
     }
 }
 
-fn fit_number(text: &str, fit: NumberFit, content: f64, measure: &dyn Fn(&str) -> f64) -> String {
+pub(super) fn fit_number(text: &str, fit: NumberFit, content: f64, measure: &dyn Fn(&str) -> f64) -> String {
     let width = fit.available(content);
     if fit.general && let Some(narrower) = calc_skin::narrow_general(text, width.min(content), &|candidate| {
         measure(candidate).max(fit.minimum(candidate))
@@ -594,102 +594,6 @@ fn fit_number(text: &str, fit: NumberFit, content: f64, measure: &dyn Fn(&str) -
         return narrower;
     }
     "#".repeat(copies(width, fit.mask_pitch()))
-}
-
-/// A mounted span gives the actual content box after zoom, borders, indent and merged columns.
-/// Measure alternative number strings only when the original overflows. Keep the source text
-/// intact for the formula bar, clipboard and AutoFit.
-pub(super) fn fitted(
-    text: String,
-    number: Option<NumberFit>,
-    fill: bool,
-    shrink: bool,
-    stale: bool,
-    strike: Option<&'static str>,
-) -> AnyView {
-    let run = NodeRef::<leptos::html::Span>::new();
-    let displayed = RwSignal::new(text.clone());
-    run.on_load(move |span| {
-        let Some(container) = span.parent_element() else {
-            return;
-        };
-        // The page keeps a cell's element when its text or font changes. What an earlier mask or shrink set on it
-        // must not reach the new text (dc-12hni).
-        for property in ["font-family", "letter-spacing", "font-size-adjust", "line-height", "font-size"] {
-            let _ = web_sys::HtmlElement::style(&span).remove_property(property);
-        }
-        let whole = container.get_bounding_client_rect().width();
-        let inside = f64::from(container.client_width());
-        // An icon in the cell leaves the number less room: Excel shows # there.
-        let icon = number.map_or(0., |fit| fit.icon).min(inside);
-        let width = if inside > 0. { whole * (inside - icon) / inside } else { whole };
-        let unit = span.get_bounding_client_rect().width();
-        if whole <= 0. || unit <= 0. {
-            return;
-        }
-        // Match the render plan's display-only shrink. Font hinting can
-        // change the advance at the new size, so measure the result again.
-        // An unshowable date still needs a mask at the normal size.
-        if shrink && width > 0. && unit > width && !(number.is_some() && text == "#####") {
-            let mut percent = 100. * width / unit;
-            for _ in 0..4 {
-                let _ = web_sys::HtmlElement::style(&span)
-                    .set_property("font-size", &format!("{percent}%"));
-                let measured = span.get_bounding_client_rect().width();
-                if measured <= width {
-                    break;
-                }
-                percent *= width / measured * 0.995;
-            }
-            return;
-        }
-        // The box of a number is wider than its cell's content by the slack (`.dna-number > .dna-fit-text`): a number
-        // that needs it is still shown, but a shortened one and the mask leave it free.
-        let content = (inside - icon - number.map_or(0., |fit| fit.slack)).max(1.);
-        if let Some(fit) = number.filter(|fit| {
-            unit > width || (!shrink && fit.minimum(&text) > fit.available(content)) || text == "#####"
-        }) {
-            let Some(probe) = span
-                .owner_document()
-                .and_then(|doc| doc.create_element("span").ok())
-            else {
-                return;
-            };
-            probe.set_class_name("dna-width-probe");
-            if container.append_child(&probe).is_err() {
-                return;
-            }
-            let shown = fit_number(&text, fit, content, &|candidate| {
-                probe.set_text_content(Some(candidate));
-                probe.get_bounding_client_rect().width() * inside / whole
-            });
-            probe.remove();
-            if shown.starts_with('#') {
-                // In a proportional fallback font a hash can be much wider
-                // than a digit. Use one fixed-width glyph per mask position.
-                let style = web_sys::HtmlElement::style(&span);
-                let pitch = fit.mask_pitch().min(content / shown.len() as f64);
-                let _ = style.set_property("font-family", "monospace");
-                let _ = style.set_property("letter-spacing", "0");
-                let _ = style.set_property("font-size-adjust", "ch-width 0.5");
-                // The other font's baseline must not make the row taller.
-                let _ = style.set_property("line-height", "0");
-                let _ = style.set_property("font-size", &format!("{}px", 2. * pitch));
-            }
-            displayed.set(shown);
-        } else if fill {
-            let count = copies(width, unit).min((65536 / text.len().max(1)).max(1));
-            if count > 1 {
-                displayed.set(text.repeat(count));
-            }
-        }
-    });
-    view! {
-        <span class="dna-fit-text" class:dna-stale-text=stale style:text-decoration-line=strike>
-            <span node_ref=run>{displayed}</span>
-        </span>
-    }
-    .into_any()
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 import "./form-carrier.js";
 import "./calcforms.js";
+import "./own-forms.js";
 import "./userform.js";
 
 window.__dnacalcPreviewFaults = [];

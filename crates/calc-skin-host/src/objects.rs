@@ -47,7 +47,7 @@ pub(crate) fn worksheet_objects(
     let shape_ids: BTreeSet<_> = host.shapes(id).iter().map(|shape| shape.id).collect();
     // An object this session made lies over those the file holds.
     let layer = |is: &dyn Fn(&(u32, String)) -> bool| layers.iter().position(is).unwrap_or(layers.len()) as u32;
-    let shape_layers = shape_layers(layers, host.shapes(id).iter().map(|shape| shape.id));
+    let shape_layers = calc_host::shape_layers(layers, host.shapes(id).iter().map(|shape| shape.id));
     let restricted = print.filter(|regions| regions.explicit);
     let (views, unread_charts) = if print.is_some() { host.printed_charts(id) } else { host.charts(id) };
     let charts = views
@@ -83,6 +83,7 @@ pub(crate) fn worksheet_objects(
                 })
                 .collect();
             Ok(ChartObject {
+                description: chart.description,
                 source: SourceRef::Object {
                     sheet,
                     name: chart.name,
@@ -222,25 +223,6 @@ pub(crate) fn worksheet_objects(
     })
 }
 
-/// The place of each shape among all objects. The file's shapes share their places in the file in the order they
-/// have now; a new one lies just above the shape before it.
-fn shape_layers(layers: &[(u32, String)], shapes: impl Iterator<Item = u32> + Clone) -> BTreeMap<u32, u32> {
-    let now: BTreeSet<u32> = shapes.clone().collect();
-    let mut places = layers.iter().enumerate().filter(|(_, (id, _))| now.contains(id)).map(|(place, _)| place as u32);
-    let held: BTreeSet<u32> = layers.iter().map(|(id, _)| *id).collect();
-    let mut left = now.intersection(&held).count();
-    let mut below = 0;
-    shapes.map(|id| {
-        if held.contains(&id) {
-            left -= 1;
-            below = places.next().unwrap_or(below);
-        } else if left == 0 {
-            below = layers.len() as u32;
-        }
-        (id, below)
-    }).collect()
-}
-
 fn drawing(
     host: &HostState,
     sheet: Sheet,
@@ -258,7 +240,7 @@ fn drawing(
     let picture = shape
         .media
         .as_ref()
-        .map(|media| picture(media, meter))
+        .map(|media| picture(media, shape.description.clone(), meter))
         .transpose()?;
     let children = shape
         .children
@@ -268,6 +250,7 @@ fn drawing(
     Ok(DrawingObject {
         id: shape.id,
         name: shape.name.clone(),
+        description: shape.description.clone(),
         kind,
         frame: host
             .frame_place(sheet.id(), &shape.anchor, shape.edit_as.as_deref(), shape.made)
@@ -285,7 +268,7 @@ fn drawing(
     })
 }
 
-fn picture(picture: &ShapePicture, meter: &mut QueryWork) -> Result<PictureObject, Refusal> {
+fn picture(picture: &ShapePicture, description: Option<String>, meter: &mut QueryWork) -> Result<PictureObject, Refusal> {
     let media = picture.image.as_ref().or(picture.svg.as_ref());
     let mut data_url = None;
     if let Ok((content_type, bytes)) = crate::picture::source(picture) {
@@ -294,7 +277,7 @@ fn picture(picture: &ShapePicture, meter: &mut QueryWork) -> Result<PictureObjec
         data_url = Some(format!("{prefix}{}", STANDARD.encode(bytes)));
     }
     Ok(PictureObject {
-        description: picture.description.clone(),
+        description,
         crop: picture.crop,
         content_type: media.map(|image| image.content_type.clone()),
         stored_bytes: media.map(|image| image.size),

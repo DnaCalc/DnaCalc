@@ -11,6 +11,7 @@ description = "A worksheet page as one plain drawing list, and its painters: a p
 portability = "portable"
 
 [dependencies]
+calc-glyphs = { path = "../calc-glyphs", features = ["outlines"] }
 calc-skin = { path = "../calc-skin" }
 base64 = "=0.22.1"
 harfrust = "=0.15.0"

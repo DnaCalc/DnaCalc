@@ -18445,6 +18445,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             sheets: [(s, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -18472,6 +18473,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             sheets: [(s, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -18591,6 +18593,7 @@ fn dc_971p_16__save_window_is_pinned_without_an_undo_entry_and_preserves_other_v
             sheets: [(sheet, v), (second, v2)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -18659,6 +18662,7 @@ fn dc_971p_16__empty_view_elements_and_frozen_split_state_survive_window_save() 
                 sheets: [(sheet, state)].into(),
                 display_objects: None,
                 protections: Default::default(),
+                edit_ranges: Default::default(),
                 book_protection: None,
             })),
             ..Default::default()
@@ -18721,6 +18725,7 @@ fn excel_offset_freeze_and_inactive_selection_survive_save() {
             sheets: [(frozen_sheet, frozen_view), (other_sheet, other_view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -24207,6 +24212,133 @@ fn dc_v3ikr_25__a_longer_table_calculates_its_new_formulas_under_manual_calculat
     }
 }
 
+/// Under Manual calculation a copied formula that spills shows its first value alone, or its whole spill when all of that
+/// was copied (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_43__a_copied_spill_shows_its_values_under_manual_calculation() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    enter(&mut book, at(s, "A1"), "=SEQUENCE(2,1,4)");
+    enter(&mut book, at(s, "E2"), "7");
+    assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let area = |last: &str| GridArea::new(at(s, "A1"), at(s, last)).unwrap();
+    for (last, to) in [("A1", "C1"), ("A2", "E1")] {
+        let to = GridArea::cell(at(s, to));
+        assert!(book.dispatch(SkinIntent::Copy { from: area(last), to, cut: false }).accepted());
+    }
+    let shown = |book: &HostSession, cell: &str| shown_value(book, at(s, cell));
+    let n = |value| Some(CalcValue::number(value));
+    assert_eq!(shown(&book, "C1"), n(4.));
+    assert!(!shown(&book, "C2").is_some_and(|value| value == CalcValue::number(5.)));
+    assert_eq!((shown(&book, "E1"), shown(&book, "E2")), (n(4.), n(5.)));
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    assert_eq!(shown(&book, "C2"), n(5.));
+}
+
+/// A deleted sheet takes its table along: formulas and names that read the table lose it (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_44__a_sheet_with_a_table_is_deleted() {
+    use calc_doc_model::{NameScope, SheetEdit};
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    let table = book.host().model().definitions().tables()[0].clone();
+    let (name, column) = (table.display_name, table.columns[0].clone());
+    assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet {
+        sheet: None,
+        change: calc_host::SheetChange::Add { name: "Other".into() },
+    })).accepted());
+    let other = book.host().model().sheets().iter().map(|sheet| sheet.id()).find(|sheet| *sheet != s).unwrap();
+    enter(&mut book, at(other, "A1"), &format!("=SUM({name}[{column}])"));
+    let set = CellEdit::SetName {
+        scope: NameScope::Workbook,
+        name: "Whole".into(),
+        formula: Some(format!("{name}[{column}]")),
+    };
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![set] }).accepted());
+    let delete = SkinIntent::Edit { edits: vec![CellEdit::Sheet(SheetEdit::Remove { sheet: s })] };
+    let receipt = book.dispatch(delete);
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(written_formula(&book, at(other, "A1")), "=SUM(#REF!)");
+    let definitions = book.host().model().definitions();
+    assert!(definitions.tables().is_empty());
+    assert_eq!(definitions.names()[0].formula, "#REF!");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let again = session(&saved);
+    assert!(again.host().model().definitions().tables().is_empty());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(book.host().model().definitions().tables().len(), 1);
+}
+
+/// Rows and columns go into or out of a data table only as a whole, with the row and the column of its values and
+/// formulas (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_46__a_data_table_is_not_split() {
+    use AxisChange::{Delete, Insert};
+    for (axis, change, first, count, accepted) in [
+        (Axis::Rows, Insert, 2, 1, true),
+        (Axis::Rows, Insert, 3, 1, false),
+        (Axis::Rows, Insert, 5, 1, false),
+        (Axis::Rows, Insert, 7, 1, true),
+        (Axis::Rows, Delete, 2, 1, false),
+        (Axis::Rows, Delete, 4, 1, false),
+        (Axis::Rows, Delete, 2, 5, true),
+        (Axis::Columns, Insert, 3, 1, true),
+        (Axis::Columns, Insert, 4, 1, false),
+        (Axis::Columns, Delete, 3, 1, false),
+        (Axis::Columns, Delete, 3, 2, true),
+    ] {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().model().sheets()[0].id();
+        let area = GridArea::new(at(s, "C2"), at(s, "D6")).unwrap();
+        let edits = calc_host::prepare_data_table(book.host(), area, None, Some(at(s, "A1"))).unwrap();
+        assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+        let edit = AxisEdit::new(s, axis, change, first, count).unwrap();
+        let receipt = book.dispatch(SkinIntent::EditAxis(edit));
+        assert_eq!(receipt.accepted(), accepted, "{axis:?} {change:?} {first} {count}: {receipt:?}");
+    }
+}
+
+/// A data table made under Manual calculation shows 0 until Calculate, and the file holds its formula, also when the
+/// worksheet holds nothing else (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_48__a_data_table_made_under_manual_calculation() {
+    for (filled, mode) in [
+        (false, CalcMode::Manual),
+        (true, CalcMode::Manual),
+        (true, CalcMode::AutomaticExceptTables),
+    ] {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().model().sheets()[0].id();
+        if filled {
+            enter(&mut book, at(s, "D2"), "=A1+5");
+        }
+        assert!(book.dispatch(SkinIntent::SetCalcMode(mode)).accepted());
+        assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(false)).accepted());
+        let area = GridArea::new(at(s, "C2"), at(s, "D4")).unwrap();
+        let edits = calc_host::prepare_data_table(book.host(), area, None, Some(at(s, "A1"))).unwrap();
+        assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+        let zero = Some(CalcValue::number(0.));
+        assert_eq!((shown_value(&book, at(s, "D3")), shown_value(&book, at(s, "D4"))), (zero.clone(), zero.clone()));
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let again = session(&saved);
+        let t = again.host().model().sheets()[0].id();
+        assert_eq!(again.host().model().definitions().data_tables().len(), 1, "{filled}");
+        let sheet = again.host().loaded().sheet(t).unwrap();
+        let written = sheet.value_cache(4, 4).map(|cache| cache.value().to_value());
+        // Automatic except for data tables, a save calculates them.
+        let expected = if mode == CalcMode::Manual { 0. } else { 5. };
+        assert_eq!(written, Some(CalcValue::number(expected)), "{filled} {mode:?}");
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        assert_eq!(shown_value(&book, at(s, "D3")), Some(CalcValue::number(if filled { 5. } else { 0. })));
+    }
+}
+
 /// A name whose sheet was deleted still makes a dynamic array formula where it held an area, and an ordinary one
 /// where it held one cell (Excel 16.0.20625).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -24238,6 +24370,37 @@ fn dc_v3ikr_35__a_name_that_lost_its_sheet_makes_the_formula_its_area_did() {
         assert_eq!(formula.form(), form, "{refers_to}");
         if form == FormulaForm::Dynamic {
             assert_eq!(calc_host::shown_formula(model, cell), Some(format!("={name}")), "{refers_to}");
+        }
+    }
+}
+
+/// A name for one cell written as a range makes the formula a range makes, and it shows as typed (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_50__a_name_for_one_cell_written_as_a_range() {
+    use calc_doc_model::{FormulaForm, NameScope};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    let sheet = book.host().model().sheets()[0].name().text().to_string_lossy();
+    enter(&mut book, at(s, "B12"), "7");
+    for (name, area, form) in [
+        ("Rate", "$B$12:$B$12", FormulaForm::Dynamic),
+        ("Plain", "$B$12", FormulaForm::Legacy),
+    ] {
+        let set = CellEdit::SetName {
+            scope: NameScope::Workbook,
+            name: name.into(),
+            formula: Some(format!("{sheet}!{area}")),
+        };
+        assert!(book.dispatch(SkinIntent::Edit { edits: vec![set] }).accepted());
+        for (cell, typed, value) in [("D1", format!("={name}"), 7.), ("D2", format!("={name}+1"), 8.)] {
+            let cell = at(s, cell);
+            enter(&mut book, cell, &typed);
+            let model = book.host().model();
+            let Some(CellInput::Formula(formula)) = model.cell(cell) else { panic!("{typed}") };
+            assert_eq!(formula.form(), form, "{typed}");
+            assert_eq!(calc_host::shown_formula(model, cell), Some(typed));
+            assert_eq!(shown_value(&book, cell), Some(CalcValue::number(value)));
         }
     }
 }
@@ -29618,6 +29781,7 @@ fn dc_971p_65__printing_view_and_partial_pivot_breaks_round_trip() {
             sheets: [(sheet, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..SavePolicy::default()
@@ -32382,44 +32546,47 @@ fn dc_8wp__unsupported_date_group_and_out_of_range_source_refuse() {
     }
 }
 
-/// An unmeasured relative percentage must refuse without replacing the saved output.
+/// A percentage of the next item, as the sample `P_aspercentnext` of Excel 16.0.20625 shows it (dc-2y7n7): the inverse of
+/// the next item as a percentage of the one before it, and the last item is all of itself.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_8wp_10__percent_of_next_item_refuses() {
-    let bytes = package_with_part_from(
-        include_bytes!("fixtures/pivot/m1-calculation/built.xlsx"),
-        "xl/pivotTables/pivotTable15.xml",
-        |xml| {
-            assert!(xml.contains("baseItem=\"1048828\""));
-            xml.replacen("baseItem=\"1048828\"", "baseItem=\"1048829\"", 1)
-        },
-    );
-    let mut book = session(&bytes);
-    let (s, part) = book
-        .host()
-        .model()
-        .definitions()
-        .pivots()
-        .sheets
-        .iter()
-        .find_map(|(s, pivots)| {
-            pivots
-                .tables
-                .iter()
-                .find(|table| table.name == "pvt_show_percentof_previous")
-                .map(|table| (*s, table.part.clone()))
-        })
-        .unwrap();
-    let before = book.host().revision();
-    let receipt = book.dispatch(SkinIntent::Command(
-        calc_host::WorkbookCommand::PivotRefresh {
-            sheet: s,
-            revision: before.get(),
+fn dc_8wp_10__percent_of_next_item_is_the_inverse_of_percent_of_previous() {
+    let shown = |base_item: &str| -> Vec<Vec<Option<f64>>> {
+        let bytes = package_with_part_from(
+            include_bytes!("fixtures/pivot/m1-calculation/built.xlsx"),
+            "xl/pivotTables/pivotTable15.xml",
+            |xml| {
+                assert!(xml.contains("baseItem=\"1048828\""));
+                xml.replacen("baseItem=\"1048828\"", &format!("baseItem=\"{base_item}\""), 1)
+            },
+        );
+        let mut book = session(&bytes);
+        let (sheet, part) = book.host().model().definitions().pivots().sheets.iter()
+            .find_map(|(sheet, pivots)| {
+                pivots.tables.iter().find(|table| table.name == "pvt_show_percentof_previous").map(|table| (*sheet, table.part.clone()))
+            })
+            .unwrap();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh {
+            sheet,
+            revision: book.host().revision().get(),
             part,
-        },
-    ));
-    assert!(!receipt.accepted(), "{receipt:?}");
-    assert_eq!(book.host().revision(), before);
+        }));
+        assert!(receipt.accepted(), "{:?}", receipt.error);
+        let number = |row, column| super::pivot_filters::cell(&book, CellKey::new(sheet, row, column).unwrap()).parse().ok();
+        (5..=9).map(|row| (2..=5).map(|column| number(row, column)).collect()).collect()
+    };
+    let (previous, next) = (shown("1048828"), shown("1048829"));
+    let mut compared = 0;
+    for item in 0..5 {
+        for column in 0..4 {
+            let expected = if item == 4 { previous[4][column].map(|_| 1.0) } else { previous[item + 1][column].map(|share| 1.0 / share) };
+            let Some(expected) = expected else { continue };
+            let shown = next[item][column].unwrap_or_else(|| panic!("item {item}, column {column} is empty"));
+            assert!((shown / expected - 1.0).abs() < 1e-12, "item {item}, column {column}: {shown}, not {expected}");
+            compared += 1;
+        }
+    }
+    assert!(compared >= 12, "{compared} compared");
 }
 
 /// dc-0f1k.11.3: a reopened workbook holds a formatted rectangle as one record per cell. The
@@ -34483,6 +34650,7 @@ fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
                 sheets: [(sheet, view)].into(),
                 display_objects: None,
                 protections: Default::default(),
+                edit_ranges: Default::default(),
                 book_protection: None,
             })),
             ..SavePolicy::default()
