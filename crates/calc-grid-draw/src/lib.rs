@@ -9,6 +9,7 @@
 //! second time, without HTML, until the grid draws from this list as well (docs/design/front-end/RETARGETING.md).
 
 mod borders;
+mod fit;
 mod fonts;
 mod list;
 mod marks;

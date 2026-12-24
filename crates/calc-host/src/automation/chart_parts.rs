@@ -1,0 +1,172 @@
+//! The parts of a chart that a macro switches on and off: `Chart.Legend`, `Chart.SetElement`, the gridlines of an axis,
+//! and the deletion of a whole chart (dc-zjsg.6). The changes are those of the Chart Design tab ([`ChartDesign`]).
+
+use super::report::report;
+use super::*;
+use crate::ChartDesign;
+use InvokeKind::{Get, Method, Put};
+use calc_object_model::ReportItem;
+
+const OWNER: &str = "dc-zjsg.6";
+
+/// `XlLegendPosition` with the place the file writes.
+const LEGEND_PLACES: [(i32, &str); 5] = [(-4107, "b"), (2, "tr"), (-4131, "l"), (-4152, "r"), (-4160, "t")];
+
+fn one<'a>(call: &'a Call<'_>) -> Result<&'a AutoValue, AutoError> {
+    match call.args.as_slice() {
+        [value] => Ok(value),
+        _ => Err(geometry::bad_count()),
+    }
+}
+
+/// `MsoChartElementType` as changes of the Chart Design tab. `None` for the elements not modelled.
+fn element(value: i64) -> Option<Vec<ChartDesign>> {
+    let legend = |place: &str| vec![ChartDesign::Legend(Some(place.into()))];
+    let title = |vertical, text: &str| vec![ChartDesign::AxisTitle { vertical, title: Some(text.into()) }];
+    let grid = |vertical, major, minor| vec![
+        ChartDesign::Gridlines { vertical, minor: false, shown: major },
+        ChartDesign::Gridlines { vertical, minor: true, shown: minor },
+    ];
+    let labels = |place: &str| vec![ChartDesign::Labels(Some(Some(place.into())))];
+    Some(match value {
+        0 => vec![ChartDesign::Title(None)],
+        100 => vec![ChartDesign::Legend(None)],
+        101 => legend("r"),
+        102 => legend("t"),
+        103 => legend("l"),
+        104 => legend("b"),
+        200 => vec![ChartDesign::Labels(None)],
+        201 => vec![ChartDesign::Labels(Some(None))],
+        202 => labels("ctr"),
+        203 => labels("inEnd"),
+        204 => labels("inBase"),
+        205 => labels("outEnd"),
+        206 => labels("l"),
+        207 => labels("r"),
+        208 => labels("t"),
+        209 => labels("b"),
+        210 => labels("bestFit"),
+        300 => vec![ChartDesign::AxisTitle { vertical: false, title: None }],
+        301 => title(false, "Axis Title"),
+        306 => vec![ChartDesign::AxisTitle { vertical: true, title: None }],
+        // Rotated is how the title of an upright axis stands by itself.
+        307 | 309 => title(true, "Axis Title"),
+        328 => grid(true, false, false),
+        329 => grid(true, false, true),
+        330 => grid(true, true, false),
+        331 => grid(true, true, true),
+        332 => grid(false, false, false),
+        333 => grid(false, false, true),
+        334 => grid(false, true, false),
+        335 => grid(false, true, true),
+        348 => vec![ChartDesign::Axis { vertical: false, shown: false }],
+        349 => vec![ChartDesign::Axis { vertical: false, shown: true }],
+        352 => vec![ChartDesign::Axis { vertical: true, shown: false }],
+        353 => vec![ChartDesign::Axis { vertical: true, shown: true }],
+        _ => return None,
+    })
+}
+
+impl WorkbookAutomation {
+    pub(super) fn register_chart_parts(handlers: &mut Handlers<Self>) {
+        let mut on = |interface: &str, member: &str, kind, handler: calc_object_model::Handler<Self>| {
+            handlers.on(interface, member, kind, handler);
+        };
+        on("ChartObject", "Delete", Method, |m, t, c| {
+            no_args(c)?;
+            let name = m.chart_name_of(t)?;
+            m.delete_drawing(t, c, &AutoValue::text(&name))?;
+            Ok(AutoValue::Bool(true))
+        });
+        on("Chart", "Legend", Get, |m, t, c| {
+            no_args(c)?;
+            if m.real_chart(t, |chart| chart.legend.is_none())? {
+                return Err(AutoError::excel(1004, "Method 'Legend' of object '_Chart' failed"));
+            }
+            let part = Self::chart_token(t)?;
+            let (workbook, sheet, _) = Self::report_key(t)?;
+            Ok(report(workbook, sheet, "Legend", ReportItem::Chart(part)))
+        });
+        on("Legend", "Position", Get, |m, t, c| {
+            no_args(c)?;
+            let place = m.real_chart(t, |chart| chart.legend.clone())?;
+            let place = place.as_deref().filter(|place| !place.is_empty()).unwrap_or("r");
+            let found = LEGEND_PLACES.iter().find(|(_, known)| *known == place);
+            found.map(|(value, _)| AutoValue::I4(*value))
+                .ok_or_else(|| AutoError::not_modelled(format!("Legend.Position {place}"), OWNER))
+        });
+        on("Legend", "Position", Put, |m, t, c| {
+            let value = geometry::integer(one(c)?)?;
+            let (_, place) = LEGEND_PLACES.iter().find(|(known, _)| i64::from(*known) == value)
+                .ok_or_else(|| AutoError::excel(1004, "Unable to set the Position property of the Legend class"))?;
+            m.design_chart(t, c, &[ChartDesign::Legend(Some((*place).into()))])
+        });
+        for member in ["Delete", "Clear"] {
+            on("Legend", member, Method, |m, t, c| {
+                no_args(c)?;
+                m.design_chart(t, c, &[ChartDesign::Legend(None)])?;
+                Ok(AutoValue::Bool(true))
+            });
+        }
+        on("Chart", "SetElement", Method, |m, t, c| {
+            let value = geometry::integer(one(c)?)?;
+            // A title over the plot or above it: the one it has stays.
+            if value == 1 {
+                return Err(AutoError::not_modelled("Chart.SetElement msoElementChartTitleCenteredOverlay", OWNER));
+            }
+            if value == 2 {
+                return m.invoke_named(t, "HasTitle", Put, &[AutoValue::Bool(true)]);
+            }
+            let changes = element(value)
+                .ok_or_else(|| AutoError::not_modelled(format!("Chart.SetElement {value}"), OWNER))?;
+            m.design_chart(t, c, &changes)
+        });
+        for (member, minor) in [("HasMajorGridlines", false), ("HasMinorGridlines", true)] {
+            on("Axis", member, Get, if minor {
+                |m, t, c| { no_args(c)?; Ok(AutoValue::Bool(m.axis_read(t, "HasMinorGridlines", |axis| axis.minor_gridlines.is_some())?)) }
+            } else {
+                |m, t, c| { no_args(c)?; Ok(AutoValue::Bool(m.axis_read(t, "HasMajorGridlines", |axis| axis.major_gridlines.is_some())?)) }
+            });
+            on("Axis", member, Put, |m, t, c| {
+                let shown = geometry::boolean(one(c)?)?;
+                let vertical = m.axis_read(t, &c.member.name, |axis| matches!(axis.position.as_deref(), Some("l" | "r")))?;
+                m.design_chart(t, c, &[ChartDesign::Gridlines { vertical, minor: c.member.name == "HasMinorGridlines", shown }])
+            });
+        }
+        on("Axis", "MajorGridlines", Get, |m, t, c| {
+            no_args(c)?;
+            if !m.axis_read(t, "MajorGridlines", |axis| axis.major_gridlines.is_some())? {
+                return Err(AutoError::excel(1004, "Unable to get the MajorGridlines property of the Axis class"));
+            }
+            Ok(AutoValue::Object(object("Gridlines", t.key.clone())))
+        });
+        on("Gridlines", "Delete", Method, |m, t, c| {
+            no_args(c)?;
+            let vertical = m.axis_read(t, "MajorGridlines", |axis| matches!(axis.position.as_deref(), Some("l" | "r")))?;
+            m.design_chart(t, c, &[ChartDesign::Gridlines { vertical, minor: false, shown: false }])?;
+            Ok(AutoValue::Bool(true))
+        });
+        on("Axis", "Delete", Method, |m, t, c| {
+            no_args(c)?;
+            let vertical = m.axis_read(t, "Delete", |axis| matches!(axis.position.as_deref(), Some("l" | "r")))?;
+            m.design_chart(t, c, &[ChartDesign::Axis { vertical, shown: false }])?;
+            Ok(AutoValue::Bool(true))
+        });
+    }
+
+    fn chart_name_of(&self, target: &ObjectRef) -> Result<String, AutoError> {
+        self.real_chart(target, |chart| chart.name.clone())
+    }
+
+    /// Changes of the Chart Design tab, each on the chart as the one before left it.
+    pub(super) fn design_chart(&self, target: &ObjectRef, call: &Call<'_>, changes: &[ChartDesign]) -> Reply {
+        let (name, (_, sheet, _)) = (self.chart_name_of(target)?, Self::report_key(target)?);
+        for change in changes {
+            self.drawing_edits(call, |session| {
+                session.prepare_chart_design(sheet, &name, change)
+                    .map_err(|error| AutoError::not_modelled(format!("{}: {error}", call.label()), OWNER))
+            })?;
+        }
+        Ok(AutoValue::Empty)
+    }
+}

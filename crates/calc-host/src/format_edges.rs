@@ -211,6 +211,8 @@ pub(crate) fn apply_edge(edge: &mut Option<BorderEdge>, change: &EdgeChange) -> 
             crate::format::apply_color_tint(color.as_mut(), tint)?;
         }
         edge.as_mut().expect("edge drawn").color = color;
+    } else if let Some(tint) = change.tint {
+        crate::format::apply_color_tint(edge.as_mut().expect("edge drawn").color.as_mut(), tint)?;
     }
     Ok(())
 }

@@ -1,0 +1,248 @@
+//! A workbook's file as a macro and a program see it: `Workbook.Save`, `SaveAs`, `SaveCopyAs`, `Saved` and
+//! `FileFormat` (dc-jiaqa, dc-nqe35). A macro's files are those that VBA's own file statements reach
+//! ([`AutomationHost::workbook_files`]); a program's are the ones of its application.
+
+use super::*;
+use crate::text_file::{TextFormat, write_text_file};
+use crate::{SaveFormat, SavePolicy, SaveRelocation, SpreadsheetFormat};
+use InvokeKind::{Get, Method, Put};
+
+/// Where workbooks are written.
+pub trait WorkbookFiles {
+    /// `path` in full: Excel reads a relative one from its current folder.
+    fn full_path(&self, path: &str) -> String;
+    fn exists(&self, path: &str) -> bool;
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError>;
+}
+
+impl WorkbookAutomation {
+    pub(super) fn register_saving(handlers: &mut Handlers<Self>) {
+        for (member, kind) in
+            [("Save", Method), ("SaveAs", Method), ("SaveCopyAs", Method), ("Saved", Get), ("Saved", Put), ("FileFormat", Get)]
+        {
+            handlers.on("Workbook", member, kind, Self::own_file);
+        }
+    }
+
+    fn own_file(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let host = self.host.clone();
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let reply = book_file(&self.runtime(), host.workbook_files().unwrap_or(&NoFiles), session, meta.workbook, call)?;
+            self.context_changed(session);
+            Ok(reply)
+        })
+    }
+}
+
+/// A host without files.
+struct NoFiles;
+
+impl WorkbookFiles for NoFiles {
+    fn full_path(&self, path: &str) -> String {
+        path.to_owned()
+    }
+    fn exists(&self, _: &str) -> bool {
+        false
+    }
+    fn write(&self, _: &str, _: &[u8]) -> Result<(), AutoError> {
+        Err(AutoError::not_modelled("Saving a workbook from a macro where the macro has no files", "dc-6gb1m"))
+    }
+}
+
+/// One of the members above, on workbook `id` whose session is lent.
+pub(super) fn book_file(
+    runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSession, id: u64, call: &Call<'_>,
+) -> Reply {
+    match (call.member.name.as_str(), call.member.invoke) {
+        ("Saved", Get) => {
+            no_args(call)?;
+            Ok(AutoValue::Bool(session.is_saved()))
+        }
+        ("Saved", _) => {
+            let [value] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+            session.set_saved(geometry::boolean(value)?);
+            Ok(AutoValue::Empty)
+        }
+        ("FileFormat", _) => {
+            no_args(call)?;
+            if let Some(text) = runtime.text_file(id) {
+                return Ok(AutoValue::I4(text.number()));
+            }
+            let format = format_of(session);
+            FORMATS.iter().find(|(.., known)| *known == format).map(|(number, ..)| AutoValue::I4(*number as i32))
+                .ok_or_else(|| AutoError::not_modelled("Workbook.FileFormat of this kind of file", "dc-oxh8w.75"))
+        }
+        _ => save(runtime, files, session, id, call),
+    }
+}
+
+/// The file's own format, which `SaveAs` may have changed since the workbook was read.
+fn format_of(session: &HostSession) -> SaveFormat {
+    known_extension(session.file_full_name())
+        .map_or(SaveFormat::Spreadsheet(session.host().loaded().spreadsheet_format()), |(.., format)| *format)
+}
+
+/// `Workbook.Save`, `SaveAs` and `SaveCopyAs`.
+fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSession, id: u64, call: &Call<'_>) -> Reply {
+    let how = call.member.name.as_str();
+    let own = session.file_full_name().to_owned();
+    let on_disk = !book_path(&own).is_empty();
+    let current = format_of(session);
+    let read_only = runtime.is_read_only(id);
+    let mut text = runtime.text_file(id);
+    let (path, format) = match how {
+        "Save" => {
+            no_args(call)?;
+            if !on_disk {
+                return Err(AutoError::excel(
+                    1004,
+                    "Workbook.Save: this workbook has no file yet. Give it one with Workbook.SaveAs",
+                ));
+            }
+            (own.clone(), current)
+        }
+        _ => {
+            let given = match call.arg(0) {
+                AutoValue::Text(_) => call.arg(0).as_text().expect("it is text"),
+                AutoValue::Missing if how == "SaveAs" && on_disk => own.clone(),
+                _ => return Err(geometry::type_mismatch()),
+            };
+            let mut path = files.full_path(&given);
+            let asked = if how == "SaveAs" { call.arg(1) } else { &AutoValue::Missing };
+            // Password, WriteResPassword, ReadOnlyRecommended, CreateBackup and AccessMode. What follows them says
+            // nothing about a workbook's file.
+            let plain = |at: usize| match call.arg(at) {
+                AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(false) => true,
+                AutoValue::Text(text) => at < 4 && text.to_string_lossy().is_empty(),
+                value => at == 6 && geometry::integer(value).is_ok_and(|mode| mode == 1),
+            };
+            if how == "SaveCopyAs" && call.args.len() > 1 || call.args.len() > 13 {
+                return Err(geometry::bad_count());
+            }
+            if !(2..7).all(plain) {
+                return Err(AutoError::not_modelled("Workbook.SaveAs with a password, a backup or sharing", "dc-oxh8w.75"));
+            }
+            let format = match asked {
+                AutoValue::Missing | AutoValue::Empty => current,
+                number => {
+                    let number = geometry::integer(number)?;
+                    text = TextFormat::new(number);
+                    if text.is_some() { current } else { file_format(number)? }
+                }
+            };
+            match known_extension(&path) {
+                _ if how == "SaveCopyAs" => {}
+                // A text file keeps the extension it is given, whatever it is.
+                None if text.is_some() => {
+                    if !book_name(&path).contains('.') {
+                        path.push('.');
+                        path.push_str(text.map_or("txt", TextFormat::extension));
+                    }
+                }
+                Some((.., known)) if *known == format && text.is_none() => {}
+                Some(_) => {
+                    return Err(AutoError::excel(
+                        1004,
+                        "This extension can not be used with the selected file type. Change the file \
+                         extension in the File name text box or select a different file type by changing \
+                         the Save as type.",
+                    ));
+                }
+                None => {
+                    path.push('.');
+                    path.push_str(extension_of(format));
+                }
+            }
+            (path, format)
+        }
+    };
+    let same = path.eq_ignore_ascii_case(&own);
+    if same && read_only && how != "SaveCopyAs" {
+        return Err(AutoError::excel(1004, format!("Cannot access read-only document '{}'.", book_name(&own))));
+    }
+    // Excel asks whether to replace a file. There is no one to ask.
+    if !same && how == "SaveAs" && runtime.display_alerts() && files.exists(&path) {
+        return Err(AutoError::excel(
+            1004,
+            format!("'{path}' exists. Set Application.DisplayAlerts to False to replace it"),
+        ));
+    }
+    let policy = SavePolicy {
+        format,
+        // Excel asks whether to leave the macros out. With nobody asked it does. A text file has none anyway.
+        drop_macros: text.is_some() || !runtime.display_alerts(),
+        relocation: std::path::Path::new(&own)
+            .parent()
+            .zip(std::path::Path::new(&path).parent())
+            .filter(|_| on_disk)
+            .and_then(|(from, to)| SaveRelocation::between(from, to)),
+        ..SavePolicy::default()
+    };
+    let mut bytes = Vec::new();
+    let outcome = if how == "SaveCopyAs" {
+        session.save_copy(&policy, &mut bytes)
+    } else {
+        session.save_without_after_event(&policy, &mut bytes)
+    };
+    if let Err(why) = outcome {
+        if !matches!(why, crate::SaveFailed::Cancelled) && how != "SaveCopyAs" {
+            session.notify_after_save(false);
+        }
+        return Err(AutoError::excel(1004, format!("Workbook.{how}: {why}")));
+    }
+    // The save above did what comes with every save: its events, and the calculation before it.
+    if let Some(format) = text {
+        let sheet = session.selected_sheet().unwrap_or_else(|| session.host().sheets()[0].id());
+        bytes = match write_text_file(session.host(), sheet, format) {
+            Ok(bytes) => bytes,
+            Err(why) => {
+                session.notify_after_save(false);
+                return Err(AutoError::excel(1004, format!("Workbook.{how}: {why}")));
+            }
+        };
+    }
+    let written = files.write(&path, &bytes);
+    if how == "SaveCopyAs" {
+        return written.map(|()| AutoValue::Empty);
+    }
+    if written.is_ok() {
+        if !same {
+            session.set_file_location(path);
+            runtime.set_book_read_only(id, false);
+        }
+        runtime.set_text_file(id, text);
+        session.set_saved(true);
+    }
+    session.notify_after_save(written.is_ok());
+    written.map(|()| AutoValue::Empty)
+}
+
+static FORMATS: [(i64, &str, SaveFormat); 6] = [
+    (50, "xlsb", SaveFormat::Xlsb),
+    (51, "xlsx", SaveFormat::Spreadsheet(SpreadsheetFormat::Xlsx)),
+    (52, "xlsm", SaveFormat::Spreadsheet(SpreadsheetFormat::Xlsm)),
+    (53, "xltm", SaveFormat::Spreadsheet(SpreadsheetFormat::Xltm)),
+    (54, "xltx", SaveFormat::Spreadsheet(SpreadsheetFormat::Xltx)),
+    (55, "xlam", SaveFormat::Spreadsheet(SpreadsheetFormat::Xlam)),
+];
+
+/// The format that the extension of `path` stands for.
+fn known_extension(path: &str) -> Option<&'static (i64, &'static str, SaveFormat)> {
+    let (_, extension) = book_name(path).rsplit_once('.')?;
+    FORMATS.iter().find(|(_, known, _)| known.eq_ignore_ascii_case(extension))
+}
+
+/// The format of an `XlFileFormat` number.
+fn file_format(number: i64) -> Result<SaveFormat, AutoError> {
+    FORMATS
+        .iter()
+        .find(|(known, ..)| *known == number)
+        .map(|(.., format)| *format)
+        .ok_or_else(|| AutoError::not_modelled(format!("Workbook.SaveAs FileFormat {number}"), "dc-oxh8w.75"))
+}
+
+fn extension_of(format: SaveFormat) -> &'static str {
+    FORMATS.iter().find(|(.., known)| *known == format).map_or("xlsx", |(_, extension, _)| extension)
+}

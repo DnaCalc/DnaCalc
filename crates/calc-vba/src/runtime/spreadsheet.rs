@@ -352,6 +352,15 @@ impl SpreadsheetHost {
             .and_then(|value| value.as_bstr().map(|path| path.as_str().to_owned()))
     }
 
+    /// The mounted files, or Windows' own. `None` where neither is there.
+    pub(crate) fn whole_files(&self) -> Option<crate::files::WholeFiles<'_>> {
+        (self.has_mounted_files || cfg!(windows)).then(|| crate::files::WholeFiles(self.base.fs()))
+    }
+
+    pub(crate) fn has_mounted_files(&self) -> bool {
+        self.has_mounted_files
+    }
+
     pub(crate) fn windows_path_for_host(&self, path: &std::path::Path) -> Option<String> {
         if !self.has_mounted_files && !cfg!(windows) {
             return None;

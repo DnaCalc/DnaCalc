@@ -1035,6 +1035,77 @@ fn restore_styles(
     Ok((table, ids))
 }
 
+/// Whether a formula qualifies a reference or name with a sheet: a `!` outside its texts.
+fn reads_a_named_sheet(formula: &calc_doc_model::FormulaText) -> bool {
+    let text = formula.text().to_string_lossy();
+    text.split('"').step_by(2).any(|part| {
+        ["#REF!", "#NULL!", "#NUM!", "#VALUE!", "#DIV/0!"]
+            .iter()
+            .fold(part.to_owned(), |part, error| part.replace(error, ""))
+            .contains('!')
+    })
+}
+
+/// The target's style table with the cell formats of another workbook added, and where each of them went. A
+/// record the target already holds is used again; a new one has no source, because the target's own part never
+/// held it. A named style is found by its name, and one the target lacks leaves its cells in Normal with their
+/// looks, which the cell format holds itself.
+fn styles_of_another_book(
+    before: &calc_doc_model::StyleTable,
+    after: &calc_doc_model::StyleTable,
+) -> Result<(calc_doc_model::StyleTable, Vec<u32>), CopyRefusal> {
+    fn place<T: Clone + PartialEq>(record: &T, table: &mut Vec<T>) -> Result<u32, CopyRefusal> {
+        let at = table.iter().position(|held| held == record).unwrap_or_else(|| {
+            table.push(record.clone());
+            table.len() - 1
+        });
+        u32::try_from(at).map_err(|_| CopyRefusal::StyleDefinitionsChanged)
+    }
+    fn places<T: Clone + PartialEq>(records: &[T], table: &mut Vec<T>) -> Result<Vec<u32>, CopyRefusal> {
+        records.iter().map(|record| place(record, table)).collect()
+    }
+    let mut table = after.clone();
+    let fonts = places(&before.fonts, &mut table.fonts)?;
+    let fills = places(&before.fills, &mut table.fills)?;
+    let borders = places(&before.borders, &mut table.borders)?;
+    let mut numbers = BTreeMap::new();
+    for format in &before.number_formats {
+        let held = table.number_formats.iter().find(|held| held.code == format.code).map(|held| held.id);
+        let id = match held {
+            Some(id) => id,
+            None => {
+                let mut next = format.clone();
+                if next.id >= 164 {
+                    let last = table.number_formats.iter().map(|held| held.id).max().unwrap_or(163).max(163);
+                    next.id = last.checked_add(1).ok_or(CopyRefusal::StyleDefinitionsChanged)?;
+                } else if table.number_formats.iter().any(|held| held.id == next.id) {
+                    return Err(CopyRefusal::StyleDefinitionsChanged);
+                }
+                let id = next.id;
+                table.number_formats.push(next);
+                id
+            }
+        };
+        numbers.insert(format.id, id);
+    }
+    let named = |id: u32| {
+        let name = &before.cell_styles.iter().find(|style| style.xf_id == id)?.name;
+        after.cell_styles.iter().find(|style| style.name.eq_ignore_ascii_case(name)).map(|style| style.xf_id)
+    };
+    let mut ids = Vec::with_capacity(before.cell_formats.len());
+    for format in &before.cell_formats {
+        let mut format = format.clone();
+        let moved = |id: Option<u32>, ids: &[u32]| id.and_then(|id| ids.get(id as usize).copied());
+        format.font_id = moved(format.font_id, &fonts);
+        format.fill_id = moved(format.fill_id, &fills);
+        format.border_id = moved(format.border_id, &borders);
+        format.number_format_id = format.number_format_id.map(|id| numbers.get(&id).copied().unwrap_or(id));
+        format.xf_id = format.xf_id.map(|id| named(id).unwrap_or(0));
+        ids.push(place(&format, &mut table.cell_formats)?);
+    }
+    Ok((table, ids))
+}
+
 /// The edits a copy (or cut) makes over the current revision of `host`.
 pub(crate) fn copy_edits(
     host: &HostState,
@@ -1261,11 +1332,10 @@ fn copy_edits_from(
     let mode = mode.base();
     let restored = if splice || matches!(mode, PasteMode::All | PasteMode::Formats) {
         if let Some(snapshot) = snapshot {
-            if !snapshot.model.same_lineage(&host.model) {
-                return Err(CopyRefusal::StyleDefinitionsChanged);
-            }
             let before = snapshot.model.definitions().styles();
-            if Arc::ptr_eq(before, host.styles()) {
+            if !snapshot.model.same_lineage(&host.model) {
+                Some(styles_of_another_book(before, host.styles())?)
+            } else if Arc::ptr_eq(before, host.styles()) {
                 None
             } else {
                 Some(restore_styles(before, host.styles())?)
@@ -1286,8 +1356,12 @@ fn copy_edits_from(
             .map_or(id, |(_, ids)| ids.get(id as usize).copied().unwrap_or(id))
     };
     let model = &host.model;
-    if model.sheet_by_id(from.sheet()).is_none() || model.sheet_by_id(to.sheet()).is_none() {
+    if source_model.sheet_by_id(from.sheet()).is_none() || model.sheet_by_id(to.sheet()).is_none() {
         return Err(CopyRefusal::UnknownSheet);
+    }
+    let foreign = !source_model.same_lineage(model);
+    if foreign && cut {
+        return Err(CopyRefusal::Metadata("Moving cells to another workbook is not modelled (dc-oxh8w.75); copy them and clear the source"));
     }
     let rectangle = CopyShape::rectangle(from);
     let shape = snapshot.map_or(&rectangle, CopySnapshot::shape);
@@ -1704,6 +1778,11 @@ fn copy_edits_from(
                 continue;
             }
             let edit = match source_model.cell(source) {
+                // Excel links such a formula to the other workbook, and its name; here the text would read a
+                // sheet of the target that happens to have the name.
+                Some(CellInput::Formula(formula)) if foreign && reads_a_named_sheet(formula) => {
+                    return Err(CopyRefusal::Metadata("Copying a formula that names a sheet to another workbook makes a link to the workbook, which is not modelled (dc-oxh8w.75); copy the values"));
+                }
                 Some(CellInput::Formula(formula)) => {
                     let formula = formula_text(source, target, formula)
                         .ok_or(CopyRefusal::Unrelocatable { at: source })?;

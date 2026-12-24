@@ -6,8 +6,6 @@
 //! session lent for the call. What no workbook answers goes to a desk, a scope that has none.
 use super::books::BookOf;
 use super::*;
-use crate::{SaveFormat, SavePolicy, SaveRelocation, SpreadsheetFormat};
-use calc_doc_model::AuthoredRevision;
 use calc_func::Processor;
 use calc_object_model::{Member, Param, ParamFlag};
 use std::collections::BTreeMap;
@@ -63,8 +61,6 @@ pub struct ProgramAutomation {
 struct Book {
     model: Rc<WorkbookAutomation>,
     observer: Rc<dyn WorkbookEventObserver>,
-    /// The content that is in the workbook's file.
-    saved: AuthoredRevision,
 }
 
 fn disconnected<T>() -> Result<T, AutoError> {
@@ -113,8 +109,7 @@ impl ProgramAutomation {
             model.context_changed(&session);
             let observer = model.observer(self.events.clone());
             session.set_workbook_event_observer(Some(observer.clone()));
-            let saved = session.host().loaded().model().revision();
-            self.books.borrow_mut().insert(id, Book { model, observer, saved });
+            self.books.borrow_mut().insert(id, Book { model, observer });
             added.push(id);
         }
         added
@@ -236,133 +231,15 @@ impl ProgramAutomation {
         runner.run(&name, request, given)
     }
 
-    /// `Workbook.Save`, `SaveAs` and `SaveCopyAs`.
+    /// `Workbook.Save`, `SaveAs`, `SaveCopyAs` and `Saved` (saving.rs).
     fn save(&self, id: u64, call: &Call<'_>) -> Reply {
-        let how = call.member.name.as_str();
         let session = self.runtime.session_of(id).ok_or(AutoError::Disconnected)?;
         let mut session = session.try_borrow_mut().map_err(|_| busy())?;
-        let own = session.file_full_name().to_owned();
-        let on_disk = !book_path(&own).is_empty();
-        // The file's own format, which `SaveAs` may have changed since the workbook was read.
-        let current = known_extension(&own)
-            .map_or(SaveFormat::Spreadsheet(session.host().loaded().spreadsheet_format()), |(.., format)| *format);
-        let read_only = self.runtime.is_read_only(id);
-        let (path, format) = match how {
-            "Save" => {
-                no_args(call)?;
-                if !on_disk {
-                    return Err(AutoError::excel(
-                        1004,
-                        "Workbook.Save: this workbook has no file yet. Give it one with Workbook.SaveAs",
-                    ));
-                }
-                (own.clone(), current)
-            }
-            _ => {
-                let given = match call.arg(0) {
-                    AutoValue::Text(_) => call.arg(0).as_text().expect("it is text"),
-                    AutoValue::Missing if how == "SaveAs" && on_disk => own.clone(),
-                    _ => return Err(geometry::type_mismatch()),
-                };
-                let mut path = self.files.full_path(&given);
-                let asked = if how == "SaveAs" { call.arg(1) } else { &AutoValue::Missing };
-                if (2..call.args.len()).any(|i| !matches!(call.arg(i), AutoValue::Missing | AutoValue::Empty)) {
-                    return Err(AutoError::not_modelled(
-                        "Workbook.SaveAs with more than Filename and FileFormat",
-                        "dc-nqe35",
-                    ));
-                }
-                let format = match asked {
-                    AutoValue::Missing | AutoValue::Empty => current,
-                    number => file_format(geometry::integer(number)?)?,
-                };
-                match known_extension(&path) {
-                    _ if how == "SaveCopyAs" => {}
-                    Some((.., known)) if *known == format => {}
-                    Some(_) => {
-                        return Err(AutoError::excel(
-                            1004,
-                            "This extension can not be used with the selected file type. Change the file \
-                             extension in the File name text box or select a different file type by changing \
-                             the Save as type.",
-                        ));
-                    }
-                    None => {
-                        path.push('.');
-                        path.push_str(extension_of(format));
-                    }
-                }
-                (path, format)
-            }
-        };
-        let same = path.eq_ignore_ascii_case(&own);
-        if same && read_only && how != "SaveCopyAs" {
-            return Err(AutoError::excel(1004, format!("Cannot access read-only document '{}'.", book_name(&own))));
+        let reply = super::saving::book_file(&self.runtime, self, &mut session, id, call)?;
+        if let Some(book) = self.books.borrow().get(&id) {
+            book.model.context_changed(&session);
         }
-        // Excel asks whether to replace a file. There is no one to ask.
-        if !same && how == "SaveAs" && self.runtime.display_alerts() && self.files.exists(&path) {
-            return Err(AutoError::excel(
-                1004,
-                format!("'{path}' exists. Set Application.DisplayAlerts to False to replace it"),
-            ));
-        }
-        let policy = SavePolicy {
-            format,
-            relocation: std::path::Path::new(&own)
-                .parent()
-                .zip(std::path::Path::new(&path).parent())
-                .filter(|_| on_disk)
-                .and_then(|(from, to)| SaveRelocation::between(from, to)),
-            ..SavePolicy::default()
-        };
-        let mut bytes = Vec::new();
-        let outcome = if how == "SaveCopyAs" {
-            session.save_copy(&policy, &mut bytes)
-        } else {
-            session.save_without_after_event(&policy, &mut bytes)
-        };
-        if let Err(why) = outcome {
-            if !matches!(why, crate::SaveFailed::Cancelled) && how != "SaveCopyAs" {
-                session.notify_after_save(false);
-            }
-            return Err(AutoError::excel(1004, format!("Workbook.{how}: {why}")));
-        }
-        let written = self.host.write_file(&path, &bytes);
-        if how == "SaveCopyAs" {
-            return written.map(|()| AutoValue::Empty);
-        }
-        if written.is_ok() {
-            if !same {
-                session.set_file_location(path);
-                self.runtime.set_book_read_only(id, false);
-            }
-            let revision = session.host().revision();
-            if let Some(book) = self.books.borrow_mut().get_mut(&id) {
-                book.saved = revision;
-                book.model.context_changed(&session);
-            }
-        }
-        session.notify_after_save(written.is_ok());
-        written.map(|()| AutoValue::Empty)
-    }
-
-    /// `Workbook.Saved`: whether the workbook has changes its file does not have.
-    fn saved(&self, id: u64, call: &Call<'_>) -> Reply {
-        let session = self.runtime.session_of(id).ok_or(AutoError::Disconnected)?;
-        let now = session.try_borrow().map_err(|_| busy())?.host().revision();
-        let mut books = self.books.borrow_mut();
-        let Some(book) = books.get_mut(&id) else { return disconnected() };
-        if call.member.invoke == InvokeKind::Get {
-            return Ok(AutoValue::Bool(book.saved == now));
-        }
-        match call.arg(0) {
-            AutoValue::Bool(true) => {
-                book.saved = now;
-                Ok(AutoValue::Empty)
-            }
-            AutoValue::Bool(false) => Err(AutoError::not_modelled("Workbook.Saved = False", "dc-nqe35")),
-            _ => Err(geometry::type_mismatch()),
-        }
+        Ok(reply)
     }
 
     /// `Workbooks.Add` and `Open`, with the event Excel raises for each.
@@ -419,8 +296,7 @@ impl ProgramAutomation {
                 self.book(*id)?;
                 match member {
                     "Close" => return self.desk.invoke(target, call),
-                    "Save" | "SaveAs" | "SaveCopyAs" => return self.save(*id, call),
-                    "Saved" => return self.saved(*id, call),
+                    "Save" | "SaveAs" | "SaveCopyAs" | "Saved" | "FileFormat" => return self.save(*id, call),
                     _ => {}
                 }
             }
@@ -434,32 +310,16 @@ impl ProgramAutomation {
     }
 }
 
-static FORMATS: [(i64, &str, SaveFormat); 6] = [
-    (50, "xlsb", SaveFormat::Xlsb),
-    (51, "xlsx", SaveFormat::Spreadsheet(SpreadsheetFormat::Xlsx)),
-    (52, "xlsm", SaveFormat::Spreadsheet(SpreadsheetFormat::Xlsm)),
-    (53, "xltm", SaveFormat::Spreadsheet(SpreadsheetFormat::Xltm)),
-    (54, "xltx", SaveFormat::Spreadsheet(SpreadsheetFormat::Xltx)),
-    (55, "xlam", SaveFormat::Spreadsheet(SpreadsheetFormat::Xlam)),
-];
-
-/// The format that the extension of `path` stands for.
-fn known_extension(path: &str) -> Option<&'static (i64, &'static str, SaveFormat)> {
-    let (_, extension) = book_name(path).rsplit_once('.')?;
-    FORMATS.iter().find(|(_, known, _)| known.eq_ignore_ascii_case(extension))
-}
-
-/// The format of an `XlFileFormat` number.
-fn file_format(number: i64) -> Result<SaveFormat, AutoError> {
-    FORMATS
-        .iter()
-        .find(|(known, ..)| *known == number)
-        .map(|(.., format)| *format)
-        .ok_or_else(|| AutoError::not_modelled(format!("Workbook.SaveAs FileFormat {number}"), "dc-nqe35"))
-}
-
-fn extension_of(format: SaveFormat) -> &'static str {
-    FORMATS.iter().find(|(.., known)| *known == format).map_or("xlsx", |(_, extension, _)| extension)
+impl super::saving::WorkbookFiles for ProgramAutomation {
+    fn full_path(&self, path: &str) -> String {
+        self.files.full_path(path)
+    }
+    fn exists(&self, path: &str) -> bool {
+        self.files.exists(path)
+    }
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
+        self.host.write_file(path, bytes)
+    }
 }
 
 impl ObjectModel for ProgramAutomation {

@@ -618,7 +618,7 @@ impl WorkbookAutomation {
         })
     }
 
-    fn tables_of(session: &HostSession, sheet: SheetId) -> Vec<calc_doc_model::Table> {
+    pub(super) fn tables_of(session: &HostSession, sheet: SheetId) -> Vec<calc_doc_model::Table> {
         session
             .host()
             .model()
@@ -629,7 +629,7 @@ impl WorkbookAutomation {
             .cloned()
             .collect()
     }
-    fn table_of(
+    pub(super) fn table_of(
         session: &HostSession,
         sheet: SheetId,
         part: &str,
@@ -639,7 +639,7 @@ impl WorkbookAutomation {
             .find(|t| t.part == part)
             .ok_or_else(|| AutoError::excel(424, "Object required"))
     }
-    fn table_part(target: &ObjectRef) -> Result<String, AutoError> {
+    pub(super) fn table_part(target: &ObjectRef) -> Result<String, AutoError> {
         match Self::report_key(target)?.2 {
             ReportItem::ListObject(part)
             | ReportItem::ListColumns(part)
@@ -900,7 +900,7 @@ impl WorkbookAutomation {
             })
         })
     }
-    fn table_area_reply(
+    pub(super) fn table_area_reply(
         &self,
         target: &ObjectRef,
         pick: impl Fn(&calc_doc_model::Table) -> Option<GridArea>,
@@ -941,7 +941,7 @@ impl WorkbookAutomation {
             Self::data_body_area(table, table.area.first().column(), table.area.last().column())
         })
     }
-    fn data_body_area(table: &calc_doc_model::Table, left: u32, right: u32) -> Option<GridArea> {
+    pub(super) fn data_body_area(table: &calc_doc_model::Table, left: u32, right: u32) -> Option<GridArea> {
         let first = table.area.first().row() + table.header_rows;
         let last = table.area.last().row().checked_sub(table.totals_rows)?;
         if first > last || right > table.area.last().column() {
@@ -972,16 +972,17 @@ impl WorkbookAutomation {
     fn table_style(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let part = Self::table_part(target)?;
+        let ObjectKey::Report { workbook, .. } = target.key else { return Err(geometry::type_mismatch()) };
         self.read_host(target, |s, sheet, _| {
             let table = Self::table_of(s, sheet, &part)?;
-            Ok(table
-                .style
-                .name
-                .as_deref()
-                .map_or(AutoValue::Empty, AutoValue::text))
+            // "Read/write Variant": the TableStyle object, whose default member is its name.
+            Ok(table.style.name.as_deref().map_or(AutoValue::Empty, |name| {
+                let part = calc_object_model::BookPart::TableStyle(name.to_owned());
+                AutoValue::Object(object("TableStyle", ObjectKey::BookPart { workbook, part }))
+            }))
         })
     }
-    fn table_options(
+    pub(super) fn table_options(
         &self,
         call: &Call<'_>,
         part: &str,
@@ -1001,6 +1002,10 @@ impl WorkbookAutomation {
                 headers: table.header_rows > 0,
                 totals: table.totals_rows > 0,
                 style: table.style.name.clone().unwrap_or_default(),
+                row_stripes: table.style.row_stripes,
+                column_stripes: table.style.column_stripes,
+                first_column: table.style.first_column,
+                last_column: table.style.last_column,
             };
             change(&mut options);
             Ok(WorkbookCommand::Table {
@@ -1010,10 +1015,10 @@ impl WorkbookAutomation {
                     headers: options.headers,
                     totals: options.totals,
                     style: options.style,
-                    row_stripes: table.style.row_stripes,
-                    column_stripes: table.style.column_stripes,
-                    first_column: table.style.first_column,
-                    last_column: table.style.last_column,
+                    row_stripes: options.row_stripes,
+                    column_stripes: options.column_stripes,
+                    first_column: options.first_column,
+                    last_column: options.last_column,
                 },
             })
         })
@@ -1336,8 +1341,12 @@ impl WorkbookAutomation {
 }
 
 /// The table options a member changes; the rest of the table's options are kept.
-struct TableOptions {
-    headers: bool,
-    totals: bool,
-    style: String,
+pub(super) struct TableOptions {
+    pub headers: bool,
+    pub totals: bool,
+    pub style: String,
+    pub row_stripes: bool,
+    pub column_stripes: bool,
+    pub first_column: bool,
+    pub last_column: bool,
 }

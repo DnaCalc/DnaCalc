@@ -188,7 +188,8 @@ impl WorkbookAutomation {
         }
         let wrong = || refused("Subtotal method of Range class failed".into());
         let below = match choice(call.arg(5), XL_SUMMARY_BELOW)? {
-            XL_SUMMARY_BELOW => true,
+            // Excel's macro recorder writes True.
+            XL_SUMMARY_BELOW | -1 => true,
             XL_SUMMARY_ABOVE => false,
             _ => return Err(wrong()),
         };

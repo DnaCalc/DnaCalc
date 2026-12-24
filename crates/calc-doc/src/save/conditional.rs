@@ -348,6 +348,24 @@ pub enum VisualRule {
     DataBar { low: VisualThreshold, high: VisualThreshold, rgb: [u8; 3], show_value: bool, fill: Option<BarFill> },
     /// One of Excel's sets, whose icons split the range in equal shares.
     IconSet { name: String, reverse: bool, show_value: bool },
+    /// The same with a threshold for each icon, and whether the icon starts at the threshold (`true`) or above it.
+    IconSetAt { name: String, reverse: bool, show_value: bool, thresholds: Vec<(VisualThreshold, bool)> },
+}
+
+/// How many icons a set of that name has.
+pub fn icon_count(name: &str) -> Option<usize> {
+    icon_shares(name).map(<[u8]>::len)
+}
+
+/// Excel's starting thresholds for a set, in percent.
+fn icon_shares(name: &str) -> Option<&'static [u8]> {
+    Some(match name {
+        "3Arrows" | "3ArrowsGray" | "3Flags" | "3TrafficLights1" | "3TrafficLights2" | "3Signs" | "3Symbols"
+        | "3Symbols2" | "3Stars" | "3Triangles" => &[0, 33, 67],
+        "4Arrows" | "4ArrowsGray" | "4RedToBlack" | "4Rating" | "4TrafficLights" => &[0, 25, 50, 75],
+        "5Arrows" | "5ArrowsGray" | "5Rating" | "5Quarters" | "5Boxes" => &[0, 20, 40, 60, 80],
+        _ => return None,
+    })
 }
 
 /// A threshold: its `cfvo` type and the number it takes, if any, as the file writes it.
@@ -417,15 +435,18 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
             return visual_source(areas, "dataBar", &(bar + &rule), &list);
         }
         VisualRule::IconSet { name, reverse, show_value } => {
-            // Excel's starting thresholds for a set of this many icons.
-            let shares: &[u8] = match name.as_str() {
-                "3Arrows" | "3ArrowsGray" | "3Flags" | "3TrafficLights1" | "3TrafficLights2" | "3Signs" | "3Symbols"
-                | "3Symbols2" | "3Stars" | "3Triangles" => &[0, 33, 67],
-                "4Arrows" | "4ArrowsGray" | "4RedToBlack" | "4Rating" | "4TrafficLights" => &[0, 25, 50, 75],
-                "5Arrows" | "5ArrowsGray" | "5Rating" | "5Quarters" | "5Boxes" => &[0, 20, 40, 60, 80],
-                _ => return Err("Choose one of the listed icon sets".into()),
-            };
+            let shares = icon_shares(name).ok_or("Choose one of the listed icon sets")?;
             let thresholds: String = shares.iter().map(|share| format!("<cfvo type=\"percent\" val=\"{share}\"/>")).collect();
+            ("iconSet", format!("<iconSet iconSet=\"{name}\" reverse=\"{}\" showValue=\"{}\">{thresholds}</iconSet>",
+                u8::from(*reverse), u8::from(*show_value)))
+        }
+        VisualRule::IconSetAt { name, reverse, show_value, thresholds } => {
+            if icon_count(name) != Some(thresholds.len()) {
+                return Err("An icon set has a threshold for each icon".into());
+            }
+            let thresholds = thresholds.iter()
+                .map(|(at, includes)| Ok(threshold(at)?.replace("/>", if *includes { "/>" } else { " gte=\"0\"/>" })))
+                .collect::<Result<String, String>>()?;
             ("iconSet", format!("<iconSet iconSet=\"{name}\" reverse=\"{}\" showValue=\"{}\">{thresholds}</iconSet>",
                 u8::from(*reverse), u8::from(*show_value)))
         }
@@ -504,12 +525,15 @@ pub fn new_condition_rule(
             }
             (kind, format!(" operator=\"{operator}\""))
         }
-        "expression" if formulas.len() == 1 => (kind, String::new()),
-        "containsText" if formulas.len() == 1 && !operator.is_empty() => {
+        "expression" | "containsBlanks" | "notContainsBlanks" | "containsErrors" | "notContainsErrors" if formulas.len() == 1 => {
+            (kind, String::new())
+        }
+        "containsText" | "notContainsText" | "beginsWith" | "endsWith" if formulas.len() == 1 && !operator.is_empty() => {
             let mut text = Vec::new();
             super::text::xstring_attribute(&operator.encode_utf16().collect::<Vec<_>>(), &mut text);
             let text = String::from_utf8(text).expect("XML writer emits UTF-8");
-            (kind, format!(" operator=\"containsText\" text={text}"))
+            let operator = if kind == "notContainsText" { "notContains" } else { kind };
+            (kind, format!(" operator=\"{operator}\" text={text}"))
         }
         "timePeriod" if formulas.len() == 1 && operator.bytes().all(|b| b.is_ascii_alphanumeric()) => {
             (kind, format!(" timePeriod=\"{operator}\""))

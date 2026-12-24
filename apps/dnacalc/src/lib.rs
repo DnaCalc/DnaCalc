@@ -40,6 +40,7 @@ mod diff;
 mod office_addins;
 mod office_page;
 mod portability;
+mod fit;
 mod print;
 #[cfg(target_os = "linux")]
 mod sandbox;
@@ -371,7 +372,7 @@ fn workbook_command(cli: Cli) -> Result<(bool, bool, Value, u8), Failure> {
         "diff" => diff::diff(&cli)?,
         "get" => cells::get(&cli)?,
         "set" => cells::set(&cli)?,
-        "run" => cells::run_macro(&cli)?,
+        "run" => calc_host::automation::with_autofit_measurement(&fit::sizes, || cells::run_macro(&cli))?,
         "print" => print::print(&cli)?,
         "portability" => portability::inspect(&cli)?,
         other => return Err(fail(format!("unknown command {other:?}\n{USAGE}"))),

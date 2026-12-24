@@ -91,6 +91,15 @@ pub enum ObjectKey {
     Styles(u64),
     /// Areas owns one acquisition of the original tracked range, preserving area order.
     Areas(StoredReference),
+    /// Some characters of the text of a cell (`Range.Characters`).
+    Characters {
+        /// Tracked source reference.
+        reference: StoredReference,
+        /// The first of them, from 1.
+        start: u32,
+        /// How many, or all that follow.
+        length: Option<u32>,
+    },
     /// Rows/Columns preserve the range's areas; Count uses the first area's axis length.
     RangeView {
         /// Tracked source reference for this view.
@@ -116,6 +125,13 @@ pub enum ObjectKey {
         workbook: u64,
         /// Session identity of the defined name.
         id: NameId,
+    },
+    /// A small part of a workbook, by what it is and where it stands in its collection (dc-jiaqa).
+    BookPart {
+        /// Host identity of the containing workbook.
+        workbook: u64,
+        /// Which part.
+        part: BookPart,
     },
     /// The application's WorksheetFunction object.
     WorksheetFunction,
@@ -189,9 +205,95 @@ pub enum PaintLevel {
     ForeColor,
 }
 
+/// A part of a workbook that an [`ObjectKey::BookPart`] denotes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum BookPart {
+    /// `Workbook.Connections`.
+    Connections,
+    /// `Workbook.CustomViews`.
+    CustomViews,
+    /// `Workbook.TableStyles`.
+    TableStyles,
+    /// One of them, by its name.
+    TableStyle(String),
+    /// `BuiltinDocumentProperties` (`false`) or `CustomDocumentProperties`.
+    Properties(bool),
+    /// One of them, by its place from zero.
+    Property(bool, u32),
+    /// `Workbook.IconSets`.
+    IconSets,
+    /// One of them, by its `XlIconSet` number.
+    IconSet(u8),
+}
+
+/// A part of a color scale, data bar or icon set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VisualPart {
+    /// `ColorScaleCriteria` or `IconCriteria`.
+    Criteria,
+    /// One of them, from zero.
+    Criterion(u8),
+    /// The color of a color scale's criterion, from zero.
+    Color(u8),
+    /// The color of a data bar.
+    BarColor,
+    /// The shortest (`false`) or longest bar.
+    BarPoint(bool),
+}
+
+/// The kinds of Forms control, each with a collection of its own on `Worksheet` (`Buttons`, `CheckBoxes`, …).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[expect(missing_docs, reason = "the names are Excel's")]
+pub enum ControlClass {
+    Button,
+    CheckBox,
+    DropDown,
+    GroupBox,
+    Label,
+    ListBox,
+    OptionButton,
+    ScrollBar,
+    Spinner,
+}
+
+/// Whose sort an [`ReportItem::Sort`] is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SortPlace {
+    /// `Worksheet.Sort`.
+    Sheet,
+    /// `Worksheet.AutoFilter.Sort`.
+    Filter,
+    /// `ListObject.Sort`, of the table with that part.
+    Table(String),
+}
+
 /// Which report object of a worksheet an [`ObjectKey::Report`] denotes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ReportItem {
+    /// The notes of the sheet. (dc-jiaqa)
+    Comments,
+    /// The color of the sheet's tab.
+    Tab,
+    /// How the sheet's rows and columns are grouped.
+    Outline,
+    /// What the sheet's protection allows.
+    Protection,
+    /// The hyperlinks of the sheet.
+    Hyperlinks,
+    /// The filter of the worksheet, or of the table with that part.
+    AutoFilter(Option<String>),
+    /// The filters of that filter's columns.
+    Filters(Option<String>),
+    /// The filter of one column, counted from zero.
+    Filter(Option<String>, u32),
+    /// The `Sort` object of the worksheet, its filter or a table.
+    Sort(SortPlace),
+    /// The sort keys a program collects there.
+    SortFields(SortPlace),
+    /// One of them, by its number.
+    SortField(SortPlace, u64),
+    /// The query tables of the worksheet.
+    QueryTables,
     /// The worksheet’s pivot table collection.
     PivotTables,
     /// A pivot table, identified by its part.
@@ -255,6 +357,12 @@ pub enum ReportItem {
     Shape(u32),
     /// A Forms control as a member of the worksheet drawing collection, by shape ID.
     FormControl(u32),
+    /// The worksheet's Forms controls of one kind (`Worksheet.Buttons`).
+    Controls(ControlClass),
+    /// Several members of `Shapes` at once (`Shapes.Range`, `Selection.ShapeRange`).
+    ShapeRange(Vec<ReportItem>),
+    /// The colour of the text of the shape with that drawing ID (`Font2.Fill`).
+    ShapeTextColour(u32),
     /// The worksheet's collection of ActiveX controls and embedded objects.
     OleObjects,
     /// An ActiveX control or embedded object of the worksheet, by its name.
@@ -290,6 +398,8 @@ pub enum ReportItem {
     ConditionBorders(u32),
     /// One `Border` edge of the `FormatCondition` at that position (`XlBordersIndex`). (dc-jupjv)
     ConditionBorder(u32, i32),
+    /// A part of the color scale, data bar or icon set of the rule at that position. (dc-jiaqa)
+    ConditionVisual(u32, VisualPart),
     /// One page break: horizontal (`true`) or vertical, and the row or column after the break.
     PageBreak(bool, u32),
 }

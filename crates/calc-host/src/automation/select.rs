@@ -34,6 +34,7 @@ impl WorkbookAutomation {
             model.activate_sheet(target, "DialogSheet", "Activate")?;
             Ok(AutoValue::Empty)
         });
+        handlers.on("Sheets", "Select", InvokeKind::Method, Self::sheets_select);
         handlers.on("Application", "Goto", InvokeKind::Method, Self::app_goto);
         handlers.on("Range", "Range", InvokeKind::Get, Self::range_range);
         handlers.on("Worksheet", "Rows", InvokeKind::Get, |m, t, c| {
@@ -99,6 +100,7 @@ impl WorkbookAutomation {
 
     /// Select on `session` and tell the runtime's feed, as every selection this object model makes does.
     pub(super) fn select_announced(&self, session: &mut HostSession, selection: Selection) -> crate::IntentReceipt {
+        self.runtime().app.selected_drawing.borrow_mut().take();
         let receipt = HostRuntime::select_on(session, selection);
         if receipt.error.is_none()
             && let Ok(workbook) = self.workbook_identity()
@@ -326,6 +328,29 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Bool(true))
         })
+    }
+
+    /// The tabs of a collection as objects, in its order.
+    pub(super) fn tabs(&self, target: &ObjectRef) -> Result<Vec<ObjectRef>, AutoError> {
+        let AutoValue::I4(count) = self.invoke_named(target, "Count", InvokeKind::Get, &[])? else {
+            return Err(geometry::type_mismatch());
+        };
+        (1..=count).map(|at| match self.invoke_named(target, "Item", InvokeKind::Get, &[AutoValue::I4(at)])? {
+            AutoValue::Object(tab) => Ok(tab),
+            _ => Err(geometry::type_mismatch()),
+        }).collect()
+    }
+
+    /// `Sheets(Array("A", "B")).Select`: the first tab is active, and the others are grouped with it.
+    fn sheets_select(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 1 {
+            return Err(geometry::bad_count());
+        }
+        for (at, tab) in self.tabs(target)?.iter().enumerate() {
+            let replace = if at == 0 { call.arg(0).clone() } else { AutoValue::Bool(false) };
+            self.invoke_named(tab, "Select", InvokeKind::Method, &[replace])?;
+        }
+        Ok(AutoValue::Bool(true))
     }
 
     fn worksheet_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
