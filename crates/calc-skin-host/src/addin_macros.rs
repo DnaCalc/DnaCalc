@@ -1,14 +1,15 @@
 //! Commands of rebuilt C API add-ins, run on a workbook that a page shows (dc-4oxcr).
 
-use crate::SkinHost;
+use crate::{AddinDesk, SkinHost};
 use calc_host::automation::{
     Actor, AutomationHost, CallerContext, FileOrigin, Grant, WorkbookAutomation,
 };
 use calc_host::HostSession;
 use calc_host::c_api_macros::{AddinWorkbook, MacroWorkbook};
 use calc_object_model::addin_calls::AddinObjects;
+use calc_object_model::addin_events::AddinEvents;
 use calc_object_model::profile::ApplicationHost;
-use calc_object_model::{AutoError, AutoValue};
+use calc_object_model::{AutoError, AutoValue, ObjectModel};
 use calc_skin::{MacroSecurity, WorkbookId};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -19,6 +20,8 @@ use std::rc::Rc;
 pub struct AddinMacros {
     last: RefCell<Option<(WorkbookId, Rc<WorkbookAutomation>)>>,
     objects: Rc<AddinObjects>,
+    /// Whether the last workbook's events reach the add-ins, once they do.
+    hears: RefCell<Option<Rc<Cell<bool>>>>,
 }
 
 impl AddinMacros {
@@ -44,9 +47,11 @@ impl AddinMacros {
         let panes = addin.map(|addin| state.addin_panes(addin));
         let model = self.model(&state, before.workbook, level);
         let workbook = Rc::new(AddinWorkbook::new(model.clone(), self.objects.clone(), panes.clone()));
+        self.objects.runs(addin.unwrap_or_default());
         let ran = state.session_mut().with_addin_history(name, |session| {
             model.with_event_session(session, false, || run(workbook))
         });
+        self.hear(&mut state, &model);
         state.record_macro_changes(before, name);
         drop(state);
         if let Some((addin, panes)) = addin.zip(panes) {
@@ -54,6 +59,49 @@ impl AddinMacros {
         }
         host.show_waiting_prompt();
         ran
+    }
+
+    /// Ask `desk` to run the commands that wait to hear of an event in the workbook of `host`. The program calls
+    /// this between its other work, before [`AddinDesk::serve`].
+    pub fn tell_events(&self, host: &SkinHost, desk: &AddinDesk) {
+        if !self.objects.listens() {
+            return;
+        }
+        let mut state = host.state.borrow_mut();
+        let level = state.macros.policy().level();
+        // What happens while a macro waits is told when it has ended.
+        if state.runtime.macro_waits() || level == MacroSecurity::Off {
+            return;
+        }
+        let workbook = state.stamp().workbook;
+        let model = self.model(&state, workbook, level);
+        self.hear(&mut state, &model);
+        for (addin, command) in self.objects.commands_due() {
+            if let Err(why) = desk.ask_run(addin.clone(), command, workbook) {
+                self.objects.forget(model.as_ref(), &addin);
+                desk.report(&addin, format!("The add-in listens to events: {why}"));
+            }
+        }
+    }
+
+    /// `addin` is unloaded.
+    pub fn forget(&self, addin: &str) {
+        if let Some((_, model)) = &*self.last.borrow() {
+            self.objects.forget(model.as_ref(), addin);
+        }
+    }
+
+    /// Bring the workbook's events to the add-ins, from the first time that one listens.
+    fn hear(&self, state: &mut crate::State, model: &Rc<WorkbookAutomation>) {
+        let mut hears = self.hears.borrow_mut();
+        if hears.is_some() || !self.objects.listens() {
+            return;
+        }
+        let on = Rc::new(Cell::new(true));
+        let plain: Rc<dyn ObjectModel> = model.clone();
+        let events = AddinEvents::new(self.objects.clone(), Rc::downgrade(&plain), on.clone());
+        state.session_mut().add_workbook_event_observer(model.observer(Rc::new(events)));
+        *hears = Some(on);
     }
 
     fn model(&self, state: &crate::State, workbook: WorkbookId, level: MacroSecurity) -> Rc<WorkbookAutomation> {
@@ -65,6 +113,9 @@ impl AddinMacros {
                 return model.clone();
             }
             self.objects.release_all(model.as_ref());
+            if let Some(on) = self.hears.take() {
+                on.set(false);
+            }
         }
         let events = state.session().workbook_events_switch();
         let model = Rc::new(WorkbookAutomation::with_caller(Rc::new(Application(events)), &state.runtime, context));

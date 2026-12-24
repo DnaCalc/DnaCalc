@@ -1,11 +1,12 @@
 // An Excel-DNA add-in with a task pane that is a web page: a chart of the selected cells whose bars can be dragged.
-// Dragging a bar changes its cell, and the chart then shows what the workbook has calculated. Select a column of
+// Dragging a bar changes its cell, and the chart follows whatever changes the cells. Select a column of
 // labels and a column of numbers and run the command Chart pane.
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using DnaCalc.Forms;
 using ExcelDna.Integration;
+using Microsoft.Office.Interop.Excel;
 
 public static class Commands
 {
@@ -23,8 +24,27 @@ public sealed class ChartPane : HtmlPane
     internal const string UndoCommand = "CHART.UNDO";
     ExcelReference _cells, _dragged;
     object _before;
+    string _drawn;
+    bool _due;
 
-    public ChartPane() : base("Chart", "Chart to drag") { }
+    public ChartPane() : base("Chart", "Chart to drag")
+    {
+        // A person, a macro and Undo change cells, and the formulas then give other values.
+        var excel = (Application)ExcelDnaUtil.Application;
+        excel.SheetChange += (sheet, target) => Follow();
+        excel.SheetCalculate += sheet => Follow();
+    }
+
+    void Follow()
+    {
+        if (_due || _cells == null || !IsOpen) return;
+        _due = true;
+        InCommand(() =>
+        {
+            _due = false;
+            if (Bars() is string bars && bars != _drawn) PostJson(_drawn = bars);
+        });
+    }
 
     protected override string Page
     {
@@ -64,8 +84,12 @@ public sealed class ChartPane : HtmlPane
 
     void Draw()
     {
-        if (_cells.GetValue() is object[,] values) PostJson("[" + string.Join(",", Enumerable.Range(0, values.GetLength(0)).Select(row => Bar(values, row))) + "]");
+        if (Bars() is string bars) PostJson(_drawn = bars);
     }
+
+    string Bars() => _cells.GetValue() is object[,] values
+        ? "[" + string.Join(",", Enumerable.Range(0, values.GetLength(0)).Select(row => Bar(values, row))) + "]"
+        : null;
 
     string Bar(object[,] values, int row)
     {

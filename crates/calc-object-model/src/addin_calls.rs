@@ -5,7 +5,8 @@
 //!
 //! 1. the target: 0 for the Application, or the number of an object an earlier call answered;
 //! 2. the member's name, in any case; `""` with `release`;
-//! 3. `get`, `put`, `call` or `release` ([`InvokeKind::Get`] also finds a method, as Automation does);
+//! 3. `get`, `put`, `call` or `release` ([`InvokeKind::Get`] also finds a method, as Automation does), or `listen`
+//!    or `event` ([`crate::addin_events`]);
 //! 4. the types of the arguments, separated by spaces, or `""` when each is what it looks like;
 //! 5. the arguments, up to the last one given. A `put` ends with the assigned value. `release` takes numbers of
 //!    objects that the add-in does not use any more.
@@ -18,19 +19,22 @@
 //! value is in the cell to the right, and an array has its rows below. A call that fails answers `x`, with the
 //! Automation error number and the description below each other in the second column.
 
+use crate::addin_events::let_go;
 use crate::profile::worksheet_function::{from_calc, to_calc};
 use crate::{AutoArray, AutoArrayShape, AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef};
 use calc_value::{ArrayShape, CalcArray, CalcValue, ExcelText};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 const OWNER: &str = "dc-4oxcr";
 
 /// The objects the add-ins of one program hold, by the number that stands for each.
 #[derive(Default)]
 pub struct AddinObjects {
-    held: RefCell<BTreeMap<u64, ObjectRef>>,
+    held: RefCell<BTreeMap<u64, Rc<ObjectRef>>>,
     last: Cell<u64>,
+    pub(crate) listeners: crate::addin_events::Listeners,
 }
 
 impl AddinObjects {
@@ -41,7 +45,10 @@ impl AddinObjects {
 
     /// Answer one `xlDnaObject` call on `model`.
     pub fn call(&self, model: &dyn ObjectModel, operands: &[CalcValue]) -> CalcValue {
-        let answer = self.invoke(model, operands).and_then(|value| self.answer(model, value));
+        let answer = match operands {
+            [_, _, how, ..] if how.as_text().is_some_and(|how| how.to_string_lossy() == "event") => self.next_event(),
+            _ => self.invoke(model, operands).and_then(|value| self.answer(model, value)),
+        };
         answer.unwrap_or_else(|error| {
             let table = vec![
                 vec![word("x"), CalcValue::number(f64::from(error.number()))],
@@ -51,15 +58,16 @@ impl AddinObjects {
         })
     }
 
-    /// Give up every object, as when the last add-in is unloaded.
+    /// Give up every object, as when the last add-in is unloaded or another workbook is served.
     pub fn release_all(&self, model: &dyn ObjectModel) {
+        self.forget_workbook(model);
         for object in self.held.take().into_values() {
-            model.released(&object);
+            let_go(model, object);
         }
     }
 
     fn object(&self, number: f64) -> Result<ObjectRef, AutoError> {
-        self.held.borrow().get(&(number as u64)).cloned().ok_or(AutoError::Disconnected)
+        self.held.borrow().get(&(number as u64)).map(|held| ObjectRef::clone(held)).ok_or(AutoError::Disconnected)
     }
 
     fn invoke(&self, model: &dyn ObjectModel, operands: &[CalcValue]) -> Result<AutoValue, AutoError> {
@@ -75,16 +83,17 @@ impl AddinObjects {
             for number in given.iter().filter_map(CalcValue::as_number) {
                 let object = self.held.borrow_mut().remove(&(number as u64));
                 if let Some(object) = object {
-                    model.released(&object);
+                    let_go(model, object);
                 }
             }
             return Ok(AutoValue::Empty);
         }
-        let target = match target.as_number() {
-            Some(0.) => model.application(),
-            Some(number) => self.object(number)?,
-            None => return Err(crate::geometry::type_mismatch()),
-        };
+        let number = target.as_number().ok_or_else(crate::geometry::type_mismatch)?;
+        let target = if number == 0. { model.application() } else { self.object(number)? };
+        if how == "listen" {
+            let command = given.first().and_then(CalcValue::as_text).ok_or_else(crate::geometry::bad_count)?;
+            return self.listen(target, number, name, &command.to_string_lossy());
+        }
         let mut types = types.split_ascii_whitespace();
         let args = given
             .iter()
@@ -160,14 +169,19 @@ impl AddinObjects {
         }
     }
 
+    /// Keep an object for an add-in: the number that stands for it.
+    pub(crate) fn hold(&self, object: Rc<ObjectRef>) -> u64 {
+        let number = self.last.get() + 1;
+        self.last.set(number);
+        self.held.borrow_mut().insert(number, object);
+        number
+    }
+
     fn answer(&self, model: &dyn ObjectModel, value: AutoValue) -> Result<CalcValue, AutoError> {
         let table = match value {
             AutoValue::Object(object) => {
-                let number = self.last.get() + 1;
-                self.last.set(number);
-                let kind = word(&format!("o:{}", class(&object)));
-                self.held.borrow_mut().insert(number, object);
-                vec![vec![kind, CalcValue::number(number as f64)]]
+                let kind = word(&object_kind(&object));
+                vec![vec![kind, CalcValue::number(self.hold(Rc::new(object)) as f64)]]
             }
             AutoValue::Array(array) => {
                 let form = match array.shape {
@@ -207,7 +221,7 @@ impl AddinObjects {
     }
 }
 
-fn word(text: &str) -> CalcValue {
+pub(crate) fn word(text: &str) -> CalcValue {
     CalcValue::text(ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
 }
 
@@ -238,8 +252,12 @@ fn unpacked(text: &str) -> Option<Vec<u8>> {
     Some(letters)
 }
 
-fn pair(kind: &str, value: CalcValue) -> CalcValue {
+pub(crate) fn pair(kind: &str, value: CalcValue) -> CalcValue {
     CalcValue::array(CalcArray::from_rows(vec![vec![word(kind), value]]).expect("one row of two"))
+}
+
+pub(crate) fn object_kind(object: &ObjectRef) -> String {
+    format!("o:{}", class(object))
 }
 
 /// The class name a client knows the object by: `Workbook` for the interface `_Workbook`.
@@ -250,7 +268,7 @@ fn class(object: &ObjectRef) -> String {
 /// A value's letter, and what stands for it on a worksheet: `v` is a number, text, a logical, an error or
 /// nothing, as it is; `e` the Automation number of another error; `n` nothing; `l` Null; `m` left out; `i` a whole
 /// number; `d` a date's serial number; `c` Currency, as the text of its ten thousandths.
-fn letter(value: AutoValue) -> Result<(char, CalcValue), AutoError> {
+pub(crate) fn letter(value: AutoValue) -> Result<(char, CalcValue), AutoError> {
     Ok(match value {
         AutoValue::Empty => ('v', CalcValue::empty()),
         AutoValue::Null => ('l', CalcValue::empty()),

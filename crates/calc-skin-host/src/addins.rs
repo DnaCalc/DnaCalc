@@ -515,6 +515,12 @@ impl AddinDesk {
         self.changed();
     }
 
+    /// Show the person what is wrong with an add-in.
+    pub(crate) fn report(&self, id: &str, why: String) {
+        self.update(id, |summary| summary.error = Some(why));
+        self.changed();
+    }
+
     fn copy(&self, id: &str) -> Option<(AddinSummary, Option<Rc<Vec<u8>>>)> {
         let mut books = self.books.borrow_mut();
         let entry = books.entry(id).ok()?;
