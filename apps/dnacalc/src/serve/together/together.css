@@ -1,0 +1,22 @@
+.together-layer { position: fixed; overflow: hidden; pointer-events: none; z-index: 40; font: 12px/1.3 "Segoe UI", system-ui, sans-serif; }
+.together-layer > * { position: absolute; left: 0; top: 0; box-sizing: border-box; will-change: transform; }
+.together-layer > [hidden] { display: none; }
+.together-area { border: 2px solid var(--who); background: color-mix(in srgb, var(--who) 10%, transparent); transition: transform 90ms ease-out, width 90ms ease-out, height 90ms ease-out; }
+.together-flag { width: auto !important; height: 17px !important; padding: 0 6px; line-height: 17px; color: #fff; background: var(--who); border-radius: 4px 4px 4px 0; white-space: nowrap; font-weight: 600; transition: transform 90ms ease-out; }
+.together-typing { width: max-content !important; min-width: 60px; padding: 0 6px; display: flex; align-items: center; background: #fff; color: #1f2933; border: 2px solid var(--who); box-shadow: 0 2px 10px #0003; white-space: pre; font-size: 13px; z-index: 2; }
+.together-typing[hidden] { display: none; }
+.together-typing::before { content: attr(data-name); position: absolute; left: -2px; top: -18px; padding: 0 6px; line-height: 17px; color: #fff; background: var(--who); border-radius: 4px 4px 4px 0; font-size: 12px; font-weight: 600; }
+.together-typing::after { content: ""; width: 1.5px; height: 1.2em; margin-left: 1px; background: var(--who); animation: together-caret 1s steps(1) infinite; }
+@keyframes together-caret { 50% { opacity: 0; } }
+.together-pointer { transition: transform 60ms linear; z-index: 3; }
+.together-pointer::before { content: ""; position: absolute; width: 16px; height: 20px; background: #fff; clip-path: polygon(0 0, 0 86%, 27% 66%, 46% 100%, 66% 91%, 48% 60%, 88% 58%); filter: none; }
+.together-pointer::after { content: ""; position: absolute; left: 1.4px; top: 2.2px; width: 12.5px; height: 15.8px; background: var(--who); clip-path: polygon(0 0, 0 86%, 27% 66%, 46% 100%, 66% 91%, 48% 60%, 88% 58%); }
+.together-said { width: max-content !important; height: auto !important; max-width: 260px; padding: 6px 10px; color: #fff; background: var(--who); border-radius: 3px 14px 14px 14px; box-shadow: 0 3px 12px #0003; font-size: 13px; z-index: 4; }
+.together-flash { background: var(--who); opacity: 0; animation: together-flash 1.1s ease-out; }
+@keyframes together-flash { from { opacity: 0.5; } to { opacity: 0; } }
+.together-bar { position: fixed; left: 50%; transform: translateX(-50%); top: 8px; z-index: 50; display: flex; gap: 6px; align-items: center; font: 12px/1 "Segoe UI", system-ui, sans-serif; }
+.together-chip { border: 0; border-radius: 12px; padding: 5px 10px; color: #fff; background: var(--who); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.together-chip:focus-visible, .together-chat:focus-visible, .together-name:focus-visible { outline: 2px solid #1c7ed6; outline-offset: 2px; }
+.together-chat, .together-name { border: 1px solid #adb5bd; border-radius: 12px; padding: 4px 10px; font: inherit; width: 120px; background: #fff; color: #1f2933; order: 99; }
+.together-name { order: 0; }
+@media (prefers-reduced-motion: reduce) { .together-layer > * { transition: none; animation: none; } }

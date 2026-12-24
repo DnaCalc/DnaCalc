@@ -160,6 +160,22 @@
       });
     }
   };
+  // The people of a shared workbook (`dnacalc serve --together`) travel on their own `@room` mark.
+  if (socketCarrier) {
+    var ROOM_MARK = "@room" + CHANNEL_MARK;
+    window.__dnacalcRoom = {
+      send: function (message) {
+        if (socket.readyState === WebSocket.OPEN) { socket.send(ROOM_MARK + JSON.stringify(message)); }
+      },
+      listen: function (receive) {
+        host.addEventListener("message", function (event) {
+          if (typeof event.data === "string" && event.data.startsWith(ROOM_MARK)) {
+            receive(JSON.parse(event.data.slice(ROOM_MARK.length)));
+          }
+        });
+      }
+    };
+  }
   if (socketCarrier) {
     window.__dnacalcOfficeConnect = function (addin, onEvent) {
       var workbook = receivers.keys().next().value;

@@ -26,6 +26,7 @@ use std::{
 use tungstenite::{Message, WebSocket, protocol::Role};
 
 mod agent;
+mod together;
 mod userforms;
 
 const BRIDGE: &str = include_str!("../../dna-calc-preview/web/desktop-bridge.js");
@@ -52,6 +53,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut locale = None;
     // Without the option the level is Off and the person may choose Guarded in the page.
     let mut policy = MacroPolicy::default();
+    let mut together = None::<together::Invitation>;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -65,6 +67,14 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             "--assets" => directory = Some(args.next().ok_or("--assets needs a directory")?),
             "--deployment" => deployment = Some(args.next().ok_or("--deployment needs a file")?),
             "--locale" => locale = Some(args.next().ok_or("--locale needs a culture such as en-US")?),
+            "--together" => drop(together.get_or_insert_default()),
+            "--open" => {
+                let path = args.next().ok_or("--open needs a workbook")?;
+                let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+                together.get_or_insert_default().file = Some((crate::session::file_name(path), bytes));
+            }
+            "--game" => together.get_or_insert_default().game = true,
+            "--robot" => together.get_or_insert_default().robot = true,
             "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
             SERVE_MACRO_LEVEL_FLAG => {
                 let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
@@ -89,7 +99,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         }
     };
     let deployment = calc_platform_desktop::deployment::read(deployment.map(Path::new))?;
-    let mut runner = Runner::bind_with_addins(page, port, addins, policy, regional)?;
+    let mut runner = Runner::bind_with_addins(page, port, addins, policy, regional, together)?;
     if let Some(source) = deployment {
         runner.deploy(&source)?;
     }
@@ -136,6 +146,8 @@ struct Policy {
     page: Assets,
     /// The installation's deployment as the start page carries it, or nothing.
     deployment: String,
+    /// Whether every page shows the one workbook of this server (together.rs).
+    together: bool,
     office: OfficePage,
     /// Sender to the owner thread that holds the one runtime.
     owner: Mutex<mpsc::Sender<ToOwner>>,
@@ -145,7 +157,7 @@ struct Policy {
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
-        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?)
+        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?, None)
     }
 
     /// Every window this server starts follows the deployment.
@@ -162,7 +174,9 @@ impl Runner {
         paths: Vec<String>,
         policy: MacroPolicy,
         regional: calc_host::HostOptions,
+        invitation: Option<together::Invitation>,
     ) -> Result<Self, String> {
+        let together = invitation.is_some();
         let level = policy.level();
         if page.get("index.html").is_none() {
             return Err("the page has no index.html".into());
@@ -199,7 +213,7 @@ impl Runner {
                 match startup {
                     Ok((runtime, addins, vba, office)) => {
                         if ready.send(Ok(office)).is_ok() {
-                            Owner::run(inbox, runtime, addins, vba, policy, userforms::BrowserForms::new(form_inputs), agents);
+                            Owner::run(inbox, runtime, addins, vba, policy, userforms::BrowserForms::new(form_inputs), agents, invitation);
                         }
                     }
                     Err(reason) => {
@@ -217,6 +231,7 @@ impl Runner {
                 prefix: format!("/{token}/"),
                 page,
                 deployment: String::new(),
+                together,
                 office,
                 owner: Mutex::new(owner),
                 forms: Mutex::new(forms),
@@ -415,6 +430,10 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
     let body =
         if name == "desktop-bridge.js" {
             BRIDGE.as_bytes()
+        } else if name == "together.js" && policy.together {
+            together::SCRIPT.as_bytes()
+        } else if name == "together.css" && policy.together {
+            together::STYLE.as_bytes()
         } else if name == "office-addins.json" {
             &policy.office.index
         } else if name == "office-host.js" && policy.office.has_frames() {
@@ -429,10 +448,15 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
                 } else {
                     ""
                 };
+                let together = if policy.together {
+                    "<link rel=\"stylesheet\" href=\"together.css\">\n<script src=\"together.js\" defer></script>\n"
+                } else {
+                    ""
+                };
                 let bridge = format!(concat!(
                     "{deployment}<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
-                    "{office}<script type=\"module\""
-                ), deployment = policy.deployment, office = office);
+                    "{office}{together}<script type=\"module\""
+                ), deployment = policy.deployment, office = office, together = together);
                 injected = html.replacen("<script type=\"module\"", &bridge, 1);
                 injected.as_bytes()
             } else {
@@ -552,6 +576,8 @@ enum Out {
     Post(u32, String, Option<Vec<u8>>),
     /// A UserForm message for the page (userform.js).
     Form(String),
+    /// Who is where in the shared workbook (together.rs).
+    Room(String),
     /// Nothing to send: whether the connection still listens.
     Probe,
     Fail(String),
@@ -608,6 +634,9 @@ struct Owner {
     forms: userforms::BrowserForms,
     /// Where the doors for agents are, without the secret of each.
     agents: String,
+    /// What a shared workbook was asked to hold, and the workbook with its people once somebody came.
+    invitation: Option<together::Invitation>,
+    room: Option<together::Room>,
     /// How long the pages' calculations keep this thread at a time.
     pace: calc_skin_host::Pace,
 }
@@ -681,6 +710,7 @@ impl Owner {
         policy: MacroPolicy,
         forms: userforms::BrowserForms,
         agents: String,
+        invitation: Option<together::Invitation>,
     ) {
         calc_host_vba::userforms::set_form_presenter(Some(Rc::new(forms.presenter())));
         let mut owner = Owner {
@@ -695,6 +725,8 @@ impl Owner {
             macros: Default::default(),
             forms,
             agents,
+            invitation,
+            room: None,
             pace: Default::default(),
         };
         let mut last_tick = std::time::Instant::now();
@@ -742,7 +774,8 @@ impl Owner {
             }
             ToOwner::Leave(id) => {
                 if let Some(conn) = self.conns.remove(&id) {
-                    for entry in conn.channels.into_values() {
+                    for (channel, entry) in conn.channels {
+                        self.left_together((id, channel));
                         self.release(entry);
                     }
                     self.follow_active();
@@ -795,6 +828,7 @@ impl Owner {
 
     fn release(&self, entry: Entry) {
         match entry {
+            Entry::Skin(..) if self.invitation.is_some() => {}
             Entry::Skin(_, book) => self.runtime.detach_workbook(book),
             Entry::Office(_) => {}
         }
@@ -817,7 +851,11 @@ impl Owner {
         }
     }
 
-    fn open_skin(&mut self) -> Result<Entry, String> {
+    fn open_skin(&mut self, seat: together::Seat) -> Result<Entry, String> {
+        if self.invitation.is_some() {
+            self.left_together(seat);
+            return self.open_together(seat);
+        }
         // With the runtime's regional settings, and the runner's clock for NOW and TODAY (dc-56dmz).
         let (skin, book) = calc_skin_host::WireSession::open_blank_in(self.runtime.clone())
         .map_err(|err| format!("{err:?}"))?;
@@ -840,6 +878,9 @@ impl Owner {
     }
 
     fn text(&mut self, id: u64, text: &str) -> Result<(), String> {
+        if let Some(said) = text.strip_prefix(together::MARK) {
+            return self.hear(id, said);
+        }
         let (channel, text) = channel_message(text)?;
         self.channel_text(id, channel, text)
     }
@@ -863,9 +904,10 @@ impl Owner {
         let mut posts = Packets::new();
         let mut replaced = None;
         if text == calc_skin_host::SKIN_HANDSHAKE {
-            let skin = self.open_skin()?;
+            let skin = self.open_skin((id, channel))?;
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
         } else if text == "bye" {
+            self.left_together((id, channel));
             replaced = self.conns.get_mut(&id).and_then(|c| c.channels.remove(&channel));
         } else {
             let (control, bytes) = match text.split_once('\u{1}') {
@@ -877,8 +919,13 @@ impl Owner {
             };
             let is_skin = matches!(self.conns.get(&id).and_then(|c| c.channels.get(&channel)), Some(Entry::Skin(..)));
             if !is_skin && calc_skin_host::is_skin_control(control) {
-                let skin = self.open_skin()?;
+                let skin = self.open_skin((id, channel))?;
                 replaced = self.conns.get_mut(&id).and_then(|c| c.channels.insert(channel, skin));
+            }
+            if self.room.is_some() {
+                let posts = self.together_text((id, channel), control, bytes);
+                self.send(id, channel, posts);
+                return Ok(());
             }
             let connection = self.conns.get_mut(&id);
             let outlet = connection.as_ref().map(|conn| conn.out.clone());
@@ -1123,6 +1170,7 @@ impl Owner {
         self.deliver_addin_results();
         self.run_due_vba_macro();
         self.run_addin_macros();
+        self.tick_together();
         for conn in self.conns.values_mut() {
             for (&channel, entry) in &mut conn.channels {
                 let mut posts = Packets::new();
@@ -1199,6 +1247,9 @@ fn relay(
                 Out::Post(channel, control, bytes) => post(socket, channel, &control, bytes.as_deref())?,
                 Out::Form(text) => socket
                     .send(Message::Text(format!("{FORM_MARK}{text}").into()))
+                    .map_err(|_| "browser socket disconnected")?,
+                Out::Room(text) => socket
+                    .send(Message::Text(format!("{}{text}", together::MARK).into()))
                     .map_err(|_| "browser socket disconnected")?,
                 Out::Probe => {}
                 Out::Fail(reason) => return Err(reason),
@@ -1430,6 +1481,8 @@ mod tests {
         let office_path = manifest.to_str().unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            invitation: None,
+            room: None,
             pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
@@ -1494,6 +1547,8 @@ mod tests {
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
             agents: String::new(),
+            invitation: None,
+            room: None,
             pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
@@ -1578,6 +1633,8 @@ mod tests {
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
             agents: String::new(),
+            invitation: None,
+            room: None,
             pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
@@ -1644,6 +1701,8 @@ mod tests {
         let addins = ApplicationAddins::load(&[library.display().to_string()], level, &NO_DOCUMENT).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            invitation: None,
+            room: None,
             pace: Default::default(),
             desk: startup_desk(&vba, &addins),
             vba,
@@ -1705,6 +1764,8 @@ mod tests {
         let addins = ApplicationAddins::load(&[manifest.display().to_string()], level, &NO_DOCUMENT).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            invitation: None,
+            room: None,
             pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
@@ -1717,7 +1778,7 @@ mod tests {
             macros: Default::default(),
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
-        let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
+        let Entry::Skin(skin, _) = owner.open_skin((1, 0)).unwrap() else {
             panic!("expected a skin channel");
         };
         skin.welcome().unwrap();
@@ -1760,6 +1821,8 @@ mod tests {
         let level = MacroSecurity::Guarded;
         let mut owner = Owner {
             agents: String::new(),
+            invitation: None,
+            room: None,
             pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
@@ -1772,7 +1835,7 @@ mod tests {
             macros: Default::default(),
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
-        let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
+        let Entry::Skin(skin, _) = owner.open_skin((1, 0)).unwrap() else {
             panic!("expected a skin channel");
         };
         skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
@@ -1808,6 +1871,8 @@ mod tests {
             runtime.set_regional_options(&regional_options(Some(culture)).unwrap());
             let mut owner = Owner {
                 agents: String::new(),
+                invitation: None,
+                room: None,
                 pace: Default::default(),
                 vba: VbaAddins::default(),
                 desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
@@ -1820,7 +1885,7 @@ mod tests {
                 macros: Default::default(),
                 forms: userforms::BrowserForms::new(mpsc::channel().1),
             };
-            let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
+            let Entry::Skin(skin, _) = owner.open_skin((1, 0)).unwrap() else { panic!("expected a skin channel") };
             skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
                 let sheet = session.host().sheets()[0].id();
                 let [entry, formula] = [1, 2].map(|row| calc_host::value::CellKey::new(sheet, row, 1).unwrap());
@@ -1860,6 +1925,8 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            invitation: None,
+            room: None,
             pace: Default::default(),
             desk: startup_desk(&vba, &addins),
             vba,
@@ -2044,6 +2111,8 @@ End Sub
         ] {
             let mut owner = Owner {
                 agents: String::new(),
+                invitation: None,
+                room: None,
                 pace: Default::default(),
                 vba: VbaAddins::default(),
                 desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
@@ -2056,7 +2125,7 @@ End Sub
                 macros: Default::default(),
                 forms: userforms::BrowserForms::new(mpsc::channel().1),
             };
-            let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
+            let Entry::Skin(skin, _) = owner.open_skin((1, 0)).unwrap() else { panic!("expected a skin channel") };
             skin.welcome().unwrap();
             let choose = |level| {
                 let request = calc_skin::WorkbookRequest::Run(calc_skin::Operation::SetMacroSecurity(level));
@@ -2085,6 +2154,7 @@ End Sub
             vec![addin.display().to_string()],
             MacroPolicy::pinned_for_serve(MacroSecurity::Guarded),
             american(),
+            None,
         ).unwrap();
         let thread = start(&runner);
         let mut request = format!("ws://{}{}socket", runner.policy.authority, runner.policy.prefix)
@@ -2326,7 +2396,7 @@ End Sub
             b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
         )])).unwrap();
         let runner = Runner::bind_with_addins(
-            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded), american(),
+            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded), american(), None,
         ).unwrap();
         let policy = &runner.policy;
         let response = http(&runner, &format!("{}office-addins.json", policy.prefix), &policy.authority, "");
