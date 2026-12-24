@@ -21,7 +21,7 @@ use calcvba_hal::{
     traits::*,
 };
 use calcvba_com::route::{Decider, Route, note_decider, note_route};
-use calcvba_runtime::{ObjectRef, ObjectRefExt, Variant};
+use calcvba_runtime::{ObjectRef, Variant};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 /// Opaque DNA-owned Range identity, never sheet coordinates from a previous call.
@@ -764,7 +764,7 @@ fn platform_services(allow_com: bool, allow_dynamic_link: bool) -> Option<Arc<dy
 /// `DoEvents` hands control to the modeless forms waiting for activation and returns 0.
 impl EventPumpHal for SpreadsheetHost {
     fn do_events_variant(&self) -> HalResult<Variant> {
-        crate::forms::pump_from_host().map_err(|error| fault(error.number, error.description))?;
+        crate::calcforms::settle(false).map_err(|error| fault(error.number, error.description))?;
         Ok(Variant::from_i32(0))
     }
 }

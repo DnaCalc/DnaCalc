@@ -200,7 +200,7 @@ impl Drop for PausedEvent {
     fn drop(&mut self) {
         if !self.exchange.get_mut().handlers.is_empty() {
             api::Session::cancel_waiting(&*self.session);
-            crate::forms::end_failed_run();
+            crate::calcforms::end_failed_run();
         }
     }
 }
@@ -708,7 +708,7 @@ impl EventSource {
                         }
                     }
                     if !nested {
-                        crate::forms::pump_from_host().map_err(|fault| {
+                        crate::calcforms::settle(false).map_err(|fault| {
                             crate::runtime::Error::Backend(fault.description)
                         })?;
                     }
@@ -726,7 +726,7 @@ impl EventSource {
             return Err(EventFailure::Host(format!("VBA {name} waits for an answer")));
         }
         if result.is_err() && !nested {
-            crate::forms::end_failed_run();
+            crate::calcforms::end_failed_run();
         }
         // Nested handlers leave the fatal fault on the shared context so the
         // triggering VBA call cannot catch it and continue. Only the outer event
@@ -1495,7 +1495,7 @@ impl Drop for PausedRun {
     fn drop(&mut self) {
         if std::mem::take(&mut self.waiting) {
             api::Session::cancel_waiting(&*self.session);
-            crate::forms::end_failed_run();
+            crate::calcforms::end_failed_run();
         }
     }
 }
@@ -1503,12 +1503,12 @@ impl Drop for PausedRun {
 /// The end of an outermost run: a finished one serves the modeless forms it showed.
 fn end_run(result: Result<ProcedureResult, ProcedureError>, max_steps: u64) -> Result<ProcedureResult, ProcedureError> {
     if result.is_err() {
-        crate::forms::end_failed_run();
+        crate::calcforms::end_failed_run();
         return result;
     }
     crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
         api::with_native_call(&mut api::TypedContext { remaining_blocks: max_steps }, || {
-            crate::forms::pump_from_host().map_err(|error| crate::runtime::Error::Backend(error.description))
+            crate::calcforms::settle(false).map_err(|error| crate::runtime::Error::Backend(error.description))
         })
     })
     .map_err(|error| ProcedureError::Refused(error.to_string()))

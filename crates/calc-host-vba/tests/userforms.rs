@@ -4,7 +4,8 @@
 //! take, with the person's input written down in advance.
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_host_vba::{ModuleSource, ModuleTarget};
-use calc_vba::forms::{ControlDesign, ControlKind, FormDesign, FormPresenter, FormView, FormWindow};
+use calc_vba::calcforms::{ControlKind, FormDesign, PersistedControl, SavedForm};
+use calc_vba::forms::{FormPresenter, FormView, FormWindow};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
@@ -16,7 +17,6 @@ use std::{
 #[derive(Default)]
 pub(crate) struct Script {
     pub(crate) inputs: RefCell<VecDeque<String>>,
-    pub(crate) models: RefCell<Vec<String>>,
     pub(crate) posts: RefCell<Vec<String>>,
     /// Each window's StartUpPosition, Left and Top as it opened.
     pub(crate) places: RefCell<Vec<(i16, Option<f32>, Option<f32>)>>,
@@ -26,13 +26,7 @@ pub(crate) struct Script {
 }
 
 pub(crate) struct Presenter(pub(crate) Rc<Script>);
-struct View(Rc<Script>, Option<Person>);
-
-/// Whether these tests run with the project's forms on CalcForms: the same cases again, as the
-/// module of `integration.rs` that has this name.
-fn on_calcforms() -> bool {
-    module_path!().ends_with("userforms_on_calcforms")
-}
+struct View(Rc<Script>, Person);
 
 thread_local! {
     /// Where the controls are that the scripted person clicks, by name: middle, or a list's top.
@@ -49,21 +43,18 @@ fn prepare_with_forms(
     max_steps: u64,
     backend: Option<calc_vba::Backend>,
 ) -> Result<Rc<calc_host_vba::WorkbookEvents>, String> {
-    let mut placement = placement.clone();
-    if on_calcforms() {
-        let controls = designs.values().flat_map(|design| &design.controls);
-        PLACES.with(|places| {
-            *places.borrow_mut() = controls
-                .map(|control| {
-                    let down = if control.kind == ControlKind::ListBox { 6.0 } else { control.height / 2.0 };
-                    (control.name.clone(), [control.left as i32 + 20, (control.top + down) as i32])
-                })
-                .collect()
-        });
-        // Guarded: the library needs no right that a workbook's macros lack.
-        let context = calc_vba::LoadContext::default().with_policy(calc_vba::policy::PolicyMode::Safe);
-        placement = placement.with_context(context.with_calcforms());
-    }
+    let controls = designs.values().flat_map(|design| &design.saved.controls);
+    PLACES.with(|places| {
+        *places.borrow_mut() = controls
+            .map(|control| {
+                let down = if control.kind == ControlKind::ListBox { 6.0 } else { control.height / 2.0 };
+                (control.name.clone(), [control.left as i32 + 20, (control.top + down) as i32])
+            })
+            .collect()
+    });
+    // Guarded: the library needs no right that a workbook's macros lack.
+    let context = calc_vba::LoadContext::default().with_policy(calc_vba::policy::PolicyMode::Safe);
+    let placement = placement.clone().with_context(context);
     calc_host_vba::prepare_with_forms(&placement, host, name, modules, designs, max_steps, backend)
 }
 
@@ -95,7 +86,11 @@ impl Person {
                 }
                 None => {}
             }
-            let input: serde_json::Value = serde_json::from_str(&inputs.borrow_mut().pop_front()?).unwrap();
+            let input = inputs.borrow_mut().pop_front()?;
+            if !input.starts_with('{') {
+                return Some(input);
+            }
+            let input: serde_json::Value = serde_json::from_str(&input).unwrap();
             let text = |key: &str| input[key].as_str().unwrap_or_default().to_owned();
             let mouse = |kind: &str, name: &str, row: i32| {
                 let [x, y] = PLACES.with(|places| places.borrow()[name]);
@@ -133,11 +128,9 @@ impl Person {
 
 impl FormPresenter for Presenter {
     fn present(&self, form: &FormWindow) -> Result<Rc<dyn FormView>, String> {
-        self.0.models.borrow_mut().push(form.model.clone().unwrap_or_default());
         self.0.places.borrow_mut().push((form.start_up_position, form.geometry[0], form.geometry[1]));
         self.0.open.set(true);
-        assert_eq!(form.drawn, on_calcforms());
-        Ok(Rc::new(View(self.0.clone(), form.drawn.then(Person::default))))
+        Ok(Rc::new(View(self.0.clone(), Person::default())))
     }
 }
 
@@ -151,9 +144,6 @@ impl FormView for View {
     fn set_caption(&self, _caption: &str) -> Result<(), String> {
         Ok(())
     }
-    fn wait_until_closed(&self) -> Result<(), String> {
-        Err("the scripted window takes input".into())
-    }
     fn post(&self, state: &str) -> Result<(), String> {
         self.0.posts.borrow_mut().push(state.to_owned());
         Ok(())
@@ -162,21 +152,16 @@ impl FormView for View {
         self.0.corner.get()
     }
     fn next_input(&self) -> Result<Option<String>, String> {
-        if let Some(person) = &self.1 {
-            return Ok(person.next(&self.0.inputs));
-        }
-        Ok(self.0.inputs.borrow_mut().pop_front())
+        Ok(self.1.next(&self.0.inputs))
     }
     fn try_input(&self) -> Result<Option<String>, String> {
-        if let Some(person) = &self.1 {
-            return Ok(person.next(&self.0.inputs));
-        }
-        Ok(self.0.inputs.borrow_mut().pop_front())
+        Ok(self.1.next(&self.0.inputs))
     }
 }
 
-fn control(name: &str, kind: ControlKind, top: f32, caption: &str) -> ControlDesign {
-    let mut control = ControlDesign::new(name, kind);
+fn control(name: &str, kind: ControlKind, top: f64, caption: &str) -> PersistedControl {
+    let mut control = PersistedControl::new(name.into(), kind);
+    control.height = 18.0;
     control.left = 12.0;
     control.top = top;
     control.width = 120.0;
@@ -186,25 +171,25 @@ fn control(name: &str, kind: ControlKind, top: f32, caption: &str) -> ControlDes
 
 pub(crate) fn order_form() -> FormDesign {
     let mut ok = control("OkButton", ControlKind::CommandButton, 150.0, "OK");
-    ok.default = true;
+    ok.default_button = true;
     ok.accelerator = Some('O');
     let mut cancel = control("CancelButton", ControlKind::CommandButton, 150.0, "Cancel");
     cancel.left = 140.0;
-    cancel.cancel = true;
+    cancel.cancel_button = true;
     let mut list = control("ColourList", ControlKind::ListBox, 70.0, "");
     list.height = 60.0;
     FormDesign {
         caption: "Order".into(),
         inside_width: 270.0,
         inside_height: 180.0,
-        controls: vec![
+        saved: SavedForm { controls: vec![
             control("NameLabel", ControlKind::Label, 6.0, "Name"),
             control("NameBox", ControlKind::TextBox, 22.0, ""),
             control("RushCheck", ControlKind::CheckBox, 46.0, "Rush"),
             list,
             ok,
             cancel,
-        ],
+        ], ..Default::default() },
         ..Default::default()
     }
 }
@@ -324,23 +309,14 @@ fn dc_3ir9d_typing_and_clicking_runs_the_form_handlers_and_the_macro_goes_on() {
         );
         let failures = session.take_workbook_event_failures();
         assert!(failures.failures.is_empty(), "{backend:?}: {failures:?}");
-        let [model] = script.models.borrow().clone().try_into().unwrap();
-        for name in ["NameLabel", "NameBox", "RushCheck", "ColourList", "OkButton", "CancelButton"] {
-            assert!(on_calcforms() || model.contains(&format!("\"name\":\"{name}\"")), "{model}");
-        }
         assert_eq!(
             (1..=5).map(|row| cell(&session, row)).collect::<Vec<_>>(),
             [Some("Ada"), Some("TRUE"), Some("Green"), Some("Hello Ada"), Some("after")]
                 .map(|text| text.map(String::from)),
             "{backend:?}"
         );
-        // The window saw Initialize's list and the label the Change handler wrote.
         let posts = script.posts.borrow();
-        if on_calcforms() {
-            assert!(posts.len() > 4 && posts.iter().all(|post| post.contains("\"steps\":[[\"save\"")), "{posts:?}");
-        } else {
-            assert!(posts.iter().any(|post| post.contains("\"Hello Ada\"")), "{posts:?}");
-        }
+        assert!(posts.len() > 4 && posts.iter().all(|post| post.contains("\"steps\":[[\"save\"")), "{posts:?}");
         assert!(!script.open.get());
     }
 }
@@ -432,7 +408,7 @@ fn dc_3ir9d_values_set_from_code_raise_change_and_click_as_excel_does() {
         caption: "Events".into(),
         inside_width: 228.0,
         inside_height: 150.75,
-        controls: vec![
+        saved: SavedForm { controls: vec![
             control("CheckBox1", ControlKind::CheckBox, 0.0, "CheckBox1"),
             control("OptionButton1", ControlKind::OptionButton, 18.0, "OptionButton1"),
             control("OptionButton2", ControlKind::OptionButton, 36.0, "OptionButton2"),
@@ -440,7 +416,7 @@ fn dc_3ir9d_values_set_from_code_raise_change_and_click_as_excel_does() {
             control("ListBox1", ControlKind::ListBox, 72.0, ""),
             control("ComboBox1", ControlKind::ComboBox, 90.0, ""),
             control("CommandButton1", ControlKind::CommandButton, 108.0, "OK"),
-        ],
+        ], ..Default::default() },
         ..Default::default()
     };
     let modules = [
@@ -617,7 +593,7 @@ End Sub
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_3ir9d_row_source_and_control_source_bind_controls_to_cells() {
     let mut design = order_form();
-    for control in &mut design.controls {
+    for control in &mut design.saved.controls {
         match control.name.as_str() {
             "ColourList" => control.row_source = "Sheet1!C10:C12".into(),
             "NameBox" => control.control_source = "Sheet1!D10".into(),
@@ -660,9 +636,6 @@ fn dc_3ir9d_row_source_and_control_source_bind_controls_to_cells() {
              name=Ann cell=Ann typed=Bea "
         )
     );
-    let posts = script.posts.borrow();
-    assert!(on_calcforms() || script.models.borrow()[0].contains("\"Red\""), "{:?}", script.models.borrow());
-    drop(posts);
 }
 
 /// Using a member of the unloaded default instance loads it first: Initialize runs before the
@@ -862,9 +835,9 @@ End Function
     let mut design = order_form();
     let mut sheets = control("Sheets", ControlKind::MultiPage, 90.0, "");
     sheets.pages = ["One", "Two"]
-        .map(|name| calc_vba::forms::PageDesign { name: name.into(), caption: name.into(), ..Default::default() })
+        .map(|name| calc_vba::calcforms::PersistedPage { name: name.into(), caption: name.into(), ..Default::default() })
         .into();
-    design.controls.push(sheets);
+    design.saved.controls.push(sheets);
     let modules = [
         ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: form.into() },
         ModuleSource { name: "Watcher".into(), target: ModuleTarget::Class, source: watcher.into() },
@@ -1031,7 +1004,7 @@ End Sub
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_3ir9d_focus_runs_enter_exit_and_the_update_events_as_excel_does() {
     let mut design = order_form();
-    for (tab, control) in design.controls.iter_mut().enumerate() {
+    for (tab, control) in design.saved.controls.iter_mut().enumerate() {
         control.tab_index = tab as i16;
     }
     let modules = [
@@ -1079,8 +1052,6 @@ fn dc_3ir9d_focus_runs_enter_exit_and_the_update_events_as_excel_does() {
         )
     );
     assert_eq!(cell(&session, 2).as_deref(), Some("TRUE"));
-    // The window was told the focus stayed in the box whose BeforeUpdate cancelled.
-    assert!(on_calcforms() || script.posts.borrow().iter().any(|post| post.contains("\"focus\":\"NameBox\"")), "{:?}", script.posts.borrow());
 }
 
 /// What Excel 20625 does after `Unload Me` inside a handler (frm1 windows-answers-2 item 7): the
@@ -1182,7 +1153,7 @@ End Sub
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_3ir9d_a_control_source_takes_the_text_when_the_focus_leaves() {
     let mut design = order_form();
-    for (tab, control) in design.controls.iter_mut().enumerate() {
+    for (tab, control) in design.saved.controls.iter_mut().enumerate() {
         control.tab_index = tab as i16;
         if control.name == "NameBox" {
             control.control_source = "Sheet1!D10".into();
@@ -1227,15 +1198,11 @@ fn dc_3ir9d_a_control_source_takes_the_text_when_the_focus_leaves() {
     let record = project.run_procedure(&mut session, "Module1.Go", &[]);
     calc_vba::forms::set_form_presenter(None);
     assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
-    // Escape takes the typed text back. CalcForms raises Change for that, as Excel answered in
-    // CalcForms' oxforms-jbjp.123; DNA Calc's own forms do not.
-    let back = if on_calcforms() { "Change(5:5) " } else { "" };
+    // Escape takes the typed text back, with a Change of its own (CalcForms' oxforms-jbjp.123).
     assert_eq!(
         cell(&session, 1).unwrap(),
-        format!(
-            "Change(57:5) {back}Cancel(5) Change(cell:cell) Change(77:cell) QueryClose(cell) BeforeUpdate(77) \
-             Change(88:77) BeforeUpdate(88) QueryClose(88) "
-        )
+        "Change(57:5) Change(5:5) Cancel(5) Change(cell:cell) Change(77:cell) QueryClose(cell) BeforeUpdate(77) \
+         Change(88:77) BeforeUpdate(88) QueryClose(88) "
     );
 }
 
@@ -1459,13 +1426,6 @@ End Sub
         ],
         "{backend:?}"
     );
-    if on_calcforms() {
-        return;
-    }
-    let opened: Vec<serde_json::Value> =
-        script.models.borrow().iter().map(|model| serde_json::from_str(model).unwrap()).collect();
-    let positions: Vec<_> = opened.iter().filter_map(|model| model["startUp"].as_i64()).collect();
-    assert_eq!(positions, [0, 0, 1, 1, 2, 2, 3, 3]);
 }
 
 /// StartUpPosition, Left, Top, Width and Height of a form passed `As Object`, read in its own
