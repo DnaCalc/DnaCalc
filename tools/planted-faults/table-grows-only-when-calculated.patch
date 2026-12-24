@@ -13,4 +13,4 @@ diff --git a/crates/calc-host/src/session.rs b/crates/calc-host/src/session.rs
 +                break;
              }
          }
-         let edits = crate::tables::auto_expansion(&self.host, entered)?;
+         let edits = crate::tables::auto_expansion(&self.host, entered, false)?;
