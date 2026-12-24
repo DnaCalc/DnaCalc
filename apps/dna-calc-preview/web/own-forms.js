@@ -44,7 +44,13 @@
     var shown = new Map(), order = "", focused = "", placing = false, composing = false, latest = [];
     var group = "dna-form-" + (nextGroup += 1);
 
-    function target() { return shown.has(focused) ? shown.get(focused).node : layer; }
+    // A control that cannot hold the page's focus leaves it to the form, so that the keys go on reaching it.
+    function target() {
+      var entry = shown.get(focused);
+      return entry && entry.control.shown && entry.control.enabled ? entry.node : layer;
+    }
+    // Hidden or disabled: the browser takes the focus away a little later.
+    function loses(element) { return element.disabled || getComputedStyle(element).visibility === "hidden"; }
     function focus() {
       placing = true;
       target().focus({ preventScroll: true });
@@ -270,7 +276,7 @@
       var holder = controls.find(function (control) { return control.focused; });
       focused = holder ? holder.name : "";
       // The owner may have put the focus on a row of a menu.
-      if (holds && !target().contains(document.activeElement) && !(quiet && !focused)) { focus(); }
+      if (holds && (!target().contains(document.activeElement) || loses(document.activeElement)) && !(quiet && !focused)) { focus(); }
     }
 
     // Where the left button is held down, and the clock of its next repeat.

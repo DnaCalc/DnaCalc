@@ -260,13 +260,28 @@ impl Column {
     }
 }
 
+/// What is inside the picture of an item.
+fn picture(id: &str) -> &'static str {
+    match id {
+        BACK => r#"<path d="M14 8H2.5 M7 3.5L2.5 8L7 12.5"/>"#,
+        files::NEW => dna_kit::icons::picture("new").unwrap_or_default(),
+        files::OPEN => dna_kit::icons::picture("open").unwrap_or_default(),
+        files::SAVE => dna_kit::icons::picture("save").unwrap_or_default(),
+        files::SAVE_AS => r#"<path d="M7 14.5h-5.5v-13h11l2 2v3 M4.5 1.5v4h6v-4 M9 14.5l.5-2.5 4-4 2 2-4 4z"/>"#,
+        files::PRINT => dna_kit::icons::picture("print").unwrap_or_default(),
+        files::CLOSE => r#"<path d="M3.5 3.5l9 9 M12.5 3.5l-9 9"/>"#,
+        _ => r#"<path d="M1.5 4h5 M10.5 4h4 M1.5 11.5h2 M7.5 11.5h7"/><circle cx="8.5" cy="4" r="2"/><circle cx="5.5" cy="11.5" r="2"/>"#,
+    }
+}
+
 fn items(session: Session, size: (f64, f64)) -> Form {
     let mut column = Column::new(size);
     let button = |id: &str, caption: &str, y: f64| Control {
         caption: caption.into(),
+        picture: Some(dna_kit::icons::file(picture(id))),
         ..Control::new(id, Kind::RibbonButton { large: false, arrow: Default::default() }, Place { x: 3., y, w: size.0 - 6., h: ROW })
     };
-    column.controls.push(Control { marks: vec![mark("data-file", BACK)], ..button(BACK, "← Back", column.top) });
+    column.controls.push(Control { marks: vec![mark("data-file", BACK)], ..button(BACK, "Back", column.top) });
     column.top += ROW + GAP;
     for (id, label, letter) in ITEMS {
         let limit = files::limit(session, id);
@@ -282,7 +297,7 @@ fn items(session: Session, size: (f64, f64)) -> Form {
         });
         column.top += ROW;
         if let Some(note) = limit.or_else(|| files::detail(session, id).map(str::to_owned)) {
-            column.top = column.text(format!("{id} note"), &note, 2. * EDGE, false, Vec::new());
+            column.top = column.text(format!("{id} note"), &note, 21., false, Vec::new());
         }
         column.top += 3.;
     }
