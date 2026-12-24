@@ -2166,6 +2166,7 @@ dependencies = [
  "calc-catalogue",
  "calc-skin",
  "dna-ext-sdk",
+ "dna-forms",
  "dna-skin-runtime",
  "leptos",
  "serde_json",

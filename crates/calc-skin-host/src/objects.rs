@@ -47,7 +47,7 @@ pub(crate) fn worksheet_objects(
     let shape_ids: BTreeSet<_> = host.shapes(id).iter().map(|shape| shape.id).collect();
     // An object this session made lies over those the file holds.
     let layer = |is: &dyn Fn(&(u32, String)) -> bool| layers.iter().position(is).unwrap_or(layers.len()) as u32;
-    let shape_layers = shape_layers(layers, host.shapes(id).iter().map(|shape| shape.id));
+    let shape_layers = calc_host::shape_layers(layers, host.shapes(id).iter().map(|shape| shape.id));
     let restricted = print.filter(|regions| regions.explicit);
     let (views, unread_charts) = if print.is_some() { host.printed_charts(id) } else { host.charts(id) };
     let charts = views
@@ -221,25 +221,6 @@ pub(crate) fn worksheet_objects(
         unread_drawings,
         chart_zoom,
     })
-}
-
-/// The place of each shape among all objects. The file's shapes share their places in the file in the order they
-/// have now; a new one lies just above the shape before it.
-fn shape_layers(layers: &[(u32, String)], shapes: impl Iterator<Item = u32> + Clone) -> BTreeMap<u32, u32> {
-    let now: BTreeSet<u32> = shapes.clone().collect();
-    let mut places = layers.iter().enumerate().filter(|(_, (id, _))| now.contains(id)).map(|(place, _)| place as u32);
-    let held: BTreeSet<u32> = layers.iter().map(|(id, _)| *id).collect();
-    let mut left = now.intersection(&held).count();
-    let mut below = 0;
-    shapes.map(|id| {
-        if held.contains(&id) {
-            left -= 1;
-            below = places.next().unwrap_or(below);
-        } else if left == 0 {
-            below = layers.len() as u32;
-        }
-        (id, below)
-    }).collect()
 }
 
 fn drawing(

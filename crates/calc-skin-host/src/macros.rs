@@ -230,6 +230,8 @@ impl State {
         };
         let mut functions = self.external_functions.clone().unwrap_or_default();
         functions.add_from(&project.functions())?;
+        // The prompts of its events go to the page, the first of them as it opens.
+        project.wait_for_page();
         self.macros.project = Some(project.clone());
         self.macros.grant = Some(grant);
         self.macros.installed = true;
@@ -613,6 +615,7 @@ impl State {
     fn replace_file_project(&mut self, project: Rc<WorkbookEvents>) -> Result<(), String> {
         let mut functions = self.external_functions.clone().unwrap_or_default();
         functions.add_from(&project.functions())?;
+        project.wait_for_page();
         self.macros.project = Some(project.clone());
         self.set_scope(project.clone());
         self.macros.epoch += 1;

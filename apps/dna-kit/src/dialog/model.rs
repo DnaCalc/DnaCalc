@@ -74,7 +74,7 @@ pub enum Kind {
 
 impl Kind {
     /// Whether the control takes typed characters, so a bare letter is not an access key there.
-    fn takes_text(&self) -> bool {
+    pub(super) fn takes_text(&self) -> bool {
         matches!(
             self,
             Kind::DropDown(_) | Kind::List(..) | Kind::Edit { .. } | Kind::Password { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) | Kind::Color { .. }
@@ -90,6 +90,19 @@ pub struct Field {
     pub kind: Kind,
     /// The caption of the group box the field sits in, or empty.
     pub group: &'static str,
+    /// Where the field stands after the one before it.
+    pub flow: Flow,
+}
+
+/// Where a field stands after the one before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Flow {
+    #[default]
+    Under,
+    /// At the top of a column of its own, to the right.
+    Beside,
+    /// Under all the columns.
+    Below,
 }
 
 impl Field {
@@ -99,7 +112,18 @@ impl Field {
             label,
             kind,
             group: "",
+            flow: Flow::Under,
         }
+    }
+
+    pub fn beside(mut self) -> Self {
+        self.flow = Flow::Beside;
+        self
+    }
+
+    pub fn below(mut self) -> Self {
+        self.flow = Flow::Below;
+        self
     }
 
     pub fn in_group(mut self, group: &'static str) -> Self {

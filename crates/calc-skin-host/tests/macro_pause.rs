@@ -160,6 +160,15 @@ impl Bench {
         Self::opened(module, sheet, "", runtime)
     }
     fn opened(module: &str, sheet: &str, workbook: &str, runtime: Rc<HostRuntime>) -> Self {
+        Self::carried(calc_skin_host::MacroCarrier::Page, module, sheet, workbook, runtime)
+    }
+    fn carried(
+        carrier: calc_skin_host::MacroCarrier,
+        module: &str,
+        sheet: &str,
+        workbook: &str,
+        runtime: Rc<HostRuntime>,
+    ) -> Self {
         let blank = HostSession::open(
             Arc::new(MemorySource::new(calc_host::blank_package())),
             &OpenPolicy::default(),
@@ -169,7 +178,7 @@ impl Bench {
         let issued = runtime.adopt(session.clone());
         let host = SkinHost::attach(runtime.clone(), issued, false, HostProfile::new(HostKind::local())).unwrap();
         let policy = MacroPolicy::pinned_for_serve(MacroSecurity::Guarded);
-        host.start_file_macros(calc_skin_host::MacroCarrier::Page, policy, calc_skin_host::FileOrigin::Unknown).unwrap();
+        host.start_file_macros(carrier, policy, calc_skin_host::FileOrigin::Unknown).unwrap();
         let page = connect(&host);
         let bench = Self { runtime, session, host, page, next: Cell::new(1) };
         let request = Message::WorkbookRequest(WorkbookRequest::Open { name: "Events.xlsm".into() });
@@ -816,12 +825,21 @@ End Sub
     assert_eq!(bench.column(4), ["start"]);
 }
 
+/// In a page, and in the Windows app.
 #[test]
 fn workbook_open_and_auto_open_wait_before_the_first_calculation() {
-    let bench = Bench::trusted(
+    for carrier in [calc_skin_host::MacroCarrier::Page, calc_skin_host::MacroCarrier::Desktop] {
+        opening_code_waits(carrier);
+    }
+}
+
+fn opening_code_waits(carrier: calc_skin_host::MacroCarrier) {
+    let bench = Bench::carried(
+        carrier,
         "Public Sub Auto_Open()\n Range(\"B2\").Value2 = MsgBox(\"Auto\")\nEnd Sub\n",
         "",
         "Private Sub Workbook_Open()\n Range(\"A1\").Value2 = 21\n Range(\"A2\").Formula = \"=A1*2\"\n Range(\"B1\").Value2 = MsgBox(\"Open\", 1)\nEnd Sub\nPrivate Sub Workbook_Activate()\n Range(\"C1\").Value2 = Range(\"B1\").Value2\nEnd Sub\n",
+        HostRuntime::new(),
     );
     bench.press("Open", 2);
     assert_eq!((bench.cell(1, 2), bench.cell(1, 3)), ("2".into(), "2".into()));

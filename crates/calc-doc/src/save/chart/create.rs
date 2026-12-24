@@ -1170,7 +1170,7 @@ pub(crate) fn add_with(
         };
         let body = frame(chart, id, &rel)?;
         let body = finish_body(body, &drawing, source, structural)?;
-        frames.extend(body);
+        frames.push((chart.drawing_id, body));
     }
     // A chart that arrived from another sheet keeps its part: only its frame is written here.
     for chart in moves.moved_in {
@@ -1189,7 +1189,7 @@ pub(crate) fn add_with(
             }
         };
         let body = frame(chart, id, &rel)?;
-        frames.extend(finish_body(body, &drawing, source, structural)?);
+        frames.push((chart.drawing_id, finish_body(body, &drawing, source, structural)?));
     }
     // The pictures' image parts, each with its relationship from the drawing.
     let mut media = super::super::shapes::MediaRels::new();
@@ -1221,16 +1221,27 @@ pub(crate) fn add_with(
         let stored = plan.originals.get(&shape.id)?;
         (stored.kind == shape.kind).then(|| super::stored::element(&original_xml, stored, shape, &remap))
     };
-    // Authored charts come first, then shapes: the drawing's z-order is its document order.
     let mut shape_frames = Vec::new();
     for shape in new_shapes {
         let body = super::super::shapes::frame(shape, &remap, &media, &stored_element)?;
         shape_frames.push(finish_body(body, &drawing, source, structural.filter(|_| !shape.made))?);
     }
-    match plan.and_then(|p| p.layout.as_deref()) {
-        Some(layout) => xml = xml.with_bytes(super::stored::arrange(&xml, layout, &shape_frames, &frames)?),
+    let layout = plan.and_then(|p| p.layout.as_deref());
+    // A new chart goes among the new shapes that lie over all stored objects.
+    let over: Vec<usize> = match layout {
+        Some(layout) => {
+            let above = layout.iter().rposition(|slot| matches!(slot, super::stored::Slot::Stored(_))).map_or(0, |at| at + 1);
+            layout[above..].iter().filter_map(|slot| if let super::stored::Slot::New(n) = slot { Some(*n) } else { None }).collect()
+        }
+        None => (0..new_shapes.len()).collect(),
+    };
+    let ids: Vec<u32> = new_shapes.iter().map(|shape| shape.id).collect();
+    let tail = put_between(frames, &ids, &over, &mut shape_frames);
+    match layout {
+        Some(layout) => xml = xml.with_bytes(super::stored::arrange(&xml, layout, &shape_frames, &tail)?),
         None => {
-            frames.extend(shape_frames.concat());
+            let mut frames = shape_frames.concat();
+            frames.extend(tail);
             if !frames.is_empty() {
                 xml = xml.with_bytes(parts::append_root(&xml, &frames)?);
             }
@@ -1274,6 +1285,27 @@ pub(crate) fn add_with(
     };
     parts::put_part(package, out, sheet_part, bytes);
     Ok(())
+}
+
+/// Writes each new chart's frame before the first new shape made after it: the drawing's z-order is its document
+/// order, and charts and shapes made in a session take their identities from one counter (dc-jfzn3). `over` are the
+/// places in `shapes` that may take one, from the bottom up; a chart without an identity comes before them all. What
+/// lies over the last of them is returned.
+fn put_between(charts: Vec<(Option<u32>, Vec<u8>)>, ids: &[u32], over: &[usize], shapes: &mut [Vec<u8>]) -> Vec<u8> {
+    // The shapes may have been put in another order since they were made: their places stay those of the counter.
+    let mut made: Vec<u32> = over.iter().map(|&n| ids[n]).collect();
+    made.sort_unstable();
+    let mut charts = charts;
+    charts.sort_by_key(|(id, _)| *id);
+    let mut charts = charts.into_iter().peekable();
+    for (&n, made) in over.iter().zip(made) {
+        let mut under = Vec::new();
+        while let Some((_, frame)) = charts.next_if(|(id, _)| id.is_none_or(|id| id < made)) {
+            under.extend(frame);
+        }
+        shapes[n].splice(..0, under);
+    }
+    charts.flat_map(|(_, frame)| frame).collect()
 }
 
 /// A whole drawing part's bytes moved by the structural edits of its sheet that the save also applies.

@@ -1174,6 +1174,26 @@ fn the_audit_log_explains_a_failed_outside_request() {
     assert!(logs.iter().all(|log| *log == logs[0]), "{logs:#?}");
 }
 
+/// On a host with registered type libraries a source project's every outside library is read from
+/// its registration, as an Office file's is (dc-z2jpu); elsewhere only those the engine serves are.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_source_projects_library_is_read_from_its_registration() {
+    let named = [
+        ("ADODB", "{B691E011-1797-432E-907A-4D8C69339129}"),
+        ("Scripting", "{420B2830-E718-11CF-893D-00A0C9054228}"),
+        ("Excel", "{00020813-0000-0000-C000-000000000046}"),
+    ]
+    .map(|(name, id)| (name.to_owned(), Some(id.to_owned())));
+    let registered = ProjectReferences::of_libraries(&named, true);
+    assert_eq!(registered.libraries, ["ADODB", "Scripting"]);
+    assert!(registered.unavailable.is_empty());
+    let bare = ProjectReferences::of_libraries(&named, false);
+    assert_eq!(bare.libraries, ["Scripting"]);
+    assert_eq!(bare.unavailable, ["ADODB"]);
+    assert_eq!((registered.compiler.len(), bare.compiler.len()), (3, 3));
+}
+
 /// The same module gives the same values and errors in DNA Calc as in CalcVBA alone, on both
 /// engines, with Object, Variant and typed receivers (dc-jhrky).
 #[cfg(windows)]

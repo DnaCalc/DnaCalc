@@ -165,7 +165,7 @@ fn spec(_: &Target) -> Spec {
                 label: "Number",
                 fields: vec![
                     Field::new("number.category", "&Category:", Kind::List(Choice::plain(&number::CATEGORIES), 12)),
-                    Field::new("number.sample", "Sample", Kind::Custom),
+                    Field::new("number.sample", "Sample", Kind::Custom).beside(),
                     Field::new("number.decimals", "&Decimal places:", Kind::Spin { min: 0, max: 30 }),
                     Field::new("number.separator", "&Use 1000 Separator (,)", Kind::Check),
                     Field::new("number.symbol", "&Symbol:", Kind::DropDown(vec![
@@ -201,12 +201,12 @@ fn spec(_: &Target) -> Spec {
                 label: "Font",
                 fields: vec![
                     Field::new("font.name", "&Font:", Kind::Combo(Choice::plain(&FONTS))),
-                    Field::new("font.style", "F&ont style:", Kind::Combo(Choice::plain(&FONT_STYLES))),
-                    Field::new("font.size", "&Size:", Kind::Combo(Choice::plain(&FONT_SIZES))),
-                    Field::new("font.underline", "&Underline:", Kind::DropDown(named(&UNDERLINE))),
+                    Field::new("font.style", "F&ont style:", Kind::Combo(Choice::plain(&FONT_STYLES))).beside(),
+                    Field::new("font.size", "&Size:", Kind::Combo(Choice::plain(&FONT_SIZES))).beside(),
+                    Field::new("font.underline", "&Underline:", Kind::DropDown(named(&UNDERLINE))).below(),
                     Field::new("font.color", "&Color:", color("Automatic")),
                     Field::new("font.normal", "&Normal font", Kind::Check),
-                    Field::new("font.strikethrough", "Stri&kethrough", Kind::Check).in_group("Effects"),
+                    Field::new("font.strikethrough", "Stri&kethrough", Kind::Check).in_group("Effects").beside(),
                     Field::new("font.superscript", "Sup&erscript", Kind::Check).in_group("Effects"),
                     Field::new("font.subscript", "Su&bscript", Kind::Check).in_group("Effects"),
                     Field::new("font.preview", "Preview", Kind::Custom),
