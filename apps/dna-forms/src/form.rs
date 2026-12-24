@@ -122,9 +122,6 @@ pub enum Kind {
     /// A part of a ribbon around other controls: its caption at the bottom and a line at its right edge.
     RibbonGroup,
     Tabs,
-    /// Nothing is drawn here: the owner's own page elements stand in this place. One that is not shown stays in
-    /// the page and is only invisible.
-    Hole,
     /// The rows of a menu, in [`Control::menu`]; [`crate::menu_size`] says how large it wants to be. Rows that
     /// do not fit scroll. Its value is the row that is marked at first. The owner opens the submenus, each a
     /// form of its own.
@@ -315,9 +312,6 @@ pub enum Event {
     Stepped { id: String, up: bool },
     /// A row of a list was double-clicked.
     Opened { id: String, row: usize },
-    /// Tab, or Shift+Tab, moved the focus to this hole: the owner takes the page's focus into it. The
-    /// owner gives it back with [`crate::Handle::focus_beside`].
-    EnteredHole { id: String, forwards: bool },
     /// A row of a [`Kind::Menu`], a [`Kind::Gallery`] or a [`Kind::Tree`] was chosen: a menu or gallery is done.
     Chosen { id: String, row: String },
     /// The rows below a row of a [`Kind::Tree`] opened or closed. The form shows it already.
@@ -333,6 +327,26 @@ pub enum Event {
     SubmenuLeft { id: String },
     /// Escape, or the Left key, which goes back only from a submenu.
     LeftMenu { id: String, escape: bool },
+}
+
+impl Event {
+    /// The name of the control it is about.
+    pub fn id_mut(&mut self) -> &mut String {
+        match self {
+            Event::Changed { id, .. }
+            | Event::Pressed { id }
+            | Event::Unfolded { id }
+            | Event::Stepped { id, .. }
+            | Event::Opened { id, .. }
+            | Event::Chosen { id, .. }
+            | Event::Expanded { id, .. }
+            | Event::Checked { id, .. }
+            | Event::Dropped { id, .. }
+            | Event::Submenu { id, .. }
+            | Event::SubmenuLeft { id }
+            | Event::LeftMenu { id, .. } => id,
+        }
+    }
 }
 
 /// Colors as 0xRRGGBB.

@@ -62,7 +62,6 @@ pub static FAMILY: Family = Family {
             let _ = session.command(GO_TO_SPECIAL);
         }
     },
-    custom: Family::no_custom,
     commit: |state, _| {
         let reference = state.text(REFERENCE).trim();
         if reference.is_empty() {
@@ -256,7 +255,6 @@ pub static SPECIAL_FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: Family::no_act,
-    custom: Family::no_custom,
     commit: |state, target| {
         let kind = special(state).ok_or("Choose what to select.")?;
         Ok(Commit::SelectSpecial { areas: target.areas.clone(), active: target.active, kind })

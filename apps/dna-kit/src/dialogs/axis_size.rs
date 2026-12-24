@@ -27,7 +27,6 @@ pub static ROWS: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| commit(state, target, true),
     act: Family::no_act,
     done: Family::no_done,
@@ -49,7 +48,6 @@ pub static COLUMNS: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| commit(state, target, false),
     act: Family::no_act,
     done: Family::no_done,
@@ -74,7 +72,6 @@ pub static DEFAULT: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         if !state.changed(SIZE) {
             return Ok(Commit::Nothing);

@@ -3,12 +3,15 @@
 
 use super::frame::STANDARD_COLORS;
 use super::layout::{Layout, PALETTE_COLUMNS, Part, Placed, Rect};
-use super::model::{Choice, Field, FieldId, Focus, Kind, State, Value, caption};
+use super::model::{Choice, Field, FieldId, Focus, Kind, Own, State, Value, caption};
 use dna_forms::{Choose, Control, Event, Form, Kind as Drawn, Pick, Place, Value as Shown};
 
 pub(super) const OK: &str = "dialog:ok";
 pub(super) const CLOSE: &str = "dialog:cancel";
 pub(super) const TABS: &str = "dialog:tabs";
+
+/// The parts of a dialog that its family placed itself, by field.
+pub(super) type Pieces = std::collections::BTreeMap<FieldId, super::piece::Piece>;
 
 /// What an event of the form asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +132,13 @@ pub(super) fn focus_id(state: &State, field: FieldId) -> String {
     }
 }
 
+/// The field that placed the control itself, and the name it gave it.
+pub(super) fn own<'a>(state: &State, control: &'a str) -> Option<(&'static Own, &'a str)> {
+    let field = state.field(owner(state, control)?)?;
+    let Kind::Own(own) = field.kind else { return None };
+    Some((own, control.strip_prefix(field.id)?.strip_prefix(':')?))
+}
+
 /// The field whose control has this name.
 fn owner(state: &State, control: &str) -> Option<FieldId> {
     let fields = || state.spec.tabs.iter().flat_map(|tab| &tab.fields).map(|field| field.id);
@@ -145,7 +155,7 @@ pub(super) fn focus(state: &State, control: Option<&str>) -> Focus {
 }
 
 /// The controls that stand for one placed part of a field.
-fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, out: &mut Vec<Control>) {
+fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, pieces: &Pieces, out: &mut Vec<Control>) {
     let id = field.id;
     let at = place(one.at, Rect::default());
     let value = || Shown::Text(state.text(id).to_owned());
@@ -235,11 +245,23 @@ fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, out
             let pressed = state.choice(id).map(|choice| choice != "none");
             Control { value: Shown::Flag(pressed), ..main(Drawn::Toggle) }
         }
-        Part::Hole => {
-            // What the page draws there has the field's name and its state.
-            let mut control = main(Drawn::Hole);
-            control.enabled = enabled;
-            out.push(control);
+        Part::Own => {
+            let Some(piece) = pieces.get(id) else { return };
+            // They stand in a group that draws nothing and has the field's name.
+            let mut holder = Control::new(id, Drawn::Group, at);
+            holder.enabled = enabled;
+            named(&mut holder, "data-field", id);
+            out.push(holder);
+            out.extend(piece.controls.iter().cloned().map(|mut control| {
+                let named = |name: &str| format!("{id}:{name}");
+                control.id = named(&control.id);
+                control.parent = Some(control.parent.as_deref().map_or_else(|| id.to_owned(), named));
+                control.enabled &= enabled;
+                if let Drawn::Choice { group } = &mut control.kind {
+                    *group = named(group);
+                }
+                control
+            }));
             return;
         }
         Part::Group | Part::Tab(_) | Part::Accept | Part::Cancel => return,
@@ -263,7 +285,8 @@ fn write_caption(control: &mut Control, label: &str, one: &Placed) {
 }
 
 /// The dialog's form as it is now. `usable` says which fields can be used, `ready` whether the dialog can be.
-pub(super) fn form(state: &State, layout: &Layout, usable: &dyn Fn(FieldId) -> bool, ready: bool) -> Form {
+/// `pieces`: what the families placed themselves.
+pub(super) fn form(state: &State, layout: &Layout, pieces: &Pieces, usable: &dyn Fn(FieldId) -> bool, ready: bool) -> Form {
     let spec = &state.spec;
     let mut controls = Vec::new();
     if !layout.tabs.is_empty() {
@@ -290,7 +313,7 @@ pub(super) fn form(state: &State, layout: &Layout, usable: &dyn Fn(FieldId) -> b
             };
             let enabled = ready && usable(field.id);
             let begun = controls.len();
-            field_controls(state, field, one, enabled, &mut controls);
+            field_controls(state, field, one, enabled, pieces, &mut controls);
             // The options of a set stand in a group that draws nothing and has the field's name.
             if matches!(one.part, Part::Option(_)) {
                 let holder = match set {
@@ -319,7 +342,7 @@ pub(super) fn form(state: &State, layout: &Layout, usable: &dyn Fn(FieldId) -> b
             }
         }
         for control in &mut controls[from..] {
-            control.shown = index == state.tab;
+            control.shown &= index == state.tab;
         }
     }
     for button in &layout.buttons {
@@ -336,8 +359,7 @@ pub(super) fn form(state: &State, layout: &Layout, usable: &dyn Fn(FieldId) -> b
 
 /// What the person asked for with an event of the form.
 pub(super) fn asked(state: &State, event: &Event) -> Option<Asked> {
-    let (Event::Changed { id, .. } | Event::Pressed { id } | Event::Stepped { id, .. } | Event::Opened { id, .. } | Event::Unfolded { id }
-        | Event::EnteredHole { id, .. }) = event
+    let (Event::Changed { id, .. } | Event::Pressed { id } | Event::Stepped { id, .. } | Event::Opened { id, .. } | Event::Unfolded { id }) = event
     else {
         // A dialog holds no menu.
         return None;
@@ -410,6 +432,14 @@ mod tests {
     use super::super::model::{Spec, Tab};
     use super::*;
 
+    static OWN: Own = Own::drawn(|_| piece());
+
+    fn piece() -> super::super::piece::Piece {
+        let mut piece = super::super::piece::Piece::default();
+        piece.put("box", Drawn::Check, 4., 5., 60., 12.);
+        piece
+    }
+
     fn dialog() -> State {
         let kinds = Kind::Options(vec![Choice::new("all", "&All"), Choice::new("some", "&Some")]);
         let list = Kind::DropDown(vec![Choice::new("between", "Between"), Choice::new("not-between", "Not between")]);
@@ -423,7 +453,7 @@ mod tests {
                     Field::new("days", "&Days:", Kind::Spin { min: 0, max: 5 }),
                     Field::new("size", "S&ize:", Kind::Combo(Choice::plain(&["8", "10"]))),
                 ] },
-                Tab { id: "two", label: "Two", fields: vec![Field::new("own", "", Kind::Custom), Field::new("wrap", "&Wrap", Kind::Check)] },
+                Tab { id: "two", label: "Two", fields: vec![Field::new("own", "", Kind::Own(&OWN)), Field::new("wrap", "&Wrap", Kind::Check)] },
             ],
             accept: "OK",
         };
@@ -432,7 +462,7 @@ mod tests {
     }
 
     fn drawn(state: &State) -> Form {
-        form(state, &layout(&state.spec, &|_| true, SIZES), &|id| id != "wrap", true)
+        form(state, &layout(&state.spec, &|_| true, SIZES), &Pieces::from([("own", piece())]), &|id| id != "wrap", true)
     }
 
     fn control<'a>(form: &'a Form, id: &str) -> &'a Control {
@@ -459,7 +489,8 @@ mod tests {
         assert_eq!(control(&shown, "rule:label").key, Some('r'));
         let (days, arrows) = (control(&shown, "days").place, control(&shown, "days:arrows").place);
         assert_eq!(days.x + days.w, arrows.x);
-        assert!(!control(&shown, "own").shown && control(&shown, "own").kind == Drawn::Hole);
+        assert!(!control(&shown, "own").shown && !control(&shown, "own:box").shown);
+        assert_eq!(control(&shown, "own:box").parent.as_deref(), Some("own"));
 
         state.show(1);
         let shown = drawn(&state);

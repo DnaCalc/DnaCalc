@@ -61,7 +61,6 @@ pub(super) static MOVE_COPY_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: move_commit,
     act: Family::no_act,
     done: Family::no_done,
@@ -162,7 +161,6 @@ pub(super) static UNHIDE_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: |state, target| {
         let sheet = state.choice(HIDDEN).and_then(parse_sheet).ok_or("Choose a sheet to unhide.")?;
         Ok(Commit::Edit(target.batch("Unhide Sheet", ModelChange::SetSheetHidden { sheet, hidden: false })))
@@ -197,7 +195,6 @@ pub(super) static TAB_COLOR_FAMILY: Family = Family {
     shown: Family::always,
     changed: Family::unlinked,
     press: Family::unlinked,
-    custom: Family::no_custom,
     commit: color_commit,
     act: Family::no_act,
     done: Family::no_done,

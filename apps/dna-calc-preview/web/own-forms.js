@@ -281,7 +281,6 @@
       latest = controls;
       var holds = layer.contains(document.activeElement), names = new Set();
       controls.forEach(function (control) {
-        if (control.kind === "hole") { return; }
         names.add(control.name);
         var entry = shown.get(control.name);
         if (entry && entry.control.kind !== control.kind) { entry.node.remove(); entry = null; order = ""; }
@@ -301,7 +300,6 @@
         placing = true;
         var before = holds ? document.activeElement : null;
         controls.forEach(function (control) {
-          if (control.kind === "hole") { return; }
           var parent = shown.get(control.parent);
           var entry = shown.get(control.name);
           (parent ? parent.node : layer).appendChild(entry.node);

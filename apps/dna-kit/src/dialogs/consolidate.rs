@@ -65,7 +65,6 @@ pub(super) static FAMILY: Family = Family {
         _ => {}
     },
     act: Family::no_act,
-    custom: Family::no_custom,
     commit,
     done: Family::no_done,
     modal: true,

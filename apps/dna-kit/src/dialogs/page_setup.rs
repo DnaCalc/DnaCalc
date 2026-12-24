@@ -294,7 +294,6 @@ pub static FAMILY: Family = Family {
         }
     },
     act: Family::no_act,
-    custom: Family::no_custom,
     commit,
     done: Family::no_done,
     modal: true,

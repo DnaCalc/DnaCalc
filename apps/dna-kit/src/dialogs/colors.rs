@@ -100,7 +100,6 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, fi
         shown: Family::always,
         changed: Family::unlinked,
         press: Family::unlinked,
-        custom: Family::no_custom,
         commit: if fill {
             |state, target| commit(state, target, "Fill Color", |color| CellFormatting { fill_color: Some(color), ..Default::default() })
         } else {

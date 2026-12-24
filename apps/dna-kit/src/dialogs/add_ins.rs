@@ -1,11 +1,13 @@
-//! Tools > Add-ins: the add-ins of the program that runs the workbook, loaded and unloaded with their tick boxes.
+//! Tools > Add-ins: the add-ins of the program that runs the workbook, loaded and unloaded with a button.
 
-use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::{BUTTON, GAP, Piece, known, picked};
+use crate::dialog::{Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch, refusal_text};
 use calc_skin::{
     AddinCommand, AddinFeatures, AddinKind, AddinList, AddinOrigin, AddinState, AddinSummary, AddinWay, Operation,
     Refusal, query,
 };
+use dna_forms::{Choose, Event, Kind as Drawn, Value as Shown};
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.add-ins";
@@ -24,12 +26,13 @@ pub(super) static FAMILY: Family = Family {
         id: "add-ins",
         title: "Add-ins",
         accept: "",
-        tabs: vec![Tab { id: "add-ins", label: "Add-ins", fields: vec![Field::new(LIST, "", Kind::Custom)] }],
+        tabs: vec![Tab { id: "add-ins", label: "Add-ins", fields: vec![Field::new(LIST, "", Kind::Own(&PARTS))] }],
     },
     begin: |session, _| {
         let local = session.local::<Local>();
         local.said.set(None);
         local.sending.set(false);
+        local.chosen.set(None);
         local.watch.set(Some(session.watch(query::AddinsOf {})));
     },
     poll: |session, _, _: &mut State| match read(session) {
@@ -47,7 +50,6 @@ pub(super) static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: Family::no_act,
-    custom: contents,
     commit: |_, _| Ok(Commit::Nothing),
     done: Family::no_done,
     modal: true,
@@ -60,6 +62,9 @@ struct Local {
     said: RwSignal<Option<String>>,
     /// A file is on its way to the program.
     sending: RwSignal<bool>,
+    /// The add-in that the lower part tells about.
+    chosen: RwSignal<Option<String>>,
+    chooser: NodeRef<leptos::html::Input>,
 }
 
 fn read(session: Session) -> Live<AddinList> {
@@ -127,123 +132,170 @@ fn is_moving(state: AddinState) -> bool {
     matches!(state, AddinState::Loading | AddinState::Unloading)
 }
 
-fn line(session: Session, list: Memo<AddinList>, id: String) -> impl IntoView {
-    let found = {
-        let id = id.clone();
-        Memo::new(move |_| list.with(|list| list.addins.iter().find(|addin| addin.id == id).cloned()))
-    };
-    let of = move |what: fn(&AddinSummary) -> Option<String>| move || found.with(|addin| addin.as_ref().and_then(what));
-    let now = move || found.with(|addin| addin.as_ref().map_or(AddinState::NotLoaded, |addin| addin.state));
-    let id = StoredValue::new(id);
-    let removable = move || {
-        found.with(|addin| {
-            addin.as_ref().is_some_and(|addin| {
-                matches!(addin.origin, AddinOrigin::File | AddinOrigin::Page)
-                    && !matches!(addin.state, AddinState::Loaded | AddinState::Loading | AddinState::Unloading)
-            })
-        })
-    };
-    view! {
-        <li data-add-in=of(|addin| Some(addin.label.clone())) data-state=move || format!("{:?}", now())>
-            <label>
-                <input type="checkbox" data-dnacalc="add-in-loaded"
-                    prop:checked=move || matches!(now(), AddinState::Loaded | AddinState::Loading)
-                    disabled=move || is_moving(now())
-                    on:click=move |event| {
-                        // The box follows the program's answer, not the click.
-                        event.prevent_default();
-                        let id = id.get_value();
-                        ask(session, match now() {
-                            AddinState::Loaded => AddinCommand::Unload { id },
-                            _ => AddinCommand::Load { id, approved: false },
-                        });
-                    }/>
-                <span>{of(|addin| Some(addin.label.clone()))}</span>
-            </label>
-            <span class="dna-add-in-state">
-                {of(|addin| Some(format!("{}, {}", kind(addin.kind), state(addin.state))))}
-            </span>
-            <button type="button" data-dnacalc="add-in-remove" disabled=move || !removable()
-                style:visibility=move || if removable() { "visible" } else { "hidden" }
-                on:click=move |_| ask(session, AddinCommand::Remove { id: id.get_value() })>"Remove"</button>
-            <p class="dna-add-in-place">{of(|addin| Some(addin.place.clone()))}</p>
-            {move || of(|addin| functions(&addin.features))().map(|text| view! { <p>{text}</p> })}
-            {move || found.with(|addin| addin.as_ref().map(|addin| addin.features.commands.clone())).unwrap_or_default()
-                .into_iter().map(|command| {
-                    // An Office Add-in's own label says what its button does.
-                    let office = found.with(|addin| addin.as_ref().is_some_and(|addin| addin.kind == AddinKind::Office));
-                    let label = if office { command.clone() } else { format!("Run {command}") };
-                    view! {
-                        <button type="button" data-dnacalc="add-in-run" data-command=command.clone()
-                            on:click=move |_| ask(session, AddinCommand::Run { id: id.get_value(), command: command.clone() })>
-                            {label}
-                        </button>
+fn removable(addin: &AddinSummary) -> bool {
+    matches!(addin.origin, AddinOrigin::File | AddinOrigin::Page) && !(addin.state == AddinState::Loaded || is_moving(addin.state))
+}
+
+static PARTS: Own = Own {
+    // The lower part tells about the add-in that came last, and at first about one that waits.
+    start: |session| {
+        let chosen = session.local::<Local>().chosen;
+        Effect::new(move |before: Option<Vec<String>>| {
+            let Live::Ready(list) = read(session) else { return before.unwrap_or_default() };
+            let ids: Vec<_> = list.addins.iter().map(|addin| addin.id.clone()).collect();
+            let new = match &before {
+                Some(before) => ids.iter().find(|id| !before.contains(id)).cloned(),
+                None => list.addins.iter().find(|addin| addin.approval.is_some()).map(|addin| addin.id.clone()),
+            };
+            let gone = chosen.with_untracked(|chosen| chosen.as_ref().is_none_or(|chosen| !ids.contains(chosen)));
+            if let Some(next) = new.or_else(|| gone.then(|| ids.first().cloned()).flatten()) {
+                chosen.set(Some(next));
+            } else if gone {
+                chosen.set(None);
+            }
+            ids
+        });
+    },
+    draw,
+    hear,
+    enter: |_, _| false,
+};
+
+fn hear(session: Session, event: &Event) {
+    let local = session.local::<Local>();
+    let Live::Ready(list) = untrack(|| read(session)) else { return };
+    if let Some((_, row)) = picked(event) {
+        return local.chosen.set(list.addins.get(row).map(|addin| addin.id.clone()));
+    }
+    match event {
+        Event::Pressed { id } if id == "browse" => {
+            if list.routes.iter().any(|route| route.way == AddinWay::Browse) {
+                ask(session, AddinCommand::Browse);
+            } else if let Some(input) = local.chooser.get_untracked() {
+                input.click();
+            }
+        }
+        Event::Pressed { id: pressed } => {
+            let Some(id) = local.chosen.get_untracked() else { return };
+            let Some(addin) = list.addins.iter().find(|addin| addin.id == id) else { return };
+            match pressed.as_str() {
+                "load" if addin.state == AddinState::Loaded => ask(session, AddinCommand::Unload { id }),
+                "load" => ask(session, AddinCommand::Load { id, approved: false }),
+                "remove" => ask(session, AddinCommand::Remove { id }),
+                "approve" => ask(session, AddinCommand::Load { id, approved: true }),
+                pressed => {
+                    let command = pressed.strip_prefix("run").and_then(|at| addin.features.commands.get(at.parse::<usize>().ok()?));
+                    if let Some(command) = command {
+                        ask(session, AddinCommand::Run { id, command: command.clone() });
                     }
-                }).collect_view()}
-            {move || of(|addin| addin.approval.clone())().map(|text| view! {
-                <p class="dna-add-in-approval">
-                    {text}" "
-                    <button type="button" data-dnacalc="add-in-approve"
-                        on:click=move |_| ask(session, AddinCommand::Load { id: id.get_value(), approved: true })>
-                        "Load it"
-                    </button>
-                </p>
-            })}
-            {move || of(|addin| addin.error.clone())().map(|text| view! { <p role="alert" class="dna-page-error">{text}</p> })}
-            {move || found.with(|addin| addin.as_ref().map(|addin| addin.notes.clone())).unwrap_or_default().into_iter()
-                .map(|note| view! { <p>{note}</p> }).collect_view()}
-        </li>
+                }
+            }
+        }
+        _ => {}
     }
 }
 
-fn contents(session: Session, _: FieldId) -> AnyView {
+fn draw(session: Session) -> Piece {
+    const WIDTH: f64 = 360.;
+    let mut piece = Piece { width: WIDTH, ..Piece::default() };
     let local = session.local::<Local>();
-    let list = Memo::new(move |before: Option<&AddinList>| match read(session) {
-        Live::Ready(list) => list,
-        _ => before.cloned().unwrap_or_default(),
-    });
-    let ids = move || list.with(|list| list.addins.iter().map(|addin| addin.id.clone()).collect::<Vec<_>>());
-    let has = move |way: AddinWay| list.with(|list| list.routes.iter().any(|route| route.way == way));
-    let input = NodeRef::<leptos::html::Input>::new();
-    let refused = move || {
-        list.with(|list| {
-            list.routes
-                .iter()
-                .filter_map(|route| match &route.way {
-                    AddinWay::Refused { reason } => Some(reason.clone()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        })
-    };
-    view! {
-        <div class="dna-add-ins">
-            <Show when=move || list.with(|list| list.addins.is_empty())>
-                <p>"No add-ins yet. Browse for one to use its functions in your workbooks."</p>
-            </Show>
-            <ul data-dnacalc="add-ins"><For each=ids key=Clone::clone children=move |id| line(session, list, id)/></ul>
-            // XLLs are on offer too, so that choosing one says why a page cannot run it.
-            <input type="file" hidden=true accept=".xlam,.xla,.xll,.zip,.wasm" node_ref=input data-dnacalc="add-in-file"
-                on:change=move |event| crate::files::read(session, &event, move |read| match read {
-                    Ok(files) => for (name, bytes) in files { send(session, name, bytes) },
-                    Err(why) => local.said.set(Some(why)),
-                })/>
-            <button type="button" data-dnacalc="add-in-browse"
-                disabled=move || local.sending.get() || !(has(AddinWay::Browse) || has(AddinWay::Send))
-                on:click=move |_| if has(AddinWay::Browse) {
-                    ask(session, AddinCommand::Browse);
-                } else if let Some(input) = input.get_untracked() {
-                    input.click();
-                }>"Browse…"</button>
-            <p role="status" data-dnacalc="add-ins-notice">
-                {move || local.said.get().or_else(|| list.with(|list| list.notice.clone()))}
-            </p>
-            <ul class="dna-add-ins-refused">
-                {move || refused().into_iter().map(|why| view! { <li>{why}</li> }).collect_view()}
-            </ul>
-        </div>
+    let Live::Ready(list) = read(session) else { return piece };
+    let chosen = local.chosen.get();
+    let mut y;
+    if list.addins.is_empty() {
+        let none = "No add-ins yet. Browse for one to use its functions in your workbooks.";
+        y = piece.text("none", none, 0., 0., false, WIDTH).place.h + GAP;
+    } else {
+        const WIDTHS: [f64; 3] = [160., 80., 100.];
+        let mut x = 3.;
+        for (name, width) in ["Name", "Kind", "State"].into_iter().zip(WIDTHS) {
+            piece.text(name, name, x, 0., true, width);
+            x += width;
+        }
+        let rows = piece.put("list", Drawn::List { columns: WIDTHS.to_vec(), choose: Choose::One, marks: false }, 0., 14., WIDTH, 84.);
+        rows.items = list.addins.iter()
+            .map(|addin| vec![addin.label.clone(), kind(addin.kind).to_owned(), state(addin.state).to_owned()]).collect();
+        rows.row_marks = list.addins.iter()
+            .map(|addin| vec![("data-add-in".into(), addin.label.clone()), ("data-state".into(), format!("{:?}", addin.state))]).collect();
+        rows.value = Shown::Rows(list.addins.iter().position(|addin| Some(&addin.id) == chosen.as_ref()).into_iter().collect());
+        rows.marks = known("add-ins");
+        rows.marks.push(("aria-label".into(), "Add-ins".into()));
+        y = 98. + GAP;
     }
-    .into_any()
+    if let Some(addin) = list.addins.iter().find(|addin| Some(&addin.id) == chosen.as_ref()) {
+        let mut says = vec![addin.place.clone()];
+        says.extend(functions(&addin.features));
+        says.extend(addin.notes.iter().cloned());
+        let details = piece.text("details", &says.join("\n"), 0., y, false, WIDTH);
+        details.marks = vec![("data-details".into(), addin.label.clone())];
+        y += details.place.h + GAP;
+        if let Some(text) = &addin.approval {
+            let approval = piece.text("approval", text, 0., y, false, WIDTH);
+            approval.marks = known("add-in-approval");
+            y += approval.place.h + 3.;
+            piece.button("approve", "Load it", &mut 0., y).marks = known("add-in-approve");
+            y += BUTTON + GAP;
+        }
+        if let Some(text) = &addin.error {
+            let error = piece.text("error", text, 0., y, false, WIDTH);
+            error.marks = vec![("role".into(), "alert".into()), ("data-error".into(), addin.label.clone())];
+            y += error.place.h + GAP;
+        }
+        let mut x = 0.;
+        for (at, command) in addin.features.commands.iter().enumerate() {
+            // An Office Add-in's own label says what its button does.
+            let label = if addin.kind == AddinKind::Office { command.clone() } else { format!("Run {command}") };
+            if x > 0. && x + dna_forms::text_size(&label, false, None).0 + 12. > WIDTH {
+                (x, y) = (0., y + BUTTON + 3.);
+            }
+            let run = piece.button(format!("run{at}"), &label, &mut x, y);
+            run.marks = known("add-in-run");
+            run.marks.push(("data-command".into(), command.clone()));
+        }
+        if x > 0. {
+            y += BUTTON + GAP;
+        }
+    }
+    let mut x = 0.;
+    let offers = list.routes.iter().any(|route| matches!(route.way, AddinWay::Browse | AddinWay::Send));
+    let browse = piece.button("browse", "Browse…", &mut x, y);
+    browse.enabled = offers && !local.sending.get();
+    browse.marks = known("add-in-browse");
+    if let Some(addin) = list.addins.iter().find(|addin| Some(&addin.id) == chosen.as_ref()) {
+        let load = piece.button("load", if addin.state == AddinState::Loaded { "Unload" } else { "Load" }, &mut x, y);
+        load.enabled = !is_moving(addin.state);
+        load.marks = known("add-in-load");
+        let remove = piece.button("remove", "Remove", &mut x, y);
+        remove.enabled = removable(addin);
+        remove.marks = known("add-in-remove");
+    }
+    y += BUTTON + GAP;
+    let notice = local.said.get().or(list.notice).unwrap_or_default();
+    let notice = piece.text("notice", &notice, 0., y, false, WIDTH);
+    notice.marks = known("add-ins-notice");
+    notice.marks.push(("role".into(), "status".into()));
+    y += notice.place.h + 3.;
+    let refused: Vec<_> = list.routes.iter().filter_map(|route| match &route.way {
+        AddinWay::Refused { reason } => Some(reason.as_str()),
+        _ => None,
+    }).collect();
+    if !refused.is_empty() {
+        piece.text("refused", &refused.join("\n"), 0., y, false, WIDTH);
+    }
+    piece
+}
+
+/// The file chooser, out of sight. A window mounts it once.
+pub fn chooser(session: Session) -> impl IntoView {
+    let local = session.local::<Local>();
+    // XLLs are on offer too, so that choosing one says why a page cannot run it.
+    view! {
+        <input type="file" hidden=true accept=".xlam,.xla,.xll,.zip,.wasm" node_ref=local.chooser data-dnacalc="add-in-file"
+            on:change=move |event| crate::files::read(session, &event, move |read| match read {
+                Ok(files) => for (name, bytes) in files { send(session, name, bytes) },
+                Err(why) => local.said.set(Some(why)),
+            })/>
+    }
 }
 
 #[cfg(test)]

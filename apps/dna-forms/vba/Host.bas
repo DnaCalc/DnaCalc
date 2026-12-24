@@ -277,6 +277,7 @@ End Sub
 Public Sub SetItems(ByVal Name As String, ByVal Items As String)
     Dim X As MSForms.IOxControl, List As MSForms.ListBox, Drop As MSForms.ComboBox, Strip As MSForms.TabStrip
     Dim Rows() As String, Cells() As String, R As Long, C As Long, Palette As CalcFormsExtra.ColorPalette
+    Dim Grid() As Variant
     Set X = mForm.ControlByName(Name)
     mSetting = True
     If TypeOf X Is CalcFormsExtra.ColorPalette Then
@@ -290,19 +291,27 @@ Public Sub SetItems(ByVal Name As String, ByVal Items As String)
         Case oxControlListBox
             Set List = X
             List.Clear
-            For R = 0 To UBound(Rows)
-                Cells = Split(Rows(R), vbTab)
-                If UBound(Cells) < 0 Then List.AddItem "" Else List.AddItem Cells(0)
-                For C = 1 To UBound(Cells)
-                    List.List(R, C) = Cells(C)
-                Next C
-            Next R
+            If UBound(Rows) >= 0 Then
+                ' All at once: a list measures itself again for every row that AddItem adds.
+                ReDim Grid(0 To UBound(Rows), 0 To List.ColumnCount - 1)
+                For R = 0 To UBound(Rows)
+                    Cells = Split(Rows(R), vbTab)
+                    For C = 0 To List.ColumnCount - 1
+                        If C <= UBound(Cells) Then Grid(R, C) = Cells(C) Else Grid(R, C) = ""
+                    Next C
+                Next R
+                List.List = Grid
+            End If
         Case oxControlComboBox
             Set Drop = X
             Drop.Clear
-            For R = 0 To UBound(Rows)
-                Drop.AddItem Rows(R)
-            Next R
+            If UBound(Rows) >= 0 Then
+                ReDim Grid(0 To UBound(Rows), 0 To 0)
+                For R = 0 To UBound(Rows)
+                    Grid(R, 0) = Rows(R)
+                Next R
+                Drop.List = Grid
+            End If
         Case oxControlTabStrip
             Set Strip = X
             Strip.Tabs.Clear

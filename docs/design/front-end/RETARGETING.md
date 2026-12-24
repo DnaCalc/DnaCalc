@@ -59,7 +59,7 @@ Since 24 December 2026 the dialogs of `dna-kit` are CalcForms forms, on the owne
 - **Out:** `Event`s, what the person did. The owner answers with the next `Form`. There are no other calls, except to move the focus.
 - `runtime.rs` holds the one compiled CalcForms library of the page and finds the differences between two `Form`s. It knows no page. `view.rs`, with `web/own-forms.js` in `dna-calc-preview`, is the page's part: a canvas, the unseen elements for screen readers and tests, and the keys. A native window would replace those two.
 - The rules of a dialog stay in `dialog/model.rs`, its layout in `dialog/layout.rs`.
-- A `Kind::Hole` leaves a place for page elements of the owner, for what CalcForms has no control for yet. Each one is work that a second platform would have to do again, so they are to go.
+- What a dialog shows beside its fields, such as Sort's levels, the Name Manager's list or the sample in Format Cells, is a `Kind::Own` of its spec: a function that gives a `Piece` (`dialog/piece.rs`), which is controls at their places in points. The layout keeps room for it, and it hears the events of its own controls. No page elements stand in a form.
 
 ### The ribbon
 
@@ -97,9 +97,8 @@ All forms share one drawing surface, and a form that has not changed does not dr
 
 ### What still draws with page elements, in the order to move it
 
-1. The parts of dialogs that are a `Kind::Custom` in `dna-kit`, each a `Kind::Hole` of its form. Lists: Sort's levels, the Name Manager, the Scenario Manager, Error Checking, Find All, Add-ins, Apply Names, Remove Duplicates, Subtotal, Workbook Statistics and a settings file's notes. Texts and samples: the PivotTable filters' and sorts' field name, a filter's column, a value field's source, a link to copy, and Format Cells' samples and border picture. Symbol's table and the preview of Text to Columns.
-2. The view editor.
-3. Menus with boxes to type in, outside the ribbon.
+1. The view editor.
+2. Menus with boxes to type in, outside the ribbon.
 
 The formula bar and the Name Box stay the page's own text fields for now. A CalcForms field gets its keys through an unseen page field, and typing a formula, with input methods and dictation, is where a detour costs most and gains least.
 

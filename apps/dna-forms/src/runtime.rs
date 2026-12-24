@@ -255,7 +255,6 @@ impl Control {
 
     fn is_drawn(&self) -> bool {
         match self.kind {
-            Kind::Hole => false,
             Kind::Group => !self.caption.is_empty(),
             _ => true,
         }
@@ -291,7 +290,6 @@ impl Board {
         self.runtime.current.set(self.id);
         for control in form.controls.iter().filter(|control| control.is_drawn()) {
             let (kind, extra) = match &control.kind {
-                Kind::Hole => unreachable!("a hole is not drawn"),
                 Kind::Label { wrap } => ("Label", if *wrap { "wrap".to_owned() } else { String::new() }),
                 Kind::Group => ("Frame", String::new()),
                 Kind::Text { lines, secret, locked, most } => {
@@ -529,7 +527,7 @@ impl Board {
             return self.runtime.call("MarkRow", &[text(&control.id), whole(row)]).map(drop);
         }
         let value = match (&control.kind, &control.value) {
-            (Kind::Label { .. } | Kind::Group | Kind::Button { .. } | Kind::Spin | Kind::Hole | Kind::RibbonGroup, _) | (_, Value::None | Value::Number(_)) => return Ok(()),
+            (Kind::Label { .. } | Kind::Group | Kind::Button { .. } | Kind::Spin | Kind::RibbonGroup, _) | (_, Value::None | Value::Number(_)) => return Ok(()),
             (_, Value::Text(value)) => value.replace('\n', "\r\n"),
             (_, Value::Flag(value)) => value.map_or("", |value| if value { "1" } else { "0" }).to_owned(),
             (Kind::Drop | Kind::Tabs | Kind::List { choose: Choose::One, .. }, Value::Rows(rows)) => {
@@ -681,9 +679,6 @@ impl Board {
 
     fn focus_at(&mut self, id: &str, (start, length): (i32, i32)) -> Result<Vec<Event>> {
         self.choose()?;
-        if self.control(id).is_some_and(|control| control.kind == Kind::Hole) {
-            return Ok(vec![Event::EnteredHole { id: id.into(), forwards: true }]);
-        }
         self.runtime.call("Focus", &[text(id), whole(start), whole(length)])?;
         self.take()
     }
@@ -717,9 +712,6 @@ impl Board {
         let Some(target) = next.into_iter().find(|at| is_stop(*at)).map(|at| controls[at].clone()) else {
             return Ok(Vec::new());
         };
-        if target.kind == Kind::Hole {
-            return Ok(vec![Event::EnteredHole { id: target.id, forwards }]);
-        }
         self.focus(&target.id)
     }
 
@@ -733,6 +725,20 @@ impl Board {
     /// A key of the control with the focus. `kind` is `keydown` or `keyup`.
     pub fn key(&mut self, kind: &str, code: i16, shift: i16) -> Result<Vec<Event>> {
         const TAB: i16 = 9;
+        const ENTER: i16 = 13;
+        const SPACE: i16 = 32;
+        // CalcForms' own Enter always presses the default button, and Space no button. In a dialog of Windows both
+        // press the button that has the focus.
+        if matches!(code, ENTER | SPACE) && shift & 7 == 0
+            && let Some(id) = self.focused()?
+            && let Some(control) = self.form.controls.iter().find(|control| control.id == id && control.enabled)
+        {
+            match control.kind {
+                Kind::Button { .. } => return Ok(if kind == "keydown" { vec![Event::Pressed { id }] } else { Vec::new() }),
+                Kind::Toggle if code == ENTER => return self.key(kind, SPACE, shift),
+                _ => {}
+            }
+        }
         if code == TAB && shift & 6 == 0 {
             if kind != "keydown" {
                 return Ok(Vec::new());
@@ -1344,7 +1350,6 @@ fn kind_word(kind: &Kind) -> &'static str {
         Kind::Tabs => "tabs",
         Kind::RibbonButton { .. } => "ribbon",
         Kind::RibbonGroup => "ribbon-group",
-        Kind::Hole => "hole",
         Kind::Menu => "menu",
         Kind::Gallery { .. } => "gallery",
         Kind::Tree { .. } => "tree",
@@ -1407,7 +1412,6 @@ mod tests {
                     ..control("list", Kind::List { columns: vec![40.0, 40.0], choose: Choose::One, marks: false }, 9.0, 130.0, 100.0, 50.0)
                 },
                 Control { tab_stop: false, ..control("passed", Kind::Check, 200.0, 130.0, 60.0, 15.0) },
-                control("hole", Kind::Hole, 120.0, 130.0, 50.0, 50.0),
                 Control {
                     items: rows(&["red", "green"]),
                     value: Value::Rows(vec![1]),
@@ -1489,11 +1493,10 @@ mod tests {
         fewer.controls.retain(|control| control.id != "unseen");
         board.update(&fewer, look).unwrap();
         assert_eq!(board.selection().unwrap(), Some((4, 0)));
-        // The spin arrows take no focus; after the list comes the hole.
+        // The spin arrows take no focus; after the list comes the drop-down.
         board.focus("list").unwrap();
         assert_eq!(board.key("keydown", 40, 0).unwrap(), [Event::Changed { id: "list".into(), value: Value::Rows(vec![2]) }]);
-        assert_eq!(board.key("keydown", 9, 0).unwrap(), [Event::EnteredHole { id: "hole".into(), forwards: true }]);
-        board.focus_beside(Some("hole"), true).unwrap();
+        assert_eq!(board.key("keydown", 9, 0).unwrap(), []);
         assert_eq!(board.focused().unwrap().as_deref(), Some("drop"));
         assert_eq!(board.key("keydown", 38, 0).unwrap(), [Event::Changed { id: "drop".into(), value: Value::Rows(vec![0]) }]);
 
@@ -1600,6 +1603,55 @@ mod tests {
         time("half of the rows", &mut || board.update(&form, Look::default()).unwrap());
         form.controls[0].tree[3].checked = Some(true);
         time("one check", &mut || board.update(&form, Look::default()).unwrap());
+    }
+
+    #[test]
+    fn a_button_in_a_group_takes_the_focus_and_enter() {
+        let place = |x: f64| Place { x, y: 5.0, w: 40.0, h: 18.0 };
+        let inside = Control { caption: "Add".into(), parent: Some("own".into()), ..Control::new("own:add", Kind::Button { default: false }, place(5.0)) };
+        let form = Form {
+            title: "Group".into(), width: 200.0, height: 60.0,
+            controls: vec![
+                Control { caption: "Case".into(), ..Control::new("case", Kind::Check, place(100.0)) },
+                Control::new("own", Kind::Group, Place { x: 0.0, y: 0.0, w: 90.0, h: 40.0 }),
+                inside,
+                Control { caption: "OK".into(), ..Control::new("ok", Kind::Button { default: true }, place(150.0)) },
+            ],
+        };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        board.focus("case").unwrap();
+        board.focus("own:add").unwrap();
+        assert_eq!(board.focused().unwrap().as_deref(), Some("own:add"));
+        let pressed = || [Event::Pressed { id: "own:add".into() }];
+        assert_eq!(board.key("keydown", 13, 0).unwrap(), pressed());
+        assert_eq!(board.key("keyup", 13, 0).unwrap(), []);
+        assert_eq!(board.key("keydown", 32, 0).unwrap(), pressed());
+        assert_eq!(board.focused().unwrap().as_deref(), Some("own:add"));
+    }
+
+    #[test]
+    #[ignore = "a measurement"]
+    fn time_of_a_long_list() {
+        for count in [250, 1_000] {
+            let place = Place { x: 0.0, y: 0.0, w: 400.0, h: 90.0 };
+            let items = (0..count).map(|at| vec!["Sheet1".into(), format!("$A${at}"), "match".into(), String::new()]).collect();
+            let kind = Kind::List { columns: vec![60., 60., 100., 150.], choose: Choose::One, marks: false };
+            let list = Control { items, value: Value::Rows(Vec::new()), ..Control::new("list", kind, place) };
+            let mut form = Form { title: "List".into(), width: 400.0, height: 90.0, controls: vec![list] };
+            let time = |what: &str, run: &mut dyn FnMut()| {
+                let start = std::time::Instant::now();
+                run();
+                println!("{count} rows, {what}: {:?}", start.elapsed());
+            };
+            let mut board = None;
+            time("open", &mut || board = Some(Board::open(&form, Look::default()).unwrap()));
+            let mut board = board.unwrap();
+            time("drawing", &mut || drop(board.drawing().unwrap()));
+            time("described", &mut || drop(board.described().unwrap()));
+            form.controls[0].value = Value::Rows(vec![count - 1]);
+            time("the last row", &mut || board.update(&form, Look::default()).unwrap());
+            time("drawing", &mut || drop(board.drawing().unwrap()));
+        }
     }
 
     #[test]

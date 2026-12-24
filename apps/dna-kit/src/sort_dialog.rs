@@ -1,10 +1,12 @@
 //! The Classic Sort family uses published worksheet values and the shared review seam.
 
-use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::dialog::piece::{BOX, BUTTON, Piece, known, picked};
+use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
 use crate::{fill_lists, InputMode, Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key};
 use calc_skin::{Interest, ModelChange, Refusal, RowSort, SpecialCells, address, query};
 use dna_skin_runtime::client::Watch;
+use dna_forms::{Event, Kind as Drawn, Value as Shown};
 use leptos::prelude::*;
 
 pub const ASCENDING: &str = "classic.sort-ascending";
@@ -57,7 +59,6 @@ pub static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     act: review,
-    custom: sort_levels,
     commit: |_, _| Ok(Commit::Press(REVIEW)),
     done: Family::no_done,
     modal: true,
@@ -166,7 +167,7 @@ fn spec(_: &Target) -> Spec {
             label: "Sort",
             fields: vec![
                 Field::new(HEADER, "My data has &headers", Kind::Check),
-                Field::new(LEVELS, "", Kind::Custom),
+                Field::new(LEVELS, "", Kind::Own(&ROWS)),
                 Field::new(CASE_SENSITIVE, "&Case sensitive", Kind::Check),
             ],
         }],
@@ -213,121 +214,108 @@ fn review(session: Session, state: &State, field: FieldId) {
     }
 }
 
-fn sort_levels(session: Session, _: FieldId) -> AnyView {
-    let Some(target) = dialog::target(session) else {
-        return ().into_any();
-    };
-    let dialog = session.local::<SortDialog>();
+/// The columns of the range by their headings, or by their letters.
+fn labels(session: Session, target: &Target) -> Vec<String> {
     let Area(first, last) = target.areas[0];
-    let columns = last.3 - first.3 + 1;
-    let labels = Memo::new(move |_| {
-        let mut labels: Vec<_> = (first.3..=last.3)
-            .map(|column| format!("Column {}", address::column_letters(column)))
-            .collect();
-        if dialog::read(session, |state| state.flag(HEADER)) == Some(Some(true))
-            && let Some(watch) = dialog.headings.get()
-            && let Live::Ready(header) = session.read(watch)
-        {
-            for cell in header.body.cells {
-                if let Some(index) = cell.at.3.checked_sub(first.3)
-                    && let Some(label) = labels.get_mut(index as usize)
-                    && !cell.text.is_empty()
-                {
-                    *label = cell.text;
-                }
+    let mut labels: Vec<_> = (first.3..=last.3).map(|column| format!("Column {}", address::column_letters(column))).collect();
+    if dialog::read(session, |state| state.flag(HEADER)) == Some(Some(true))
+        && let Some(watch) = session.local::<SortDialog>().headings.get()
+        && let Live::Ready(header) = session.read(watch)
+    {
+        for cell in header.body.cells {
+            if let Some(index) = cell.at.3.checked_sub(first.3)
+                && let Some(label) = labels.get_mut(index as usize)
+                && !cell.text.is_empty()
+            {
+                *label = cell.text;
             }
         }
-        labels
-    });
-    let level_count = move || dialog.levels.with(Vec::len);
-    let full = move || level_count() >= columns.min(32) as usize;
-    view! {
-        <div class="dna-dialog-fields">
-            <span data-dnacalc="classic-sort-range">{crate::dialogs::absolute_area(target.areas[0])}</span>
-            <For each=move || 0..level_count() key=|index| *index
-                children=move |index| sort_level(session, dialog.levels, index, labels) />
-            <button type="button" data-dnacalc="classic-sort-add-level" disabled=full
-                on:keydown=keep_button_enter
-                on:click=move |_| dialog.levels.update(|levels| {
-                    if let Some(column) = (0..columns).find(|column| levels.iter().all(|level| level.sort.column != *column)) {
-                        levels.push(RowSort { column, descending: false }.into());
-                    }
-                })>"Add Level"</button>
-        </div>
-    }.into_any()
-}
-
-fn keep_button_enter(event: leptos::ev::KeyboardEvent) {
-    if event.key() == "Enter" {
-        event.stop_propagation();
     }
+    labels
 }
 
-fn sort_level(
-    session: Session,
-    levels: RwSignal<Vec<Level>>,
-    index: usize,
-    labels: Memo<Vec<String>>,
-) -> impl IntoView {
-    let key = move || levels.with(|levels| levels.get(index).map(|level| level.sort));
-    let lists = orders(session);
-    let order = {
-        let lists = lists.clone();
-        move || levels.with(|levels| levels.get(index).map_or_else(String::new, |level| {
-            match lists.iter().position(|list| !level.order.is_empty() && *list == level.order) {
-                Some(list) => format!("list-{list}"),
-                None if level.sort.descending => "descending".into(),
-                None => "ascending".into(),
+/// The columns that a level can sort by: those that no other level sorts by.
+fn free(levels: &[Level], index: usize, columns: usize) -> Vec<u32> {
+    let taken = |column: u32| levels.iter().enumerate().any(|(at, level)| at != index && level.sort.column == column);
+    (0..columns as u32).filter(|column| !taken(*column)).collect()
+}
+
+/// A line for each level: its column, its order and a button that removes it.
+static ROWS: Own = Own {
+    hear,
+    ..Own::drawn(|session| {
+        let mut piece = Piece::default();
+        let Some(target) = dialog::target(session) else { return piece };
+        let (labels, lists) = (labels(session, &target), orders(session));
+        let levels = session.local::<SortDialog>().levels.get();
+        piece.text("range", &crate::dialogs::absolute_area(target.areas[0]), 0., 0., false, 300.).marks = known("classic-sort-range");
+        let mut y = 18.;
+        for (index, level) in levels.iter().enumerate() {
+            let number = |mut marks: Vec<(String, String)>, label: &str| {
+                marks.push(("data-level".into(), (index + 1).to_string()));
+                marks.push(("aria-label".into(), label.into()));
+                marks
+            };
+            let by = if index == 0 { "Sort by" } else { "Then by" };
+            piece.text(format!("by{index}"), by, 0., y + 3., false, 60.);
+            let columns = free(&levels, index, labels.len());
+            let key = piece.put(format!("key{index}"), Drawn::Drop, 40., y, 130., BOX);
+            key.value = Shown::Rows(columns.iter().position(|column| *column == level.sort.column).into_iter().collect());
+            key.items = columns.iter().map(|column| vec![labels[*column as usize].clone()]).collect();
+            key.names = columns.iter().map(u32::to_string).collect();
+            key.marks = number(known("classic-sort-key"), by);
+            piece.text(format!("in{index}"), "Order", 180., y + 3., false, 40.);
+            let order = piece.put(format!("order{index}"), Drawn::Drop, 210., y, 110., BOX);
+            order.items = ["Ascending".to_owned(), "Descending".to_owned()].into_iter()
+                .chain(lists.iter().map(|list| list.join(", "))).map(|text| vec![text]).collect();
+            order.names = ["ascending".to_owned(), "descending".to_owned()].into_iter()
+                .chain((0..lists.len()).map(|list| format!("list-{list}"))).collect();
+            let chosen = match lists.iter().position(|list| !level.order.is_empty() && *list == level.order) {
+                Some(list) => list + 2,
+                None => usize::from(level.sort.descending),
+            };
+            order.value = Shown::Rows(vec![chosen]);
+            order.marks = number(known("classic-sort-order"), "Order");
+            let remove = piece.button(format!("remove{index}"), "Remove level", &mut 330., y - 1.);
+            remove.enabled = levels.len() > 1;
+            remove.marks = number(Vec::new(), &format!("Remove level {}", index + 1));
+            y += BUTTON + 4.;
+        }
+        let add = piece.button("add", "Add Level", &mut 0., y + 2.);
+        add.enabled = levels.len() < labels.len().min(32);
+        add.marks = known("classic-sort-add-level");
+        piece
+    })
+};
+
+fn hear(session: Session, event: &Event) {
+    let Some(target) = dialog::target(session) else { return };
+    let Area(first, last) = target.areas[0];
+    let columns = (last.3 - first.3 + 1) as usize;
+    let index = |id: &str, name: &str| id.strip_prefix(name)?.parse::<usize>().ok();
+    let lists = untrack(|| orders(session));
+    session.local::<SortDialog>().levels.update(|levels| match event {
+        Event::Pressed { id } if id == "add" => {
+            if let Some(column) = free(levels, levels.len(), columns).first() {
+                levels.push(RowSort { column: *column, descending: false }.into());
             }
-        }))
-    };
-    let choices: Vec<_> = lists.iter().enumerate()
-        .map(|(index, list)| view! { <option value=format!("list-{index}")>{list.join(", ")}</option> })
-        .collect();
-    view! {
-        <div class="dna-sort-level">
-            <label>{if index == 0 { "Sort by" } else { "Then by" }}
-                <select data-dnacalc="classic-sort-key"
-                    prop:value=move || key().map_or_else(String::new, |key| key.column.to_string())
-                    on:change=move |event| {
-                        if let Ok(column) = event_target_value(&event).parse::<u32>() {
-                            levels.update(|levels| {
-                                if let Some(key) = levels.get_mut(index) {
-                                    key.sort.column = column;
-                                }
-                            });
-                        }
-                    }>
-                    {move || labels.get().into_iter().enumerate().map(|(column, label)| view! {
-                        <option value=column.to_string()
-                            selected=move || key().is_some_and(|key| key.column as usize == column)
-                            disabled=move || levels.with(|levels| levels.iter().enumerate()
-                                .any(|(i, key)| i != index && key.sort.column as usize == column))>{label}</option>
-                    }).collect_view()}
-                </select>
-            </label>
-            <label>"Order"
-                <select data-dnacalc="classic-sort-order" prop:value=order
-                    on:change=move |event| levels.update(|levels| {
-                        if let Some(key) = levels.get_mut(index) {
-                            let chosen = event_target_value(&event);
-                            key.sort.descending = chosen == "descending";
-                            key.order = chosen.strip_prefix("list-").and_then(|list| lists.get(list.parse::<usize>().ok()?).cloned())
-                                .unwrap_or_default();
-                        }
-                    })>
-                    <option value="ascending">"Ascending"</option>
-                    <option value="descending">"Descending"</option>
-                    {choices}
-                </select>
-            </label>
-            <button type="button" disabled=move || levels.with(|levels| levels.len() < 2)
-                on:keydown=keep_button_enter
-                on:click=move |_| levels.update(|levels| {
-                    if levels.len() > 1 && index < levels.len() {
-                        levels.remove(index);
-                    }
-                })>"Remove level"</button>
-        </div>
-    }
+        }
+        Event::Pressed { id } => {
+            if let Some(index) = index(id, "remove").filter(|index| levels.len() > 1 && *index < levels.len()) {
+                levels.remove(index);
+            }
+        }
+        _ => {
+            let Some((id, row)) = picked(event) else { return };
+            if let Some(index) = index(id, "key") {
+                let column = free(levels, index, columns).get(row).copied();
+                if let Some((level, column)) = levels.get_mut(index).zip(column) {
+                    level.sort.column = column;
+                }
+            } else if let Some(level) = index(id, "order").and_then(|index| levels.get_mut(index)) {
+                level.sort.descending = row == 1;
+                level.order = row.checked_sub(2).and_then(|list| lists.get(list).cloned()).unwrap_or_default();
+            }
+        }
+    });
 }

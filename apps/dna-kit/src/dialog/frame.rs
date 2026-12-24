@@ -5,14 +5,13 @@
 //! element, the tab strip, the access keys, Enter and Escape, the alert line and the probe.
 //! A session shows one dialog at a time, as Excel does.
 
-use super::model::{Field, FieldId, Focus, KeyAction, Spec, State, Value, caption};
+use super::model::{FieldId, Focus, KeyAction, Spec, State, Value, caption};
 use crate::session::DraftInsertion;
 use crate::{Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{Batch, Change, ModelChange, Operation, Revision, SourceRef, WorkbookId};
 use dna_skin_runtime::commands::KeyInput;
 use leptos::prelude::*;
-use leptos::wasm_bindgen::JsCast;
 
 pub const ACCEPT: &str = "dialog.accept";
 pub const CANCEL: &str = "dialog.cancel";
@@ -137,8 +136,6 @@ pub struct Family {
     /// After a button's press: what it does with the session, as Find Next and Go To's
     /// Special do. It is given the dialog as the press left it.
     pub act: fn(Session, &State, FieldId),
-    /// Draws a [`Kind::Custom`] field.
-    pub custom: fn(Session, FieldId) -> AnyView,
     pub commit: fn(&State, &Target) -> Result<Commit, String>,
     /// Runs after OK closed the dialog, with what it committed.
     pub done: fn(Session, &Target, &Commit),
@@ -157,9 +154,6 @@ impl Family {
         true
     }
     pub fn unlinked(_: &mut State, _: FieldId) {}
-    pub fn no_custom(_: Session, _: FieldId) -> AnyView {
-        ().into_any()
-    }
     pub fn no_act(_: Session, _: &State, _: FieldId) {}
     pub fn no_done(_: Session, _: &Target, _: &Commit) {}
 }
@@ -633,68 +627,6 @@ fn mount_where(session: Session, modal: bool) -> impl IntoView {
     move || shown.get().and_then(|_| host.family()).map(|family| frame(session, host, family))
 }
 
-/// A caption with its access key underlined.
-fn marked(text: &str) -> impl IntoView {
-    let (plain, key) = caption(text);
-    let at = key.and_then(|_| {
-        // The mark is before the first unescaped ampersand's letter.
-        let mut index = 0;
-        let mut letters = text.chars().peekable();
-        while let Some(letter) = letters.next() {
-            if letter == '&' {
-                match letters.next() {
-                    Some('&') => index += 1,
-                    Some(_) => return Some(index),
-                    None => return None,
-                }
-            } else {
-                index += 1;
-            }
-        }
-        None
-    });
-    match at {
-        Some(at) => {
-            let letters: Vec<char> = plain.chars().collect();
-            let before: String = letters[..at].iter().collect();
-            let key: String = letters[at..=at].iter().collect();
-            let after: String = letters[at + 1..].iter().collect();
-            view! { <span class="dna-dialog-caption">{before}<u>{key}</u>{after}</span> }.into_any()
-        }
-        None => view! { <span class="dna-dialog-caption">{plain}</span> }.into_any(),
-    }
-}
-
-pub(super) fn key_input(event: &leptos::ev::KeyboardEvent) -> KeyInput {
-    KeyInput {
-        key: event.key(),
-        ctrl: event.ctrl_key(),
-        alt: event.alt_key(),
-        shift: event.shift_key(),
-        meta: event.meta_key(),
-        alt_graph: event.get_modifier_state("AltGraph"),
-        composing: event.is_composing(),
-    }
-}
-
-pub(super) fn focus_of(event: &leptos::ev::KeyboardEvent, state: &State) -> Focus {
-    let Some(element) = event.target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok()) else {
-        return Focus::Frame;
-    };
-    if element.get_attribute("role").as_deref() == Some("tab") {
-        return Focus::Tabs;
-    }
-    let named = element
-        .closest("[data-field]")
-        .ok()
-        .flatten()
-        .and_then(|field| field.get_attribute("data-field"));
-    match named.and_then(|name| state.field(&name).map(|field| field.id)) {
-        Some(id) => Focus::Field(id),
-        None => Focus::Frame,
-    }
-}
-
 fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
     if family.modal {
         super::show_modal(host.element);
@@ -758,15 +690,3 @@ pub const STANDARD_COLORS: [(&str, &str); 12] = [
     ("002060", "Dark Blue"),
     ("7030A0", "Purple"),
 ];
-
-/// A field that its family draws: a preview, a table or a diagram.
-pub(super) fn custom(session: Session, host: Host, family: &'static Family, field: Field) -> AnyView {
-    let id = field.id;
-    let hidden = move || !host.state.with(|state| state.as_ref().is_some_and(|state| (family.shown)(state, id)));
-    view! {
-        <div class="dna-dialog-field dna-dialog-custom" data-field=id hidden=hidden>
-            {(!field.label.is_empty()).then(|| marked(field.label))}
-            {(family.custom)(session, id)}
-        </div>
-    }.into_any()
-}
