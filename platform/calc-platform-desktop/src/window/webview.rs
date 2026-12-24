@@ -61,6 +61,7 @@ pub struct WebView {
     title: RefCell<Option<Handler>>,
     clipboard: RefCell<Option<String>>,
     downloads: RefCell<Option<PathBuf>>,
+    ground: RefCell<Option<[u8; 3]>>,
 }
 
 impl WebView {
@@ -80,6 +81,7 @@ impl WebView {
             title: RefCell::default(),
             clipboard: RefCell::default(),
             downloads: RefCell::default(),
+            ground: RefCell::default(),
         })
     }
 
@@ -92,6 +94,11 @@ impl WebView {
     pub fn allow_clipboard_read(&self, origin: &str) -> Result<(), String> {
         *self.clipboard.borrow_mut() = Some(origin.to_owned());
         Ok(())
+    }
+
+    /// The color that shows until the page has drawn something.
+    pub fn start_on(&self, color: [u8; 3]) {
+        *self.ground.borrow_mut() = Some(color);
     }
 
     /// Runs `source` in the page before its own scripts.
@@ -159,6 +166,9 @@ impl WebView {
         let origin = page_origin(url);
         let mut context = self.context.borrow_mut();
         let mut builder = WebViewBuilder::new_with_web_context(&mut context).with_url(url).with_clipboard(true);
+        if let Some([red, green, blue]) = self.ground.take() {
+            builder = builder.with_background_color((red, green, blue, 255));
+        }
         for script in self.scripts.borrow_mut().drain(..) {
             builder = builder.with_initialization_script(script);
         }

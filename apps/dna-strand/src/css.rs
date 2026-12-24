@@ -138,7 +138,11 @@ pub fn inline_style(theme: Theme, density: Density) -> String {
 }
 
 fn declarations(theme: Theme, density: Density, scheme: bool) -> String {
-    let tokens = theme.tokens();
+    declarations_of(theme, &theme.tokens(), density, scheme)
+}
+
+/// As [`declarations`], with colors of its own on the theme.
+pub(crate) fn declarations_of(theme: Theme, tokens: &crate::theme::ThemeTokens, density: Density, scheme: bool) -> String {
     let mut out = String::new();
     if scheme {
         let dark = matches!(theme, Theme::CockpitDark);
@@ -148,7 +152,7 @@ fn declarations(theme: Theme, density: Density, scheme: bool) -> String {
         ));
     }
     for name in PROPERTY_ORDER {
-        let value = property_value(name, theme, &tokens, density);
+        let value = property_value(name, theme, tokens, density);
         out.push_str(&format!("  --dna-{name}: {value};\n"));
     }
     out
