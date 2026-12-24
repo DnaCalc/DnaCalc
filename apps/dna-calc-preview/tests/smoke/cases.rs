@@ -2209,7 +2209,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "25000 inspected · 126 match · 0 undetermined",
             ),
             Check::TextContains("[data-inspector='trace-result']", "128450"),
-            Check::Absent("[data-inspector-dock]"),
+            Check::Rendered("[data-inspector-dock='bottom']", true),
         ],
     },
     Case {
@@ -2292,7 +2292,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "[data-inspector='saved-formula']",
                 "2401300",
             )),
-            Action::Click("[data-command='calc.calculate']"),
+            // F9: beside the grid the panel has no Calculate button of the window's bar.
+            Action::KeyChord("", "\u{e039}"),
             Action::WaitWorkbook(Check::TextContains(
                 "[data-inspector='issues-count']",
                 "1 error",
