@@ -726,6 +726,11 @@ fn anchored_positions(
     Some(GridTimes { times: grid, last })
 }
 
+/// Whether the steps between two times are too many for a 32-bit count.
+fn is_far(pair: &[f64], step: f64) -> bool {
+    (pair[1] - pair[0]) / step >= 2f64.powi(31)
+}
+
 /// The slot of each time, counted from the first one. A time that shares a slot leaves the count at
 /// the time before it.
 fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
@@ -733,6 +738,11 @@ fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
     let mut anchor = times[0];
     for i in 1..times.len() {
         let steps = (times[i] - anchor) / step;
+        if is_far(&times[i - 1..=i], step) {
+            positions.push(positions[i - 1] + 1);
+            anchor = times[i];
+            continue;
+        }
         // A million missing slots are more than the missing readings allowed in any column.
         if steps > 1_000_000.0 {
             return fail(WorksheetErrorCode::Num);
@@ -781,9 +791,10 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
     if y.len() < 2 {
         return fail(WorksheetErrorCode::Div0);
     }
-    // Times past the double range (Excel's NaN bits) are in no order.
-    if t.iter().any(|time| time.is_nan()) {
-        return fail(WorksheetErrorCode::Num);
+    // A time past the double range (Excel's NaN bits) is in no order. At the end of the timeline it
+    // is only too far away; elsewhere it leaves the others without a step.
+    if let Some(first) = t.iter().position(|time| time.is_nan()) {
+        return fail(if first + 1 == t.len() { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
     }
     let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -794,6 +805,20 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
     }
     let intervals: Vec<_> = times.windows(2).map(|p| p[1] - p[0]).collect();
     let (step, slotting) = timeline_step(&intervals)?;
+    // Excel counts a gap of 2^31 steps or more as one step, when most gaps are ordinary ones. A time
+    // so far away that a step back from it is lost in rounding is #DIV/0!.
+    let far = times.windows(2).filter(|pair| is_far(pair, step)).count();
+    let slotting = if far > 0 {
+        if 2 * far >= intervals.len() {
+            return fail(WorksheetErrorCode::Num);
+        }
+        if times.windows(2).any(|pair| is_far(pair, step) && pair[1] - step == pair[1]) {
+            return fail(WorksheetErrorCode::Div0);
+        }
+        Slotting::Walk
+    } else {
+        slotting
+    };
     let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
     let mut positions = walked_positions(&times, step)?;
     // A step that not every interval is close to needs a run of times that fit it.
@@ -859,7 +884,9 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
         }
         completed.push(after);
     }
-    Ok(Series { calendar, values: completed, first: times[0], last, step })
+    // The first slot, measured back from the last time over gaps that count as one step.
+    let first = if far > 0 { last - (count - 1) as f64 * step } else { times[0] };
+    Ok(Series { calendar, values: completed, first, last, step })
 }
 
 /// TwoSum retains the addition's rounding residue. Final extrapolation is
