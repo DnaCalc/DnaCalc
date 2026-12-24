@@ -1,8 +1,10 @@
 use super::*;
 
 // Field flag, saved item type, Excel caption, aggregation.
-type CustomSubtotal = (&'static str, &'static str, &'static str, &'static str);
-const CUSTOM_SUBTOTALS: [CustomSubtotal; 11] = [
+/// The flag of a chosen subtotal in a field's attributes, its kind among the field's items, its name in a caption and
+/// its function.
+pub(super) type CustomSubtotal = (&'static str, &'static str, &'static str, &'static str);
+pub(super) const CUSTOM_SUBTOTALS: [CustomSubtotal; 11] = [
     ("sumSubtotal", "sum", "Sum", "sum"),
     ("countASubtotal", "countA", "Count", "count"),
     ("avgSubtotal", "avg", "Average", "average"),
@@ -1821,7 +1823,7 @@ pub(super) fn render_axes(
             .map(String::as_str)
             .unwrap_or("Row Labels")
     } else {
-        &cache.fields[row].name
+        super::render::field_name(table, cache, row)
     };
     let grand_caption = table
         .attributes
@@ -1854,7 +1856,7 @@ pub(super) fn render_axes(
                         .map(String::as_str)
                         .unwrap_or("Values")
                 } else {
-                    &cache.fields[field].name
+                    super::render::field_name(table, cache, field)
                 };
                 cells.insert((row_header, level as u32), plain_text(label));
             }
@@ -1871,7 +1873,7 @@ pub(super) fn render_axes(
         if root_only { /* The axis root has no row label. */
         } else if custom && form != Form::Compact {
             for (level, &field) in row_fields.iter().enumerate() {
-                cells.insert((0, level as u32), plain_text(&cache.fields[field].name));
+                cells.insert((0, level as u32), plain_text(super::render::field_name(table, cache, field)));
             }
         } else {
             cells.insert((0, 0), plain_text(row_caption));
@@ -1892,7 +1894,7 @@ pub(super) fn render_axes(
                         .iter()
                         .find_map(|level| level.field)
                         .expect("column axis has a source field");
-                    &cache.fields[field].name
+                    super::render::field_name(table, cache, field)
                 }
             });
         cells.insert((0, label_width), plain_text(column_caption));
@@ -1907,7 +1909,7 @@ pub(super) fn render_axes(
                             .map(String::as_str)
                             .unwrap_or("Values")
                     },
-                    |field| cache.fields[field].name.as_str(),
+                    |field| super::render::field_name(table, cache, field),
                 );
                 cells.insert((0, label_width + depth as u32), plain_text(name));
             }
