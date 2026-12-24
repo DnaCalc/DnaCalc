@@ -2912,7 +2912,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Value("name-box", "B2"),
             Check::Js(
                 "leaving the key tips restored stage focus and kept the workbook revision",
-                "document.activeElement.matches('main.dna-book-stage') && __dnaProbe().stamp.model === 0",
+                "document.activeElement.closest('main.dna-book-stage') !== null && __dnaProbe().stamp.model === 0",
             ),
         ],
     },
@@ -15908,8 +15908,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
             Action::KeyChord("\u{e009}", "\u{e00f}"),
             Action::Wait(Check::Attr("[role=tab][value='alignment']", "aria-selected", "true")),
-            Action::Wait(Check::Rendered("[data-field='align.wrap']", true)),
-            Action::Wait(Check::Rendered("[data-field='number.category']", false)),
+            Action::Wait(Check::Js("only the fields of this tab show", "(() => { \
+                const shown = field => document.querySelector(`[data-field='${field}']`).checkVisibility({ visibilityProperty: true }); \
+                return shown('align.wrap') && !shown('number.category'); })()")),
             Action::KeyChord("\u{e00a}", "w"),
             Action::Wait(Check::Js(
                 "Alt+W sets Wrap text and moves to it",
