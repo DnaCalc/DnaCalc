@@ -6,7 +6,7 @@
 #   migration/linux-addins.sh test  [exceldna|xloil]   run the tests that a plain `cargo test` leaves out
 #
 # LINUX_ADDINS (default ~/work/linux-addins) keeps the sources, the builds and env.sh, which has the variables that the
-# tests read. It needs git, g++, cargo and, for xlOil, Python with its headers and numpy. .NET is fetched when it is not there.
+# tests read, and packages/, what an add-in author needs. It needs git, g++, cargo and, for xlOil, Python with its headers and numpy. .NET is fetched when it is not there.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
@@ -74,26 +74,41 @@ END
   if [ -x "$WORK/dotnet/dotnet" ]; then echo "export DOTNET_ROOT=$WORK/dotnet PATH=$WORK/dotnet:\$PATH" >> "$WORK/env.sh"; fi
 }
 
+# What an add-in author needs: the two NuGet packages, xlOil's folder for this Python, and our samples ready to load.
+pack() {
+  local to=$WORK/packages
+  rm -rf "$to"
+  mkdir -p "$to/samples"
+  cp "$WORK"/exceldna-build/nupkg/*.nupkg "$to/"
+  tar -czf "$to/xloil-python-$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')-linux-$(uname -m).tar.gz" \
+    --exclude=__pycache__ --transform 's/^kit/xloil/' -C "$WORK/xloil-build" kit
+  awk -F'\t' '$2 == "built" { print $3 }' "$WORK/exceldna-build/samples/build.tsv" | while read -r xll; do cp "$xll" "$to/samples/"; done
+}
+
 # Each of these starts .NET or Python in its own process, and both live until the process ends: one test file at a time.
-run() { cargo test "$@" -- --ignored --test-threads=1; }
+run() { tests "$@" -- --ignored --test-threads=1; }
+
+# A failure doesn't keep the other tests from running.
+failed=0
+tests() { cargo test "$@" || failed=1; }
 
 test_exceldna() {
   run -p calc-xll-host --test exceldna_linux --test exceldna_linux_options
   run -p calc-addin-host --test exceldna_linux --test exceldna_linux_rtd
-  cargo test -p calc-addin-host --test exceldna_linux_samples -- --ignored --exact samples --nocapture
-  cargo test -p dnacalc -- --ignored --test-threads=1 --skip xloil excel_dna
-  cargo test -p dna-calc-desktop -- --ignored --test-threads=1 --skip xloil excel_dna
+  tests -p calc-addin-host --test exceldna_linux_samples -- --ignored --exact samples --nocapture
+  tests -p dnacalc -- --ignored --test-threads=1 --skip xloil excel_dna
+  tests -p dna-calc-desktop -- --ignored --test-threads=1 --skip xloil excel_dna
 }
 
 test_xloil() {
   run -p calc-xll-host --test xloil_linux
-  cargo test -p dnacalc --test cli -- --ignored python_file
-  cargo test -p dna-calc-desktop -- --ignored python
+  tests -p dnacalc --test cli -- --ignored python_file
+  tests -p dna-calc-desktop -- --ignored python
   run -p calc-addin-host --test xloil_plugins_linux --test xloil_python_linux --test xloil_python_ini_linux --test xloil_ini_search_linux
 }
 
 # One workbook with functions of both.
-test_both() { cargo test -p dnacalc --test cli -- --ignored excel_dna_and_xloil; }
+test_both() { tests -p dnacalc --test cli -- --ignored excel_dna_and_xloil; }
 
 what=${2:-all}
 case "${1:-}-$what" in build-all | build-exceldna | build-xloil | test-all | test-exceldna | test-xloil) ;; *) sed -n '2,12p' "$0"; exit 2 ;; esac
@@ -101,4 +116,10 @@ if [ "$1" = test ]; then . "$WORK/env.sh"; cd "$REPO"; fi
 for part in exceldna xloil; do
   if [ "$what" = all ] || [ "$what" = $part ]; then "$1_$part"; fi
 done
-if [ "$1" = build ]; then write_env; elif [ "$what" = all ]; then test_both; fi
+if [ "$1" = build ]; then
+  write_env
+  if [ "$what" = all ]; then pack; fi
+elif [ "$what" = all ]; then
+  test_both
+fi
+exit $failed
