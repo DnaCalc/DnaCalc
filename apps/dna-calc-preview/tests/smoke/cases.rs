@@ -26208,7 +26208,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("arrange-views", "Rates")),
             Action::Click("[data-command='arrange.apply']"),
             Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
-            Action::Click("[data-command='view.custom.rates']"),
+            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
+            Action::Click("[data-node='views.custom.rates']"),
             Action::Wait(Check::Js("the window is on Rates", "__dnaProbe().view === 'custom.rates'")),
             // A name made of another name, and a constant array, with no cell behind either.
             Action::Wait(Check::Text("[data-page-part=tax] output", "15")),
