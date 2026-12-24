@@ -72,6 +72,8 @@ impl Default for Suggesting {
 
 impl Held {
     pub(super) fn known(&self) -> Vec<&ViewManifest> {
+        // DNA Calc's own views are not among them: a workbook brings and takes views of the installation and
+        // of the person only.
         let bundled = self.deployment.as_ref().ok().and_then(Option::as_ref).map_or(&[][..], |given| &given.bundled_views);
         let own = self.settings.current().map_or(&[][..], |own| &own.views);
         bundled.iter().chain(own).collect()

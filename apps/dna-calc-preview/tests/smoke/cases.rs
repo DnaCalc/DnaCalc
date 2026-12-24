@@ -23504,6 +23504,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "8\u{e004}"),
             Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
             Action::Wait(Check::Text("[data-cell=B2]", "8")),
+            // A typed header renames its column, and an emptied one gets a name of its own.
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "Item\u{e007}"),
+            Action::WaitWorkbook(Check::TextContains("[data-cell=B1]", "Item2")),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "\u{e017}"),
+            Action::WaitWorkbook(Check::TextContains("[data-cell=B1]", "Column1")),
+            // A formula beside the table joins it and fills its column.
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "=ROW()\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C4]", "4")),
+            Action::Wait(Check::Text("[data-cell=C2]", "2")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A5]", "c")],
     },
@@ -26356,10 +26368,61 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=column-entry-list]"),
         ],
     },
+    // dc-1eqyi: one of DNA Calc's own views is changed in place, put back, and copied under a new name.
+    Case {
+        name: "The Model map is changed in place, Undo customization puts it back, and a copy of it is a view of its own",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.map']"),
+            Action::Wait(Check::Js("the Model map is on show", "window.__dnaProbe().view === 'map' && !!document.querySelector('[data-dnacalc=model-map]')")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Click("[data-node='views.edit']"),
+            Action::Wait(Check::Js("three of its five tools are taken out by hand", r#"(() => {
+                const field = document.querySelector('[data-dnacalc=skin-source]');
+                const view = JSON.parse(field.value);
+                const tools = view.chrome.toolbars[0].items;
+                if (view.id !== 'map' || view.stage.block !== 'model-map' || tools.length !== 5) return false;
+                view.chrome.toolbars[0].items = tools.slice(0, 2);
+                field.value = JSON.stringify(view);
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            })()"#)),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the person's Model map stands in its place, once, with two tools and the same work area",
+                "window.__dnaProbe().view === 'map' && !!document.querySelector('[data-dnacalc=custom-view] [data-dnacalc=model-map]') \
+                 && document.querySelectorAll('[data-dnacalc=toolbar] button').length === 2 \
+                 && window.__dnaProbe().arrangement.views.filter(id => id === 'map').length === 1")),
+            // The work area's commands hold in the person's version.
+            Action::Click("[data-dnacalc=toolbar] [data-command='map.drill']"),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Click("[data-node='views.undo']"),
+            Action::Wait(Check::Js("the Model map is as it came",
+                "window.__dnaProbe().view === 'map' && !document.querySelector('[data-dnacalc=custom-view]') && !!document.querySelector('[data-dnacalc=model-map]') \
+                 && !!document.querySelector(\"[data-command='map.inventory']\")")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Click("[data-node='views.copy']"),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the copy is a view of its own with the map's work area and five tools",
+                "window.__dnaProbe().view === 'custom.model-map-copy' && !!document.querySelector('[data-dnacalc=custom-view] [data-dnacalc=model-map]') \
+                 && document.querySelectorAll('[data-dnacalc=toolbar] button').length === 5")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 690;
+const DIALOG_CASES: usize = 691;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30981,4 +31044,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("board-and-row-panel", 687),
     dialog_single_case("classic-editor-in-turn", 688),
     dialog_single_case("classic-list-in-turn", 689),
+    dialog_single_case("customized-map", 690),
 ];

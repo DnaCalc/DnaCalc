@@ -240,15 +240,19 @@ impl Studio {
             .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": "string" }))),
             ViewCommand::global(EDIT_VIEW, "Edit this view", &[], move |invocation| {
                 let view = invocation.args.as_str().map_or_else(|| untrack(|| session.view()), |id| ViewId(id.into()));
-                let document = untrack(|| session.view_document(&view))
+                // A view of DNA Calc's own that nobody changed yet starts from what it is as it came.
+                let document = untrack(|| session.view_document(&view)).map(|document| document.source.clone())
+                    .or_else(|| arrange::as_it_came(session, &view))
                     .ok_or_else(|| format!("{} is part of DNA Calc and has no document to edit", untrack(|| session.view_name(&view))))?;
-                self.open(write_view(&document.source));
+                self.open(write_view(&document));
                 Ok(())
             })
             .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": ["null", "string"] }))),
             ViewCommand::global(COPY_VIEW, "New view that starts as this view", &[], move |_| {
                 let view = untrack(|| session.view());
-                let Some(document) = untrack(|| session.view_document(&view)) else {
+                let document = untrack(|| session.view_document(&view)).map(|document| document.source.clone())
+                    .or_else(|| arrange::as_it_came(session, &view));
+                let Some(document) = document else {
                     // The grid with its ribbon is a starting point already. The other views that came with
                     // DNA Calc have no document yet.
                     if view.0 == calc_skin::Arrangement::CLASSIC {
@@ -257,7 +261,7 @@ impl Studio {
                     }
                     return Err(format!("{} cannot be copied yet", untrack(|| session.view_name(&view))).into());
                 };
-                let mut copy = document.source.clone();
+                let mut copy = document;
                 copy.name = format!("{} copy", copy.name);
                 copy.id = arrange::free_view_id(session, &starters::wanted_id(&copy.name).0)?;
                 self.open(write_view(&copy));

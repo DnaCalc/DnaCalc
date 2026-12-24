@@ -58,7 +58,7 @@ fn deployment(arrangement: Arrangement, locked: bool) -> Result<Option<Deploymen
         revision: "1".into(),
         arrangement: Some(arrangement),
         locked,
-        bundled_views: Vec::new(),
+        bundled_views: Vec::new(), built_in: Vec::new(),
     }))
 }
 
