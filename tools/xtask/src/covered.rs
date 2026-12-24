@@ -4,8 +4,9 @@
 //!
 //! Cargo calls the compiler for this workspace's packages through a wrapper, which is this launcher again
 //! ([`as_compiler`]): it adds the compiler's own coverage pass for the two crates, whose counters
-//! `smart_fuzz::cover` reads. The pass works with the stable compiler. Only Linux builds are covered; elsewhere
-//! the fuzzer runs without counters.
+//! `smart_fuzz::cover` reads. The pass works with the stable compiler. Linux and Mac builds are covered;
+//! elsewhere the fuzzer runs without counters. The Mac's is untried: on Linux the compiler was seen to write the
+//! same counters and the same call for `aarch64-apple-darwin`, but nobody has linked them.
 use crate::cargo::Workspace;
 use crate::harness;
 use std::process::{Command, ExitCode};
@@ -56,7 +57,7 @@ pub fn run(args: &[String]) -> ExitCode {
         .and_then(|cwd| Workspace::load(&cwd))
         .and_then(|ws| {
             let mut environment = Vec::new();
-            if cfg!(target_os = "linux") {
+            if cfg!(any(target_os = "linux", target_os = "macos")) {
                 let launcher = std::env::current_exe().map_err(|e| e.to_string())?;
                 environment = vec![
                     ("RUSTC_WORKSPACE_WRAPPER", launcher.into_os_string()),

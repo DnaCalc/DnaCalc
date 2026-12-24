@@ -53,6 +53,9 @@ The 220 recorded Excel answers with scalar arguments that the default build miss
 machine (stock take of 2026-12-24): the AMD model gives all 220, the Intel model gives the Intel
 processor's answer on 219 (the other is EXP(`3fe9beba0a17700e`)).
 
+An emulated ARM processor and x86-64 gave the same bits on 52,409 questions the fuzzer chose, under each choice below, and on the 222 where
+Intel and AMD differ (2026-12-24). A real one is untried: [MAC_PLAN.md](../plan/MAC_PLAN.md), section 4.
+
 ## A choice at run time
 
 Govert, 2026-12-06: the software version can run as Intel or as AMD, "for the calcfunc as library

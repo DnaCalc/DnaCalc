@@ -21,7 +21,7 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
 
 1. **It sees which code a call reaches.** The program is built with one counter for each of the 110,507 places in
    CalcFunc and CalcFml where the code can go one way or another (LLVM's inline counters, set by the launcher in
-   `tools/xtask/src/covered.rs`, stable Rust, Linux). The places a call reaches, how often in eight steps, and the
+   `tools/xtask/src/covered.rs`, stable Rust, Linux; the Mac's build is untried). The places a call reaches, how often in eight steps, and the
    kind of its answer are the call's behaviours. This holds for every function and needs no marks in the code.
 2. **A behaviour is settled only when Excel has agreed on a case that shows it.** The few cases that settle something
    are kept with Excel's answer. Each visit first judges them with today's code: changed code shows as
@@ -131,6 +131,16 @@ this says nothing of what Excel does and neither build knows.
   no answer. So traits help with what is narrow, not with what any everyday call shows.
 
 This covers 105 functions, mostly numeric, financial and date functions. It says nothing of text and tables.
+
+## The same questions on two machines
+
+Without Excel, `cargo xtask fuzz smart questions --out Q.jsonl` writes what the fuzzer would ask of every function, each for the settings
+Default, Amd and Intel. `fuzz smart answer < Q.jsonl > A.jsonl` answers them on any machine, and `fuzz smart same Q.jsonl A.jsonl B.jsonl`
+lists where two machines differ in any bit; a difference under Amd or Intel is an error. On 24 December 2026 an emulated ARM build and an x86-64 one
+gave the same bits on 52,409 questions ([MAC_PLAN.md](../plan/MAC_PLAN.md), section 4).
+
+An Excel that no program of ours reaches, such as Excel for Mac, can be asked with a workbook: `cargo xtask cells book`
+(`tools/arm-batch/README.md`).
 
 ## Other regions
 

@@ -9,8 +9,7 @@ use calc_skin::grid::{Area, Direction, Key, Sheet};
 use css_text::CssText;
 use calc_skin::{metrics::GridMetrics, worksheet_metrics};
 use calc_skin::{
-    Batch, BorderSide, BorderStroke, CellFormatting, CellWindow, Change, FillDirection, LimitedKey,
-    FreezeBand, Interest,
+    Batch, CellFormatting, CellWindow, Change, Interest, LimitedKey,
     InventoryItem, InventoryKind, ModelChange, Operation, Provenance, RawValue, Refusal, Selection,
     SheetBoundary, SourceRef, SpillExtent, Stamp, TableInfo, Target, UnderlineStyle, WorkbookId, WorksheetGeometry,
     address, query,
@@ -18,6 +17,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
+use dna_kit::edits::{self, Edit, Given, Rule};
 use dna_skin_runtime::movement::{
     LAST_COLUMN, LAST_ROW, Walk, column_selection_rows, containing_table, contains_cell, merge_at, next_cell, rectangle,
     row_selection_columns, shift_corner, step,
@@ -265,6 +265,48 @@ fn range_batch(
     })
 }
 
+/// A command of [`dna_kit::edits`], which says what it does.
+fn edit_command(
+    view: &(impl dna_kit::view::Scoped + ?Sized), session: Session, id: &'static str, label: &'static str, chords: &[&'static str],
+) -> ViewCommand {
+    let rule = edits::rule(id).expect("an edit of the shared table");
+    let step = edits::step_name(id, label);
+    ViewCommand::new(view, id, label, chords, move |_| {
+        let selected = selected_areas(session);
+        let make = match &rule {
+            Rule::Make(make) => make,
+            Rule::Format(format) => {
+                let stamp = session.stamp().filter(|_| !selected.is_empty()).ok_or(edits::TO_FORMAT)?;
+                session.submit(format_batch(stamp, step, selected, format.clone()));
+                return Ok(());
+            }
+            Rule::Step(next) => return step_cell_format(session, step, *next),
+        };
+        let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
+        let at = session.active();
+        let off_origin = at.map(|at| {
+            let Area(first, _) = paging::projected(session, at);
+            (first.2, first.3) != (1, 1) || session.mounted::<ViewportScroll>().scrolled.get_untracked()
+        });
+        let given = Given { workbook: stamp.workbook, sheet: session.active_sheet(), at, selected: &selected, off_origin };
+        match make(&given)? {
+            Edit::Change(change) => session.submit(model_batch(stamp, step, change)),
+            Edit::Review(change) => session.submit_for_review(model_batch(stamp, step, change)),
+            Edit::Operate(operation) => session.operate(operation, None),
+        }
+        Ok(())
+    })
+    .when("mode:ready && writable")
+}
+
+/// The format of a command that gives one number format.
+fn number_format_of(id: &str) -> CellFormatting {
+    match edits::rule(id) {
+        Some(Rule::Format(format)) => format,
+        _ => unreachable!("{id} gives no number format"),
+    }
+}
+
 fn format_batch(stamp: Stamp, label: &str, areas: Vec<Area>, format: CellFormatting) -> Batch {
     model_batch(stamp, label, ModelChange::FormatCells { areas, format: Box::new(format) })
 }
@@ -290,21 +332,8 @@ fn selection_unchanged(session: Session, original: Selection) -> bool {
     })
 }
 
-fn toggle_cell_format(
-    session: Session,
-    label: &'static str,
-    toggle: fn(&CellFormatting) -> Option<CellFormatting>,
-) -> Result<(), String> {
-    change_cell_format(session, label, move |format, _| toggle(format))
-}
-
-/// Submits what `next` makes of the format the selected cells share, or of the active cell's where they differ.
-/// `next` also gets the facts the format came with.
-fn change_cell_format(
-    session: Session,
-    label: &'static str,
-    next: impl Fn(&CellFormatting, &calc_skin::CellFormatFacts) -> Option<CellFormatting> + 'static,
-) -> Result<(), String> {
+/// Submits what `step` makes of the format that the selected cells have.
+fn step_cell_format(session: Session, label: &'static str, step: edits::Step) -> Result<(), String> {
     let (Some(selection), Some(stamp)) = (session.selection(), session.stamp()) else {
         return Err("Select worksheet cells to format.".into());
     };
@@ -326,11 +355,7 @@ fn change_cell_format(
             Ok(_) => return,
             Err(reason) => return session.refuse(reason),
         };
-        // A toggle on a mixed selection gives every cell the opposite of the active cell's: Bold, Italic,
-        // Underline, Strikethrough and Wrap Text all do in Excel 16.0.20625 (dc-28yxi).
-        let facts = &answer.body;
-        let from_active = || facts.active_format.as_deref().and_then(|format| next(format, facts));
-        let Some(format) = next(&facts.common, facts).or_else(from_active) else {
+        let Some(format) = edits::next_format(step, &answer.body) else {
             return session.refuse(Refusal::NotModelled {
                 owner: "dc-s2xup".into(),
                 what: format!("{label} for a mixed-format selection"),
@@ -962,34 +987,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         ViewCommand::new(view, id, label, &[], move |_| autosum::auto_sum(session, &selected_areas(session), function))
             .when("mode:ready && writable")
     };
-    let fill = |id, label, chords: &[&'static str], direction| {
-        ViewCommand::new(view, id, label, chords, move |_| {
-            let batch = range_batch(session, label, "Select one worksheet range to fill.",
-                |selected| ModelChange::FillRange { selected, direction })?;
-            session.submit(batch);
-            Ok(())
-        })
-        .when("mode:ready && writable")
-    };
-    let freeze = |id, label, band| {
-        ViewCommand::new(view, id, label, &[], move |_| {
-            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
-                return Err("No worksheet cell is selected.".into());
-            };
-            let Area(first, _) = paging::projected(session, at);
-            let off_origin = (first.2, first.3) != (1, 1)
-                || session.mounted::<ViewportScroll>().scrolled.get_untracked();
-            let workbook = stamp.workbook;
-            let operation = match band {
-                Some(band) => Operation::FreezeLeadingBand { workbook, at, band, off_origin },
-                None => Operation::ToggleFreezePanes { workbook, at, off_origin },
-            };
-            session.operate(operation, None);
-            Ok(())
-        })
-        .when("mode:ready && writable")
-        .state(StateBinding::Freeze)
-    };
+    let edit = |id, label, chords: &[&'static str]| edit_command(view, session, id, label, chords);
     let zoom = |id, label, inward| {
         ViewCommand::new(view, id, label, &[], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
@@ -1004,36 +1002,6 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         })
         .when("mode:ready && writable")
         .state(StateBinding::Zoom)
-    };
-    let visibility = |id, label, chords: &[&'static str], rows, hidden| {
-        ViewCommand::new(view, id, label, chords, move |_| {
-            let Some(SourceRef::Cells { sheet, areas }) =
-                session.selection().map(|selection| selection.target)
-            else {
-                return Err("Select worksheet cells first.".into());
-            };
-            let stamp = session.stamp().filter(|_| !areas.is_empty())
-                .ok_or("Select worksheet cells first.")?;
-            let bands = areas.into_iter().map(|Area(first, last)| {
-                if rows { (first.2, last.2) } else { (first.3, last.3) }
-            }).collect();
-            let change = if rows {
-                ModelChange::SetRowsHidden { sheet, bands, hidden }
-            } else {
-                ModelChange::SetColumnsHidden { sheet, bands, hidden }
-            };
-            session.submit(Batch {
-                id: String::new(),
-                workbook: Some(stamp.workbook),
-                base: Some(stamp.model),
-                expects: Vec::new(),
-                selection_seq: None,
-                label: Some(label.into()),
-                changes: vec![Change::Model(change)],
-            });
-            Ok(())
-        })
-        .when("mode:ready && writable")
     };
     let outline = |id, label: &'static str, chords: &'static [&'static str], ask: Option<&'static str>, make: fn(Sheet, bool, u32, u32) -> ModelChange| {
         ViewCommand::new(view, id, label, chords, move |_| {
@@ -1092,43 +1060,20 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             .args(dna_kit::commands::Args::Any)
             .when("mode:ready && writable")
     };
-    let border = |id, label, chords: &[&'static str], change: fn(Area) -> ModelChange| {
-        ViewCommand::new(view, id, label, chords, move |_| {
-            let batch = range_batch(session, label, "Select one worksheet range to format.", change)?;
-            session.submit(batch);
-            Ok(())
-        })
-        .when("mode:ready && writable")
-    };
-    let number_format = |id: &'static str, label, chord, code: &'static str| {
+    let number_format = |id: &'static str, label: &'static str, chord| {
+        let format = number_format_of(id);
+        // The host puts its regional code in place of a shortcut's, so only a fixed code can be compared.
+        let shown = format.number_format.clone().filter(|_| format.number_shortcut.is_none());
         ViewCommand::new(view, id, label, &[chord], move |_| {
             let areas = selected_areas(session);
-            let stamp = session.stamp().filter(|_| !areas.is_empty())
-                .ok_or("Select worksheet cells to format.")?;
-            use calc_skin::NumberFormatShortcut;
-            let number_shortcut = match id {
-                "grid.format-date" => Some(NumberFormatShortcut::Date),
-                "grid.format-time" => Some(NumberFormatShortcut::Time),
-                "grid.format-currency" => Some(NumberFormatShortcut::Currency),
-                _ => None,
-            };
-            let format = CellFormatting { number_format: Some(code.into()), number_shortcut, ..Default::default() };
-            let batch = format_batch(stamp, label, areas, format);
-            session.submit_then_with_stamp(batch, move |accepted| {
+            let stamp = session.stamp().filter(|_| !areas.is_empty()).ok_or(edits::TO_FORMAT)?;
+            session.submit_then_with_stamp(format_batch(stamp, label, areas, format.clone()), move |accepted| {
                 last_number_format.set_value(Some((accepted, id)));
             });
             Ok(())
         })
         .when("mode:ready && writable")
-        // The host puts its regional code in place of a shortcut's, so only a fixed code can be compared.
-        .state(StateBinding::NumberFormat(
-            (!matches!(id, "grid.format-date" | "grid.format-time" | "grid.format-currency")).then(|| code.into()),
-        ))
-    };
-    let format_toggle = |id: &'static str, label, chords: &[&'static str], binding, toggle| {
-        ViewCommand::new(view, id, label, chords, move |_| toggle_cell_format(session, label, toggle))
-            .when("mode:ready && writable")
-            .state(binding)
+        .state(StateBinding::NumberFormat(shown.map(Into::into)))
     };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
@@ -1319,32 +1264,18 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         walk("grid.walk-up", "Commit and move up", "Shift+Enter", Walk::Up),
         walk("grid.walk-right", "Commit and move right", "Tab", Walk::Right),
         walk("grid.walk-left", "Commit and move left", "Shift+Tab", Walk::Left),
-        number_format("grid.format-general", "Apply General Format", "Ctrl+Shift+~", "General"),
-        number_format("grid.format-number", "Apply Number Format", "Ctrl+Shift+!", "#,##0.00"),
-        number_format("grid.format-percentage", "Apply Percentage Format", "Ctrl+Shift+%", "0%"),
-        number_format("grid.format-scientific", "Apply Scientific Format", "Ctrl+Shift+^", "0.00E+00"),
-        number_format("grid.format-currency", "Apply Currency Format", "Ctrl+Shift+$", "$#,##0.00_);($#,##0.00)"),
-        number_format("grid.format-date", "Apply Date Format", "Ctrl+Shift+#", "d-mmm-yy"),
-        number_format("grid.format-time", "Apply Time Format", "Ctrl+Shift+@", "h:mm AM/PM"),
-        format_toggle("grid.wrap-text", "Wrap Text", &[], StateBinding::Wrap, |current| {
-            Some(CellFormatting { wrap: Some(!current.wrap?), ..Default::default() })
-        }),
-        format_toggle("grid.bold", "Bold", &["Ctrl+b", "Ctrl+2"], StateBinding::Bold, |current| {
-            Some(CellFormatting { bold: Some(!current.bold?), ..Default::default() })
-        }),
-        format_toggle("grid.italic", "Italic", &["Ctrl+i", "Ctrl+3"], StateBinding::Italic, |current| {
-            Some(CellFormatting { italic: Some(!current.italic?), ..Default::default() })
-        }),
-        format_toggle("grid.underline", "Underline", &["Ctrl+u", "Ctrl+4"], StateBinding::Underline, |current| {
-            let underline = match current.underline? {
-                UnderlineStyle::None => UnderlineStyle::Single,
-                _ => UnderlineStyle::None,
-            };
-            Some(CellFormatting { underline: Some(underline), ..Default::default() })
-        }),
-        format_toggle("grid.strikethrough", "Strikethrough", &["Ctrl+5"], StateBinding::Strikethrough, |current| {
-            Some(CellFormatting { strikethrough: Some(!current.strikethrough?), ..Default::default() })
-        }),
+        number_format("grid.format-general", "Apply General Format", "Ctrl+Shift+~"),
+        number_format("grid.format-number", "Apply Number Format", "Ctrl+Shift+!"),
+        number_format("grid.format-percentage", "Apply Percentage Format", "Ctrl+Shift+%"),
+        number_format("grid.format-scientific", "Apply Scientific Format", "Ctrl+Shift+^"),
+        number_format("grid.format-currency", "Apply Currency Format", "Ctrl+Shift+$"),
+        number_format("grid.format-date", "Apply Date Format", "Ctrl+Shift+#"),
+        number_format("grid.format-time", "Apply Time Format", "Ctrl+Shift+@"),
+        edit("grid.wrap-text", "Wrap Text", &[]).state(StateBinding::Wrap),
+        edit("grid.bold", "Bold", &["Ctrl+b", "Ctrl+2"]).state(StateBinding::Bold),
+        edit("grid.italic", "Italic", &["Ctrl+i", "Ctrl+3"]).state(StateBinding::Italic),
+        edit("grid.underline", "Underline", &["Ctrl+u", "Ctrl+4"]).state(StateBinding::Underline),
+        edit("grid.strikethrough", "Strikethrough", &["Ctrl+5"]).state(StateBinding::Strikethrough),
         ViewCommand::new(view, "grid.commit-selection", "Enter in Selection", &["Ctrl+Enter"], move |_| {
             tab_run.set_value(None);
             session.commit_edit_selection();
@@ -1393,52 +1324,24 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         navigation("grid.extend-up", "Extend up", "Shift+ArrowUp", Direction::Up, true, false),
         navigation("grid.extend-left", "Extend left", "Shift+ArrowLeft", Direction::Left, true, false),
         navigation("grid.extend-right", "Extend right", "Shift+ArrowRight", Direction::Right, true, false),
-        fill("grid.fill-down", "Fill Down", &["Ctrl+D"], FillDirection::Down),
-        fill("grid.fill-right", "Fill Right", &["Ctrl+R"], FillDirection::Right),
-        fill("grid.fill-up", "Fill Up", &[], FillDirection::Up),
-        fill("grid.fill-left", "Fill Left", &[], FillDirection::Left),
-        ViewCommand::new(view, "grid.flash-fill", "Flash Fill", &["Ctrl+E"], move |_| {
-            let batch = range_batch(session, "Flash Fill", "Select one worksheet range to fill.",
-                |selected| ModelChange::FlashFill { selected })?;
-            session.submit_for_review(batch);
-            Ok(())
-        })
-        .when("mode:ready && writable"),
-        border("grid.all-borders", "All Borders", &[], |selected| ModelChange::SetAllBorders { selected }),
-        border("grid.outline-border", "Outline Border", &["Ctrl+Shift+&"], |selected| {
-            ModelChange::SetOutlineBorder { selected }
-        }),
-        border("grid.thick-outside-borders", "Thick Outside Borders", &[], |selected| {
-            ModelChange::SetThickOutlineBorder { selected }
-        }),
-        border("grid.double-bottom-border", "Bottom Double Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: false, bottom: BorderStroke::Double }
-        }),
-        border("grid.thick-bottom-border", "Thick Bottom Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: false, bottom: BorderStroke::Thick }
-        }),
-        border("grid.top-bottom-border", "Top and Bottom Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: true, bottom: BorderStroke::Thin }
-        }),
-        border("grid.top-thick-bottom-border", "Top and Thick Bottom Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: true, bottom: BorderStroke::Thick }
-        }),
-        border("grid.top-double-bottom-border", "Top and Double Bottom Border", &[], |selected| {
-            ModelChange::SetHorizontalBorders { selected, top: true, bottom: BorderStroke::Double }
-        }),
-        border("grid.no-border", "No Border", &[], |selected| ModelChange::ClearBorders { selected }),
-        border("grid.top-border", "Top Border", &[], |selected| {
-            ModelChange::SetSideBorder { selected, side: BorderSide::Top }
-        }),
-        border("grid.bottom-border", "Bottom Border", &[], |selected| {
-            ModelChange::SetSideBorder { selected, side: BorderSide::Bottom }
-        }),
-        border("grid.left-border", "Left Border", &[], |selected| {
-            ModelChange::SetSideBorder { selected, side: BorderSide::Left }
-        }),
-        border("grid.right-border", "Right Border", &[], |selected| {
-            ModelChange::SetSideBorder { selected, side: BorderSide::Right }
-        }),
+        edit("grid.fill-down", "Fill Down", &["Ctrl+D"]),
+        edit("grid.fill-right", "Fill Right", &["Ctrl+R"]),
+        edit("grid.fill-up", "Fill Up", &[]),
+        edit("grid.fill-left", "Fill Left", &[]),
+        edit("grid.flash-fill", "Flash Fill", &["Ctrl+E"]),
+        edit("grid.all-borders", "All Borders", &[]),
+        edit("grid.outline-border", "Outline Border", &["Ctrl+Shift+&"]),
+        edit("grid.thick-outside-borders", "Thick Outside Borders", &[]),
+        edit("grid.double-bottom-border", "Bottom Double Border", &[]),
+        edit("grid.thick-bottom-border", "Thick Bottom Border", &[]),
+        edit("grid.top-bottom-border", "Top and Bottom Border", &[]),
+        edit("grid.top-thick-bottom-border", "Top and Thick Bottom Border", &[]),
+        edit("grid.top-double-bottom-border", "Top and Double Bottom Border", &[]),
+        edit("grid.no-border", "No Border", &[]),
+        edit("grid.top-border", "Top Border", &[]),
+        edit("grid.bottom-border", "Bottom Border", &[]),
+        edit("grid.left-border", "Left Border", &[]),
+        edit("grid.right-border", "Right Border", &[]),
         ViewCommand::new(view, "grid.add-selection", "Add cell to selection", &[], move |invocation| {
             let at = serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a worksheet cell.")?;
             tab_run.set_value(None);
@@ -1446,22 +1349,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             Ok(())
         })
             .args(dna_kit::commands::Args::Any).when("mode:ready"),
-        ViewCommand::new(view, "grid.clear-contents", "Clear Contents", &["Delete"], move |_| {
-            let areas = selected_areas(session);
-            let stamp = session.stamp().filter(|_| !areas.is_empty())
-                .ok_or("Select worksheet cells to clear.")?;
-            session.submit(Batch {
-                id: String::new(),
-                workbook: Some(stamp.workbook),
-                base: Some(stamp.model),
-                expects: Vec::new(),
-                selection_seq: None,
-                label: Some("Clear Contents".into()),
-                changes: vec![Change::Model(ModelChange::ClearContents { areas })],
-            });
-            Ok(())
-        })
-        .when("mode:ready && writable"),
+        edit("grid.clear-contents", "Clear Contents", &["Delete"]),
         outline("grid.group", "Group", &["Alt+Shift+ArrowRight"], Some(dna_kit::dialogs::outline_group::GROUP_CELLS),
             |sheet, rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true }),
         outline("grid.ungroup", "Ungroup", &["Alt+Shift+ArrowLeft"], Some(dna_kit::dialogs::outline_group::UNGROUP_CELLS),
@@ -1470,10 +1358,10 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: true }),
         outline("grid.hide-detail", "Hide Detail", &[], Some(dna_kit::dialogs::outline_group::HIDE_DETAIL_CELLS),
             |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: false }),
-        visibility("grid.hide-columns", "Hide Columns", &["Ctrl+0"], false, true),
-        visibility("grid.hide-rows", "Hide Rows", &["Ctrl+9"], true, true),
-        visibility("grid.unhide-rows", "Unhide Rows", &["Ctrl+Shift+("], true, false),
-        visibility("grid.unhide-columns", "Unhide Columns", &["Ctrl+Shift+)"], false, false),
+        edit("grid.hide-columns", "Hide Columns", &["Ctrl+0"]),
+        edit("grid.hide-rows", "Hide Rows", &["Ctrl+9"]),
+        edit("grid.unhide-rows", "Unhide Rows", &["Ctrl+Shift+("]),
+        edit("grid.unhide-columns", "Unhide Columns", &["Ctrl+Shift+)"]),
         autofit("grid.autofit-columns", "AutoFit Column Width", false),
         autofit("grid.autofit-rows", "AutoFit Row Height", true),
         ViewCommand::new(view, "grid.resize-axis", "Resize a worksheet row or column", &[], move |invocation| {
@@ -1516,22 +1404,12 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             Ok(())
         })
         .when("mode:ready && writable"),
-        ViewCommand::new(view, "grid.toggle-formulas", "Show Formulas", &["Ctrl+`"], move |_| {
-            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
-                return Err("No worksheet is selected.".into());
-            };
-            session.operate(Operation::ToggleFormulas {
-                workbook: stamp.workbook,
-                sheet: Sheet(at.0, at.1),
-            }, None);
-            Ok(())
-        })
-        .when("mode:ready && writable"),
+        edit("grid.toggle-formulas", "Show Formulas", &["Ctrl+`"]),
         zoom("grid.zoom-in", "Zoom Worksheet In", true),
         zoom("grid.zoom-out", "Zoom Worksheet Out", false),
-        freeze("grid.freeze-panes", "Freeze or Unfreeze Panes", None),
-        freeze("grid.freeze-top-row", "Freeze Top Row", Some(FreezeBand::TopRow)),
-        freeze("grid.freeze-first-column", "Freeze First Column", Some(FreezeBand::FirstColumn)),
+        edit("grid.freeze-panes", "Freeze or Unfreeze Panes", &[]).state(StateBinding::Freeze),
+        edit("grid.freeze-top-row", "Freeze Top Row", &[]).state(StateBinding::Freeze),
+        edit("grid.freeze-first-column", "Freeze First Column", &[]).state(StateBinding::Freeze),
         ViewCommand::new(view, "grid.toggle-filter", "Toggle Filter", &["Ctrl+Shift+L"], move |_| {
             let areas = selected_areas(session);
             let ([selected], Some(stamp)) = (areas.as_slice(), session.stamp()) else {
@@ -1579,15 +1457,9 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
         select_kind("grid.select-conditional-formats", "Select Conditional Formatting",
             calc_skin::SpecialCells::ConditionalFormats { same: false }),
         select_kind("grid.select-validation", "Select Data Validation", calc_skin::SpecialCells::DataValidation { same: false }),
-        ViewCommand::new(view, "grid.insert-worksheet", "Insert Worksheet", &["Shift+F11"], move |_| {
-            insert_worksheet(session, |at| ModelChange::InsertWorksheetBefore { before: at })
-        })
-        .when("mode:ready && writable"),
+        edit("grid.insert-worksheet", "Insert Worksheet", &["Shift+F11"]),
         // The New Sheet button after the tabs puts the sheet after the active one.
-        ViewCommand::new(view, "grid.new-worksheet", "New Sheet", &[], move |_| {
-            insert_worksheet(session, |at| ModelChange::InsertWorksheetAfter { after: at })
-        })
-        .when("mode:ready && writable"),
+        edit("grid.new-worksheet", "New Sheet", &[]),
         ViewCommand::new(view, "grid.edit-cell", "Edit the cell", &["F2"], move |_| {
             let at = session.active().ok_or("No cell is selected.")?;
             edit_cell::from_key(session, at);
@@ -2409,23 +2281,6 @@ fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool, lead:
 fn autofit_band(session: Session, rows: bool, index: u32) {
     let command = if rows { "grid.autofit-rows" } else { "grid.autofit-columns" };
     let _ = session.run(&Invocation { command: CommandId::new(command), args: serde_json::json!(index) });
-}
-
-fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange) -> Result<(), String> {
-    let (Some(at), Some(stamp)) = (session.active_sheet(), session.stamp()) else {
-        return Err("Select a sheet first.".into());
-    };
-    // Excel activates the worksheet it inserts. The host does, and its reply says so.
-    session.submit(Batch {
-        id: String::new(),
-        workbook: Some(stamp.workbook),
-        base: Some(stamp.model),
-        expects: Vec::new(),
-        selection_seq: None,
-        label: Some("Insert Worksheet".into()),
-        changes: vec![Change::Model(change(at))],
-    });
-    Ok(())
 }
 
 #[derive(Clone, PartialEq)]

@@ -10,10 +10,12 @@
 //! | [`shrink`] | A failing case made simple |
 //! | [`visit`] | One function from first look to recorded findings |
 //! | [`queue`] | Which function is next |
+//! | [`same`] | The same questions on two machines, without Excel |
 //! | [`store`] | What stays between runs |
 
 mod blocks;
 mod case;
+pub(crate) use case::Case;
 mod excel;
 pub use excel::ours_alone;
 mod explore;
@@ -21,6 +23,7 @@ mod fitting;
 mod make;
 mod ordinary;
 mod queue;
+mod same;
 mod shrink;
 mod stand_in;
 pub mod store;
@@ -44,6 +47,9 @@ cargo xtask fuzz smart run [--minutes N] [--excel-seconds N] [--folder F] [--end
 cargo xtask fuzz smart explore [--looks N] [--seed N] [FUNCTION...]    our side alone: what would be asked
 cargo xtask fuzz smart run --against PROGRAM --folder F [--seed N] FUNCTION...    another build answers for Excel
 cargo xtask fuzz smart region --culture de-DE --out SET [--seed N] [FUNCTION...]    questions for an Excel started under another region
+cargo xtask fuzz smart questions --out QUESTIONS [--looks N] [--seed N] [FUNCTION...]    questions to compare two machines with
+cargo xtask fuzz smart answer < QUESTIONS > ANSWERS    our answers to them on this machine, without Excel
+cargo xtask fuzz smart same QUESTIONS ANSWERS ANSWERS    where two machines answered otherwise
 cargo xtask fuzz smart recheck [--folder F]    judges the findings again with today's code
 cargo xtask fuzz smart keep [--folder F] [FUNCTION...]    makes the findings permanent tests, and writes fuzz-status.tsv
 cargo xtask fuzz smart status [--folder F]
@@ -194,7 +200,7 @@ fn explore(root: &Path, options: &Options) -> Result<(), String> {
         );
         let chosen = explorer.choose(excel::MOST);
         let started = Instant::now();
-        let cases: Vec<case::Case> = chosen.iter().map(|c| c.case.clone()).collect();
+        let cases: Vec<Case> = chosen.iter().map(|c| c.case.clone()).collect();
         let answers = excel::ours(&cases, &excel::usual_settings());
         println!("  a sheet of {} takes us {:.2} s", cases.len(), started.elapsed().as_secs_f64());
         for (candidate, answer) in chosen.iter().zip(answers).step_by((cases.len() / 12).max(1)) {
@@ -211,6 +217,22 @@ fn explore(root: &Path, options: &Options) -> Result<(), String> {
             let text: String = candidate.case.shown().chars().take(150).collect();
             println!("  fault {answer}: {text}");
         }
+    }
+    Ok(())
+}
+
+/// Hands `take` the cases worth asking of each function, in [`excel::MOST`] at most.
+fn chosen(root: &Path, options: &Options, mut take: impl FnMut(&str, Vec<Case>) -> Result<(), String>) -> Result<(), String> {
+    let (hints, known, designed) = (super::hints::load_default_hints()?, queue::read_order(root)?, make::designed(root)?);
+    let (context, taught) = (excel::invocation(&excel::usual_settings()), Taught::new());
+    let all = if options.functions.is_empty() { functions(&hints) } else { options.functions.clone() };
+    for function in &all {
+        let spec = DomainSpec::for_function_with_hints(function, &hints)?;
+        let source = source(root, known.get(function).map_or("", |k| &k.source));
+        let maker = Maker { spec: &spec, designed: &designed, constants: make::constants(&source), taught: &taught };
+        let mut explorer = explore::Explorer::new(maker, &context, options.seed.unwrap_or(1));
+        explorer.explore(options.looks / 5, &mut Arms::default());
+        take(function, explorer.choose(excel::MOST).into_iter().map(|c| c.case).collect())?;
     }
     Ok(())
 }
@@ -432,8 +454,11 @@ pub fn run(args: &[String]) -> ExitCode {
     let root = crate::corpus::repository_root();
     let done = (|| {
         let (verb, rest) = args.split_first().ok_or(USAGE)?;
+        if verb == "same" {
+            return same::same(rest);
+        }
         let options = options(rest)?;
-        if ["run", "explore"].contains(&verb.as_str()) {
+        if ["run", "explore", "questions"].contains(&verb.as_str()) {
             explore::watch(std::time::Duration::from_secs(60));
         }
         // A LAMBDA may recurse as deep as Excel lets it.
@@ -441,6 +466,7 @@ pub fn run(args: &[String]) -> ExitCode {
             "run" => run_visits(&root, &options),
             "explore" => explore(&root, &options),
             "answer" => stand_in::answer(),
+            "questions" => same::questions(&root, &options),
             "recheck" => recheck(&options),
             "region" => region(&root, &options),
             "keep" => keep(&root, &options),

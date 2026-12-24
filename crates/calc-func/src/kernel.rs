@@ -6,10 +6,12 @@ use crate::call::{EvalServices, FunctionFault};
 use crate::catalogue::FunctionId;
 use crate::coerce::{self, Numeric, Stop};
 use crate::decimal::ExactDecimal;
+use crate::declared::uses;
 use crate::locale::{CalcEnvironment, DateSystem};
 use crate::ported::excel_numeric;
 use crate::value::{CalcValue, CoreRef, NumericMode, WorksheetErrorCode};
 use crate::value_text;
+use calc_catalogue::ContextFacility;
 
 /// Why a kernel stopped before its value.
 #[derive(Debug)]
@@ -35,11 +37,12 @@ pub(crate) struct Site<'m> {
 
 impl<'m> Site<'m> {
     pub(crate) fn new(id: FunctionId, services: &EvalServices<'m>) -> Self {
+        let (environment, number_separators) = services.locale_for_site();
         Site {
             id,
             mode: services.numeric_mode(),
-            environment: services.environment(),
-            number_separators: services.number_separators(),
+            environment,
+            number_separators,
             float_status: services.float_status(),
         }
     }
@@ -50,11 +53,14 @@ impl<'m> Site<'m> {
 
     /// The call's environment, when the caller supplied one.
     pub(crate) fn environment(&self) -> Option<&CalcEnvironment> {
+        uses(ContextFacility::Environment);
         self.environment.as_ref()
     }
 
     pub(crate) fn number_separators(&self) -> Option<(&str, &str)> {
-        self.environment()
+        uses(ContextFacility::NumberSeparators);
+        self.environment
+            .as_ref()
             .and_then(|e| e.profile.as_ref())
             .map(|p| (p.decimal_separator, p.thousands_separator))
             .or(self.number_separators)
@@ -254,10 +260,9 @@ impl<'m> Site<'m> {
         };
         // Without a profile no date is read, so no date system is needed.
         let (date_system, now) = self
-            .environment
-            .as_ref()
+            .environment()
             .map_or((DateSystem::System1900, None), |environment| (environment.date_system, environment.now));
-        let context = match self.environment.as_ref().and_then(|environment| environment.profile.as_ref()) {
+        let context = match self.environment().and_then(|environment| environment.profile.as_ref()) {
             Some(profile) => value_text::ReadContext::new(profile, date_system, now),
             None => match self
                 .number_separators
@@ -294,6 +299,7 @@ impl<'m> Site<'m> {
     /// computes them with (the exact result rounded to a 64-bit significand, then to binary64;
     /// see [`Site::add`]). Exact has no implementation, so a site under it is refused.
     fn rounding(&self) -> Step<()> {
+        uses(ContextFacility::NumericMode);
         match self.mode {
             NumericMode::Fast | NumericMode::Model(_) => Ok(()),
             NumericMode::Exact(_) => {

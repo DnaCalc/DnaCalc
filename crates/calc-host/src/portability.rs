@@ -104,6 +104,7 @@ pub fn scan_workbook_formulas(host: &HostState) -> Vec<WorkbookFormulaNeed> {
                 );
                 let rendered = formula.rendered().to_string_lossy();
                 scan_formula_text(&rendered, &location, &mut record);
+                scan_function_values(host, cell, &location, &mut record);
             }
         }
     }
@@ -174,6 +175,7 @@ pub fn formula_reach(host: &HostState, at: calc_value::CellKey) -> Vec<FormulaRe
     };
     let text = formula.rendered().to_string_lossy();
     scan_formula_text(&text, "", &mut record);
+    scan_function_values(host, at, "", &mut record);
     let mut called = unheld_calls(&text);
     let (placed, dynamic) = host.dependency_inputs(at).unwrap_or_default();
     let mut names: Vec<_> = placed.iter().chain(dynamic).filter_map(|read| match read {
@@ -233,6 +235,39 @@ pub fn formula_reach(host: &HostState, at: calc_value::CellKey) -> Vec<FormulaRe
     found.into_iter().collect()
 }
 
+/// How a function that needs a host facility is named, with its first argument where that decides
+/// what is needed.
+fn feature(name: &str, first_string_arg: Option<&str>) -> String {
+    let bare = calc_catalogue::file_unprefixed(name).to_ascii_uppercase();
+    if !matches!(bare.as_str(), "CELL" | "INFO") {
+        return bare;
+    }
+    match first_string_arg {
+        Some(arg) => format!("{bare}({:?})", arg.trim().to_ascii_lowercase()),
+        None => format!("{bare}(<dynamic>)"),
+    }
+}
+
+/// The functions the bound formula at `at` hands on by name for another to call, whose needs are its
+/// own too: `=MAP(A1:A3,WEBSERVICE)`, `=LET(f,WEBSERVICE,f(A1))`. The compiled plan tells such a name
+/// from a defined name, a LET name or a parameter spelled the same. Its arguments are not known.
+fn scan_function_values(
+    host: &HostState,
+    at: calc_value::CellKey,
+    location: &str,
+    record: &mut impl FnMut(String, &[FormulaHostNeed], &str),
+) {
+    let Some(instance) = host.engine.node_at(at).and_then(|node| host.engine.instance(node)) else {
+        return;
+    };
+    for target in instance.plan().function_values() {
+        let needs = calc_catalogue::host_needs_for_call(target.spelling(), None);
+        if !needs.is_empty() {
+            record(feature(target.spelling(), None), needs, location);
+        }
+    }
+}
+
 fn scan_formula_text(
     text: &str,
     location: &str,
@@ -247,18 +282,7 @@ fn scan_formula_text(
                     let first_str = first_string_literal_arg(node);
                     let needs = calc_catalogue::host_needs_for_call(&name, first_str.as_deref());
                     if !needs.is_empty() {
-                        let bare = calc_catalogue::file_unprefixed(&name).to_ascii_uppercase();
-                        let label = if matches!(bare.as_str(), "CELL" | "INFO") {
-                            match first_str {
-                                Some(arg) => {
-                                    format!("{bare}({:?})", arg.trim().to_ascii_lowercase())
-                                }
-                                None => format!("{bare}(<dynamic>)"),
-                            }
-                        } else {
-                            bare
-                        };
-                        record(label, needs, location);
+                        record(feature(&name, first_str.as_deref()), needs, location);
                     }
                 }
             }
@@ -442,6 +466,30 @@ mod tests {
             by_feature("ExternalLink").needs,
             vec![FormulaHostNeed::FileTree, FormulaHostNeed::WindowsPath]
         );
+
+        // A function handed on by name is reached too; a LET name spelled like one is not one.
+        let reached = |session: &HostSession, row: u32| {
+            super::formula_reach(session.host(), CellKey::new(sheet, row, 1).unwrap())
+        };
+        let webservice = super::FormulaReach::Feature {
+            label: "WEBSERVICE".to_owned(),
+            needs: vec![FormulaHostNeed::Network],
+        };
+        for (row, text, expected) in [
+            (12, "=MAP(B1:B3,WEBSERVICE)", vec![webservice.clone()]),
+            (22, "=LET(f,WEBSERVICE,f(B1))", vec![webservice]),
+            (32, "=LET(WEBSERVICE,1,WEBSERVICE+1)", vec![]),
+            (42, "=MAP(B1:B3,ABS)", vec![]),
+        ] {
+            let at = CellKey::new(sheet, row, 1).unwrap();
+            assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
+            assert_eq!(reached(&session, row), expected, "{text}");
+        }
+        let count = scan_workbook_formulas(session.host())
+            .into_iter()
+            .find(|item| item.feature == "WEBSERVICE")
+            .map(|item| item.occurrences);
+        assert_eq!(count, Some(3), "one call and two uses by name");
 
         // Verify per-host provisions across all 7 host kinds.
         for kind in HostKind::ALL {

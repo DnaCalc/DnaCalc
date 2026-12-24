@@ -1,4 +1,5 @@
 //! Declaration data for the existing logical worksheet functions.
+use super::ContextFacility as Uses;
 use super::{
     ArgumentDemand, Availability, EntryKind, FunctionId, Notation, Parameter, ResultForm,
     WorksheetDeclaration,
@@ -74,7 +75,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     // and `=IF(TRUE,LAMBDA(x,x))(3)` and `=(IF(TRUE,LAMBDA(x,x)))(3)` are 3.
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: None,
+        context_facilities: Some(&[Uses::LotusEvaluation]),
         id: IF,
         spelling: "IF",
         notation: Notation::Call,
@@ -96,19 +97,22 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     // #VALUE! read only when taken (`=IF(TRUE,1,Ja:Ma!A1)` 1, `=IF(FALSE,1,Ja:Ma!A1)` #VALUE!).
     .with_three_d(super::ThreeD::new(None, None, Some(&[0, 1])).value_arguments(&[2])),
     logicals(AND, "AND", 255)
+        .with_context(&[Uses::Cells, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.na_error_references()),
     logicals(OR, "OR", 255)
+        .with_context(&[Uses::Cells, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.na_error_references()),
     // XOR takes one argument fewer than AND and OR: Microsoft's XOR page gives 1 to 254
     // conditions.
     logicals(XOR, "XOR", 254)
+        .with_context(&[Uses::Cells, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.na_error_references()),
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: None,
+        context_facilities: Some(&[Uses::LotusEvaluation]),
         id: NOT,
         spelling: "NOT",
         notation: Notation::Call,
@@ -122,6 +126,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         traits: super::EntryTraits::NONE,
     }
     .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    constant(TRUE, "TRUE"),
-    constant(FALSE, "FALSE"),
+    constant(TRUE, "TRUE")
+        .with_context(&[]),
+    constant(FALSE, "FALSE")
+        .with_context(&[]),
 ];
