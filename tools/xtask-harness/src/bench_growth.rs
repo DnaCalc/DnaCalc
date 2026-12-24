@@ -61,6 +61,7 @@
 //! | prefix, window | C sums B (the row number except B1 = v) through this row, from row 1 or the last 12 rows | see Shape::expected | B1 |
 //! | table | D1 = A1*B1 with A1 = 1, D2 down substitutes C (row number) for A1 | row times v | B1 |
 //! | exact | lookup with 2*ROW() and FALSE | same as lookup | B1 |
+//! | lookup-table | `C1..C{n}`: `=IFERROR(VLOOKUP("Key "&2*ROW(),$A$1:$B${n},2,FALSE),0)` over `A r = "Key r"`, `B r = r` (`B2 = v`) | `2r` (`v` at row 1), and 0 where `2r > n`: half the keys are in the table | `B2` |
 //! | lookup | `C1..C{n}`: `=VLOOKUP(2*ROW()+1,$A$1:$B${n},2,TRUE)` over `A r = 2r`, `B r = r` (`B1 = v`) | `r` (`v` at row 1) | `B1` |
 //! | sumifs | `A1..A{n}`: `=SUMIFS($E$1:$E$100,$D$1:$D$100,MOD(ROW(),10))` over `D r = r mod 10`, `E r = 1` (`E1 = v`) | `10`, or `9 + v` where `r mod 10 = 1` | `E1` |
 //! | column | `A1..A{n}`: `=ROW()+SUM($D:$D)` over `D r = r` for `r` 1 to 10 (`D1 = v`) | `r + 54 + v` | `D1` |
@@ -123,9 +124,10 @@ pub(super) enum Shape {
     Fixed,
     Table,
     Exact,
+    LookupTable,
 }
 
-pub(super) const SHAPES: [Shape; 17] = [
+pub(super) const SHAPES: [Shape; 18] = [
     Shape::Chain,
     Shape::Fan,
     Shape::Lookup,
@@ -143,12 +145,15 @@ pub(super) const SHAPES: [Shape; 17] = [
     Shape::Fixed,
     Shape::Table,
     Shape::Exact,
+    Shape::LookupTable,
 ];
 
 /// What a generated cell holds.
 #[derive(Debug, PartialEq)]
 enum Content {
     Number(f64),
+    /// A text, which needs no escape in XML.
+    Text(String),
     /// A formula (without its `=`), with its closed-form value as the cached value.
     Formula(String, f64),
     /// A dynamic array's anchor spilling `rows` rows down, with its own cached value.
@@ -191,6 +196,7 @@ impl Shape {
             Shape::Fixed => "fixed",
             Shape::Table => "table",
             Shape::Exact => "exact",
+            Shape::LookupTable => "lookup-table",
         }
     }
 
@@ -257,6 +263,11 @@ impl Shape {
             Shape::Lookup | Shape::Exact => {
                 checked(1..=n, 3).then_some(if row == 1 { v } else { r })
             }
+            Shape::LookupTable => checked(1..=n, 3).then_some(match 2 * u64::from(row) {
+                2 => v,
+                key if key <= u64::from(n) => key as f64,
+                _ => 0.0,
+            }),
             Shape::Sumifs => {
                 checked(1..=n, 1).then_some(if row % 10 == 1 { 9.0 + v } else { 10.0 })
             }
@@ -371,6 +382,17 @@ impl Shape {
                 }
                 edit = (0, 1, 2);
             }
+            Shape::LookupTable => {
+                for row in 1..=n {
+                    let looked = if row == 2 { INPUT } else { f64::from(row) };
+                    cells.push((row, 1, Content::Text(format!("Key {row}"))));
+                    cells.push((row, 2, Content::Number(looked)));
+                    let text =
+                        format!("IFERROR(VLOOKUP(\"Key \"&amp;2*ROW(),$A$1:$B${n},2,FALSE),0)");
+                    cells.push((row, 3, formula(text, 0, row, 3)));
+                }
+                edit = (0, 2, 2);
+            }
             Shape::Sumifs => {
                 for row in 1..=n.max(100) {
                     if row <= n {
@@ -467,7 +489,7 @@ impl Generated {
         let mut out = Vec::new();
         for (index, sheet) in self.sheets.iter().enumerate() {
             for (row, column, content) in &sheet.cells {
-                if !matches!(content, Content::Number(_)) {
+                if !matches!(content, Content::Number(_) | Content::Text(_)) {
                     out.push((index, *row, *column));
                 }
             }
@@ -642,6 +664,9 @@ fn worksheet(sheet: &Sheet) -> String {
         let _ = match content {
             Content::Number(value) | Content::Member(value) => {
                 write!(xml, r#"<c r="{at}"><v>{value}</v></c>"#)
+            }
+            Content::Text(text) => {
+                write!(xml, r#"<c r="{at}" t="inlineStr"><is><t>{text}</t></is></c>"#)
             }
             Content::Formula(text, value) => {
                 write!(xml, r#"<c r="{at}"><f>{text}</f><v>{value}</v></c>"#)
@@ -1720,6 +1745,7 @@ mod tests {
             "fixed",
             "table",
             "exact",
+            "lookup-table",
         ] {
             assert!(Shape::parse(name).is_some(), "{name}");
         }
@@ -1776,6 +1802,31 @@ mod tests {
                 );
             }
             assert_eq!(run["work"][calc]["current"]["certified"], 1024);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Many exact lookups over one table read it once (dc-69lqt): the cells visited grow with the
+    /// formulas and the table's cells, not with their product, on one thread and on several.
+    #[cfg(feature = "growth-counts")]
+    #[test]
+    fn exact_lookups_over_one_table_read_it_once() {
+        let dir = std::env::temp_dir().join(format!("dnacalc-lookups-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for shape in [Shape::Exact, Shape::LookupTable] {
+            let fixture = dir.join(format!("{}.xlsx", shape.name()));
+            for (n, threads) in [(500, 1), (4_000, 1), (4_000, 3)] {
+                fs::write(&fixture, shape.generate(n).package()).unwrap();
+                let run = run_one(&fixture, shape, n, threads).unwrap();
+                for calc in ["first", "full", "edit"] {
+                    let visited = run["work"][calc]["evaluate"]["visited"].as_u64().unwrap();
+                    assert!(
+                        visited <= 10 * u64::from(n),
+                        "{} of {n} on {threads} threads, {calc}: {visited} cells visited",
+                        shape.name()
+                    );
+                }
+            }
         }
         let _ = fs::remove_dir_all(&dir);
     }

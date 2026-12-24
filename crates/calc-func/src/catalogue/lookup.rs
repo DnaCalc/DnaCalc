@@ -59,6 +59,9 @@
 //! they select as it is, so a reference result stays a reference until the consuming context
 //! dereferences it. VLOOKUP, HLOOKUP and LOOKUP return the cell's value: a blank cell is Empty.
 
+mod index;
+pub use index::{ExactKey, Indexed, LineIndex};
+
 use super::comparison::{self, Want};
 use super::information::error_type_number;
 use super::kit;
@@ -731,6 +734,22 @@ fn read_single_text(site: &Site<'_>, value: &CalcValue) -> Step<()> {
 // ---------------------------------------------------------------------------------------------
 // Searches.
 
+/// Where an exact search of `line` ends, from the index earlier searches of the same cells left
+/// with the reader ([`CellReader::search_line`]); `None` when the line is to be searched.
+fn from_index(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    line: Line<'_>,
+    target: &Target<'_>,
+    from_end: bool,
+) -> Option<Option<u64>> {
+    let Line::Area { area, .. } = line else {
+        return None;
+    };
+    let key = ExactKey::new(site, target, from_end)?;
+    services.cells()?.search_line(area, &key)
+}
+
 /// The position of the first cell of `line` that `target` hits, in a walk from the start; the
 /// walk stops there.
 fn first_hit(
@@ -739,6 +758,9 @@ fn first_hit(
     line: Line<'_>,
     target: &Target<'_>,
 ) -> Step<Option<u64>> {
+    if let Some(found) = from_index(site, services, line, target, false) {
+        return Ok(found);
+    }
     let mut found = None;
     line.scan(site, services, &mut |at, value| {
         if target.hits(site, item(site, 1, value)?)? {
@@ -966,6 +988,12 @@ fn xmatch_linear(
             line,
             &Target::new(key, mode == Mode::Wildcard),
         );
+    }
+    if matches!(mode, Mode::Exact | Mode::Wildcard)
+        && let Some(found) =
+            from_index(site, services, line, &Target::new(key, mode == Mode::Wildcard), from_end)
+    {
+        return Ok(found);
     }
     let held = line.held(site, services)?;
     if let Item::Blank = key {

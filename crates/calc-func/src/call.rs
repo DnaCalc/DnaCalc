@@ -65,6 +65,14 @@ pub trait CellReader {
         visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
     ) -> Result<(), Unreadable>;
 
+    /// Where the exact search for `key` ends in `area`, one row or one column (its position from 0,
+    /// or `Some(None)` when no cell is equal), from an index of the cells earlier searches of the
+    /// same area read ([`crate::LineIndex`]). `None`: the reader keeps none or cannot answer from
+    /// it, and the caller searches the area. An answer stands for that search in all it records.
+    fn search_line(&mut self, _area: GridArea, _key: &crate::ExactKey<'_>) -> Option<Option<u64>> {
+        None
+    }
+
     /// Whether `sheet` holds a cell (a constant or a formula, whatever its value) in rows
     /// `first_row` to `last_row`, in any column; `None` when the reader cannot say. It reads no
     /// value and names no dependency: COUNTBLANK asks it about the 16-row blocks of its range

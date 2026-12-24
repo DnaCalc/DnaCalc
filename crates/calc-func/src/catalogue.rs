@@ -54,6 +54,7 @@ mod logical;
 mod logical_more;
 pub use logical_more::Selection;
 mod lookup;
+pub use lookup::{ExactKey, Indexed, LineIndex};
 mod math;
 mod offset;
 mod random;
