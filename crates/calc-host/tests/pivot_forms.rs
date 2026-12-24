@@ -749,3 +749,75 @@ fn dc_2y7n7__field_settings_give_a_row_field_chosen_subtotals_a_name_and_a_layou
     set(&mut book, 0, &automatic);
     assert_eq!(shown(&book), before);
 }
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__a_pivot_table_moves_to_a_new_worksheet_with_its_filters_and_its_readers() {
+    let mut book = started(&PivotFields { rows: vec![0], values: vec![(3, "sum".into())], pages: vec![2], ..Default::default() });
+    let table = |book: &HostSession| book.host().model().definitions().pivots().tables().next().unwrap().clone();
+    let (was, cells) = (table(&book), shown(&book));
+    let from = was.area.first();
+    let reader = CellKey::new(from.sheet(), 1, 9).unwrap();
+    let total = was.area.last();
+    assert!(book.dispatch(SkinIntent::EnterCell { at: reader, text: format!("=B{}*2", total.row()) }).accepted());
+    assert_eq!(cell(&book, reader), "720");
+    let sheets = book.host().model().sheets().len();
+    let plan = book.prepare_pivot_move_to_new_sheet(from).unwrap();
+    commit(&mut book, plan.edits);
+    let now = table(&book);
+    assert_eq!((now.area.first(), now.area.first().sheet(), book.host().model().sheets().len()), (plan.at, plan.sheet, sheets + 1));
+    // As new, it stands with its filters from A3 on.
+    assert_eq!(shown(&book), cells);
+    assert_eq!(cell(&book, from), "");
+    assert_eq!(cell(&book, reader), "720");
+    let formula = calc_host::shown_formula(book.host().model(), reader).unwrap();
+    assert!(formula.ends_with(&format!("!B{}*2", now.area.last().row())) && formula.contains(&plan.name), "{formula}");
+    // The reader goes on reading it, and one step takes the move back.
+    let source = CellKey::new(from.sheet(), 61, 4).unwrap();
+    let old = cell(&book, source);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!((table(&book).area, book.host().model().sheets().len()), (was.area, sheets));
+    assert_eq!((shown(&book), cell(&book, reader).as_str(), cell(&book, source)), (cells.clone(), "720", old));
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    assert_eq!((shown(&book), cell(&book, reader).as_str()), (cells, "720"));
+    reopens(&mut book);
+}
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__a_pivot_table_reads_a_table_or_a_defined_name_by_its_name() {
+    use calc_host::PivotRecords;
+    let mut book = started(&PivotFields { rows: vec![0], values: vec![(3, "sum".into())], ..Default::default() });
+    let table = |book: &HostSession| book.host().model().definitions().pivots().tables().next().unwrap().clone();
+    let source = |book: &HostSession| {
+        let held = table(book);
+        let cache = book.host().model().definitions().pivots().caches.caches.get(&held.cache_id).unwrap().clone();
+        (cache.source_sheet.clone(), cache.source_range.clone(), cache.source_name.clone())
+    };
+    let (sheet, range, _) = source(&book);
+    let sheet = sheet.unwrap();
+    let id = book.host().model().sheets().iter().find(|entry| entry.name().text().to_string_lossy() == sheet).unwrap().id();
+    commit(&mut book, vec![calc_host::CellEdit::SetName {
+        name: "Records".into(), scope: calc_doc_model::NameScope::Workbook, formula: Some(format!("'{sheet}'!$A$60:$E$64")),
+    }]);
+    let ask = |book: &HostSession, text: &str| calc_host::prepare_pivot_source(book.host(), table(book).area.first(), PivotRecords::Named { text: text.into(), at: table(book).area.first() });
+    let edits = ask(&book, "records").unwrap();
+    commit(&mut book, edits);
+    assert_eq!(source(&book), (None, None, Some("Records".into())));
+    assert!(shown(&book).ends_with("Row Labels|Sum of Amount / North|30 / South|70 / Grand Total|100"), "{}", shown(&book));
+    reopens(&mut book);
+    assert_eq!(ask(&book, "Nowhere").unwrap_err(), "Data source reference is not valid.");
+    let edits = ask(&book, &format!("'{sheet}'!{}", range.as_ref().unwrap())).unwrap();
+    commit(&mut book, edits);
+    assert_eq!(source(&book), (Some(sheet.clone()), range, None));
+    let area = GridArea::new(CellKey::new(id, 60, 1).unwrap(), CellKey::new(id, 68, 5).unwrap()).unwrap();
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Table {
+        revision: book.host().revision().get(), change: calc_host::TableChange::Create { area, name: "Sales".into() },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let edits = ask(&book, "sales").unwrap();
+    commit(&mut book, edits);
+    assert_eq!(source(&book), (None, None, Some("Sales".into())));
+    assert!(shown(&book).ends_with("Grand Total|360"), "{}", shown(&book));
+    reopens(&mut book);
+}

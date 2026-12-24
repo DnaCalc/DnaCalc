@@ -115,6 +115,8 @@ pub enum PivotEdit {
     Field { field: u32, settings: PivotFieldSettings },
     /// Change Data Source: the cells of the records, with their header row. New in 1.64.
     Source(Area),
+    /// Change Data Source to a table, a defined name or a range as typed on the PivotTable's worksheet. New in 1.69.
+    SourceText(String),
 }
 
 /// A calculation of Show Values As. New in 1.64.
