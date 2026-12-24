@@ -800,7 +800,7 @@ fn dc_8wp_16__a_collapsed_pivot_expands_when_room_is_made_and_saves_as_excel_sav
 fn pivot_part(package: &[u8]) -> String {
     package_part(package, "xl/pivotTables/pivotTable1.xml")
 }
-fn package_part(package: &[u8], part: &str) -> String {
+pub(super) fn package_part(package: &[u8], part: &str) -> String {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package.to_vec()));
     let document = calc_doc::open(source, &OpenPolicy::default()).expect("a package");
     String::from_utf8(document.package().read_part(part).expect("the part")).unwrap()

@@ -340,6 +340,9 @@ pub struct PivotField {
     pub items: Vec<PivotFieldItem>,
     /// Data-field index selected by the supported value-sort scope.
     pub sort_measure: Option<u32>,
+    /// The items of the other axis whose totals alone a value sort reads, as (field, item in the cache): the values of
+    /// one column. Empty for the totals over the whole axis.
+    pub sort_at: Vec<(u32, u32)>,
     /// The date items of the cache as their labels show them, by their index there. The host writes them before a layout:
     /// the caption of a subtotal repeats such a label as text. The file does not hold them.
     pub date_texts: BTreeMap<u32, String>,

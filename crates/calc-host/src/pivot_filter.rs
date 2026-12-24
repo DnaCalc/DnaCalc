@@ -417,12 +417,14 @@ pub fn prepare_pivot_sort(
     {
         return Err("The PivotTable has no such value field".into());
     }
-    if now == sort {
+    let (table, _) = arrow_at(host, at).ok_or("Select a PivotTable's filter arrow first")?;
+    // A sort by the values of one column gives way to one by the whole value field.
+    if now == sort && table.fields[field].sort_at.is_empty() {
         return Ok(None);
     }
-    let (table, _) = arrow_at(host, at).ok_or("Select a PivotTable's filter arrow first")?;
     relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), None, |changed, _| {
         let saved = &mut changed.fields[field];
+        saved.sort_at.clear();
         match sort {
             PivotSort::Manual => {
                 saved.attributes.remove("sortType");

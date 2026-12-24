@@ -65,6 +65,7 @@ mod painted;
 mod pivot_detail;
 mod pivot_design;
 mod pivot_fields;
+mod pivot_frame;
 mod point_edge;
 mod comments_pane;
 mod navigation_pane;
@@ -3965,6 +3966,11 @@ fn worksheet(
                     all_merges.clone(),
                     objects::Viewport { page: layer_page.get(), layout: &selection_layout, column_scale, frozen_rows, frozen_columns,
                         scroll: chart_scroll, range });
+                let frame_layout = layout.clone();
+                let frame_geometry = geometry.clone();
+                let pivot_frames = move || pivot_frame::layer(frame_geometry.as_ref()?, active, objects::Viewport {
+                    page: layer_page.get(), layout: &frame_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
+                });
                 let drawing_layout = layout.clone();
                 let drawing = move || object_draw::surface(session, objects::Viewport {
                     page: layer_page.get(), layout: &drawing_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
@@ -4269,6 +4275,7 @@ fn worksheet(
                     {picture}
                     </div>
                     {reach}
+                    {pivot_frames}
                     {selection}
                     {picking}
                     {move || {

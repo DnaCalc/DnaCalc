@@ -25,8 +25,15 @@ struct Level {
     repeats: bool,
     /// The label column of a row field, or the header row of a column field.
     place: u32,
-    /// Inner items by this value field, and whether from the largest down.
-    sort: Option<(usize, bool)>,
+    sort: Option<ValueSort>,
+}
+
+/// The items inside each outer item in the order of a value.
+struct ValueSort {
+    measure: usize,
+    descending: bool,
+    /// The column whose values decide, as its source items from the outermost; empty for the totals of the rows.
+    across: Vec<usize>,
 }
 
 /// One row or column of the output.
@@ -225,15 +232,30 @@ impl Walker<'_> {
             .filter(|path| path.len() == source.len() + 1)
             .map(|path| path[source.len()])
             .collect();
-        if let (Some((measure, descending)), Some(totals)) = (here.sort, self.totals) {
+        if let (Some(ValueSort { measure, descending, across }), Some(totals)) = (&here.sort, self.totals) {
+            let (measure, descending) = (*measure, *descending);
+            // An item without a value in the column counts as the least; such items are equal (Excel 16.0.20625,
+            // dc-2y7n7).
+            let mut empty = false;
             found.sort_by_key(|&child| (here.groups[child].old, here.groups[child].first));
             let mut scored = found.into_iter().map(|child| {
                 let path = [source, &[child]].concat();
-                match totals.get(&(path, Vec::new(), measure)).map(|total| total.result(self.kinds[measure])).as_ref().map(CalcValue::core_ref) {
+                match totals.get(&(path, across.clone(), measure)).map(|total| total.result(self.kinds[measure])).as_ref().map(CalcValue::core_ref) {
+                    None if !across.is_empty() => {
+                        empty = true;
+                        Ok((child, 0.0))
+                    }
                     Some(calc_value::CoreRef::Number(number)) if number.is_finite() => Ok((child, number)),
                     _ => Err(refusal("pivot", "A nonnumeric value-sort total is not modelled")),
                 }
             }).collect::<Result<Vec<_>, _>>()?;
+            // How Excel orders an empty cell among zeros and negative totals is not measured.
+            let filled_low = scored.iter().any(|&(child, total)| {
+                total <= 0.0 && totals.contains_key(&([source, &[child]].concat(), across.clone(), measure))
+            });
+            if empty && filled_low {
+                return Err(refusal("pivot", "A value sort of empty cells among zeros or negative totals is not modelled"));
+            }
             super::records::by_value(&mut scored, |&(_, total)| total, descending);
             found = scored.into_iter().map(|(child, _)| child).collect();
         }
@@ -446,11 +468,16 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
                     level.positions = positions(&level.groups, saved.sort_measure.is_some());
                     level.collapsed = level.groups.iter().map(|group| inner && saved.items.iter()
                         .any(|item| item.collapsed && item.kind == "data" && item.index == Some(group.shared))).collect();
-                    if at > 0 && let Some(measure) = saved.sort_measure {
-                        if !rows {
+                    let one_column = !saved.sort_at.is_empty();
+                    if (at > 0 || one_column) && let Some(measure) = saved.sort_measure {
+                        if !rows || (one_column && level.show_all) {
                             return Err(bad("This value sort layout is not modelled"));
                         }
-                        level.sort = Some((measure as usize, saved.attributes.get("sortType").is_some_and(|sort| sort == "descending")));
+                        level.sort = Some(ValueSort {
+                            measure: measure as usize,
+                            descending: saved.attributes.get("sortType").is_some_and(|sort| sort == "descending"),
+                            across: Vec::new(),
+                        });
                     }
                 }
                 None if field == -2 && table.data_fields.len() > 1 => {
@@ -474,8 +501,20 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         }
         Ok(found)
     };
-    let rows = levels(&table.row_fields, true)?;
+    let mut rows = levels(&table.row_fields, true)?;
     let columns = levels(&table.column_fields, false)?;
+    for level in &mut rows {
+        let (Some(field), Some(sort)) = (level.field, level.sort.as_mut()) else { continue };
+        let named = &table.fields[field].sort_at;
+        // The column is named by its items from the outermost field inwards.
+        sort.across = columns.iter().filter_map(|column| Some((column.field?, column))).take(named.len())
+            .map(|(field, column)| {
+                let item = named.iter().find(|(other, _)| *other as usize == field)?.1;
+                column.groups.iter().position(|group| group.shared == item && !group.hidden)
+            }).collect::<Option<Vec<_>>>().filter(|across| across.len() == named.len())
+            .ok_or_else(|| bad("The column that a field is sorted by is not shown"))?;
+    }
+    let rows = rows;
     let values_level = |levels: &[Level]| levels.iter().any(|level| level.field.is_none());
     if (captions.len() > 1) != (values_level(&rows) || values_level(&columns)) {
         return Err(bad("Invalid Values position"));
