@@ -35451,6 +35451,88 @@ fn dc_h25d7_7__a_volatile_function_handed_on_by_name_is_volatile() {
     assert!(xml.contains("_xleta.RAND)"), "{xml}");
 }
 
+/// Which cells Excel marks volatile (`ca="1"`) when a volatile function is named but not called, or comes through a
+/// defined name (Excel 16.0.20625.20232, 2026-12-24, docs/architecture/VOLATILITY.md sections 3 and 5): one written in
+/// the cell's own formula marks it even in a branch not taken, one in a name's body once the name is evaluated.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_h25d7_7__volatile_functions_behind_names_follow_excel() {
+    use calc_host::value::NameScope;
+    use calc_host::{NameEdit, WorkbookCommand};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (name, formula) in [
+        ("NmEta", "=RAND"),
+        ("NmLet", "=LET(f,RAND,f())"),
+        ("NmLam", "=LAMBDA(RAND())"),
+    ] {
+        assert!(
+            book.dispatch(SkinIntent::Command(WorkbookCommand::Name(NameEdit {
+                id: None,
+                version: None,
+                scope: NameScope::Workbook,
+                name: name.into(),
+                formula: Some(formula.into()),
+            })))
+            .accepted(),
+            "{name}"
+        );
+    }
+    // The formula, whether its value changes at every calculation, whether Excel marks it.
+    let cases = [
+        ("C1", "=LET(f,RAND,1)", false, true),
+        ("C5", "=IF(TRUE,1,LET(f,RAND,f()))", false, true),
+        ("C9", "=NmEta()", true, true),
+        ("C13", "=LET(f,NmEta,f())", true, true),
+        ("C17", "=MAP(A1:A3,LAMBDA(x,NmEta()))", true, true),
+        ("C21", "=NmLet", true, true),
+        ("C25", "=NmLam()", true, true),
+        ("C29", "=IF(TRUE,1,NmLet)", false, false),
+        ("C33", "=IF(TRUE,1,NmEta())", false, false),
+        ("C37", "=LET(f,NmEta,1)", false, true),
+        ("C41", "=RAND()", true, true),
+        ("C45", "=LET(f,ABS,f(-1))", false, false),
+        ("C49", "=IF(TRUE,1,RAND())", false, true),
+        ("C53", "=IF(TRUE,1,NmLam())", false, false),
+        ("C57", "=LET(f,NmLam,1)", false, true),
+    ];
+    for (cell, text) in [("A1", "1"), ("A2", "2"), ("A3", "3")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    for (cell, text, ..) in cases {
+        enter(&mut book, at(s, cell), text);
+    }
+    let read = |book: &HostSession| {
+        cases.map(|(cell, ..)| session_calculated(book, at(s, cell)).unwrap().as_number().unwrap())
+    };
+    let first = read(&book);
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    let second = read(&book);
+    enter(&mut book, at(s, "Z30"), "1");
+    let third = read(&book);
+    for (i, (cell, text, changes, _)) in cases.into_iter().enumerate() {
+        assert_eq!(first[i] != second[i], changes, "{cell} {text} after a calculation");
+        assert_eq!(second[i] != third[i], changes, "{cell} {text} after an unrelated edit");
+    }
+
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    for (cell, text, _, marked) in cases {
+        let from = xml.find(&format!("<c r=\"{cell}\"")).unwrap();
+        let written = &xml[from..from + xml[from..].find("</c>").unwrap()];
+        assert_eq!(written.contains(" ca=\"1\""), marked, "{text}: {written}");
+    }
+    let workbook = part_text(&saved, "xl/workbook.xml");
+    for body in [
+        ">_xleta.RAND<",
+        ">_xlfn.LET(_xlpm.f,_xleta.RAND,_xlpm.f())<",
+        ">_xlfn.LAMBDA(RAND())<",
+    ] {
+        assert!(workbook.contains(body), "{body}: {workbook}");
+    }
+}
+
 /// As Excel does (docs/architecture/VOLATILITY.md, X6 and X7), a saved file marks the volatile formulas and all that
 /// read them, new or not. A sheet with such formulas sorts after it is opened, and the marks follow the cells.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
