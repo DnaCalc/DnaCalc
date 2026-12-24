@@ -1779,6 +1779,35 @@ impl HostSession {
         self.grow_table(at, Some(entry), typed)
     }
 
+    /// Fill the table column of `at` with the formula just entered there, where Excel does. It is a step of its own in
+    /// the history, told by `entry`, so that undoing it leaves the entry.
+    pub fn dispatch_column_fill(
+        &mut self,
+        at: CellKey,
+        entry: Option<calc_session_types::HistoryEntry>,
+        typed: &mut IntentReceipt,
+    ) -> Option<IntentReceipt> {
+        let edits = crate::tables::column_fill(&self.host, at)?;
+        Some(self.follow_entry(edits, entry, typed))
+    }
+
+    /// Commits what a table does after an entry.
+    fn follow_entry(
+        &mut self,
+        edits: Vec<CellEdit>,
+        entry: Option<calc_session_types::HistoryEntry>,
+        typed: &mut IntentReceipt,
+    ) -> IntentReceipt {
+        let entered = self.formulas_entered(&edits);
+        let intent = SkinIntent::Edit { edits };
+        let done = match entry {
+            Some(entry) => self.dispatch_with_history(CommandIngress::UserInterface, intent, Some(SkinHistory::Single(entry))),
+            None => self.dispatch(intent),
+        };
+        self.collapse_spills(entered, typed);
+        done
+    }
+
     fn grow_table(
         &mut self,
         at: CellKey,
@@ -1797,14 +1826,7 @@ impl HostSession {
             }
         }
         let edits = crate::tables::auto_expansion(&self.host, at)?;
-        let entered = self.formulas_entered(&edits);
-        let intent = SkinIntent::Edit { edits };
-        let grown = match entry {
-            Some(entry) => self.dispatch_with_history(CommandIngress::UserInterface, intent, Some(SkinHistory::Single(entry))),
-            None => self.dispatch(intent),
-        };
-        self.collapse_spills(entered, typed);
-        Some(grown)
+        Some(self.follow_entry(edits, entry, typed))
     }
 
     /// Commit the prepared moves ([`Self::prepare_skin_move`]) of a group of worksheets as one history step.
@@ -2016,12 +2038,14 @@ impl HostSession {
                 let done = self
                     .prepare_typed(at, &text, &[GridArea::cell(at)])
                     .and_then(|mut typed| {
-                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
-                        typed.edits.extend(formats);
+                        self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
                     });
                 if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
                     let _ = self.grow_table(at, None, &mut receipt);
+                }
+                if done.is_ok() {
+                    let _ = self.dispatch_column_fill(at, None, &mut receipt);
                 }
                 done
             }
@@ -2061,8 +2085,7 @@ impl HostSession {
                 Some(at) => self
                     .prepare_typed(at, &text, &self.selection().areas)
                     .and_then(|mut typed| {
-                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
-                        typed.edits.extend(formats);
+                        self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
                     }),
                 None => Err(IntentError::EmptySelection),
@@ -2833,6 +2856,20 @@ impl HostSession {
         let forced = text.starts_with('\'').then(|| format!("'{text}"));
         let entry = CellEntry::Pasted(forced.as_deref().unwrap_or(text));
         self.prepare_entries_from(at, &[GridArea::cell(at)], entry)
+    }
+
+    /// What an entry in one cell changes beside the cell: its format, or in the header or total row of a table the
+    /// table itself.
+    fn finish_entry(&self, at: CellKey, typed: &mut TypedEntry) -> Result<(), IntentError> {
+        let input = crate::entry_format::entered(&typed.edits, at);
+        match crate::tables::prepare_edge_entry(&self.host, at, &typed.text, input).map_err(IntentError::Workbook)? {
+            Some(edits) => typed.edits = edits,
+            None => {
+                let formats = self.prepare_entry_formats(std::slice::from_ref(typed))?;
+                typed.edits.extend(formats);
+            }
+        }
+        Ok(())
     }
 
     /// The formats Excel gives the cells of `typed` ([`crate::entry_format`]).

@@ -1,6 +1,6 @@
 // A form of CalcForms in a task pane, for an Excel-DNA add-in. The same source shows it
 //  - in Excel for Windows, in a custom task pane, by CalcFormsPane.dll (this folder's crate) beside the add-in;
-//  - in DNA Calc, on each system it runs on, by the C API function xlDnaPane (calc-xll-abi/include/xlcall.h).
+//  - in DNA Calc, on each system it runs on, by the C API function xlDnaPane (DnaPane.cs).
 // Derive a class from FormPane, draw the form from its fields, and change them when the person does something:
 // what Draw gives is what the pane shows. calc-form-pane/dotnet/OrderPane is an example.
 
@@ -64,7 +64,7 @@ namespace DnaCalc.Forms
 
         static double Number(string word) => double.Parse(word, CultureInfo.InvariantCulture);
 
-        static string ReadText(string json, ref int at)
+        internal static string ReadText(string json, ref int at)
         {
             var text = new StringBuilder();
             for (at++; json[at] != '"'; at++)
@@ -195,7 +195,7 @@ namespace DnaCalc.Forms
         /// <summary>Show the pane, or show it anew after something else has changed. Call it from a command.</summary>
         public void Show()
         {
-            if (_host == null) _host = DnaCalcHost.IsThere() ? new DnaCalcHost(this) : NewExcelHost();
+            if (_host == null) _host = DnaPane.IsThere() ? new DnaCalcHost(this) : NewExcelHost();
             s_open[_name] = this;
             var form = new FormDrawing { Width = _width, Height = _height };
             Draw(form);
@@ -253,36 +253,19 @@ namespace DnaCalc.Forms
 
         sealed class DnaCalcHost : Host
         {
-            const int XlDnaPane = 0x4000 | 0x0D4F;
-            // The longest text of the C API is 32767 long.
-            const int Piece = 32000;
             internal const string Command = "FORM.PANE.EVENT";
             readonly FormPane _pane;
 
             internal DnaCalcHost(FormPane pane) => _pane = pane;
 
-            /// <summary>Excel has no such function, and says so.</summary>
-            internal static bool IsThere() =>
-                XlCall.TryExcel(XlDnaPane, out _, "") == XlCall.XlReturn.XlReturnSuccess;
+            public override void Show(string form) => DnaPane.Show(_pane._name, _pane._title, form, Command);
 
-            public override void Show(string form)
-            {
-                object pieces = form;
-                if (form.Length > Piece)
-                {
-                    var column = new object[(form.Length + Piece - 1) / Piece, 1];
-                    for (int i = 0; i < column.Length; i++) column[i, 0] = form.Substring(i * Piece, Math.Min(Piece, form.Length - i * Piece));
-                    pieces = column;
-                }
-                XlCall.Excel(XlDnaPane, _pane._name, _pane._title, pieces, Command);
-            }
-
-            public override void Close() => XlCall.Excel(XlDnaPane, _pane._name, "", "", "");
+            public override void Close() => DnaPane.Show(_pane._name, "", "", "");
 
             internal void TakeEvents()
             {
                 bool any = false;
-                while (XlCall.Excel(XlDnaPane, _pane._name) is string json && json.Length > 0)
+                while (DnaPane.NextEvent(_pane._name) is string json)
                 {
                     any = true;
                     _pane.Take(json);

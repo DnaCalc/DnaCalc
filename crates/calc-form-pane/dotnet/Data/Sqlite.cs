@@ -78,20 +78,22 @@ public sealed class Database
         return names.ToArray();
     }
 
-    /// <summary>A look at a table that ends after so long: how many rows it saw, how many fit, and the first of those.</summary>
+    /// <summary>A look at a table that ends after so long: how many rows it saw, how many fit, and the first of those.
+    /// It then speaks of a round number of rows, so that the same question mostly gets the same answer.</summary>
     public (long Seen, long Fit, bool All) Look(string table, string condition, int milliseconds, int most, List<object[]> first)
     {
         IntPtr statement = Prepare($"select {condition}, * from {table}", false);
         try
         {
-            long seen = 0, fit = 0;
+            long seen = 0, fit = 0, next = 100, roundFit = 0, round = 0;
             int width = sqlite3_column_count(statement), told;
             var clock = System.Diagnostics.Stopwatch.StartNew();
             while ((told = sqlite3_step(statement)) == Row)
             {
                 seen++;
                 if (sqlite3_column_double(statement, 0) != 0 && fit++ < most) first.Add(Read(statement, 1, width));
-                if (seen % 256 == 0 && clock.ElapsedMilliseconds >= milliseconds) return (seen, fit, false);
+                if (seen == next) (round, roundFit, next) = (seen, fit, next * 10);
+                if (round > 0 && seen % 256 == 0 && clock.ElapsedMilliseconds >= milliseconds) return (round, roundFit, false);
             }
             if (told != Done) Check(told);
             return (seen, fit, true);

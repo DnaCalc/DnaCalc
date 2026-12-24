@@ -16,7 +16,7 @@ use calc_func::value::{
     ArrayShape, CalcArray, CalcValue, CallableArityShape, CallableValue, CellKey, CoreRef,
     CoreValue, CubeValue, ExcelText, GridArea, GridError, IdAllocator, IdError, ImageFormat,
     ImageValue, MAX_COLUMNS, MAX_ROWS, NameId, NameKey, NameScope, NodeId, NumericMode,
-    NumericTargetId, OpaqueCallable, ReferenceError, ReferenceLike, Selection, SheetId, TableId,
+    NumericTargetId, OpaqueCallable, ProcessorModel, ReferenceError, ReferenceLike, Selection, SheetId, TableId,
     WorkbookId, WorksheetErrorCode,
 };
 use calc_func::{
@@ -381,6 +381,7 @@ send_sync_types![
     Arc<dyn OpaqueCallable>,
     NumericMode,
     NumericTargetId,
+    ProcessorModel,
 ];
 
 /// calc-value's source files by module name, read at compile time so the same checks run in the

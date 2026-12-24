@@ -32,7 +32,6 @@ pub struct LoadContext {
     files: Option<FileSession>,
     policy: Option<(PolicyMode, AuditHandle)>,
     jit_report: Option<JitReport>,
-    calcforms: bool,
 }
 
 impl LoadContext {
@@ -57,18 +56,6 @@ impl LoadContext {
     pub fn with_jit_report(mut self, report: JitReport) -> Self {
         self.jit_report = Some(report);
         self
-    }
-
-    /// Run the project's UserForms on CalcForms ([`crate::calcforms`]) instead of DNA Calc's own
-    /// forms.
-    pub fn with_calcforms(mut self) -> Self {
-        self.calcforms = true;
-        self
-    }
-
-    /// Whether UserForms run on CalcForms.
-    pub fn calcforms(&self) -> bool {
-        self.calcforms || crate::calcforms::for_all_projects()
     }
 
     pub(crate) fn jit_report(&self) -> Option<&JitReport> {

@@ -10,9 +10,6 @@ use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::mpsc, time::Durati
 pub(super) struct BrowserForms {
     pub(super) shown: Rc<PageForms>,
     inputs: Rc<Inputs>,
-    /// Forms run on CalcForms: the macro of a modal one pauses, so that a message box of its code can
-    /// come and go while the form is open.
-    pub(super) calcforms: bool,
 }
 
 /// The person's input to forms, in order: what the owner has seen come, then what is still in the channel.
@@ -22,9 +19,9 @@ struct Inputs {
 }
 
 impl BrowserForms {
-    pub(super) fn new(inputs: mpsc::Receiver<String>, calcforms: bool) -> Self {
+    pub(super) fn new(inputs: mpsc::Receiver<String>) -> Self {
         let inputs = Inputs { seen: RefCell::default(), channel: inputs };
-        Self { shown: PageForms::new(), inputs: Rc::new(inputs), calcforms }
+        Self { shown: PageForms::new(), inputs: Rc::new(inputs) }
     }
 
     /// Whether input came since the last call.
@@ -41,14 +38,13 @@ impl BrowserForms {
 
     /// The page the person last acted in shows the next form.
     pub(super) fn set_outlet(&self, outlet: mpsc::Sender<Out>) {
-        self.shown.set_link(Rc::new(SocketLink { outlet, inputs: self.inputs.clone(), pauses: self.calcforms }));
+        self.shown.set_link(Rc::new(SocketLink { outlet, inputs: self.inputs.clone() }));
     }
 }
 
 struct SocketLink {
     outlet: mpsc::Sender<Out>,
     inputs: Rc<Inputs>,
-    pauses: bool,
 }
 
 impl PageLink for SocketLink {
@@ -80,7 +76,8 @@ impl PageLink for SocketLink {
         true
     }
 
+    /// A message box of the form's code can come and go while the form is open.
     fn prefers_pause(&self) -> bool {
-        self.pauses
+        true
     }
 }

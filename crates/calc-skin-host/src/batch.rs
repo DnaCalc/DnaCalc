@@ -1224,6 +1224,17 @@ fn prepare_one(
                         }
                         _ => prepare_typed(&state.session(), at, text)?,
                     };
+                    // In a table's header or total row the entry changes the table.
+                    if request.changes.len() == 1 && matches!(change, ModelChange::Enter { .. }) {
+                        let held = state.session(); let host = held.host();
+                        let input = calc_host::entered(&entry.edits, at);
+                        if let Some(change) = calc_host::prepare_edge_entry(host, at, &entry.text, input).map_err(|reason| Refusal::Excel { reason })? {
+                            require_current_model(request, base.model)?;
+                            edits.extend(change);
+                            filter_sheets.insert(at.sheet());
+                            continue;
+                        }
+                    }
                     if let ModelChange::EnterStyled { style, .. } = change {
                         require_current_model(request, base.model)?;
                         if state.session().host().sheet_contents_protected(at.sheet()) {
@@ -1432,6 +1443,18 @@ fn prepare_one(
                     edits.extend(replacements);
                 }
                 ModelChange::ClearContents { areas: targets } => {
+                    // An emptied header gets a name of its own, and an emptied cell of a total row keeps no calculation.
+                    if let ([Area(first, last)], 1) = (targets.as_slice(), request.changes.len()) && first == last {
+                        let at = cell(*first)?;
+                        editability(&state.session(), GridArea::cell(at), false)?;
+                        let held = state.session(); let host = held.host();
+                        if let Some(change) = calc_host::prepare_edge_entry(host, at, "", None).map_err(|reason| Refusal::Excel { reason })? {
+                            require_current_model(request, base.model)?;
+                            edits.extend(change);
+                            filter_sheets.insert(at.sheet());
+                            continue;
+                        }
+                    }
                     // Whether a checkbox of the selection is ticked decides for all its areas, on every worksheet.
                     if checkboxes.is_none() {
                         let cleared = request.changes.iter().filter_map(|change| match change {

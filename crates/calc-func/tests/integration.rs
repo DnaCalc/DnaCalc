@@ -34,6 +34,9 @@ mod import_excel;
 #[path = "jnt_inputs.rs"]
 mod jnt_inputs;
 
+#[path = "processor.rs"]
+mod processor;
+
 #[path = "witnesses.rs"]
 mod witnesses;
 

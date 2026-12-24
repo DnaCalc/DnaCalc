@@ -2,6 +2,8 @@
 
 Status: inventory only (dc-17spk.4, building on dc-1nbp.30). **Zero Office.js / `Excel.run` / `RequestContext` / `CustomFunctions` runtime or projection code exists in `apps/` or `crates/` today** (confirming finding C28 of [14-harvest.md](review-2026-11/pro/harvest/14-harvest.md)). All implemented behaviour listed below is currently exposed only through the COM object model descriptor ([`crates/calc-object-model`](../../crates/calc-object-model/src/descriptor.rs)) and the host profiles (`ValuesOnly` in [`crates/calc-object-model`](../../crates/calc-object-model/src/profile/values_only.rs), `WorkbookAutomation` in [`crates/calc-host`](../../crates/calc-host/src/automation.rs)), plus session events in [`crates/calc-host/src/events.rs`](../../crates/calc-host/src/events.rs).
 
+**Since then (24 Dec 2026)** a client library and its host side exist: `crates/calc-office-js` (`client/office.js`, `src/map.rs` for members that are one COM member, `src/members.rs` for the others). What the client has is what it offers; everything else is missing from its objects, or refused with `ApiNotFound`. It has the parts that Microsoft's sample add-ins of the kinds "task pane" and "content" use most: workbook, sheets, ranges, range formats, tables, sheet events. The table of samples is in [ADDIN_PANES.md](ADDIN_PANES.md).
+
 Sources used:
 - **Office.js public API surface**: Microsoft's TypeScript definitions (`@types/office-js` `declare namespace Excel`, `OfficeExtension`, and `@types/custom-functions-runtime`).
 - **COM descriptor**: [`crates/calc-object-model/descriptor/`](../../crates/calc-object-model/descriptor/) (`excel.json` Excel 1.9 `16.0.20527.20150`, `office.json` Office 2.8 `16.0.20527.20112`, `addin-designer.json` 1.0, `accessibility.json` 1.1).

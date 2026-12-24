@@ -935,10 +935,10 @@ impl SkinHost {
             }
             state.stamp()
         };
-        let taken = calc_host_vba::userforms::pump_modeless();
+        let taken = calc_host_vba::calcforms::serve_modeless();
         self.state.borrow_mut().record_macro_changes(before, "UserForm");
         self.show_waiting_prompt();
-        taken.map(|_| true)
+        taken.map(|()| true)
     }
 
     /// The program's keyboard formats apply to each workbook opened on this connection.
@@ -1657,12 +1657,12 @@ impl WorkbookPort for Connection {
                     unreviewed: self.policy == WritePolicy::ApplyThenReview,
                 };
                 // The one cell typed in, where it held nothing: a table beside it takes its row or column in.
-                let blank = match &request.changes[..] {
-                    [Change::Model(ModelChange::Enter { at, .. })] => {
-                        cell(*at).ok().filter(|at| state.session().host().model().cell(*at).is_none())
-                    }
+                let entered = match &request.changes[..] {
+                    [Change::Model(ModelChange::Enter { at, .. })] => cell(*at).ok(),
                     _ => None,
                 };
+                let blank = entered.filter(|at| state.session().host().model().cell(*at).is_none());
+                let fill = HistoryEntry { label: "Fill Table Column".into(), ..entry.clone() };
                 let growth = HistoryEntry { label: "Table AutoExpansion".into(), ..entry.clone() };
                 let mut receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
@@ -1687,6 +1687,13 @@ impl WorkbookPort for Connection {
                 {
                     scope_changed = true;
                     receipt.recalc = grown.recalc.or(receipt.recalc);
+                }
+                if let Some(at) = entered
+                    && let Some(filled) = state.session_mut().dispatch_column_fill(at, Some(fill), &mut receipt)
+                    && filled.accepted()
+                {
+                    scope_changed = true;
+                    receipt.recalc = filled.recalc.or(receipt.recalc);
                 }
                 let pending = receipt
                     .committed

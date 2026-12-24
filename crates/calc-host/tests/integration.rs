@@ -115,6 +115,9 @@ mod report_objects;
 #[path = "round_trip.rs"]
 mod round_trip;
 
+#[path = "processor.rs"]
+mod processor;
+
 #[path = "runtime.rs"]
 mod runtime;
 

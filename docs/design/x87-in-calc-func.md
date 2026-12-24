@@ -13,8 +13,8 @@ The selection is made at compile time in
 Owner direction 2026-12-06 (dc-gj1cr.9): on x86-64 the engine runs the processor's own
 instructions, always by default, so DNA Calc on a machine calculates the way Excel would on that
 machine. The software vendor models are optional compatibility modes there and the only route on
-wasm, ARM or a pure C build. A backend is chosen when the crate is built, never by looking at the
-processor.
+wasm, ARM or a pure C build. The build chooses the default backend and a caller can choose a vendor
+model for its calculations ("A choice at run time"), never by looking at the processor.
 
 Two choices make a backend. Where the exactly specified operations run (add, subtract, multiply,
 divide, square root, FRNDINT, FSCALE, FPREM1 and the stores) changes speed only: the hardware and
@@ -29,7 +29,8 @@ the software x87 give the same bits. Who answers the four instructions the manua
 | `SoftAmd` | software | the software AMD model | every other target by default; x86-64 with `soft-x87` |
 | `SoftIntel` | software | the software Intel model | `x87-intel` on another target, or with `soft-x87` |
 | `Soft` | software | the exact value rounded once | not selectable: the reference the models are measured against |
-| `Counting<B>` | as `B` | as `B` | `x87-count` wraps the chosen backend |
+| `Selected` | as the default's | the software model a call asks for, or the default's | every build: what the entry points run |
+| `Counting<B>` | as `B` | as `B` | `x87-count` wraps `Selected` |
 
 `x87-amd` decides when both vendor features are on. The browser build answers as AMD because
 Excel's reference machine is AMD. `Counting` counts every operation per thread and records each
@@ -39,20 +40,48 @@ instruction call.
 
 The models live in `soft87.rs` (`intel`, `amd`) and improve in place as the x87 atlas
 (`docs/x87-atlas/`) learns each instruction. Each is labelled by rows equal of rows run, per host
-class, never as exact before it is. State on 2026-12-06:
+class, never as exact before it is. State on 2026-12-24, on ordinary operands (special
+encodings, NaN payloads and flags are dc-r8tc9 and no Excel chain reaches them):
 
-| Model | Instruction | State |
+| Model | State |
+|---|---|
+| AMD, all four | no known difference from the hardware since 2026-12-15. The last fresh sets, zero misses each: F2XM1, FPATAN and FPTAN 75,497,472 results, FYL2X 12,582,912 ([CLAIMS.md](../x87-atlas/CLAIMS.md)) |
+| Intel, all four | close, not exact. `x87-atlas map --seed 20261224 --rows 1048576` on INTEL-6-207, to nearest, misses of 1,048,576 per call shape: FYL2X 43, 33, 31 (LN, LOG10, POWER); F2XM1 140, 130 (EXP, power of two); FPATAN 1, 8, 0 (ATAN, reduced, ATAN2); FPTAN 2 |
+| both | precision control is ignored, as on the hardware; rounding control is honoured |
+
+The 220 recorded Excel answers with scalar arguments that the default build misses on an Intel
+machine (stock take of 2026-12-24): the AMD model gives all 220, the Intel model gives the Intel
+processor's answer on 219 (the other is EXP(`3fe9beba0a17700e`)).
+
+## A choice at run time
+
+Govert, 2026-12-06: the software version can run as Intel or as AMD, "for the calcfunc as library
+and incorporated into DNA Calc upwards as a hosted option"; the default on x86-64 stays the
+processor. So one build answers in all three ways, chosen by the caller (dc-vnkxi).
+
+| `calc_func::Processor` | The four | `NumericMode` |
 |---|---|---|
-| Intel | FYL2X | log2(x) cut to 67 bits, times y exactly, rounded once. On INTEL-6-60 (dna-koderbot): 19,990 of 20,000 mixed operands to nearest and 19,996 of 20,000 toward zero (the exact rounding: 18,727 and 18,769); 4,096 of 4,096 as LN calls it and 4,096 of 4,096 as LOG10 does (exact rounding: 3,848 and 3,846); on the 113 LN witnesses it differs from Excel on the AMD machine on exactly the 13 inputs where the Intel hardware does |
-| Intel | F2XM1, FPATAN, FPTAN | the exact value rounded once: 3,674, 3,993 and 3,883 of 4,096 random operands on INTEL-6-60 |
-| AMD | all four | the exact value rounded once. Not yet run by the atlas on an AMD host. Lane fsp1's probe (dc-as2q1) found AMD differing from it on 2.6% (F2XM1), 2.1% (FYL2X), 1.7% (FPATAN) and 2.2% (FPTAN) of random operands |
-| both | all four | precision control is ignored, as on the hardware (0 of 16,000 results change on INTEL-6-60 and on AMD-23-1 in the test `the_four_ignore_precision_control_on_this_processor`, and 0 of 20,000 per instruction in `x87-atlas settle`; documented by both vendors); rounding control is honoured |
+| `Default` | the processor on x86, the AMD model elsewhere | `Fast` |
+| `This` | the processor; `ProcessorUnavailable` where the build does not use it | `Fast` |
+| `Amd`, `Intel` | that maker's software model on every machine, also on a machine of that maker, so the answers are the same on every platform | `Model(ProcessorModel)` |
 
-Under Excel's control word the AMD model returns what the software x87 returned before this
-change, on every operand, so the browser build's answers are unchanged. A session-level choice
-(one process answering as either vendor) needs a backend that dispatches on the calculation's
-numeric context; it costs a branch per operation on the hardware path and waits for dc-xado4's
-measurements.
+`Processor::numeric_mode` gives the mode and `Processor::in_use` names whose answers a mode gives.
+The mode is a value the caller supplies, for the life of an engine or application: `HostOptions::numeric`
+for a workbook (`HostOptions::regional` hands it to the application's other workbooks),
+`Session::set_processor` for a formula session, `EvalServices` for one call. It already travelled
+to every calculation and thread. A file does not hold it. The values read from a file stand until
+they are recalculated.
+
+`invoke` and `invoke_slice` put the choice in a per-thread value for the length of one call and
+then put back what stood before, so a call within the call of another workbook is right too. Only
+the four read it. The exactly specified operations have the same bits everywhere, so they stay
+where the build runs them. `excel_atan` and `excel_atan_reduced` go straight to the hardware only
+when no model is asked for. A code path that reaches one of the four outside `invoke` would answer
+as the default: on 2026-12-24 a temporary check for that ran under the tests of calc-func, calc-fml,
+calc-engine, calc-formula-host and calc-host and met none.
+
+A trial of the branch over 21 functions showed no slowdown of the default that stands out from the
+noise between runs. As AMD a call takes 1.7 to 3.2 times as long, as Intel 3.8 to 10 times (LN, SIN, PMT, BINOM.DIST, TANH).
 
 ## Worksheet paths
 
@@ -172,10 +201,9 @@ and CPU provenance for older captures are tracked in dc-ymjf.7.
 
 ## Policy choices
 
-The current `NumericMode` is caller-owned. Its `Fast` path does not select the x87 backend
-and can already use native x87. An `Exact(target)` request reaches a typed unavailable
-result at the numerical `Site`. The current build feature selects software for the entire
-process and is useful for measurement. Sources: `crates/calc-value/src/numeric.rs`,
+`NumericMode` is caller-owned. `Fast` runs the build's default backend and `Model` a vendor
+model for the four. An `Exact(target)` request reaches a typed unavailable result at the
+numerical `Site`. The build features change the default and are useful for measurement. Sources: `crates/calc-value/src/numeric.rs`,
 `crates/calc-func/src/kernel.rs` and `crates/calc-func/src/ported/excel_numeric/mod.rs`.
 
 | Policy | What it gives | Requirement before a parity claim |
@@ -186,9 +214,7 @@ process and is useful for measurement. Sources: `crates/calc-value/src/numeric.r
 
 For portability, start evaluation of the once-rounded software policy with the existing
 `soft-x87` feature. For CPU parity, retain the local hardware path as an explicitly
-identified target while dc-ymjf.7 gathers the Intel and AMD readings. Make any future choice
-a setting on the workbook/session or on an explicit request through the existing numeric
-context. A host can choose a default and supply its capabilities. Preserve the chosen policy
+identified target while dc-ymjf.7 gathers the Intel and AMD readings. A host can choose a default and supply its capabilities. Preserve the chosen policy
 through nested calls, asynchronous work and recalculation. Apply a changed policy to the
 whole calculation, so results and cached dependents have one provenance. If the selected
 Excel environment is unavailable, return the typed unavailable result.
