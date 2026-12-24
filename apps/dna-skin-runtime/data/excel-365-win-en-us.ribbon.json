@@ -3020,8 +3020,7 @@
   },
   "PivotTableOptions": {
    "kind": "button",
-   "command": "classic.pivot-options",
-   "state": "pivot"
+   "command": "classic.pivot-options"
   },
   "PivotTableFieldSettings": {
    "kind": "button",
