@@ -120,6 +120,7 @@ impl AddinLink for StandIn {
                 answer(excel12(serve, XL_COERCE, std::slice::from_ref(&here)));
                 answer(excel12(serve, XL_SET, &[here, plain(&CalcValue::number(8.))]));
                 answer(excel12(serve, XL_DNA_OBJECT, &[plain(&CalcValue::number(0.))]));
+                answer(excel12(serve, XL_DNA_PANE, &[plain(&text("Order"))]));
                 answer(excel12(serve, XL_COMMAND | 141, &[]))
             }
             "Alert" => answer(excel12(serve, XL_COMMAND | 118, &[])),
@@ -377,6 +378,10 @@ impl MacroWorkbook for Desk {
         self.done.borrow_mut().push(format!("object call of {}", operands.len()));
         CalcValue::number(1.)
     }
+    fn pane(&self, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
+        self.done.borrow_mut().push(format!("pane call of {}", operands.len()));
+        Ok(CalcValue::logical(true))
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -388,7 +393,7 @@ fn a_command_works_on_the_workbook_it_is_run_on() {
     assert!(functions.bind(None, "EDIT").is_none());
     let desk = Desk { sheet: Formula::new().cell.sheet(), done: RefCell::default() };
     xll.run("Edit", &desk).unwrap();
-    assert_eq!(*desk.done.borrow(), ["R2C2 = Some(8.0)", "object call of 1", "command 141"]);
+    assert_eq!(*desk.done.borrow(), ["R2C2 = Some(8.0)", "object call of 1", "pane call of 1", "command 141"]);
     let answers = addin.answers.take();
     assert!(answers.iter().all(|(status, _)| *status == SUCCESS), "{answers:?}");
     assert_eq!(answers[1].1, plain(&CalcValue::number(7.)));

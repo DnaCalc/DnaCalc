@@ -425,6 +425,7 @@ impl<'a> Frame<'a> {
                 })?;
                 Ok(Write::Value(workbook.object(values)).into())
             }
+            XL_DNA_PANE => Ok(Write::Value(self.workbook.ok_or_else(no_panes)?.pane(values)?).into()),
             // A page has no status bar for an add-in's progress. The add-in is told so, and nobody else needs it.
             XLC_MESSAGE => Ok(Reply::status(INVALID_FUNCTION)),
             f if f & XL_COMMAND != 0 && self.workbook.is_some() => {

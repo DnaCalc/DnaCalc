@@ -198,6 +198,16 @@ typedef struct xloper12 {
  * such function and answers xlretInvXlfn. */
 #define xlDnaObject (0x0D4E | xlSpecial)
 
+/* DNA Calc's own: a form in a task pane, for a command of an add-in. Excel answers xlretInvXlfn.
+ *   (name, title, form, command)  Show the form in the pane called name. The form is JSON text, as
+ *                                 apps/dna-forms/src/wire.rs reads it. After each thing the person does
+ *                                 in the pane, DNA Calc runs the command. A form that is longer
+ *                                 than the longest text goes as an array of texts.
+ *   (name, title, "", command)    Close the pane.
+ *   (name)                        The next thing the person did in the pane, as JSON text, or "" when
+ *                                 there is nothing more. The command asks until it gets "". */
+#define xlDnaPane (0x0D4F | xlSpecial)
+
 /*
  * Worksheet and macro-sheet function numbers: every name of MS-XLSB 2.5.98.10 (Ftab, the same
  * numbers the C API takes), as xlf + the name with each dot-separated part capitalised

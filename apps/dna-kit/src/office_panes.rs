@@ -14,7 +14,7 @@ use std::rc::Rc;
 use web_sys::{HtmlIFrameElement, KeyboardEvent, MessageChannel, MessageEvent, MessagePort, PointerEvent};
 
 /// Points in a CSS pixel.
-const POINTS: f64 = 0.75;
+pub(crate) const POINTS: f64 = 0.75;
 const NARROWEST: f64 = 160.0;
 const WIDEST: f64 = 1200.0;
 /// How far an arrow key moves the pane's edge.
@@ -88,6 +88,43 @@ fn post(port: &MessagePort, text: &str) {
 
 fn frame_address() -> Option<String> {
     Reflect::get(&global(), &"__dnaOfficeFrame".into()).ok()?.as_string()
+}
+
+/// The edge between a pane and the view, which the pointer and the arrow keys move. `sizing` is where the pointer
+/// took it and how wide the pane was, in CSS pixels.
+pub(crate) fn edge(session: Session, id: SurfaceId, width: RwSignal<f64>, sizing: RwSignal<Option<(f64, f64)>>) -> impl IntoView {
+    let settle = move || session.surface_input(id, SurfaceInput::Pane(PaneOutcome::Resized { size: (width.get_untracked() * POINTS) as f32 }), |_| {});
+    let edge = NodeRef::<leptos::html::Div>::new();
+    view! {
+        <div class="dna-office-pane-edge" role="separator" aria-orientation="vertical" aria-label="Width of the pane"
+            aria-valuenow=move || width.get().round().to_string() aria-valuemin=NARROWEST.to_string()
+            aria-valuemax=WIDEST.to_string() tabindex="0" data-dnacalc="office-pane-edge" node_ref=edge
+            on:pointerdown=move |event: PointerEvent| {
+                if let Some(edge) = edge.get_untracked() {
+                    let _ = edge.set_pointer_capture(event.pointer_id());
+                }
+                sizing.set(Some((f64::from(event.client_x()), width.get_untracked())));
+            }
+            on:pointermove=move |event: PointerEvent| if let Some((from, was)) = sizing.get_untracked() {
+                width.set((was + from - f64::from(event.client_x())).clamp(NARROWEST, WIDEST));
+            }
+            on:pointerup=move |_| if sizing.get_untracked().is_some() {
+                sizing.set(None);
+                settle();
+            }
+            on:pointercancel=move |_| sizing.set(None)
+            on:keydown=move |event: KeyboardEvent| {
+                let by = match event.key().as_str() {
+                    "ArrowLeft" => STEP,
+                    "ArrowRight" => -STEP,
+                    _ => return,
+                };
+                event.prevent_default();
+                event.stop_propagation();
+                width.update(|width| *width = (*width + by).clamp(NARROWEST, WIDEST));
+                settle();
+            }></div>
+    }
 }
 
 fn pane(session: Session, id: SurfaceId, of: Memo<Option<Pane>>) -> AnyView {
@@ -167,39 +204,10 @@ fn pane(session: Session, id: SurfaceId, of: Memo<Option<Pane>>) -> AnyView {
     });
 
     let sizing = RwSignal::new(None::<(f64, f64)>);
-    let settle = move || session.surface_input(id, SurfaceInput::Pane(PaneOutcome::Resized { size: (width.get_untracked() * POINTS) as f32 }), |_| {});
-    let edge = NodeRef::<leptos::html::Div>::new();
     view! {
         <aside class="dna-office-pane" class:is-sizing=move || sizing.get().is_some() aria-label=title
             data-dnacalc="office-pane" hidden=move || !shown() style:width=move || format!("{}px", width.get())>
-            <div class="dna-office-pane-edge" role="separator" aria-orientation="vertical" aria-label="Width of the pane"
-                aria-valuenow=move || width.get().round().to_string() aria-valuemin=NARROWEST.to_string()
-                aria-valuemax=WIDEST.to_string() tabindex="0" data-dnacalc="office-pane-edge" node_ref=edge
-                on:pointerdown=move |event: PointerEvent| {
-                    if let Some(edge) = edge.get_untracked() {
-                        let _ = edge.set_pointer_capture(event.pointer_id());
-                    }
-                    sizing.set(Some((f64::from(event.client_x()), width.get_untracked())));
-                }
-                on:pointermove=move |event: PointerEvent| if let Some((from, was)) = sizing.get_untracked() {
-                    width.set((was + from - f64::from(event.client_x())).clamp(NARROWEST, WIDEST));
-                }
-                on:pointerup=move |_| if sizing.get_untracked().is_some() {
-                    sizing.set(None);
-                    settle();
-                }
-                on:pointercancel=move |_| sizing.set(None)
-                on:keydown=move |event: KeyboardEvent| {
-                    let by = match event.key().as_str() {
-                        "ArrowLeft" => STEP,
-                        "ArrowRight" => -STEP,
-                        _ => return,
-                    };
-                    event.prevent_default();
-                    event.stop_propagation();
-                    width.update(|width| *width = (*width + by).clamp(NARROWEST, WIDEST));
-                    settle();
-                }></div>
+            {edge(session, id, width, sizing)}
             <header>
                 <h2>{title}</h2>
                 <button type="button" aria-label="Close the pane" data-dnacalc="office-pane-close" on:click=move |_| close()>"×"</button>
