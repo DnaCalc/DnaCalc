@@ -50,8 +50,9 @@ Customize, "Use the desktop's colors" turns it off.
 ## It also runs in the terminal
 
 `dnacalc tui book.xlsx` opens a workbook in the terminal you are in, in its own 16 colors, with Excel's keys. `/` lists every command. It
-is the first version: it shows no charts and runs no macros. For scripts and agents, `dnacalc get`, `set`, `recalc` and `diff` read,
-change, recalculate and compare workbooks without a window, with `--json` for programs.
+is the first version: it shows no charts and runs no macros. For scripts and agents, `dnacalc get`, `set` and
+`recalc` read, change and recalculate workbooks without a window, with `--json` for programs. `diff` recalculates a workbook and names
+the cells where the result is not the value saved in the file.
 
 ```sh
 dnacalc set plan.xlsx B2 "=SUM(B5:B9)" --out new.xlsx
@@ -75,7 +76,16 @@ WEBKIT_DISABLE_DMABUF_RENDERER=1 dna-calc
 
 ## What was tried
 
-TRIED
+Version 0.1.0 was installed with pacman in a clean Arch container (WebKitGTK 2.54.6) and used there under Sway, on a virtual screen:
+
+- the four themes above and Nord, changed while it ran, with a real workbook, its chart and the print preview;
+- a workbook written by a script (openpyxl), which calculates as it opens, and an edit saved to it;
+- the small form, the command finder, the shortcuts, and `dnacalc tui` in the terminal foot.
+
+That Hyprland's corners are followed was tried with a program that answers as Hyprland does.
+
+Not tried yet: a real Omarchy machine, Hyprland itself, a graphics card, the mouse or a touchpad, more than one screen, a screen scaled to
+more than 100%, and printing on paper.
 
 ## Say what is wrong
 
