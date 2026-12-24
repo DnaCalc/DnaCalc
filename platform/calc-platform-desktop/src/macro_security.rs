@@ -1,6 +1,6 @@
 //! The per-user macro security level, stored (dc-15dk). One small text file,
 //! `macro-security.txt`, holds the level's key; both desktop applications read and write the same
-//! one in the per-user settings folder (`%LOCALAPPDATA%\DnaCalc`, or the folder
+//! one in the per-user settings folder (folders.rs, or the folder
 //! `DNACALC_SETTINGS_DIR` names), so the level is one choice for the person, as Excel's trust
 //! centre is. A missing or damaged file is the default, Off.
 //!
@@ -15,14 +15,9 @@ pub const FOLDER_ENV: &str = "DNACALC_SETTINGS_DIR";
 
 const FILE: &str = "macro-security.txt";
 
-/// The per-user settings folder: `DNACALC_SETTINGS_DIR`, else `%LOCALAPPDATA%\DnaCalc`, else a
-/// folder under the temporary one.
+/// The per-user settings folder: `DNACALC_SETTINGS_DIR`, else [`crate::folders::settings`].
 pub fn default_folder() -> PathBuf {
-    let named = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
-    named(FOLDER_ENV)
-        .map(PathBuf::from)
-        .or_else(|| named("LOCALAPPDATA").map(|base| PathBuf::from(base).join("DnaCalc")))
-        .unwrap_or_else(|| std::env::temp_dir().join("DnaCalc"))
+    std::env::var_os(FOLDER_ENV).filter(|v| !v.is_empty()).map_or_else(crate::folders::settings, PathBuf::from)
 }
 
 /// The stored level in `folder`; none yet, or a file that does not name a level, is Off.

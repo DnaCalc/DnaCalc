@@ -724,6 +724,17 @@ fn served_name(path: &str) -> Option<String> {
     plain.then_some(name)
 }
 
+/// What the name of a file's ready-compressed copy ends in (`site pack` makes them).
+pub(crate) const BROTLI: &str = ".br";
+
+/// Whether a request's `Accept-Encoding` header names Brotli.
+fn accepts_brotli(request: &str) -> bool {
+    request.lines().skip(1).filter_map(|line| line.split_once(':')).any(|(name, value)| {
+        name.trim().eq_ignore_ascii_case("accept-encoding")
+            && value.split(',').any(|coding| coding.split(';').next().unwrap_or_default().trim() == "br")
+    })
+}
+
 /// Answers one request: a file of the folder by its path, `/` as `index.html`.
 fn answer(
     mut stream: TcpStream,
@@ -790,7 +801,15 @@ fn answer(
         None => extra.push_str(&format!("Cache-Control: no-store\r\n{ISOLATED}")),
     }
     match (name, body) {
-        (Some(name), Some(body)) => {
+        (Some(name), Some(mut body)) => {
+            // As Caddy's `precompressed br` does (deploy/caddy/sites.caddy).
+            if headers.is_some()
+                && accepts_brotli(&line)
+                && let Ok(small) = fs::read(dir.join(format!("{name}{BROTLI}")))
+            {
+                body = small;
+                extra.push_str("Content-Encoding: br\r\nVary: Accept-Encoding\r\n");
+            }
             write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n",
@@ -4177,6 +4196,13 @@ mod tests {
         drop(DriverProcess { child, port: 3 });
         assert!(!scratch.exists(), "the driver's folder goes with the driver");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_a_browser_that_reads_brotli_gets_the_small_copy() {
+        assert!(accepts_brotli("GET / HTTP/1.1\r\nHost: a\r\nAccept-Encoding: gzip, deflate, br, zstd\r\n\r\n"));
+        assert!(!accepts_brotli("GET / HTTP/1.1\r\nAccept-Encoding: gzip\r\n\r\n"));
+        assert!(!accepts_brotli("GET /br HTTP/1.1\r\nHost: br\r\n\r\n"));
     }
 
     #[test]
