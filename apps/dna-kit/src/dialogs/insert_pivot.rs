@@ -8,7 +8,7 @@ use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, T
 use crate::pivots::ActivePivot;
 use crate::{Live, Session, Watch};
 use calc_skin::address::quoted_sheet;
-use calc_skin::grid::{Area, Sheet};
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{ModelChange, PivotEdit, WorkbookSummary, query};
 use leptos::prelude::*;
 
@@ -88,21 +88,20 @@ pub static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: Family::unlinked,
     commit: |state, target| {
-        let source = reference(state, RANGE, target.sheet).ok_or("Data source reference is not valid.")?;
-        let to = if state.choice(PLACE) == Some(HERE) {
-            let to = reference(state, LOCATION, target.sheet).filter(|area| area.0 == area.1);
-            Some(to.ok_or("Reference isn't valid.")?.0)
-        } else {
-            None
+        let source = records(state, target)?;
+        let to = place(state, target)?;
+        let change = match source {
+            Records::Cells(source) => ModelChange::InsertPivot { source, to },
+            Records::Named(source) => ModelChange::InsertPivotFrom { source, at: target.active, to },
         };
-        Ok(Commit::Edit(target.batch("PivotTable", ModelChange::InsertPivot { source, to })))
+        Ok(Commit::Edit(target.batch("PivotTable", change)))
     },
     act: Family::no_act,
     done: Family::no_done,
     modal: true,
 };
 
-/// Move PivotTable, for the PivotTable at the active cell. A place on a new worksheet is not offered.
+/// Move PivotTable, for the PivotTable at the active cell.
 pub static MOVE: Family = Family {
     id: "move-pivot",
     command: "classic.move-pivot",
@@ -121,7 +120,11 @@ pub static MOVE: Family = Family {
             id: "move-pivot",
             label: "Move PivotTable",
             fields: vec![
-                Field::new(LOCATION, "Choose where you want the PivotTable to be placed. &Location:", Kind::Edit { max_length: 255 }),
+                Field::new(PLACE, "Choose where you want the PivotTable to be placed", Kind::Options(vec![
+                    Choice::new(NEW, "&New Worksheet"),
+                    Choice::new(HERE, "&Existing Worksheet"),
+                ])),
+                Field::new(LOCATION, "&Location:", Kind::Edit { max_length: 255 }),
                 Field::new(SHEETS, "", Kind::Edit { max_length: 0 }),
             ],
         }],
@@ -132,18 +135,22 @@ pub static MOVE: Family = Family {
         let sheets = sheets(&book);
         let first = pivot.area.0;
         let name = sheets.iter().find(|(sheet, _)| *sheet == Sheet(first.0, first.1)).map(|(_, name)| quoted_sheet(name)).unwrap_or_default();
+        state.set_choice(PLACE, HERE);
         state.set_text(LOCATION, format!("{name}!{}", super::absolute_area(Area(first, first))));
         state.set_text(SHEETS, listed(sheets));
         Live::Ready(())
     },
     end: Family::no_end,
-    enabled: |_, _| true,
+    enabled: |state, field| field != LOCATION || state.choice(PLACE) == Some(HERE),
     shown: |_, field| field != SHEETS,
     changed: Family::unlinked,
     press: Family::unlinked,
     commit: |state, target| {
-        let to = reference(state, LOCATION, target.sheet).filter(|area| area.0 == area.1).ok_or("Reference isn't valid.")?.0;
-        Ok(Commit::Edit(target.batch("Move PivotTable", ModelChange::MovePivot { at: target.active, to })))
+        let change = match place(state, target)? {
+            Some(to) => ModelChange::MovePivot { at: target.active, to },
+            None => ModelChange::MovePivotToNewSheet { at: target.active },
+        };
+        Ok(Commit::Edit(target.batch("Move PivotTable", change)))
     },
     act: Family::no_act,
     done: Family::no_done,
@@ -192,13 +199,43 @@ pub static SOURCE: Family = Family {
         if !state.changed(RANGE) {
             return Ok(Commit::Nothing);
         }
-        let source = reference(state, RANGE, target.sheet).ok_or("Data source reference is not valid.")?;
-        Ok(Commit::Edit(target.batch("Change Data Source", ModelChange::ChangePivot { at: target.active, change: PivotEdit::Source(source) })))
+        let change = match records(state, target)? {
+            Records::Cells(source) => PivotEdit::Source(source),
+            Records::Named(source) => PivotEdit::SourceText(source),
+        };
+        Ok(Commit::Edit(target.batch("Change Data Source", ModelChange::ChangePivot { at: target.active, change })))
     },
     act: Family::no_act,
     done: Family::no_done,
     modal: true,
 };
+
+/// What the box Table/Range names.
+enum Records {
+    Cells(Area),
+    /// A table or a defined name, which the workbook looks up.
+    Named(String),
+}
+
+fn records(state: &State, target: &Target) -> Result<Records, String> {
+    if let Some(area) = reference(state, RANGE, target.sheet) {
+        return Ok(Records::Cells(area));
+    }
+    let text = state.text(RANGE).trim();
+    if text.is_empty() {
+        return Err("Data source reference is not valid.".into());
+    }
+    Ok(Records::Named(text.into()))
+}
+
+/// The cell of an existing worksheet that the place names, or nothing for a new worksheet.
+fn place(state: &State, target: &Target) -> Result<Option<Key>, String> {
+    if state.choice(PLACE) != Some(HERE) {
+        return Ok(None);
+    }
+    let to = reference(state, LOCATION, target.sheet).filter(|area| area.0 == area.1);
+    Ok(Some(to.ok_or("Reference isn't valid.")?.0))
+}
 
 fn sheets(book: &WorkbookSummary) -> Vec<(Sheet, String)> {
     book.sheets.iter().filter(|sheet| sheet.worksheet).map(|sheet| (sheet.sheet, sheet.name.clone())).collect()
@@ -225,7 +262,6 @@ fn reference(state: &State, field: FieldId, sheet: Sheet) -> Option<Area> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use calc_skin::grid::Key;
     use calc_skin::{Change, Revision, WorkbookId};
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -254,7 +290,24 @@ mod tests {
         assert_eq!(asked(&state), Ok((source, Some(Key(1, 1, 3, 5)))));
         state.set_text(LOCATION, "E3:F4");
         assert_eq!(asked(&state), Err::<_, String>("Reference isn't valid.".into()));
-        state.set_text(RANGE, "Nowhere!A1:B2");
+        state.set_text(RANGE, "");
         assert_eq!(asked(&state), Err::<_, String>("Data source reference is not valid.".into()));
+        // A table's name goes to the workbook, which knows it.
+        state.set_text(RANGE, " Sales ");
+        state.set_choice(PLACE, NEW);
+        let Ok(Commit::Edit(batch)) = (FAMILY.commit)(&state, &target) else { panic!() };
+        assert!(matches!(&batch.changes[..], [Change::Model(ModelChange::InsertPivotFrom { source, at: Key(0, 1, 2, 2), to: None })] if source == "Sales"));
+        // Move PivotTable.
+        let mut state = State::new((MOVE.spec)(&target), []);
+        state.set_text(SHEETS, format!("{}\tData", sheet_value(Sheet(0, 1))));
+        state.set_choice(PLACE, HERE);
+        state.set_text(LOCATION, "Data!$H$3");
+        let moved = |state: &State| match (MOVE.commit)(state, &target) {
+            Ok(Commit::Edit(batch)) => batch.changes,
+            other => panic!("{other:?}"),
+        };
+        assert!(matches!(moved(&state)[..], [Change::Model(ModelChange::MovePivot { at: Key(0, 1, 2, 2), to: Key(0, 1, 3, 8) })]));
+        state.set_choice(PLACE, NEW);
+        assert!(matches!(moved(&state)[..], [Change::Model(ModelChange::MovePivotToNewSheet { at: Key(0, 1, 2, 2) })]));
     }
 }

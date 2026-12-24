@@ -3428,6 +3428,24 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     let arrangement = PivotArrangement { rows: vec![Field(0)], ..Default::default() };
     change(37, ModelChange::ArrangePivot { at: first, arrangement }).unwrap();
     assert_eq!(shown(&summary.sheets[0]).1, [name(&held.name, false)]);
+
+    // Move PivotTable to a new worksheet, before its own, and a source by its name.
+    let own = |sheet: calc_skin::grid::Sheet| Key(sheet.0, sheet.1, 3, 1);
+    change(38, ModelChange::MovePivotToNewSheet { at: first }).unwrap();
+    let moved = ask(&connection, query::Summary);
+    assert_eq!((moved.sheets.len(), moved.sheets[1].sheet), (3, summary.sheets[0].sheet));
+    let at_new = own(moved.sheets[0].sheet);
+    assert_eq!(ask(&connection, query::PivotAt { at: at_new }).map(|facts| facts.name), Some(held.name));
+    assert_eq!(ask(&connection, query::PivotAt { at: first }), None);
+    let by_name = |text: &str| ModelChange::ChangePivot { at: at_new, change: PivotEdit::SourceText(text.into()) };
+    assert!(change(39, by_name("Nowhere")).is_err());
+    change(40, ModelChange::CreateTable { selected: Area(at(1, 1), at(4, 3)), headers: true, style: None }).unwrap();
+    let table = String::from("Table1");
+    change(41, by_name(&table.to_uppercase())).unwrap();
+    assert_eq!(ask(&connection, query::PivotAt { at: at_new }).unwrap().source, Some(table.clone()));
+    change(42, ModelChange::InsertPivotFrom { source: table.clone(), at: at_new, to: None }).unwrap();
+    let last = ask(&connection, query::Summary);
+    assert_eq!(ask(&connection, query::PivotAt { at: own(last.sheets[0].sheet) }).unwrap().source, Some(table));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
