@@ -280,10 +280,14 @@
 .dna-dialog-toggle[aria-pressed="true"] { outline: 2px solid var(--dna-ink); outline-offset: -2px; }
 .dna-dialog-toggle[aria-pressed="mixed"] { border-style: dashed; }
 .dna-dialog-caption u { text-decoration: underline; text-underline-offset: 2px; }
+/* Its place does not follow what it shows: a sample in letters of 400 points is cut. */
 .dna-dialog-sample {
-    display: block;
-    min-block-size: 2.5rem;
-    padding: var(--dna-gap-2);
+    display: grid;
+    align-items: center;
+    box-sizing: border-box;
+    contain: inline-size;
+    block-size: 3.5rem;
+    padding-inline: var(--dna-gap-2);
     border: 1px solid var(--dna-line);
     overflow: hidden;
     white-space: nowrap;

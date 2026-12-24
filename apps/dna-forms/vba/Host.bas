@@ -356,9 +356,14 @@ End Function
 
 ' Whether the control with the focus has its list open. Enter and Escape are then the list's.
 Public Function ListOpen() As String
-    Dim X As Object, List As MSForms.IOxDropDown
+    Dim X As Object, List As MSForms.IOxDropDown, Palette As CalcFormsExtra.ColorPalette
     If Len(mReducer.FocusName) = 0 Then Exit Function
     Set X = mForm.Controls(mReducer.FocusName)
+    If TypeOf X Is CalcFormsExtra.ColorPalette Then
+        Set Palette = X
+        If Palette.DropDownOpen Then ListOpen = "1"
+        Exit Function
+    End If
     If Not TypeOf X Is MSForms.IOxDropDown Then Exit Function
     Set List = X
     If List.DropDownOpen Then ListOpen = "1"

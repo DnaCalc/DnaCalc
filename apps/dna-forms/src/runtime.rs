@@ -1009,6 +1009,34 @@ mod tests {
     }
 
     #[test]
+    fn an_open_list_says_so() {
+        let palette = |drop| Kind::Palette {
+            columns: 2, automatic: "Automatic".into(), automatic_color: 0, none: String::new(), more: String::new(), drop,
+        };
+        let colors = |id, drop, x| Control { items: rows(&["Colors", "FF0000|Red"]), ..control(id, palette(drop), x, 9.0, 80.0, 18.0) };
+        let list = Control { items: rows(&["red", "green"]), ..control("drop", Kind::Drop, 100.0, 9.0, 80.0, 18.0) };
+        let form = Form {
+            width: 300.0,
+            height: 200.0,
+            controls: vec![colors("box", true, 9.0), list, colors("open", false, 200.0)],
+            ..Form::default()
+        };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        const F4: i16 = 115;
+        const ESCAPE: i16 = 27;
+        for id in ["box", "drop"] {
+            board.focus(id).unwrap();
+            assert!(!board.list_open().unwrap(), "{id}");
+            board.key("keydown", F4, 0).unwrap();
+            assert!(board.list_open().unwrap(), "{id}");
+            board.key("keydown", ESCAPE, 0).unwrap();
+            assert!(!board.list_open().unwrap(), "{id}");
+        }
+        board.focus("open").unwrap();
+        assert!(!board.list_open().unwrap());
+    }
+
+    #[test]
     fn a_long_text_breaks_into_lines() {
         let (width, height) = text_size("one two three", false, None);
         let (narrow, higher) = text_size("one two three", false, Some(width / 2.0));
