@@ -3021,6 +3021,9 @@ fn iteration_reports_actual_pass_count_and_terminal_residual() {
     assert_eq!(body.members, [at, peer]);
     assert!(body.reads.contains(&IterationRead { reader: at, source: peer, current_pass: false }));
     assert!(body.reads.contains(&IterationRead { reader: peer, source: at, current_pass: true }));
+    // Excel's status bar then says Calculate for as long as the cycle stands: nothing runs any more.
+    let status = ask(&connection, query::CalcState);
+    assert_eq!((status.word(), status.running), ("Calculate", None));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -166,7 +166,7 @@ The core already exists and is `portable`: `crates/calc-object-model` (`Descript
 ### 3.1 Binding
 
 - **Descriptor-generated vtables (dual interfaces):** `crates/calc-com-host/generate.rs` reads `crates/calc-object-model/descriptor/{excel,office,addin-designer,accessibility}.json` at build time and emits one static `RawVtable<N>` for every interface whose slots `7..vtable_slots` are completely described (`OBJECT_MODEL.md` rule 4; incomplete interfaces are never advertised via `QueryInterface` and stay `IDispatch`-only). Each slot is a monomorphized thunk `thunk_<shape>::<I, S>` forwarding to `decode_slot` (`crates/calc-com-host/src/dispatch.rs:206-271`).
-  - Win64 x64 register classes (`generate.rs:5-11`): `R4` as `f32`, `R8` and `DATE` as `f64`, all other parameters (`BSTR`, `I2`, `I4`, `BOOL`, `CY`, pointers, by-value `VARIANT` passed by hidden pointer on Win64) as `usize`.
+  - Windows parameter classes (`generate.rs`, `class`): `R4` as `f32`, `R8` and `DATE` as `f64`, `CY` as `i64`, a by-value `VARIANT` as itself and all other parameters (`BSTR`, `I2`, `I4`, `BOOL`, pointers) as `usize`. The compiler turns them into the calling convention of x64 or x86.
   - `[lcid]` parameters populate `Call::lcid`; `[out, retval]` pointers are zeroed before dispatch (`zero_out`) and written via `write_abi` on success (`dispatch.rs:226-262`).
   - Early-bound calls never silently retry through `IDispatch::Invoke` on failure.
 - **`IDispatch` (dispinterfaces and late-bound clients):** Excel's type library declares 28 types in `excel.json` as dispatch-only (7 vtable slots), including `Range`, `Window`, `Windows`, `Areas`, `Names`, `Name`, `WorksheetFunction`, `AppEvents`, `WorkbookEvents`, and `DocEvents`.
@@ -200,6 +200,7 @@ levels, and only the first is the default:
 |---|---|---|
 | 0. None (default) | nothing; a running DNA Calc publishes itself in the Running Object Table, so workbook-path `GetObject` works | always |
 | 1. Own identity | per user (`HKCU\Software\Classes`, no admin): `DnaCalc.Application` and `DnaCalc.Application.1`, our own CLSIDs with `LocalServer32`, our own type library (own LIBID and interface IIDs) for early-bound and makepy-style clients | opt-in: `dna-calc-desktop --register-com` or an installer checkbox; `--unregister-com` removes exactly what it wrote |
+| 1, in process | the same class with `InprocServer32`: `dnacalc.dll` in the client's own process (`HOSTING_API.md` section 0, dc-nqe35), for 64-bit and 32-bit clients separately | opt-in: `regsvr32 dnacalc.dll` |
 
 **DNA Calc is never activated as Excel (owner, 2026-12-24).** `Excel.Application` always means Microsoft Excel. The
 earlier plan for an opt-in "Excel-compatible" mode 2 (`dc-b22nf`) is dropped. Both modes uphold the hard constraint of
