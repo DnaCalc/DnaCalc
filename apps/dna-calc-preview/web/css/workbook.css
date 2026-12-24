@@ -1636,14 +1636,7 @@ section.dna-book-review pre { max-block-size: 20vh; overflow: auto; }
 .dna-deck-ribbon { flex: 1 0 100%; padding: 0; border: 0; background: none; }
 
 /* Manage views. */
-.dna-arrange { flex-basis: min(36rem, 55vw); overflow: auto; }
-.dna-arrange table { inline-size: 100%; border-collapse: collapse; }
-.dna-arrange :is(th, td) { padding: var(--dna-gap-1) var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); text-align: start; }
-.dna-arrange td small { display: block; color: var(--dna-ink-2); }
-.dna-arrange td:nth-child(4) { white-space: nowrap; }
-.dna-arrange fieldset { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); margin-block: var(--dna-gap-2); border: 1px solid var(--dna-line); }
-.dna-arrange fieldset label { inline-size: 100%; }
-.dna-arrange-end { display: flex; gap: var(--dna-gap-2); margin-block-start: var(--dna-gap-2); }
+.dna-arrange { flex-basis: min(36rem, 55vw); overflow: auto; padding: 0; }
 
 /* The Quick Access Toolbar (dc-sun2w): in the title bar, or in a row of its own under the ribbon. */
 /* The toolbar asks for the room of all its buttons (the bar measures it) and gives way when the row is too narrow;
