@@ -1780,9 +1780,10 @@ pub(crate) fn cell_shift_beside_pivots(
         if cache.source_type != "worksheet" {
             continue;
         }
-        let source = source_area(host, cache, area.first()).map_err(|_| {
-            unmeasured("Shifting cells beside a pivot whose source cannot be read is not modelled")
-        })?;
+        // A source in another workbook, or one that is gone, has no cells here.
+        let Ok(source) = source_area(host, cache, area.first()) else {
+            continue;
+        };
         if !overlaps(source, tail) {
             continue;
         }

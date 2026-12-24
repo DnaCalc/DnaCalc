@@ -201,6 +201,9 @@ pub struct Table {
     /// The formula of each column whose totals function is `custom`. While the total row shows, its cell has the
     /// current one ([`ModelRoot::totals_formula`](crate::ModelRoot::totals_formula)).
     pub totals_formulas: Vec<Option<String>>,
+    /// The table's last sort: its columns by their place in the table, first key first, and whether each is from the
+    /// largest down. Empty also where the file tells of a sort by more than the values.
+    pub sorted: Vec<(u32, bool)>,
     /// Calculated columns and other unmodelled table children retain their source.
     pub opaque: bool,
     /// Imported metadata whose axis references cannot be kept consistent.

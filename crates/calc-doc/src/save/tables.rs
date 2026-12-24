@@ -57,6 +57,23 @@ fn root(xml: &XmlPart, table: &Table) -> Result<Vec<u8>, SaveRefusal> {
     splice.replace(span, &tag);
     Ok(splice.finish())
 }
+/// The record of the table's last sort; nothing where there is none.
+fn sort_state(table: &Table) -> Vec<u8> {
+    let (first, last) = (table.area.first(), table.area.last());
+    let (top, bottom) = (first.row() + table.header_rows, last.row() - table.totals_rows);
+    if table.sorted.is_empty() || top > bottom {
+        return Vec::new();
+    }
+    let body = |from: u32, to: u32| format!("{}:{}", super::text::a1(top, from), super::text::a1(bottom, to));
+    let mut out = format!("<sortState xmlns=\"{MAIN_NAMESPACE}\" ref=\"{}\">", body(first.column(), last.column()));
+    for &(column, descending) in &table.sorted {
+        let column = first.column() + column;
+        let descending = if descending { " descending=\"1\"" } else { "" };
+        out.push_str(&format!("<sortCondition{descending} ref=\"{}\"/>", body(column, column)));
+    }
+    out.push_str("</sortState>");
+    out.into_bytes()
+}
 /// The formula of each column with a `custom` total.
 fn totals_formulas(table: &Table, model: &ModelRoot) -> Vec<Option<String>> {
     (0..table.columns.len()).map(|index| model.totals_formula(table, index)).collect()
@@ -286,14 +303,13 @@ pub(super) fn finish(
         let empty =
             format!("<table xmlns=\"{MAIN_NAMESPACE}\"><tableColumns count=\"0\"/></table>");
         let mut xml = parts::current_part(package, out, &table.part, empty.as_bytes())?;
-        // The range of the last sort followed the rows and columns; after another change of the table's place it says
-        // something else, and it only repeats a sort.
+        // The range of the last sort followed the rows and columns, but not another change of the table's place.
         let placed = area(table.area);
         let mut reader = Reader::new(&xml);
         let stale = reader.root("table")?.0.attribute("ref").is_some_and(|held| held != placed);
         xml = xml.with_bytes(root(&xml, table)?);
-        if stale {
-            xml = xml.with_bytes(parts::root_child(&xml, "table", "sortState", &[], &["tableColumns", "tableStyleInfo", "extLst"])?);
+        if stale || old.is_none_or(|t| t.sorted != table.sorted) {
+            xml = xml.with_bytes(parts::root_child(&xml, "table", "sortState", &sort_state(table), &["tableColumns", "tableStyleInfo", "extLst"])?);
         }
         if totals_changed || old.is_none_or(|t| {
             t.columns != table.columns
