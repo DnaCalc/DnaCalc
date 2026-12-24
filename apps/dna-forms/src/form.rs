@@ -51,6 +51,8 @@ pub struct Control {
     pub marks: Vec<(String, String)>,
     /// The same for the arrow of a [`Kind::RibbonButton`] with [`Arrow::Split`].
     pub arrow_marks: Vec<(String, String)>,
+    /// The rows of a [`Kind::Menu`].
+    pub menu: Vec<MenuRow>,
 }
 
 impl Control {
@@ -73,6 +75,7 @@ impl Control {
             value: Value::None,
             marks: Vec::new(),
             arrow_marks: Vec::new(),
+            menu: Vec::new(),
         }
     }
 }
@@ -112,6 +115,53 @@ pub enum Kind {
     /// Nothing is drawn here: the owner's own page elements stand in this place. One that is not shown stays in
     /// the page and is only invisible.
     Hole,
+    /// The rows of a menu, in [`Control::menu`]; [`crate::menu_size`] says how large it wants to be. Rows that
+    /// do not fit scroll. Its value is the row that is marked at first. The owner opens the submenus, each a
+    /// form of its own.
+    Menu,
+}
+
+/// One row of a [`Kind::Menu`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum MenuRow {
+    Item(MenuItem),
+    Heading(String),
+    Line,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuItem {
+    /// Its name in the menu, unlike every other. No tab and no line end.
+    pub id: String,
+    pub caption: String,
+    /// The access key: the caption's first letter that matches it is underlined.
+    pub key: Option<char>,
+    /// The text at the right, such as `Ctrl+C`.
+    pub shortcut: String,
+    /// The picture before the caption, as [`Control::picture`].
+    pub picture: Option<Arc<str>>,
+    pub enabled: bool,
+    pub checked: bool,
+    /// Whether it opens a submenu, and whether that is open now.
+    pub submenu: Option<bool>,
+    /// Attributes of the page element that stands for the row.
+    pub marks: Vec<(String, String)>,
+}
+
+impl MenuItem {
+    pub fn new(id: impl Into<String>, caption: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            caption: caption.into(),
+            key: None,
+            shortcut: String::new(),
+            picture: None,
+            enabled: true,
+            checked: false,
+            submenu: None,
+            marks: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -178,6 +228,15 @@ pub enum Event {
     /// Tab, or Shift+Tab, moved the focus to this hole: the owner takes the page's focus into it. The
     /// owner gives it back with [`crate::Handle::focus_beside`].
     EnteredHole { id: String, forwards: bool },
+    /// A row of a [`Kind::Menu`] was chosen: the menu is done.
+    Chosen { id: String, row: String },
+    /// A row wants its submenu, beside `top`, which counts in points from the menu's upper edge. `by_pointer`:
+    /// the pointer rested on the row, so the submenu does not take the keys yet.
+    Submenu { id: String, row: String, top: f64, by_pointer: bool },
+    /// The mark went to another row while a submenu was open: it closes.
+    SubmenuLeft { id: String },
+    /// Escape, or the Left key, which goes back only from a submenu.
+    LeftMenu { id: String, escape: bool },
 }
 
 /// Colors as 0xRRGGBB.

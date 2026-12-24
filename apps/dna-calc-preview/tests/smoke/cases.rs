@@ -11670,9 +11670,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
             Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.sort-ascending']")),
             Action::Wait(Check::Js("the Sort submenu lists both directions and Custom Sort in order",
-                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu][aria-label=Sort] [data-command]')].map(e => e.dataset.command).join() === 'classic.sort-ascending,classic.sort-descending,grid.sort-fill,grid.sort-font,grid.sort-icon,classic.sort'")),
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [aria-label=Sort] [data-command]')].map(e => e.dataset.command).join() === 'classic.sort-ascending,classic.sort-descending,grid.sort-fill,grid.sort-font,grid.sort-icon,classic.sort'")),
             Action::Wait(Check::Js("the three formatting sorts are offered",
-                "document.querySelectorAll('[data-dnacalc=worksheet-cell-menu][aria-label=Sort] [data-command]:not(:disabled)').length === 6")),
+                "document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [aria-label=Sort] [data-command]:not(:disabled)').length === 6")),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.sort']"),
             Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
             Action::Choose("[data-dialog='sort'] .dna-sort-level label:nth-of-type(2) select", "descending"),
@@ -11707,7 +11707,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
             Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.sort-ascending']")),
             Action::Wait(Check::Js("the Sort submenu lists both directions and Custom Sort in order",
-                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu][aria-label=Sort] [data-command]')].map(e => e.dataset.command).join() === 'classic.sort-ascending,classic.sort-descending,grid.sort-fill,grid.sort-font,grid.sort-icon,classic.sort'")),
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [aria-label=Sort] [data-command]')].map(e => e.dataset.command).join() === 'classic.sort-ascending,classic.sort-descending,grid.sort-fill,grid.sort-font,grid.sort-icon,classic.sort'")),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.sort-descending']"),
             Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Text("classic-sort-range", "$G$1:$H$2")),
@@ -11737,7 +11737,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
             Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.sort-ascending']")),
             Action::Wait(Check::Js("the Sort submenu lists both directions and Custom Sort in order",
-                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu][aria-label=Sort] [data-command]')].map(e => e.dataset.command).join() === 'classic.sort-ascending,classic.sort-descending,grid.sort-fill,grid.sort-font,grid.sort-icon,classic.sort'")),
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [aria-label=Sort] [data-command]')].map(e => e.dataset.command).join() === 'classic.sort-ascending,classic.sort-descending,grid.sort-fill,grid.sort-font,grid.sort-icon,classic.sort'")),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.sort-ascending']"),
             Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
             Action::Wait(Check::Text("[data-cell=G1]", "2")),
@@ -11796,7 +11796,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='grid.filter-cell-value']")),
             Action::Wait(Check::Attr("[data-command='grid.cell-menu-filter']", "aria-expanded", "true")),
             Action::Wait(Check::Js("Clear and Reapply precede value, fill and font color",
-                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu][aria-label=Filter] [data-command]')].map(e => e.dataset.command).join() === 'grid.clear-column-filter,grid.reapply-filter,grid.filter-cell-value,grid.filter-cell-color,grid.filter-font-color,grid.filter-icon'")),
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [aria-label=Filter] [data-command]')].map(e => e.dataset.command).join() === 'grid.clear-column-filter,grid.reapply-filter,grid.filter-cell-value,grid.filter-cell-color,grid.filter-font-color,grid.filter-icon'")),
             Action::Wait(Check::Rendered("[aria-label=Filter] [data-command='grid.filter-icon']:not(:disabled)", true)),
             Action::Wait(Check::Rendered("[aria-label=Filter] [data-command='grid.clear-column-filter']:disabled", true)),
             Action::Wait(Check::Rendered("[aria-label=Filter] [data-command='grid.reapply-filter']:disabled", true)),
@@ -11808,7 +11808,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("[data-command='grid.cell-menu-filter']", "\u{e007}"),
             Action::Wait(Check::Focused("[data-command='grid.filter-cell-value']")),
             Action::Keys("[data-command='grid.filter-cell-value']", "\u{e00c}"),
-            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu][aria-label=Filter]")),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu] [aria-label=Filter]")),
             Action::Wait(Check::Focused("[data-command='grid.cell-menu-filter']")),
             Action::Wait(Check::Js("navigation makes no edit", "__dnaProbe().stamp.model === 3")),
             Action::Click("[data-command='grid.cell-menu-filter']"),
@@ -25889,10 +25889,46 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-jpzps: the page runs VBA as compiled code. Module1.Handled loops until Esc raises error 18, which its handler
+    // writes to B2; Module1.Endless has no handler.
+    Case {
+        name: "Classic stops a macro that never ends with Esc, by way of its error handler where it has one",
+        actions: &[
+            Action::WriteDownload("MacroEndless.xlsm", include_bytes!("../fixtures/macro-endless.xlsm")),
+            Action::UploadDownloadTo("MacroEndless.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroEndless.xlsm")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Handled"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Handled()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("#dna-prompt-text", "Module1.Handled is running. Press Esc to stop it.")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-prompt]")),
+            Action::Wait(Check::Text("[data-cell=B2]", "18")),
+            Action::Wait(Check::Text("[data-cell=B3]", "TRUE")),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Endless"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Endless()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("#dna-prompt-text", "Module1.Endless is running. Press Esc to stop it.")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Module1.Endless was stopped.")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-prompt]")),
+        ],
+        checks: &[Check::Text("[data-cell=B2]", "18"), Check::Text("[data-cell=B4]", "running")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 678;
+const DIALOG_CASES: usize = 679;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30502,4 +30538,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-refresh-all", 675),
     dialog_single_case("dotnet-add-in", 676),
     dialog_single_case("classic-pivot-fields", 677),
+    dialog_single_case("classic-stop-macro", 678),
 ];

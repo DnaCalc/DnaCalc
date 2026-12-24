@@ -143,6 +143,9 @@ impl Live {
         if let Some((id, value)) = (what == "set").then(|| rest.split_once('\t')).flatten() {
             return self.board.enter(id, value);
         }
+        if let Some((id, row)) = (what == "mark").then(|| rest.split_once('\t')).flatten() {
+            return self.board.mark(id, row.parse().unwrap_or(-1)).map(|()| Vec::new());
+        }
         if what == "clipboard" {
             const V: i16 = 86;
             const CTRL: i16 = 2;
@@ -153,6 +156,13 @@ impl Live {
         let part = |at: usize| parts.get(at).copied().unwrap_or_default();
         let number = |at: usize| part(at).parse::<i32>().unwrap_or_default();
         match what {
+            "mouse" if matches!(part(0), "mousedown" | "dblclick" | "repeat") => {
+                let events = self.board.mouse(part(0), number(1), number(2), number(3) as i16, number(4) as i16)?;
+                if let Some(delay) = self.board.repeat_delay()? {
+                    self.tell("repeat", Some(&delay.into()))?;
+                }
+                Ok(events)
+            }
             "mouse" => self.board.mouse(part(0), number(1), number(2), number(3) as i16, number(4) as i16),
             "scroll" => self.board.scroll(part(0), number(1)).map(|()| Vec::new()),
             "enter" => self.board.focus(rest),
@@ -185,6 +195,22 @@ impl Live {
             _ => Ok(Vec::new()),
         }
     }
+}
+
+/// Tells the owner of a submenu once the pointer has rested on its row, unless the form has gone.
+fn after_rest(live: Rc<RefCell<Live>>, event: Event, on_event: Callback<Event>) {
+    const REST: std::time::Duration = std::time::Duration::from_millis(400);
+    let live = Rc::downgrade(&live);
+    set_timeout(
+        move || {
+            let Event::Submenu { id, row, .. } = &event else { return };
+            let rests = live.upgrade().is_some_and(|live| live.try_borrow().is_ok_and(|live| live.board.is_marked(id, row)));
+            if rests {
+                on_event.run(event);
+            }
+        },
+        REST,
+    );
 }
 
 fn copy_to_clipboard(text: &str) {
@@ -237,7 +263,10 @@ pub fn FormView(
                         handle.focused.set(focused);
                     }
                     for event in events {
-                        on_event.run(event);
+                        match event {
+                            Event::Submenu { by_pointer: true, .. } => after_rest(live.clone(), event, on_event),
+                            event => on_event.run(event),
+                        }
                     }
                 }
                 Err(message) => failure.set(Some(message)),
