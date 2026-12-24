@@ -848,6 +848,65 @@ fn opening_code_waits(carrier: calc_skin_host::MacroCarrier) {
     assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
 }
 
+/// The page that connects while the opening code waits gets the sheet, also with screen updating off, and
+/// what the code changes after that is held back until it ends.
+#[test]
+fn a_page_that_connects_while_the_opening_code_waits_gets_the_sheet() {
+    let bench = Bench::carried(
+        calc_skin_host::MacroCarrier::Desktop,
+        "",
+        "",
+        "Private Sub Workbook_Open()\n Application.ScreenUpdating = False\n Range(\"A1\").Value2 = 1\n MsgBox \"One\"\n Range(\"A1\").Value2 = 2\n MsgBox \"Two\"\nEnd Sub\n",
+        HostRuntime::new(),
+    );
+    assert!(!bench.session.borrow().screen_updating());
+    let one = bench.prompt();
+    let late = connect(&bench.host);
+    let shown = || {
+        late.next_packets().unwrap().into_iter().map(|packet| match packet.envelope.message {
+            Message::Frame(frame) => frame.updates.len(),
+            _ => 0,
+        }).sum::<usize>()
+    };
+    assert_eq!(shown(), 0);
+    for query in [WorkbookQuery::Geometry { sheet: bench.sheet() }, WorkbookQuery::Formula { at: Key(bench.sheet().0, bench.sheet().1, 1, 1) }] {
+        late.watch(query, BUDGET).unwrap();
+        assert_eq!(shown(), 1);
+    }
+    bench.answer(&one, SurfaceAnswer::Button(1)).unwrap();
+    assert_eq!(shown(), 0, "screen updating is off");
+    bench.press("Two", 1);
+    assert!(bench.session.borrow().screen_updating());
+    assert_eq!(shown(), 1);
+}
+
+/// A part of the page whose answer takes longer than the page allowed gets it all the same, with no change of
+/// the workbook to bring it. Finding the runs of these formulas takes well over 1 ms.
+#[test]
+fn a_late_answer_still_comes() {
+    let bench = Bench::new();
+    bench.host.with_session(SelectionCause::Open, |session| {
+        let sheet = session.host().sheets()[0].id();
+        for row in 1..=400 {
+            let at = CellKey::new(sheet, row, 1).unwrap();
+            assert!(session.dispatch(calc_host::SkinIntent::EnterCell { at, text: format!("=ROW()+{row}") }).accepted());
+        }
+    });
+    bench.packets();
+    let query = WorkbookQuery::Structure { scope: SourceRef::Workbook };
+    let budget = Budget { cells: 65_536, nodes: 65_536, edges: 65_536, bytes: 4 << 20, millis: 1 };
+    let started = std::time::Instant::now();
+    let asked = bench.ask(WorkbookRequest::Ask { query: query.clone(), budget });
+    let slow = started.elapsed().as_millis() > 2;
+    assert!(!slow || matches!(asked, Err(Refusal::OverBudget { .. })), "a single question keeps to its time: {asked:?}");
+    bench.ask(WorkbookRequest::Watch { query, budget }).unwrap();
+    let updates: Vec<_> = bench.packets().into_iter().filter_map(|(_, message)| match message {
+        Message::Frame(frame) => Some(frame.updates),
+        _ => None,
+    }).flatten().collect();
+    assert!(matches!(updates[..], [Update::Ready { .. }]), "{updates:?}");
+}
+
 #[test]
 fn macros_the_application_starts_wait() {
     thread_local!(static NOW: Cell<f64> = const { Cell::new(45_000.25) });
