@@ -2623,6 +2623,23 @@ fn prepare_one(
                         pivot_cache = calc_host::pivot_cache_at(host, at);
                     }
                 }
+                ModelChange::SortPivotFrom { at, descending } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Sort the PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+                    if let Some(sorted) = calc_host::prepare_pivot_sort_from(host, at, *descending)
+                        .map_err(|reason| Refusal::Excel { reason })?
+                    {
+                        edits.extend(sorted);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
+                    }
+                }
                 ModelChange::InsertPivot { source, to } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -2682,11 +2699,13 @@ fn prepare_one(
                     }
                     let at = cell(*at)?;
                     let held = state.session();
-                    let area = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?.area;
-                    allowed(held.host(), area, calc_host::ProtectedEdit::PivotFilter)?;
+                    let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
+                    // Another source reads its records anew, which a protected sheet refuses as it refuses Refresh.
+                    let edit = if matches!(change, calc_skin::PivotEdit::Source(_)) { calc_host::ProtectedEdit::Sheet } else { calc_host::ProtectedEdit::PivotFilter };
+                    allowed(held.host(), table.area, edit)?;
                     edits.extend(crate::pivot_facts::change(held.host(), at, change)?);
-                    areas.push(area);
-                    pivot_cache = calc_host::pivot_cache_at(held.host(), at);
+                    areas.push(table.area);
+                    pivot_cache = Some(table.cache_id);
                 }
                 ModelChange::MovePivot { at, to } => {
                     require_current_model(request, base.model)?;

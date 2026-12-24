@@ -411,20 +411,44 @@ pub fn prepare_pivot_sort(
         return Err("The worksheet is protected without Use PivotTable reports".into());
     }
     let choices = pivot_field_choices(host, at, Some(field))?;
-    let now = choices.sort.ok_or("A report filter's items have no order in the PivotTable")?;
+    choices.sort.ok_or("A report filter's items have no order in the PivotTable")?;
     if let PivotSort::Sorted { by: Some(measure), .. } = sort
         && measure as usize >= choices.measures.len()
     {
         return Err("The PivotTable has no such value field".into());
     }
     let (table, _) = arrow_at(host, at).ok_or("Select a PivotTable's filter arrow first")?;
-    // A sort by the values of one column gives way to one by the whole value field.
-    if now == sort && table.fields[field].sort_at.is_empty() {
+    set_sort(host, table, field, sort, Vec::new())
+}
+
+pub(crate) fn sorted_by(field: &calc_doc_model::pivot::PivotField) -> PivotSort {
+    PivotSort::of(field)
+}
+
+/// What the labels of `field` are.
+pub(crate) fn field_content(host: &HostState, table: &PivotTable, field: usize) -> Option<ColumnContent> {
+    Some(content(table, cache_of(host, table).ok()?, field))
+}
+
+/// Sort a field of the rows or columns; by a value field, `sort_at` names the one column whose values count.
+/// `None` when nothing changes.
+pub(crate) fn set_sort(
+    host: &HostState,
+    table: &PivotTable,
+    field: usize,
+    sort: PivotSort,
+    sort_at: Vec<(u32, u32)>,
+) -> Result<Option<Vec<CellEdit>>, String> {
+    if host.protection_refuses(table.area.sheet(), crate::ProtectedEdit::PivotFilter)? {
+        return Err("The worksheet is protected without Use PivotTable reports".into());
+    }
+    let saved = table.fields.get(field).ok_or("The PivotTable's field is unavailable")?;
+    if PivotSort::of(saved) == sort && saved.sort_at == sort_at {
         return Ok(None);
     }
-    relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), None, |changed, _| {
+    relayout_one(host, host.model().definitions().pivots(), table, Some(table.area.sheet()), None, |changed, _| {
         let saved = &mut changed.fields[field];
-        saved.sort_at.clear();
+        saved.sort_at = sort_at;
         match sort {
             PivotSort::Manual => {
                 saved.attributes.remove("sortType");
