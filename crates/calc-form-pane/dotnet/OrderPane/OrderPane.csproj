@@ -7,15 +7,19 @@
     <LangVersion>latest</LangVersion>
     <ExcelDnaBrowserTrim>true</ExcelDnaBrowserTrim>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''">
     <ExcelDnaBrowserManaged>$(ExcelDna)/ExcelDna.Loader/bin/Release/net10.0</ExcelDnaBrowserManaged>
   </PropertyGroup>
-  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0'" />
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
   <ItemGroup>
     <Compile Include="../DnaPane.cs;../FormPane.cs" />
-    <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaBrowserManaged)/ExcelDna.Integration.dll" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaBrowserManaged)/ExcelDna.Integration.dll" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
     <PackageReference Include="ExcelDna.Integration" Version="1.9.0" Condition="'$(TargetFramework)' == 'net472'" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" Condition="'$(TargetFramework)' == 'net472'" />
   </ItemGroup>
-  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.targets" Condition="'$(TargetFramework)' == 'net10.0'" />
+  <!-- Without ExcelDna: a Linux add-in, packed/*.xll, from the packages that migration/exceldna-linux/build.sh makes. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' == ''">
+    <PackageReference Include="ExcelDna.AddIn.Linux" Version="0.1.0-linux" />
+  </ItemGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.targets" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
 </Project>

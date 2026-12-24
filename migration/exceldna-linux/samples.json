@@ -1,5 +1,5 @@
 {
- "about": "dc-5rwgm: the Excel-DNA samples (github.com/Excel-DNA/samples at ba5732c7) that use RTD or async, run on Linux by crates/calc-addin-host/tests/exceldna_linux_samples.rs after migration/exceldna-linux/samples.py built them. Per sample: the steps (a formula entered in a cell: its value at entry, what it shows within wait_ms, how many distinct values it shows; or a command run), whether all its formulas are cleared at the end and every topic must disconnect, and the outcome expected here (works, or fails with the note naming the cause and its bead). Expectations come from the samples' own code and READMEs; Excel recorded only that they load (docs/plan/exceldna-samples.tsv).",
+ "about": "dc-5rwgm: the Excel-DNA samples (github.com/Excel-DNA/samples at ba5732c7) that use RTD or async, and others, run on Linux by crates/calc-addin-host/tests/exceldna_linux_samples.rs after migration/exceldna-linux/samples.py built them. Per sample: the steps (a formula entered in a cell: its value at entry, what it shows within wait_ms, how many distinct values it shows; or a command run), whether all its formulas are cleared at the end and every topic must disconnect, and the outcome expected here (works, or fails with the note naming the cause and its bead). What a sample does to the workbook's objects is tried through dnacalc (apps/dnacalc/tests/cli.rs) and its panes in the desktop program (apps/dna-calc-desktop/src/addins_tests.rs). Expectations come from the samples' own code and READMEs; Excel recorded only that they load (docs/plan/exceldna-samples.tsv).",
  "samples": [
   {
    "sample": "AsyncHelloWorld",
@@ -138,9 +138,20 @@
   },
   {
    "sample": "LosslessObservable",
-   "steps": [],
-   "expect": "fails",
-   "note": "fails to build for Linux: needs Application.RTD.ThrottleInterval through Excel's COM object model, which Excel-DNA on Linux does not have (dc-viod1)"
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=ObservableSequence()",
+     "until": "5"
+    },
+    {
+     "cell": "A2",
+     "formula": "=LosslessClock()",
+     "changes": 2
+    }
+   ],
+   "disconnect": true,
+   "expect": "works"
   },
   {
    "sample": "ObjectHandles",
@@ -196,9 +207,24 @@
   },
   {
    "sample": "Registration.Sample.VisualBasic",
-   "steps": [],
-   "expect": "fails",
-   "note": "fails to build for Linux: needs Excel's COM Application type, which Excel-DNA on Linux does not have (dc-viod1)"
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=dnaOptionalAnswer()",
+     "until": "The answer is 42"
+    },
+    {
+     "cell": "A2",
+     "formula": "=dnaAddValues(1,2,3)",
+     "until": "6"
+    },
+    {
+     "cell": "A3",
+     "formula": "=dnaConcatStrings(\"a\",\"-\",\"b\",\"c\")",
+     "until": "ab-c"
+    }
+   ],
+   "expect": "works"
   },
   {
    "sample": "RtdArrayTest",
@@ -333,6 +359,71 @@
      "cell": "A1",
      "formula": "=UploadCreate(1,2,3)",
      "until_not": "#N/A"
+    }
+   ],
+   "expect": "works"
+  },
+  {
+   "sample": "GetInfoFunctions",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=GetWorkspace(2)",
+     "until": "16.0"
+    },
+    {
+     "cell": "A2",
+     "formula": "=GetCell(1,B2)",
+     "until": "$B$2"
+    },
+    {
+     "cell": "A3",
+     "formula": "=GetListSeparator(1)",
+     "until": ","
+    }
+   ],
+   "expect": "fails",
+   "note": "GET.WORKSPACE answers. xlfGetCell, xlfGetDocument and xlfGetWorkbook called from a worksheet function are not modelled, on Windows neither (dc-snz.2); a command has xlfGetCell"
+  },
+  {
+   "sample": "Sample",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=AddThem(2,3)",
+     "until": "5"
+    }
+   ],
+   "expect": "works"
+  },
+  {
+   "sample": "UsingLog4Net",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=AddThemAndLog(2,3)",
+     "until": "5"
+    }
+   ],
+   "expect": "works"
+  },
+  {
+   "sample": "OrderPane",
+   "steps": [],
+   "expect": "works"
+  },
+  {
+   "sample": "HtmlPaneExample",
+   "steps": [],
+   "expect": "works"
+  },
+  {
+   "sample": "Data",
+   "steps": [
+    {
+     "cell": "A1",
+     "formula": "=DB.COUNT(DB.TABLE(\"orders\"))",
+     "until": "200000"
     }
    ],
    "expect": "works"

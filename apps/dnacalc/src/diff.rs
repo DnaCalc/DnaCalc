@@ -20,7 +20,7 @@ pub(crate) fn diff(cli: &Cli) -> Result<(Value, u8), Failure> {
         formulas.extend(session.host().formula_cells(sheet));
     }
     let cached = session::project(&session, formulas.clone());
-    session::recalculate(&mut session)?;
+    book.recalculate(&mut session)?;
     let calculated = session::project(&session, formulas.clone());
 
     let mut counts = [0u64; 5];

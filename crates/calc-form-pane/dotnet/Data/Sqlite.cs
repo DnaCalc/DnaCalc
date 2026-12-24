@@ -36,6 +36,8 @@ public sealed class Database
 #if NETFRAMEWORK
         string library = Path.Combine(Path.GetDirectoryName(ExcelDna.Integration.ExcelDnaUtil.XllPath), IntPtr.Size == 8 ? "x64" : "x86", Library + ".dll");
         if (LoadLibraryW(library) == IntPtr.Zero) throw new DllNotFoundException(library + " can't be loaded");
+#else
+        if (OperatingSystem.IsLinux()) FindBesideAddIn();
 #endif
         if (file != "" && !File.Exists(file)) throw new FileNotFoundException("There is no file " + file);
         database = file == "" ? new Database(":memory:", ReadWrite | Create) : new Database(file, ReadOnly);
@@ -43,6 +45,20 @@ public sealed class Database
         else database.Tables();
         return s_open[file] = database;
     }
+
+#if !NETFRAMEWORK
+    // The add-in is one file and its assemblies are loaded from it, so .NET has no folder to find a C library in.
+    static bool s_found;
+    static void FindBesideAddIn()
+    {
+        if (s_found) return;
+        s_found = true;
+        // A packed add-in runs from a temporary folder, where its own name is a link to the file.
+        string addIn = ExcelDna.Integration.ExcelDnaUtil.XllPath;
+        string library = Path.Combine(Path.GetDirectoryName(File.ResolveLinkTarget(addIn, true)?.FullName ?? addIn), "lib" + Library + ".so");
+        NativeLibrary.SetDllImportResolver(typeof(Database).Assembly, (name, assembly, search) => name == Library ? NativeLibrary.Load(library) : IntPtr.Zero);
+    }
+#endif
 
 #if NETFRAMEWORK
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryW(string path);

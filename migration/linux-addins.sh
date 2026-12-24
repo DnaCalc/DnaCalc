@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Builds and tests the add-in libraries that DNA Calc runs on Linux, with their samples, from their public sources:
+# Excel-DNA (its `linux` branch) and xlOil with Python. `cargo xtask nightly` runs it each night.
+#
+#   migration/linux-addins.sh build [exceldna|xloil]   fetch, patch and build into $LINUX_ADDINS
+#   migration/linux-addins.sh test  [exceldna|xloil]   run the tests that a plain `cargo test` leaves out
+#
+# LINUX_ADDINS (default ~/work/linux-addins) keeps the sources, the builds and env.sh, which has the variables that the
+# tests read. It needs git, g++, cargo and, for xlOil, Python with its headers and numpy. .NET is fetched when it is not there.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO=$(cd "$HERE/.." && pwd)
+WORK=${LINUX_ADDINS:-$HOME/work/linux-addins}
+DOTNET_CHANNEL=10.0
+EXCELDNA=93f122892e5c727bd3720e67af7475b965fb33b3
+SAMPLES=ba5732c7d67d65fbc8610f714371f178aa0e5a8d
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 CARGO_INCREMENTAL=0
+mkdir -p "$WORK"
+
+# fetch <folder> <address> <commit>: a clone with exactly that commit and nothing else in it.
+fetch() {
+  local to=$WORK/$1
+  if [ "$(git -C "$to" rev-parse HEAD 2>/dev/null)" != "$3" ]; then
+    git init -q "$to"
+    git -C "$to" fetch -q --depth 1 "$2" "$3"
+    git -C "$to" checkout -q --force FETCH_HEAD
+  fi
+  git -C "$to" reset -q --hard
+}
+
+dotnet_here() {
+  if dotnet --list-sdks 2>/dev/null | grep -q "^10\."; then return; fi
+  if [ ! -x "$WORK/dotnet/dotnet" ]; then
+    curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$WORK/dotnet-install.sh"
+    bash "$WORK/dotnet-install.sh" --channel $DOTNET_CHANNEL --install-dir "$WORK/dotnet"
+  fi
+  export DOTNET_ROOT=$WORK/dotnet PATH=$WORK/dotnet:$PATH
+}
+
+build_exceldna() {
+  dotnet_here
+  fetch ExcelDna https://github.com/Excel-DNA/ExcelDna.git $EXCELDNA
+  fetch samples https://github.com/Excel-DNA/samples.git $SAMPLES
+  export EXCELDNA_SRC=$WORK/ExcelDna EXCELDNA_SAMPLES=$WORK/samples EXCELDNA_OUT=$WORK/exceldna-build
+  "$HERE/exceldna-linux/build.sh"
+  python3 "$HERE/exceldna-linux/samples.py"
+}
+
+build_xloil() {
+  python3 -c 'import numpy' 2>/dev/null || { echo "xlOil needs numpy for $(command -v python3)" >&2; exit 1; }
+  command -v python3-config >/dev/null || { echo "xlOil needs Python's headers (python3-dev)" >&2; exit 1; }
+  local x=$HERE/xloil-linux
+  fetch xlOil https://github.com/cunnane/xlOil.git 920c71f5e33e8b8ab715dc1d72d1216b16e6eacc
+  fetch xlOil-deps/spdlog https://github.com/gabime/spdlog.git 100f30043f33277122e0991c83845a2617172ffd
+  fetch xlOil-deps/tomlplusplus https://github.com/marzer/tomlplusplus.git 30172438cee64926dc41fdd9c11fb3ba5b2ba9de
+  fetch xlOil-deps/CTPL https://github.com/vit-vit/CTPL.git 437e135dbd94eb65b45533d9ce8ee28b5bd37b6d
+  fetch xlOil-deps/pybind11-xloil https://github.com/cunnane/pybind11.git 1f857db1ce7d2af8d8fce410db1d007b00b72cc0
+  git -C "$WORK/xlOil" clean -qfd
+  git -C "$WORK/xlOil" apply "$x/xlOil-0.22.1-linux-shim.patch"
+  git -C "$WORK/xlOil-deps/pybind11-xloil" apply "$x/python/pybind11-xloil-linux.patch"
+  # Objects older than a patch or a header would stay, so each build starts anew.
+  rm -rf "$WORK/xloil-build"
+  export XLOIL_WORK=$WORK XLOIL_OUT=$WORK/xloil-build JOBS=${JOBS:-$(nproc)}
+  bash "$x/build-core.sh"
+  bash "$x/python/build-python.sh"
+  test -f "$XLOIL_OUT/xloil_plugin_test.xll"
+}
+
+write_env() {
+  cat > "$WORK/env.sh" <<END
+export EXCELDNA_LINUX_BUILD=$WORK/exceldna-build XLOIL_LINUX_BUILD=$WORK/xloil-build
+export XLOIL_PYTHON_PACKAGE=$WORK/xlOil/libs/xlOil_Python/Package PYTHONEXECUTABLE=$(python3 -c 'import sys; print(sys.executable)')
+END
+  if [ -x "$WORK/dotnet/dotnet" ]; then echo "export DOTNET_ROOT=$WORK/dotnet PATH=$WORK/dotnet:\$PATH" >> "$WORK/env.sh"; fi
+}
+
+# Each of these starts .NET or Python in its own process, and both live until the process ends: one test file at a time.
+run() { cargo test "$@" -- --ignored --test-threads=1; }
+
+test_exceldna() {
+  run -p calc-xll-host --test exceldna_linux --test exceldna_linux_options
+  run -p calc-addin-host --test exceldna_linux --test exceldna_linux_rtd
+  cargo test -p calc-addin-host --test exceldna_linux_samples -- --ignored --exact samples --nocapture
+  cargo test -p dnacalc -- --ignored --test-threads=1 --skip xloil excel_dna
+  cargo test -p dna-calc-desktop -- --ignored --test-threads=1 --skip xloil excel_dna
+}
+
+test_xloil() {
+  run -p calc-xll-host --test xloil_linux
+  cargo test -p dnacalc --test cli -- --ignored xloil
+  run -p calc-addin-host --test xloil_plugins_linux --test xloil_python_linux --test xloil_python_ini_linux --test xloil_ini_search_linux
+}
+
+what=${2:-all}
+case "${1:-}-$what" in build-all | build-exceldna | build-xloil | test-all | test-exceldna | test-xloil) ;; *) sed -n '2,12p' "$0"; exit 2 ;; esac
+if [ "$1" = test ]; then . "$WORK/env.sh"; cd "$REPO"; fi
+for part in exceldna xloil; do
+  if [ "$what" = all ] || [ "$what" = $part ]; then "$1_$part"; fi
+done
+if [ "$1" = build ]; then write_env; fi

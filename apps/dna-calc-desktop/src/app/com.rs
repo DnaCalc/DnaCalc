@@ -275,6 +275,13 @@ impl App {
         self.com.listed.set(Some((level, projection.ribbon_revision())));
     }
 
+    /// No XLL's commands are on the list here, so none is asked for.
+    pub(super) fn run_addin_command(&self, _: &str, command: &str, _: calc_skin::WorkbookId) -> Result<(), String> {
+        Err(format!("This program cannot run {command} from the Add-ins window."))
+    }
+
+    pub(super) fn forget_addin(&self, _: &str) {}
+
     pub(super) fn connect_com_addin(&self, progid: &str, connect: bool) -> Result<(), String> {
         let projection = self.addins.try_borrow().map_err(|_| super::manage_addins::BUSY)?.projection_handle();
         let done = projection.connect_com_addin(progid, connect);

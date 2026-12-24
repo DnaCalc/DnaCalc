@@ -19,7 +19,7 @@
 //! off|guarded|unguarded` (default `off`). Guarded uses the configured file mounts on Linux
 //! and macOS. The level controls the policy for other outside capabilities. `diff` takes `--cells`
 //! to list the per-cell rows in text mode (JSON always has them). Supply repeatable `--addin FILE`
-//! to `run`, `recalc`, `diff` or `serve`.
+//! to `run`, `recalc`, `diff`, `get`, `set`, `print` or `serve`.
 //!
 //! Everything goes through the one session (`calc_host::HostSession`) the applications use, and
 //! the value comparison is `calc_verdict::compare`, the one the corpus oracle judges with.
@@ -80,6 +80,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   run    <book> --open [<cell>...] [--out <file>]   open with macros and report event failures and selected cells
          --select <cell>, --enter <cell> <text>, --key <Excel key>, --calculate   actions after --open, in argument order
   run    <book> --macro <Module.Proc> [--arg <value>]... [--out <file>]   run a public VBA Sub or Function of the file's project
+  run    <book> --macro <Command> --addin <file> [<cell>...] [--out <file>]   run a command that a native add-in registered
          --vba-backend vm3|jit  explicitly select the file project's VBA execution engine (default vm3)
          --jit-report  list each procedure the JIT does not compile, with its line and reason, in macros.jit_declines
   run    <book> --all [--fixtures] [--steps <n>]   run every public entry, each in its own session; --fixtures gives required scalar arguments a documented value (Number 1, Boolean True, Text 1); --steps <n> is the most steps one VBA call may take (default 50000000)
@@ -93,12 +94,16 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   portability <book> [--host windows|macos|linux|server|web-hosted|web-wasm|wasi|all]   inspect VBA procedures and references
          --jit-report  compile the project for the JIT, running nothing, and list each procedure it refuses
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
-         --addin <file>  load an add-in in run, recalc, diff or serve (repeatable)
+         --addin <file>  load an add-in in run, recalc, diff, get, set, print or serve (repeatable)
                          Excel VBA add-ins (.xlam or .xla) require --macro-level guarded or unguarded.
                          Office manifests use local resources relative to the manifest. For a script,
                          use Namespace.js or Namespace.mjs beside Namespace.json.
                          Office add-ins require --macro-level guarded or unguarded.
                          Native Linux add-ins (.xll or .so) require --macro-level unguarded.
+         --wait <seconds>  how long a calculation waits for a native add-in's asynchronous functions, and for its live
+                         data while a cell that reads it shows #N/A or #GETTING_DATA (default 30). \"waiting\" in
+                         the report counts the cells that got no answer. After an add-in's command it is how long
+                         the program takes the macros that the command's tasks queue later (default 0).
          --locale <culture>  the regional settings of the workbook (default en-US; Excel's are not read; serve: see above)
          --mounts <file>  Windows path mounts on macOS and Linux (default $XDG_CONFIG_HOME/dnacalc/mounts.toml).
                           Each [[mount]] has windows, host and optional mode (read or read-write).
@@ -151,6 +156,8 @@ pub(crate) struct Cli {
     pub(crate) dialog_answers: Option<String>,
     pub(crate) mounts: Option<String>,
     pub(crate) addins: Vec<String>,
+    /// The seconds a calculation waits for add-ins that answer later.
+    pub(crate) wait: Option<f64>,
     pub(crate) sandbox: bool,
     pub(crate) sheet: Option<String>,
     pub(crate) dpi: Option<f64>,
@@ -183,6 +190,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         dialog_answers: None,
         mounts: None,
         addins: Vec::new(),
+        wait: None,
         sandbox: false,
         sheet: None,
         dpi: None,
@@ -237,7 +245,14 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
             }
             "--answers" if cli.command == "run" => cli.dialog_answers = Some(value("a JSON file")?),
             "--mounts" => cli.mounts = Some(value("a TOML file")?),
-            "--addin" if matches!(cli.command.as_str(), "run" | "recalc" | "diff") => {
+            "--wait" if matches!(cli.command.as_str(), "run" | "recalc" | "diff" | "get" | "set" | "print") => {
+                let text = value("a number of seconds")?;
+                cli.wait = text.parse().ok().filter(|wait| (0. ..=86400.).contains(wait));
+                if cli.wait.is_none() {
+                    return Err(fail(format!("--wait {text:?}: expected a number of seconds")));
+                }
+            }
+            "--addin" if matches!(cli.command.as_str(), "run" | "recalc" | "diff" | "get" | "set" | "print") => {
                 cli.addins.push(value("a file")?);
             }
             "--sandbox" if cli.command == "run" => {
