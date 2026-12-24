@@ -1704,7 +1704,10 @@ fn detect_period(y: &[f64]) -> usize {
             let around = Window { first: crest.saturating_sub(2), core_end: crest + 2, last: crest + 2 };
             (crest <= SHORT && crest + 2 < n && around.is_hill(&correlation)).then_some(crest)
         } else if window.is_hill(&correlation) {
-            Some(if period <= 4 { core_crest } else { crest })
+            // The lags added for the shape hold the season of a period of 4 only where no lag up to 4
+            // correlates enough (203 fresh histories, functions-ets-four-point-window).
+            let past_core = period == 4 && correlation[core_crest] <= LEAST_CORRELATION;
+            Some(if period <= 4 && !past_core { core_crest } else { crest })
         } else {
             // A short period's hill may lie before the lags added for the shape.
             let shorter = Window { core_end: core_end - 1, last: last - 1, ..window };

@@ -2988,10 +2988,25 @@ fn ets_uneven_timelines_agree_with_excels() {
     }
 }
 
+// Excel 16.0.20625: at a suggested period of 4 the season may lie up to two lags further, but only where no lag
+// up to 4 correlates enough. In the first history lag 5 does and 4 does not; in the second 4 does (dc-mdn6p.27).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_a_season_of_five_is_found_from_a_period_of_four() {
+    let cases: [(f64, &[f64]); 2] = [
+        (5.0, &[461.0, 351.1, 361.4, 509.4, 661.0, 593.1, 552.7, 406.1, 463.1, 703.4, 687.8, 375.3, 410.6, 656.6, 825.7, 700.9, 508.0]),
+        (4.0, &[2004.7, 3169.7, 126.2, 5.0, -1144.0, 514.4, 3460.3, 342.8, -731.9, 75.6, 3999.6, 2094.9, -602.7, -143.1, 1881.5, 3490.0, 213.7, -1286.1, 2497.0, 3442.6, 1544.8, -1038.5, -52.1]),
+    ];
+    for (period, history) in cases {
+        let timeline: Vec<f64> = (1..=history.len()).map(|time| time as f64).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(history), col(&timeline)]), period);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_seasons_agree_with_excels() {
-    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 1016), (include_str!("fixtures/ets-season-ties.tsv"), 35)] {
+    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 1016), (include_str!("fixtures/ets-season-ties.tsv"), 38)] {
         let agreeing = rows
             .lines()
             .filter(|row| {

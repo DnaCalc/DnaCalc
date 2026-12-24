@@ -101,6 +101,7 @@ pub struct Registry {
     custom: Option<session::CustomView>,
     compositions: Vec<view::Composition>,
     block_panels: view::BlockPanels,
+    block_fits: view::BlockFits,
     block_docks: Vec<view::DockSpec>,
 }
 
