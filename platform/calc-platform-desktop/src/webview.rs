@@ -26,7 +26,7 @@ use windows::{
 use windows_sys::Win32::{
     Foundation::{HWND, POINT},
     Graphics::Gdi::ClientToScreen,
-    UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+    UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::GetFocus, WindowsAndMessaging::*},
 };
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -104,6 +104,8 @@ pub struct WebView {
     parent: HWND,
     bounds: Cell<Option<(i32, i32)>>,
     origin: Cell<Option<(i32, i32)>>,
+    /// The page was asked to take the keys that the frame has now.
+    asked_focus: Cell<bool>,
     view: ICoreWebView2,
     controller: ICoreWebView2Controller,
     environment: ICoreWebView2Environment,
@@ -242,6 +244,7 @@ impl WebView {
             parent,
             bounds: Cell::new(None),
             origin: Cell::new(None),
+            asked_focus: Cell::new(false),
             view,
             controller,
             environment,
@@ -276,6 +279,20 @@ impl WebView {
     /// messages have been dispatched.
     pub fn sync_parent(&self) {
         let _ = self.update_parent();
+        self.take_focus_from_frame();
+    }
+
+    /// Windows gives the keys to the frame when a person comes back to it from another program or a file
+    /// dialog. The frame has no use for them, and the page would hear no key until a click: it gets them.
+    fn take_focus_from_frame(&self) {
+        let holder = unsafe { GetFocus() };
+        let on_frame = !holder.is_null()
+            && (holder == self.parent || unsafe { IsChild(holder, self.parent) } != 0);
+        if on_frame && !self.asked_focus.replace(true) {
+            let _ = unsafe { self.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
+        } else if !on_frame {
+            self.asked_focus.set(false);
+        }
     }
 
     fn update_parent(&self) -> Result<(), String> {
@@ -902,6 +919,40 @@ mod tests {
         }
         assert_eq!(browsers.len(), 2);
         assert_ne!(browsers[0], browsers[1]);
+    }
+
+    /// Native-only: the frame gets the keys as it does when a person comes back to the program, and gives them to
+    /// the page.
+    #[test]
+    #[ignore = "requires WebView2 Evergreen and an interactive Windows desktop"]
+    fn the_page_gets_the_keys_that_come_back_to_the_frame() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+        let shell = crate::Shell::new("WebView2 focus test").unwrap();
+        shell.show(800, 600);
+        let profile = std::env::temp_dir().join(format!("dnacalc-focus-{}", std::process::id()));
+        let options = WebViewOptions { user_data: &profile, browser_args: String::new() };
+        let web = WebView::create(shell.workbook_hwnd(), &options).unwrap();
+        for _ in 0..2 {
+            unsafe { SetFocus(shell.hwnd() as HWND) };
+            assert_eq!(unsafe { GetFocus() } as usize, shell.hwnd());
+            let started = Instant::now();
+            let on_page = || {
+                let holder = unsafe { GetFocus() };
+                !holder.is_null() && unsafe { IsChild(shell.workbook_hwnd(), holder) } != 0
+            };
+            while !on_page() && started.elapsed() < Duration::from_secs(5) {
+                shell.pump_for(Duration::from_millis(20));
+                web.sync_parent();
+            }
+            assert!(on_page(), "the page has no keys");
+            shell.pump_for(Duration::from_millis(50));
+            web.sync_parent();
+        }
+        let shutdown = web.watch_browser_exit().unwrap();
+        drop(web);
+        if shutdown.wait() {
+            let _ = std::fs::remove_dir_all(&profile);
+        }
     }
 
     /// Native-only: a name WebView2 made unique is given back as the page named it.
