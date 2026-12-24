@@ -2016,8 +2016,7 @@ impl HostSession {
                 let done = self
                     .prepare_typed(at, &text, &[GridArea::cell(at)])
                     .and_then(|mut typed| {
-                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
-                        typed.edits.extend(formats);
+                        self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
                     });
                 if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
@@ -2061,8 +2060,7 @@ impl HostSession {
                 Some(at) => self
                     .prepare_typed(at, &text, &self.selection().areas)
                     .and_then(|mut typed| {
-                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
-                        typed.edits.extend(formats);
+                        self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
                     }),
                 None => Err(IntentError::EmptySelection),
@@ -2505,10 +2503,10 @@ impl HostSession {
         let CellInput::Formula(formula) = input else {
             unreachable!("checked the entry type")
         };
-        Ok(self.authored(CellEdit::SetArray {
+        Ok(CellEdit::SetArray {
             array: ArrayFormula::new(area, ArrayKind::Legacy),
             formula,
-        }))
+        })
     }
 
     /// Prepare a Name Manager change for inclusion in a workbook transaction.
@@ -2807,10 +2805,11 @@ impl HostSession {
         text: &str,
         areas: &[GridArea],
     ) -> Result<Vec<CellEdit>, IntentError> {
-        Ok(self.prepare_typed(origin, text, areas)?.edits)
+        Ok(self.authored_edits(self.prepare_typed(origin, text, areas)?.edits))
     }
 
-    /// [`HostSession::prepare_entries`] with what [`HostSession::prepare_entry_formats`] needs.
+    /// [`HostSession::prepare_entries`] with what [`HostSession::prepare_entry_formats`] needs. A formula is as it
+    /// was typed: committing or previewing the edits writes its file form.
     pub fn prepare_typed(
         &self,
         origin: CellKey,
@@ -2832,6 +2831,20 @@ impl HostSession {
         let forced = text.starts_with('\'').then(|| format!("'{text}"));
         let entry = CellEntry::Pasted(forced.as_deref().unwrap_or(text));
         self.prepare_entries_from(at, &[GridArea::cell(at)], entry)
+    }
+
+    /// What an entry in one cell changes beside the cell: its format, or in the header or total row of a table the
+    /// table itself.
+    fn finish_entry(&self, at: CellKey, typed: &mut TypedEntry) -> Result<(), IntentError> {
+        let input = crate::entry_format::entered(&typed.edits, at);
+        match crate::tables::prepare_edge_entry(&self.host, at, &typed.text, input).map_err(IntentError::Workbook)? {
+            Some(edits) => typed.edits = edits,
+            None => {
+                let formats = self.prepare_entry_formats(std::slice::from_ref(typed))?;
+                typed.edits.extend(formats);
+            }
+        }
+        Ok(())
     }
 
     /// The formats Excel gives the cells of `typed` ([`crate::entry_format`]).
@@ -2986,7 +2999,9 @@ impl HostSession {
                     }
                 }
                 edits.push(match input {
-                    Some(input) => self.entry_edit(at, input),
+                    // The formula as entered. The commit and the preview write its file form, where the names
+                    // that the same edits define are known (dc-62ywo: `=Rate*A1` beside a new name Rate).
+                    Some(input) => CellEdit::Set { at, input },
                     None => CellEdit::Clear {
                         area: GridArea::cell(at),
                     },
@@ -2994,11 +3009,6 @@ impl HostSession {
             }
         }
         Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route })
-    }
-
-    /// The edit an entry makes ([`HostSession::authored`] of a set).
-    fn entry_edit(&self, at: CellKey, input: CellInput) -> CellEdit {
-        self.authored(CellEdit::Set { at, input })
     }
 
     /// An edit as the model holds it. A formula's text is put in its file form
@@ -3274,6 +3284,7 @@ impl HostSession {
         edits: Vec<CellEdit>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
+        let edits = self.authored_edits(edits);
         let mut anchors = self.spills_entered_into(&edits);
         anchors.extend(self.formulas_entered(&edits));
         anchors.sort();
@@ -3543,6 +3554,7 @@ impl HostSession {
     ) -> Result<(), IntentError> {
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
+        crate::table_formats::follow_formats(&self.host, &mut edits).map_err(IntentError::Workbook)?;
         let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);

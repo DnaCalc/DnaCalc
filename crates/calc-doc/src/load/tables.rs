@@ -51,6 +51,7 @@ fn read_table(
         .attribute("displayName")
         .map_or_else(|| name.clone(), decode);
     let mut column_formulas = Vec::new();
+    let mut column_formats = Vec::new();
     let mut columns = Vec::new();
     let mut totals_functions = Vec::new();
     let mut totals_labels = Vec::new();
@@ -73,6 +74,7 @@ fn read_table(
                         axis_opaque |= linked;
                         columns.push(decode(e.attribute("name").unwrap_or_default()));
                         column_formulas.push(None);
+                        column_formats.push(e.attribute("dataDxfId").and_then(|id| id.parse().ok()));
                         totals_functions.push(e.attribute("totalsRowFunction").map(str::to_owned));
                         totals_labels.push(e.attribute("totalsRowLabel").map(decode));
                         loop {
@@ -150,6 +152,7 @@ fn read_table(
             opaque,
             axis_opaque,
             column_formulas,
+            column_formats,
             name,
             display_name,
             part: part.to_owned(),

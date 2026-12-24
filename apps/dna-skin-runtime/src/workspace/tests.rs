@@ -18,7 +18,7 @@ fn chosen(views: &[&str]) -> Arrangement {
 }
 
 fn deployment(arrangement: Arrangement, locked: bool) -> Deployment {
-    Deployment { schema: DeploymentSchema::V1, revision: "7".into(), arrangement: Some(arrangement), locked, bundled_views: Vec::new() }
+    Deployment { schema: DeploymentSchema::V1, revision: "7".into(), arrangement: Some(arrangement), locked, bundled_views: Vec::new(), built_in: Vec::new() }
 }
 
 fn own(arrangement: Arrangement, deployment: Option<&str>) -> Workspace {
@@ -33,6 +33,16 @@ fn decide(deployment: Option<&Deployment>, workspace: Option<&Workspace>) -> Win
 
 fn offered(now: &WindowArrangement) -> Vec<&str> {
     now.resolved.stages().map(|view| view.0.as_str()).collect()
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_default_offers_every_installed_tool_and_a_persons_choice_only_its_own() {
+    let stages = [id("classic")];
+    let registered = Registered { stages: &stages, tools: &["explorer.dock", "table.row-panel"], custom: &|_| Ok(()) };
+    assert_eq!(resolve(None, None, &registered).resolved.tools, ["explorer.dock", "table.row-panel"]);
+    let mine = own(Arrangement { tools: vec!["explorer.dock".into()], ..chosen(&["classic"]) }, None);
+    assert_eq!(resolve(None, Some(&mine), &registered).resolved.tools, ["explorer.dock"]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

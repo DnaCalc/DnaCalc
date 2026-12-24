@@ -319,6 +319,30 @@ pub struct Composition {
 }
 
 impl Composition {
+    /// The view as a document: its work area, and its own commands as one toolbar. It is what a person's
+    /// version of the view starts from, and what Undo customization goes back to. A view with the ribbon has
+    /// none: its ribbon is changed in the ribbon's own window.
+    pub fn document(&self) -> Option<calc_skin::ViewManifest> {
+        let area = self.layout.stage.first()?;
+        if self.layout.ribbon {
+            return None;
+        }
+        let items: Vec<serde_json::Value> = self.layout.contributions.iter().enumerate().map(|(index, own)| {
+            serde_json::json!({ "id": format!("tool-{}", index + 1), "kind": "button", "label": own.label, "command": own.command })
+        }).collect();
+        let toolbars = if items.is_empty() {
+            serde_json::json!([])
+        } else {
+            serde_json::json!([{ "id": "tools", "label": self.title, "items": items }])
+        };
+        serde_json::from_value(serde_json::json!({
+            "schema": "dna.view/1", "id": self.id, "name": self.title,
+            "stage": { "id": "main", "block": area },
+            "chrome": { "toolbars": toolbars, "status": ["mode", "calculation", "notice"] },
+            "keymap": { "profile": self.profile, "bindings": [] },
+        })).ok()
+    }
+
     /// What the view asks of a window, for the check a view document passes too.
     pub fn composed(&self) -> dna_skin_runtime::view::Composed {
         let layout = &self.layout;

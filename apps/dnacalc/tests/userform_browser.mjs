@@ -1,6 +1,6 @@
 // Native-only: runs dnacalc serve and uses a workbook's UserForm in headless Chromium as a person does (dc-3ir9d).
-// CHROME=<chromium> bun apps/dnacalc/tests/userform_browser.mjs [--dnacalc] target/debug/dnacalc <page bundle> <workbook.xlsm> [shots dir]
-// The form runs on the CalcForms library, which draws it on a canvas (with --dnacalc on the older code): the person uses the
+// CHROME=<chromium> bun apps/dnacalc/tests/userform_browser.mjs target/debug/dnacalc <page bundle> <workbook.xlsm> [shots dir]
+// The form runs on the CalcForms library, which draws it on a canvas: the person uses the
 // places where the designer put the controls, and the cells must come out the same.
 // The workbook's Workbook_Open shows UserForm1 (apps/dnacalc/tests/fixtures/userforms/controls.xlsm: Label1, TextBox1, CheckBox1,
 // OptionButton1-3, ListBox1, ComboBox1, CommandButton1 (Default), CommandButton2 (Cancel), Frame1); OK writes the
@@ -8,22 +8,20 @@
 // while the box is empty (Cancel), its Exit writes B2, and a double click on a ListBox1 row writes B3.
 // With pages.xlsm (Excel's saved form with one of every control) it turns a MultiPage page, a TabStrip tab and a
 // SpinButton, whose handlers write A1:A3, holds the SpinButton's arrow down, and closes with CommandButton1.
-// With sheet-controls.xlsm (not with --dnacalc) it uses the ActiveX controls on a sheet, whose code writes A1:A4 and E1.
+// With sheet-controls.xlsm it uses the ActiveX controls on a sheet, whose code writes A1:A4 and E1.
 // With sheet-buttons.xlsm it uses Forms controls and a shape on a sheet: macros write A1:A3, the linked cells are B1:B4.
-// With messages.xlsm (not with --dnacalc) the form's code asks with a MsgBox while it is created and in a click.
+// With messages.xlsm the form's code asks with a MsgBox while it is created and in a click.
 import { spawn } from "node:child_process";
 import { resolve, join, basename } from "node:path";
 import { mkdirSync } from "node:fs";
 import { browser } from "../../../docs/guide/skinning/shots/cdp.mjs";
 
-const args = process.argv.slice(2);
-const calcforms = args[0] !== "--dnacalc";
-const [binary, assets, workbook, shots] = args.slice(calcforms ? 0 : 1);
+const [binary, assets, workbook, shots] = process.argv.slice(2);
 if (!binary || !assets || !workbook) throw new Error("Supply the dnacalc binary, the page bundle and the workbook");
 if (shots) mkdirSync(shots, { recursive: true });
 
 function serve() {
-  const child = spawn(resolve(binary), ["serve", "--assets", resolve(assets), "--macro-level", "guarded", "--forms", calcforms ? "calcforms" : "dnacalc"], { stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(resolve(binary), ["serve", "--assets", resolve(assets), "--macro-level", "guarded"], { stdio: ["ignore", "pipe", "inherit"] });
   const ready = new Promise((ok, fail) => {
     let buffer = "";
     const timer = setTimeout(() => fail(new Error("dnacalc serve did not start")), 20000);
@@ -58,7 +56,6 @@ const centre = async (selector) => JSON.parse(await until(selector, () => js(`((
 const click = async (selector) => { const { x, y } = await centre(selector); await page.click(x, y); };
 const shot = async (name) => { if (shots) await page.shot(join(shots, name)); };
 const cell = (address) => js(`document.querySelector('[data-cell="${address}"]')?.textContent ?? null`);
-const control = (name, inner = "input, select, textarea, button, legend, div") => `.dnacalc-uf-window [data-control="${name}"] ${inner}`;
 
 try {
   const url = await server.ready;
@@ -80,9 +77,7 @@ try {
     await message("On the form", "OK");
     await closedWith(["A1", "A2"], "A1=6 3 A2=1");
   } else if (basename(workbook) === "pages.xlsm") {
-    await (calcforms ? drawnPages() : pages());
-  } else if (calcforms) {
-    await drawnControls();
+    await pages();
   } else {
     await controls();
   }
@@ -174,15 +169,15 @@ async function read() {
   return said;
 }
 
-async function drawnControls() {
-  await shot("01-drawn-shown.png");
+async function controls() {
+  await shot("01-shown.png");
   // The same steps as `controls`: a letter typed and rubbed out keeps the focus in the box, and the
   // check box stays clear.
   await press(100, 15);
   await page.type("x");
   await page.key("Backspace");
   await press(12, 39);
-  await shot("02-drawn-before-update-cancelled.png");
+  await shot("02-before-update-cancelled.png");
   await composed("\u65e5\u672c");
   await page.type("Ada");
   await copied("Ada");
@@ -197,14 +192,14 @@ async function drawnControls() {
   await press(150, 45, 2);
   await press(30, 99);
   await page.type("Large");
-  await shot("03-drawn-filled.png");
+  await shot("03-filled.png");
   await press(40, 132);
   await closedWith(["A1", "A2", "A3", "A4", "A5", "A6", "B1", "B2", "B3"],
     "A1=Ada A2=TRUE A3=Green A4=Large A5=TRUE A6=Hello Ada B1=after B2=left Ada B3=double Green");
 }
 
-async function drawnPages() {
-  await shot("01-drawn-pages-shown.png");
+async function pages() {
+  await shot("01-pages-shown.png");
   await press(56, 163);
   await press(227, 164);
   await press(307, 80);
@@ -214,7 +209,7 @@ async function drawnPages() {
   await page.sleep(900);
   await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...arrow, button: "left", clickCount: 1 });
   await page.sleep(400);
-  await shot("02-drawn-pages-used.png");
+  await shot("02-pages-used.png");
   await press(318, 18);
   await closedWith(["A1", "A2", "A3", "B1"], /^A1=page Page2 A2=tab 1 A3=spin ([4-9]|1[0-6]) B1=after$/);
 }
@@ -349,101 +344,4 @@ async function sheetControls() {
   await holds("C9", "7");
   await holds("A2", "fig");
   await shot("04-sheet-used.png");
-}
-
-async function shown(name) {
-  return js(`(() => {
-    const node = document.querySelector('.dnacalc-uf-window [data-control="${name}"]');
-    return Boolean(node) && getComputedStyle(node).display !== "none";
-  })()`);
-}
-
-async function pages() {
-  for (const name of ["MultiPage1", "TabStrip1", "SpinButton1", "ScrollBar1", "TextBox4", "CheckBox3"]) {
-    await until(`${name} drawn`, () => js(`Boolean(document.querySelector('.dnacalc-uf-window [data-control="${name}"]'))`));
-  }
-  if (!(await shown("TextBox4")) || (await shown("CheckBox3"))) throw new Error("the first page is not the one shown");
-  await shot("01-pages-shown.png");
-  await click(`.dnacalc-uf-window [data-control="MultiPage1"] [data-tab="1"]`);
-  await until("Page2 shown", async () => (await shown("CheckBox3")) && !(await shown("TextBox4")));
-  await click(`.dnacalc-uf-window [data-control="TabStrip1"] [data-tab="1"]`);
-  await until("the second tab selected", () => js(`document.querySelector('.dnacalc-uf-window [data-control="TabStrip1"] [data-tab="1"]').getAttribute("aria-selected") === "true"`));
-  await click(`.dnacalc-uf-window [data-control="SpinButton1"] [data-spin="up"]`);
-  await page.sleep(300);
-  await shot("02-pages-used.png");
-  await click(control("CommandButton1", "button"));
-  await until("the form closes", () => js(`!document.querySelector(".dnacalc-uf-window")`));
-  await until("B1 after Show returns", async () => (await cell("B1")) === "after");
-  const values = [];
-  for (const address of ["A1", "A2", "A3", "B1"]) values.push(`${address}=${await cell(address)}`);
-  console.log("cells:", values.join(" "));
-  const expected = "A1=page Page2 A2=tab 1 A3=spin 1 B1=after";
-  if (values.join(" ") !== expected) throw new Error(`expected ${expected}`);
-}
-
-async function controls() {
-  const form = JSON.parse(await js(`JSON.stringify((() => {
-    const win = document.querySelector(".dnacalc-uf-window");
-    const box = win.getBoundingClientRect();
-    return {
-      caption: win.querySelector(".dnacalc-uf-title span").textContent,
-      width: box.width, height: box.height,
-      controls: Array.from(win.querySelectorAll("[data-control]"), n => n.getAttribute("data-control")),
-      label: win.querySelector('[data-control="Label1"]').textContent,
-      list: Array.from(win.querySelectorAll('[data-control="ListBox1"] option'), o => o.textContent)
-    };
-  })())`));
-  console.log("shown:", JSON.stringify(form));
-  for (const name of ["Label1", "TextBox1", "CheckBox1", "OptionButton1", "OptionButton2", "ListBox1", "ComboBox1", "CommandButton1", "CommandButton2", "Frame1", "OptionButton3"]) {
-    if (!form.controls.includes(name)) throw new Error(`${name} is not drawn: ${form.controls}`);
-  }
-  if (form.label !== "Your name") throw new Error(`Initialize did not set Label1: ${form.label}`);
-  if (form.list.join() !== "Red,Green,Blue") throw new Error(`Initialize did not fill ListBox1: ${form.list}`);
-  await shot("01-controls-shown.png");
-
-  // The person types and rubs out a letter, then clicks the check box: BeforeUpdate cancels, so the
-  // focus stays in the box and the click does not tick.
-  await click(control("TextBox1", "input"));
-  await page.type("x");
-  await page.key("Backspace");
-  await click(control("CheckBox1", "input"));
-  await until("BeforeUpdate keeps the focus", () => js(`document.querySelector('[data-control="Label1"]').textContent === "Name needed"
-    && document.activeElement === document.querySelector('[data-control="TextBox1"] input')
-    && !document.querySelector('[data-control="CheckBox1"] input').checked`));
-  await shot("02-before-update-cancelled.png");
-  // The person types a name: TextBox1_Change sets the label.
-  await page.type("Ada");
-  await until("Label1 follows the typing", () => js(`document.querySelector('[data-control="Label1"]').textContent === "Hello Ada"`));
-  await click(control("CheckBox1", "input"));
-  await until("CheckBox1 ticked and Frame1 renamed", () => js(`document.querySelector('[data-control="CheckBox1"] input').checked
-    && document.querySelector('[data-control="Frame1"] legend').textContent === "Rush: True"`));
-  await click(control("OptionButton2", "input"));
-  await until("OptionButton2 on", () => js(`document.querySelector('[data-control="OptionButton2"] input').checked`));
-  // Green, the second row of the list box.
-  const row = JSON.parse(await js(`(() => {
-    const option = document.querySelectorAll('[data-control="ListBox1"] option')[1];
-    const box = option.getBoundingClientRect();
-    return JSON.stringify({ x: box.left + 10, y: box.top + box.height / 2 });
-  })()`));
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await page.send("Input.dispatchMouseEvent", { type, x: row.x, y: row.y, button: "left", clickCount: 1 });
-  }
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await page.send("Input.dispatchMouseEvent", { type, x: row.x, y: row.y, button: "left", clickCount: 2 });
-  }
-  await until("Green picked", () => js(`document.querySelector('[data-control="ListBox1"] select').selectedIndex === 1`));
-  await click(control("ComboBox1", "input"));
-  await page.type("Large");
-  await shot("03-controls-filled.png");
-
-  // OK: the handler writes the values and unloads the form; the macro goes on.
-  await click(control("CommandButton1", "button"));
-  await until("the form closes", () => js(`!document.querySelector(".dnacalc-uf-window")`));
-  await until("B1 after Show returns", async () => (await cell("B1")) === "after");
-  const values = [];
-  for (const address of ["A1", "A2", "A3", "A4", "A5", "A6", "B1", "B2", "B3"]) values.push(`${address}=${await cell(address)}`);
-  console.log("cells:", values.join(" "));
-  const expected = "A1=Ada A2=TRUE A3=Green A4=Large A5=TRUE A6=Hello Ada B1=after B2=left Ada B3=double Green";
-  await shot("04-after-ok.png");
-  if (values.join(" ") !== expected) throw new Error(`expected ${expected}`);
 }

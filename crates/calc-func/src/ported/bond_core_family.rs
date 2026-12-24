@@ -124,8 +124,8 @@ fn dser_from_zero(v: f64) -> Result<i64, BondCoreEvalError> {
     }
     dser(v)
 }
-/// A positive amount. An infinity is the number past the largest double that PRICEMAT, YIELDMAT and
-/// ACCRINTM hand on ([`crate::ported::real_policy::beyond_every_number`]); every stored step it meets reads 0.
+/// A positive amount. An infinity is the number past the largest double that PRICEMAT, YIELDMAT,
+/// ACCRINT and ACCRINTM hand on ([`crate::ported::real_policy::beyond_every_number`]); every stored step it meets reads 0.
 fn pos(v: f64) -> Result<f64, BondCoreEvalError> {
     if v.is_nan() {
         Err(derr(WorksheetErrorCode::Value))
@@ -996,7 +996,7 @@ fn change_month_flag(s: i64, months: i64, last_day: bool) -> Option<i64> {
         .checked_add(months)?;
     let ty = idx.div_euclid(12);
     let tm = idx.rem_euclid(12) + 1;
-    let grid_dim = if ty == 1900 && tm == 2 { 28 } else { dim(ty, tm) };
+    let grid_dim = dim(ty, tm);
     let td = if last_day { grid_dim } else { d.min(grid_dim) };
     // Excel 16.0.20625 (fc5, dc-j9k.665): a coupon date before 1900 (one period before a first interest
     // date of serial 1..182) still counts; serial 0 itself is refused by the caller's own checks.
@@ -1038,31 +1038,7 @@ fn diff360_us(s: i64, e: i64, modify_both: bool) -> Result<f64, BondCoreEvalErro
     }
     Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
 }
-/// F# `findPcdNcd`: walk `start` toward `end` by `num_months` steps, returning the
-/// bounding pair (the position at/past `end`, and the one before it).
-fn find_pcd_ncd_accr(
-    start: i64,
-    end: i64,
-    num_months: i64,
-    last_day: bool,
-) -> Result<(i64, i64), BondCoreEvalError> {
-    let mut front = start;
-    let mut trailing = end;
-    loop {
-        let stop = if num_months > 0 {
-            front >= end
-        } else {
-            front <= end
-        };
-        if stop {
-            return Ok((front, trailing));
-        }
-        trailing = front;
-        front =
-            change_month_flag(front, num_months, last_day).ok_or(derr(WorksheetErrorCode::Num))?;
-    }
-}
-/// F# `IDayCount.DaysBetween` (numerator position) per basis.
+/// The accrual days from one date to another, by basis.
 fn days_between_num(s: i64, e: i64, b: DayCountBasis) -> Result<f64, BondCoreEvalError> {
     match b {
         DayCountBasis::Us30_360 => diff360_us(s, e, false),
@@ -1072,46 +1048,13 @@ fn days_between_num(s: i64, e: i64, b: DayCountBasis) -> Result<f64, BondCoreEva
         DayCountBasis::European30_360 => d360eu(s, e),
     }
 }
-/// F# `IDayCount.DaysBetween` (denominator position) per basis — only the
-/// ActualActual / Actual360 / European cases are reached (the kernel handles
-/// Us30_360 and Actual365 inline).
-fn days_between_denum(s: i64, e: i64, b: DayCountBasis) -> Result<f64, BondCoreEvalError> {
+/// The length of the coupon period from `pcd` to the first interest date: the actual days, a year's
+/// 365 days or a year's 360 over the frequency.
+fn coup_days_accr(pcd: i64, first: i64, fc: f64, b: DayCountBasis) -> f64 {
     match b {
-        DayCountBasis::ActualActual => Ok(act(s, e)),
-        DayCountBasis::Actual360 => diff360_us(s, e, false),
-        DayCountBasis::European30_360 => d360eu(s, e),
-        DayCountBasis::Us30_360 => diff360_us(s, e, false),
-        DayCountBasis::Actual365 => Ok(act(s, e)),
-    }
-}
-/// F# `actualCoupDays pcd firstInterest`: the actual length of the coupon period
-/// (on `first`'s schedule) that bounds `pcd`. Works in both regimes — `pcd` a
-/// period before `first` (odd first coupon) or after it (settlement past the first
-/// interest date), where the bounding period differs.
-fn actual_coup_days_accr(
-    pcd: i64,
-    first: i64,
-    num_months: i64,
-    last_day: bool,
-) -> Result<f64, BondCoreEvalError> {
-    let (prev, next) = find_pcd_ncd_accr(first, pcd, -num_months, last_day)?;
-    Ok(act(prev, next))
-}
-/// F# `IDayCount.CoupDays pcd firstInterest`: the normal length of the coupon
-/// period anchored at `pcd`. ActualActual uses the actual bounding-period days; the
-/// 30/360 bases use `360/freq`, Actual/365 uses `365/freq`.
-fn coup_days_accr(
-    pcd: i64,
-    first: i64,
-    num_months: i64,
-    last_day: bool,
-    fc: f64,
-    b: DayCountBasis,
-) -> Result<f64, BondCoreEvalError> {
-    match b {
-        DayCountBasis::ActualActual => actual_coup_days_accr(pcd, first, num_months, last_day),
-        DayCountBasis::Actual365 => Ok(365.0 / fc),
-        _ => Ok(360.0 / fc),
+        DayCountBasis::ActualActual => act(pcd, first),
+        DayCountBasis::Actual365 => 365.0 / fc,
+        _ => 360.0 / fc,
     }
 }
 
@@ -1144,7 +1087,8 @@ fn accrint_issue_stub_days(
         // Actual/360 uses the US 30/360 period length (dc-xax77).
         DayCountBasis::Us30_360 | DayCountBasis::Actual360 => diff360_us(start, end, true),
         DayCountBasis::Actual365 => Ok(365.0 / frequency),
-        _ => days_between_denum(start, end, basis_),
+        DayCountBasis::ActualActual => Ok(act(start, end)),
+        DayCountBasis::European30_360 => d360eu(start, end),
     }
 }
 
@@ -1253,7 +1197,7 @@ pub fn accrint_kernel(
     }
     let anchor = accrint_grid_anchor(first, settlement, num_months, end_flag);
     accrint_grid_walk_in_range(issue, anchor, num_months, end_flag, basis_)?;
-    let canonical = coup_days_accr(pcd, first, num_months, end_flag, fc, basis_)?;
+    let canonical = coup_days_accr(pcd, first, fc, basis_);
     // W109 G6-02 publication identification (build 20228/CV2 NoCache): the
     // coupon and accrual fraction are both stored binary64 values, but their
     // final product is an x87 PC64 multiply followed by the binary64 result
@@ -1307,11 +1251,7 @@ pub fn accrint_kernel(
                 a += 1.0;
             } else {
                 // The period that contains `issue`: a partial forward fraction.
-                let fd = issue.max(pcd_i);
-                let days_i = match basis_ {
-                    DayCountBasis::Us30_360 => diff360_us(fd, ncd_i, false)?,
-                    _ => days_between_num(fd, ncd_i, basis_)?,
-                };
+                let days_i = days_between_num(issue, ncd_i, basis_)?;
                 let coup_days_i = accrint_issue_stub_days(pcd_i, ncd_i, fc, basis_)?;
                 a += days_i / coup_days_i;
             }
@@ -1687,8 +1627,8 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn accrint_coupon_product_is_double_rounded_through_x87_dc_j9k_723() {
-        // Excel 16.0.20625 (Touchstone, fc14): par * rate is an x87 PC64 product stored to binary64
-        // before it is divided by the frequency. Plain binary64 par * rate was 1 ulp high on
+        // Excel 16.0.20625 (Touchstone, fc14): the coupon is one x87 product, stored once, of par and the
+        // stored rate / frequency. A plain binary64 product was 1 ulp high on
         // near-integer par and rate (par = 2^20 - few ulp, rate = 40 +- few ulp).
         let cases: [([u64; 7], u64); 6] = [
             ([0x40dd_df40_0000_0000, 0x40e5_c900_0000_0000, 0x40ea_c660_0000_0000, 0x4043_ffff_ffff_ffff, 0x412f_ffff_ffff_fffc, 0x4010_0000_0000_0000, 0], 0x41e4_be38_e38e_38e0),

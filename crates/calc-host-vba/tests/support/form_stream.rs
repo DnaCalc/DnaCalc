@@ -57,12 +57,13 @@ pub fn form_stream_with_site_data(sites: &[(&str, bool, Option<(u32, u32)>)], fo
         site_data.push(0);
     }
     for (name, compressed, properties) in sites {
-        let bytes: Vec<u8> = if *compressed {
+        let mut bytes: Vec<u8> = if *compressed {
             name.bytes().collect()
         } else {
             name.encode_utf16().flat_map(u16::to_le_bytes).collect()
         };
         let name_data = bytes.len() as u32 | if *compressed { 0x8000_0000 } else { 0 };
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
         let extra = if properties.is_some() { 8 } else { 0 };
         let mask: u32 = if properties.is_some() { 1 | (1 << 2) | (1 << 4) } else { 1 };
         site_data.extend(0u16.to_le_bytes()); // Version

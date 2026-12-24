@@ -2,7 +2,7 @@
 //! WebView of the Windows app. The thread gets no message while a macro runs, so a modal form parks its
 //! macro between two inputs of the person.
 use super::PageLetters;
-use crate::forms::{FormPresenter, FormView, FormWindow, PageForms, PageLink, PagePresenter, presenter, set_form_presenter};
+use crate::forms::{PageForms, PageLink, PagePresenter, set_form_presenter};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::Arc};
 
 /// The page's letter widths, among its messages about forms.
@@ -14,30 +14,13 @@ pub struct MessageLink {
     inputs: RefCell<VecDeque<String>>,
 }
 
-/// The page shows the forms of CalcForms. A form that cannot run there (its workbook has controls on
-/// a sheet, or its design has unknown ones) opens in the application's own window, if it has one.
-struct Windows {
-    page: PagePresenter,
-    own: Option<Rc<dyn FormPresenter>>,
-}
-
-impl FormPresenter for Windows {
-    fn present(&self, form: &FormWindow) -> Result<Rc<dyn FormView>, String> {
-        match &self.own {
-            Some(own) if !form.drawn => own.present(form),
-            _ => self.page.present(form),
-        }
-    }
-}
-
 impl MessageLink {
-    /// Run this thread's forms on CalcForms and show them in the page that `post` sends to.
+    /// Show this thread's forms in the page that `post` sends to.
     pub fn start(post: impl Fn(String) + 'static) -> Rc<Self> {
         let link = Rc::new(Self { post: Box::new(post), inputs: RefCell::default() });
         let forms = PageForms::new();
         forms.set_link(link.clone());
-        set_form_presenter(Some(Rc::new(Windows { page: PagePresenter(forms), own: presenter() })));
-        super::use_for_all_projects();
+        set_form_presenter(Some(Rc::new(PagePresenter(forms))));
         super::set_text_shaper(Some(Arc::new(PageLetters)));
         link
     }

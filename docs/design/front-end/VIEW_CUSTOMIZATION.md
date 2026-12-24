@@ -155,6 +155,24 @@ Settings written before this have no `changed` and read as "everything as it cam
 4. Fold the ribbon layer and skins into changed documents, with the one-time conversion of saved settings.
 5. Remove `Composition`, `takes_skin`, `left_out` and the starters once nothing uses them.
 
+Where this stands on 24 December 2026:
+
+- Retro ships as a document and is changed in place (`Workspace.changed`, `workspace::keep_view`).
+- The Model map is the first view of DNA Calc's own code done this way. Its work area is the block
+  `model-map`, with its commands, Escape, selection, reveal and what it shows of a large workbook registered
+  for the block (`Registry::block_commands`, `block_cancel`, `block_locate`, `block_reveal`, `block_fit`). The
+  view itself is a `Composition` of that block and five tools.
+- A composition gives its document as it came (`Composition::document`): the work area and its tools as one
+  toolbar. The window holds these in `Deployment.built_in`, which no file states. It runs the code's view
+  until the person changes it; then their document stands in its place, under the same ID and in the same
+  place in the list, and Undo customization brings the code's back. Customize in the view menu offers both
+  ways for such a view.
+- A workbook's suggestion and a view file in Manage views cannot replace one of DNA Calc's own views: a file
+  with a bare built-in ID is refused there, and a copy gets an ID that starts with `custom.`.
+- Not done: Notebook and Inspector (their work areas are not blocks yet), Classic (its ribbon is changed in
+  Customize Ribbon; point 5 of section 3), skins (point 4), and removing `Composition` (it is now the way a
+  built-in view says what it is, so step 5 below needs another look).
+
 ## 8. Not decided
 
 - Whether the Quick Access Toolbar should instead belong to a view. This note keeps it the person's.
@@ -196,9 +214,7 @@ Built on 24 Dec 2026 (contract 1.65):
   writing. The change needs the current revision, like every change to a name.
 - The page draws it (dna-kit page.rs `named_scalar`, editor.rs `mount_name`): one value as text, an array as
   a small table, an input as a text field. Drawn values have no number format: see point 1 below.
-- Found with it (dc-62ywo): a formula entered in the same change as the name it reads gives #VALUE! and stays
-  so, in a cell and in another name. Entered in separate changes it is right. So a page that sets up several
-  names does it one change per name until that is repaired.
+- One change can set up several names and the formulas that read them, in any order (dc-62ywo).
 
 Still proposed, not built:
 

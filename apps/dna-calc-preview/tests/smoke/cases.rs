@@ -20539,7 +20539,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::KeyChord("", "\u{e007}"),
             Action::Wait(Check::Absent("[data-dnacalc=entry-message]")),
             Action::Wait(Check::Js("the entry stays, and has the keys", "document.activeElement.matches('[data-prompt-text]') && document.activeElement.value === 'many'")),
-            Action::Into("[data-prompt-text]", "12"),
+            // The entry is selected, so typing replaces it (Excel 16.0.20625).
+            Action::KeyChord("", "1"),
+            Action::KeyChord("", "2"),
             Action::KeyChord("", "\u{e007}"),
             Action::Wait(Check::Text("#dna-prompt-text", "Which cells?")),
             Action::Wait(Check::Text("[data-prompt=application-input] h2", "Input")),
@@ -23487,8 +23489,30 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WaitWorkbook(Check::Text("[data-cell=A4]", "c")),
             Action::Ribbon("h", &["h-i"]),
             Action::Wait(Check::Rendered("[data-command='grid.insert-table-rows']", false)),
+            // Tab in the last cell adds a row and goes to its first cell; what stands below moves down.
+            Action::Keys("body", "\u{e00c}"),
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "9\u{e004}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A5]", "c")),
+            Action::Wait(Check::Text("[data-cell=A6]", "under")),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Wait(Check::Attr("[data-cell=A4]", "aria-selected", "true")),
+            Action::Keys("grid", "d\u{e007}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A4]", "d")),
+            // From the last column of another row it goes to the next row, and adds none.
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "8\u{e004}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Wait(Check::Text("[data-cell=B2]", "8")),
+            // A typed header renames its column, and an emptied one gets a name of its own.
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "Item\u{e007}"),
+            Action::WaitWorkbook(Check::TextContains("[data-cell=B1]", "Item2")),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "\u{e017}"),
+            Action::WaitWorkbook(Check::TextContains("[data-cell=B1]", "Column1")),
         ],
-        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A4]", "c")],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A5]", "c")],
     },
     Case {
         name: "Draw Border, Draw Border Grid and Erase Border work on the cells the pointer covers, until Escape",
@@ -26271,10 +26295,129 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
         ],
     },
+    // The Board and the Row panel read a table's own rules, and each change is one entry that Undo takes back.
+    Case {
+        name: "The Board groups a table, a card moves with the keyboard, and the Row panel enters into the same row",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Job\u{e004}Status\u{e004}Value\u{e007}Gate\u{e004}New\u{e004}10\u{e007}Roof\u{e004}Won\u{e004}20\u{e007}Pump\u{e004}New\u{e004}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "5")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$1:$C$4")),
+            Action::Keys("[data-field='create-table.range']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dialog]")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
+            Action::Choose("[data-board=total]", "Value"),
+            Action::Wait(Check::Text("[data-board-lane=New] [data-board-total]", "15")),
+            Action::Click("[data-board-card='2'] h3"),
+            Action::Wait(Check::Attr("[data-board-card='2']", "aria-current", "true")),
+            Action::KeyChord("\u{e009}", "\u{e014}"),
+            Action::Wait(Check::Text("[data-board-lane=Won] [data-board-total]", "30")),
+            Action::Wait(Check::Focused("[data-board-lane=Won] [data-board-card='2']")),
+            Action::Click("[data-board=row-panel]"),
+            Action::Wait(Check::Value("[data-row-field=Status] input", "Won")),
+            Action::Into("[data-row-field=Value] input", "40\u{e007}"),
+            Action::Wait(Check::Text("[data-board-lane=Won] [data-board-total]", "60")),
+            Action::Click("[data-row=next]"),
+            Action::Wait(Check::Value("[data-row-field=Job] input", "Roof")),
+        ],
+        checks: &[
+            Check::Text("[data-board-lane=New] .dna-board-count", "1"),
+            Check::Attr("[data-board=row-panel]", "aria-pressed", "true"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    // The keys that begin an entry open the cell's editor, and what came before it stood there was lost.
+    Case {
+        name: "Classic gives an entry's keys to the cell's editor as soon as it is there",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "12\u{e007}=\u{e013}+1\u{e007}\u{e013}\u{e032}\u{e003}2\u{e007}\u{e008}\u{e015}\u{e000}7\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C6]", "7")),
+            Action::Wait(Check::Value("name-box", "C5")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C3]", "12"),
+            Check::Text("[data-cell=C4]", "14"),
+            Check::Text("[data-cell=C5]", "7"),
+        ],
+    },
+    // The keys after Ctrl+' and Alt+Down did not wait for the copy and the list.
+    Case {
+        name: "Classic gives the keys after Copy from Above and Pick from List to what they open",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "a\u{e007}b\u{e007}\u{e009}'\u{e000}\u{e007}\u{e00a}\u{e015}\u{e000}\u{e015}\u{e007}\u{e007}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C7]", "5")),
+            Action::Wait(Check::Value("name-box", "C8")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C5]", "b"),
+            Check::Text("[data-cell=C6]", "b"),
+            Check::Absent("[data-dnacalc=column-entry-list]"),
+        ],
+    },
+    // dc-1eqyi: one of DNA Calc's own views is changed in place, put back, and copied under a new name.
+    Case {
+        name: "The Model map is changed in place, Undo customization puts it back, and a copy of it is a view of its own",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.map']"),
+            Action::Wait(Check::Js("the Model map is on show", "window.__dnaProbe().view === 'map' && !!document.querySelector('[data-dnacalc=model-map]')")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Click("[data-node='views.edit']"),
+            Action::Wait(Check::Js("three of its five tools are taken out by hand", r#"(() => {
+                const field = document.querySelector('[data-dnacalc=skin-source]');
+                const view = JSON.parse(field.value);
+                const tools = view.chrome.toolbars[0].items;
+                if (view.id !== 'map' || view.stage.block !== 'model-map' || tools.length !== 5) return false;
+                view.chrome.toolbars[0].items = tools.slice(0, 2);
+                field.value = JSON.stringify(view);
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            })()"#)),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the person's Model map stands in its place, once, with two tools and the same work area",
+                "window.__dnaProbe().view === 'map' && !!document.querySelector('[data-dnacalc=custom-view] [data-dnacalc=model-map]') \
+                 && document.querySelectorAll('[data-dnacalc=toolbar] button').length === 2 \
+                 && window.__dnaProbe().arrangement.views.filter(id => id === 'map').length === 1")),
+            // The work area's commands hold in the person's version.
+            Action::Click("[data-dnacalc=toolbar] [data-command='map.drill']"),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Click("[data-node='views.undo']"),
+            Action::Wait(Check::Js("the Model map is as it came",
+                "window.__dnaProbe().view === 'map' && !document.querySelector('[data-dnacalc=custom-view]') && !!document.querySelector('[data-dnacalc=model-map]') \
+                 && !!document.querySelector(\"[data-command='map.inventory']\")")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Click("[data-node='views.copy']"),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the copy is a view of its own with the map's work area and five tools",
+                "window.__dnaProbe().view === 'custom.model-map-copy' && !!document.querySelector('[data-dnacalc=custom-view] [data-dnacalc=model-map]') \
+                 && document.querySelectorAll('[data-dnacalc=toolbar] button').length === 5")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 687;
+const DIALOG_CASES: usize = 691;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30893,4 +31036,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-undo-in-turn", 684),
     dialog_single_case("customized-view", 685),
     dialog_single_case("names-page", 686),
+    dialog_single_case("board-and-row-panel", 687),
+    dialog_single_case("classic-editor-in-turn", 688),
+    dialog_single_case("classic-list-in-turn", 689),
+    dialog_single_case("customized-map", 690),
 ];

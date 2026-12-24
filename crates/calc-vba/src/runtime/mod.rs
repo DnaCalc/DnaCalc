@@ -144,9 +144,7 @@ impl Module {
         events: crate::events::DocumentEvents,
         debug: bool,
     ) -> Result<Self, Error> {
-        let mut references = references.clone();
-        let calcforms = modules.iter().any(|module| module.kind == crate::events::ModuleKind::CalcForm || module.name == crate::calcforms::LIFETIME_MODULE);
-        references.msforms |= modules.iter().any(|module| module.kind == crate::events::ModuleKind::Form);
+        let calcforms = modules.iter().any(|module| module.kind == crate::events::ModuleKind::Form || module.name == crate::calcforms::LIFETIME_MODULE);
         let detached_workbooks = modules
             .iter()
             .filter(|module| module.kind == crate::events::ModuleKind::DetachedWorkbook)
@@ -158,9 +156,8 @@ impl Module {
                 let host = match module.kind {
                     crate::events::ModuleKind::Standard
                     | crate::events::ModuleKind::Class
-                    | crate::events::ModuleKind::CalcForm
+                    | crate::events::ModuleKind::Form
                     | crate::events::ModuleKind::DetachedWorksheet => None,
-                    crate::events::ModuleKind::Form => Some("MSForms.UserForm"),
                     crate::events::ModuleKind::Worksheet => Some("Excel.Worksheet"),
                     crate::events::ModuleKind::Chart => Some("Excel.Chart"),
                     crate::events::ModuleKind::Workbook | crate::events::ModuleKind::DetachedWorkbook => {
@@ -170,7 +167,7 @@ impl Module {
                 // A class with a default instance.
                 let detached = matches!(
                     module.kind,
-                    crate::events::ModuleKind::DetachedWorksheet | crate::events::ModuleKind::CalcForm
+                    crate::events::ModuleKind::DetachedWorksheet | crate::events::ModuleKind::Form
                 );
                 let mut attributes = sym::ModuleAttributes::named(&module.name);
                 attributes.host_document_type = host.map(str::to_owned);
@@ -192,7 +189,7 @@ impl Module {
         let mut loaded = Self::load_modules(
             context,
             modules,
-            &references,
+            references,
             true,
             true,
             private_worksheet_lookup,
@@ -560,12 +557,6 @@ fn validate_project_modules(
             .ok_or_else(|| {
                 Error::UnsupportedSignature("document host type is unavailable (dc-hsa5.12)".into())
             })?;
-        // A form's handlers (`UserForm_Initialize`, `UserForm_QueryClose`) never run unless the
-        // form is shown, which refuses where `Show` is reached: they compile, and any other
-        // `UserForm_` name is an ordinary procedure (dc-1jia7).
-        if source.eq_ignore_ascii_case("MSForms.UserForm") {
-            continue;
-        }
         let prefix = format!("{}_", source.rsplit('.').next().expect("host type name"));
         for id in env
             .symbols
@@ -770,9 +761,10 @@ fn declares(statement: &str, member: &str) -> bool {
 
 /// The code of a module as the VBE shows it, from the text the project compiled for it
 /// ([`exported_source`]'s, which the debugger shows and edits): without its `Attribute`
-/// statements, the blank stand-ins the procedure attributes left after their procedure's
-/// declaration, and the empty lines around those attributes at the end. What follows them other
-/// than those empty lines (an edit typed after them) stays.
+/// statements, the lines that declare a form's or a sheet's controls, the blank stand-ins the
+/// procedure attributes left after their procedure's declaration, and the empty lines around those
+/// attributes at the end. What follows them other than those empty lines (an edit typed after them)
+/// stays.
 pub(crate) fn module_code(text: &str) -> String {
     let statements = source_statements(text);
     let first = statements
@@ -787,6 +779,7 @@ pub(crate) fn module_code(text: &str) -> String {
     };
     let mut code: Vec<(&str, bool)> = statements[..body]
         .iter()
+        .filter(|statement| !statement.text.trim_end().ends_with(crate::calcforms::DECLARED_LINE))
         .map(|statement| (statement.text.as_str(), statement.attribute))
         .collect();
     for moved in &statements[first..] {

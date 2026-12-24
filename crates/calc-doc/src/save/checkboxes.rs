@@ -11,14 +11,12 @@ pub(super) const CONTENT_TYPE: &str = "application/vnd.ms-excel.featurepropertyb
 /// The extension of an `xf` that names its complement (MS-XLSX 2.4.102).
 const EXTENSION: &str = "{C7286773-470A-42A8-94C5-96B5CB345126}";
 
-/// The bags of a workbook that has none yet. Its one complement, 0, is a checkbox.
+/// The same of a `dxf` (MS-XLSX 2.4.103).
+const DIFFERENTIAL_EXTENSION: &str = "{0417FA29-78FA-4A13-93AC-8FF0FAFDF519}";
+
+/// The bags of a workbook that has none yet.
 pub(super) fn new_part() -> Vec<u8> {
-    format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<FeaturePropertyBags xmlns=\"{NAMESPACE}\">{}\
-         <bag type=\"{COMPLEMENTS}\"><a k=\"{MAPPED}\"><bagId>2</bagId></a></bag></FeaturePropertyBags>",
-        bags("", 0)
-    )
-    .into_bytes()
+    format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<FeaturePropertyBags xmlns=\"{NAMESPACE}\"></FeaturePropertyBags>").into_bytes()
 }
 
 /// A checkbox, the controls that hold it and the complement that holds those, as the bags from `first` on.
@@ -31,8 +29,9 @@ fn bags(prefix: &str, first: usize) -> String {
     )
 }
 
-/// The part `xml`, whose bags are `held`, with a checkbox complement added, and that complement's index.
-pub(super) fn with_checkbox(xml: &XmlPart, held: &Complements) -> Result<(Vec<u8>, u32), SaveRefusal> {
+/// The part `xml`, whose bags are `held`, with a checkbox added to the complements of the kind `list`, and that
+/// complement's index.
+pub(super) fn with_checkbox(xml: &XmlPart, held: &Complements, list: &str) -> Result<(Vec<u8>, u32), SaveRefusal> {
     let mut reader = Reader::new(xml);
     let root = match reader.expect()? {
         (XmlEvent::Start(element), span) if element.name.is(NAMESPACE, "FeaturePropertyBags") => span,
@@ -52,7 +51,7 @@ pub(super) fn with_checkbox(xml: &XmlPart, held: &Complements) -> Result<(Vec<u8
                 depth += 1;
                 let local = element.name.local.as_str();
                 match depth {
-                    1 => in_mapper = local == "bag" && element.attribute("type") == Some(COMPLEMENTS),
+                    1 => in_mapper = local == "bag" && element.attribute("type") == Some(list),
                     2 => in_list = in_mapper && local == "a" && element.attribute("k") == Some(MAPPED),
                     _ => {}
                 }
@@ -69,8 +68,9 @@ pub(super) fn with_checkbox(xml: &XmlPart, held: &Complements) -> Result<(Vec<u8
             _ => {}
         }
     };
-    let complement = held.bags + 2;
-    let mut added = bags(&prefix, held.bags);
+    // One checkbox serves the formats of both kinds.
+    let complement = held.checkbox.unwrap_or(held.bags + 2);
+    let mut added = if held.checkbox.is_some() { String::new() } else { bags(&prefix, held.bags) };
     let bytes = xml.bytes();
     let mut out = Vec::with_capacity(bytes.len() + 512);
     let id = format!("<{prefix}bagId>{complement}</{prefix}bagId>");
@@ -83,7 +83,7 @@ pub(super) fn with_checkbox(xml: &XmlPart, held: &Complements) -> Result<(Vec<u8
         Some(_) => return Err(reader.invalid("the list of format complements is empty")),
         None => {
             added.push_str(&format!(
-                "<{prefix}bag type=\"{COMPLEMENTS}\"><{prefix}a k=\"{MAPPED}\">{id}</{prefix}a></{prefix}bag>"
+                "<{prefix}bag type=\"{list}\"><{prefix}a k=\"{MAPPED}\">{id}</{prefix}a></{prefix}bag>"
             ));
             0
         }
@@ -91,13 +91,21 @@ pub(super) fn with_checkbox(xml: &XmlPart, held: &Complements) -> Result<(Vec<u8
     out.extend_from_slice(&bytes[from..root_end]);
     out.extend_from_slice(added.as_bytes());
     out.extend_from_slice(&bytes[root_end..]);
-    Ok((out, held.checkboxes.len() as u32))
+    let complements = if list == COMPLEMENTS { &held.cells } else { &held.differential };
+    Ok((out, complements.len() as u32))
 }
 
 /// The `ext` element of an `xf` that names the complement `index`, with the prefix `prefix` for its own namespace.
 pub(super) fn extension(prefix: &str, index: u32) -> String {
     format!(
         "<{prefix}ext xmlns:xfpb=\"{NAMESPACE}\" uri=\"{EXTENSION}\"><xfpb:xfComplement i=\"{index}\"/></{prefix}ext>"
+    )
+}
+
+/// [`extension`] of a `dxf`.
+pub(super) fn differential_extension(prefix: &str, index: u32) -> String {
+    format!(
+        "<{prefix}ext xmlns:xfpb=\"{NAMESPACE}\" uri=\"{DIFFERENTIAL_EXTENSION}\"><xfpb:DXFComplement i=\"{index}\"/></{prefix}ext>"
     )
 }
 
@@ -115,8 +123,8 @@ mod tests {
             "<x:FeaturePropertyBags xmlns:x=\"{NAMESPACE}\"><x:bag type=\"Other\"/><x:bag type=\"XFComplement\"/>\
              <x:bag type=\"{COMPLEMENTS}\"><x:a k=\"{MAPPED}\"><x:bagId>1</x:bagId></x:a></x:bag></x:FeaturePropertyBags>"
         );
-        let bags = Complements { bags: 3, checkboxes: vec![false] };
-        let (bytes, index) = with_checkbox(&part(held.into_bytes()), &bags).unwrap();
+        let bags = Complements { bags: 3, cells: vec![false], ..Default::default() };
+        let (bytes, index) = with_checkbox(&part(held.into_bytes()), &bags, COMPLEMENTS).unwrap();
         assert_eq!(index, 1);
         let written = String::from_utf8(bytes).unwrap();
         assert!(written.contains("<x:bagId>1</x:bagId><x:bagId>5</x:bagId></x:a>"), "{written}");
@@ -129,7 +137,7 @@ mod tests {
     #[test]
     fn a_workbook_whose_bags_name_no_format_gets_the_list_too() {
         let held = format!("<FeaturePropertyBags xmlns=\"{NAMESPACE}\"><bag type=\"Other\"/></FeaturePropertyBags>");
-        let (bytes, index) = with_checkbox(&part(held.into_bytes()), &Complements { bags: 1, checkboxes: Vec::new() }).unwrap();
+        let (bytes, index) = with_checkbox(&part(held.into_bytes()), &Complements { bags: 1, ..Default::default() }, COMPLEMENTS).unwrap();
         assert_eq!(index, 0);
         let written = String::from_utf8(bytes).unwrap();
         assert!(written.ends_with(&format!(
