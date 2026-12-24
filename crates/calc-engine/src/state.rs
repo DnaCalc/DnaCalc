@@ -1741,6 +1741,8 @@ impl EngineState {
                 }
             }
         }
+        // Who reads a spill's cells reads its formula now: the readers kept from before no longer hold (dc-v3ikr.52).
+        self.spill_epoch += 1;
     }
 
     /// Shows what `held` shows where `to` says its cells went, in the formula cells there that show nothing: cells cut or
@@ -2365,7 +2367,13 @@ impl EngineState {
     /// Takes the spill last published at `anchor`, also where an edit has taken its formula away.
     pub(crate) fn take_spill(&mut self, anchor: CellKey) -> Option<Spill> {
         let released = self.released_spills.remove(&anchor);
-        self.spills.remove(anchor).or(released)
+        let held = self.spills.remove(anchor);
+        if held.is_none() && released.is_some() {
+            // The index has not had it since its release. One that comes back the same is no change to who reads the
+            // values, but the readers kept from meanwhile no longer hold (dc-v3ikr.52).
+            self.spill_epoch += 1;
+        }
+        held.or(released)
     }
 
     /// Records a node issued by this state's allocator at `anchor`, unbound. The caller makes it

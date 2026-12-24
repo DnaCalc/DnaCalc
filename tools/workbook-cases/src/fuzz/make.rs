@@ -212,7 +212,7 @@ const FORMS: [(&str, &[&str]); 16] = [
             "SUBTOTAL(109,TABLE[COLUMN])",
             "SUM(TABLE[#Totals])",
             "SUMIF(TABLE[Qty],2,TABLE[COLUMN])",
-            "XLOOKUP(@,TABLE[Qty],TABLE[COLUMN],0)",
+            "XLOOKUP(2,TABLE[Qty],TABLE[COLUMN],0)",
             "TABLE[COLUMN]*2",
             "SUM(INDIRECT(\"TABLE\"))",
             "SUM(INDIRECT(\"TABLE[COLUMN]\"))",
