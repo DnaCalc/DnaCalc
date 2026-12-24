@@ -497,6 +497,17 @@ pub struct EvalServices<'s> {
     lotus_evaluation: bool,
     float_status: Option<&'s crate::FloatStatus>,
     whole_arrays: bool,
+    /// The ranges read so far in a call that runs once for each of several criteria, which reads
+    /// them for each; `None` outside one.
+    pub(crate) kept_ranges: Option<Vec<KeptRange>>,
+}
+
+/// What a complete read of a criteria or target range gave.
+pub(crate) struct KeptRange {
+    pub(crate) area: GridArea,
+    pub(crate) width: u32,
+    /// Its cells that hold a value, by offset.
+    pub(crate) held: Vec<(u64, CalcValue)>,
 }
 
 impl<'s> EvalServices<'s> {
@@ -517,6 +528,7 @@ impl<'s> EvalServices<'s> {
             lotus_evaluation: false,
             float_status: None,
             whole_arrays: false,
+            kept_ranges: None,
         }
     }
 
@@ -536,6 +548,7 @@ impl<'s> EvalServices<'s> {
             lotus_evaluation: false,
             float_status: None,
             whole_arrays: false,
+            kept_ranges: None,
         }
     }
 
