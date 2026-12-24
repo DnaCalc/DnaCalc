@@ -33,6 +33,9 @@ apex and the content is hosted elsewhere. The separate web app pack is still
 `cargo xtask site pack calc`. The layout setting controls links, while the owner controls the
 host routing.
 
+The Help pages (`/help/`) are the files in `docs/user` that `HELP` in `tools/xtask-harness/src/site/marketing.rs` lists. `{{macro_levels}}`
+puts the levels of macro security on a page in the program's own words.
+
 Edit `pages/home.html` to change the lead audience and `pages/about.html` to update the About
 page. Add blog posts through the Markdown pipeline in `blog/`. Home and Status read the oracle
 baseline in the release plan and the full-bank rows in `witness-status.tsv`. The download

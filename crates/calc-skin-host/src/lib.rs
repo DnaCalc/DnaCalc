@@ -65,7 +65,7 @@ mod wire_session;
 
 pub use addin_macros::AddinMacros;
 pub use addins::{
-    AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, page_addin_routes,
+    AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
     vba_addin_features, vba_addin_grant,
 };
 pub use agent::{AgentAddress, AgentMessage, AgentReply};

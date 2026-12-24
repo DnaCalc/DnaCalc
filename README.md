@@ -25,10 +25,14 @@ macros and add-ins. Parts of Excel are still missing or differ; the tracker list
 - **On Linux, in a window:** the same desktop app as on Windows, with macros, forms and add-ins.
   [docs/guide/LINUX.md](docs/guide/LINUX.md) goes from installing it to an add-in of your own.
 - **On the Linux command line:** `apps/dnacalc` recalculates workbooks, compares them with the values Excel stored,
-  edits cells, and runs macros and add-ins. Macros and add-ins are off unless you ask for them.
+  edits cells, and runs macros and add-ins.
 - **On Windows:** the desktop app is a preview.
 - **On the Mac:** not yet offered, and never run there. If you have a Mac, start with
   [docs/plan/MAC_PLAN.md](docs/plan/MAC_PLAN.md): what to install, how to build, what is missing, in which order.
+
+Macros and add-ins do not run until you allow them. You decide how much they may do with one setting,
+[macro security](docs/user/macros.md), and [which add-ins load](docs/user/add-ins.md) depends on the system. If you know Excel,
+[docs/user](docs/user/README.md) introduces what else is new.
 
 How the functions compare with Excel, with the numbers behind it: [dnacalc.com/status](https://dnacalc.com/status/).
 Tests run on our own machines; the GitHub workflow is switched off.

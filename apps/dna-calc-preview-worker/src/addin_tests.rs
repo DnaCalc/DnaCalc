@@ -853,3 +853,18 @@ mod office {
         }
     }
 }
+
+/// The help page's table of which add-ins load in the browser is what the page offers.
+#[test]
+fn the_help_page_says_which_addins_load_in_the_browser() {
+    let page = Page::open();
+    page.hosted.run_worker_addins(|| unreachable!("nothing is loaded"), |_| Err("no Worker here".into()));
+    let guide = std::str::from_utf8(include_bytes!("../../../docs/user/add-ins.md")).unwrap();
+    let routes = page.list().routes;
+    assert_eq!(routes.len(), 4);
+    for route in routes {
+        let loads = !matches!(route.way, AddinWay::Refused { .. });
+        let says = calc_skin_host::guide_says_it_loads(guide, route.kind, "Browser");
+        assert_eq!(says, Some(loads), "docs/user/add-ins.md, column Browser, {:?}", route.kind);
+    }
+}

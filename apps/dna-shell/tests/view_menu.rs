@@ -80,6 +80,11 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     // The views, what belongs to the workbook, what stands beside a view, and what can be changed, with a line
     // between them and no headings. This workbook has no App, so only the builder is listed.
     assert_eq!(entries(session), ["*Grid", "Retro Grid", "Notebook", "Model map", "App builder", "Side by side with", "Panels", "Customize"]);
+    // The help page for people who know Excel names each view as the menu does.
+    let help = std::str::from_utf8(include_bytes!("../../../docs/user/README.md")).unwrap();
+    for view in entries(session).iter().map(|entry| entry.trim_start_matches('*')).take_while(|entry| *entry != "App builder") {
+        assert!(help.contains(&format!("| **{view}** |")), "docs/user/README.md has no row for the view {view}");
+    }
     assert_eq!(menu(session)["lines"], 3);
     assert_eq!(within(session, "views.panels"), ["Explore formula", "Inspector"]);
     assert_eq!(

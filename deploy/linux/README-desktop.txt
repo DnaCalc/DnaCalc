@@ -17,13 +17,18 @@ On another distribution, install WebKitGTK 4.1 (Fedora and Arch: webkit2gtk-4.1)
 dna-calc-@VERSION@-linux-x64.tar.gz over /usr/local, or run bin/dna-calc from where you unpacked it.
 
 Settings are kept in ~/.config/dnacalc and the window's own data in ~/.local/share/dnacalc/webview.
-Macros start off; choose their level under Macros in the program.
+Macros in a workbook do not run until you allow them. The setting is called macro security and has
+three levels: Off, where no macro runs and where you start; Guarded, where macros can work on the
+workbook but cannot reach your files or other programs; and Unguarded, where they can do anything
+you can. Choose it in the program under View, Macros. https://dnacalc.com/help/macros/
 
-Add-ins: VBA add-ins (.xlam), Office Add-ins (their zip, or manifest.xml beside its files), and C, C++,
-Excel-DNA and xlOil add-ins built for Linux. Press Alt+Q, type add-ins, press Enter. A .xll built for Windows
-does not load. A first add-in to try and change is in share/doc/dna-calc/first-addin.
+Add-ins written in VBA (.xlam) and Office Add-ins (a zip, or manifest.xml beside its files) load as
+they are: press Alt+Q, type add-ins, press Enter. An .xll file or a COM add-in is a Windows program
+and does not load here, but the source of an .xll add-in can often be built again for Linux.
+https://dnacalc.com/help/add-ins/
 
-The guide, from here to an add-in of your own, with what works and what does not:
+A first add-in to try and change is in share/doc/dna-calc/first-addin. The guide goes from here to an
+add-in of your own, with what works and what does not:
 https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/LINUX.md
 
 LICENSE is the MIT licence of DNA Calc. THIRD-PARTY-NOTICES.txt lists the notices of ported code and

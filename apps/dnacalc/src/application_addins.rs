@@ -59,7 +59,7 @@ pub(crate) fn vba_path(path: &str) -> bool {
 }
 
 fn admit_vba(level: MacroSecurity) -> Result<calc_macro_security::VbaPolicy, String> {
-    level.vba_policy().ok_or_else(|| "Choose Guarded or Unguarded to load an Excel VBA add-in".into())
+    level.vba_policy().ok_or_else(|| "macro security is Off; a VBA add-in needs --macro-level guarded or unguarded".into())
 }
 
 /// Load the `--addin` VBA add-in at `path`. The person named it, so its file's origin does not hold it.
@@ -103,8 +103,8 @@ pub(crate) fn list_vba(vba: &VbaAddins) -> Vec<LoadedAddin> {
 fn admit_native(level: MacroSecurity) -> Result<(), String> {
     if level != MacroSecurity::Unguarded {
         return Err(format!(
-            "the macro level is {}; native add-ins require unguarded",
-            level.key()
+            "macro security is {}; a native add-in runs with all your rights, so it needs --macro-level unguarded",
+            level.label()
         ));
     }
     if !cfg!(target_os = "linux") {

@@ -37,6 +37,8 @@ know who wrote the add-in, it can be built again:
 Functions that only calculate usually work unchanged. Code that uses the Windows registry, Windows libraries, or Excel through COM does
 not work after it is built again, and has to be changed.
 
+[DNA Calc on Linux](https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/LINUX.md) goes from installing the Linux app to a first add-in of your own.
+
 ## Load an add-in
 
 1. Check [macro security](macros.md), the setting that decides how much macros and add-ins may do. In the browser every add-in needs
@@ -54,6 +56,8 @@ gives the reason.
 
 - Of an Office Add-in the functions and task panes work, and its ribbon buttons that open a pane or run a function are listed in
   the Add-ins window, not on the ribbon. Its dialogs and signing in do not work. In the Windows app Office Add-ins are new and tried little.
+- The commands of an XLL add-in that was built again for Linux or the browser are run from the Add-ins window. Its own ribbon buttons and
+  menus do not appear. The first Omarchy release, 0.1.0, has only the functions of such an add-in.
 - Ribbon buttons of a VBA add-in do not appear. Its functions work.
 
 If you write add-ins, the [developer pages](https://dnacalc.com/developers/addins/) have the tests and what they cover.
