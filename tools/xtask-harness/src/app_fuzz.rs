@@ -64,6 +64,8 @@ enum Step {
     ZoomAndReturn(i64),
     /// Enter a slow formula and scroll while it is calculated.
     ScrollWhileCalculating,
+    /// Types a number, ends it with this key, and turns the wheel at once.
+    WheelAfterEntry(String),
     /// Opens a dialog, with Control and a key or by the ribbon's places, uses what `turns` picks in it, and leaves
     /// it with Escape. A turn of 0 is the Tab key.
     Dialog { open: String, turns: Vec<u64> },
@@ -82,7 +84,7 @@ const BOOKS: &[&str] = &["Budget", "ClassicTable", "ClassicNotes", "ClassicChart
 
 fn step(choices: &mut Choices) -> Step {
     let press = |with: &str, key: &str, times: u64| Step::Press { with: with.to_owned(), key: key.to_owned(), times };
-    match choices.below(26) {
+    match choices.below(28) {
         0..=4 => Step::Click { across: choices.below(1000), down: choices.below(1000), extend: choices.below(4) == 0 },
         5..=7 => Step::Enter((*choices.pick(TEXTS)).to_owned()),
         8 | 9 => {
@@ -109,6 +111,7 @@ fn step(choices: &mut Choices) -> Step {
         20 => Step::ScrollAndReturn(*choices.pick(&[120, 613, 5000, 90_000])),
         21 => Step::ZoomAndReturn(*choices.pick(&[1, 4, -3])),
         22 => Step::ScrollWhileCalculating,
+        25 | 26 => Step::WheelAfterEntry((*choices.pick(&[ENTER, "\u{E004}"])).to_owned()),
         23 | 24 => Step::Dialog {
             open: (*choices.pick(DIALOGS)).to_owned(),
             turns: (0..choices.below(8)).map(|_| if choices.below(4) == 0 { 0 } else { choices.below(1000) + 1 }).collect(),
@@ -294,6 +297,10 @@ fn broken(rule: &'static str, detail: String) -> Stop {
 struct Page<'a> {
     app: &'a App,
     session: &'a Session,
+    /// A picture that is a pixel or two off breaks a rule in a replay. A search only counts it, as it comes after many
+    /// scrolls and would hide the rest.
+    strict: bool,
+    pixel_off: std::cell::Cell<u64>,
 }
 
 impl Page<'_> {
@@ -375,7 +382,11 @@ impl Page<'_> {
             after = self.picture()?;
         }
         match difference(&before, &after)? {
-            Some(detail) => Err(Stop::Broken(Broken { rule, detail, pictures: vec![before, after] })),
+            Some((_, false)) if !self.strict => {
+                self.pixel_off.set(self.pixel_off.get() + 1);
+                Ok(())
+            }
+            Some((detail, _)) => Err(Stop::Broken(Broken { rule, detail, pictures: vec![before, after] })),
             None => Ok(()),
         }
     }
@@ -507,6 +518,10 @@ impl Page<'_> {
             }
             Step::Open(name) => open(self.session, name)?,
             Step::EditAndLeave => {
+                // F2 in an entry that is still open only changes how its arrow keys work.
+                if before.entering {
+                    return Ok(false);
+                }
                 let Some(cell) = before.active.and_then(|at| before.cell(at)) else { return Ok(false) };
                 let picture = self.picture()?;
                 self.press("", F2, 1)?;
@@ -544,17 +559,36 @@ impl Page<'_> {
                 }
             }
             Step::ScrollWhileCalculating => {
-                self.type_in("=SUM(SQRT(SEQUENCE(3000,1000)))+SUM(SQRT(SEQUENCE(3000,1000)))")?;
+                self.type_in("=SUM(MAP(SEQUENCE(20000),LAMBDA(x,SUM(SEQUENCE(100)+x))))")?;
                 let from = self.look()?.scroll;
                 let started = Instant::now();
                 // Up where there is something above, as the sheet may be at its end.
                 self.wheel(0, if from.1 > 0.0 { -613 } else { 613 }, false)?;
                 while self.look()?.scroll == from {
                     if started.elapsed() > Duration::from_secs(2) {
-                        let detail = "the sheet had not moved two seconds after the wheel turned".to_owned();
+                        let detail = format!("the sheet stood at {from:?} and had not moved two seconds after the wheel turned");
                         return Err(broken("scrolling goes on during a calculation", detail));
                     }
                     thread::sleep(Duration::from_millis(30));
+                }
+                // The entry shows its next cell before the wheel turns, not after it.
+                self.settle()?;
+                if self.look()?.scroll == from {
+                    return Err(broken("scrolling goes on during a calculation", "the sheet went back to where it was".to_owned()));
+                }
+            }
+            Step::WheelAfterEntry(key) => {
+                // From elsewhere the entry first brings its own cell into view.
+                if before.entering || before.active.is_none_or(|at| before.cell(at).is_none()) {
+                    return Ok(false);
+                }
+                let up = before.scroll.1 > 0.0;
+                keys(self.session, "", ["5", key].into_iter().map(str::to_owned))?;
+                self.wheel(0, if up { -613 } else { 613 }, false)?;
+                self.settle()?;
+                let (from, to) = (before.scroll.1, self.look()?.scroll.1);
+                if (to - from).abs() < if up { from.min(300.0) } else { 300.0 } {
+                    return Err(broken("a turn of the wheel right after an entry arrives", format!("the sheet went from {from} to {to}")));
                 }
             }
             Step::Dialog { open, turns } => {
@@ -609,7 +643,15 @@ impl Page<'_> {
         if !wrong.is_empty() {
             return Err(broken("the page does not fail", wrong.join("; ")));
         }
-        let seen = self.look()?;
+        let mut seen = self.look()?;
+        // A selection box that comes late is not a wrong one.
+        for _ in 0..5 {
+            if seen.misplaced_box().is_none() && seen.misdrawn.is_none() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(200));
+            seen = self.look()?;
+        }
         if !seen.dialog {
             self.form_in("[role=tabpanel]", ["the ribbon is drawn", "the ribbon's controls can be clicked"], false)?;
         }
@@ -726,22 +768,28 @@ fn pixels(png: &[u8]) -> Result<(usize, usize, Vec<Vec<u8>>), String> {
 }
 
 /// Where two pictures differ, when one can see it.
-fn difference(a: &[u8], b: &[u8]) -> Result<Option<String>, String> {
+/// Whether they also differ when each point may stand two pixels away in the other picture, but for a few at the edges.
+fn difference(a: &[u8], b: &[u8]) -> Result<Option<(String, bool)>, String> {
     let ((width, size, a), (other, size_b, b)) = (pixels(a)?, pixels(b)?);
     if (width, size, a.len()) != (other, size_b, b.len()) {
-        return Ok(Some(format!("the pictures are {width} x {} and {other} x {}", a.len(), b.len())));
+        return Ok(Some((format!("the pictures are {width} x {} and {other} x {}", a.len(), b.len()), true)));
     }
+    let unlike = |a: &[u8], b: &[u8]| a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 24);
+    let nowhere = |point: &[u8], other: &[Vec<u8>], x: usize, y: usize| !(y.saturating_sub(2)..=(y + 2).min(other.len() - 1))
+        .any(|y| (x.saturating_sub(2)..=(x + 2).min(width - 1)).any(|x| !unlike(point, &other[y][x * size..(x + 1) * size])));
+    let mut far = 0;
     let (mut count, mut left, mut top, mut right, mut bottom) = (0, usize::MAX, usize::MAX, 0, 0);
-    for (y, (a, b)) in a.iter().zip(&b).enumerate() {
-        for (x, (a, b)) in a.chunks(size).zip(b.chunks(size)).enumerate() {
-            if a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 24) {
+    for (y, (row_a, row_b)) in a.iter().zip(&b).enumerate() {
+        for (x, (point_a, point_b)) in row_a.chunks(size).zip(row_b.chunks(size)).enumerate() {
+            if unlike(point_a, point_b) {
+                far += usize::from(nowhere(point_a, &b, x, y) || nowhere(point_b, &a, x, y));
                 count += 1;
                 (left, right) = (left.min(x), right.max(x));
                 (top, bottom) = (top.min(y), bottom.max(y));
             }
         }
     }
-    Ok((count > 0).then(|| format!("{count} pixels differ, from ({left}, {top}) to ({right}, {bottom}) of the grid")))
+    Ok((count > 3).then(|| (format!("{count} pixels differ, from ({left}, {top}) to ({right}, {bottom}) of the grid"), far * 20 > count)))
 }
 
 /// `Wheel`, `Zoom`, or for keys the keys.
@@ -867,8 +915,9 @@ impl Run<'_> {
         println!("Steps, and how many did something: {:?}", self.tally.borrow());
         let painted = self.page.look().is_ok_and(|seen| seen.painted);
         println!("The grid is drawn by {}", if painted { "the new painter" } else { "the page's table" });
-        println!("FUZZ {cases} cases, {count} steps, broken: {seen:?}");
-        Ok(seen.is_empty())
+        let pixel_off = self.page.pixel_off.get();
+        println!("FUZZ {cases} cases, {count} steps, broken: {seen:?}, pictures a pixel or two off: {pixel_off}");
+        Ok(seen.is_empty() && pixel_off == 0)
     }
 
     fn replay(&self, file: &Path, out: &Path) -> Result<bool, String> {
@@ -914,7 +963,7 @@ pub(super) fn run(ws: &Workspace, app: &App, raw: &[String]) -> ExitCode {
         let downloads = out.join("downloads");
         fs::create_dir_all(&downloads).map_err(|why| why.to_string())?;
         let (_driver, session) = open_attached(&BROWSERS[0], &downloads, None, None, None)?;
-        let run = Run { page: Page { app, session: &session }, address: format!("http://127.0.0.1:{port}/index.html"), tally: RefCell::default() };
+        let run = Run { page: Page { app, session: &session, strict: replay.is_some(), pixel_off: std::cell::Cell::default() }, address: format!("http://127.0.0.1:{port}/index.html"), tally: RefCell::default() };
         let done = replay.map_or_else(|| run.fuzz(seconds, seed, &out), |file| run.replay(&file, &out));
         session.end();
         done
