@@ -962,7 +962,15 @@ pub(super) fn finish(
                 // pass for every formula, including newly added series.
                 // What Excel shows until it reads the cells again; without it a stock chart lost its lines (dc-zjsg.6).
                 let filled = caches.map(|values| cache::refilled(old, new, values));
-                let mut bytes = source(package, before, old, filled.as_ref().unwrap_or(new))?;
+                let written = source(package, before, old, filled.as_ref().unwrap_or(new));
+                let mut bytes = match written {
+                    // A chart of a kind the writer doesn't make, such as a 3-D pie, still follows its sheet's new name.
+                    Err(refusal) => match only_formulas(old, new) {
+                        Some(formulas) => with_formulas(&read_part(package, &old.part)?, &formulas)?,
+                        None => return Err(refusal),
+                    },
+                    Ok(bytes) => bytes,
+                };
                 if let Some(structural) = structural {
                     let original = read_part(package, &old.part)?;
                     for &edit in structural.edits() {
@@ -982,6 +990,42 @@ pub(super) fn finish(
     }
     create::finish(package, sheets, before, after, out, structural, caches)?;
     Ok(())
+}
+
+/// The formulas that `new` holds in place of those of `old`, when nothing else of the chart differs.
+fn only_formulas(old: &Chart, new: &Chart) -> Option<std::collections::BTreeMap<String, String>> {
+    let (mut before, mut after) = (old.clone(), new.clone());
+    let mut formulas = std::collections::BTreeMap::new();
+    for (was, now) in before.formulas_mut().zip(after.formulas_mut()) {
+        if formulas.insert(was.clone(), now.clone()).is_some_and(|other| other != *now) {
+            return None;
+        }
+        *was = now.clone();
+    }
+    (!content_changed(&before, new)).then_some(formulas)
+}
+
+/// The chart part with each formula of `formulas` in place of the one it replaces, and every other byte as it is.
+fn with_formulas(
+    xml: &XmlPart,
+    formulas: &std::collections::BTreeMap<String, String>,
+) -> Result<Vec<u8>, SaveRefusal> {
+    let mut reader = Reader::new(xml);
+    let mut splice = super::text::Splice::new(xml.bytes());
+    let mut inside = false;
+    while let Some((event, span)) = reader.next()? {
+        match event {
+            XmlEvent::Start(element) => inside = element.name.is(C, "f"),
+            XmlEvent::Text(text) if inside => {
+                if let Some(now) = formulas.get(text.trim()) {
+                    splice.replace(span, plain_text(now).as_bytes());
+                }
+            }
+            XmlEvent::Text(_) => {}
+            XmlEvent::End(_) => inside = false,
+        }
+    }
+    Ok(splice.finish())
 }
 
 /// Keep literal run and paragraph formatting; a changed title occupies the first run.

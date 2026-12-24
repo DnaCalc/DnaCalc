@@ -188,6 +188,18 @@ impl<'r> SharedReader<'r> {
     /// cell [`CalcValue::empty`]), and a reference of more than one area #VALUE!. An area of more
     /// than `MAX_LIFTED_CELLS` cells is refused as not modelled.
     pub(super) fn values_of(&self, reference: &ReferenceLike) -> Result<CalcValue, EvalFault> {
+        self.values_filling(reference, None)
+    }
+
+    /// [`Self::values_of`], of which only the first `fills` rows and columns are kept. An array formula of
+    /// one cell whose result is a whole column shows its first value (`INDEX(L:L,MIN(..))` where MIN is 0),
+    /// and an array of the column's million values took most of a workbook's time (dc-h25d7.6). The area is
+    /// read to its end all the same: the formula waits for, and depends on, what it did.
+    pub(super) fn values_filling(
+        &self,
+        reference: &ReferenceLike,
+        fills: Option<(u32, u32)>,
+    ) -> Result<CalcValue, EvalFault> {
         let area = match reference.areas() {
             [area] if area.cell_count() == 1 => return self.value_of(reference),
             [area] => *area,
@@ -199,8 +211,11 @@ impl<'r> SharedReader<'r> {
                 owner: "dc-b1l",
             });
         }
-        let total = area.cell_count() as usize;
-        let mut cells = vec![CalcValue::empty(); total];
+        let (rows, columns) = fills.map_or((area.row_count(), area.column_count()), |(rows, columns)| {
+            (rows.min(area.row_count()), columns.min(area.column_count()))
+        });
+        let whole = (rows, columns) == (area.row_count(), area.column_count());
+        let mut cells = vec![CalcValue::empty(); rows as usize * columns as usize];
         let width = u64::from(area.column_count());
         let first = area.first();
         let mut missing = None;
@@ -209,9 +224,21 @@ impl<'r> SharedReader<'r> {
             let offset = u64::from(start.row() - first.row()) * width
                 + u64::from(start.column() - first.column());
             match run {
-                CellRun::Values(values) => {
+                CellRun::Values(values) if whole => {
                     for (index, value) in values.iter().enumerate() {
                         cells[offset as usize + index] = value.clone();
+                    }
+                    ControlFlow::Continue(())
+                }
+                CellRun::Values(values) => {
+                    for (at, value) in (offset..).zip(values) {
+                        let (row, column) = (at / width, at % width);
+                        if row >= u64::from(rows) {
+                            break;
+                        }
+                        if column < u64::from(columns) {
+                            cells[(row * u64::from(columns) + column) as usize] = value.clone();
+                        }
                     }
                     ControlFlow::Continue(())
                 }
@@ -236,11 +263,11 @@ impl<'r> SharedReader<'r> {
             });
         }
         let shape = ArrayShape {
-            rows: area.row_count() as usize,
-            cols: area.column_count() as usize,
+            rows: rows as usize,
+            cols: columns as usize,
         };
         Ok(CalcValue::array(
-            CalcArray::new(shape, cells).expect("one value per cell of the area"),
+            CalcArray::new(shape, cells).expect("one value per cell kept"),
         ))
     }
 

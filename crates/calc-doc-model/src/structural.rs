@@ -508,6 +508,7 @@ impl ModelRoot {
                 }
             });
         let mut next = Definitions::new(arrays, names, tables, unloaded)
+            .with_unmoved(definitions)
             .with_pivots(pivots.unwrap_or_else(|| Arc::clone(definitions.pivots())))
             .with_styles(if definitions.styles().runs.iter().next().is_some() {
                 let mut styles = (**definitions.styles()).clone();

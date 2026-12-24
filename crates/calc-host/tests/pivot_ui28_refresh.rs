@@ -341,10 +341,7 @@ fn dc_8wp_16__unrelated_sheet_axes_leave_pivot_sources_and_outputs_intact() {
     assert!(!book.dispatch(rename(source, "Source2")).accepted());
     assert!(!book.dispatch(rename(output, "Pivot2")).accepted());
     let renamed = book.dispatch(rename(unrelated, "Queries"));
-    assert!(
-        !renamed.accepted(),
-        "the workbook has other retained table references: {renamed:?}"
-    );
+    assert!(renamed.accepted(), "no PivotTable reads or stands on the sheet: {renamed:?}");
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let reopened: Arc<dyn PackageRead> = Arc::new(MemorySource::new(saved));

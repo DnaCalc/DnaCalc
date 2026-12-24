@@ -60,16 +60,36 @@ fn entries(session: Session) -> Vec<String> {
     }).collect()
 }
 
+/// The entries of one of the menu's short lists.
+fn within(session: Session, list: &str) -> Vec<String> {
+    let menu = menu(session);
+    let lists = menu["entries"].as_array().unwrap();
+    let Some(found) = lists.iter().find(|entry| entry["id"] == list) else { return Vec::new() };
+    found["entries"].as_array().unwrap().iter().map(|entry| {
+        let mark = if entry["on"] == true { "*" } else { "" };
+        format!("{mark}{}", entry["label"].as_str().unwrap())
+    }).collect()
+}
+
 /// Native-only: mounts the shell on the real workbook service.
 #[test]
 fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     let page = start(None, false);
     let session = page.session;
     assert_eq!(menu(session)["label"], "Grid");
+    // The views, what belongs to the workbook, what stands beside a view, and what can be changed, with a line
+    // between them and no headings. This workbook has no App, so only the builder is listed.
+    assert_eq!(entries(session), ["*Grid", "Retro Grid", "Notebook", "Model map", "App builder", "Side by side with", "Panels", "Customize"]);
+    assert_eq!(menu(session)["lines"], 3);
+    assert_eq!(within(session, "views.panels"), ["Explore formula", "Inspector"]);
     assert_eq!(
-        entries(session),
-        ["*Grid", "Grid - Retro", "Notebook", "Model map", "App", "App builder", "Side by side with", "Explore formula", "Inspector", "Customize Grid", "New view…", "Colors and spacing…", "Manage views…"]
+        within(session, "views.customize"),
+        ["Change Grid itself…", "Make a new view that starts as Grid…", "New view…", "Colors and spacing…", "Manage views…"]
     );
+    // An open panel has its tick in the short list.
+    session.command("inspector.dock").unwrap();
+    assert_eq!(within(session, "views.panels"), ["Explore formula", "*Inspector"]);
+    session.command("inspector.dock").unwrap();
     session.command("view.map").unwrap();
     assert_eq!((menu(session)["label"].as_str().unwrap().to_owned(), entries(session)[3].clone()), ("Model map".into(), "*Model map".into()));
     let ledger = serde_json::from_value(json!({
@@ -80,9 +100,11 @@ fn dc_u103c__the_menu_follows_the_arrangement_and_marks_what_is_shown() {
     assert_eq!(menu(session)["label"], "Ledger");
     // The person's own order. One view alone is no list, and what the person can do stays.
     arrange::choose(session, Some(chosen(&["app", "classic"]))).unwrap();
-    assert_eq!(entries(session), ["Grid", "*App", "Side by side with", "New view…", "Colors and spacing…", "Manage views…"]);
+    assert_eq!(entries(session), ["Grid", "*App", "Side by side with", "Customize"]);
+    // An App is changed in its builder, so Customize holds only what is about all views.
+    assert_eq!(within(session, "views.customize"), ["New view…", "Colors and spacing…", "Manage views…"]);
     arrange::choose(session, Some(chosen(&["app"]))).unwrap();
-    assert_eq!(entries(session), ["New view…", "Colors and spacing…", "Manage views…"]);
+    assert_eq!(entries(session), ["Customize"]);
     session.command("studio.new-view").unwrap();
     // A locked window has nothing to choose, and so no menu.
     assert_eq!(menu(start(Some(Arrangement::app_only()), true).session), Value::Null);
@@ -103,12 +125,19 @@ fn dc_u103c__every_way_to_a_view_gets_the_same_answer() {
         let page = start(arrangement, locked);
         let session = page.session;
         let first = session.view();
-        for (view, key) in [("classic", "Alt+Shift+1"), ("inspector", "Alt+Shift+2"), ("notebook", "Alt+Shift+3"), ("map", "Alt+Shift+4"), ("app", "Alt+Shift+5"), ("forms", "")] {
+        for (view, key) in [("classic", "Alt+Shift+1"), ("inspector", ""), ("notebook", ""), ("map", ""), ("app", ""), ("forms", "")] {
             let offered = session.offers(&id(view));
             let back = || session.request_view(first.clone(), ViewCause::Person).unwrap();
             let command = format!("view.{view}");
-            let menu = entries(session).len() > 2 && menu(session)["entries"].as_array().unwrap().iter().any(|entry| entry["id"] == format!("views.{view}"));
-            assert_eq!(menu, offered && session.arrangement().unwrap().resolved.stages().count() > 1, "{view} in the menu");
+            let menu = menu(session)["entries"].as_array().is_some_and(|entries| entries.iter().any(|entry| entry["id"] == format!("views.{view}")));
+            // The blank workbook has no App, so the App is listed only while the window stands on it.
+            let listed = offered && (view != "app" || first == id("app"));
+            assert_eq!(menu, listed && session.arrangement().unwrap().resolved.stages().count() > 1, "{view} in the menu");
+            // Only the way back to the grid has keys. The digits the other views had do nothing.
+            for old in ["Ctrl+Alt+3", "Alt+Shift+4", "Alt+Shift+5"] {
+                page.press(old, Focus::Stage);
+                assert_eq!(session.view(), first, "{old}");
+            }
             assert_eq!(session.search("").iter().any(|spec| spec.id.as_str() == command), offered, "{view} in the search");
             let arrived = |by: &str| assert_eq!(session.view() == id(view), offered, "{view} by {by}");
             let _ = session.run(&Invocation::of(CommandId::from(command.as_str())));

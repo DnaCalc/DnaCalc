@@ -159,6 +159,8 @@ pub(crate) struct Prepared {
     pub copied: Option<calc_host::SheetCopy>,
     /// The change deletes a sheet that holds something, and the person has not accepted that yet.
     pub unconfirmed: bool,
+    /// The cells that a paste on one worksheet writes over.
+    pub pasted: Option<GridArea>,
 }
 
 /// The sheet a page's tab command names. A very hidden sheet has no tab: only a macro reaches it.
@@ -823,7 +825,15 @@ fn prepare_grouped(
     }
     preview.writes = crate::proposal::write_diffs(&before, &after, written.into_iter().filter_map(Key::cell));
     let change = if moves.is_empty() { PreparedChange::Edits(edits) } else { PreparedChange::Moves(moves) };
-    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false })
+    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false, pasted: None })
+}
+
+/// The rectangle that holds `area` and `at`.
+fn around(area: GridArea, at: CellKey) -> Option<GridArea> {
+    let (first, last) = (area.first(), area.last());
+    let first = CellKey::new(first.sheet(), first.row().min(at.row()), first.column().min(at.column())).ok()?;
+    let last = CellKey::new(at.sheet(), last.row().max(at.row()), last.column().max(at.column())).ok()?;
+    GridArea::new(first, last).ok()
 }
 
 /// `member`: one sheet's part of a group's change, whose shape [`prepare_grouped`] has checked.
@@ -856,6 +866,7 @@ fn prepare_one(
     let mut presentation = Vec::new();
     let mut warnings = Vec::new();
     let mut paste_plan = None;
+    let mut pasted: Option<GridArea> = None;
     let mut checked_copy = false;
     let mut names = Vec::new();
     let mut scenario_changes = Vec::new();
@@ -909,6 +920,7 @@ fn prepare_one(
                     }
                     let held = state.session(); let host = held.host();
                     let target = paste.target();
+                    pasted = Some(target);
                     let prepared = paste
                         .clone()
                         .into_edits(host)
@@ -1236,6 +1248,9 @@ fn prepare_one(
                     if matches!(change, ModelChange::Enter { .. } | ModelChange::PasteText { .. } | ModelChange::EnterStyled { .. }) {
                         typed.push(entry.clone());
                     }
+                    if matches!(change, ModelChange::PasteText { .. } | ModelChange::EnterStyled { .. }) {
+                        pasted = pasted.map_or(Some(GridArea::cell(at)), |held| around(held, at));
+                    }
                     edits.extend(entry.edits);
                     areas.push(GridArea::cell(at));
                 }
@@ -1545,6 +1560,7 @@ fn prepare_one(
                         },
                     })?;
                     let target = plan.target();
+                    pasted = Some(target);
                     areas.push(target);
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
@@ -2689,7 +2705,7 @@ fn prepare_one(
                             .map_err(invalid)?;
                         inserted = Some((Sheet::of(plan.sheet), plan.name));
                         show = Some(plan.sheet);
-                        selection = Some(calc_host::Selection { active: Some(plan.at), areas: vec![GridArea::cell(plan.at)] });
+                        selection = Some(calc_host::Selection { active: Some(plan.selected.first()), areas: vec![plan.selected] });
                         edits.extend(plan.edits);
                         continue;
                     };
@@ -2786,7 +2802,7 @@ fn prepare_one(
                     let plan = session.prepare_pivot_move_to_new_sheet(at).map_err(invalid)?;
                     inserted = Some((Sheet::of(plan.sheet), plan.name));
                     show = Some(plan.sheet);
-                    selection = Some(calc_host::Selection { active: Some(plan.at), areas: vec![GridArea::cell(plan.at)] });
+                    selection = Some(calc_host::Selection { active: Some(plan.selected.first()), areas: vec![plan.selected] });
                     edits.extend(plan.edits);
                 }
                 ModelChange::FilterPivot { at, field, shown } => {
@@ -3325,7 +3341,7 @@ fn prepare_one(
         }
         None => PreparedChange::Edits(edits),
     };
-    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed })
+    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed, pasted })
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {

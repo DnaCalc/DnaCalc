@@ -1123,8 +1123,8 @@ fn may_produce(
             .any(|spill| meets(spill.area(), region))
         || progress
             .footprints()
-            .get(&reader)
-            .is_some_and(|area| meets(*area, region))
+            .get(reader)
+            .is_some_and(|area| meets(area, region))
 }
 
 pub(crate) fn walk_span(
@@ -1222,11 +1222,7 @@ fn span_nodes_at(
             .chain(BTreeSet::new());
     }
     let mut nodes: BTreeSet<_> = state.nodes_anchored_in(region).into_iter().collect();
-    for spill in state
-        .spills
-        .iter()
-        .filter(|spill| meets(spill.area(), region))
-    {
+    for spill in state.spills.meeting(region) {
         if let Some(node) = state.node_at(spill.anchor()) {
             if !progress.is_evaluated(node) {
                 nodes.insert(node);
@@ -1236,8 +1232,8 @@ fn span_nodes_at(
     nodes.extend(
         state
             .cached_arrays
-            .iter()
-            .filter(|spill| meets(spill.area(), region))
+            .meeting(region)
+            .into_iter()
             .filter_map(|spill| state.node_at(spill.anchor()))
             .filter(|node| {
                 !progress.is_evaluated(*node)
@@ -1247,9 +1243,8 @@ fn span_nodes_at(
     nodes.extend(
         progress
             .footprints()
-            .iter()
-            .filter(|(_, area)| meets(**area, region))
-            .map(|(node, _)| *node),
+            .meeting(region)
+            .map(|(node, _)| node),
     );
     None.into_iter().chain(nodes)
 }
@@ -1326,7 +1321,8 @@ pub(crate) fn producer_version_at(
     except: NodeId,
     cut: Option<&RequirementCut>,
 ) -> u64 {
-    producer_version_in(state, region, except, cut, &|_| true)
+    let spills = state.bindings.spill_iter().map(|(node, binding)| (*node, binding));
+    producer_version_in(state, region, except, cut, &|_| true, spills)
 }
 
 /// [`producer_version_at`] for the `blanks` read in `region`: only a formula whose spill could reach
@@ -1341,24 +1337,38 @@ pub(crate) fn blank_producer_version_at(
     except: NodeId,
     cut: Option<&RequirementCut>,
 ) -> u64 {
-    producer_version_in(state, region, except, cut, &|at| {
+    let reaches = |at| {
         blanks
             .iter()
             .any(|blank| potential_blank(inputs, at, region, *blank).is_some())
-    })
+    };
+    let near = state.spills_reaching(region).into_iter();
+    let version = producer_version_in(state, region, except, cut, &reaches, near);
+    debug_assert_eq!(
+        version,
+        producer_version_in(
+            state,
+            region,
+            except,
+            cut,
+            &reaches,
+            state.bindings.spill_iter().map(|(node, binding)| (*node, binding)),
+        ),
+        "a formula above another in its column reached a blank"
+    );
+    version
 }
 
-fn producer_version_in(
+fn producer_version_in<'a>(
     state: &EngineState,
     region: GridArea,
     except: NodeId,
     cut: Option<&RequirementCut>,
     includes: &dyn Fn(CellKey) -> bool,
+    spills: impl Iterator<Item = (NodeId, &'a Binding)>,
 ) -> u64 {
-    state
-        .bindings
-        .spill_iter()
-        .filter_map(|(&node, binding)| {
+    spills
+        .filter_map(|(node, binding)| {
             if node == except || !matches!(binding, Binding::Placed(_, ArrayRole::Spill)) {
                 return None;
             }
@@ -1434,13 +1444,13 @@ pub(crate) fn producer_pending_in(
     includes: &dyn Fn(CellKey) -> bool,
 ) -> usize {
     state
-        .bindings
-        .spill_iter()
+        .spills_reaching(region)
+        .iter()
         .filter(|(node, binding)| {
-            **node != except && matches!(binding, Binding::Placed(_, ArrayRole::Spill))
+            *node != except && matches!(binding, Binding::Placed(_, ArrayRole::Spill))
         })
         .filter(|(node, _)| {
-            state.node(**node).is_some_and(|record| {
+            state.node(*node).is_some_and(|record| {
                 includes(record.anchor())
                     && record.anchor().sheet() == region.sheet()
                     && record.anchor().row() <= region.last().row()
@@ -1454,12 +1464,12 @@ pub(crate) fn producer_pending_in(
             })
         })
         .filter(|(node, _)| {
-            let result = if progress.is_evaluated(**node) {
-                progress.staged(**node)
-            } else if progress.is_scheduled(**node) {
+            let result = if progress.is_evaluated(*node) {
+                progress.staged(*node)
+            } else if progress.is_scheduled(*node) {
                 None
             } else {
-                state.results.of(**node)
+                state.results.of(*node)
             };
             if matches!(result, Some(FormulaResult::NotModeled { .. })) {
                 return true;
@@ -1474,7 +1484,7 @@ pub(crate) fn producer_pending_in(
                             ..RequirementState::default()
                         }
                     } else {
-                        state.contract.requirement(**node)
+                        state.contract.requirement(*node)
                     }
                 });
             // Prefix publication can install a producer before this validator
@@ -1487,9 +1497,9 @@ pub(crate) fn producer_pending_in(
             {
                 current.satisfied = current.required;
             }
-            if progress.is_evaluated(**node)
+            if progress.is_evaluated(*node)
                 && matches!(
-                    progress.staged(**node),
+                    progress.staged(*node),
                     Some(FormulaResult::Calculated { .. })
                 )
             {
@@ -1498,7 +1508,7 @@ pub(crate) fn producer_pending_in(
                 current.satisfied = current.required;
             }
             current.required != current.satisfied
-                || progress.is_scheduled(**node) && !progress.is_evaluated(**node)
+                || progress.is_scheduled(*node) && !progress.is_evaluated(*node)
         })
         .count()
 }
@@ -1683,9 +1693,9 @@ fn blanks_still_absent(
     };
     !progress
         .footprints()
-        .iter()
-        .any(|(&node, &area)| node != except && intersects(area))
-        && !state.spills.iter().any(|spill| {
+        .meeting(proof.region)
+        .any(|(node, area)| node != except && intersects(area))
+        && !state.spills.meeting(proof.region).into_iter().any(|spill| {
             state
                 .node_at(spill.anchor())
                 .is_some_and(|node| node != except && !progress.is_evaluated(node))
