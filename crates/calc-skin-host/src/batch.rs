@@ -124,13 +124,7 @@ fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(),
     if protected {
         return Err(Refusal::Protected(source_area(area)));
     }
-    if entry {
-        if host.spill_owner(at).is_some_and(|anchor| anchor != at) {
-            return Err(Refusal::Excel {
-                reason: "This cell belongs to a spilled array".into(),
-            });
-        }
-    }
+    // Excel takes an entry over a spilled value: the array's own formula then shows #SPILL!.
     Ok(())
 }
 

@@ -65,7 +65,7 @@
 .dna-book-deck { position: relative; flex-wrap: wrap; }
 .dna-book-key-tips {
     position: absolute;
-    z-index: 2;
+    z-index: 30;
     inset-block-start: 100%;
     inset-inline-start: var(--dna-gap-3);
     max-inline-size: calc(100% - 2 * var(--dna-gap-3));

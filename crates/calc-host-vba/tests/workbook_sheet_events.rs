@@ -454,6 +454,45 @@ fn a_sheet_kept_in_a_collection_or_as_a_key_is_still_that_sheet() {
     assert_eq!(answers, ["True;False;True;True;False;False;True;"; 2]);
 }
 
+/// `ThisWorkbook` and a sheet's code name in an `Object` variable, or passed as one, have the workbook's and the
+/// sheet's members, read and written (dc-so7zp).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_code_name_held_as_an_object_has_the_objects_members() {
+    let api = "Private Sub Note(ByVal o As Object)\n History = History & o.Name & \";\" & o.Parent.Name & \";\"\nEnd Sub\nPublic Sub Late()\n Dim o As Object\n Set o = Sheet1\n o.Range(\"A1\").Value = 5\n o.Name = \"First\"\n History = History & o.Range(\"A1\").Value & \";\"\n Note Sheet1\n Note Worksheets(1)\n Set o = ThisWorkbook\n History = History & o.Worksheets.Count & \";\"\nEnd Sub\n";
+    let answers = [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit]
+        .map(|backend| run_book(backend, api, "", "Api.Late"));
+    assert_eq!(answers, ["5;First;book.xlsx;First;book.xlsx;2;"; 2]);
+}
+
+/// `Set ThisWorkbook = Nothing` does not compile (Excel 16.0.20625, dc-hu4zt): the procedure does not start.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_code_name_cannot_be_set() {
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let mut session = session();
+        let code = "Public Sub Clear()\n Worksheets(1).Range(\"B1\").Value = 1\n Set ThisWorkbook = Nothing\nEnd Sub\n";
+        let project = calc_host_vba::prepare(
+            &calc_host_vba::Placement::thread_default(),
+            session.host(),
+            "book.xlsm",
+            &[
+                ModuleSource { name: "Api".into(), source: code.into(), target: ModuleTarget::Standard },
+                ModuleSource { name: "ThisWorkbook".into(), source: String::new(), target: ModuleTarget::Workbook },
+            ],
+            100_000,
+            Some(backend),
+        )
+        .unwrap();
+        project.clone().install(&mut session);
+        let receipt = project.run_procedure(&mut session, "Api.Clear", &[]);
+        let calc_host_vba::Outcome::Failed(why) = &receipt.outcome else { panic!("{backend:?}: {receipt:?}") };
+        assert!(why.contains("Invalid use of property"), "{backend:?}: {why}");
+        let sheet = session.host().sheets()[0].id();
+        assert!(session.host().model().cell(calc_value::CellKey::new(sheet, 1, 2).unwrap()).is_none(), "{backend:?}");
+    }
+}
+
 /// Excel 16.0.20625 (dc-2b973): of two `WithEvents` variables on one sheet the one set last runs
 /// first, and setting a variable again puts it first again.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

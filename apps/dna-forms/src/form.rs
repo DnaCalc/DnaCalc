@@ -34,6 +34,8 @@ pub struct Control {
     pub tip: String,
     pub enabled: bool,
     pub shown: bool,
+    /// Whether the Tab key stops at it, when it can take the focus at all.
+    pub tab_stop: bool,
     pub bold: bool,
     /// The rows of a list, a drop-down or a tab strip, with one text for each column.
     pub items: Vec<Vec<String>>,
@@ -57,6 +59,7 @@ impl Control {
             tip: String::new(),
             enabled: true,
             shown: true,
+            tab_stop: true,
             bold: false,
             items: Vec::new(),
             names: Vec::new(),

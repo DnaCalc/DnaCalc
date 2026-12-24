@@ -1467,3 +1467,138 @@ End Sub
     let positions: Vec<_> = opened.iter().filter_map(|model| model["startUp"].as_i64()).collect();
     assert_eq!(positions, [0, 0, 1, 1, 2, 2, 3, 3]);
 }
+
+/// StartUpPosition, Left, Top, Width and Height of a form passed `As Object`, read in its own
+/// Initialize and Activate and while it is hidden, and written late: the rows of Excel's
+/// cvmem1 place.csv for StartUpPosition 1, 0 and 3, by the macro that asked them (dc-so7zp).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_so7zp_a_form_passed_as_object_answers_where_it_stands() {
+    late_place(calc_vba::Backend::Interpreter);
+    #[cfg(not(target_arch = "wasm32"))]
+    late_place(calc_vba::Backend::Jit);
+}
+
+fn late_place(backend: calc_vba::Backend) {
+    let modules = [
+        ModuleSource {
+            name: "PlaceForm".into(),
+            target: ModuleTarget::Form,
+            source: r#"Attribute VB_PredeclaredId = True
+Private Sub UserForm_Initialize()
+    If SetLeftTop Then Me.Left = 30: Me.Top = 40
+    If SetPosition >= 0 Then Me.StartUpPosition = SetPosition
+    Note "init", Me
+End Sub
+Private Sub UserForm_Activate()
+    Note "shown", Me
+    Me.Hide
+End Sub
+"#
+            .into(),
+        },
+        ModuleSource {
+            name: "PlaceProbe".into(),
+            target: ModuleTarget::Standard,
+            source: r#"Option Explicit
+Public SetLeftTop As Boolean, SetPosition As Integer
+Private row As Long
+Public Sub Note(ByVal what As String, ByVal form As Object)
+    row = row + 1
+    With ThisWorkbook.Worksheets(1)
+        .Cells(row, 1).Value = what
+        .Cells(row, 2).Value = form.StartUpPosition
+        .Cells(row, 3).Value = form.Left
+        .Cells(row, 4).Value = form.Top
+        .Cells(row, 5).Value = form.Width
+        .Cells(row, 6).Value = form.Height
+    End With
+End Sub
+Private Sub Move(ByVal form As Object)
+    form.StartUpPosition = 0
+    form.Left = 12
+    form.Top = 13
+    form.Width = 250
+    form.Height = 200
+    Note "written", form
+End Sub
+Public Sub PlaceAll()
+    Dim position As Variant, given As Integer
+    For given = 0 To 1
+        For Each position In Array(-1, 0, 3)
+            SetLeftTop = (given = 1): SetPosition = position
+            PlaceForm.Show
+            PlaceForm.Left = 77
+            Note "hidden", PlaceForm
+            PlaceForm.Show
+            Unload PlaceForm
+        Next
+    Next
+    Move PlaceForm
+End Sub
+"#
+            .into(),
+        },
+    ];
+    let script = Rc::new(Script::default());
+    script.corner.set(Some([448.5, 298.5]));
+    calc_vba::forms::set_form_presenter(Some(Rc::new(Presenter(script.clone()))));
+    let mut session = opened();
+    let runtime = calc_host::automation::HostRuntime::new();
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let design = FormDesign { start_up_position: 1, inside_width: 228.0, inside_height: 150.75, ..Default::default() };
+    let designs = BTreeMap::from([("PlaceForm".to_owned(), design)]);
+    let project = prepare_with_forms(
+        &placement, session.host(), "Place.xlsm", &modules, &designs, 1_000_000, Some(backend),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let record = project.run_procedure(&mut session, "PlaceProbe.PlaceAll", &[]);
+    calc_vba::forms::set_form_presenter(None);
+    assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{backend:?} {:?}", record.outcome);
+    let sheet = session.host().sheets()[0].id();
+    let rows: Vec<String> = (1..=25)
+        .map(|row| {
+            let cells = (1..=6).map(|column| {
+                match session.host().model().cell(calc_value::CellKey::new(sheet, row, column).unwrap()) {
+                    Some(calc_host::CellInput::Text(text)) => text.text().to_string_lossy(),
+                    Some(calc_host::CellInput::Number(number)) => number.get().to_string(),
+                    other => format!("{other:?}"),
+                }
+            });
+            cells.collect::<Vec<_>>().join(",")
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "init,1,0,0,240,180",
+            "shown,1,448.5,298.5,240,180",
+            "hidden,1,77,298.5,240,180",
+            "shown,1,448.5,298.5,240,180",
+            "init,0,0,0,240,180",
+            "shown,0,0,0,240,180",
+            "hidden,0,77,0,240,180",
+            "shown,0,77,0,240,180",
+            "init,3,0,0,240,180",
+            "shown,3,0,0,240,180",
+            "hidden,3,77,0,240,180",
+            "shown,3,77,0,240,180",
+            "init,1,30,40,240,180",
+            "shown,1,448.5,298.5,240,180",
+            "hidden,1,77,298.5,240,180",
+            "shown,1,448.5,298.5,240,180",
+            "init,0,30,40,240,180",
+            "shown,0,30,40,240,180",
+            "hidden,0,77,40,240,180",
+            "shown,0,77,40,240,180",
+            "init,3,30,40,240,180",
+            "shown,3,30,40,240,180",
+            "hidden,3,77,40,240,180",
+            "shown,3,77,40,240,180",
+            "init,3,30,40,240,180",
+        ],
+        "{backend:?}"
+    );
+    assert_eq!(cell(&session, 26).as_deref(), Some("written"), "{backend:?}");
+}

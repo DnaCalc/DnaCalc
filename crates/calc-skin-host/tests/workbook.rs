@@ -380,6 +380,26 @@ fn spill_blockers_report_the_current_attempted_extent_and_authored_obstruction()
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_entry_over_a_spilled_value_is_taken_and_blocks_the_spill() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let (anchor, spilled) = (at(10, 1), at(11, 1));
+    let blockers = || {
+        while host.advance() {}
+        let query = query::SpillBlockers { anchor };
+        connection.ask(query.request(), BUDGET).map(|answer| query::SpillBlockers::decode(answer).unwrap().body.blockers.len())
+    };
+    connection.commit(batch(1, vec![enter(anchor, "=SEQUENCE(3)")])).unwrap();
+    assert!(blockers().is_err(), "nothing is in its way yet");
+    connection.commit(batch(2, vec![enter(spilled, "text")])).unwrap();
+    assert_eq!(blockers().unwrap(), 1);
+    connection.run(Operation::Undo).unwrap();
+    assert!(blockers().is_err(), "it spills again");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn row_watches_refresh_for_a_spill_change_in_their_read_footprint() {
     let (host, sheet) = workbook();
     let port = port(&host);

@@ -143,6 +143,8 @@ fn field_controls(state: &State, field: &Field, one: &Placed, enabled: bool, out
                 rows(&mut control, choices);
                 control.value = row_of(choices, Some(state.text(id)));
             }
+            // The arrow keys choose in it from the box above.
+            control.tab_stop = false;
             named(&mut control, "data-field-list", id);
             named(&mut control, "aria-label", &caption(field.label).0);
             control.enabled = enabled;
@@ -292,6 +294,24 @@ pub(super) fn asked(state: &State, event: &Event) -> Option<Asked> {
     })
 }
 
+/// What Up and Down ask for in the box of a field that has arrows or a list beside it.
+pub(super) fn stepped(state: &State, control: &str, up: bool) -> Option<Asked> {
+    let field = state.field(control)?;
+    match &field.kind {
+        Kind::Spin { .. } => asked(state, &Event::Stepped { id: format!("{control}:arrows"), up }),
+        Kind::Combo(choices) => {
+            let now = choices.iter().position(|choice| choice.value == state.text(field.id));
+            let next = match now {
+                Some(at) if up => at.checked_sub(1)?,
+                Some(at) => at + 1,
+                None => 0,
+            };
+            Some(Asked::Change(field.id, Value::Text(choices.get(next)?.value.clone())))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::layout::{layout, tests::SIZES};
@@ -309,13 +329,14 @@ mod tests {
                     Field::new("what", "", kinds).in_group("What"),
                     Field::new("rule", "&Rule:", list),
                     Field::new("days", "&Days:", Kind::Spin { min: 0, max: 5 }),
+                    Field::new("size", "S&ize:", Kind::Combo(Choice::plain(&["8", "10"]))),
                 ] },
                 Tab { id: "two", label: "Two", fields: vec![Field::new("own", "", Kind::Custom), Field::new("wrap", "&Wrap", Kind::Check)] },
             ],
             accept: "OK",
         };
         let choice = |value: &str| Value::Choice(Some(value.into()));
-        State::new(spec, [("what", choice("some")), ("rule", choice("not-between")), ("days", Value::Text("5".into()))])
+        State::new(spec, [("what", choice("some")), ("rule", choice("not-between")), ("days", Value::Text("5".into())), ("size", Value::Text("8".into()))])
     }
 
     fn drawn(state: &State) -> Form {
@@ -369,6 +390,10 @@ mod tests {
         assert_eq!(changed("days", Shown::Text("3".into())), Some(Asked::Change("days", Value::Text("3".into()))));
         assert_eq!(step(false), Some(Asked::Change("days", Value::Text("4".into()))));
         assert_eq!(step(true), Some(Asked::Change("days", Value::Text("5".into()))));
+        assert_eq!(stepped(&state, "days", false), step(false));
+        assert_eq!(stepped(&state, "rule", false), None);
+        assert_eq!(stepped(&state, "size", false), Some(Asked::Change("size", Value::Text("10".into()))));
+        assert_eq!(stepped(&state, "size", true), None);
         assert_eq!(changed(TABS, Shown::Rows(vec![1])), Some(Asked::Show(1)));
         assert_eq!((pressed(OK), pressed(CLOSE)), (Some(Asked::Accept), Some(Asked::Cancel)));
         assert_eq!(focus(&state, Some("what=all")), Focus::Field("what"));
