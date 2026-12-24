@@ -7,8 +7,6 @@
    ],
    "avoid": "Clear or replace the error values in the table first, for example with IFERROR, and give UNIQUE columns of one kind of value.",
    "bead": "dc-gev3i.2",
-   "cells_in": "bead dc-gev3i.2",
-   "formula": "=UNIQUE(B1:E22)",
    "found": [
     "unique-20261223t050027z"
    ],
@@ -18,7 +16,6 @@
    "guard": "tools/xtask-harness/src/fuzz/known.rs",
    "id": "unique-mixed-table",
    "likely_cause": "SORTBY fails in the same way, which points to one sorting routine used by both. Not proved.",
-   "ours": null,
    "outcome": "excel-ended",
    "pattern": "UNIQUE by rows over a table of 22 to 24 rows and 4 columns whose first two columns mix numbers, texts, logicals, blanks and error values. The arguments by_col and exactly_once make no difference.",
    "readings": [
@@ -39,8 +36,6 @@
    ],
    "avoid": "Clear or replace the error values in the key columns first, and round computed keys, for example with ROUND.",
    "bead": "dc-gev3i.2",
-   "cells_in": "bead dc-gev3i.2",
-   "formula": "=SORTBY(B1:B24,C1:C24,-1,D1:D24,-1,E1:E24,1)",
    "found": [
     "sortby-20261223t055610z"
    ],
@@ -50,7 +45,6 @@
    "guard": "tools/xtask-harness/src/fuzz/known.rs",
    "id": "sortby-mixed-keys",
    "likely_cause": "UNIQUE fails in the same way, which points to one sorting routine used by both. Not proved.",
-   "ours": null,
    "outcome": "excel-ended",
    "pattern": "SORTBY of 24 rows by three keys that mix numbers, texts, logicals, blanks and error values. The first key holds numbers that differ only past the 15th digit; which of these matters is not known.",
    "readings": [
@@ -570,14 +564,12 @@
    ],
    "avoid": "Keep the result of REGEXREPLACE within 32,767 characters: test LEN(text) first, and allow for how much the replacement adds.",
    "bead": "dc-gev3i.2",
-   "formula": "=LEN(REGEXREPLACE(REPT(\"a\",16385),\"a\",\"aa\")&\"b\")",
    "functions": [
     "REGEXREPLACE"
    ],
    "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
    "id": "regexreplace-text-past-a-cell",
    "likely_cause": "Windows names an Office library and the same code each time, which looks like a check in Office that ends the program on purpose when it finds a text that is too long. Not proved.",
-   "ours": "0x40dfffc000000000",
    "outcome": "excel-ended",
    "pattern": "REGEXREPLACE makes a text longer than the 32,767 characters a cell can hold, and the same formula or another cell goes on with it, for example joins it, measures it with LEN, looks into it with FIND or cuts it with TEXTBEFORE.",
    "readings": [
@@ -605,14 +597,12 @@
    ],
    "avoid": "Give PIVOTBY its values argument.",
    "bead": "dc-eq4wc",
-   "formula": "=PIVOTBY({1;2},{3;4},,SUM,2)",
    "functions": [
     "PIVOTBY"
    ],
    "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
    "id": "pivotby-no-values",
    "likely_cause": "The code from Windows is a division by zero, and the number of values columns is 0 here. Not proved.",
-   "ours": "fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(321.2), argument: Some(4) }))",
    "outcome": "excel-ended",
    "pattern": "PIVOTBY with the values argument left empty and field_headers 2 or 3. It needs only two rows of ordinary numbers. The same happens with the row fields left empty.",
    "readings": [
