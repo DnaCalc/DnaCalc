@@ -177,6 +177,12 @@ const fn attachment_matches(entry: &CatalogueEntry) -> bool {
     let Some(data) = calc_catalogue::declaration(entry.id) else {
         return false;
     };
+    // An entry with a kernel says which services it may use, if only that it uses none.
+    if data.context_facilities().is_none()
+        && matches!(entry.kernel, Kernel::Eager(_) | Kernel::Resumable(_) | Kernel::Lazy(_))
+    {
+        return false;
+    }
     matches!(
         (data.implementation(), entry.kernel),
         (

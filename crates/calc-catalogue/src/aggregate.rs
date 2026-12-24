@@ -1,4 +1,5 @@
 //! Declaration data for the existing sum and related worksheet functions.
+use super::ContextFacility as Uses;
 use super::{
     ArgumentDemand, Availability, EntryKind, FunctionId, Notation, Parameter, ResultForm,
     WorksheetDeclaration,
@@ -93,26 +94,32 @@ const fn aggregate(
 /// Worksheet declarations in this family's member order.
 pub const ENTRIES: &[WorksheetDeclaration] = &[
     aggregate(SUM, "SUM", NUMBERS)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.take_reference_array()),
     aggregate(PRODUCT, "PRODUCT", NUMBERS)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.first_cell_references()),
     aggregate(SUMSQ, "SUMSQ", NUMBERS)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.first_cell_references()),
     aggregate(SUMPRODUCT, "SUMPRODUCT", ARRAYS)
+        .with_context(&[Uses::NumericMode, Uses::Cells])
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(super::EntryTraits::NONE.no_number_references().reads_in_turn()),
     aggregate(COUNT, "COUNT", COUNT_VALUES)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.take_reference_array()),
     aggregate(COUNTA, "COUNTA", COUNT_VALUES)
+        .with_context(&[Uses::Cells])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.take_reference_array()),
     WorksheetDeclaration {
         localized_names: None,
-        context_facilities: None,
+        context_facilities: Some(&[Uses::Cells]),
         id: COUNTBLANK,
         spelling: "COUNTBLANK",
         notation: Notation::Call,
@@ -131,21 +138,27 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     }
     .with_three_d(super::ThreeD::new(None, Some(&[]), None)),
     aggregate(AVERAGE, "AVERAGE", NUMBERS)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.take_reference_array()),
     aggregate(AVERAGEA, "AVERAGEA", VALUES)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.first_cell_references()),
     aggregate(MIN, "MIN", NUMBERS)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.first_cell_references()),
     aggregate(MAX, "MAX", NUMBERS)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.take_reference_array()),
     aggregate(MINA, "MINA", VALUES)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.first_cell_references()),
     aggregate(MAXA, "MAXA", VALUES)
+        .with_context(&[Uses::NumericMode, Uses::Cells, Uses::Environment, Uses::NumberSeparators])
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.first_cell_references()),
 ];

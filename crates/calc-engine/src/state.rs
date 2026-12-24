@@ -324,8 +324,10 @@ impl Bindings {
         self.spill_columns.take();
     }
 
-    /// Whether `node` is the only bound formula that may call WEEKNUM or ISOWEEKNUM (dc-amhpx):
-    /// no other call of them runs in its calculation pass.
+    /// Whether `node` is the only bound formula that may call WEEKNUM or ISOWEEKNUM (dc-amhpx),
+    /// itself or by a function it is handed to (`=MAP(A1:A3,WEEKNUM)`): no other call of them runs in
+    /// its calculation pass. EDATE and EOMONTH of other formulas do not count: they only end a week
+    /// start, which leaves the state this formula begins with.
     pub(crate) fn alone_with_week(&self, node: &NodeId) -> bool {
         self.week_slots.len() == 1 && self.week_slots.contains(&node.slot())
     }
@@ -349,6 +351,7 @@ impl Bindings {
             Binding::Placed(instance, _) => instance
                 .plan()
                 .calls()
+                .chain(instance.plan().function_values())
                 .any(|target| target.uses_context(calc_catalogue::ContextFacility::WeekState)),
             Binding::DataTable(_) => true,
             Binding::Refused(_) => false,

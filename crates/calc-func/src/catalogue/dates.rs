@@ -222,10 +222,8 @@ fn holiday_numbers(
 /// the week start, as a start or months that ends the call first does (`EDATE(-1,1)`,
 /// `EDATE(43000,"y")`, `EDATE(45000,1/0)`, `EOMONTH(43000,"y")`: 39).
 fn month_start_taken_apart(sv: &mut EvalServices<'_>, start: f64) {
-    if start >= 1.0
-        && let Some(week) = sv.week_state()
-    {
-        week.set_week_start(Some(None));
+    if start >= 1.0 {
+        sv.end_week_start();
     }
 }
 
