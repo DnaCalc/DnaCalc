@@ -8,6 +8,11 @@ window.addEventListener("error", event => window.__dnacalcPreviewFaults.push(eve
 window.addEventListener("unhandledrejection", event => window.__dnacalcPreviewFaults.push(String(event.reason)));
 document.addEventListener("securitypolicyviolation", event => window.__dnacalcPreviewFaults.push(event.violatedDirective));
 window.__dnaClassicWorker = new URL("./worker.js", import.meta.url).href;
+// In a browser the workbook's program loads beside the page's instead of after it. It waits there for the page.
+if (!window.__dnacalcNative) {
+  const worker = window.__dnaEarlyWorker = new Worker(window.__dnaClassicWorker, { type: "module", name: "dnacalc-skin-v1" });
+  worker.addEventListener("error", event => { worker.__dnaFault = event.message || "The workbook's program did not load"; });
+}
 // The page in which an add-in's task pane runs, sealed off from this one.
 window.__dnaOfficeFrame = new URL("./office-frame.html", import.meta.url).href;
 window.__dnaExtensionWorker = new URL("./extension-worker.js", import.meta.url).href;

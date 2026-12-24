@@ -21,7 +21,7 @@ struct Known {
 }
 
 fn host_draws() -> bool {
-    leptos::web_sys::window().is_some_and(|window| js_sys::Reflect::has(&window, &"__dnacalcDrawsCharacters".into()).unwrap_or(false))
+    leptos::web_sys::window().is_some_and(|window| js_sys::Reflect::has(&window, &"__dnacalcNative".into()).unwrap_or(false))
 }
 
 #[derive(Default)]

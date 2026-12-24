@@ -19797,6 +19797,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Classic starts an entry from text that arrives without a key in Ready mode",
         actions: &[
             Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Js("the caret is in the worksheet from the start", CARET_IN_SHEET)),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Value("name-box", "B2")),
             // The browser itself delivers such text at its caret only.
