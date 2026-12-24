@@ -83,7 +83,7 @@ mod value_text;
 pub use call::{
     ApplicationFacts, CalculationMode, CallAbandoned, CallableInvoker, CellFormatFacts, LabelColumn, CellReader,
     ColumnWidth, EvalServices, FunctionCallScratch, FunctionFault, HorizontalAlignment, HostFacts,
-    PivotLookup, PreparedArguments, RandomSource, ReferenceText, SubtotalExclusions, TextReference,
+    PivotLookup, PreparedArguments, RandomSource, ReferenceText, RunningSum, SubtotalExclusions, TextReference,
     Unreadable, WeekState, WorkbookFacts, WorkbookFile, area_cells, invoke, invoke_slice,
 };
 pub use catalogue::{
