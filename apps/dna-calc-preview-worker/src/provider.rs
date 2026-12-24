@@ -114,7 +114,7 @@ impl AddinProvider for WorkerAddins<'_> {
             return self.host.open_office_pane(pane);
         }
         let xll = self.xll.get(&addin.id).ok_or("The add-in is not loaded.")?;
-        self.macros.run(self.host, command, |workbook| xll.run(command, workbook.as_ref()))
+        self.macros.run(self.host, Some(&addin.id), command, |workbook| xll.run(command, workbook.as_ref()))
     }
 
     fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded {

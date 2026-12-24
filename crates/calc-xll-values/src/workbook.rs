@@ -1,5 +1,10 @@
 use calc_value::{CalcValue, ReferenceLike, SheetId};
 
+/// What `xlDnaPane` answers where no command of an add-in runs on a workbook that a page shows.
+pub fn no_panes() -> (i32, String) {
+    (crate::INVALID_FUNCTION, "an add-in's panes are there in its commands".into())
+}
+
 /// The workbook an add-in's command works on while it runs. Its worksheet functions have none: they see what
 /// their formula gives them.
 pub trait MacroWorkbook {
@@ -17,4 +22,7 @@ pub trait MacroWorkbook {
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)>;
     /// `xlDnaObject`: one call on Excel's object model, as `calc_object_model::addin_calls` describes it.
     fn object(&self, operands: &[CalcValue]) -> CalcValue;
+    /// `xlDnaPane`: show a form in a task pane, or take the next thing the person did in one. `Err` has the
+    /// status that the add-in gets.
+    fn pane(&self, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)>;
 }

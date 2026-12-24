@@ -37,6 +37,7 @@ mod pivot_facts;
 mod pivot_rule;
 mod objects;
 mod office_connection;
+mod form_panes;
 mod office_panes;
 mod placement;
 mod proposal;
@@ -208,6 +209,8 @@ struct State {
     surfaces: surfaces::Surfaces,
     /// The Office Add-in panes among them.
     panes: office_panes::Panes,
+    /// The panes in which C API add-ins show forms.
+    form_panes: form_panes::FormPanes,
     /// Continuations of surfaces that ended while the state was borrowed, run once it is released.
     surface_settled: surfaces::Settled,
     /// The macro paused at a prompt on one of this window's views.
@@ -786,6 +789,7 @@ impl SkinHost {
                 number_shortcuts: NumberShortcuts::default(),
                 surfaces: Default::default(),
                 panes: Default::default(),
+                form_panes: Default::default(),
                 surface_settled: Vec::new(),
                 waiting_macro: None,
                 macro_results: Vec::new(),
