@@ -197,7 +197,31 @@ pub fn compose_sheet(source: &str, controls: &SheetControls) -> Result<String, S
         out.push('\n');
     }
     procedures.lines().for_each(|line| push_own_line(&mut out, line));
+    focus_events(source, controls).lines().for_each(|line| push_own_line(&mut out, line));
     Ok(out)
+}
+
+/// A control on a sheet has GotFocus and LostFocus where the same control on a form has Enter and Exit: the module's
+/// handlers are called from those.
+fn focus_events(source: &str, controls: &SheetControls) -> String {
+    let source = source.to_ascii_lowercase();
+    let has = |procedure: String| {
+        let procedure = procedure.to_ascii_lowercase();
+        source.lines().any(|line| {
+            let mut words = line.split(|c: char| c.is_whitespace() || c == '(').filter(|word| !word.is_empty());
+            let first = words.find(|word| !matches!(*word, "private" | "public" | "friend" | "static"));
+            first == Some("sub") && words.next() == Some(procedure.as_str())
+        })
+    };
+    let mut own = String::new();
+    for PersistedControl { name, .. } in &controls.controls {
+        for (event, parameters, handler) in [("Enter", "", "GotFocus"), ("Exit", "ByVal Cancel As MSForms.ReturnBoolean", "LostFocus")] {
+            if has(format!("{name}_{handler}")) && !has(format!("{name}_{event}")) {
+                own.push_str(&format!("Private Sub {name}_{event}({parameters})\n    {name}_{handler}\nEnd Sub\n"));
+            }
+        }
+    }
+    own
 }
 
 /// The module that a project with controls on its sheets has beside them.

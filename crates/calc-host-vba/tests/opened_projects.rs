@@ -5866,6 +5866,12 @@ End Sub
 Private Sub Words_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
     If KeyCode = 9 Then Me.Range("A3").Value2 = "tab"
 End Sub
+Private Sub Words_GotFocus()
+    Me.Range("A4").Value2 = Me.Range("A4").Value2 & "got "
+End Sub
+Private Sub Words_LostFocus()
+    Me.Range("A4").Value2 = Me.Range("A4").Value2 & "lost "
+End Sub
 "#;
     let bytes = workbook_with_controls(SHEET_CODE, "Option Explicit\nPublic Sub Hides()\n Sheet1.Words.Visible = False\nEnd Sub\n", concat!(
         r#"<row r="1"><c r="D1" t="inlineStr"><is><t>apple</t></is></c><c r="E1" t="inlineStr"><is><t>pear</t></is></c></row>"#,
@@ -5933,6 +5939,13 @@ End Sub
         assert!(cell(&session, 2, 1).contains("ab"));
         assert!(cell(&session, 3, 1).contains("tab"));
 
+        // Back to the button and to the text box once more, which loses the focus at the ComboBox.
+        assert!(cell(&session, 4, 1).contains("got "), "{}", cell(&session, 4, 1));
+        for input in press(place("RunButton")).into_iter().chain(press(place("Words"))) {
+            send(&mut session, input);
+        }
+        assert!(cell(&session, 4, 1).contains("got lost got "), "{}", cell(&session, 4, 1));
+
         // The arrow of the ComboBox, then the third row of its list.
         let [x, y, w, h] = place("Pick");
         send(&mut session, format!("mouse\tmousedown\t{}\t{}\t1\t0", (x + w - 5.0).floor(), (y + h / 2.0).floor()));
@@ -5947,6 +5960,7 @@ End Sub
         let left = draw(&mut session);
         assert_eq!((left.list.is_none(), left.focus.as_str()), (true, ""));
         assert!(cell(&session, 1, 5).contains("fig"), "{}", cell(&session, 1, 5));
+        assert!(cell(&session, 4, 1).contains("got lost got lost "), "{}", cell(&session, 4, 1));
 
         project.run_procedure(&mut session, "Api.Hides", &[]);
         assert!(!draw(&mut session).controls.iter().find(|own| own.name == "Words").unwrap().visible);
