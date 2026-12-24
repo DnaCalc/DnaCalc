@@ -2919,13 +2919,9 @@ impl HostSession {
     /// What an entry in one cell changes beside the cell: its format, or in the header or total row of a table the
     /// table itself.
     fn finish_entry(&self, at: CellKey, typed: &mut TypedEntry) -> Result<(), IntentError> {
-        match crate::tables::prepare_edge_entry(&self.host, at, Some(typed)).map_err(IntentError::Workbook)? {
-            Some(edits) => typed.edits = edits,
-            None => {
-                let formats = self.prepare_entry_formats(std::slice::from_ref(typed))?;
-                typed.edits.extend(formats);
-            }
-        }
+        let formats = self.prepare_entry_formats(std::slice::from_ref(typed))?;
+        typed.edits.extend(formats);
+        crate::tables::follow_edges(&self.host, &mut typed.edits).map_err(IntentError::Workbook)?;
         Ok(())
     }
 
