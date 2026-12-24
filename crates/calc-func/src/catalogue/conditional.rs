@@ -65,7 +65,7 @@
 use super::aggregate::{read_reference, reader};
 use super::comparison::{self, Want};
 use super::wildcard::{self, Pattern};
-use crate::call::{EvalServices, FunctionFault};
+use crate::call::{EvalServices, FunctionFault, KeptRange};
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::value::CalcArray;
@@ -159,33 +159,51 @@ pub(super) fn lift(
     if rows.saturating_mul(cols) > 1 << 20 {
         return Err(FunctionFault::NotImplemented { id, argument: Some(many[0].0) });
     }
+    let outer = services.kept_ranges.replace(Vec::new());
+    let cells = lifted(arguments, services, kernel, (rows, cols), |r, c, call| {
+        for (index, m) in &many {
+            let (h, w) = shape_of(m);
+            let (r, c) = (if h == 1 { 0 } else { r }, if w == 1 { 0 } else { c });
+            call[*index] = if r >= h || c >= w {
+                CalcValue::error(WorksheetErrorCode::NA)
+            } else {
+                match m {
+                    Many::Array(array) => array.get(r, c).cloned().expect("inside the array"),
+                    Many::Area(area) => {
+                        let first = area.first();
+                        let cell = CellKey::new(area.sheet(), first.row() + r as u32, first.column() + c as u32)
+                            .expect("inside the area");
+                        CalcValue::reference(ReferenceLike::cell(cell))
+                    }
+                }
+            };
+        }
+    });
+    services.kept_ranges = outer;
+    let cells = cells?;
+    Ok(CalcValue::array(
+        CalcArray::new(crate::value::ArrayShape { rows, cols }, cells).expect("one answer per position"),
+    ))
+}
+
+/// The kernel's answer at each position of `shape`, `place` putting that position's arguments in the
+/// call.
+fn lifted(
+    arguments: &[CalcValue],
+    services: &mut EvalServices<'_>,
+    kernel: impl Fn(&[CalcValue], &mut EvalServices<'_>) -> Result<CalcValue, FunctionFault>,
+    (rows, cols): (usize, usize),
+    place: impl Fn(usize, usize, &mut [CalcValue]),
+) -> Result<Vec<CalcValue>, FunctionFault> {
     let mut cells = Vec::with_capacity(rows * cols);
     let mut call = arguments.to_vec();
     for r in 0..rows {
         for c in 0..cols {
-            for (index, m) in &many {
-                let (h, w) = shape_of(m);
-                let (r, c) = (if h == 1 { 0 } else { r }, if w == 1 { 0 } else { c });
-                call[*index] = if r >= h || c >= w {
-                    CalcValue::error(WorksheetErrorCode::NA)
-                } else {
-                    match m {
-                        Many::Array(array) => array.get(r, c).cloned().expect("inside the array"),
-                        Many::Area(area) => {
-                            let first = area.first();
-                            let cell = CellKey::new(area.sheet(), first.row() + r as u32, first.column() + c as u32)
-                                .expect("inside the area");
-                            CalcValue::reference(ReferenceLike::cell(cell))
-                        }
-                    }
-                };
-            }
+            place(r, c, &mut call);
             cells.push(kernel(&call, services)?);
         }
     }
-    Ok(CalcValue::array(
-        CalcArray::new(crate::value::ArrayShape { rows, cols }, cells).expect("one answer per position"),
-    ))
+    Ok(cells)
 }
 
 fn countif_lifted(a: &[CalcValue], sv: &mut EvalServices<'_>) -> Result<CalcValue, FunctionFault> {
@@ -720,6 +738,37 @@ fn offset(area: GridArea, width: u32, key: CellKey) -> u64 {
 /// visited with a value, in increasing offset order. A reader that visits a cell outside the area
 /// or out of row-major order cannot supply it.
 fn read_range(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    range: Range,
+    visit: &mut dyn FnMut(u64, &CalcValue) -> Step<()>,
+) -> Step<()> {
+    // A call for each of several criteria reads the same cells for each: they are read once.
+    if range.area.cell_count() > 1
+        && let Some(mut kept) = services.kept_ranges.take()
+    {
+        let known = kept.iter().position(|known| known.area == range.area && known.width == range.width);
+        let step = match known {
+            Some(known) => kept[known].held.iter().try_for_each(|(at, value)| visit(*at, value)),
+            None => {
+                let mut held = Vec::new();
+                let step = read_range_cells(site, services, range, &mut |at, value| {
+                    held.push((at, value.clone()));
+                    visit(at, value)
+                });
+                if step.is_ok() {
+                    kept.push(KeptRange { area: range.area, width: range.width, held });
+                }
+                step
+            }
+        };
+        services.kept_ranges = Some(kept);
+        return step;
+    }
+    read_range_cells(site, services, range, visit)
+}
+
+fn read_range_cells(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     range: Range,
@@ -1398,5 +1447,81 @@ mod excel_criteria_tests {
         assert_eq!(sumif(text("x*")), n(1920.0));
         assert_eq!(sumif(text("#*")), n(90.0));
         assert_eq!(sumif(text(&"x".repeat(256))), Ok(CalcValue::error(WorksheetErrorCode::Value)));
+    }
+
+    /// A reader that counts how often each area is read.
+    struct Counted(Sheet, Vec<GridArea>);
+
+    impl CellReader for Counted {
+        fn read_area(
+            &mut self,
+            area: GridArea,
+            visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
+        ) -> Result<(), Unreadable> {
+            self.1.push(area);
+            self.0.read_area(area, visit)
+        }
+
+        fn subtotal_exclusions(&mut self, _: GridArea) -> Option<crate::call::SubtotalExclusions> {
+            None
+        }
+    }
+
+    /// A call given several criteria gives what a call for each gives, and reads a range once
+    /// (dc-h25d7.6).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn several_criteria_give_what_each_gives_and_read_a_range_once() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let at = |row: u32, column: u32| CellKey::new(sheet, row, column).unwrap();
+        let held = [
+            CalcValue::number(1.0), text("a"), CalcValue::number(2.0), text("1"), CalcValue::logical(true),
+            CalcValue::error(WorksheetErrorCode::NA), text("A"), text(""), CalcValue::number(-1.0),
+        ];
+        // C holds an error in the row of the text "1", which a matched row of SUMIF gives back.
+        let mut cells = Vec::new();
+        for (row, value) in held.iter().enumerate() {
+            let row = row as u32 + 1;
+            cells.push((at(row, 1), value.clone()));
+            cells.push((at(row, 2), CalcValue::number(f64::from(row))));
+            cells.push((at(row, 3), if row == 4 { CalcValue::error(WorksheetErrorCode::Div0) } else { CalcValue::number(1.5) }));
+        }
+        let range = |column: u32, last: u32| {
+            CalcValue::reference(ReferenceLike::area(GridArea::new(at(1, column), at(last, column)).unwrap()))
+        };
+        let run = |name: &str, given: Vec<CalcValue>| {
+            let mut reader = Counted(Sheet(cells.clone()), Vec::new());
+            let value = invoke(
+                catalogue().resolve_surface(Notation::Call, name).unwrap(),
+                &mut Given(given),
+                &mut EvalServices::with_cells(&NumericMode::Fast, &mut reader),
+                &mut FunctionCallScratch::new(),
+            );
+            (value.unwrap(), reader.1)
+        };
+        let mut criteria = held.to_vec();
+        criteria.extend([text(">0"), text("<>a"), text("*"), text("="), CalcValue::empty(), text(">x")]);
+        let list = CalcValue::array(
+            crate::value::CalcArray::from_rows(criteria.iter().map(|value| vec![value.clone()]).collect()).unwrap(),
+        );
+        // The function, and its arguments around the criterion: A1:A12 has blank cells at its end.
+        let calls: [(&str, Vec<CalcValue>, Vec<CalcValue>, usize); 7] = [
+            ("COUNTIF", vec![range(1, 12)], vec![], 1),
+            ("SUMIF", vec![range(1, 9)], vec![range(3, 9)], 2),
+            ("SUMIF", vec![range(2, 9)], vec![], 1),
+            ("AVERAGEIF", vec![range(1, 9)], vec![range(2, 9)], 2),
+            ("COUNTIFS", vec![range(2, 9), text(">2"), range(1, 9)], vec![], 2),
+            ("SUMIFS", vec![range(1, 9), range(1, 9)], vec![], 1),
+            ("MAXIFS", vec![range(3, 9), range(1, 9)], vec![range(2, 9), text("<9")], 3),
+        ];
+        for (name, before, after, ranges) in calls {
+            let call = |criterion: CalcValue| run(name, [before.clone(), vec![criterion], after.clone()].concat());
+            let (together, reads) = call(list.clone());
+            let together = together.as_array().unwrap().clone();
+            for (row, criterion) in criteria.iter().enumerate() {
+                assert_eq!(together.get(row, 0), Some(&call(criterion.clone()).0), "{name} {criterion:?}");
+            }
+            assert_eq!(reads.len(), ranges, "{name} read {reads:?}");
+        }
     }
 }

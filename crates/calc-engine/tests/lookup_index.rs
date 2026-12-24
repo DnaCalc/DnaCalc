@@ -8,8 +8,8 @@ use calc_doc_model::value::{
     CellKey, ExcelText, GridArea, IdAllocator, NumericMode, SheetId, WorksheetErrorCode,
 };
 use calc_doc_model::{
-    ArrayFormula, ArrayKind, AuthoredRevision, CellInput, CellText, DataTable, DataTableInputs,
-    Definitions, FiniteNumber, FormulaText, ModelRoot, OpBatch, SheetEntry, SheetKey, SheetName,
+    ArrayFormula, ArrayKind, AuthoredRevision, CachedValue, CellInput, CellText, DataTable, DataTableInputs,
+    Definitions, ExternalBook, ExternalSheet, FiniteNumber, FormulaText, ModelRoot, OpBatch, SheetEntry, SheetKey, SheetName,
     SheetVisibility, SkinLayout, WorkbookOp,
 };
 use calc_engine::contract::AbsenceKind;
@@ -308,7 +308,7 @@ fn compare(book: &Book, indexed: &EngineState, plain: &EngineState, says: &str) 
         let (a, b) = (indexed.result(cell), plain.result(cell));
         let formula = match book.root.cell(cell) {
             Some(CellInput::Formula(formula)) => {
-                String::from_utf16_lossy(formula.rendered().utf16_code_units())
+                String::from_utf16_lossy(formula.rendered().utf16_code_units()).replace("[1]Data!", "")
             }
             _ => String::new(),
         };
@@ -470,4 +470,82 @@ fn the_index_answers_as_the_search_does_beside_spills_and_what_if_tables() {
     let indexed = run(90..120, true, 1, WorkBudget::UNLIMITED);
     assert!(indexed > 500, "the index answered {indexed} searches");
     run(120..135, true, 1, WorkBudget::evaluations(1));
+}
+
+/// The values a link to another workbook caches are searched by the index too (dc-h25d7.6), and a
+/// result found there is still marked as one read from a link's cache.
+#[test]
+fn the_index_answers_as_the_search_does_in_a_links_cache() {
+    let _ = take_spill_work();
+    for seed in 300..330u64 {
+        let draw = &mut Draw(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let (sheet, linked) = (ids.issue().unwrap(), ids.issue().unwrap());
+        let (mut held_there, mut blanks) = (std::collections::BTreeMap::new(), BTreeSet::new());
+        for at in (1..=40).flat_map(|row| (1..=3).map(move |column| (row, column))).chain((1..=26).map(|column| (50, column))) {
+            match held(draw) {
+                Some(CellInput::Number(value)) => drop(held_there.insert(at, CachedValue::Number(value))),
+                Some(CellInput::Text(value)) => drop(held_there.insert(at, CachedValue::Text(value))),
+                Some(CellInput::Logical(value)) => drop(held_there.insert(at, CachedValue::Logical(value))),
+                Some(CellInput::Error(value)) => drop(held_there.insert(at, CachedValue::Error(value))),
+                Some(_) => drop(blanks.insert(at)),
+                None => {}
+            }
+        }
+        let external = ExternalBook {
+            target: Some("Other.xlsx".into()),
+            absolute_target: None,
+            file_name: Some("Other.xlsx".into()),
+            sheets: vec![ExternalSheet {
+                name: "Data".into(),
+                id: Some(linked),
+                cached: seed % 10 != 0,
+                refresh_error: seed % 3 == 0,
+                cells: held_there,
+                blanks,
+            }],
+            defined_names: vec![],
+        };
+        let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let mut cells: Vec<_> = (1..=4).map(|row| (at(row, 8), number(draw.below(4) as f64))).collect();
+        for row in 1..=60 {
+            let text = loop {
+                let text = lookup(draw);
+                if !text.contains("INDIRECT") {
+                    break text;
+                }
+            };
+            let text = ["$A$", "$B$", "$A:$A"].into_iter().fold(text, |text, from| {
+                text.replace(&format!(",{from}"), &format!(",[1]Data!{from}")).replace(&format!("({from}"), &format!("([1]Data!{from}"))
+            });
+            cells.push((at(row, 6), formula(&text)));
+        }
+        cells.sort_by_key(|(at, _)| (at.row(), at.column()));
+        let watched = (1..=60).map(|row| at(row, 6)).collect();
+        let name = SheetName::new(ExcelText::from_interop_assignment("S")).unwrap();
+        let entry = SheetEntry::new(sheet, SheetKey::new(1), name, SheetVisibility::Visible);
+        let definitions = Definitions::new(vec![], vec![], vec![], []).with_external_books(vec![Some(external)]);
+        let root = ModelRoot::with_definitions(AuthoredRevision::new(0), vec![entry], cells, SkinLayout::default(), definitions);
+        let mut book = Book { sheet, root: root.unwrap(), watched };
+        let (mut indexed, mut plain) = (EngineState::new(&book.root), EngineState::new(&book.root));
+        for round in 0..3 {
+            calculate(&mut indexed, &book.root, WorkBudget::UNLIMITED, &mut Unobserved);
+            calculate(&mut plain, &book.root, WorkBudget::UNLIMITED, &mut Watching);
+            compare(&book, &indexed, &plain, &format!("seed {seed}, round {round}"));
+            for &cell in &book.watched {
+                let marked = |state: &EngineState| match state.result(cell) {
+                    Some(FormulaResult::Calculated { calculation, .. } | FormulaResult::NotModeled { calculation, .. }) => {
+                        Some(calculation.reads_external_links())
+                    }
+                    _ => None,
+                };
+                assert_eq!(marked(&indexed), marked(&plain), "seed {seed}, round {round}, {cell:?}");
+            }
+            let input = number(draw.below(4) as f64);
+            let operation = WorkbookOp::SetCell { at: book.at(1 + draw.below(4) as u32, 8), input };
+            edit([&mut indexed, &mut plain], &mut book, vec![operation]);
+        }
+    }
+    let answered = take_spill_work().indexed_searches;
+    assert!(answered > 500, "the index answered {answered} searches");
 }
