@@ -67,6 +67,7 @@
 
 mod tables;
 use tables::*;
+use crate::value::{NumericMode, ProcessorModel};
 
 /// The x87 hardware backend — the only site emitting x87 assembly, used on
 /// `x86_64` to reproduce Excel bit-for-bit. See the module docs for provenance.
@@ -154,7 +155,8 @@ macro_rules! fpu_backend {
 // where the exactly specified operations run (the hardware or the software x87: the same bits,
 // different speed), and who answers the four instructions the manuals leave open (`F2XM1`,
 // `FYL2X`, `FPATAN`, `FPTAN`): the processor itself, the software Intel model or the software
-// AMD model. A backend is chosen when the crate is built, never by looking at the processor.
+// AMD model. The build chooses the default and a call can ask for a vendor model, never by looking
+// at the processor.
 
 /// The software x87 with the exact value rounded once for the four: the reference the vendor
 /// models are measured against. No processor answers exactly like this.
@@ -189,7 +191,8 @@ pub(crate) struct HybridAmd;
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 fpu_backend!(HybridAmd, exact: x87::raw, four: soft87::amd);
 
-/// The backend the entry points run.
+/// The backend the build chose, which answers a call under the default numeric mode; a call can
+/// ask for a vendor model instead ([`Selected`]).
 ///
 /// | Target | Features | Backend |
 /// |---|---|---|
@@ -256,11 +259,75 @@ pub(crate) type SoftTwin = SoftAmd;
 #[cfg(all(test, feature = "x87-intel", not(feature = "x87-amd")))]
 pub(crate) type SoftTwin = SoftIntel;
 
-/// The chosen backend, counted under the `x87-count` feature (dc-xado4).
+thread_local! {
+    /// Who answers the four in the call this thread is running: a vendor model, or [`Chosen`].
+    static ANSWERING: core::cell::Cell<Option<ProcessorModel>> = const { core::cell::Cell::new(None) };
+}
+
+fn answering() -> Option<ProcessorModel> {
+    ANSWERING.with(core::cell::Cell::get)
+}
+
+/// Sets who answers the four on this thread until it is dropped, which puts back who did before:
+/// a call can run inside the call of a workbook that calculates as another processor.
+pub(crate) struct AnsweringAs {
+    before: Option<ProcessorModel>,
+    /// Belongs to the thread it was made on.
+    _thread: core::marker::PhantomData<*const ()>,
+}
+
+impl AnsweringAs {
+    pub(crate) fn mode(mode: &NumericMode) -> Self {
+        let model = match mode {
+            NumericMode::Model(model) => Some(*model),
+            NumericMode::Fast | NumericMode::Exact(_) => None,
+        };
+        Self { before: ANSWERING.with(|cell| cell.replace(model)), _thread: core::marker::PhantomData }
+    }
+}
+
+impl Drop for AnsweringAs {
+    fn drop(&mut self) {
+        ANSWERING.with(|cell| cell.set(self.before));
+    }
+}
+
+/// [`Chosen`], with the four answered by the vendor model the running call asks for
+/// ([`AnsweringAs`], dc-vnkxi). The exactly specified operations have the same bits whoever is
+/// asked, so they stay where the build runs them.
+pub(crate) struct Selected;
+
+macro_rules! of_selected {
+    ($op:ident($($arg:expr),*)) => {
+        match answering() {
+            None => Chosen::$op($($arg),*),
+            Some(ProcessorModel::Intel) => SoftIntel::$op($($arg),*),
+            Some(ProcessorModel::Amd) => SoftAmd::$op($($arg),*),
+        }
+    };
+}
+
+impl Fpu for Selected {
+    fn add(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { Chosen::add(a, b, cw) }
+    fn sub(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { Chosen::sub(a, b, cw) }
+    fn mul(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { Chosen::mul(a, b, cw) }
+    fn div(a: &Ext80, b: &Ext80, cw: u16) -> Ext80 { Chosen::div(a, b, cw) }
+    fn sqrt(x: &Ext80, cw: u16) -> Ext80 { Chosen::sqrt(x, cw) }
+    fn rndint(x: &Ext80, cw: u16) -> Ext80 { Chosen::rndint(x, cw) }
+    fn scale(x: &Ext80, k: &Ext80, cw: u16) -> Ext80 { Chosen::scale(x, k, cw) }
+    fn prem1_quo(x: &Ext80, modulus: &Ext80, cw: u16) -> (Ext80, u8) { Chosen::prem1_quo(x, modulus, cw) }
+    fn f2xm1(x: &Ext80, cw: u16) -> Ext80 { of_selected!(f2xm1(x, cw)) }
+    fn fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 { of_selected!(fyl2x(y, x, cw)) }
+    fn fpatan(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 { of_selected!(fpatan(y, x, cw)) }
+    fn tan(x: &Ext80, cw: u16) -> Ext80 { of_selected!(tan(x, cw)) }
+    fn store(x: &Ext80, cw: u16) -> f64 { Chosen::store(x, cw) }
+}
+
+/// The backend the entry points run, counted under the `x87-count` feature (dc-xado4).
 #[cfg(not(feature = "x87-count"))]
-pub(crate) type Native = Chosen;
+pub(crate) type Native = Selected;
 #[cfg(feature = "x87-count")]
-pub(crate) type Native = Counting<Chosen>;
+pub(crate) type Native = Counting<Selected>;
 
 /// The chosen backend's name, for reports: the operations' side, then who answers the four.
 pub(crate) fn backend_name() -> &'static str {
@@ -917,7 +984,7 @@ pub(crate) fn excel_x87_recip(x: f64) -> f64 {
 /// and research comparisons. W111's ATAN and revised imaginary-family callers
 /// use the magnitude-reduced graph below.
 pub(crate) fn excel_atan(x: f64) -> f64 {
-    // FPATAN is one of the four: the processor answers it only where no vendor model is chosen.
+    // FPATAN is one of the four: the processor answers it only where no vendor model is asked for.
     #[cfg(all(
         any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
@@ -926,7 +993,7 @@ pub(crate) fn excel_atan(x: f64) -> f64 {
         not(feature = "x87-count")
     ))]
     {
-        x87::atan(x)
+        if answering().is_some() { atan_with::<Native>(x) } else { x87::atan(x) }
     }
     #[cfg(not(all(
         any(target_arch = "x86", target_arch = "x86_64"),
@@ -947,7 +1014,7 @@ pub(crate) fn excel_atan_plus(ratio: f64, addend: f64) -> f64 {
 
 /// Magnitude-reduced ATAN graph characterized by W111 live observations.
 pub(crate) fn excel_atan_reduced(x: f64) -> f64 {
-    // FPATAN is one of the four: the processor answers it only where no vendor model is chosen.
+    // FPATAN is one of the four: the processor answers it only where no vendor model is asked for.
     #[cfg(all(
         any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
@@ -956,7 +1023,7 @@ pub(crate) fn excel_atan_reduced(x: f64) -> f64 {
         not(feature = "x87-count")
     ))]
     {
-        x87::atan_reduced(x)
+        if answering().is_some() { atan_reduced_with::<Native>(x) } else { x87::atan_reduced(x) }
     }
     #[cfg(not(all(
         any(target_arch = "x86", target_arch = "x86_64"),

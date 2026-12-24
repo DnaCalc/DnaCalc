@@ -3,7 +3,7 @@
 
 use crate::automation::WorkbookAutomation;
 use calc_object_model::addin_calls::AddinObjects;
-use calc_value::{CalcValue, ExcelText, ReferenceLike, SheetId};
+use calc_value::{CalcArray, CalcValue, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, ReferenceLike, SheetId};
 pub use calc_xll_values::MacroWorkbook;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -67,11 +67,14 @@ impl AddinPanes {
                 told.seen = number;
                 event
             });
-            return Ok(CalcValue::text(ExcelText::from_interop_assignment(&event.unwrap_or_default())));
+            return Ok(told_text(&event.unwrap_or_default()));
         }
         let form = match operands[2].as_array() {
             // A form can be longer than the longest text.
-            Some(pieces) => pieces.iter_row_major().filter_map(|piece| piece.as_text()).map(|piece| piece.to_string_lossy()).collect(),
+            Some(pieces) => {
+                let pieces = pieces.iter_row_major().filter_map(|piece| piece.as_text());
+                String::from_utf16_lossy(&pieces.flat_map(|piece| piece.utf16_code_units()).copied().collect::<Vec<_>>())
+            }
             None => text(2)?,
         };
         let form = Some(form).filter(|form| !form.is_empty());
@@ -79,6 +82,17 @@ impl AddinPanes {
         self.asked.borrow_mut().push(request);
         Ok(CalcValue::logical(true))
     }
+}
+
+/// An event as a text, or as a column of pieces where it is longer than the longest text.
+fn told_text(event: &str) -> CalcValue {
+    let units: Vec<u16> = event.encode_utf16().collect();
+    let mut pieces = units.chunks(EXCEL_TEXT_MAX_UTF16_CODE_UNITS);
+    let text = |units: &[u16]| CalcValue::text(ExcelText::from_utf16_code_units(units.to_vec()));
+    if pieces.len() < 2 {
+        return text(pieces.next().unwrap_or_default());
+    }
+    CalcValue::array(CalcArray::from_rows(pieces.map(|piece| vec![text(piece)]).collect()).expect("each row has one cell"))
 }
 
 /// One workbook as the commands of rebuilt add-ins see it. The caller lends the model its session
@@ -115,6 +129,26 @@ impl MacroWorkbook for AddinWorkbook {
     }
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
         measured_xlc(self.model.as_ref(), function, operands)
+    }
+    fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
+        use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER, XLF_GET_CELL, XLF_SELECTION};
+        let failed = |why: calc_object_model::AutoError| (FAILED, why.description());
+        if function != XLF_GET_CELL {
+            if !operands.is_empty() {
+                return Err((INVALID_COUNT, "ACTIVE.CELL and SELECTION take no arguments".into()));
+            }
+            return self.model.xl_selected(function == XLF_SELECTION).map(CalcValue::reference).map_err(failed);
+        }
+        let at = match operands {
+            [_] => self.model.xl_selected(false).map_err(failed)?,
+            [_, reference] => reference.as_reference().cloned().ok_or((INVALID_OPER, "GET.CELL takes a reference".into()))?,
+            _ => return Err((INVALID_COUNT, "GET.CELL takes one or two arguments".into())),
+        };
+        match operands[0].as_number() {
+            // 48: whether the cell holds a formula.
+            Some(48.) => self.model.xl_holds_formula(at.areas()[0].first()).map(CalcValue::logical).map_err(failed),
+            _ => Err((INVALID_FUNCTION, "dc-sn1ea: GET.CELL knows item 48 only".into())),
+        }
     }
     fn object(&self, operands: &[CalcValue]) -> CalcValue {
         self.objects.call(self.model.as_ref(), operands)

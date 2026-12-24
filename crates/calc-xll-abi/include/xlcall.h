@@ -203,6 +203,13 @@ typedef struct xloper12 {
  *                                 apps/dna-forms/src/wire.rs reads it. After each thing the person does
  *                                 in the pane, DNA Calc runs the command. A form that is longer
  *                                 than the longest text goes as an array of texts.
+ *   (name, title, "html:" and a web page, command)
+ *                                 Show the page in the pane. It has no network and no files, so its scripts,
+ *                                 styles and pictures are inside it. Its script has the messages of WebView2:
+ *                                 chrome.webview.postMessage(value) gives the add-in
+ *                                 {"event":"message","text":...}, where the text is the value as JSON.
+ *   (name, title, "message:" and JSON, command)
+ *                                 Give the page a "message" event of chrome.webview with this value as its data.
  *   (name, title, "", command)    Close the pane.
  *   (name)                        The next thing the person did in the pane, as JSON text, or "" when
  *                                 there is nothing more. The command asks until it gets "". After

@@ -60,6 +60,15 @@ impl<M: ObjectModel> Executor<M> {
     }
 
     pub fn run(&self, request: &BatchRequest) -> BatchReply {
+        match self.start(request, &|| false) {
+            BatchProgress::Done(reply) => reply,
+            BatchProgress::Waits(_) => unreachable!("nothing said that it waits"),
+        }
+    }
+
+    /// Run a batch whose host may need an answer from outside. After an operation that failed, `waits` says
+    /// whether that is why: the operation did nothing then, and runs again when the batch goes on.
+    pub fn start(&self, request: &BatchRequest, waits: &dyn Fn() -> bool) -> BatchProgress {
         let mut reply = BatchReply {
             batch_id: request.batch_id,
             results: Vec::new(),
@@ -72,14 +81,21 @@ impl<M: ObjectModel> Executor<M> {
                 None,
                 0,
             ));
-            return reply;
+            return BatchProgress::Done(reply);
         }
-        for (ordinal, op) in request.ops.iter().enumerate() {
+        let request = request.clone();
+        self.go_on(PausedBatch { request, reply }, waits)
+    }
+
+    pub fn go_on(&self, paused: PausedBatch, waits: &dyn Fn() -> bool) -> BatchProgress {
+        let PausedBatch { request, mut reply } = paused;
+        for (ordinal, op) in request.ops.iter().enumerate().skip(reply.results.len()) {
             match self.step(request.context, op) {
                 Ok(mut result) => {
                     result.ordinal = ordinal;
                     reply.results.push(result);
                 }
+                Err(_) if waits() => return BatchProgress::Waits(PausedBatch { request, reply }),
                 Err(mut failure) => {
                     failure.ordinal = ordinal;
                     reply.error = Some(failure);
@@ -90,7 +106,7 @@ impl<M: ObjectModel> Executor<M> {
         if request.final_release {
             self.release(request.context);
         }
-        reply
+        BatchProgress::Done(reply)
     }
 
     /// Release every untracked handle of `context` (end of `Excel.run`).
@@ -149,6 +165,7 @@ impl<M: ObjectModel> Executor<M> {
         let mut result = OpResult {
             ordinal: 0,
             loaded: Vec::new(),
+            items: Vec::new(),
             null_object: false,
         };
         match op {
@@ -236,7 +253,20 @@ impl<M: ObjectModel> Executor<M> {
                     }
                     Err(failure) => return Err(failure),
                 };
-                for prop in props {
+                let of_items: Vec<&str> = props
+                    .iter()
+                    .filter_map(|prop| prop.strip_prefix("items/"))
+                    .collect();
+                if let Some(target) = target
+                    .as_ref()
+                    .filter(|_| !of_items.is_empty() || props.iter().any(|prop| prop == "items"))
+                {
+                    result.items = self.items(context, target, &of_items)?;
+                }
+                for prop in props
+                    .iter()
+                    .filter(|prop| *prop != "items" && !prop.starts_with("items/"))
+                {
                     if prop == "isNullObject" {
                         result.loaded.push((
                             prop.clone(),
@@ -247,20 +277,7 @@ impl<M: ObjectModel> Executor<M> {
                         continue;
                     }
                     let Some(target) = &target else { continue };
-                    let mapped = map::lookup(prop);
-                    let value = self.invoke(target, prop, Operation::Get, vec![])?;
-                    let value = if prop == "address" {
-                        self.sheet_address(target, value)?
-                    } else {
-                        value
-                    };
-                    let offset = mapped.map(|m| m.offset).unwrap_or(0);
-                    let value = match (&value, offset) {
-                        (AutoValue::I4(n), o) if o != 0 => AutoValue::I4(n + o),
-                        (AutoValue::R8(n), o) if o != 0 => AutoValue::R8(n + f64::from(o)),
-                        _ => value,
-                    };
-                    let wire = self.to_wire(context, &value);
+                    let wire = self.load(context, target, prop)?;
                     result.loaded.push((prop.clone(), wire));
                 }
             }
@@ -311,6 +328,66 @@ impl<M: ObjectModel> Executor<M> {
         Ok(result)
     }
 
+    /// A property's value, as Office.js counts and spells it.
+    fn load(&self, context: u64, target: &ObjectRef, prop: &str) -> Result<WireValue, BatchError> {
+        let mapped = map::lookup(prop);
+        let value = self.invoke(target, prop, Operation::Get, vec![])?;
+        let value = if prop == "address" {
+            self.sheet_address(target, value)?
+        } else {
+            value
+        };
+        let offset = mapped.map(|m| m.offset).unwrap_or(0);
+        let value = match (&value, offset) {
+            (AutoValue::I4(n), o) if o != 0 => AutoValue::I4(n + o),
+            (AutoValue::R8(n), o) if o != 0 => AutoValue::R8(n + f64::from(o)),
+            _ => value,
+        };
+        Ok(self.to_wire(context, &value))
+    }
+
+    /// The members of a collection, each with a handle and the properties asked for.
+    fn items(
+        &self,
+        context: u64,
+        target: &ObjectRef,
+        props: &[&str],
+    ) -> Result<Vec<Item>, BatchError> {
+        let count = match self.invoke(target, "count", Operation::Get, vec![])? {
+            AutoValue::I4(count) => count,
+            _ => {
+                return Err(error(
+                    "GeneralException",
+                    "the collection has no count",
+                    None,
+                    0,
+                ));
+            }
+        };
+        (0..count)
+            .map(|at| {
+                let item = self.as_object(self.invoke(
+                    target,
+                    "getItemAt",
+                    Operation::Call,
+                    vec![AutoValue::I4(at)],
+                )?)?;
+                let WireValue::Object { h: handle } =
+                    self.to_wire(context, &AutoValue::Object(item.clone()))
+                else {
+                    unreachable!("an object goes as a handle");
+                };
+                let loaded = props
+                    .iter()
+                    .map(|prop| Ok(((*prop).to_owned(), self.load(context, &item, prop)?)));
+                Ok(Item {
+                    handle,
+                    loaded: loaded.collect::<Result<_, BatchError>>()?,
+                })
+            })
+            .collect()
+    }
+
     /// COM supplies A1 for an empty sheet. Release that range for the Office.js null-object
     /// form, and release an acquired range if the checks needed to classify it fail.
     fn discard_blank_range(&self, value: &AutoValue) -> Result<bool, BatchError> {
@@ -344,7 +421,7 @@ impl<M: ObjectModel> Executor<M> {
         Ok(AutoValue::text(&format!("{qualifier}!{address}")))
     }
 
-    fn as_object(&self, value: AutoValue) -> Result<ObjectRef, BatchError> {
+    pub(crate) fn as_object(&self, value: AutoValue) -> Result<ObjectRef, BatchError> {
         match value {
             AutoValue::Object(object) => Ok(object),
             _ => Err(error(
@@ -390,6 +467,9 @@ impl<M: ObjectModel> Executor<M> {
         args: Vec<AutoValue>,
     ) -> Result<AutoValue, BatchError> {
         let base = office.strip_suffix("OrNullObject").unwrap_or(office);
+        if let Some(answer) = self.special(target, base, operation, &args) {
+            return answer;
+        }
         let Some(mapped) = map::lookup(base) else {
             return Err(error(
                 "ApiNotFound",
@@ -400,9 +480,12 @@ impl<M: ObjectModel> Executor<M> {
         };
         if base == "add"
             && matches!(operation, Operation::Call)
-            && matches!(args.as_slice(), [a] if a.as_text().is_some())
+            && matches!(
+                Descriptor::get().ty(target.interface).name.as_str(),
+                "Worksheets" | "Sheets"
+            )
         {
-            return self.add_named_sheet(target, args);
+            return self.add_sheet(target, args);
         }
         let args = if args.is_empty() {
             (mapped.preset)()
@@ -412,18 +495,11 @@ impl<M: ObjectModel> Executor<M> {
         self.invoke_member(target, mapped.com, map::kinds(operation, mapped.com), args)
     }
 
-    /// Office.js `worksheets.add(name)`: append a sheet called `name` and leave the active sheet
-    /// alone. COM's `Add` takes Before first, so the name is applied as a second step and a
-    /// refused name removes the sheet again.
-    fn add_named_sheet(
-        &self,
-        target: &ObjectRef,
-        args: Vec<AutoValue>,
-    ) -> Result<AutoValue, BatchError> {
-        let application = self.model.application();
-        let active = self.invoke_member(&application, "ActiveSheet", &[InvokeKind::Get], vec![]);
-        self.model.released(&application);
-        let active = self.as_object(active?)?;
+    /// Office.js `worksheets.add(name)`: append a sheet, called `name` if there is one, and leave
+    /// the active sheet alone. The name is applied as a second step, and a refused name removes
+    /// the sheet again.
+    fn add_sheet(&self, target: &ObjectRef, args: Vec<AutoValue>) -> Result<AutoValue, BatchError> {
+        let active = self.as_object(self.active_sheet(target)?)?;
         let result = self.add_and_name(target, args);
         let restored = self.invoke_member(&active, "Activate", &[InvokeKind::Method], vec![]);
         self.model.released(&active);
@@ -437,7 +513,16 @@ impl<M: ObjectModel> Executor<M> {
         target: &ObjectRef,
         args: Vec<AutoValue>,
     ) -> Result<AutoValue, BatchError> {
-        let added = self.invoke_member(target, "Add", &[InvokeKind::Method], vec![])?;
+        let count = self.invoke_member(target, "Count", &[InvokeKind::Get], vec![])?;
+        let last =
+            self.as_object(self.invoke_member(target, "Item", &[InvokeKind::Get], vec![count])?)?;
+        let after = vec![AutoValue::Missing, AutoValue::Object(last.clone())];
+        let added = self.invoke_member(target, "Add", &[InvokeKind::Method], after);
+        self.model.released(&last);
+        let added = added?;
+        if args.is_empty() {
+            return Ok(added);
+        }
         let sheet = self.as_object(added.clone())?;
         if let Err(failure) = self.invoke_member(&sheet, "Name", &[InvokeKind::Put], args) {
             let _ = self.invoke_member(&sheet, "Delete", &[InvokeKind::Method], vec![]);
@@ -447,7 +532,7 @@ impl<M: ObjectModel> Executor<M> {
         Ok(added)
     }
 
-    fn invoke_member(
+    pub(crate) fn invoke_member(
         &self,
         target: &ObjectRef,
         name: &str,
@@ -492,7 +577,18 @@ impl<M: ObjectModel> Drop for Executor<M> {
     }
 }
 
-fn error(code: &str, message: &str, owner: Option<&str>, ordinal: usize) -> BatchError {
+/// A batch at an operation that waits for an answer from outside.
+pub struct PausedBatch {
+    request: BatchRequest,
+    reply: BatchReply,
+}
+
+pub enum BatchProgress {
+    Done(BatchReply),
+    Waits(PausedBatch),
+}
+
+pub(crate) fn error(code: &str, message: &str, owner: Option<&str>, ordinal: usize) -> BatchError {
     BatchError {
         code: code.into(),
         message: message.into(),

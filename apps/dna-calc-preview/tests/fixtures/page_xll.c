@@ -187,6 +187,46 @@ EXPORT int __stdcall OrdersEvent(void) {
     return Excel12(xlSet, 0, 2, &target, &value) == xlretSuccess && ShowOrders();
 }
 
+static int show_web(const wchar_t *content) {
+    XCHAR buffers[3][32], page[700];
+    XLOPER12 parts[4], answer;
+    parts[0] = text(L"Web", buffers[0]);
+    parts[1] = text(L"Web", buffers[1]);
+    parts[2] = text(content, page);
+    parts[3] = text(L"WebEvent", buffers[2]);
+    return Excel12(xlDnaPane, &answer, 4, &parts[0], &parts[1], &parts[2], &parts[3]) == xlretSuccess;
+}
+
+/* Shows a web page in the task pane "Web". Its script says whether it can reach the page around it, storage and the
+ * network, and then what it hears. */
+EXPORT int __stdcall ShowWeb(void) {
+    return show_web(L"html:<!doctype html><p id=\"heard\">...</p><script>"
+        L"const tried = f => { try { f(); return 'open'; } catch { return 'sealed'; } };"
+        L"chrome.webview.addEventListener('message', ({data}) => { heard.textContent = data.say; chrome.webview.postMessage('heard ' + data.say); });"
+        L"fetch('/').then(() => 'open', () => 'sealed').then(net => chrome.webview.postMessage(['ready', tried(() => parent.document.body),"
+        L" tried(() => localStorage.length), net].join(' ')));</script>");
+}
+
+/* Each event goes into column G, from G6 on. The first is answered with a text for the page. */
+EXPORT int __stdcall WebEvent(void) {
+    static int row = 5;
+    XCHAR buffer[32];
+    XLOPER12 name = text(L"Web", buffer), event, sheet, target;
+    if (Excel12(xlSheetId, &sheet, 0) != xlretSuccess) return 0;
+    while (Excel12(xlDnaPane, &event, 1, &name) == xlretSuccess) {
+        int more = event.val.str[0] > 0;
+        XLMREF12 area = {1, {{row, row, 6, 6}}};
+        target.xltype = xltypeRef;
+        target.val.mref.lpmref = &area;
+        target.val.mref.idSheet = sheet.val.mref.idSheet;
+        if (more) Excel12(xlSet, 0, 2, &target, &event);
+        Excel12(xlFree, 0, 1, &event);
+        if (!more) return 1;
+        if (row++ == 5 && !show_web(L"message:{\"say\":\"hello\"}")) return 0;
+    }
+    return 0;
+}
+
 EXPORT void __stdcall xlAutoFree12(LPXLOPER12 oper) {
     if ((oper->xltype & 0x0fff) == xltypeStr) free(oper->val.str);
     free(oper);
@@ -221,7 +261,9 @@ EXPORT int __stdcall xlAutoOpen(void) {
          register_function(&file, L"Twice", L">BX", L"PAGE.TWICE", L"value") &&
          register_kind(&file, L"FillSquares", L"J", L"FillSquares", L"", 2) &&
          register_kind(&file, L"ShowOrders", L"J", L"ShowOrders", L"", 2) &&
-         register_kind(&file, L"OrdersEvent", L"J", L"OrdersEvent", L"", 2);
+         register_kind(&file, L"OrdersEvent", L"J", L"OrdersEvent", L"", 2) &&
+         register_kind(&file, L"ShowWeb", L"J", L"ShowWeb", L"", 2) &&
+         register_kind(&file, L"WebEvent", L"J", L"WebEvent", L"", 2);
     Excel12(xlFree, 0, 1, &file);
     return ok;
 }

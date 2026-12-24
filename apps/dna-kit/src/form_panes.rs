@@ -3,14 +3,20 @@
 //! The add-in says what the form is and the host passes it on as JSON text (`dna_forms::wire`). What the person
 //! does goes back the same way, numbered from 1. A form names the last number that the add-in knew of when it
 //! made it. One that is behind waits here, or it would take back what the person has typed since.
+//!
+//! In place of a form the add-in can give a web page, and then messages for its script (xlcall.h). The page is shown in
+//! the frame of Office Add-ins, sandboxed and without a network.
 
 use crate::Session;
-use crate::office_panes::{POINTS, edge};
+use crate::office_panes::{POINTS, edge, frame_address};
 use crate::pane_form::{ready, watched};
 use calc_skin::{Pane, SurfaceBody, SurfaceId, SurfaceInput};
 use dna_forms::{Form, FormView, Handle, wire};
 use leptos::prelude::*;
+use leptos::wasm_bindgen::{JsCast, closure::Closure};
+use leptos::web_sys::js_sys::{Array, Uint8Array};
 use serde_json::{Value, json};
+use web_sys::{HtmlIFrameElement, MessageChannel, MessageEvent, MessagePort};
 
 /// The open panes, side by side.
 pub fn mount(session: Session) -> impl IntoView {
@@ -38,6 +44,9 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
     let ready = ready();
     let (width, sizing) = (RwSignal::new(width), RwSignal::new(None));
     let (form, failed) = (RwSignal::new(None::<Form>), RwSignal::new(None::<String>));
+    let html = RwSignal::new(None::<String>);
+    let page = Memo::new(move |_| html.get());
+    let port = StoredValue::new_local(None::<MessagePort>);
     let sent = StoredValue::new(0u64);
     let element = NodeRef::<leptos::html::Div>::new();
     let room = watched(element);
@@ -59,6 +68,18 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
             let posted: Value = serde_json::from_str(&text).unwrap_or_default();
             if let Some(why) = posted["error"].as_str() {
                 failed.set(Some(why.to_owned()));
+            }
+            match posted["form"].as_str().and_then(|text| text.split_once(':')) {
+                Some(("html", text)) => {
+                    failed.set(None);
+                    html.set(Some(text.to_owned()));
+                    continue;
+                }
+                Some(("message", text)) => {
+                    port.with_value(|port| port.as_ref().map(|port| port.post_message(&text.into())));
+                    continue;
+                }
+                _ => {}
             }
             let Some(text) = posted["form"].as_str().filter(|_| posted["seen"].as_u64() >= Some(sent.get_value())) else { continue };
             match wire::form(text) {
@@ -84,6 +105,7 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
             tell(event);
         }
     });
+    let said = Callback::new(move |text: String| tell(json!({ "event": "message", "text": text })));
     let close = move |_| session.surface_input(id, SurfaceInput::Closed, |_| {});
     view! {
         <aside class="dna-office-pane" class:is-sizing=move || sizing.get().is_some() aria-label=title
@@ -94,7 +116,8 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
                 <button type="button" aria-label="Close the pane" data-dnacalc="add-in-pane-close" on:click=close>"×"</button>
             </header>
             {move || failed.get().map(|why| view! { <p role="alert">{why}</p> })}
-            <div class="dna-office-pane-form" node_ref=element>
+            {move || page.get().map(|page| web_page(page, title, port, said))}
+            <div class="dna-office-pane-form" node_ref=element hidden=move || page.with(Option::is_some)>
                 <Show when=move || ready.get() && shown.get()>
                     <FormView form=Signal::derive(move || form.get().unwrap_or_else(empty)) handle=Handle::default()
                         on_event=on_event beside=true/>
@@ -102,6 +125,60 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
             </div>
         </aside>
     }
+}
+
+/// The frame with an add-in's web page. `port` becomes this side of its channel.
+fn web_page(page: String, title: Memo<String>, port: StoredValue<Option<MessagePort>, LocalStorage>, said: Callback<String>) -> AnyView {
+    // What the page's script has, before any of its own: the messages of Microsoft's WebView2, so that a page made
+    // for a task pane in Excel stays as it is. Messages wait until the page listens. Values travel as JSON.
+    const CLIENT: &str = r#"(() => {
+        const port = window.__dnaOfficePort, early = [], webview = new EventTarget();
+        delete window.__dnaOfficePort;
+        let listens = false;
+        const hear = text => webview.dispatchEvent(new MessageEvent("message", { data: JSON.parse(text) }));
+        const listen = webview.addEventListener;
+        webview.addEventListener = (kind, ...rest) => {
+            listen.call(webview, kind, ...rest);
+            if (kind !== "message" || listens) return;
+            listens = true;
+            queueMicrotask(() => early.splice(0).forEach(hear));
+        };
+        webview.postMessage = value => port.postMessage(JSON.stringify(value) ?? "null");
+        port.onmessage = ({ data }) => { if (listens && !early.length) hear(data); else early.push(data); };
+        (window.chrome ??= {}).webview = webview;
+    })();"#;
+    let Some((address, channel)) = frame_address().zip(MessageChannel::new().ok()) else {
+        return view! { <p role="alert">"This program cannot show an add-in's web page."</p> }.into_any();
+    };
+    let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+        if let Some(text) = event.data().as_string() {
+            said.run(text);
+        }
+    });
+    let ours = channel.port1();
+    ours.set_onmessage(Some(receive.as_ref().unchecked_ref()));
+    port.set_value(Some(ours.clone()));
+    let held = StoredValue::new_local((receive, ours));
+    on_cleanup(move || {
+        held.try_with_value(|(_, port)| {
+            port.set_onmessage(None);
+            port.close();
+        });
+    });
+    let mut other = Some(channel.port2());
+    // The empty frame loads, and then once more with the add-in's page written over it, when nothing is left to give.
+    let loaded = move |event: leptos::ev::Event| {
+        let frame = event.target().and_then(|frame| frame.dyn_into::<HtmlIFrameElement>().ok());
+        let Some((window, other)) = frame.and_then(|frame| frame.content_window()).zip(other.take()) else { return };
+        let start = json!({ "start": "pane.html", "client": CLIENT, "files": [{ "name": "pane.html", "length": page.len() }] });
+        let bytes = Uint8Array::from(page.as_bytes()).buffer();
+        let _ = window.post_message_with_transfer(&Array::of2(&start.to_string().into(), &bytes), "*", &Array::of1(&other));
+    };
+    view! {
+        <iframe title=title sandbox="allow-scripts" referrerpolicy="no-referrer" src=address data-dnacalc="add-in-page"
+            on:load=loaded></iframe>
+    }
+    .into_any()
 }
 
 fn empty() -> Form {

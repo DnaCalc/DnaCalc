@@ -215,8 +215,8 @@ pub struct Session {
     /// The calculation environment: the date system, the locale profile and the clock the date,
     /// time and number-format functions read. None until set, which refuses those functions.
     environment: Option<CalcEnvironment>,
-    /// Every calculation runs under Fast, the default numeric mode (plan section 5); calc-func
-    /// has no Exact implementation, so a mode choice belongs with it.
+    /// The mode every calculation runs under: the default, or a processor's model
+    /// ([`Session::set_processor`]). calc-func has no Exact implementation.
     numeric: NumericMode,
     /// The form the formula is entered in: dynamic-array, as Excel 365 enters a formula, unless
     /// set otherwise.
@@ -321,6 +321,17 @@ impl Session {
             traced: None,
             random: None,
         })
+    }
+
+    /// Calculates as `processor` from the next calculation on.
+    pub fn set_processor(&mut self, processor: calc_func::Processor) -> Result<(), calc_func::ProcessorUnavailable> {
+        self.numeric = processor.numeric_mode()?;
+        Ok(())
+    }
+
+    /// The processor the session calculates as, never [`calc_func::Processor::Default`].
+    pub fn processor(&self) -> calc_func::Processor {
+        calc_func::Processor::in_use(&self.numeric)
     }
 
     /// Gives the session the owner's capability to join or start RTD topics, and registers the

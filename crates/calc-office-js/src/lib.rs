@@ -10,12 +10,17 @@ mod events;
 pub mod exec;
 pub mod manifest;
 pub mod map;
+mod members;
 pub mod wire;
 
 /// The client library, and the port that joins the frame it runs in to its host: a script to run before the
 /// add-in's own.
-pub const CLIENT: &str = concat!(include_str!("../client/office.js"), "\n", include_str!("../client/frame.js"));
+pub const CLIENT: &str = concat!(
+    include_str!("../client/office.js"),
+    "\n",
+    include_str!("../client/frame.js")
+);
 
 pub use events::OfficeEventBuffer;
-pub use exec::Executor;
+pub use exec::{BatchProgress, Executor, PausedBatch};
 pub use wire::{BatchReply, BatchRequest, Op, WireValue};
