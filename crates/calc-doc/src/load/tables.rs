@@ -217,10 +217,22 @@ pub(super) fn position_metadata_supported(
             }
         }
     }
+    /// A column holds at most the formula of a calculated column, which the model has and the caller follows.
+    fn column_formula(events: &mut Events<'_>) -> Result<bool, LoadError> {
+        loop {
+            match events.next()? {
+                Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "calculatedColumnFormula") && attrs(&e, &["array"]) => {
+                    events.text()?;
+                }
+                Some(XmlEvent::Text(s)) if s.trim().is_empty() => {}
+                Some(XmlEvent::End(_)) => return Ok(true),
+                _ => return Ok(false),
+            }
+        }
+    }
     fn table_source(package: &Package, table: &Table) -> Result<bool, LoadError> {
         let mut names = std::collections::BTreeSet::new();
-        if table.opaque
-            || table.axis_opaque
+        if table.axis_opaque
             || table.columns.len() != table.area.column_count() as usize
             || table.columns.iter().any(|name| {
                 name.trim().is_empty()
@@ -289,7 +301,7 @@ pub(super) fn position_metadata_supported(
                                     .and_then(|s| s.parse::<u32>().ok())
                                     .is_none_or(|id| id == 0 || !ids.insert(id))
                                     || e.attribute("name").is_none()
-                                    || !empty(&mut events)?
+                                    || !column_formula(&mut events)?
                                 {
                                     return Ok(false);
                                 }

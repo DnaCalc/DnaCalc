@@ -10,7 +10,7 @@ use std::sync::Arc;
 fn refusal(reason: &'static str) -> CopyRefusal {
     CopyRefusal::Metadata(reason)
 }
-fn areas(rule: &Validation, sheet: SheetId) -> Vec<GridArea> {
+pub(crate) fn areas(rule: &Validation, sheet: SheetId) -> Vec<GridArea> {
     rule.areas
         .iter()
         .filter_map(|&(t, l, b, r)| {
@@ -22,7 +22,7 @@ fn areas(rule: &Validation, sheet: SheetId) -> Vec<GridArea> {
         })
         .collect()
 }
-fn tuples(areas: &[GridArea]) -> Vec<(u32, u32, u32, u32)> {
+pub(crate) fn tuples(areas: &[GridArea]) -> Vec<(u32, u32, u32, u32)> {
     areas
         .iter()
         .map(|a| {
@@ -62,6 +62,13 @@ pub(crate) fn subtract(area: GridArea, clip: GridArea) -> Vec<GridArea> {
         out.push(make(c.row(), d.column() + 1, d.row(), b.column()));
     }
     out
+}
+/// What is left of `areas` without `removed`.
+pub(crate) fn subtract_all(mut areas: Vec<GridArea>, removed: &[GridArea]) -> Vec<GridArea> {
+    for &gone in removed {
+        areas = areas.into_iter().flat_map(|area| subtract(area, gone)).collect();
+    }
+    areas
 }
 fn trim(mut areas: Vec<GridArea>, from: GridArea, to: GridArea, cut: bool) -> Vec<GridArea> {
     areas = areas.into_iter().flat_map(|a| subtract(a, to)).collect();
