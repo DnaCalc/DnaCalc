@@ -1768,6 +1768,45 @@ impl HostSession {
         )
     }
 
+    /// Let the table beside `at` take in the row or column of that cell, which held nothing before it was typed in
+    /// (Excel's table AutoExpansion). It is a step of its own in the history after the typing, told by `entry`.
+    pub fn dispatch_table_growth(
+        &mut self,
+        at: CellKey,
+        entry: calc_session_types::HistoryEntry,
+        typed: &mut IntentReceipt,
+    ) -> Option<IntentReceipt> {
+        self.grow_table(at, Some(entry), typed)
+    }
+
+    fn grow_table(
+        &mut self,
+        at: CellKey,
+        entry: Option<calc_session_types::HistoryEntry>,
+        typed: &mut IntentReceipt,
+    ) -> Option<IntentReceipt> {
+        // A new column takes its name from what its header cell shows, so a formula typed there is calculated first
+        // (dc-v3ikr.13).
+        if crate::tables::beside(&self.host, at).is_some_and(|table| table.area.first().row() == at.row()) {
+            while matches!(self.host.model().cell(at), Some(calc_doc_model::CellInput::Formula(_)))
+                && self.host.engine.result(at).is_none()
+                && self.host.has_pending_calculation()
+                && !matches!(typed.recalc, Some(HostProgress::Waiting { .. } | HostProgress::Failed(_)))
+            {
+                self.recalculate(typed);
+            }
+        }
+        let edits = crate::tables::auto_expansion(&self.host, at)?;
+        let entered = self.formulas_entered(&edits);
+        let intent = SkinIntent::Edit { edits };
+        let grown = match entry {
+            Some(entry) => self.dispatch_with_history(CommandIngress::UserInterface, intent, Some(SkinHistory::Single(entry))),
+            None => self.dispatch(intent),
+        };
+        self.collapse_spills(entered, typed);
+        Some(grown)
+    }
+
     /// Commit the prepared moves ([`Self::prepare_skin_move`]) of a group of worksheets as one history step.
     pub fn dispatch_skin_moves(
         &mut self,
@@ -1982,23 +2021,7 @@ impl HostSession {
                         self.enter(typed.edits, &mut receipt)
                     });
                 if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
-                    // Excel's table AutoExpansion is its own undo step after the typing.
-                    // A new column takes its name from what its header cell shows, so a formula typed there is
-                    // calculated first (dc-v3ikr.13).
-                    if crate::tables::beside(&self.host, at).is_some_and(|table| table.area.first().row() == at.row()) {
-                        while matches!(self.host.model().cell(at), Some(calc_doc_model::CellInput::Formula(_)))
-                            && self.host.engine.result(at).is_none()
-                            && self.host.has_pending_calculation()
-                            && !matches!(receipt.recalc, Some(HostProgress::Waiting { .. } | HostProgress::Failed(_)))
-                        {
-                            self.recalculate(&mut receipt);
-                        }
-                    }
-                    if let Some(edits) = crate::tables::auto_expansion(&self.host, at) {
-                        let entered = self.formulas_entered(&edits);
-                        let _ = self.dispatch(SkinIntent::Edit { edits });
-                        self.collapse_spills(entered, &mut receipt);
-                    }
+                    let _ = self.grow_table(at, None, &mut receipt);
                 }
                 done
             }
