@@ -49,8 +49,8 @@ pub mod pivot_detail;
 pub mod pivot_filter;
 pub mod pivot_sort;
 pub mod pivot_field;
+pub mod pivot_options;
 pub mod pivot_value;
-pub mod number_format;
 pub mod page_setup;
 pub(crate) mod paste_name;
 pub mod sparklines;
@@ -60,6 +60,8 @@ pub mod review;
 pub mod sheet_tabs;
 pub mod zoom;
 
+pub use dna_skin_runtime::edits::absolute as absolute_area;
+pub use dna_skin_runtime::number_format;
 use crate::dialog::Family;
 use crate::{Session, ViewCommand, name_manager, paste_special, scenario_manager, sort_dialog};
 use calc_skin::{address::parse_address, grid::{Area, Key}};
@@ -180,6 +182,7 @@ pub const FAMILIES: &[&Family] = &[
     &insert_pivot::SOURCE,
     &pivot_value::FAMILY,
     &pivot_field::FAMILY,
+    &pivot_options::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
@@ -212,12 +215,6 @@ pub fn parse_range(text: &str, sheet: calc_skin::grid::Sheet) -> Option<Area> {
     let (r2, c2) = parse_address(last)?;
     let key = |row, column| Key(sheet.0, sheet.1, row, column);
     Some(Area(key(r1.min(r2), c1.min(c2)), key(r1.max(r2), c1.max(c2))))
-}
-
-/// An absolute A1 reference within the selection's worksheet.
-pub fn absolute_area(area: Area) -> String {
-    let cell = |at: calc_skin::grid::Key| format!("${}${}", calc_skin::address::column_letters(at.3), at.2);
-    if area.0 == area.1 { cell(area.0) } else { format!("{}:{}", cell(area.0), cell(area.1)) }
 }
 
 #[cfg(test)]

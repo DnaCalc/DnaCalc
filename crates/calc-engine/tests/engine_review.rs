@@ -157,6 +157,7 @@ fn table(id: u32, name: &str, area: GridArea, columns: &[&str]) -> Table {
         axis_opaque: false,
         column_formats: vec![],
         totals_formulas: vec![],
+        sorted: vec![],
         column_formulas: vec![],
         name: name.to_owned(),
         display_name: name.to_owned(),

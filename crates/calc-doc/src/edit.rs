@@ -360,31 +360,6 @@ fn columns_followed(table: &calc_doc_model::Table) -> bool {
     !table.axis_opaque && table.header_rows <= 1
 }
 
-/// Whether a formula that stays names one of the columns `gone` of `table`, which has calculated columns or a total row:
-/// what such a formula says after the column is deleted is not known yet (dc-p1ef1).
-fn kept_formula_names(root: &ModelRoot, table: &calc_doc_model::Table, gone: std::ops::RangeInclusive<u32>) -> bool {
-    if table.totals_rows == 0 && table.column_formulas.iter().all(Option::is_none) {
-        return false;
-    }
-    let left = table.area.first().column();
-    let named: Vec<String> = gone.clone()
-        .filter_map(|column| table.columns.get((column - left) as usize))
-        .map(|name| {
-            let escaped: String = name.chars().flat_map(|c| matches!(c, '[' | ']' | '#' | '\'' | '@').then_some('\'').into_iter().chain([c])).collect();
-            escaped.to_lowercase()
-        })
-        .collect();
-    let names = |text: &str| {
-        let text = text.to_lowercase();
-        named.iter().any(|name| text.contains(&format!("[{name}]")) || text.contains(&format!("[@{name}]")))
-    };
-    let cells = root.sheets().iter().filter_map(|sheet| root.sheet_cells(sheet.id())).flatten().any(|(at, input)| {
-        !(at.sheet() == table.area.sheet() && gone.contains(&at.column()))
-            && matches!(input, CellInput::Formula(formula) if names(&formula.text().to_string_lossy()))
-    });
-    cells || root.definitions().names().iter().any(|name| names(&name.formula))
-}
-
 /// Refuses an axis edit Excel refuses on `root` (see [`prepare_structural_edit`]).
 fn check_axis_edit(root: &ModelRoot, operation: usize, edit: AxisEdit) -> Result<(), EditError> {
     let (first, last) = (edit.first(), edit.last());
@@ -427,8 +402,7 @@ fn check_axis_edit(root: &ModelRoot, operation: usize, edit: AxisEdit) -> Result
                 first <= right
                     && left <= last
                     && (!columns_followed(table)
-                        || (first <= left && right <= last)
-                        || kept_formula_names(root, table, first.max(left)..=last.min(right)))
+                        || (first <= left && right <= last))
             }
             (Axis::Rows, AxisChange::Insert) => {
                 // Inside the data rows the table grows; a row inserted at its header or between

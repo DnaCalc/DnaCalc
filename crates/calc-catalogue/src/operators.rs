@@ -1,6 +1,6 @@
 //! Operator declaration fragments moved from the existing CalcFunc catalogue.
 use crate::{
-    ArgumentDemand, Availability, EntryKind, EntryTraits, FunctionId, Notation, Parameter,
+    ArgumentDemand, Availability, ContextFacility as Uses, EntryKind, EntryTraits, FunctionId, Notation, Parameter,
     ResultForm, WorksheetDeclaration,
 };
 
@@ -54,14 +54,22 @@ pub mod arithmetic {
     const NUMBER: &[Parameter] = &[Parameter::value("number")];
     /// Worksheet declarations in this family's member order.
     pub const ENTRIES: &[WorksheetDeclaration] = &[
-        operator(PLUS, "+", Notation::Infix, NUMBERS),
-        operator(MINUS, "-", Notation::Infix, NUMBERS),
-        operator(TIMES, "*", Notation::Infix, NUMBERS),
-        operator(DIVIDE, "/", Notation::Infix, NUMBERS),
-        operator(POWER, "^", Notation::Infix, NUMBERS),
-        operator(NEGATE, "-", Notation::Prefix, NUMBER),
-        operator(UNARY_PLUS, "+", Notation::Prefix, NUMBER),
-        operator(PERCENT, "%", Notation::Postfix, NUMBER),
+        operator(PLUS, "+", Notation::Infix, NUMBERS)
+            .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation]),
+        operator(MINUS, "-", Notation::Infix, NUMBERS)
+            .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation]),
+        operator(TIMES, "*", Notation::Infix, NUMBERS)
+            .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation]),
+        operator(DIVIDE, "/", Notation::Infix, NUMBERS)
+            .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation]),
+        operator(POWER, "^", Notation::Infix, NUMBERS)
+            .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation]),
+        operator(NEGATE, "-", Notation::Prefix, NUMBER)
+            .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation]),
+        operator(UNARY_PLUS, "+", Notation::Prefix, NUMBER)
+            .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation]),
+        operator(PERCENT, "%", Notation::Postfix, NUMBER)
+            .with_context(&[Uses::NumericMode, Uses::Environment, Uses::NumberSeparators, Uses::LotusEvaluation]),
     ];
 }
 
@@ -85,12 +93,18 @@ pub mod comparison {
     const VALUES: &[Parameter] = &[Parameter::value("value1"), Parameter::value("value2")];
     /// Worksheet declarations in this family's member order.
     pub const ENTRIES: &[WorksheetDeclaration] = &[
-        operator(EQUAL, "=", Notation::Infix, VALUES),
-        operator(NOT_EQUAL, "<>", Notation::Infix, VALUES),
-        operator(LESS, "<", Notation::Infix, VALUES),
-        operator(LESS_OR_EQUAL, "<=", Notation::Infix, VALUES),
-        operator(GREATER, ">", Notation::Infix, VALUES),
-        operator(GREATER_OR_EQUAL, ">=", Notation::Infix, VALUES),
+        operator(EQUAL, "=", Notation::Infix, VALUES)
+            .with_context(&[Uses::NumericMode, Uses::LotusEvaluation]),
+        operator(NOT_EQUAL, "<>", Notation::Infix, VALUES)
+            .with_context(&[Uses::NumericMode, Uses::LotusEvaluation]),
+        operator(LESS, "<", Notation::Infix, VALUES)
+            .with_context(&[Uses::NumericMode, Uses::LotusEvaluation]),
+        operator(LESS_OR_EQUAL, "<=", Notation::Infix, VALUES)
+            .with_context(&[Uses::NumericMode, Uses::LotusEvaluation]),
+        operator(GREATER, ">", Notation::Infix, VALUES)
+            .with_context(&[Uses::NumericMode, Uses::LotusEvaluation]),
+        operator(GREATER_OR_EQUAL, ">=", Notation::Infix, VALUES)
+            .with_context(&[Uses::NumericMode, Uses::LotusEvaluation]),
     ];
 }
 
@@ -104,5 +118,6 @@ pub mod text {
     const TEXTS: &[Parameter] = &[Parameter::value("text1"), Parameter::value("text2")];
     /// Worksheet declarations in this family's member order.
     pub const ENTRIES: &[WorksheetDeclaration] =
-        &[operator(CONCATENATE, "&", Notation::Infix, TEXTS)];
+        &[operator(CONCATENATE, "&", Notation::Infix, TEXTS)
+            .with_context(&[Uses::NumberSeparators, Uses::LotusEvaluation])];
 }

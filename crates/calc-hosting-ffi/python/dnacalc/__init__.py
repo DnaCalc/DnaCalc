@@ -1,6 +1,6 @@
 """DNA Calc from Python: workbooks, formulas and Excel's worksheet functions, over the C library."""
 import ctypes as c, os
-from ._library import CellError, Cells, ExcelError, Missing, P, cells, lib, pack, units, utf16
+from ._library import CellError, Cells, ExcelError, Missing, P, Unsupported, cells, lib, pack, units, utf16
 from .formulas import Formula, Formulas, Step, place, steps
 
 OFF, GUARDED, UNGUARDED = range(3)
@@ -43,6 +43,10 @@ class Workbook:
 
     def calculate(self, everything=False):
         self.engine.check(lib.dna_calculate(self.handle, everything))
+
+    def why(self, address):
+        """Why DNA Calc has no value for a cell that gives Unsupported."""
+        return self.engine.table("why", self.handle, utf16(address), single=True)
 
     def formula(self, cell):
         return self.engine.table("workbook_formula", self.handle, utf16(cell), single=True)

@@ -1,5 +1,6 @@
 //! The window: the client of the contract, the watches it keeps, and the state that is this window's own.
 
+use crate::app::App;
 use crate::ask::Ask;
 use crate::cells::Colors;
 use crate::clipboard::Clipboard;
@@ -8,7 +9,7 @@ use crate::keys::Mouse;
 use crate::sheet::Layout;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{
-    Answer, Batch, Budget, CellWindow, Change, Interest, Message, ModelChange, Operation, Refusal, Selection, SourceRef,
+    Answer, Batch, BindingSnapshot, Budget, CellWindow, Change, Interest, Message, ModelChange, Operation, Page, Refusal, Selection, SourceRef,
     Stamp, ViewId, WorkbookSummary, WorksheetGeometry, decode, query,
 };
 use dna_skin_runtime::Live;
@@ -80,6 +81,9 @@ struct Watches {
     cells: Aimed<query::Cells>,
     figures: Aimed<query::SelectionStatsOf>,
     calculation: Aimed<query::CalcState>,
+    /// What the workbook holds for views, its App among it.
+    part: Aimed<query::ViewPartOf>,
+    app: Aimed<query::ConsistentBindings>,
 }
 
 /// A run of Tab: Enter after it goes back under the cell it began at.
@@ -100,6 +104,8 @@ pub(crate) struct View {
     pub caret: usize,
     pub pointing: Option<Pointing>,
     pub ask: Option<Ask>,
+    /// The workbook's App, while it shows in place of the sheet.
+    pub app: Option<App>,
     pub tab_run: Option<TabRun>,
     pub clipboard: Clipboard,
     pub find: Option<String>,
@@ -278,6 +284,10 @@ impl Window {
     fn aim(&self) {
         let client = &mut *self.0.client.borrow_mut();
         let mut watches = self.0.watches.borrow_mut();
+        watches.part.aim(client, Some(query::ViewPartOf), PAGE_BUDGET);
+        let page = self.0.view.borrow().app.is_some().then(|| ready(watches.part.read(client))).flatten()
+            .and_then(|part| crate::app::page_of(&part).ok());
+        watches.app.aim(client, page.map(|page| crate::app::reads(&page)), SCREEN_BUDGET);
         let active = client.active();
         let sheet = active.map(|at| Sheet(at.0, at.1));
         watches.summary.aim(client, Some(query::Summary), PAGE_BUDGET);
@@ -355,6 +365,24 @@ impl Window {
 
     pub(crate) fn calculation(&self) -> Option<query::CalcStatus> {
         ready(self.0.watches.borrow().calculation.read(&self.0.client.borrow()))
+    }
+
+    /// The page of the workbook's App.
+    pub(crate) fn app_page(&self) -> Result<Page, String> {
+        crate::app::page_of(&self.view_part().ok_or("The workbook is still being read.")?)
+    }
+
+    pub(crate) fn view_part(&self) -> Option<query::ViewPartFacts> {
+        ready(self.0.watches.borrow().part.read(&self.0.client.borrow()))
+    }
+
+    pub(crate) fn app_values(&self) -> Option<BindingSnapshot> {
+        ready(self.0.watches.borrow().app.read(&self.0.client.borrow()))
+    }
+
+    /// The window shows something else now: the watches follow.
+    pub(crate) fn aim_again(&self) {
+        self.update(|_| Changes::default());
     }
 
     pub(crate) fn figures(&self) -> Option<calc_skin::SelectionStats> {
@@ -473,12 +501,13 @@ impl Window {
     // Commands
 
     pub(crate) fn context(&self) -> Context {
+        let app = self.in_app();
         Context {
-            view: ViewId("classic".into()),
+            view: ViewId(if app { crate::app::VIEW } else { "classic" }.into()),
             mode: self.mode(),
             read_only: self.summary().is_some_and(|book| book.capabilities.read_only),
             component: None,
-            blocks: vec!["grid".into()],
+            blocks: if app { Vec::new() } else { vec!["grid".into()] },
         }
     }
 
@@ -505,6 +534,8 @@ impl Window {
         let refused = match handler {
             Ok(handler) => handler(invocation).err(),
             Err(CommandError::NotNow(_)) => Some(format!("{} is not available now.", known.1.unwrap_or_default())),
+            // A key, a menu or another command gave no value: the window asks for it.
+            Err(CommandError::BadArguments(id, reason)) if invocation.args.is_null() => (!self.ask_value(&id)).then_some(reason),
             Err(CommandError::Refused(reason) | CommandError::BadArguments(_, reason)) => Some(reason),
             Err(CommandError::Unknown(id)) => Some(format!("There is no command {id}.")),
         };

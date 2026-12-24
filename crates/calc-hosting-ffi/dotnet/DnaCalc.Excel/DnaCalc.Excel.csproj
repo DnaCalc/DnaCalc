@@ -4,6 +4,9 @@
     <RootNamespace>Microsoft.Office.Interop.Excel</RootNamespace>
     <Nullable>disable</Nullable>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <IsPackable>true</IsPackable>
+    <Description>Excel's object model over DNA Calc, with the names of Microsoft.Office.Interop.Excel, without COM and without Excel.</Description>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../DnaCalc/DnaCalc.csproj" /></ItemGroup>
+  <ItemGroup><None Include="../../../../docs/guide/libraries/csharp.md" Pack="true" PackagePath="README.md" /></ItemGroup>
 </Project>

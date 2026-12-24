@@ -100,9 +100,19 @@ pub(crate) struct Paint {
 }
 
 /// A colour of the drawing, by what decides it.
+fn of_line(rgb: Option<[u8; 3]>) -> Colour {
+    match rgb {
+        None => Colour::Ink,
+        Some([0, 0, 0]) => Colour::Black,
+        Some(rgb) => Colour::Rgb(rgb),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Colour {
     Rgb([u8; 3]),
+    /// A border's black, which a dark worksheet shows in the view's text colour.
+    Black,
     /// The view's text colour, which an automatic border has.
     Ink,
     GridLine,
@@ -210,7 +220,7 @@ impl Sheet<'_> {
             let (from, to) = if solid {
                 (from - f64::from(u8::from(wide > 1.)), to + f64::from(u8::from(wide > 2.)))
             } else { (from + 1., to) };
-            let color = rgb.map_or(Colour::Ink, Colour::Rgb);
+            let color = of_line(rgb);
             let mut push = |rank, offset: f64, wide: f64, from: f64, to: f64, dashes: &'static [u8], shift: f64, colour: Colour| {
                 let length = to - from + 1.;
                 let rect = if down { Rect { x: across + offset, y: from, w: wide, h: length } }
@@ -320,7 +330,7 @@ impl Sheet<'_> {
             (side.iter().all(|&border| border == one) && one.is_some_and(|border| line(border).0 == BorderLine::Thin)).then_some(one?)
         };
         let mut paint = Drawn::default();
-        let thin = |border: CellBorder| line(border).1.map_or(Colour::Ink, Colour::Rgb);
+        let thin = |border: CellBorder| of_line(line(border).1);
         let only_thin = |side: &[Option<CellBorder>]| side.iter().all(Option::is_none) || plain(side).is_some();
         let edges_only = layers.iter().all(|layer| layer.rank == 1) && only_thin(&ends) && only_thin(&bottoms)
             && !inside_line;
@@ -429,6 +439,7 @@ impl Sheet<'_> {
         let (width_px, height_px) = (sum(first.3..=last.3, self.column), sum(first.2..=last.2, self.row));
         let color = |colour| match colour {
             Colour::Rgb(rgb) => (self.color)(rgb),
+            Colour::Black => crate::ink::BLACK_LINE.to_owned(),
             Colour::Ink => "var(--dna-ink)".to_owned(),
             Colour::GridLine => "var(--dna-grid-line)".to_owned(),
             Colour::CellFill => "var(--dna-sheet-cell-fill,var(--dna-paper))".to_owned(),

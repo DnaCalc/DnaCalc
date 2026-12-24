@@ -56,7 +56,7 @@ fn is_text(value: &CalcValue) -> bool {
 /// "2020-01-01") and empty text included (default mode reads numeric text as its number and gives
 /// #VALUE! for the rest). A later operand's error still wins (`="abc"+#N/A` is #N/A). `None` when
 /// the option is off or no operand is text.
-fn lotus_zeroed(arguments: &[CalcValue], services: &EvalServices<'_>) -> Option<Vec<CalcValue>> {
+pub(super) fn lotus_zeroed(arguments: &[CalcValue], services: &EvalServices<'_>) -> Option<Vec<CalcValue>> {
     if !(services.lotus_evaluation() && arguments.iter().any(is_text)) {
         return None;
     }

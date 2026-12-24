@@ -1537,6 +1537,7 @@ pub(super) fn rewrite_links(
             || node.text
             || node.element.attributes.iter().any(|a| {
                 !(a.name.is(REL_ATTR, "id")
+                    || a.name.is("http://schemas.microsoft.com/office/spreadsheetml/2014/revision", "uid")
                     || a.name.namespace.is_none()
                         && matches!(
                             a.name.local.as_str(),

@@ -9,11 +9,12 @@ use calc_host::{
     OpenPolicy, PreparedWorkbook, ProjectedCell, ProjectedValue, ProjectionRequest, SavePolicy,
     Selection, SheetVisibility, SkinIntent,
 };
-use calc_macro_security::VbaPolicy;
+use calc_macro_security::{MacroSecurity, VbaPolicy};
 use serde_json::{Value, json};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// The most steps one VBA call may take.
 pub(crate) const MAX_VBA_STEPS: u64 = 50_000_000;
@@ -27,9 +28,111 @@ pub(crate) struct Book {
     /// Application state shared by Workbook_Open and later calls on this book.
     pub(crate) macro_runtime: Rc<HostRuntime>,
     pub(crate) addins: Rc<ApplicationAddins>,
+    /// How long a calculation waits for what an add-in answers later.
+    wait: Option<Duration>,
+    /// The cells whose add-in had not answered by then.
+    pub(crate) waiting: Cell<usize>,
+    addin_macros: calc_skin_host::AddinMacros,
+}
+
+/// What an add-in's function shows until its value comes, in Excel too.
+fn unanswered(session: &HostSession, cells: Vec<CellKey>) -> usize {
+    let shown = project(session, cells);
+    let waits = |cell: &&ProjectedCell| {
+        use calc_host::value::WorksheetErrorCode as Code;
+        matches!(cell.value(), ProjectedValue::Calculated { value, .. }
+            if matches!(value.core_ref(), calc_host::value::CoreRef::Error(Code::NA | Code::GettingData)))
+    };
+    shown.iter().filter(waits).count()
+}
+
+/// Runs the calculation of the whole workbook to its end (`ForceAll`: every formula, as Excel's
+/// full calculation does), and what the add-ins answer later: asynchronous functions, and live data until no cell that
+/// reads it shows #N/A or #GETTING_DATA any more, so a clock that never ends has its first value. The number of
+/// cells that got no answer in the time there is.
+pub(crate) fn recalculate_with(
+    addins: &ApplicationAddins, wait: Option<Duration>, session: &mut HostSession,
+) -> Result<usize, Failure> {
+    settle(addins, wait, session)?;
+    calculate_all(session)?;
+    settle(addins, wait, session)
+}
+
+fn settle(addins: &ApplicationAddins, wait: Option<Duration>, session: &mut HostSession) -> Result<usize, Failure> {
+    if !addins.native_loaded() {
+        return drain(session).map(|()| 0);
+    }
+    addins.hurry();
+    let end = Instant::now() + wait.unwrap_or(Duration::from_secs(30));
+    loop {
+        while session.has_pending_calculation() {
+            match session.advance_calculation() {
+                HostProgress::Failed(failure) => return Err(fail(format!("the recalculation failed: {failure}"))),
+                HostProgress::Waiting { .. } => break,
+                _ => {}
+            }
+        }
+        let calls = session.host().pending_async();
+        let came = addins.poll(!calls.is_empty());
+        if came.is_empty() && (!calls.is_empty() || !session.has_pending_calculation()) {
+            let waiting = calls.len() + unanswered(session, addins.live_cells());
+            if waiting == 0 || Instant::now() >= end {
+                return Ok(waiting);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        for returned in came.returns {
+            if let Some(token) = calls.iter().find(|token| token.request == returned.request) {
+                let failed = CalcValue::error(calc_host::value::WorksheetErrorCode::Value);
+                session.complete_async(token, returned.value.unwrap_or(failed));
+            }
+        }
+        let mut news = false;
+        for input in came.rtd {
+            news |= session.update_rtd(input.topic, input.lease, input.sequence, input.value)
+                == calc_host::RtdDisposition::Accepted;
+        }
+        if news {
+            session.dispatch(SkinIntent::Recalculate);
+        }
+    }
 }
 
 impl Book {
+    /// [`recalculate_with`] this workbook's add-ins.
+    pub(crate) fn recalculate(&self, session: &mut HostSession) -> Result<(), Failure> {
+        self.waiting.set(recalculate_with(&self.addins, self.wait, session)?);
+        Ok(())
+    }
+
+    /// Run a native add-in's command on the workbook, and the macros that it queued.
+    pub(crate) fn run_addin_command(&self, level: MacroSecurity, name: &str) -> Result<(), Failure> {
+        if self.macro_runtime.active_workbook().is_none() {
+            self.macro_runtime.adopt(self.session.clone());
+        }
+        let run = |name: &str, queued: bool| {
+            let mut session = self.session.borrow_mut();
+            self.addin_macros.run_unseen(&self.macro_runtime, &mut session, level, name, |workbook| {
+                if queued {
+                    self.addins.run_queued_macros(workbook)
+                } else {
+                    self.addins.run_command_on(name, workbook)
+                }
+            })
+        };
+        run(name, false).map_err(|why| fail(format!("{name}: {why}")))?;
+        let end = Instant::now() + self.wait.unwrap_or_default();
+        loop {
+            while self.addins.has_queued_macros() {
+                run("an add-in's macro", true).map_err(fail)?;
+            }
+            if Instant::now() >= end {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     /// Run one due VBA callback at an idle boundary in the finite run --open command.
     pub(crate) fn run_due_vba_macro(&self) -> Result<(), Failure> {
         let Some(result) = self.macro_runtime.run_due_scheduled_macro(true) else {
@@ -124,6 +227,27 @@ pub(crate) fn open_with_answers(
     let session = open_session(cli)?;
     let addins = load_addins(cli, &session)?;
     finish_open(cli, answers, session, addins, cli.jit_report)
+}
+
+/// The workbook and its native add-ins, without its macros.
+pub(crate) fn open_with_native(cli: &Cli) -> Result<(HostSession, Rc<ApplicationAddins>), Failure> {
+    if let Some(vba) = cli.addins.iter().find(|path| vba_path(path)) {
+        return Err(fail(format!("{} runs no VBA, so it does not load {vba}", cli.command)));
+    }
+    ApplicationAddins::admit(&cli.addins, cli.level).map_err(fail)?;
+    let mut session = open_session(cli)?;
+    let addins = load_addins(cli, &session)?;
+    connect(&addins, &mut session);
+    if addins.native_loaded() {
+        session.set_user_functions(addins.functions().clone());
+    }
+    Ok((session, addins))
+}
+
+fn connect(addins: &ApplicationAddins, session: &mut HostSession) {
+    if let Some(rtd) = addins.rtd_connector() {
+        session.set_rtd_connector(rtd);
+    }
 }
 
 /// Read the input package once and discover its entries in an independent session.
@@ -222,6 +346,7 @@ fn finish_open(
     }
     // Workbooks that macros make and open read entries in the same region.
     runtime.set_regional_options(session.host().options());
+    connect(&addins, &mut session);
     let session = Rc::new(RefCell::new(session));
     let (macros, project, vba_addins) = {
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
@@ -335,6 +460,9 @@ fn finish_open(
         vba_addins,
         macro_runtime: runtime,
         addins,
+        wait: cli.wait.map(Duration::from_secs_f64),
+        waiting: Cell::new(0),
+        addin_macros: Default::default(),
     })
 }
 
@@ -355,10 +483,16 @@ pub(crate) fn jit_json(declines: &[calc_host_vba::JitDecline]) -> Value {
 }
 
 /// Runs the calculation of the whole workbook to its end (`ForceAll`: every formula, as Excel's
-/// full calculation does).
+/// full calculation does), without waiting for add-ins.
+#[cfg(test)]
 pub(crate) fn recalculate(session: &mut HostSession) -> Result<(), Failure> {
     // An edit leaves its own calculation to finish first.
     drain(session)?;
+    calculate_all(session)?;
+    drain(session)
+}
+
+fn calculate_all(session: &mut HostSession) -> Result<(), Failure> {
     let receipt = session.dispatch(SkinIntent::Calculate {
         scope: CalcScope::Workbook,
         selection: EvalSelection::ForceAll,
@@ -366,7 +500,7 @@ pub(crate) fn recalculate(session: &mut HostSession) -> Result<(), Failure> {
     if !receipt.accepted() {
         return Err(fail(format!("the recalculation was refused: {receipt:?}")));
     }
-    drain(session)
+    Ok(())
 }
 
 pub(crate) fn drain(session: &mut HostSession) -> Result<(), Failure> {
@@ -429,7 +563,7 @@ pub(crate) fn a1(session: &HostSession, cell: CellKey) -> String {
     )
 }
 
-fn quote_sheet(name: &str) -> String {
+pub(crate) fn quote_sheet(name: &str) -> String {
     if name
         .chars()
         .all(|c| c.is_alphanumeric() || c == '_')

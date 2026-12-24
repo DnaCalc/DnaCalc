@@ -1091,3 +1091,20 @@ fn dc_9cyc__external_defined_names_and_dde_items_read_their_cached_values() {
         ]
     );
 }
+
+/// A database function whose database or criteria are in a closed workbook is #VALUE!, where SUM reads the values
+/// the link keeps (Excel 16.0.20625.20232, 2026-12-24: DSUM, DCOUNTA, DGET and DAVERAGE after a recalculation).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_ztvv__database_functions_over_a_closed_workbook_are_value() {
+    let sheet = SHEET.replace(
+        "</row>",
+        r#"<c r="H1"><f>DSUM([1]Sheet1!A1:A2,1,[1]Sheet1!A1:A2)</f></c><c r="I1"><f>DCOUNTA(J2:J3,1,[1]Sheet1!A1:A2)</f></c><c r="J1"><f>DGET([1]Sheet1!A1:A2,1,J2:J3)</f></c></row><row r="2"><c r="J2"><v>5</v></c></row><row r="3"><c r="J3"><v>6</v></c></row>"#,
+    );
+    let host = recalculated(&package_with_sheet(&sheet));
+    let sheet = host.sheets()[0].id();
+    for column in 8..=10 {
+        let shown = shown_value(&host, CellKey::new(sheet, 1, column).expect("a cell"));
+        assert!(shown.starts_with(&format!("{:?}", WorksheetErrorCode::Value)), "column {column}: {shown}");
+    }
+}

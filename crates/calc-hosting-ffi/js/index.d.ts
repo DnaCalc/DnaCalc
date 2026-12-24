@@ -13,8 +13,11 @@ export class Engine extends Formulas {
     openWorkbook(bytes: ArrayBuffer | Uint8Array, name?: string): Workbook;
 }
 
+/** What a cell gives when its formula uses something DNA Calc cannot do yet: the one object of its kind. `why` has the reason. */
+export const Unsupported: { toString(): string };
+
 export interface Workbook {
-    /** The value of cells, calculated. */
+    /** The value of cells, calculated; Unsupported for a cell that DNA Calc cannot calculate. */
     get(address: string): Answer;
     /** Put a value, an array of them, or a text that starts with "=" as a formula. */
     set(address: string, value: Input): this;

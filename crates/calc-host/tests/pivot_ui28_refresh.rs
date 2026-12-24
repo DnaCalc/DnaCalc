@@ -384,7 +384,7 @@ fn dc_p1ef1_15__sheets_with_pivot_tables_move_and_go() {
     let (source, output) = (named(&book, "Source").unwrap(), named(&book, "PvOne").unwrap());
     let tables = |book: &HostSession| book.host().model().definitions().pivots().tables().map(|table| (table.name.clone(), table.area)).collect::<Vec<_>>();
     let before = tables(&book);
-    let mut run = |book: &mut HostSession, edit: SheetEdit| {
+    let run = |book: &mut HostSession, edit: SheetEdit| {
         let done = book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Sheet(edit)] });
         assert!(done.accepted(), "{done:?}");
         let mut saved = Vec::new();

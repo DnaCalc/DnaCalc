@@ -11,6 +11,7 @@ pub mod sparklines;
 pub mod command_bar;
 pub mod dialog;
 pub mod dialogs;
+pub mod edits;
 pub mod icons;
 mod circular;
 mod samples;
@@ -60,6 +61,7 @@ pub use dna_skin_runtime::client::{DRAWING_BUDGET, EditSession, EditSurface, PAG
 pub use dna_skin_runtime::commands::{self, InputMode, Invocation, KeyInput};
 /// The command surface of an Office build as data: tabs, groups, key tips and Office identifiers.
 pub use dna_skin_runtime::ribbon;
+pub use dna_skin_runtime::totals;
 
 use calc_skin::{
     ARRAY_PAGE_COLUMNS, ARRAY_PAGE_ROWS, ArrayPosition, FormulaPort, Provenance, RawValue, Shown,

@@ -52,7 +52,8 @@ pub fn ours(cases: &[Case], settings: &Value) -> Vec<Value> {
             .iter()
             .map(|(at, formula)| json!({"at": format!("{PROBES}!{at}"), "formula": formula}))
             .collect();
-        json!({"sheets": [{"name": "D", "cells": cells}, {"name": PROBES, "cells": {}}], "names": {}, "probes": probes})
+        json!({"sheets": [{"name": "D", "cells": cells}, {"name": PROBES, "cells": {}}], "names": {}, "probes": probes,
+            "processor": settings["processor"]})
     };
     match guarded(|| evaluate_probes(&book(cases), locale.clone(), clock)) {
         Ok(answers) => answers,

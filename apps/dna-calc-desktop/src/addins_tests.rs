@@ -40,6 +40,7 @@ struct Program {
     host: SkinHost,
     chosen: RefCell<Option<PathBuf>>,
     connected: RefCell<Vec<(String, bool)>>,
+    macros: AddinMacros,
     addins: Option<Addins>,
 }
 
@@ -59,6 +60,12 @@ impl AddinProgram for Program {
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String> {
         self.connected.borrow_mut().push((progid.into(), connect));
         Ok(())
+    }
+    fn run_command(&self, addin: &str, command: &str, workbook: WorkbookId) -> Result<(), String> {
+        run_on(&self.native, &self.macros, &self.host, addin, command, workbook)
+    }
+    fn forget(&self, addin: &str) {
+        self.macros.forget(addin);
     }
 }
 
@@ -89,6 +96,7 @@ impl Program {
             host,
             chosen: RefCell::default(),
             connected: RefCell::default(),
+            macros: AddinMacros::default(),
             addins: Some(addins),
         }
     }
@@ -309,18 +317,18 @@ fn com_add_ins_are_refused_where_there_is_no_com() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// Builds an add-in of calc-xll-host's fixtures as a Linux shared library.
+/// Builds the add-in of `source`, a C file of the repository, as a Linux shared library.
 #[cfg(unix)]
-fn build(folder: &Path, fixture: &str) -> PathBuf {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
-    let include = crates.join("calc-xll-abi/include");
-    let library = folder.join(format!("{fixture}.so"));
+fn build(folder: &Path, source: &str) -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let include = root.join("crates/calc-xll-abi/include");
+    let library = folder.join(Path::new(source).with_extension("so").file_name().unwrap());
     let built = std::process::Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
         .args(["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-fshort-wchar", "-pthread", "-I"])
         .arg(&include)
-        .arg(crates.join(format!("calc-xll-host/tests/fixtures/{fixture}.c")))
+        .arg(root.join(source))
         .arg(include.join("xlcall.c"))
-        .args(["-ldl", "-o"])
+        .args(["-lm", "-ldl", "-o"])
         .arg(&library)
         .output()
         .expect("a C compiler (cc) is required");
@@ -334,7 +342,7 @@ fn build(folder: &Path, fixture: &str) -> PathBuf {
 #[test]
 fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
     let folder = folder("native");
-    let library = build(&folder, "live_addin");
+    let library = build(&folder, "crates/calc-xll-host/tests/fixtures/live_addin.c");
     let log = folder.join("log.txt");
     // SAFETY: no other test of this program reads or sets this variable, and no add-in thread runs yet.
     unsafe { std::env::set_var("DNA_LIVE_LOG", &log) };
@@ -384,4 +392,119 @@ fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
     program.ask(AddinCommand::Load { id: held.id, approved: true }, MacroSecurity::Unguarded).unwrap();
     program.until("it calculates again", |program| program.shown(1) == "7" && program.shown(3) == "400");
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Native-only: builds and loads a shared library. A person runs its commands from the Add-ins window: one edits the
+/// workbook, one shows a pane whose event the add-in hears, and a file for Windows says that it is one.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_native_add_ins_commands_edit_the_workbook_and_show_panes() {
+    let folder = folder("commands");
+    let library = build(&folder, "apps/dna-calc-preview/tests/fixtures/page_xll.c");
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&folder, level);
+    let origin = calc_host_vba::FileOrigin::Local;
+    program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), origin).unwrap();
+    let windows = folder.join("windows.xll");
+    std::fs::write(&windows, b"MZ\x90\0").unwrap();
+    program.browse(&windows, level);
+    let refused = program.only();
+    assert!(refused.error.unwrap().contains("must be rebuilt for Linux"));
+    program.ask(AddinCommand::Remove { id: refused.id }, level).unwrap();
+
+    program.browse(&library, level);
+    let loaded = program.only();
+    assert_eq!(loaded.features.commands, ["FillSquares", "OrdersEvent", "ShowOrders", "ShowWeb", "WebEvent"], "{loaded:?}");
+    let run = |command: &str| {
+        program.addins().desk.ask_run(loaded.id.clone(), command.into(), program.host.workbook()).unwrap();
+        program.settle();
+        assert_eq!(program.only().error, None, "{command}");
+    };
+    run("FillSquares");
+    program.enter(1, "=G3+H1");
+    program.settle();
+    assert_eq!(program.shown(1), "107", "9 in G3 and 98 in H1");
+    run("ShowOrders");
+}
+
+/// Native-only: Excel-DNA add-ins rebuilt for Linux show their panes in the program: a chart in a web page, which
+/// follows the cells and changes them, and a form.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build with its samples: EXCELDNA_LINUX_BUILD"]
+fn recompiled_excel_dna_add_ins_show_a_chart_and_a_form() {
+    use calc_skin::*;
+    use serde_json::{Value, json};
+    let samples = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD")).join("samples");
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&folder("excel-dna"), level);
+    let origin = calc_host_vba::FileOrigin::Local;
+    program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), origin).unwrap();
+    program.host.offer_addins(program.addins().desk.clone());
+    let page = program.host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
+    let heard = || -> Vec<SurfaceMessage> {
+        program.macros.tell_events(&program.host, &program.addins().desk);
+        program.tick();
+        let packets = page.next_packets().unwrap().into_iter();
+        packets.filter_map(|packet| match packet.envelope.message {
+            Message::Surface(message) => Some(message),
+            _ => None,
+        }).collect()
+    };
+    let wait = |what: &str, found: &dyn Fn(&SurfaceMessage) -> bool| {
+        let started = Instant::now();
+        loop {
+            if let Some(message) = heard().into_iter().find(found) {
+                return message;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "{what}: {:?}", program.list());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let says = |text: &str| {
+        let text = text.to_owned();
+        move |message: &SurfaceMessage| matches!(message, SurfaceMessage::Posted { text: posted, .. }
+            if serde_json::from_str::<Value>(posted).unwrap()["form"].as_str().is_some_and(|form| form.contains(&text)))
+    };
+    let show = |sample: &str, command: &str| {
+        program.browse(&samples.join(format!("{sample}/bin/packed/{sample}.xll")), level);
+        let addin = program.list().addins.into_iter().find(|addin| addin.label.contains(sample)).unwrap();
+        assert!(addin.features.commands.iter().any(|known| known == command), "{addin:?}");
+        program.addins().desk.ask_run(addin.id, command.into(), program.host.workbook()).unwrap();
+        let SurfaceMessage::Open(pane) = wait(command, &|message| matches!(message, SurfaceMessage::Open(_))) else { unreachable!() };
+        pane
+    };
+    let post = |pane: &SurfaceRequest, text: Value| {
+        let SurfaceRequest { id, incarnation, revision, .. } = *pane;
+        let request = WorkbookRequest::SurfaceInput { id, incarnation, revision, input: SurfaceInput::Posted(text.to_string()) };
+        let answer = page.handle(Packet { envelope: Envelope::new(7, Message::WorkbookRequest(request)), bytes: None });
+        assert!(!matches!(answer.envelope.message, Message::Failure(_)), "{answer:?}");
+    };
+    let amount = |text: &str| {
+        program.session(|session| {
+            let at = CellKey::new(session.host().sheets()[0].id(), 1, 2).unwrap();
+            assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
+        });
+    };
+
+    program.enter(1, "Nuts");
+    amount("12");
+    program.settle();
+    let chart = show("HtmlPaneExample", "CHART.PANE");
+    post(&chart, json!({ "ready": true }));
+    wait("the page", &says("html:"));
+    post(&chart, json!({ "number": 1, "event": { "event": "message", "text": "\"start\"" } }));
+    wait("its first bar", &says("\"label\":\"Nuts\",\"value\":12"));
+    amount("30");
+    wait("the bar that follows its cell", &says("\"value\":30"));
+    post(&chart, json!({ "number": 2, "event": { "event": "message", "text": "\"0 45\"" } }));
+    wait("the bar after a drag", &says("\"value\":45"));
+    program.enter(2, "=B1*2");
+    program.settle();
+    assert_eq!(program.shown(2), "90");
+
+    let orders = show("OrderPane", "ORDER.PANE");
+    post(&orders, json!({ "ready": true }));
+    wait("the form", &says("Save order"));
 }

@@ -168,6 +168,7 @@ fn related(
     source: &str,
     names: &[String],
     charts_unread: bool,
+    links: bool,
     seen: &mut BTreeSet<String>,
 ) -> Option<&'static str> {
     let rels = package.relationships_of(Some(source))?;
@@ -185,7 +186,7 @@ fn related(
             _ => "a part of the file",
         };
         if relationship.mode == TargetMode::External || relationship.target.starts_with('#') {
-            if names_a_sheet(&without_percent(&plain(&relationship.target)), names) {
+            if (links || kind != "hyperlink") && names_a_sheet(&without_percent(&plain(&relationship.target)), names) {
                 return Some(what);
             }
             continue;
@@ -204,7 +205,7 @@ fn related(
                 _ => return Some(what),
             }
         }
-        if let Some(found) = related(package, part, names, charts_unread, seen) {
+        if let Some(found) = related(package, part, names, charts_unread, links, seen) {
             return Some(found);
         }
     }
@@ -212,13 +213,18 @@ fn related(
 }
 
 /// What on `sheet` names one of the sheets `names` and would keep the old name, in words.
-pub(crate) fn on_sheet(
-    package: &Package,
-    sheet: &LoadedSheet,
-    // Whether the sheet has formulas that the model doesn't hold.
-    unread_formulas: bool,
-    names: &[String],
-) -> Option<&'static str> {
+///
+/// `unread_formulas` is whether the sheet has formulas that the model doesn't hold.
+pub(crate) fn on_sheet(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: &[String]) -> Option<&'static str> {
+    naming(package, sheet, unread_formulas, names, false)
+}
+
+/// [`on_sheet`] for a move of cells on one of `names`, without links, extension lists and charts.
+pub(crate) fn to_cells(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: &[String]) -> Option<&'static str> {
+    naming(package, sheet, unread_formulas, names, true)
+}
+
+fn naming(package: &Package, sheet: &LoadedSheet, unread_formulas: bool, names: &[String], cells: bool) -> Option<&'static str> {
     let part = sheet.part().name();
     let unread_rules = sheet.conditional_formats().iter().any(|block| block.unread_container);
     let Ok(xml) = package.read_xml(part) else {
@@ -227,6 +233,7 @@ pub(crate) fn on_sheet(
     let kept = |name: &str| match name {
         "conditionalFormatting" => unread_rules,
         "sheetData" => unread_formulas,
+        "hyperlinks" | "extLst" if cells => false,
         name => !REWRITTEN.contains(&name),
     };
     match element_naming(&xml, names, kept) {
@@ -243,7 +250,7 @@ pub(crate) fn on_sheet(
         }
         Err(()) => return Some("a part of the file"),
     }
-    related(package, part, names, sheet.charts().unread != 0, &mut BTreeSet::new())
+    related(package, part, names, !cells && sheet.charts().unread != 0, !cells, &mut BTreeSet::new())
 }
 
 /// What outside the sheets names one of the sheets `names` and would keep the old name, in words.
@@ -252,7 +259,7 @@ pub(crate) fn in_workbook(package: &Package, workbook: &str, names: &[String]) -
         return Some("a part of the file");
     };
     match element_naming(&xml, names, |name| !matches!(name, "sheets" | "definedNames")) {
-        Ok(None) => related(package, workbook, names, false, &mut BTreeSet::new()),
+        Ok(None) => related(package, workbook, names, false, true, &mut BTreeSet::new()),
         _ => Some("a setting of the workbook"),
     }
 }

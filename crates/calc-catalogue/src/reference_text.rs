@@ -1,4 +1,5 @@
 //! Declaration data moved from the existing CalcFunc catalogue.
+use super::ContextFacility as Uses;
 use super::{FunctionId, Notation, Parameter, WorksheetDeclaration};
 use calc_value::CallableArityShape;
 /// Stable family code used by the entries in this fragment.
@@ -11,7 +12,7 @@ pub const INDIRECT: FunctionId = FunctionId::new(CODE, 1);
 /// Worksheet declarations in this family's member order.
 pub const ENTRIES: &[WorksheetDeclaration] = &[WorksheetDeclaration {
     localized_names: None,
-    context_facilities: Some(&[crate::ContextFacility::NumericMode, crate::ContextFacility::ReferenceText]),
+    context_facilities: Some(&[Uses::ReferenceText, Uses::NumberSeparators]),
     id: INDIRECT,
     spelling: "INDIRECT",
     notation: Notation::Call,

@@ -244,7 +244,7 @@ End Sub
 fn help_names_every_command_and_option() {
     let (_, code, text) = dnacalc(&["--help"]);
     assert_eq!(code, 0);
-    for word in ["recalc", "diff", "get", "set", "run", "--macro", "--macro-level", "--addin", "guarded", "--json", "--out"] {
+    for word in ["recalc", "diff", "get", "text", "set", "run", "--macro", "--macro-level", "--addin", "guarded", "--json", "--out"] {
         assert!(text.contains(word), "{word} in the help");
     }
 }
@@ -725,6 +725,35 @@ fn get_gives_formula_cached_and_calculated_values() {
     assert_eq!(a1["value"]["value"], -2.5);
     assert_eq!(a1["provenance"], "calculated");
     assert_eq!(report["cells"][1]["provenance"], "empty");
+}
+
+/// The lines `git diff` compares (dc-oknmw.2): what the file holds, with no calculation, and the module's code.
+#[test]
+fn text_shows_what_the_file_holds() {
+    let (_, code, text) = dnacalc(&["text", &inbook("dna-simple.xlsm")]);
+    assert_eq!(code, 0, "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "sheet Sheet1", "{text}");
+    assert!(lines.contains(&"Sheet1!A1 =SimpleNeg(2.5)\t-2.5"), "{text}");
+    assert!(lines.iter().any(|line| line.starts_with("module ")), "{text}");
+    assert!(lines.iter().any(|line| line.starts_with("  ") && line.contains("Function SimpleNeg")), "{text}");
+}
+
+#[test]
+fn text_gives_one_line_a_cell_and_changes_only_where_the_workbook_did() {
+    let (before, after) = (temp("text-before.xlsx"), temp("text-after.xlsx"));
+    let set = |from: &str, to: &str, entries: &[&str]| {
+        let (report, code, _) = dnacalc(&[&["set", from][..], entries, &["--out", to, "--json"]].concat());
+        assert!(code < 2, "{report}");
+    };
+    set(&inbook("dna-simple.xlsm"), &before, &["Z1", "2", "Z2", "=Z1*2", "Z3", "'12", "Z4", "=1/0", "Z5", "TRUE", "Z6", "one\ntwo"]);
+    set(&before, &after, &["Z1", "5"]);
+    let (old, new) = (dnacalc(&["text", &before]).2, dnacalc(&["text", &after]).2);
+    for line in ["Sheet1!Z1 2", "Sheet1!Z2 =Z1*2\t4", "Sheet1!Z3 \"12\"", "Sheet1!Z4 =1/0\t#DIV/0!", "Sheet1!Z5 TRUE", "Sheet1!Z6 \"one\\ntwo\""] {
+        assert!(old.lines().any(|held| held == line), "{line} in {old}");
+    }
+    let changed: Vec<(&str, &str)> = old.lines().zip(new.lines()).filter(|(old, new)| old != new).collect();
+    assert_eq!(changed, [("Sheet1!Z1 2", "Sheet1!Z1 5"), ("Sheet1!Z2 =Z1*2\t4", "Sheet1!Z2 =Z1*2\t10")]);
 }
 
 #[test]
@@ -2028,7 +2057,9 @@ fn cli_calculates_recompiled_excel_dna_and_xloil_python_addins() {
     // SAFETY: set before this process loads either add-in or starts a thread of its own for them.
     unsafe {
         std::env::set_var("PYTHONPATH", &package);
-        std::env::set_var("PYTHONEXECUTABLE", "/usr/bin/python3");
+        if std::env::var_os("PYTHONEXECUTABLE").is_none() {
+            std::env::set_var("PYTHONEXECUTABLE", "/usr/bin/python3");
+        }
     }
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../crates/calc-doc/tests/fixtures/reader_tolerance/array-inner-formula-control.xlsx");
@@ -2077,6 +2108,28 @@ fn cli_calculates_recompiled_excel_dna_and_xloil_python_addins() {
     assert_eq!(calculated("!Z2"), "Hello, Linux");
     assert_eq!(calculated("!Z3"), 5.0);
     assert_eq!(calculated("!Z4"), "Hello from Python, DNA");
+}
+
+/// Native-only: the folder that build-python.sh makes for authors: a Python file beside a copy of its .xll is an add-in,
+/// with nothing set in the environment.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the xlOil_Python Linux build: XLOIL_LINUX_BUILD"]
+fn a_python_file_in_the_xloil_folder_is_an_add_in() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    // A process of its own: an embedded Python starts once, with the environment of its first add-in.
+    let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+        .env_remove("PYTHONPATH")
+        .env_remove("PYTHONEXECUTABLE")
+        .args(["set", source.to_str().unwrap(), "Y1", "1", "Y2", "2", "Y3", "30"])
+        .args(["Z1", "=TRIMMED(Y1:Y3,0.34)", "Z2", "=GREET(\"DNA\")", "Z3", "=SUM(SCALED(Y1:Y3))", "--json"])
+        .args(["--macro-level", "unguarded", "--addin", kit.join("MyFunctions.xll").to_str().unwrap()])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&ran.stdout).unwrap();
+    let value = |at: usize| report["cells"][at]["value"]["value"].clone();
+    assert_eq!((value(3), value(4), value(5)), (2.0.into(), "Hello, DNA!".into(), 1.1.into()), "{report}");
 }
 
 /// U0.30 (dc-udmtf): an author binds cells from the command line, with no window and no source to read, and
@@ -2292,4 +2345,64 @@ fn print_goes_past_the_limits_of_the_preview() {
     let (report, code, text) = dnacalc(&["print", &long, "--out", &out, "--json"]);
     assert_eq!(code, 0, "{text}");
     assert!(count(&report, "pages") > 500, "{text}");
+}
+
+/// Native-only: compiles a C API add-in for Linux and runs its command by the program's own route.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_native_add_ins_command_writes_the_workbook_and_its_file() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let include = root.join("crates/calc-xll-abi/include");
+    let library = temp("page_xll.so");
+    let built = std::process::Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
+        .args(["-std=gnu11", "-shared", "-fPIC", "-fshort-wchar", "-pthread", "-I"])
+        .arg(&include)
+        .arg(root.join("apps/dna-calc-preview/tests/fixtures/page_xll.c"))
+        .arg(include.join("xlcall.c"))
+        .args(["-lm", "-ldl", "-o", &library])
+        .status()
+        .expect("a C compiler (cc) is required");
+    assert!(built.success());
+    let source = root.join("apps/dna-calc-preview/tests/fixtures/diff.xlsx");
+    let book = temp("commanded.xlsx");
+    let run = |command: &str, more: &[&str]| {
+        let args = [&["run", source.to_str().unwrap(), "--macro", command, "--addin", &library, "--macro-level", "unguarded", "--json"], more].concat();
+        dnacalc(&args)
+    };
+    let (report, code, text) = run("fillsquares", &["G3", "H1", "--out", &book]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(report["macro"], "FillSquares");
+    assert_eq!((&report["cells"][0]["value"]["value"], &report["cells"][1]["value"]["value"]), (&9.0.into(), &98.0.into()), "{report}");
+    let (report, _, text) = dnacalc(&["get", &book, "H1", "--addin", &library, "--macro-level", "unguarded", "--json"]);
+    assert_eq!(report["cells"][0]["value"]["value"], 98.0, "{text}");
+    let (_, code, text) = run("NoSuch", &[]);
+    assert!(code == 2 && text.contains("no add-in of --addin registered a command of that name"), "{text}");
+}
+
+/// Native-only: Excel-DNA's own samples, from the build that migration/exceldna-linux/samples makes. An asynchronous
+/// function, a clock and a command whose task writes later give their values to a command that then ends.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build with its samples: EXCELDNA_LINUX_BUILD"]
+fn cli_waits_for_what_recompiled_excel_dna_samples_answer_later() {
+    let samples = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD")).join("samples");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    let run = |command: &str, sample: &str, more: &[&str]| {
+        let addin = samples.join(sample).join(format!("bin/packed/{sample}.xll"));
+        let own = [command, source.to_str().unwrap(), "--addin", addin.to_str().unwrap(), "--macro-level", "unguarded", "--json"];
+        let (report, code, text) = dnacalc(&[&own, more].concat());
+        assert!(code <= 1, "{sample}: {text}");
+        report
+    };
+    let report = run("set", "AsyncHelloWorld", &["Z1", "=SayHelloAsync(\"DNA\")", "Z2", "=Z1&\"!\""]);
+    assert_eq!(report["cells"][1]["value"]["value"], "Hello DNA!", "{report}");
+    let report = run("set", "AsyncHelloWorld", &["Z1", "=SayHelloAsync(\"DNA\")", "--wait", "0"]);
+    assert_eq!(report["waiting"], 1, "{report}");
+    let report = run("set", "RtdClock-Rx", &["Z1", "=LEN(dnaRtdClock_Rx())"]);
+    assert_eq!(report["cells"][0]["value"]["value"], 8.0, "{report}");
+    let report = run("run", "AsyncAwaitMacro", &["--macro", "DumpDataSlowly", "A1", "--wait", "7"]);
+    assert!(report["cells"][0]["value"]["value"].as_str().is_some_and(|text| text.starts_with("> ")), "{report}");
+    // Visual Basic with Microsoft.Office.Interop.Excel's Application.
+    let report = run("run", "Registration.Sample.VisualBasic", &["--macro", "dnaDumpData", "A5"]);
+    assert_eq!(report["cells"][0]["value"]["value"], "Hello from the Registration sample add-in", "{report}");
 }

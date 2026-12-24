@@ -16,10 +16,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         Ok(())
     };
     [
-        ViewCommand::new(view, "grid.insert-checkboxes", "Insert Checkbox", &[], move |_| {
-            submit(selected_areas(session), "Checkbox", CheckboxChange::Insert)
-        })
-        .when("mode:ready && writable"),
+        dna_kit::edits::command(view, session, "grid.insert-checkboxes", "Insert Checkbox", &[]),
         ViewCommand::new(view, TOGGLE, "Tick or Clear Checkbox", &[], move |invocation| {
             let one: Option<Key> = serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a cell with a checkbox.")?;
             let at = one.or_else(|| session.active()).ok_or("Select a cell with a checkbox.")?;

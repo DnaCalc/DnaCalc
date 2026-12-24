@@ -470,6 +470,7 @@ fn classic_table() -> BuildResult {
     }
     let first = w.at(0, 2, 2);
     w.edits.push(WorkbookOp::SetTables(vec![Table {
+        sorted: vec![],
         id: 1,
         style: TableStyle::default(),
         filter: None,
@@ -639,6 +640,7 @@ fn sales_workbook(sheets: &[&str], price: &str) -> Result<Fixture, Box<dyn std::
     }
     let first = w.at(0, 1, 1);
     w.edits.push(WorkbookOp::SetTables(vec![Table {
+        sorted: vec![],
         id: 1,
         style: TableStyle::default(),
         filter: None,

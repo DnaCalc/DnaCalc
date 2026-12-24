@@ -1,0 +1,3 @@
+<DnaLibrary Name="HtmlPaneExample" RuntimeVersion="v6.0">
+  <ExternalLibrary Path="HtmlPaneExample.dll" LoadFromBytes="true" Pack="true" />
+</DnaLibrary>

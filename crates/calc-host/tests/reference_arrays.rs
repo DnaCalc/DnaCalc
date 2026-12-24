@@ -773,7 +773,8 @@ fn dc_b1l__each_consumer_reads_an_array_of_references_as_excel() {
 /// WEEKNUM with a return type outside 1-21 numbers weeks from the start the evaluation's last
 /// WEEKNUM or ISOWEEKNUM left, #NUM! with none (dc-amhpx; Excel 16.0.20527, Touchstone, cell-context
 /// family weeknum-pass, each case asked alone). Known only to a formula alone with WEEKNUM in its
-/// workbook; a second such formula leaves the state unknown, and the call is refused.
+/// workbook; a second such formula leaves the state unknown, and the call is refused. Within a formula
+/// EDATE and EOMONTH end the week start (sweep280 money r13 ED1 to ED5).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_amhpx__weeknum_reads_the_week_start_its_formula_left() {
@@ -785,6 +786,7 @@ fn dc_amhpx__weeknum_reads_the_week_start_its_formula_left() {
         ("=WEEKNUM(45000,13)&\"|\"&WEEKNUM(45000,30)", "Num"),
         ("=IFERROR(WEEKNUM(-1,2),0)&\"|\"&WEEKNUM(45000,30)", "Num"),
         ("=WEEKNUM(45000,30)&\"|\"&WEEKNUM(45000,2)", "not modelled"),
+        ("=0*WEEKNUM(43000,2)+0*EDATE(45000,1)+WEEKNUM(43000,30)", "Num"),
     ] {
         let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(calc_host::blank_package()));
         let mut session = HostSession::open(
@@ -804,8 +806,22 @@ fn dc_amhpx__weeknum_reads_the_week_start_its_formula_left() {
         });
         assert!(entered.accepted(), "{formula}");
         assert_eq!(shown(&session, b2), value, "{formula}");
-        // A second formula that may call WEEKNUM: the state is no longer known.
         let d4 = CellKey::new(sheet, 4, 4).unwrap();
+        // EDATE elsewhere only ends a week start, so the formula still begins with none. A function
+        // handed WEEKNUM by name calls it, so the state is no longer known.
+        if formula == "=WEEKNUM(45000,30)" {
+            for (beside, value) in [
+                ("=EDATE(45000,1)", "Num"),
+                ("=MAP({45000,45001},EOMONTH(45000,1),LAMBDA(a,b,a+b))", "Num"),
+                ("=MAP({45000,45001},WEEKNUM)", "not modelled"),
+            ] {
+                let enter = SkinIntent::EnterCell { at: d4, text: beside.to_owned() };
+                assert!(session.dispatch(enter).accepted(), "{beside}");
+                assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+                assert_eq!(shown(&session, b2), value, "{formula} beside {beside}");
+            }
+        }
+        // A second formula that may call WEEKNUM: the state is no longer known.
         assert!(
             session
                 .dispatch(SkinIntent::EnterCell {

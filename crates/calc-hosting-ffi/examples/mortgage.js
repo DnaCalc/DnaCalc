@@ -1,5 +1,5 @@
 // Excel's functions alone: a mortgage, and a price list looked up. The same as mortgage.c, mortgage.py and Mortgage/Program.cs.
-import { COUNTIF, PMT, TEXT, XLOOKUP } from "../js/functions.js";
+import { COUNTIF, PMT, TEXT, XLOOKUP } from "dnacalc/functions";
 
 console.log("payment:", PMT(0.0925 / 12, 240, -250_000).toFixed(2));
 

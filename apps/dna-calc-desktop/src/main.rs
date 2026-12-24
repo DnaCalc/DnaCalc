@@ -29,6 +29,8 @@ mod engine;
 mod fetch;
 mod agent_door;
 mod carrier;
+#[cfg(all(target_os = "linux", any(feature = "window", test)))]
+mod desktop_look;
 #[cfg(any(windows, feature = "window", test))]
 mod journal;
 mod file_import;
@@ -343,6 +345,11 @@ fn main() -> std::process::ExitCode {
         let args: Vec<String> = std::env::args().skip(1).collect();
         if args.first().map(String::as_str) == Some("--version") {
             println!("DNA Calc {}", env!("CARGO_PKG_VERSION"));
+            return std::process::ExitCode::SUCCESS;
+        }
+        #[cfg(target_os = "linux")]
+        if args.first().map(String::as_str) == Some("--desktop") {
+            print!("{}", app::describe_desktop());
             return std::process::ExitCode::SUCCESS;
         }
         match app::run(&args) {

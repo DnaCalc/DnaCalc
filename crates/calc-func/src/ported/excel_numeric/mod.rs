@@ -265,6 +265,7 @@ thread_local! {
 }
 
 fn answering() -> Option<ProcessorModel> {
+    crate::declared::uses(calc_catalogue::ContextFacility::NumericMode);
     ANSWERING.with(core::cell::Cell::get)
 }
 

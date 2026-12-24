@@ -488,6 +488,12 @@ pub struct SkinMove {
     pub selection: Option<Selection>,
 }
 
+/// The workbook before a paste, which Undo brings back when a table took in rows of it in the same step.
+pub struct BeforePaste {
+    model: Arc<calc_doc_model::ModelRoot>,
+    axis_edits: Vec<AxisEdit>,
+}
+
 enum SkinHistory {
     Single(calc_session_types::HistoryEntry),
     /// One entry whose edits show `sheet`, a sheet they insert or unhide, with these cells selected or those
@@ -757,7 +763,7 @@ impl HostSession {
         {
             return;
         }
-        self.cancel_calculation();
+        self.stop_calculation_for_new_context();
         if self.host.model.definitions().workbook_name() != Some(name) {
             self.file_location = None;
             self.host.set_file(None);
@@ -784,7 +790,7 @@ impl HostSession {
         }
         let name_start = full_name.rfind(['/', '\\']).map_or(0, |index| index + 1);
         let (folder, name) = full_name.split_at(name_start);
-        self.cancel_calculation();
+        self.stop_calculation_for_new_context();
         self.host.set_file(Some(calc_fml::WorkbookFile {
             folder: (!folder.is_empty()).then(|| folder.to_owned()),
             name: name.to_owned(),
@@ -824,7 +830,7 @@ impl HostSession {
         if self.host.application.as_ref() == Some(&application) {
             return;
         }
-        self.cancel_calculation();
+        self.stop_calculation_for_new_context();
         self.host.set_application(Some(application));
     }
 
@@ -893,8 +899,8 @@ impl HostSession {
 
     /// Opens a new session and assigns its file identity before its first calculation.
     ///
-    /// Rebinding on a file identity change cancels active work. A new session resumes
-    /// the workbook's own calculation mode, including deferral of what-if data tables.
+    /// The workbook's own calculation mode decides whether it calculates, including deferral of
+    /// what-if data tables.
     pub fn open_named(
         source: Arc<dyn PackageRead>,
         policy: &OpenPolicy,
@@ -904,7 +910,6 @@ impl HostSession {
         let mut session = Self::open(source, policy, options)?;
         let macro_enabled = session.host.model.definitions().macro_enabled();
         session.set_file_identity(name, macro_enabled);
-        session.host.calculation_cancelled = false;
         Ok(session)
     }
 
@@ -998,6 +1003,14 @@ impl HostSession {
         value: calc_doc_model::value::CalcValue,
     ) -> calc_engine::contract::AsyncDisposition {
         self.host.complete_async(token, value)
+    }
+
+    /// Drops the calculation in progress, whose formulas may read the name, folder or directory that is about to
+    /// change. It isn't the person's Cancel: under automatic calculation what is left to calculate still is.
+    fn stop_calculation_for_new_context(&mut self) {
+        let cancelled = self.host.calculation_cancelled;
+        self.cancel_calculation();
+        self.host.calculation_cancelled = cancelled;
     }
 
     /// Cancels scheduled or retained calculation and revokes its continuation handles.
@@ -1851,6 +1864,40 @@ impl HostSession {
         self.grow_table(entered, Some(entry), typed)
     }
 
+    /// The cells of `entered` outside the table it starts in, when they hold nothing: only then can the table take in
+    /// what is typed or pasted there.
+    pub fn blank_outside_table(&self, entered: GridArea) -> Option<Vec<GridArea>> {
+        let outside = crate::tables::outside(&self.host, entered);
+        (!outside.is_empty() && !self.any_filled(&outside)).then_some(outside)
+    }
+
+    /// Whether one of the cells of `areas` holds something.
+    pub fn any_filled(&self, areas: &[GridArea]) -> bool {
+        areas.iter().any(|area| self.host.model().cells(*area).into_iter().flatten().next().is_some())
+    }
+
+    /// Let the table that a paste or fill into `entered` started in take in the rows it reached below the last one.
+    /// They are part of that paste's step in the history, whose workbook before it was `before`.
+    pub fn join_pasted_rows(
+        &mut self,
+        entered: GridArea,
+        before: BeforePaste,
+        entry: calc_session_types::HistoryEntry,
+        typed: &mut IntentReceipt,
+    ) -> Option<IntentReceipt> {
+        let edits = crate::tables::auto_expansion(&self.host, entered, true)?;
+        let done = self.follow_entry(edits, Some(entry), typed);
+        if done.accepted() {
+            self.history.join_last(before.model, before.axis_edits);
+        }
+        Some(done)
+    }
+
+    /// The workbook as it is now, for [`Self::join_pasted_rows`].
+    pub fn before_paste(&self) -> BeforePaste {
+        BeforePaste { model: self.host.model.clone(), axis_edits: self.host.axis_edits.clone() }
+    }
+
     /// Fill the table column of `at` with the formula just entered there, where Excel does. It is a step of its own in
     /// the history, told by `entry`, so that undoing it leaves the entry.
     pub fn dispatch_column_fill(
@@ -1889,7 +1936,7 @@ impl HostSession {
         // A new column takes its name from what its header cell shows, so a formula typed there is calculated first
         // (dc-v3ikr.13).
         let top = entered.first();
-        if crate::tables::beside(&self.host, entered).is_some_and(|(table, _)| table.area.first().row() == top.row()) {
+        if crate::tables::beside(&self.host, entered, false).is_some_and(|(table, _)| table.area.first().row() == top.row()) {
             let waits = |host: &HostState| (top.column()..=entered.last().column())
                 .filter_map(|column| CellKey::new(top.sheet(), top.row(), column).ok())
                 .any(|at| matches!(host.model().cell(at), Some(calc_doc_model::CellInput::Formula(_))) && host.engine.result(at).is_none());
@@ -1900,7 +1947,7 @@ impl HostSession {
                 self.recalculate(typed);
             }
         }
-        let edits = crate::tables::auto_expansion(&self.host, entered)?;
+        let edits = crate::tables::auto_expansion(&self.host, entered, false)?;
         Some(self.follow_entry(edits, entry, typed))
     }
 
