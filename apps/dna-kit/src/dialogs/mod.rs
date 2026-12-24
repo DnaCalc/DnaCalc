@@ -50,7 +50,6 @@ pub mod pivot_filter;
 pub mod pivot_sort;
 pub mod pivot_field;
 pub mod pivot_value;
-pub mod number_format;
 pub mod page_setup;
 pub(crate) mod paste_name;
 pub mod sparklines;
@@ -60,6 +59,7 @@ pub mod review;
 pub mod sheet_tabs;
 pub mod zoom;
 
+pub use dna_skin_runtime::number_format;
 use crate::dialog::Family;
 use crate::{Session, ViewCommand, name_manager, paste_special, scenario_manager, sort_dialog};
 use calc_skin::{address::parse_address, grid::{Area, Key}};

@@ -60,6 +60,8 @@ pub use dna_skin_runtime::client::{DRAWING_BUDGET, EditSession, EditSurface, PAG
 pub use dna_skin_runtime::commands::{self, InputMode, Invocation, KeyInput};
 /// The command surface of an Office build as data: tabs, groups, key tips and Office identifiers.
 pub use dna_skin_runtime::ribbon;
+/// What the commands do that are one edit of the selection, for every window.
+pub use dna_skin_runtime::{edits, totals};
 
 use calc_skin::{
     ARRAY_PAGE_COLUMNS, ARRAY_PAGE_ROWS, ArrayPosition, FormulaPort, Provenance, RawValue, Shown,
