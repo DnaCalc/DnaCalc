@@ -34,9 +34,19 @@ pub struct Deployment {
     pub locked: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bundled_views: Vec<ViewManifest>,
+    /// The views DNA Calc's own code registers, each as a document of what it is as it came. No file states
+    /// them: the window fills them in. The window runs its code for such a view until the person changes it;
+    /// then their version stands in its place, and Undo customization brings the code's back.
+    #[serde(skip)]
+    pub built_in: Vec<ViewManifest>,
 }
 
 impl Deployment {
+    /// Every view that came with the installation or with DNA Calc and that a person may change in place.
+    pub fn came(&self) -> impl Iterator<Item = &ViewManifest> {
+        self.bundled_views.iter().chain(&self.built_in)
+    }
+
     pub fn parse(source: &str) -> Result<Self, String> {
         let deployment: Self = strict::read(source).map_err(|fault| fault.to_string())?;
         let mut faults = Vec::new();
@@ -305,9 +315,9 @@ impl WindowArrangement {
 /// Keeps a view in the settings. Under the ID of a view that came with the installation it is the person's
 /// version of that view, and a version equal to the one that came is none. Any other is a view of their own.
 pub fn keep_view(workspace: &mut Workspace, view: ViewManifest, deployment: Option<&Deployment>) {
-    let came = deployment.map_or(&[][..], |given| &given.bundled_views);
+    let came: Vec<ViewManifest> = deployment.into_iter().flat_map(Deployment::came).cloned().collect();
     if came.iter().any(|held| held.id == view.id) {
-        if let Ok(factory) = crate::factory::Factory::new(came.to_vec()) {
+        if let Ok(factory) = crate::factory::Factory::new(came) {
             let _ = factory.change(workspace, view);
         }
         return;
@@ -322,7 +332,7 @@ pub fn keep_view(workspace: &mut Workspace, view: ViewManifest, deployment: Opti
 /// from the start. It names no arrangement, so the window is arranged as without it.
 pub fn product() -> Deployment {
     let retro = crate::starters::Starter::Retro.view(ViewId(crate::skin::RETRO_VIEW.into()));
-    Deployment { schema: DeploymentSchema::V1, revision: "dna-calc".into(), arrangement: None, locked: false, bundled_views: vec![retro] }
+    Deployment { schema: DeploymentSchema::V1, revision: "dna-calc".into(), arrangement: None, locked: false, bundled_views: vec![retro], built_in: Vec::new() }
 }
 
 /// The view documents a window knows: the installation's, then the person's. A person's view cannot take the
@@ -337,6 +347,12 @@ fn documents<'a>(deployment: Option<&'a Deployment>, workspace: Option<&'a Works
                 *view = &theirs.view;
             }
         }
+        // A view of DNA Calc's own code is a document here only where the person changed it.
+        for came in deployment.into_iter().flat_map(|given| &given.built_in) {
+            if let Some(theirs) = workspace.and_then(|own| own.changed.iter().find(|changed| changed.view.id == came.id)) {
+                views.push(&theirs.view);
+            }
+        }
         for view in workspace.into_iter().flat_map(|own| &own.views) {
             if views.iter().any(|known| known.id == view.id) {
                 notes.push(format!("{} · The installation has a view with this ID, so yours is not offered", view.id.0));
@@ -348,7 +364,12 @@ fn documents<'a>(deployment: Option<&'a Deployment>, workspace: Option<&'a Works
     views
 }
 
-fn stages(registered: &Registered<'_>, documents: &[&ViewManifest], mut fault: impl FnMut(&ViewManifest, String)) -> Vec<InstalledStage> {
+fn stages(
+    registered: &Registered<'_>,
+    deployment: Option<&Deployment>,
+    documents: &[&ViewManifest],
+    mut fault: impl FnMut(&ViewManifest, String),
+) -> Vec<InstalledStage> {
     let built_in = registered.stages.iter().map(|id| InstalledStage {
         id: id.clone(),
         // A stage that Default does not name is offered after the ones it does.
@@ -358,7 +379,15 @@ fn stages(registered: &Registered<'_>, documents: &[&ViewManifest], mut fault: i
     let mut stages: Vec<_> = built_in.collect();
     for view in documents {
         if stages.iter().any(|stage| stage.id == view.id) {
-            fault(view, "A built-in view has this ID".into());
+            // The person's version of one of DNA Calc's own views opens in that view's place in the list. One
+            // that does not open leaves the view as it came.
+            if deployment.is_some_and(|given| given.built_in.iter().any(|came| came.id == view.id)) {
+                if let Err(reason) = (registered.custom)(view) {
+                    fault(view, format!("{reason}. It is shown as it came."));
+                }
+            } else {
+                fault(view, "A built-in view has this ID".into());
+            }
             continue;
         }
         let opens = (registered.custom)(view);
@@ -377,7 +406,7 @@ pub fn resolve(deployment: Option<&Deployment>, workspace: Option<&Workspace>, r
     let mut notes = Vec::new();
     let locked = deployment.is_some_and(|given| given.locked);
     let documents = documents(deployment, workspace, &mut notes);
-    let stages = stages(registered, &documents, |view, reason| notes.push(format!("{} · {reason}", view.id.0)));
+    let stages = stages(registered, deployment, &documents, |view, reason| notes.push(format!("{} · {reason}", view.id.0)));
     let given = deployment.and_then(|given| given.arrangement.as_ref().map(|arrangement| (given, arrangement)));
     let own = workspace.and_then(|own| own.arrangement.as_ref().map(|arrangement| (own, arrangement)));
     let (source, arrangement) = match (given, own) {
@@ -412,7 +441,7 @@ pub fn refused(reason: String) -> WindowArrangement {
 pub fn check(workspace: &Workspace, deployment: Option<&Deployment>, registered: &Registered<'_>) -> Result<(), String> {
     let mut faults = repeated(&workspace.views, "views");
     if let Some(arrangement) = &workspace.arrangement {
-        let stages = stages(registered, &documents(deployment, Some(workspace), &mut Vec::new()), |_, _| {});
+        let stages = stages(registered, deployment, &documents(deployment, Some(workspace), &mut Vec::new()), |_, _| {});
         if let Err(issues) = check_arrangement(arrangement, &Installation { stages: &stages, tools: registered.tools, locked: false }) {
             faults.extend(issues.iter().map(|issue| format!("arrangement.{issue}")));
         }

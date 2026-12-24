@@ -1,7 +1,7 @@
 //! A form that a command of a C API add-in shows in a task pane (`xlDnaPane`), over packets.
 
 use calc_host::c_api_macros::MacroWorkbook;
-use calc_host::value::{CalcArray, CalcValue, ExcelText};
+use calc_host::value::{CalcArray, CalcValue, CellKey, ExcelText, GridArea};
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_macro_security::MacroPolicy;
 use calc_skin::*;
@@ -14,6 +14,13 @@ use std::sync::Arc;
 
 fn text(text: &str) -> CalcValue {
     CalcValue::text(ExcelText::from_interop_assignment(text))
+}
+
+/// The rows of an answer of `xlDnaObject`: a word and what is beside it.
+fn ask(workbook: &dyn MacroWorkbook, operands: &[CalcValue]) -> Vec<(String, CalcValue)> {
+    let answer = workbook.object(operands);
+    let rows: Vec<_> = answer.as_array().unwrap().iter_row_major().cloned().collect();
+    rows.chunks(2).map(|row| (row[0].as_text().map_or_else(String::new, |word| word.to_string_lossy()), row[1].clone())).collect()
 }
 
 /// An add-in with a form that says what the person did last.
@@ -32,13 +39,67 @@ impl Addin<'_> {
                 let pieces = vec![vec![text("{\"first\":")], vec![text("true}")]];
                 show(CalcValue::array(CalcArray::from_rows(pieces).unwrap()));
             }
+            "LOOK" => {
+                // xlfActiveCell, xlfSelection and xlfGetCell
+                let (active_cell, selected, get_cell) = (94, 95, 185);
+                let look = |function, operands: &[CalcValue]| workbook.look(function, operands).unwrap();
+                let selection = look(selected, &[]);
+                let area = selection.as_reference().unwrap().areas()[0];
+                let active = look(active_cell, &[]).as_reference().unwrap().areas()[0].first();
+                self.seen.push(format!("{} cells from {}, {}", area.cell_count(), area.first().row(), active.column()));
+                workbook.set(selection.as_reference().unwrap(), Some(&CalcValue::number(1.))).unwrap();
+                assert_eq!(look(get_cell, &[CalcValue::number(48.), selection]), CalcValue::logical(false));
+            }
+            "PAGE" => {
+                show(text("html:<p>Orders</p>"));
+            }
+            "SAY" => {
+                show(text("message:\"hello\""));
+            }
             "CLOSE" => {
                 show(text(""));
             }
+            "LISTEN" | "QUIET" | "WRONG" => {
+                let call = |target: f64, member: &str, how: &str, argument: &str| {
+                    ask(workbook, &[CalcValue::number(target), text(member), text(how), text(""), text(argument)])
+                };
+                let (class, sheet) = call(0., "Worksheets", "get", "Sheet1").remove(0);
+                assert_eq!(class, "o:Worksheet");
+                let heard = match command {
+                    "LISTEN" => "HEARD",
+                    "WRONG" => "NOBODY",
+                    _ => "",
+                };
+                for (target, event) in [(0., "SheetChange"), (0., "SheetCalculate"), (sheet.as_number().unwrap(), "Change")] {
+                    // The sheet has another number each time, so that only the Application falls silent.
+                    assert_eq!(call(target, event, "listen", heard)[0].0, "v");
+                }
+                let refused = call(0., "WorkbookBeforeClose", "listen", "HEARD").remove(0);
+                assert_eq!(refused, ("x".into(), CalcValue::number(1004.)));
+            }
+            "HEARD" => loop {
+                let none = || text("");
+                let mut told = ask(workbook, &[CalcValue::number(0.), none(), text("event"), none()]).into_iter();
+                let (kind, source) = told.next().unwrap();
+                if kind == "n" {
+                    break;
+                }
+                let source = if source.as_number() == Some(0.) { "Application" } else { "Worksheet" };
+                let mut line = format!("{source}.{}", told.next().unwrap().0);
+                for (class, object) in told {
+                    let member = if class == "o:Range" { "Address" } else { "Name" };
+                    let name = ask(workbook, &[object, text(member), text("get"), none()]).remove(0).1;
+                    line += &format!(" {}", name.as_text().unwrap().to_string_lossy());
+                }
+                self.seen.push(line);
+            },
             _ => {
-                let event = workbook.pane(&[text("Orders")]).unwrap().as_text().unwrap().to_string_lossy();
+                let event = workbook.pane(&[text("Orders")]).unwrap();
+                let whole = |event: &CalcValue| event.as_text().unwrap().to_string_lossy();
+                // One that is longer than the longest text comes in pieces, like a long form.
+                let event = event.as_array().map_or_else(|| whole(&event), |pieces| pieces.iter_row_major().map(whole).collect());
                 if !event.contains("closed") {
-                    show(text(&format!("after {event}")));
+                    show(text(&format!("after {}", if event.len() < 100 { event.as_str() } else { "long" })));
                 }
                 self.seen.push(event);
             }
@@ -51,10 +112,11 @@ impl AddinProvider for Addin<'_> {
         Ok(None)
     }
     fn load(&mut self, _: AddinLoad<'_>) -> AddinLoaded {
-        let commands = ["SHOW", "TOLD", "CLOSE"].map(str::to_owned).to_vec();
+        let commands = ["SHOW", "TOLD", "CLOSE", "PAGE", "SAY", "LOOK", "LISTEN", "QUIET", "HEARD", "WRONG"].map(str::to_owned).to_vec();
         AddinLoaded::Loaded { features: AddinFeatures { commands, ..Default::default() }, notes: Vec::new() }
     }
     fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded {
+        self.macros.forget(&addin.id);
         self.host.unload_provider(&addin.id);
         AddinUnloaded::Unloaded { notes: Vec::new() }
     }
@@ -89,7 +151,9 @@ fn posted(page: &Connection) -> Vec<Value> {
 #[test]
 fn a_command_shows_a_form_and_hears_what_the_person_does_in_it() {
     let source = Arc::new(MemorySource::new(blank_package()));
-    let host = SkinHost::new(HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap());
+    let session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let host = SkinHost::new(session);
     let desk = AddinDesk::new(vec![AddinRoute { kind: AddinKind::Xll, way: AddinWay::Send }]);
     host.offer_addins(desk.clone());
     let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
@@ -124,13 +188,56 @@ fn a_command_shows_a_form_and_hears_what_the_person_does_in_it() {
     serve(&desk);
     serve(&desk);
     assert_eq!(posted(&page), [json!({ "form": "after a", "seen": 1 }), json!({ "form": "after {\"b\":1}", "seen": 2 })]);
+    let long = "b".repeat(40_000);
+    post(json!({ "number": 3, "event": long }));
+    serve(&desk);
+    assert_eq!(posted(&page), [json!({ "form": "after long", "seen": 3 })]);
     // The page starts again, and so do its numbers.
     post(json!({ "ready": true }));
-    assert_eq!(posted(&page), [json!({ "form": "after {\"b\":1}", "seen": 0 })]);
+    assert_eq!(posted(&page), [json!({ "form": "after long", "seen": 0 })]);
+
+    // A web page is kept for a page that starts again, and what is said to it is not.
+    run("PAGE");
+    run("SAY");
+    serve(&desk);
+    serve(&desk);
+    post(json!({ "ready": true }));
+    let page_form = json!({ "form": "html:<p>Orders</p>", "seen": 0 });
+    assert_eq!(posted(&page), [page_form, json!({ "form": "message:\"hello\"", "seen": 0 }), json!({ "form": "html:<p>Orders</p>", "seen": 0 })]);
 
     run("CLOSE");
     serve(&desk);
+    // Nothing shows the page any more.
+    run("SAY");
+    serve(&desk);
     assert!(matches!(surfaces(&page).as_slice(), [SurfaceMessage::Cancel { .. }]));
+    // A command sees what the person has selected.
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    let areas = vec![grid::Area::of(GridArea::new(at(2, 2), at(4, 3)).unwrap())];
+    let select = Target::Source(SourceRef::Cells { sheet: grid::Sheet::of(sheet), areas });
+    assert!(!matches!(send(&page, WorkbookRequest::Navigate(select)), Message::Failure(_)));
+    host.with_session(SelectionCause::Open, |session| {
+        assert!(session.dispatch(calc_host::SkinIntent::EnterCell { at: at(1, 1), text: "5".into() }).accepted());
+    });
+    run("LOOK");
+    serve(&desk);
+    // Undo takes back what the add-in wrote, then what the person had written before it.
+    let shown = || {
+        host.with_session(SelectionCause::Open, |session| {
+            [at(1, 1), at(2, 2), at(4, 3)].map(|at| session.host().model().cell(at).is_some())
+        })
+    };
+    assert_eq!(shown(), [true, true, true]);
+    for (operation, expected) in [
+        (Operation::Undo, [true, false, false]),
+        (Operation::Redo, [true, true, true]),
+        (Operation::Undo, [true, false, false]),
+        (Operation::Undo, [false, false, false]),
+    ] {
+        let answer = send(&page, WorkbookRequest::Run(operation));
+        assert!(!matches!(answer, Message::Failure(_)), "{answer:?}");
+        assert_eq!(shown(), expected);
+    }
     // The person closes the next one, and the add-in hears it.
     run("SHOW");
     serve(&desk);
@@ -139,5 +246,87 @@ fn a_command_shows_a_form_and_hears_what_the_person_does_in_it() {
     let closed = WorkbookRequest::SurfaceInput { id: *id, incarnation: *incarnation, revision: *revision, input: SurfaceInput::Closed };
     assert_eq!(send(&page, closed), accepted);
     serve(&desk);
-    assert_eq!(seen, ["a", "{\"b\":1}", "{\"event\":\"closed\"}"]);
+    assert_eq!(seen, ["a", "{\"b\":1}", long.as_str(), "6 cells from 2, 2", "{\"event\":\"closed\"}"]);
+}
+
+#[test]
+fn an_add_in_hears_that_cells_changed() {
+    let source = Arc::new(MemorySource::new(blank_package()));
+    let options = HostOptions { calc_mode: Some(calc_host::CalcMode::Automatic), ..HostOptions::default() };
+    let session = HostSession::open(source, &OpenPolicy::default(), options).unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let host = SkinHost::new(session);
+    let desk = AddinDesk::new(vec![AddinRoute { kind: AddinKind::Xll, way: AddinWay::Send }]);
+    host.offer_addins(desk.clone());
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
+    let operation = |operation| {
+        let answer = send(&page, WorkbookRequest::Run(operation));
+        assert!(!matches!(answer, Message::Failure(_)), "{answer:?}");
+        while host.has_pending_calculation() {
+            host.advance();
+        }
+    };
+    operation(Operation::SetMacroSecurity(MacroSecurity::Guarded));
+    let enter = |row, text: &str| {
+        host.with_session(SelectionCause::Open, |session| {
+            let at = CellKey::new(sheet, row, 1).unwrap();
+            assert!(session.dispatch(calc_host::SkinIntent::EnterCell { at, text: text.into() }).accepted());
+        });
+        while host.has_pending_calculation() {
+            host.advance();
+        }
+    };
+
+    let macros = AddinMacros::default();
+    let serve = || {
+        let mut seen = Vec::new();
+        macros.tell_events(&host, &desk);
+        while desk.waits() {
+            desk.serve(&mut Addin { host: &host, macros: &macros, seen: &mut seen });
+            assert_eq!(desk.list().addins[0].error, None);
+            macros.tell_events(&host, &desk);
+        }
+        seen
+    };
+    desk.offer("Orders.wasm".into(), b"\0asm".to_vec(), MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
+    let id = || "page:orders.wasm".to_owned();
+    serve();
+    enter(1, "5");
+    enter(2, "=A1*2");
+    // A command that isn't there can't hear anything, and the person sees why.
+    desk.ask_run(id(), "WRONG".into(), host.workbook()).unwrap();
+    serve();
+    enter(1, "3");
+    assert!(serve().is_empty());
+    assert!(desk.list().addins[0].error.as_ref().unwrap().contains("NOBODY"));
+
+    desk.ask_run(id(), "LISTEN".into(), host.workbook()).unwrap();
+    assert_eq!(serve(), Vec::<String>::new(), "it hears nothing of what was before");
+
+    let changed = ["Application.SheetCalculate Sheet1", "Worksheet.Change $A$1", "Application.SheetChange Sheet1 $A$1"];
+    enter(1, "6");
+    assert_eq!(serve(), changed);
+    // Hearing it is no step of the history: Undo and Redo still find the person's own.
+    operation(Operation::Undo);
+    assert_eq!(serve(), changed);
+    operation(Operation::Redo);
+    assert_eq!(serve(), changed);
+
+    // A calculation that waits to be told is told once.
+    enter(1, "7");
+    enter(3, "8");
+    enter(1, "9");
+    let heard = serve();
+    assert_eq!(heard.iter().filter(|line| line.contains("Calculate")).count(), 1, "{heard:?}");
+    assert_eq!(heard.iter().filter(|line| line.contains("SheetChange")).count(), 3, "{heard:?}");
+
+    desk.ask_run(id(), "QUIET".into(), host.workbook()).unwrap();
+    serve();
+    enter(1, "1");
+    assert_eq!(serve(), ["Worksheet.Change $A$1"]);
+    desk.ask(AddinCommand::Unload { id: id() }, MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
+    serve();
+    enter(1, "2");
+    assert!(!desk.waits() && serve().is_empty());
 }

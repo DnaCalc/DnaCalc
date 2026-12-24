@@ -145,6 +145,12 @@ fn column_entries(
     use_validation: bool,
     meter: &mut QueryWork,
 ) -> Result<query::ColumnEntryChoices, Refusal> {
+    if use_validation && let Some((functions, chosen)) = calc_host::total_choices(host, at) {
+        let functions = functions.into_iter().map(|(name, formula)| (name.to_owned(), formula)).collect();
+        let totals = Some(query::TotalChoices { functions, chosen: chosen.map(|chosen| chosen as u32) });
+        meter.charge_bytes(&totals)?;
+        return Ok(query::ColumnEntryChoices { validation: false, typed: true, entries: Vec::new(), filter: None, totals });
+    }
     if use_validation && host.validation(at).is_some_and(|rule| rule.dropdown) {
         let mut entries = Vec::new();
         for value in host.validation_list(at).unwrap_or_default() {
@@ -156,7 +162,7 @@ fn column_entries(
             }
         }
         return Ok(query::ColumnEntryChoices {
-            validation: true, typed: host.validation_list_is_typed(at), entries, filter: None,
+            validation: true, typed: host.validation_list_is_typed(at), entries, filter: None, totals: None,
         });
     }
 
@@ -164,7 +170,7 @@ fn column_entries(
         batch::may_filter(host, at, false)?;
         meter.work(u64::from(area.row_count() - 1), 0, 0)?;
         let filter = crate::column_filter::choices(host, at, meter)?;
-        return Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: Vec::new(), filter: Some(filter) });
+        return Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: Vec::new(), filter: Some(filter), totals: None });
     }
 
     let area = calc_host::adjacent_column_area(host, at);
@@ -187,7 +193,7 @@ fn column_entries(
             }
         }
     }
-    Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: entries.into_values().collect(), filter: None })
+    Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: entries.into_values().collect(), filter: None, totals: None })
 }
 
 fn pivot_items(
@@ -244,6 +250,7 @@ fn pivot_detail(host: &HostState, at: CellKey, meter: &mut QueryWork) -> Result<
             borders: Default::default(),
             wrap_width: None,
             icon: false,
+            arrow: None,
         }).collect(),
     };
     let headers = detail.columns.iter().zip(1..).map(|(name, band)| (band, name.clone())).collect();
@@ -676,7 +683,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::ResolveBound { .. } => authored || presentation,
         WorkbookQuery::ConsistentBindings { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::BoundInput { .. } => authored || presentation || recalculated,
-        WorkbookQuery::Summary => authored || presentation,
+        // A program can choose the processor, which only calculates.
+        WorkbookQuery::Summary => authored || presentation || recalculated,
         WorkbookQuery::CloseSummary | WorkbookQuery::History => authored || presentation,
         WorkbookQuery::Proposals | WorkbookQuery::AgentChat => false,
         WorkbookQuery::Census { .. } | WorkbookQuery::Issues { .. } => {
@@ -753,6 +761,26 @@ fn calculation_intersects(state: &State, prior: CalcGeneration, area: GridArea) 
         next += 1;
     }
     next != state.stamp().calc.0 + 1
+}
+
+pub(crate) fn own_processor(chosen: calc_skin::Processor) -> calc_func::Processor {
+    match chosen {
+        calc_skin::Processor::This => calc_func::Processor::This,
+        calc_skin::Processor::Intel => calc_func::Processor::Intel,
+        calc_skin::Processor::Amd => calc_func::Processor::Amd,
+    }
+}
+
+fn processor(state: &State) -> calc_skin::ProcessorFacts {
+    use calc_func::Processor as Own;
+    calc_skin::ProcessorFacts {
+        in_use: match state.runtime.processor() {
+            Own::Intel => calc_skin::Processor::Intel,
+            Own::Amd => calc_skin::Processor::Amd,
+            Own::This | Own::Default => calc_skin::Processor::This,
+        },
+        this_available: Own::This.numeric_mode().is_ok(),
+    }
 }
 
 pub(crate) fn footprint(state: &State, query: &WorkbookQuery) -> Option<GridArea> {
@@ -1623,6 +1651,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_host::CalcMode::AutomaticExceptTables => calc_skin::CalculationMode::ExceptTables,
                     calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
                 }),
+                processor: Some(processor(state)),
                 edited: stamp.model != state.saved_at.model,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
@@ -2663,11 +2692,23 @@ fn geometry_with_plan(
         pivot_arrows: calc_host::pivot_arrows(host, id).into_iter().map(|arrow| Key::of(arrow.at)).collect(),
         table_bounds,
         tables: table_facts,
+        entry_lists: entry_lists(definitions, id),
         row_groups: outline_bands(definitions, id, calc_doc_model::Axis::Rows),
         column_groups: outline_bands(definitions, id, calc_doc_model::Axis::Columns),
         summary_above: !definitions.axis_layouts().summary_after(id, calc_doc_model::Axis::Rows),
         summary_left: !definitions.axis_layouts().summary_after(id, calc_doc_model::Axis::Columns),
     }
+}
+
+fn entry_lists(definitions: &calc_doc_model::Definitions, sheet: calc_host::value::SheetId) -> Vec<Area> {
+    let Sheet(slot, generation) = Sheet::of(sheet);
+    let area = |(top, left, bottom, right): (u32, u32, u32, u32)| Area(Key(slot, generation, top, left), Key(slot, generation, bottom, right));
+    let lists = definitions.validations(sheet).iter().filter(|rule| rule.kind == "list" && rule.in_cell_dropdown);
+    let totals = definitions.tables().iter().filter(|table| table.sheet == sheet && table.totals_rows > 0);
+    lists.flat_map(|rule| rule.areas.iter().copied().map(area)).chain(totals.map(|table| {
+        let Area(first, last) = Area::of(table.area);
+        Area(Key(first.0, first.1, last.2, first.3), last)
+    })).collect()
 }
 
 fn outline_bands(
@@ -2716,9 +2757,9 @@ fn fit_contents(
     }));
     let visible = |at: CellKey| metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
     let normal_line = geometry.normal_face.as_ref().map_or(20., calc_skin::CellFace::line);
+    let merges = host.merged_areas(sheet);
     let keys = if automatic {
-        // This is a read, including on protected sheets. Skip the merged cells themselves,
-        // not an unrelated wrapped row elsewhere in the workbook.
+        // This is a read, including on protected sheets.
         let mut keys = Vec::new();
         let formats = host.styles();
         // A row also grows to hold a font larger than the Normal style's.
@@ -2729,13 +2770,12 @@ fn fit_contents(
         {
             let stored: BTreeSet<_> = geometry.rows.iter()
                 .filter_map(|&(row, height, _)| height.map(|_| row)).collect();
-            let merges = host.merged_areas(sheet);
             for (at, _) in host.model().sheet_cells(sheet).into_iter().flatten() {
                 meter.work(1, 0, 0)?;
                 if !stored.contains(&at.row()) && visible(at)
                     && (host.cell_alignment(at).is_some_and(|alignment| alignment.wrap_text)
                         || larger.get(host.cell_style(at) as usize) == Some(&true))
-                    && !merges.iter().any(|area| area.contains(at))
+                    && merges.iter().find(|merge| merge.contains(at)).is_none_or(|merge| calc_host::merge_counts(*merge, at, true))
                 {
                     keys.push(at);
                 }
@@ -2755,11 +2795,16 @@ fn fit_contents(
     let mut samples = Vec::new();
     for projected in projection.cells() {
         let at = projected.at();
-        let cell = show_cell(state, projected);
+        let mut cell = show_cell(state, projected);
         if cell.text.is_empty() {
             continue;
         }
-        let wrap = rows && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
+        // Merged cells give their row one line's height, whether they wrap or hold several lines (dc-l3q7i).
+        let merged = rows && merges.iter().any(|merge| merge.contains(at));
+        if merged {
+            cell.text = cell.text.replace(['\r', '\n'], " ");
+        }
+        let wrap = rows && !merged && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
         if automatic && !wrap && !cell.face.as_ref().is_some_and(|face| face.line() > normal_line) {
             continue;
         }
@@ -2770,10 +2815,7 @@ fn fit_contents(
                 || alignment.indent.as_deref().is_some_and(|indent| indent != "0")
                 || matches!(alignment.horizontal.as_deref(), Some("fill" | "justify" | "distributed"))
         });
-        let filter_header = geometry.auto_filter_areas.iter().any(|Area(first, last)| {
-            first.2 == at.row() && (first.3..=last.3).contains(&at.column())
-        });
-        if aligned || filter_header || (!wrap && cell.text.contains('\n'))
+        if aligned || (!wrap && cell.text.contains('\n'))
             || crate::cell_format::has_unmeasured_font(host, cell.style)
             || matches!(cell.shown.value, RawValue::Other { .. })
             || look.as_ref().is_some_and(|look| {
@@ -2786,6 +2828,16 @@ fn fit_contents(
             }
             return Err(unsupported(&format!("{label} for this cell's display format")));
         }
+        // Excel 16.0 widens a header with a filter arrow by 12 points, a centred one by 24, and covers the end of one
+        // at the right (dc-l3q7i).
+        let arrow = calc_host::filter_header_area(host, at).and_then(|_| {
+            let horizontal = host.cell_alignment(at).and_then(|alignment| alignment.horizontal.clone());
+            match (horizontal.as_deref().unwrap_or("general"), &cell.shown.value) {
+                ("right", _) | ("general", RawValue::Number { .. }) => None,
+                ("center" | "centerContinuous", _) | ("general", RawValue::Logical(_) | RawValue::Error(_)) => Some(32),
+                _ => Some(16),
+            }
+        });
         let sample = AutoFitSample {
             band: if rows { at.row() } else { at.column() },
             text: cell.text,
@@ -2794,6 +2846,7 @@ fn fit_contents(
             borders: cell.borders,
             wrap_width: wrap.then(|| metrics.width(at.column())),
             icon: !rows && look.is_some_and(|look| look.icon.is_some()),
+            arrow: if rows { None } else { arrow },
         };
         meter.charge_bytes(&sample)?;
         samples.push(sample);

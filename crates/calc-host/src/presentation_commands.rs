@@ -221,7 +221,7 @@ pub fn prepare_notebook_order(
     Ok(Some(SkinIntent::Edit { edits }))
 }
 /// Collect distinct occupied cells accepted by `visible` for AutoFit measurement.
-/// Returns an error for an unavailable or protected sheet, intersecting merges,
+/// Merged cells count as [`merge_counts`] says. Returns an error for an unavailable or protected sheet,
 /// or an occupied-cell workload beyond [`AUTOFIT_CELLS`].
 pub fn autofit_cells(
     host: &HostState,
@@ -250,9 +250,17 @@ pub fn autofit_band_cells(
 pub(crate) fn autofit_samples(
     host: &HostState,
     target: GridArea,
+    rows: bool,
     visible: impl Fn(CellKey) -> bool,
 ) -> Result<Vec<CellKey>, String> {
-    selected_samples(host, target, true, &[], visible)
+    selected_samples(host, target, rows, &[], visible)
+}
+
+/// Whether AutoFit measures the merged cells `merge` at its cell `at`: only their first cell counts, and only when they
+/// lie within the one row or column that is fitted (Excel 16.0.20625, dc-l3q7i).
+pub fn merge_counts(merge: GridArea, at: CellKey, rows: bool) -> bool {
+    merge.first() == at
+        && if rows { merge.last().row() == at.row() } else { merge.last().column() == at.column() }
 }
 
 fn selected_samples(
@@ -282,13 +290,8 @@ fn selected_samples(
         bands[i..].iter().take_while(move |&&(first, _)| first <= end)
             .map(move |&(first, last)| (first.max(start), last.min(end)))
     };
-    if host.merged_areas(target.sheet()).iter().any(|merge| {
-        merge.intersection(target).is_some_and(|area| selected(area).next().is_some())
-    }) {
-        return Err(
-            "AutoFit with merged cells is unavailable; choose an unmerged range".to_owned(),
-        );
-    }
+    let merges = host.merged_areas(target.sheet());
+    let measured = |at: CellKey| merges.iter().find(|merge| merge.contains(at)).is_none_or(|merge| merge_counts(*merge, at, rows));
     let mut keys = std::collections::BTreeSet::new();
     for occupied in host.occupied_areas(target.sheet()) {
         let Some(area) = occupied.intersection(target) else { continue };
@@ -306,7 +309,7 @@ fn selected_samples(
             for row in top..=bottom {
                 for column in left..=right {
                     let at = CellKey::new(target.sheet(), row, column).unwrap();
-                    if visible(at) {
+                    if visible(at) && measured(at) {
                         keys.insert(at);
                         if keys.len() > AUTOFIT_CELLS {
                             return Err("Fit at most 10000 occupied cells at once".to_owned());

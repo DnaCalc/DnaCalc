@@ -103,7 +103,7 @@ pub fn shown(session: Session) -> Option<Shown> {
     let draft = draft?;
     let would = would(session, &draft).ok()?;
     let (stages, given, tools, changed) = held(session, |held| {
-        let given = held.given().map_or_else(Vec::new, |given| given.bundled_views.clone());
+        let given: Vec<ViewManifest> = held.given().into_iter().flat_map(|given| given.came()).cloned().collect();
         Ok((held.stages.clone(), given, held.tools.clone(), draft.changed(held.amended())))
     })
     .ok()?;
@@ -125,8 +125,13 @@ pub fn shown(session: Session) -> Option<Shown> {
     let mut rows: Vec<Row> = would.resolved.entries.iter().map(|entry| row(&entry.id)).collect();
     // The rest of what is installed stands below, to be added.
     let known = stages.iter().chain(given.iter().chain(&draft.views).map(|view| &view.id));
-    let rest: Vec<Row> = known.filter(|id| !rows.iter().any(|row| row.id == **id)).map(row).collect();
-    rows.extend(rest);
+    // One of DNA Calc's own views is among the stages and has a document as it came: one row all the same.
+    // A view that is a panel only is not offered as a view; it is listed when the arrangement names it.
+    for id in known.filter(|id| !calc_skin::Arrangement::PANEL_ONLY.contains(&id.0.as_str())) {
+        if !rows.iter().any(|row| row.id == *id) {
+            rows.push(row(id));
+        }
+    }
     let docks = session.docks();
     let tools = tools.into_iter().map(|command| {
         let label = docks.iter().find(|dock| dock.command == command).map_or_else(|| command.clone(), |dock| dock.label.to_string());
@@ -213,7 +218,7 @@ pub fn rename(session: Session, view: &ViewId, name: &str) -> Result<(), String>
 /// A view document of the draft or of the installation, as a file holds it.
 fn document(session: Session, view: &ViewId) -> Result<ViewManifest, String> {
     let own = state(session).with_untracked(|now| now.draft.as_ref()?.views.iter().find(|held| held.id == *view).cloned());
-    let given = held(session, |held| Ok(held.given().and_then(|given| given.bundled_views.iter().find(|held| held.id == *view).cloned())))?;
+    let given = held(session, |held| Ok(held.given().and_then(|given| given.came().find(|held| held.id == *view).cloned())))?;
     let changed = state(session).with_untracked(|now| Some(now.draft.as_ref()?.changed.iter().find(|held| held.view.id == *view)?.view.clone()));
     own.or(changed).or(given).ok_or_else(|| format!("{} has no document to copy", session.view_name(view)))
 }
@@ -237,10 +242,19 @@ pub fn undo_all_customization(session: Session) -> Result<(), String> {
 pub fn duplicate(session: Session, view: &ViewId) -> Result<(), String> {
     let mut copy = document(session, view)?;
     copy.name = format!("{} copy", copy.name);
+    // The copy of one of DNA Calc's own views is a view of the person's own, with an ID of that kind.
+    if !copy.id.0.starts_with("custom.") {
+        copy.id = dna_skin_runtime::starters::wanted_id(&copy.name);
+    }
     add(session, copy, Vec::new())
 }
 
 fn add(session: Session, view: ViewManifest, mut said: Vec<String>) -> Result<(), String> {
+    // A file with the bare ID of one of DNA Calc's own views is somebody's version of that view. It does not
+    // come in as a view of the person's own, and this window changes such a view with Customize.
+    if !view.id.0.starts_with("custom.") {
+        return Err(format!("{} is a version of a view that comes with DNA Calc. Give it an ID that starts with custom. to add it as a view of your own.", view.name));
+    }
     let given = held(session, |held| Ok(held.given().cloned()))?;
     step(session, |draft, now| {
         let (wanted, name) = (view.id.clone(), view.name.clone());

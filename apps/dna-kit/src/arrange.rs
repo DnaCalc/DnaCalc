@@ -50,6 +50,8 @@ struct Held {
 enum Owner {
     View(ViewId),
     Tool(String),
+    /// The panel of a view that is a panel only: offered as a tool, and also wherever the view is offered.
+    Panel(ViewId, String),
 }
 
 #[derive(Clone, Copy)]
@@ -69,19 +71,35 @@ impl Held {
     fn new(registry: &Registry, startup: Startup) -> Self {
         let views = registry.views();
         let mut commands = Vec::new();
+        let mut panels = Vec::new();
         for spec in &views {
             commands.push((Owner::View(spec.id.clone()), format!("view.{}", spec.id.0)));
-            // A panel that belongs to a view goes with it.
+            // A panel that belongs to a view goes with it. The panel of a view that is a panel only is a tool
+            // of the window, offered beside any view.
             if let Some(dock) = registry.find(&spec.id).and_then(|view| view.dock()) {
-                commands.extend(dock.panel.map(|panel| (Owner::View(spec.id.clone()), panel.visibility_command.to_owned())));
-                commands.push((Owner::View(spec.id.clone()), dock.command));
+                let owner = || match Arrangement::PANEL_ONLY.contains(&spec.id.0.as_str()) {
+                    true => Owner::Panel(spec.id.clone(), dock.command.clone()),
+                    false => Owner::View(spec.id.clone()),
+                };
+                commands.extend(dock.panel.as_ref().map(|panel| (owner(), panel.visibility_command.to_owned())));
+                commands.push((owner(), dock.command.clone()));
+                if Arrangement::PANEL_ONLY.contains(&spec.id.0.as_str()) {
+                    panels.push(dock.command);
+                }
             }
         }
-        let tools: Vec<String> = registry.tool_docks().map(|dock| dock.command.clone()).collect();
+        let mut tools: Vec<String> = registry.tool_docks().map(|dock| dock.command.clone()).collect();
         commands.extend(tools.iter().map(|tool| (Owner::Tool(tool.clone()), tool.clone())));
+        tools.extend(panels);
+        // The views that are nothing but blocks, each as the document a person's version starts from.
+        let built_in: Vec<ViewManifest> = registry.compositions.iter().filter_map(|own| own.document()).collect();
         Self {
             // An installation that states its own views and arrangement is taken as it is.
-            deployment: startup.deployment.map(|given| given.or_else(|| Some(workspace::product()))),
+            deployment: startup.deployment.map(|given| {
+                let mut given = given.unwrap_or_else(workspace::product);
+                given.built_in = built_in;
+                Some(given)
+            }),
             settings: Settings::open(startup.settings),
             trial: None,
             stages: views.into_iter().map(|spec| spec.id).collect(),
@@ -132,6 +150,7 @@ impl Held {
             .filter(|(owner, _)| match owner {
                 Owner::View(view) => !arrangement.offers(view),
                 Owner::Tool(tool) => !arrangement.resolved.tools.contains(tool),
+                Owner::Panel(view, tool) => !arrangement.offers(view) && !arrangement.resolved.tools.contains(tool),
             })
             .map(|(_, command)| (command.clone(), "This window does not offer it.".to_owned()))
             .collect()
@@ -207,6 +226,11 @@ pub fn choose(session: Session, arrangement: Option<Arrangement>) -> Result<(), 
 /// A document that cannot open is refused, and what was there stays as it was.
 pub fn install_view(session: Session, view: ViewManifest) -> Result<(), String> {
     amend_ready(session)?;
+    // Under the bare ID of a view of DNA Calc's own, a document is the person's version of that view, and only
+    // a view that has a document to go back to can have one.
+    if !view.id.0.starts_with("custom.") && !came_with(session, &view.id) {
+        return Err(format!("{} cannot be changed yet. Make a new view that starts as it.", session.view_name(&view.id)));
+    }
     session.define_view(&view)?;
     let deployment = session.local::<Arranging>().held.with_value(|held| held.as_ref().and_then(|held| held.given().cloned()));
     settings(session, |settings| settings.change(|workspace| workspace::keep_view(workspace, view, deployment.as_ref())))
@@ -262,6 +286,14 @@ pub fn undo_customization(session: Session, view: &ViewId) -> Result<(), String>
     settings(session, |settings| settings.change(|workspace| workspace.changed.retain(|changed| changed.view.id != *view)))
 }
 
+/// The document of a view as it came with DNA Calc or the installation, whatever the person made of it.
+pub fn as_it_came(session: Session, view: &ViewId) -> Option<ViewManifest> {
+    session.local::<Arranging>().held.with_value(|held| {
+        let deployment = held.as_ref().and_then(|held| held.deployment.as_ref().ok()?.as_ref())?;
+        deployment.came().find(|own| own.id == *view).cloned()
+    })
+}
+
 /// Whether the view came with DNA Calc or the installation.
 pub fn came_with(session: Session, view: &ViewId) -> bool {
     not_the_installations(session, view).is_err()
@@ -270,7 +302,7 @@ pub fn came_with(session: Session, view: &ViewId) -> bool {
 fn not_the_installations(session: Session, view: &ViewId) -> Result<(), String> {
     let taken = session.local::<Arranging>().held.with_value(|held| {
         let deployment = held.as_ref().and_then(|held| held.deployment.as_ref().ok()?.as_ref());
-        deployment.is_some_and(|given| given.bundled_views.iter().any(|own| own.id == *view))
+        deployment.is_some_and(|given| given.came().any(|own| own.id == *view))
     });
     if taken { Err(format!("The installation has a view with the ID {}", view.0)) } else { Ok(()) }
 }

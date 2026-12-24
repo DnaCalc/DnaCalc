@@ -63,9 +63,10 @@ pub enum PivotOption {
 }
 
 /// Report Layout: where the row fields stand. New in 1.60.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PivotForm {
+    #[default]
     Compact,
     Outline,
     Tabular,
@@ -106,7 +107,12 @@ pub enum PivotEdit {
         caption: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shown: Option<PivotShown>,
+        /// The format code of its totals.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        number_format: Option<String>,
     },
+    /// Field Settings of the row or column field at the place `field`. New in 1.68.
+    Field { field: u32, settings: PivotFieldSettings },
     /// Change Data Source: the cells of the records, with their header row. New in 1.64.
     Source(Area),
 }
@@ -181,6 +187,9 @@ pub struct PivotBaseField {
 pub struct PivotValueFacts {
     pub shown: PivotShown,
     pub bases: Vec<PivotBaseField>,
+    /// The format code of its totals.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub number_format: String,
 }
 
 /// What a cell of a PivotTable says for its menu. New in 1.64.
@@ -189,6 +198,9 @@ pub struct PivotCell {
     /// The value field whose total it shows, by its place among them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<u32>,
+    /// The field of a row or a column whose label it shows, by its place in [`PivotFacts::fields`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<u32>,
     /// What Sort orders from here, or nothing where it cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<PivotCellSort>,
@@ -206,16 +218,64 @@ pub struct PivotCellSort {
     pub sorted: Option<bool>,
 }
 
+/// The subtotals of one row or column field. New in 1.68.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotFieldSubtotals {
+    #[default]
+    Automatic,
+    None,
+    /// One line for each of these functions.
+    Custom(Vec<PivotSummary>),
+}
+
+/// What Field Settings shows of a row or column field, and changes. New in 1.68.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotFieldSettings {
+    /// The name that the PivotTable shows. Empty, or that of the source, for none of its own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub caption: String,
+    #[serde(default)]
+    pub subtotals: PivotFieldSubtotals,
+    #[serde(default)]
+    pub form: PivotForm,
+    /// The automatic subtotal stands on the line of its item.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subtotals_on_top: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repeat_labels: bool,
+    /// A blank line after each item.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blank_rows: bool,
+    /// Show items with no data.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub show_empty: bool,
+}
+
 /// One field of a PivotTable's source. New in 1.60.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotFieldFacts {
+    /// The name that the PivotTable shows.
     pub name: String,
+    /// The name in the source, where the field has another one here. New in 1.68.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     /// All its records are numbers or blank, so that a tick puts it with the values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub numeric: bool,
     /// Some of its items are filtered out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub filtered: bool,
+    /// Its Field Settings.
+    #[serde(default)]
+    pub settings: PivotFieldSettings,
+}
+
+impl PivotFieldFacts {
+    /// The name in the source.
+    pub fn source_name(&self) -> &str {
+        self.source.as_ref().unwrap_or(&self.name)
+    }
 }
 
 /// A PivotTable as its tabs and its field list show it. New in 1.60.

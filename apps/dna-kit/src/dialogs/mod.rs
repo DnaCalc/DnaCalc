@@ -38,7 +38,7 @@ pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
 mod insert_chart;
-pub(crate) mod insert_function;
+pub mod insert_function;
 mod insert_pivot;
 pub mod merge;
 pub mod create_table;
@@ -48,11 +48,13 @@ pub mod outline_group;
 pub mod pivot_detail;
 pub mod pivot_filter;
 pub mod pivot_sort;
+pub mod pivot_field;
 pub mod pivot_value;
 pub mod number_format;
 pub mod page_setup;
 pub(crate) mod paste_name;
 pub mod sparklines;
+pub mod processor;
 pub mod protection;
 pub mod review;
 pub mod sheet_tabs;
@@ -124,6 +126,7 @@ pub const FAMILIES: &[&Family] = &[
     &fill_series::FAMILY,
     &zoom::FAMILY,
     &custom_lists::FAMILY,
+    &processor::FAMILY,
     &customize_toolbar::FAMILY,
     &customize_ribbon::FAMILY,
     &sheet_tabs::MOVE_COPY_FAMILY,
@@ -176,6 +179,7 @@ pub const FAMILIES: &[&Family] = &[
     &insert_pivot::MOVE,
     &insert_pivot::SOURCE,
     &pivot_value::FAMILY,
+    &pivot_field::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

@@ -13,23 +13,21 @@ mod stage;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, ViewDocumentFacts};
 use calc_skin::{AnchorId, Answer, DocId, Selection, SourceRef, Stamp, Target, ViewId};
+use dna_kit::page::blocks::{BlockFocus, BlockSpec, Region};
 use dna_kit::{
-    Live, Located, MountedView, Registry, Session, View, ViewCommand, ViewSpec, Watch,
+    Composition, Live, Located, Registry, Session, StripContents, ViewCommand, Watch,
     view::{Contribution, ViewLayout},
 };
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::num::NonZeroU128;
 
 pub const ID: &str = "notebook";
 const SCHEMA: u32 = 1;
 
-#[derive(Default)]
-struct Notebook {
-    state: Cell<Option<State>>,
-}
+/// The work area as a block: a view document places it like any other.
+pub const BLOCK: &str = "notebook";
 
 /// The view's own commands on the toolbar of the window.
 const TOOLS: &[Contribution] = &[
@@ -41,56 +39,61 @@ const TOOLS: &[Contribution] = &[
     Contribution { command: "notebook.layout", label: "Vertical / Pipeline" },
 ];
 
-impl View for Notebook {
-    fn spec(&self) -> ViewSpec {
-        ViewSpec {
-            id: ViewId(ID.into()),
-            title: "Notebook".into(),
-            profile: "jupyter".into(),
-        }
-    }
+/// The view is its work area and a toolbar, with no code of its own.
+const COMPOSITION: Composition = Composition {
+    id: ID,
+    title: "Notebook",
+    profile: "jupyter",
+    layout: ViewLayout { stage: &[BLOCK], strip: StripContents::General, contributions: TOOLS, ribbon: false },
+    key_tips: None,
+    panel: None,
+};
 
-    fn layout(&self) -> ViewLayout {
-        ViewLayout { contributions: TOOLS, ..ViewLayout::default() }
-    }
+/// The Notebook's state for the window, made with its commands.
+#[derive(Clone, Copy)]
+struct Held(StoredValue<Option<State>, LocalStorage>);
 
-    fn commands(&self, session: Session) -> Vec<ViewCommand> {
-        session.enable_notebook_keys(self.spec().id);
-        let state = State::new(session);
-        self.state.set(Some(state));
-        home::tell_uses(state);
-        commands::install(state)
-    }
-
-    fn mount(&self, _session: Session) -> MountedView {
-        let state = self.state.get().expect("Notebook commands installed");
-        MountedView {
-            body: stage::mount(state).into_any(),
-            locate: Box::new(move |selection| state.locate(selection)),
-            reveal: Box::new(move |target| {
-                if let Target::Anchor(id) = target {
-                    stage::reveal(*id);
-                }
-                if let Target::Source(source) = target {
-                    if let Ok(snapshot) = state.snapshot() {
-                        if let Some(anchor) = snapshot
-                            .part
-                            .body
-                            .anchors
-                            .iter()
-                            .find(|anchor| anchor.source.as_ref() == Some(source))
-                        {
-                            stage::reveal(anchor.id);
-                        }
-                    }
-                }
-            }),
-        }
+impl Default for Held {
+    fn default() -> Self {
+        Self(StoredValue::new_local(None))
     }
 }
 
+fn state(session: Session) -> State {
+    let held = session.local::<Held>();
+    held.0.get_value().unwrap_or_else(|| {
+        let state = State::new(session);
+        held.0.set_value(Some(state));
+        state
+    })
+}
+
 pub fn install(registry: &mut Registry) {
-    registry.view(Notebook::default());
+    let spec = BlockSpec::new(BLOCK, "Notebook", &[Region::Stage])
+        .states(&["reading", "refused"])
+        .focus(BlockFocus::Tab)
+        .example(serde_json::json!({}), serde_json::json!({}));
+    registry.block(spec, |part| stage::mount(state(part.session)).into_any());
+    registry.block_commands(BLOCK, |scope, session| {
+        session.enable_notebook_keys(BLOCK);
+        let state = state(session);
+        home::tell_uses(state);
+        commands::install(scope, state)
+    });
+    registry.block_locate(BLOCK, |part, selection| state(part.session).locate(selection));
+    registry.block_reveal(BLOCK, |session, target| {
+        let state = state(session);
+        if let Target::Anchor(id) = target {
+            stage::reveal(*id);
+        }
+        if let Target::Source(source) = target
+            && let Ok(snapshot) = state.snapshot()
+            && let Some(anchor) = snapshot.part.body.anchors.iter().find(|anchor| anchor.source.as_ref() == Some(source))
+        {
+            stage::reveal(anchor.id);
+        }
+    });
+    registry.compose(COMPOSITION);
 }
 
 #[derive(Clone, Copy)]

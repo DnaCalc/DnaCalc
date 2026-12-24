@@ -15,7 +15,7 @@
    ],
    "guard": "tools/xtask-harness/src/fuzz/known.rs",
    "id": "unique-mixed-table",
-   "likely_cause": "SORTBY fails in the same way, which points to one sorting routine used by both. Not proved.",
+   "likely_cause": "A right answer comes first, and Excel ends later on the same formula. So the fault seems to depend on something left in memory, and one sorting routine used by both functions may hold it. Not proved.",
    "outcome": "excel-ended",
    "pattern": "UNIQUE by rows over a table of 22 to 24 rows and 4 columns whose first two columns mix numbers, texts, logicals, blanks and error values. The arguments by_col and exactly_once make no difference.",
    "readings": [
@@ -25,9 +25,24 @@
      "how": "service",
      "note": "eight questions in five minutes; Windows recorded eight EXCEL.EXE access violations (0xc0000005) in the same minutes",
      "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "note": "the right rows each time, about 80 times",
+     "outcome": "answered",
+     "seconds": 0.5
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "a program of our own, without the service",
+     "note": "Excel ended in two runs of two, after giving right answers",
+     "outcome": "excel-ended"
     }
    ],
-   "status": "repeated",
+   "status": "preliminary",
    "title": "a table that mixes values, blanks and errors"
   },
   {
@@ -44,7 +59,7 @@
    ],
    "guard": "tools/xtask-harness/src/fuzz/known.rs",
    "id": "sortby-mixed-keys",
-   "likely_cause": "UNIQUE fails in the same way, which points to one sorting routine used by both. Not proved.",
+   "likely_cause": "A right answer comes first, and Excel ends later on the same formula. So the fault seems to depend on something left in memory, and one sorting routine used by both functions may hold it. Not proved.",
    "outcome": "excel-ended",
    "pattern": "SORTBY of 24 rows by three keys that mix numbers, texts, logicals, blanks and error values. The first key holds numbers that differ only past the 15th digit; which of these matters is not known.",
    "readings": [
@@ -53,6 +68,20 @@
      "excel": "16.0.20625.20232",
      "how": "service",
      "note": "three questions in half a minute; three EXCEL.EXE access violations (0xc0000005)",
+     "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "note": "in repeated runs, each time after right answers; in other runs it went on answering",
+     "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "a program of our own, without the service",
+     "note": "Excel ended in four runs of four, while two simpler formulas on the same cells never failed",
      "outcome": "excel-ended"
     }
    ],
@@ -140,6 +169,14 @@
      "limit_seconds": 230,
      "note": "targets -1 and -24; -0.5 none in 60 s; nearby targets answered in milliseconds in between",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
+     "note": "one core busy, and the window did not respond",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -191,6 +228,14 @@
      "limit_seconds": 20,
      "note": "GAMMADIST, alpha 1.87E+26, twice",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "note": "one core busy; the window still answered, but the Esc key had no effect",
+     "outcome": "no-answer",
+     "limit_seconds": 300
     }
    ],
    "status": "repeated",
@@ -221,6 +266,14 @@
      "how": "service, alone",
      "limit_seconds": 120,
      "note": "(230.0000000000001, -2^53) and (1.9E+302, -3.2E-9)",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
+     "note": "one core busy",
      "outcome": "no-answer"
     }
    ],
@@ -312,6 +365,14 @@
      "how": "service, alone",
      "limit_seconds": 20,
      "note": "the limit in beta, between two adjacent numbers",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
+     "note": "one core busy",
      "outcome": "no-answer"
     }
    ],
@@ -586,6 +647,13 @@
      "how": "service, alone",
      "note": "from 20 to 22 December with LEN, FIND and TEXTSPLIT; Windows recorded the same fault each time",
      "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "note": "ended 11.5 s after Enter with the same fault raised in an Office library; Excel started itself again and ended in the same place 16 s later",
+     "outcome": "excel-ended"
     }
    ],
    "status": "repeated",
@@ -611,6 +679,13 @@
      "excel": "16.0.20625.20232",
      "how": "service, alone",
      "note": "three such formulas, each alone; Windows recorded five integer divisions by zero (0xc0000094) in EXCEL.EXE in the same two minutes",
+     "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "note": "ended within 6 s with the same integer division by zero",
      "outcome": "excel-ended"
     }
    ],
@@ -687,9 +762,17 @@
      "limit_seconds": 20,
      "note": "0 to 2^-1000, 0 to 2^-1022 and -2^-1022 to 0",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-24",
+     "excel": "16.0.20625.20232",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "outcome": "answered",
+     "seconds": 0.3,
+     "note": "one run"
     }
    ],
-   "status": "repeated",
+   "status": "preliminary",
    "title": "min and max almost equal"
   },
   {

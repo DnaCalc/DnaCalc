@@ -36,6 +36,17 @@ fn pick(interface: InterfaceId, dispid: i32, flags: u16) -> Option<&'static Memb
     })
 }
 
+/// The member of the host's own that a client asks for by its dispatch identifier.
+fn own_member(members: &'static [Member], dispid: i32, flags: u16) -> Option<&'static Member> {
+    let asked = |member: &&Member| match member.invoke {
+        InvokeKind::Putref => flags & DISPATCH_PROPERTYPUTREF.0 != 0,
+        InvokeKind::Put => flags & DISPATCH_PROPERTYPUT.0 != 0,
+        InvokeKind::Method => flags & DISPATCH_METHOD.0 != 0,
+        InvokeKind::Get => flags & DISPATCH_PROPERTYGET.0 != 0,
+    };
+    members.iter().filter(|member| member.dispid == dispid).find(asked)
+}
+
 pub(crate) unsafe extern "system" fn names(
     this: *mut Wrapper,
     iid: *const GUID,
@@ -52,9 +63,10 @@ pub(crate) unsafe extern "system" fn names(
             return DISP_E_UNKNOWNINTERFACE;
         }
         let wrapper = unsafe { &*this };
-        if let Err(e) = wrapper.state() {
-            return error(&e, ptr::null_mut());
-        }
+        let state = match wrapper.state() {
+            Ok(state) => state,
+            Err(e) => return error(&e, ptr::null_mut()),
+        };
         if count == 0 {
             return E_INVALIDARG;
         }
@@ -66,7 +78,8 @@ pub(crate) unsafe extern "system" fn names(
             return E_POINTER;
         }
         let first = unsafe { names[0].to_string() }.unwrap_or_default();
-        let members = descriptor.members(wrapper.target.interface);
+        let mut members = descriptor.members(wrapper.target.interface);
+        members.extend(state.own_members(&wrapper.target));
         let Some(member) = members
             .iter()
             .find(|member| member.name.eq_ignore_ascii_case(&first))
@@ -128,7 +141,8 @@ pub(crate) unsafe extern "system" fn invoke(
             Ok(s) => s,
             Err(e) => return error(&e, exception),
         };
-        let Some(member) = pick(wrapper.target.interface, dispid, flags) else {
+        let own = || own_member(state.own_members(&wrapper.target), dispid, flags);
+        let Some(member) = pick(wrapper.target.interface, dispid, flags).or_else(own) else {
             // Assigning to a property that has only a getter: Excel answers DISP_E_BADPARAMCOUNT,
             // which VBA shows as error 450 (dc-piw0 Q3: Shape.Type, .ID, .Connector).
             let assigns = flags & (DISPATCH_PROPERTYPUT.0 | DISPATCH_PROPERTYPUTREF.0) != 0;

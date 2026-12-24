@@ -246,6 +246,10 @@ impl Arrangement {
     pub const APP: &'static str = "app";
     /// The built-in stages in their Default order.
     pub const BUILT_IN: [&'static str; 6] = ["classic", "inspector", "notebook", "map", "app", "forms"];
+    /// Built-in views that the Default arrangement leaves out, because each stands beside any view as a panel.
+    /// The view stays installed: an arrangement that names it gets it, and a name taken out of this list is
+    /// among the views again.
+    pub const PANEL_ONLY: [&'static str; 1] = ["inspector"];
     pub const EXPLORER_TOOL: &'static str = "explorer.dock";
     /// The tag of the view document in which a workbook suggests an arrangement.
     pub const DOCUMENT: &'static str = "arrangement";
@@ -264,11 +268,13 @@ impl Arrangement {
         }
     }
 
-    /// Every built-in view with Classic first, the Explorer tool, and each installed Custom view after them.
+    /// Every built-in view that is not a panel only, with Classic first, the Explorer tool, and each installed
+    /// Custom view after them.
     pub fn default_preset() -> Self {
+        let views: Vec<&str> = Self::BUILT_IN.into_iter().filter(|id| !Self::PANEL_ONLY.contains(id)).collect();
         Self {
             include_installed: true,
-            ..Self::preset("default", "Default", &Self::BUILT_IN, Self::CLASSIC, true, &[Self::EXPLORER_TOOL])
+            ..Self::preset("default", "Default", &views, Self::CLASSIC, true, &[Self::EXPLORER_TOOL])
         }
     }
 

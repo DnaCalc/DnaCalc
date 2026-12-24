@@ -154,6 +154,30 @@ fn named<T: Copy + PartialEq>(table: &[(T, &'static str, &'static str)]) -> Vec<
     table.iter().map(|(_, value, label)| Choice::new(*value, *label)).collect()
 }
 
+/// The Number tab, which Value Field Settings of a PivotTable has too.
+pub(super) fn number_tab() -> Tab {
+    Tab {
+        id: "number",
+        label: "Number",
+        fields: vec![
+            Field::new("number.category", "&Category:", Kind::List(Choice::plain(&number::CATEGORIES), 12)),
+            Field::new("number.sample", "Sample", Kind::Own(&SAMPLE)).beside(),
+            Field::new("number.decimals", "&Decimal places:", Kind::Spin { min: 0, max: 30 }),
+            Field::new("number.separator", "&Use 1000 Separator (,)", Kind::Check),
+            Field::new("number.symbol", "&Symbol:", Kind::DropDown(vec![
+                Choice::new("none", "None"),
+                Choice::new("$", "$"),
+            ])),
+            Field::new("number.negative", "&Negative numbers:", Kind::List(Vec::new(), 4)),
+            Field::new("number.code", "&Type:", Kind::Edit { max_length: 255 }),
+            Field::new("number.type", "&Type:", Kind::List(Vec::new(), 8)),
+            Field::new("number.locale", "&Locale (location):", Kind::DropDown(vec![
+                Choice::new("en-US", "English (United States)"),
+            ])),
+        ],
+    }
+}
+
 fn spec(_: &Target) -> Spec {
     let color = |automatic| Kind::Color { automatic };
     Spec {
@@ -161,26 +185,7 @@ fn spec(_: &Target) -> Spec {
         title: "Format Cells",
         accept: "OK",
         tabs: vec![
-            Tab {
-                id: "number",
-                label: "Number",
-                fields: vec![
-                    Field::new("number.category", "&Category:", Kind::List(Choice::plain(&number::CATEGORIES), 12)),
-                    Field::new("number.sample", "Sample", Kind::Own(&SAMPLE)).beside(),
-                    Field::new("number.decimals", "&Decimal places:", Kind::Spin { min: 0, max: 30 }),
-                    Field::new("number.separator", "&Use 1000 Separator (,)", Kind::Check),
-                    Field::new("number.symbol", "&Symbol:", Kind::DropDown(vec![
-                        Choice::new("none", "None"),
-                        Choice::new("$", "$"),
-                    ])),
-                    Field::new("number.negative", "&Negative numbers:", Kind::List(Vec::new(), 4)),
-                    Field::new("number.code", "&Type:", Kind::Edit { max_length: 255 }),
-                    Field::new("number.type", "&Type:", Kind::List(Vec::new(), 8)),
-                    Field::new("number.locale", "&Locale (location):", Kind::DropDown(vec![
-                        Choice::new("en-US", "English (United States)"),
-                    ])),
-                ],
-            },
+            number_tab(),
             Tab {
                 id: "alignment",
                 label: "Alignment",
@@ -338,7 +343,7 @@ fn table_item<T: Copy>(table: &[(T, &'static str, &'static str)], name: Option<&
 }
 
 /// Puts the choices of a format code into the Number tab.
-fn show_number(state: &mut State, choices: &Choices, code: Option<&str>) {
+pub(super) fn show_number(state: &mut State, choices: &Choices, code: Option<&str>) {
     state.set_choice("number.category", choices.category);
     state.set_text("number.decimals", choices.decimals.to_string());
     state.set_flag("number.separator", choices.separator);
@@ -480,7 +485,7 @@ fn category(state: &State) -> &str {
     state.choice("number.category").unwrap_or("")
 }
 
-fn shown(state: &State, id: FieldId) -> bool {
+pub(super) fn shown(state: &State, id: FieldId) -> bool {
     let category = category(state);
     match id {
         "number.decimals" => matches!(category, number::NUMBER | number::CURRENCY | number::ACCOUNTING | number::PERCENTAGE | number::SCIENTIFIC),
@@ -508,7 +513,7 @@ fn enabled(state: &State, id: FieldId) -> bool {
     }
 }
 
-fn changed(state: &mut State, id: FieldId) {
+pub(super) fn changed(state: &mut State, id: FieldId) {
     match id {
         "number.category" => {
             if let Some(category) = number::CATEGORIES.into_iter().find(|name| Some(*name) == state.choice("number.category")) {

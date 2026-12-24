@@ -356,9 +356,11 @@ pub(crate) fn prepare_save_operation(
         &effective,
         calculation,
         (host.calculate_before_save(), host.precision_as_displayed()),
-        host.vba_project.clone(),
+        (host.vba_project.clone(), host.active_x.clone()),
     )
 }
+
+pub(crate) type ChangedParts = (Option<Arc<[u8]>>, Arc<calc_doc::ActiveXChanges>);
 
 pub(crate) fn prepare_image(
     loaded: &calc_doc::LoadedWorkbook,
@@ -371,8 +373,8 @@ pub(crate) fn prepare_image(
     calculation: Option<calc_engine::contract::CompletionReceipt>,
     // The workbook's own settings: (CalculateBeforeSave, PrecisionAsDisplayed), never a call's context.
     (calculate_before_save, precision_as_displayed): (bool, bool),
-    // The VBA project as edited since the load (`HostState::vba_project`).
-    vba_project: Option<Arc<[u8]>>,
+    // The VBA project and the ActiveX controls as they changed since the load (`HostState::vba_project`, `active_x`).
+    (vba_project, active_x): ChangedParts,
 ) -> Result<PreparedSave, SaveFailed> {
     // The package writer preserves the embedded model bytes. Refuse to save a changed
     // snapshot until those bytes can be updated to agree with the calculated cells.
@@ -563,6 +565,7 @@ pub(crate) fn prepare_image(
         .snapshot_with_results(model, values, spills)
         .with_pivot_outputs(pivot_outputs)
         .with_vba_project(vba_project)
+        .with_active_x(active_x)
         .with_calculated_again(calculated_again)
         .with_structural_edits(StructuralEdits::new(
             axis_edits.to_vec(),

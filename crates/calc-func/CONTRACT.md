@@ -7,6 +7,8 @@ CalcFunc owns worksheet-function semantics. It shares CalcCatalogue declarations
 - Execute through `invoke`. The caller supplies prepared arguments, evaluation services and scratch.
   Reference reads, workbook facts and other host services come through that context. Worksheet errors are
   values and unavailable evaluation behavior is a typed fault (`src/call.rs:615`).
+- `Processor` chooses whose last bits a calculation has: the machine's, or a software model of Intel's or AMD's
+  processors. It gives the `NumericMode` that travels with the evaluation services (`src/processor.rs`, dc-vnkxi).
 - The crate has no formula parser or dependency graph. Resumable function entries attach a start kernel
   to the same invocation route (`src/call.rs`, dc-kapl.2.2).
 - A function reads its numbers through `Read` (`src/catalogue/kit.rs`, dc-6tn5f). Arguments convert in turn and

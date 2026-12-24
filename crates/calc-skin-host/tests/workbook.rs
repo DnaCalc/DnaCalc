@@ -3363,6 +3363,20 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     assert_eq!(held.options.len(), options.len() + 1);
     assert!(held.options.contains(&PivotOption::BandedRows) && options.iter().all(|option| held.options.contains(option)));
 
+    // Field Settings: a name of its own, and what is refused leaves the field as it was.
+    use calc_skin::{PivotFieldSettings, PivotFieldSubtotals};
+    let field = |settings| ModelChange::ChangePivot { at: top, change: PivotEdit::Field { field: 1, settings } };
+    let own = held.fields[1].settings.clone();
+    assert_eq!((own.caption.as_str(), &own.subtotals, own.form), ("Product", &PivotFieldSubtotals::Automatic, PivotForm::Tabular));
+    let goods = PivotFieldSettings { caption: "Goods".into(), subtotals: PivotFieldSubtotals::None, blank_rows: true, ..own.clone() };
+    change(11, field(goods.clone())).unwrap();
+    let named = facts(20, 2).unwrap().fields[1].clone();
+    assert_eq!((named.name.as_str(), named.source_name(), &named.settings), ("Goods", "Product", &goods));
+    assert!(change(12, field(PivotFieldSettings { caption: "amount".into(), ..own.clone() })).is_err());
+    assert_eq!(facts(20, 2).unwrap().fields[1], named);
+    change(13, field(own)).unwrap();
+    assert_eq!(facts(20, 2).unwrap().fields, held.fields);
+
     // From a value: what it shows, a sort from it, and Value Field Settings.
     use calc_skin::{PivotBase, PivotCalculation, PivotCellSort, PivotShown};
     let cell = |row, column| ask(&connection, query::PivotCellAt { at: at(row, column) });
@@ -3372,12 +3386,13 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     let sorted = cell(first, held.area.1.3).unwrap();
     assert_eq!(sorted.sort, Some(PivotCellSort { field: 1, content: calc_skin::FilterContent::Number, sorted: Some(true) }));
     assert_eq!([first, first + 1].map(|row| text(row, held.area.0.3).unwrap()), ["Milk", "Tea"]);
+    assert_eq!((sorted.label, cell(first, held.area.0.3).map(|cell| (cell.value, cell.label))), (None, Some((None, Some(1)))));
     let settings = || ask(&connection, query::PivotValueAt { at: value(first), value: sorted.value.unwrap() }).unwrap();
     assert_eq!((settings().shown, settings().bases.len()), (PivotShown::default(), 1));
     let shown = PivotShown { calculation: PivotCalculation::Difference, field: Some(1), item: Some(PivotBase::Previous) };
-    let edit = PivotEdit::Value { value: sorted.value.unwrap(), summary: Some(PivotSummary::Max), caption: Some("Step".into()), shown: Some(shown) };
+    let edit = PivotEdit::Value { value: sorted.value.unwrap(), summary: Some(PivotSummary::Max), caption: Some("Step".into()), shown: Some(shown), number_format: Some("0.0".into()) };
     change(32, ModelChange::ChangePivot { at: top, change: edit }).unwrap();
-    assert_eq!(settings().shown, shown);
+    assert_eq!((settings().shown, settings().number_format.as_str()), (shown, "0.0"));
     let step = facts(20, 2).unwrap().arrangement.values[sorted.value.unwrap() as usize].clone();
     assert_eq!((step.summary, step.caption.as_str()), (PivotSummary::Max, "Step"));
     // Change Data Source: without the last record.
@@ -4345,10 +4360,11 @@ fn disjoint_autofit_checks_only_selected_bands_and_keeps_one_sample_budget() {
             [(2, "left"), (5, "right")]);
         assert!(matches!(operator.ask(request.request(), Budget { cells: 1, ..BUDGET }),
             Err(Refusal::OverBudget { .. })));
-        // A selected edge of the merge still refuses, even without the anchor.
+        // The merged cells between them are passed over (dc-l3q7i).
         for bands in [vec![], vec![(2, 2), (4, 5)]] {
-            let refused = operator.ask(fit(bands).request(), BUDGET);
-            assert!(matches!(refused, Err(Refusal::NotModelled { what, .. }) if what.contains("merged")));
+            let result = operator.ask(fit(bands).request(), BUDGET).unwrap();
+            let samples = query::AutoFitContentsFor::decode(result).unwrap().body.samples;
+            assert_eq!(samples.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["left", "right"]);
         }
         for bands in [vec![(5, 5), (1, 2)], vec![(1, 2), (2, 2)], vec![(5, 6)], vec![(2, 1)]] {
             assert!(matches!(operator.ask(fit(bands).request(), BUDGET),
@@ -4356,6 +4372,32 @@ fn disjoint_autofit_checks_only_selected_bands_and_keeps_one_sample_budget() {
         }
     }
     assert_eq!(stamp(), before);
+    // A title merged across one row gives the row its height, and no column a width.
+    operator.commit(batch(3, vec![enter(at(8, 1), "title")])).unwrap();
+    operator.commit(format_cells(4, stamp(), vec![Area(at(8, 1), at(8, 3))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    for (rows, samples) in [(true, 1), (false, 0)] {
+        let fit = query::AutoFitContentsFor { area: Area(at(8, 1), at(8, 3)), rows, bands: vec![] };
+        let result = operator.ask(fit.request(), BUDGET).unwrap();
+        assert_eq!(query::AutoFitContentsFor::decode(result).unwrap().body.samples.len(), samples);
+    }
+    // It is one line, also when it wraps and holds several (Excel 16.0.20625, dc-l3q7i).
+    operator.commit(batch(5, vec![enter(at(8, 1), "two\nlines")])).unwrap();
+    operator.commit(format_cells(6, stamp(), vec![Area(at(8, 1), at(8, 1))],
+        CellFormatting { wrap: Some(true), ..Default::default() })).unwrap();
+    let fit = |area, rows| {
+        let result = operator.ask(query::AutoFitContentsFor { area, rows, bands: vec![] }.request(), BUDGET).unwrap();
+        query::AutoFitContentsFor::decode(result).unwrap().body.samples
+    };
+    let samples = fit(Area(at(8, 1), at(8, 3)), true);
+    assert_eq!(samples.iter().map(|s| (s.text.as_str(), s.wrap_width)).collect::<Vec<_>>(), [("two lines", None)]);
+    // Merged down one column, a text gives the column its width, and no row a height.
+    operator.commit(batch(7, vec![enter(at(10, 1), "down")])).unwrap();
+    operator.commit(format_cells(8, stamp(), vec![Area(at(10, 1), at(12, 1))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    for (rows, count) in [(true, 0), (false, 1)] {
+        assert_eq!(fit(Area(at(10, 1), at(12, 1)), rows).len(), count);
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5794,6 +5836,38 @@ fn dc_sei2d__calculation_options_are_told_followed_and_saved() {
     assert_eq!(mode(&object_fixture(&saved).0), Some(calc_skin::CalculationMode::Manual));
     operator.run(Operation::SetCalculation(calc_skin::CalculationMode::Automatic)).unwrap();
     assert_eq!(total(), "12");
+}
+
+/// The processor is chosen for the application: a page's workbook is calculated again, manual calculation or not, and
+/// no file is changed by it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_vnkxi__the_processor_is_chosen_and_the_formulas_follow() {
+    use calc_skin::Processor::{Amd, Intel, This};
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let facts = || ask(&port(&host), query::Summary).processor.unwrap();
+    // LN of this number has another last bit on AMD's processors than on Intel's.
+    let differs = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(2), at(2))) }).cells.remove(0).text;
+    let first = facts();
+    assert_eq!(first.in_use, if first.this_available { This } else { Amd });
+    operator.run(Operation::SetCalculation(calc_skin::CalculationMode::Manual)).unwrap();
+    let cells = vec![
+        enter(at(1), "=14971650289+519538/2^19"),
+        enter(at(2), "=MOD((LN(A1)-23)*2^48,1000)"),
+    ];
+    operator.commit(batch(1, cells)).unwrap();
+    let model = operator.run(Operation::SetProcessor(Intel)).unwrap().model;
+    assert_eq!(facts().in_use, Intel);
+    let intel = differs();
+    let after = operator.run(Operation::SetProcessor(Amd)).unwrap();
+    assert_eq!((facts().in_use, after.model), (Amd, model));
+    assert_ne!(differs(), intel);
+    match operator.run(Operation::SetProcessor(This)) {
+        Ok(_) => assert_eq!(facts(), first),
+        Err(_) => assert!(!first.this_available && facts().in_use == Amd),
+    }
 }
 
 /// An opened rule's format is edited in one part, and the rest stays as the file has it.
@@ -11588,8 +11662,189 @@ fn dc_p1ef1__a_table_follows_what_is_typed_in_its_header_and_total_rows() {
     assert_eq!((text(&again, 13, 4), text(&again, 13, 2), text(&again, 4, 4)), (shown, "All customers".into(), "Amount".into()));
     send(&host, 9, clear(13, 4)).unwrap();
     assert_eq!((total(&host, 3), text(&host, 13, 4)), ((None, None), String::new()));
-    // Other formulas have no place in the table yet (dc-p1ef1.2).
-    assert!(send(&host, 10, enter(13, 4, "=MAX([Amount])/2")).is_err());
+    // A formula of its own and a number, as Excel 16.0.20625 keeps them (24 December 2026).
+    let part = |host: &SkinHost| {
+        let package = calc_doc::open(Arc::new(calc_doc::MemorySource::new(saved(host))), &calc_doc::OpenPolicy::default()).unwrap();
+        String::from_utf8(package.package().read_part(&table(host).part).unwrap()).unwrap()
+    };
+    send(&host, 10, enter(13, 4, "5")).unwrap();
+    assert_eq!((total(&host, 3), text(&host, 13, 4).as_str()), ((None, Some("5".into())), "5"));
+    assert!(part(&host).contains("totalsRowLabel=\"5\""));
+    send(&host, 10, enter(13, 4, "=SUM(D5:D12)")).unwrap();
+    let sum = text(&host, 13, 4);
+    assert!(part(&host).contains(">SUM(D5:D12)</totalsRowFormula>"), "{}", part(&host));
+    send(&host, 10, enter(13, 4, "=MAX([Amount])/2")).unwrap();
+    assert_eq!((total(&host, 3), formula(&host, 13, 4).as_str()), ((Some("custom".into()), None), "MAX(Jobs[Amount])/2"));
+    let half = text(&host, 13, 4);
+    let again = open(saved(&host));
+    for host in [&host, &again] {
+        // It lives through a new name of its column, a row more, and the total row off and on again.
+        send(host, 10, enter(4, 4, "Worth")).unwrap();
+        send(host, 10, ModelChange::ShiftTable { selected: Area(key(7, 1), key(7, 1)), shift: TableShift::RowsAbove }).unwrap();
+        let row = |on| ModelChange::ChangeTable { at: key(5, 1), change: calc_skin::TableEdit::Set { option: calc_skin::TableOption::TotalRow, on } };
+        send(host, 10, row(false)).unwrap();
+        assert_eq!(text(host, 14, 4), "");
+        assert!(part(host).contains(">MAX(Jobs[Worth])/2</totalsRowFormula>"), "{}", part(host));
+        send(host, 10, row(true)).unwrap();
+        assert_eq!((formula(host, 14, 4).as_str(), text(host, 14, 4)), ("MAX(Jobs[Worth])/2", half.clone()));
+        // References to cells follow the row too, in the cell and in the file.
+        send(host, 10, enter(14, 4, "=SUM(D5:D13)")).unwrap();
+        assert_eq!(text(host, 14, 4), sum);
+        send(host, 10, ModelChange::ShiftTable { selected: Area(key(7, 1), key(7, 1)), shift: TableShift::RowsAbove }).unwrap();
+        assert_eq!(formula(host, 15, 4), "SUM(D5:D14)");
+        assert!(part(host).contains(">SUM(D5:D14)</totalsRowFormula>"), "{}", part(host));
+        for _ in 0..6 {
+            host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+        }
+        assert_eq!((formula(host, 13, 4).as_str(), text(host, 4, 4).as_str()), ("MAX(Jobs[Amount])/2", "Amount"));
+    }
+    send(&host, 10, clear(13, 4)).unwrap();
+    assert!(!part(&host).contains("totalsRowFormula"));
+    // A header that is no text gets what the cell would have shown, and a formula's is 0, as Excel makes it.
+    for (typed, name) in [("5%", "5%"), ("1,000", "1,000"), ("24 Dec 2026", "24-Dec-26"), ("=1+1", "0"), ("=A5", "0"), ("true", "TRUE")] {
+        let fresh = open(include_bytes!("fixtures/jobs-list.xlsx").to_vec());
+        send(&fresh, 1, enter(4, 3, typed)).unwrap();
+        assert_eq!((table(&fresh).columns[2].as_str(), text(&fresh, 4, 3).as_str()), (name, name), "{typed}");
+    }
+
+    // A formula fills an empty column, from whichever row it is typed in, and one undo takes back the fill alone.
+    let undo = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    let column = |host: &SkinHost, column| (5..=12).map(|row| text(host, row, column)).collect::<Vec<_>>();
+    send(&host, 11, ModelChange::ClearContents { areas: vec![Area(key(5, 8), key(12, 8))] }).unwrap();
+    send(&host, 12, enter(7, 8, "=ROW()*2+D7*0")).unwrap();
+    let filled: Vec<_> = (5..=12).map(|row| (row * 2).to_string()).collect();
+    assert_eq!((column(&host, 8), formula(&host, 12, 8)), (filled.clone(), "ROW()*2+D12*0".into()));
+    assert!(table(&host).column_formulas[7].is_some());
+    undo(&host);
+    assert_eq!((text(&host, 7, 8), text(&host, 8, 8), table(&host).column_formulas[7].clone()), ("14".into(), String::new(), None));
+    undo(&host);
+    assert_eq!(column(&host, 8), vec![String::new(); 8]);
+    // Over the column's formula it changes them all, and a new row has it.
+    send(&host, 13, enter(5, 8, "=ROW()*2")).unwrap();
+    send(&host, 14, enter(9, 8, "=ROW()*3")).unwrap();
+    assert_eq!(column(&host, 8), (5..=12).map(|row| (row * 3).to_string()).collect::<Vec<_>>());
+    assert_eq!(column(&open(saved(&host)), 8), column(&host, 8));
+    // One cell that differs keeps the next formula to itself.
+    send(&host, 15, enter(6, 8, "x")).unwrap();
+    send(&host, 16, enter(9, 8, "=ROW()*4")).unwrap();
+    assert_eq!((text(&host, 9, 8), text(&host, 10, 8), text(&host, 6, 8)), ("36".into(), "30".into(), "x".into()));
+}
+
+/// Several headers or total cells changed at once, by Delete or a paste. Excel 16.0.20625 (24 December 2026): `x, y`
+/// copied to two headers renames both columns; copied downwards it renames one, and the cell under it holds `y`.
+#[test]
+/// Native-only: opens a workbook file.
+fn dc_p1ef1__a_table_follows_a_paste_or_delete_over_several_of_its_edge_cells() {
+    let open = |bytes: Vec<u8>| {
+        let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options).unwrap())
+    };
+    let jobs = || open(include_bytes!("fixtures/jobs-list.xlsx").to_vec());
+    let send = |host: &SkinHost, id: u64, changes: Vec<ModelChange>| {
+        let port = port(host);
+        let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, changes.into_iter().map(Change::Model).collect());
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+    };
+    let sheet = ask(&port(&jobs()), query::Summary).sheets[0].sheet;
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |top, left, bottom, right| Area(key(top, left), key(bottom, right));
+    let text = |host: &SkinHost, row, column| {
+        let cells = ask(&port(host), query::Cells { interest: Interest::Area(area(row, column, row, column)) }).cells;
+        cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    let table = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].clone());
+    let columns = |host: &SkinHost| table(host).columns.clone();
+    let headers = |host: &SkinHost| (1..=8).map(|column| text(host, 4, column)).collect::<Vec<_>>();
+    let formula = |host: &SkinHost, row, column| host.with_session(SelectionCause::Open, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
+        match session.host().model().cell(at) {
+            Some(calc_host::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+            other => panic!("{other:?}"),
+        }
+    });
+    let undo = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    let reopened = |host: &SkinHost| open(host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    }));
+    let pasted = |row, column, text: &str| ModelChange::PasteText { at: key(row, column), text: text.into() };
+    let copied = |host: &SkinHost, id, from: Area, to: Area, part| {
+        let port = port(host);
+        let workbook = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        port.run(Operation::CopyCells { workbook, copy: id, from }).unwrap();
+        let contents = PasteContents::Special { part, transpose: false, skip_blanks: false, arithmetic: None };
+        send(host, id, vec![ModelChange::PasteCopied { copy: id, to, contents }]);
+    };
+    let original = columns(&jobs());
+
+    // From another program, one text a cell; from the sheet itself; and downwards.
+    for inside in [false, true] {
+        let host = jobs();
+        if inside {
+            send(&host, 1, vec![pasted(20, 11, "x"), pasted(20, 12, "y"), pasted(21, 11, "x"), pasted(22, 11, "y")]);
+            copied(&host, 2, area(20, 11, 20, 12), area(4, 3, 4, 3), PastePart::All);
+        } else {
+            send(&host, 2, vec![pasted(4, 3, "x"), pasted(4, 4, "y")]);
+        }
+        assert_eq!((columns(&host)[2..4].to_vec(), headers(&host)), (vec!["x".to_owned(), "y".to_owned()], columns(&host)));
+        assert_eq!(formula(&host, 5, 6), "Jobs[[#This Row],[y]]*Jobs[[#This Row],[Chance]]");
+        assert_eq!(table(&host).column_formulas[5].as_deref(), Some("Jobs[[#This Row],[y]]*Jobs[[#This Row],[Chance]]"));
+        assert_eq!(columns(&reopened(&host)), columns(&host));
+        undo(&host);
+        assert_eq!((columns(&host), headers(&host)), (original.clone(), original.clone()));
+        if inside {
+            copied(&host, 3, area(21, 11, 22, 11), area(4, 3, 4, 3), PastePart::Values);
+        } else {
+            send(&host, 3, vec![pasted(4, 3, "x"), pasted(5, 3, "y")]);
+        }
+        assert_eq!((columns(&host)[2].as_str(), text(&host, 5, 3).as_str(), columns(&host)[3].as_str()), ("x", "y", "Value"));
+    }
+
+    // Two names that change places take their formulas with them, and what repeats gets a number.
+    let host = jobs();
+    send(&host, 1, vec![pasted(4, 4, "Chance"), pasted(4, 5, "Value"), pasted(6, 5, "0.5")]);
+    assert_eq!(columns(&host)[3..5], ["Chance".to_owned(), "Value".to_owned()]);
+    assert_eq!(formula(&host, 6, 6), "Jobs[[#This Row],[Chance]]*Jobs[[#This Row],[Value]]");
+    send(&host, 2, vec![pasted(4, 1, "Job"), pasted(4, 2, "job"), pasted(4, 3, "5%")]);
+    assert_eq!(columns(&host)[..3], ["Job".to_owned(), "job2".to_owned(), "5%".to_owned()]);
+
+    // Delete over headers and cells: the columns get names of their own, and the formulas that remain follow.
+    let host = jobs();
+    send(&host, 1, vec![ModelChange::ClearContents { areas: vec![area(3, 3, 5, 4)] }]);
+    assert_eq!(columns(&host)[2..4], ["Column1".to_owned(), "Column2".to_owned()]);
+    assert_eq!((headers(&host), text(&host, 5, 3)), (columns(&host), String::new()));
+    assert_eq!(formula(&host, 6, 6), "Jobs[[#This Row],[Column2]]*Jobs[[#This Row],[Chance]]");
+    undo(&host);
+    assert_eq!(headers(&host), original);
+
+    // The total row: texts, numbers and calculations pasted together, and all emptied together.
+    send(&host, 2, vec![ModelChange::ChangeTable { at: key(5, 1), change: calc_skin::TableEdit::Set { option: calc_skin::TableOption::TotalRow, on: true } }]);
+    send(&host, 3, vec![pasted(13, 2, "All"), pasted(13, 3, "5"), pasted(13, 4, "=SUBTOTAL(109,[Value])"), pasted(13, 5, "=MAX([Chance])/2")]);
+    let totals = |host: &SkinHost| { let table = table(host); (table.totals_functions[1..5].to_vec(), table.totals_labels[1..5].to_vec()) };
+    let some = |text: &str| Some(text.to_owned());
+    let expected = (vec![None, None, some("sum"), some("custom")], vec![some("All"), some("5"), None, None]);
+    assert_eq!((totals(&host), totals(&reopened(&host))), (expected.clone(), expected));
+    assert_eq!(formula(&host, 13, 5), "MAX(Jobs[Chance])/2");
+    // What the arrow of a total cell offers, and the function that the cell has.
+    let choices = |row, column| ask(&port(&host), query::ColumnEntries { at: key(row, column), use_validation: true });
+    let functions = choices(13, 4).totals.unwrap();
+    let names: Vec<_> = functions.functions.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["None", "Average", "Count", "Count Numbers", "Max", "Min", "Sum", "StdDev", "Var"]);
+    assert_eq!((functions.chosen, functions.functions[0].1.as_str(), functions.functions[6].1.as_str()), (Some(6), "", "=SUBTOTAL(109,Jobs[Value])"));
+    assert_eq!((choices(13, 2).totals.unwrap().chosen, choices(13, 1).totals.unwrap().chosen), (None, None));
+    assert!(choices(12, 4).totals.is_none());
+    let geometry = ask(&port(&host), query::Geometry { sheet });
+    assert!(geometry.entry_lists.contains(&area(13, 1, 13, 8)), "{:?}", geometry.entry_lists);
+    // A header and the total that names it, in one paste.
+    send(&host, 4, vec![pasted(4, 4, "Worth"), pasted(13, 2, "Everyone")]);
+    assert_eq!((formula(&host, 13, 4).as_str(), totals(&host).1[0].clone()), ("SUBTOTAL(109,Jobs[Worth])", some("Everyone")));
+    send(&host, 5, vec![ModelChange::ClearContents { areas: vec![area(13, 1, 13, 8)] }]);
+    assert_eq!(totals(&host), (vec![None; 4], vec![None; 4]));
+    assert_eq!(text(&host, 13, 4), "");
 }
 
 /// What a new row of the jobs list has of its columns' formats, as in Excel 16.0.20625 (24 December 2026): the format
@@ -11702,6 +11957,44 @@ fn dc_7agsh__a_new_table_row_has_the_checkbox_and_formats_of_its_columns() {
     send(&host, 3, ModelChange::ShiftTable { selected, shift: TableShift::RowBelow });
     assert_eq!((look(&host, 13, 1).0.as_deref(), look(&host, 13, 4).2), (Some("FFFF0000"), look(&host, 12, 4).2));
     assert_eq!((look(&host, 13, 8).3, look(&host, 13, 8).4), (true, true));
+}
+
+/// Native-only: reads a part of the saved file through calc-doc. Excel refused files with checkboxes that DNA Calc saved on
+/// 24 December 2026, as this one, and opened them once both lists of complements had their `extRef`. Any save adds it.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dc_sdceu__a_saved_file_has_the_references_without_which_excel_refuses_its_checkboxes() {
+    let bags = |bytes: Vec<u8>| {
+        let package = calc_doc::open(Arc::new(calc_doc::MemorySource::new(bytes)), &calc_doc::OpenPolicy::default()).unwrap();
+        String::from_utf8(package.package().read_part("xl/featurePropertyBag/featurePropertyBag.xml").unwrap()).unwrap()
+    };
+    let refused = include_bytes!("fixtures/checkboxes-that-excel-refused.xlsx");
+    assert!(!bags(refused.to_vec()).contains("extRef"));
+    for (bytes, insert) in [(&refused[..], false), (&include_bytes!("fixtures/jobs-list.xlsx")[..], true)] {
+        let host = SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap());
+        let port = port(&host);
+        let summary = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let sheet = ask(&port, query::Summary).sheets[0].sheet;
+        let area = Area(Key(sheet.0, sheet.1, 5, 8), Key(sheet.0, sheet.1, 12, 8));
+        let change = if insert {
+            Change::Model(ModelChange::Checkboxes { areas: vec![area], change: calc_skin::CheckboxChange::Insert })
+        } else {
+            enter(Key(sheet.0, sheet.1, 30, 1), "1")
+        };
+        let mut request = batch(1, vec![change]);
+        (request.base, request.workbook) = (Some(summary.model), Some(summary.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let written = bags(saved);
+        for list in ["XFComplements", "DXFComplements"] {
+            assert!(written.contains(&format!("extRef=\"{list}MapperExtRef\"")), "{insert} {list}: {written}");
+        }
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -11883,4 +12176,34 @@ fn dc_1eqyi_a_page_binds_to_a_name_without_a_cell_and_changes_its_constant() {
     while host.advance() {}
     assert_eq!(input(4, "Hours"), facts("10", true));
     assert_eq!(named(3, "Tax"), [number(20.)]);
+}
+
+/// Excel 16.0.20625: 12 points for a header at the left, 24 for a centred one, none for one at the right or without
+/// the table's arrows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_l3q7i__autofit_leaves_room_for_a_filter_arrow() {
+    use calc_skin::{HorizontalAlignment, TableEdit, TableOption};
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let rooms = |rows| {
+        let fit = query::AutoFitContentsFor { area: Area(at(1, 1), at(2, 3)), rows, bands: vec![] };
+        ask(&operator, fit).samples.iter().map(|sample| sample.arrow).collect::<Vec<_>>()
+    };
+    let texts = (1..=2).flat_map(|row| ["Item", "Cost", "Note"].iter().zip(1..).map(move |(text, column)| (row, column, *text)));
+    operator.commit(batch(1, texts.map(|(row, column, text)| enter(at(row, column), text)).collect())).unwrap();
+    for (id, column, horizontal) in [(2, 2, HorizontalAlignment::Center), (3, 3, HorizontalAlignment::Right)] {
+        let formatting = CellFormatting { horizontal: Some(horizontal), ..Default::default() };
+        operator.commit(format_cells(id, stamp(), vec![Area(at(1, column), at(2, column))], formatting)).unwrap();
+    }
+    assert_eq!(rooms(false), [None; 6]);
+    let table = ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 3)), headers: true, style: None };
+    operator.commit(revised(4, stamp(), table)).unwrap();
+    assert_eq!(rooms(false), [Some(16), Some(32), None, None, None, None]);
+    assert_eq!(rooms(true), [None; 6]);
+    let off = TableEdit::Set { option: TableOption::FilterButton, on: false };
+    operator.commit(revised(5, stamp(), ModelChange::ChangeTable { at: at(2, 1), change: off })).unwrap();
+    assert_eq!(rooms(false), [None; 6]);
 }

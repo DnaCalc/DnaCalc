@@ -10,7 +10,7 @@
 use super::{
     SaveRefusal,
     author::Changes,
-    controls::{check, control_unit, escape, first_buttons, vml_anchor, vml_shape},
+    controls::{check, control_unit, escape, first_buttons, vml_anchor, vml_points, vml_shape},
     parts,
     reader::Reader,
     text::{RawTag, Splice},
@@ -163,6 +163,111 @@ fn point_text(p: &DrawingPoint, part: &str) -> String {
     }
 }
 
+/// The points in the `from` and `to` in `node`.
+fn anchor_edits(node: &Node, from: &DrawingPoint, to: &DrawingPoint, edits: &mut Vec<Edit>) {
+    for (side, point) in [("from", from), ("to", to)] {
+        for side_node in all(node, side) {
+            for part in ["col", "colOff", "row", "rowOff"] {
+                for item in all(side_node, part) {
+                    edits.push((inner(item), point_text(point, part).into_bytes()));
+                }
+            }
+        }
+    }
+}
+
+/// The identifier of a `shape` in the legacy drawing.
+fn shape_id(shape: &Node) -> Option<u32> {
+    shape.element.attributes.iter()
+        .find(|attribute| attribute.name.is("urn:schemas-microsoft-com:office:office", "spid"))
+        .map(|attribute| attribute.value.as_str())
+        .or_else(|| shape.element.attribute("id"))
+        .and_then(|id| id.strip_prefix("_x0000_s"))
+        .and_then(|id| id.parse().ok())
+}
+
+/// The style of a `shape` in the legacy drawing, hidden or shown.
+fn style_with(shape: &Node, hidden: bool) -> String {
+    let mut style = shape.element.attribute("style").unwrap_or_default()
+        .split(';')
+        .filter(|property| !property.split_once(':').is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("visibility")))
+        .map(str::trim)
+        .filter(|property| !property.is_empty())
+        .collect::<Vec<_>>();
+    style.push(if hidden { "visibility:hidden" } else { "visibility:visible" });
+    style.join(";")
+}
+
+/// Where an ActiveX control stands and whether it is hidden, where that is not as in the file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActiveXPlace {
+    pub anchor: Option<ChartAnchor>,
+    pub hidden: Option<bool>,
+}
+
+/// Write the changed `places` of ActiveX controls of `sheet`, by the identifiers of their shapes: in the
+/// worksheet's `controls`, the legacy drawing and the hidden shape in the sheet's drawing.
+pub(super) fn place_active_x(
+    package: &Package,
+    sheet: &str,
+    places: &std::collections::BTreeMap<u32, &ActiveXPlace>,
+    out: &mut Changes,
+) -> Result<(), SaveRefusal> {
+    let points = |id: u32| match places.get(&id)?.anchor.as_ref()? {
+        ChartAnchor::TwoCell { from, to } => Some((from, to)),
+        _ => None,
+    };
+    let part = parts::current_part(package, out, sheet, b"")?;
+    let root = parse(sheet, &part)?;
+    let mut edits = Vec::new();
+    for control in root.children.iter().filter(|node| node.element.name.local == "controls").flat_map(|node| all(node, "control")) {
+        let id = control.element.attribute("shapeId").and_then(|id| id.parse().ok());
+        if let Some((from, to)) = id.and_then(points) {
+            anchor_edits(control, from, to, &mut edits);
+        }
+    }
+    if !edits.is_empty() {
+        parts::put_part(package, out, sheet, apply(part.bytes(), edits));
+    }
+
+    if let Some((_, vml)) = relationship_target(package, sheet, "/vmlDrawing") {
+        let part = parts::current_part(package, out, &vml, b"")?;
+        let root = parse(&vml, &part)?;
+        let mut edits = Vec::new();
+        for shape in all(&root, "shape") {
+            let Some(id) = shape_id(shape) else { continue };
+            if let Some(hidden) = places.get(&id).and_then(|place| place.hidden) {
+                edits.push(retag(part.bytes(), shape, &[("style", Some(&style_with(shape, hidden)))]));
+            }
+            if let Some((from, to)) = points(id) {
+                edits.extend(all(shape, "Anchor").into_iter().map(|anchor| (inner(anchor), vml_points(from, to).into_bytes())));
+            }
+        }
+        if !edits.is_empty() {
+            parts::put_part(package, out, &vml, apply(part.bytes(), edits));
+        }
+    }
+
+    if let Some((_, drawing)) = relationship_target(package, sheet, "/drawing") {
+        let part = parts::current_part(package, out, &drawing, b"")?;
+        let root = parse(&drawing, &part)?;
+        let mut edits = Vec::new();
+        for unit in &root.children {
+            let [shape] = all(unit, "cNvPr")[..] else { continue };
+            let id = shape.element.attribute("id").and_then(|id| id.parse().ok());
+            if shape.element.attribute("hidden") == Some("1")
+                && let Some((from, to)) = id.and_then(points)
+            {
+                anchor_edits(unit, from, to, &mut edits);
+            }
+        }
+        if !edits.is_empty() {
+            parts::put_part(package, out, &drawing, apply(part.bytes(), edits));
+        }
+    }
+    Ok(())
+}
+
 /// Write `after` as the form controls of `sheet`, whose stored controls are `before`.
 pub(super) fn edit(
     package: &Package,
@@ -260,15 +365,7 @@ pub(super) fn edit(
                 }
                 if old.anchor != new.anchor {
                     let ChartAnchor::TwoCell { from, to } = &new.anchor else { unreachable!("checked") };
-                    for (side, point) in [("from", from), ("to", to)] {
-                        for side_node in all(properties, side) {
-                            for part in ["col", "colOff", "row", "rowOff"] {
-                                for item in all(side_node, part) {
-                                    edits.push((inner(item), point_text(point, part).into_bytes()));
-                                }
-                            }
-                        }
-                    }
+                    anchor_edits(properties, from, to, &mut edits);
                 }
             }
         }
@@ -318,13 +415,7 @@ pub(super) fn edit(
             }
         }
         for shape in &shapes {
-            let id = shape.element.attributes.iter()
-                .find(|attribute| attribute.name.is("urn:schemas-microsoft-com:office:office", "spid"))
-                .map(|attribute| attribute.value.as_str())
-                .or_else(|| shape.element.attribute("id"))
-                .and_then(|id| id.strip_prefix("_x0000_s"))
-                .and_then(|id| id.parse::<u32>().ok());
-            let Some(id) = id else {
+            let Some(id) = shape_id(shape) else {
                 kept += 1;
                 continue;
             };
@@ -335,15 +426,7 @@ pub(super) fn edit(
             kept += 1;
             let Some((old, new)) = changed.iter().find(|(o, _)| o.id == id) else { continue };
             if old.hidden != new.hidden {
-                let mut style = shape.element.attribute("style").unwrap_or_default()
-                    .split(';')
-                    .filter(|property| !property.split_once(':').is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("visibility")))
-                    .map(str::trim)
-                    .filter(|property| !property.is_empty())
-                    .collect::<Vec<_>>();
-                style.push(if new.hidden { "visibility:hidden" } else { "visibility:visible" });
-                let style = style.join(";");
-                vml_edits.push(retag(vml_source, shape, &[("style", Some(&style))]));
+                vml_edits.push(retag(vml_source, shape, &[("style", Some(&style_with(shape, new.hidden)))]));
             }
             let Some(data) = all(shape, "ClientData").into_iter().next() else { continue };
             let tag = RawTag::parse(&vml_source[data.start_tag.0..data.start_tag.1]);

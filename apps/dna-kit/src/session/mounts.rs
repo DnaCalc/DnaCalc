@@ -221,9 +221,12 @@ impl Session {
     pub fn find_view(self, view: &ViewId) -> Option<Rc<dyn View>> {
         self.placed.documents.track();
         let inner = self.inner();
-        let built_in = inner.opening_views.borrow().as_ref()
-            .and_then(|opening| opening.views.iter().find(|known| known.spec().id == *view).cloned());
-        built_in.or_else(|| inner.mounts.documents.borrow().get(view).map(|held| held.view.clone()))
+        // A person's version of one of DNA Calc's own views stands in its place.
+        if let Some(held) = inner.mounts.documents.borrow().get(view) {
+            return Some(held.view.clone());
+        }
+        inner.opening_views.borrow().as_ref()
+            .and_then(|opening| opening.views.iter().find(|known| known.spec().id == *view).cloned())
     }
 
     pub fn view_title(self, view: &ViewId) -> String {

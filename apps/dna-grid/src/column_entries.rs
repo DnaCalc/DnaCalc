@@ -89,7 +89,7 @@ pub(super) fn outside(session: Session, event: &PointerEvent) {
         .and_then(|target| target.dyn_into::<Element>().ok())
         .and_then(|element| {
             element
-                .closest("[data-dnacalc=column-entry-list]")
+                .closest("[data-dnacalc=column-entry-list], [data-dnacalc=entry-arrow]")
                 .ok()
                 .flatten()
         })
@@ -120,6 +120,21 @@ pub(super) fn on_arrow(cell: &Element, event: &leptos::ev::MouseEvent) -> bool {
         bounds.right() - f64::from(event.client_x())
     };
     from_end <= size("inline-size") + 2.0 && bounds.bottom() - f64::from(event.client_y()) <= size("block-size") + 2.0
+}
+
+/// The arrow beside the active cell where it offers a list: for a cell whose validation has one, and in a table's total
+/// row. A click on it opens the list, or closes it again.
+pub(super) fn entry_arrow(session: Session) -> impl IntoView {
+    view! {
+        <button type="button" tabindex="-1" aria-hidden="true" class="dna-entry-arrow" data-dnacalc="entry-arrow"
+            on:pointerdown=|event| { event.prevent_default(); event.stop_propagation(); }
+            on:mousedown=|event| event.stop_propagation()
+            on:dblclick=|event| event.stop_propagation()
+            on:click=move |event| {
+                event.stop_propagation();
+                if !cancel(session) { let _ = session.command(OPEN); }
+            }></button>
+    }
 }
 
 /// Open the list of the arrow in `at` once it is the active cell.
@@ -178,9 +193,9 @@ fn open(session: Session) -> Result<(), String> {
             match result {
                 Ok(answer)
                     if answer.coverage == Coverage::Complete
-                        && (answer.body.filter.is_some() || !answer.body.entries.is_empty()) =>
+                        && (answer.body.filter.is_some() || answer.body.totals.is_some() || !answer.body.entries.is_empty()) =>
                 {
-                    picker.selected.set(0);
+                    picker.selected.set(answer.body.totals.as_ref().and_then(|totals| totals.chosen).unwrap_or(0) as usize);
                     if let Some(choices) = &answer.body.filter {
                         super::filter_menu::begin(session, choices.clone());
                     }
@@ -282,10 +297,24 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
     let Choices::Cell(choices) = list.choices else {
         return Ok(());
     };
+    let at = list.request.at;
+    if let Some(totals) = choices.totals {
+        // The last entry, after the functions, is More Functions.
+        let Some((_, formula)) = totals.functions.into_iter().nth(selected) else {
+            let _ = session.command(dna_kit::dialogs::insert_function::OPEN);
+            return Ok(());
+        };
+        let change = if formula.is_empty() {
+            ModelChange::ClearContents { areas: vec![Area(at, at)] }
+        } else {
+            ModelChange::Enter { at, text: formula, over: false }
+        };
+        submit(session, list.request, "Total Row Function", change);
+        return Ok(());
+    }
     let Some(value) = choices.entries.into_iter().nth(selected) else {
         return Ok(());
     };
-    let at = list.request.at;
     let change = match value {
         RawValue::Text(text) if choices.typed => {
             ModelChange::Enter { at, text: String::from_utf16_lossy(&text), over: false }
@@ -334,7 +363,7 @@ fn select(session: Session, offset: isize) {
     let len = picker
         .list
         .with_untracked(|list| list.as_ref().map_or(0, |list| match &list.choices {
-            Choices::Cell(choices) => choices.entries.len(),
+            Choices::Cell(choices) => choices.totals.as_ref().map_or(choices.entries.len(), |totals| totals.functions.len() + 1),
             Choices::Pivot(_) => 0,
         }));
     if len == 0 {
@@ -465,21 +494,24 @@ pub(super) fn view(session: Session) -> impl IntoView {
             if choices.filter.is_some() {
                 return super::filter_menu::view(session, request, x, y).into_any();
             }
-            let label = if choices.validation {
+            let label = if choices.totals.is_some() {
+                "Total Row Functions"
+            } else if choices.validation {
                 "Data Validation List"
             } else {
                 "Pick From Drop-down List"
             };
-            let options = choices
-                .entries
+            let names: Vec<String> = match choices.totals {
+                Some(totals) => totals.functions.into_iter().map(|(name, _)| name).chain(["More Functions…".to_owned()]).collect(),
+                None => choices.entries.iter().map(|value| match value {
+                    RawValue::Blank => "Blank".into(),
+                    value => value.display(),
+                }).collect(),
+            };
+            let options = names
                 .into_iter()
                 .enumerate()
-                .map(|(index, value)| {
-                    let label = if value == RawValue::Blank {
-                        "Blank".into()
-                    } else {
-                        value.display()
-                    };
+                .map(|(index, label)| {
                     view! {
                         <button type="button" role="option" tabindex="-1" id=option_id(index)
                             aria-selected=move || (picker.selected.get() == index).to_string()

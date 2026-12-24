@@ -4,17 +4,20 @@
 //! nothing else, and passes on what they post, which is what `calc_office_js::CLIENT` says: requests for the
 //! workbook, answered here, and how a command ended. A command runs in a pane that is not shown.
 
-use crate::office_connection::OfficeConnection;
-use crate::surfaces::SurfaceSpec;
+use crate::office_connection::{Answer, Fit, OfficeConnection, Sizes};
+use crate::surfaces::{SurfaceOutcome, SurfaceSpec};
 use crate::{Connection, SkinHost, State};
+use calc_host::HostSession;
+use calc_object_model::AutoError;
+use calc_skin::grid::Area;
 use calc_skin::{
     Alert, AlertChoice, ContentHandle, MacroSecurity, Pane, PaneContent, PaneFile, PaneSide, Refusal, SurfaceBody,
-    SurfaceId, SurfaceInput, SurfaceOwner, SurfacePatch,
+    Service, ServiceJob, ServiceOutcome, SurfaceAnswer, SurfaceId, SurfaceInput, SurfaceOwner, SurfacePatch,
 };
 use serde::Deserialize;
 use serde_json::json;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::{Rc, Weak};
 
 /// A pane's width before the person changes it, in points.
@@ -37,6 +40,8 @@ pub struct OfficePane {
 pub(crate) struct OpenPane {
     spec: OfficePane,
     office: OfficeConnection,
+    /// While a batch waits for the page: what the frame asked for after it.
+    later: RefCell<Option<VecDeque<(u64, String)>>>,
 }
 
 pub(crate) type Panes = BTreeMap<SurfaceId, Rc<OpenPane>>;
@@ -85,7 +90,11 @@ impl State {
         }
     }
 
-    fn answer_pane(&mut self, pane: &OpenPane, request: &str) -> Result<String, String> {
+    fn answer_pane(
+        &mut self,
+        pane: &OpenPane,
+        run: impl FnOnce(&OfficeConnection, &mut HostSession) -> Answer,
+    ) -> Result<Answer, String> {
         if self.runtime.macro_waits() {
             return Err("A macro is waiting. Try again when it has ended.".into());
         }
@@ -96,7 +105,7 @@ impl State {
         let title = &pane.spec.title;
         let reply = self
             .session_mut()
-            .with_macro_history(format!("add-in:{title}"), title, |session| pane.office.answer(request, Some(session)));
+            .with_addin_history(title, |session| run(&pane.office, session));
         self.record_macro_changes(before, title);
         Ok(reply)
     }
@@ -117,6 +126,100 @@ impl State {
     }
 }
 
+/// Answer a request of the pane `id`, and those that came while it waited.
+fn answer_requests(shared: &Rc<RefCell<State>>, id: SurfaceId, pane: &Rc<OpenPane>, (request, text): (u64, String)) {
+    let mut state = shared.borrow_mut();
+    let answer = state.answer_pane(pane, |office, session| office.begin(&text, session));
+    drop(state);
+    if answered(shared, id, pane, request, answer) {
+        go_on_with_later(shared, id, pane);
+    }
+}
+
+fn go_on_with_later(shared: &Rc<RefCell<State>>, id: SurfaceId, pane: &Rc<OpenPane>) {
+    while let Some((request, text)) = {
+        let mut later = pane.later.borrow_mut();
+        let next = later.as_mut().and_then(VecDeque::pop_front);
+        if next.is_none() {
+            *later = None;
+        }
+        next
+    } {
+        let answer = shared.borrow_mut().answer_pane(pane, |office, session| office.begin(&text, session));
+        if !answered(shared, id, pane, request, answer) {
+            return;
+        }
+    }
+}
+
+/// Post the answer to a request, or ask the page what it waits for. Whether the request is over.
+fn answered(shared: &Rc<RefCell<State>>, id: SurfaceId, pane: &Rc<OpenPane>, request: u64, answer: Result<Answer, String>) -> bool {
+    let mut answer = answer;
+    loop {
+        let mut state = shared.borrow_mut();
+        let reply = match answer {
+            Ok(Answer::Reply(reply)) => json!({ "id": request, "reply": reply }),
+            Err(why) => json!({ "id": request, "error": why }),
+            Ok(Answer::Fit(fit)) => {
+                pane.later.borrow_mut().get_or_insert_default();
+                match ask_sizes(&mut state, shared, id, pane, request, *fit) {
+                    None => return false,
+                    // No page can measure the text.
+                    Some(fit) => {
+                        answer = state.answer_pane(pane, |office, session| office.go_on(fit, Err(not_measured("no page is there to measure it")), session));
+                        continue;
+                    }
+                }
+            }
+        };
+        state.surfaces.post(id, reply.to_string());
+        drop(state);
+        crate::waiting_macro::show_started(shared, None);
+        return true;
+    }
+}
+
+fn not_measured(why: &str) -> AutoError {
+    AutoError::not_modelled(format!("Range.AutoFit of this text: {why}"), "dc-igr0p")
+}
+
+/// Have the page measure the text `fit` waits for. It comes back when no page can.
+fn ask_sizes(state: &mut State, shared: &Rc<RefCell<State>>, id: SurfaceId, pane: &Rc<OpenPane>, request: u64, fit: Fit) -> Option<Fit> {
+    let service = Service::FitContents { job: ServiceJob { id: request, stamp: state.stamp() }, area: Area::of(fit.area), rows: fit.rows };
+    let waiting = Rc::new(RefCell::new(Some(fit)));
+    let resume = {
+        let (shared, pane, waiting) = (Rc::downgrade(shared), pane.clone(), waiting.clone());
+        Box::new(move |outcome| {
+            let (Some(shared), Some(fit)) = (shared.upgrade(), waiting.take()) else { return };
+            // A pane that was closed gets no answer, and its workbook may be another one by now.
+            if !shared.borrow().panes.contains_key(&id) {
+                return;
+            }
+            let sizes: Result<Sizes, AutoError> = match outcome {
+                SurfaceOutcome::Answered(SurfaceAnswer::Service(ServiceOutcome::Fitted { sizes })) => Ok(sizes),
+                SurfaceOutcome::Answered(SurfaceAnswer::Refused(Refusal::NotModelled { what, .. })) => Err(not_measured(&what)),
+                other => Err(not_measured(&format!("{other:?}"))),
+            };
+            let answer = shared.borrow_mut().answer_pane(&pane, |office, session| office.go_on(fit, sizes, session));
+            if answered(&shared, id, &pane, request, answer) {
+                go_on_with_later(&shared, id, &pane);
+            }
+        })
+    };
+    let surface = SurfaceSpec {
+        connection: None,
+        parent: None,
+        owner: SurfaceOwner::Provider { provider: pane.spec.addin.clone() },
+        // The pane goes on posting while the page measures.
+        modal: false,
+        body: SurfaceBody::Service(service),
+    };
+    match state.open_surface(surface, resume) {
+        Ok(_) => None,
+        Err(_) => waiting.take(),
+    }
+}
+
 /// Take what the frame of the pane `id` posted.
 fn take(state: &Weak<RefCell<State>>, id: SurfaceId, text: &str) {
     let Some(shared) = state.upgrade() else { return };
@@ -124,13 +227,11 @@ fn take(state: &Weak<RefCell<State>>, id: SurfaceId, text: &str) {
     let Some(pane) = state.panes.get(&id).cloned() else { return };
     match serde_json::from_str(text) {
         Ok(Posted::Request { id: request, request: text }) => {
-            let reply = match state.answer_pane(&pane, &text) {
-                Ok(reply) => json!({ "id": request, "reply": reply }),
-                Err(why) => json!({ "id": request, "error": why }),
-            };
-            state.surfaces.post(id, reply.to_string());
+            if let Some(later) = pane.later.borrow_mut().as_mut() {
+                return later.push_back((request, text));
+            }
             drop(state);
-            crate::waiting_macro::show_started(&shared, None);
+            answer_requests(&shared, id, &pane, (request, text));
         }
         Ok(Posted::Dialog { open_dialog: DialogRequest { id: dialog } }) => {
             // 12011: the browser does not let the add-in open a dialog.
@@ -214,7 +315,7 @@ impl SkinHost {
             }
         };
         number.set(id);
-        state.panes.insert(id, Rc::new(OpenPane { spec, office }));
+        state.panes.insert(id, Rc::new(OpenPane { spec, office, later: RefCell::default() }));
         drop(state);
         let state = Rc::downgrade(&self.state);
         self.on_surface_input(id, move |input| {

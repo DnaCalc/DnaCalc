@@ -25,6 +25,7 @@ mod sparkline;
 pub(crate) mod controls;
 mod controls_edit;
 pub use conditional_bars::BarFill;
+pub use controls_edit::ActiveXPlace;
 pub use conditional::{
     conditional_rule, conditional_with_dxf, copied_conditional_source, new_condition_rule,
     VisualRule, VisualThreshold, new_conditional_rule, new_visual_rule,
@@ -131,8 +132,19 @@ pub(crate) struct Edited {
     /// The workbook's VBA project as the host changed it since the load
     /// ([`DocumentSnapshot::with_vba_project`]); `None` keeps the package's part.
     vba_project: Option<Arc<[u8]>>,
+    /// The ActiveX controls that changed since the load.
+    active_x: Arc<ActiveXChanges>,
     /// What the load repaired as Excel does ([`crate::LoadRepair`]); an edited save writes it.
     repairs: Vec<crate::LoadRepair>,
+}
+
+/// The ActiveX controls that changed since the load.
+#[derive(Clone, Debug, Default)]
+pub struct ActiveXChanges {
+    /// Their own state, by the part that holds it ([`crate::SheetActiveXControl::data_part`]).
+    pub states: BTreeMap<String, Vec<u8>>,
+    /// Where they stand, by sheet and [`crate::SheetActiveXControl::id`].
+    pub places: BTreeMap<(calc_doc_model::value::SheetId, u32), ActiveXPlace>,
 }
 
 impl DocumentSnapshot {
@@ -183,6 +195,7 @@ impl DocumentSnapshot {
                 pivot_outputs: Default::default(),
                 custom_xml: Vec::new(),
                 vba_project: None,
+                active_x: Arc::default(),
                 repairs,
             }),
         }
@@ -227,6 +240,14 @@ impl DocumentSnapshot {
     pub fn with_vba_project(mut self, project: Option<Arc<[u8]>>) -> Self {
         if let Some(edit) = self.edit.as_mut() {
             edit.vba_project = project;
+        }
+        self
+    }
+
+    /// The ActiveX controls that changed since the load. What the save drops with its sheet is left out.
+    pub fn with_active_x(mut self, changes: Arc<ActiveXChanges>) -> Self {
+        if let Some(edit) = self.edit.as_mut() {
+            edit.active_x = changes;
         }
         self
     }
@@ -935,9 +956,29 @@ pub fn new_archive(entries: &[(&str, &[u8])]) -> Option<Vec<u8>> {
         .iter()
         .map(|(name, content)| Written::added(name, content))
         .collect::<Option<_>>()?;
+    archive_of(&written)
+}
+
+/// [`new_archive`] of entries made one at a time, so that only their compressed bytes are held
+/// together. The first that can't be made ends it.
+pub(crate) fn new_archive_from<E>(
+    entries: impl Iterator<Item = Result<(String, Vec<u8>), E>>,
+) -> Result<Option<Vec<u8>>, E> {
+    let mut written = Vec::new();
+    for entry in entries {
+        let (name, content) = entry?;
+        match Written::added(&name, &content) {
+            Some(entry) => written.push(entry),
+            None => return Ok(None),
+        }
+    }
+    Ok(archive_of(&written))
+}
+
+fn archive_of(written: &[Written]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut offsets = Vec::with_capacity(written.len());
-    for entry in &written {
+    for entry in written {
         offsets.push(u32::try_from(out.len()).ok()?);
         out.extend_from_slice(&entry.local_header());
         out.extend_from_slice(&entry.payload);
@@ -1527,6 +1568,23 @@ pub fn prepare_save(
             })?;
         changes.rewritten.insert(part.to_owned(), project.to_vec());
     }
+    for (part, state) in snapshot.edit.iter().flat_map(|edit| edit.active_x.states.iter()) {
+        if package.part(part).is_some() && !changes.removed.contains(part) {
+            changes.rewritten.insert(part.clone(), state.clone());
+        }
+    }
+    if let Some(edit) = snapshot.edit.as_ref().filter(|_| policy.format != SaveFormat::Xlsb) {
+        for sheet in edit.sheets.iter() {
+            let places: BTreeMap<_, _> = edit.active_x.places.iter()
+                .filter(|((own, _), _)| *own == sheet.id())
+                .map(|((_, id), place)| (*id, place))
+                .collect();
+            let part = sheet.part().name();
+            if !places.is_empty() && !changes.removed.iter().any(|removed| removed == part) {
+                controls_edit::place_active_x(package, part, &places, &mut changes)?;
+            }
+        }
+    }
     let archive = package.archive();
     let mut new_content: BTreeMap<usize, Vec<u8>> = BTreeMap::new();
     for (name, content) in changes.rewritten {
@@ -1648,7 +1706,24 @@ fn check_copied(plan: &SavePlan) -> Result<(), WriteError> {
 /// record. Before the first byte, every entry the plan copies is read and checked against the
 /// CRC-32 its stored bytes had when the package was opened; each is checked again as it is
 /// copied.
+///
+/// A workbook that was opened with a password is written encrypted with the same password.
 pub fn write(plan: SavePlan, out: &mut dyn PackageWrite) -> Result<SaveReceipt, WriteError> {
+    let Some(encryption) = plan.package.encryption().cloned() else {
+        return write_package(plan, out);
+    };
+    let mut package = Vec::new();
+    let mut receipt = write_package(plan, &mut package)?;
+    let encrypted = encryption
+        .encrypt(&package)
+        .ok_or_else(|| SinkError::new("the workbook is too large to be saved with a password"))
+        .map_err(WriteError::Sink)?;
+    out.write_all(&encrypted).map_err(WriteError::Sink)?;
+    receipt.bytes_written = encrypted.len() as u64;
+    Ok(receipt)
+}
+
+fn write_package(plan: SavePlan, out: &mut dyn PackageWrite) -> Result<SaveReceipt, WriteError> {
     check_copied(&plan)?;
     let package = &plan.package;
     let source = package.source();

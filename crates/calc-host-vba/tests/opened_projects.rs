@@ -5686,6 +5686,8 @@ fn workbook_with_controls(sheet_code: &str, module: &str, cells: &str, controls:
     // Its parts are stored, not compressed.
     let package = vba_project::replace_sources(&package, &[("Sheet1", sheet_code)]);
     let (mut own, mut links, mut types) = (String::new(), String::new(), String::new());
+    // As in Excel's files each control also has a shape in the legacy drawing and a hidden one in the drawing.
+    let (mut legacy, mut hidden) = (String::new(), String::new());
     let mut parts = Vec::new();
     for (index, (name, class, state, properties)) in controls.iter().enumerate() {
         let n = index + 1;
@@ -5694,6 +5696,9 @@ fn workbook_with_controls(sheet_code: &str, module: &str, cells: &str, controls:
         types.push_str(&format!(r#"<Override PartName="/xl/activeX/activeX{n}.xml" ContentType="application/vnd.ms-office.activeX+xml"/><Override PartName="/xl/activeX/activeX{n}.bin" ContentType="application/vnd.ms-office.activeX"/>"#));
         parts.push((format!("xl/activeX/activeX{n}.xml"), format!(r#"<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" xmlns:r="{RELATIONSHIPS}" ax:classid="{{{class}}}" ax:persistence="persistStreamInit" r:id="rId1"/>"#).into_bytes()));
         parts.push((format!("xl/activeX/_rels/activeX{n}.xml.rels"), format!(r#"<Relationships xmlns="{PACKAGE}"><Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2006/relationships/activeXControlBinary" Target="activeX{n}.bin"/></Relationships>"#).into_bytes()));
+        legacy.push_str(&format!(r##"<v:shape id="{name}" o:spid="_x0000_s{}" type="#_x0000_t201" style='position:absolute;margin-left:48pt;margin-top:{}pt;width:96pt;height:15pt;z-index:{n}'><x:ClientData ObjectType="Pict"><x:SizeWithCells/><x:Anchor>
+    1, 0, {n}, 0, 3, 0, {}, 0</x:Anchor><x:CF>Pict</x:CF><x:AutoPict/></x:ClientData></v:shape>"##, 1024 + n, 15 * n, n + 1));
+        hidden.push_str(&format!(r#"<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{n}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{}" name="{name}" hidden="1"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>"#, n + 1, 1024 + n));
         let digits = class.replace('-', "");
         let mut id: Vec<u8> = (0..16).map(|at| u8::from_str_radix(&digits[2 * at..2 * at + 2], 16).unwrap()).collect();
         id[..4].reverse();
@@ -5704,9 +5709,13 @@ fn workbook_with_controls(sheet_code: &str, module: &str, cells: &str, controls:
     }
     let sheet = part_text(&package, "xl/worksheets/sheet1.xml").replace("<sheetData/>", &format!("<sheetData>{cells}</sheetData>")).replace(
         "</worksheet>",
-        &format!(r#"<controls xmlns:r="{RELATIONSHIPS}" xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing">{own}</controls></worksheet>"#),
+        &format!(r#"<drawing xmlns:r="{RELATIONSHIPS}" r:id="drawing"/><legacyDrawing xmlns:r="{RELATIONSHIPS}" r:id="legacy"/><controls xmlns:r="{RELATIONSHIPS}" xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing">{own}</controls></worksheet>"#),
     );
     assert!(sheet.contains(cells));
+    links.push_str(&format!(r#"<Relationship Id="drawing" Type="{RELATIONSHIPS}/drawing" Target="../drawings/drawing1.xml"/><Relationship Id="legacy" Type="{RELATIONSHIPS}/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/>"#));
+    types.push_str(r#"<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/drawings/vmlDrawing1.vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>"#);
+    parts.push(("xl/drawings/drawing1.xml".into(), format!(r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">{hidden}</xdr:wsDr>"#).into_bytes()));
+    parts.push(("xl/drawings/vmlDrawing1.vml".into(), format!(r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>{legacy}</xml>"#).into_bytes()));
     let zip = parse_zip(&package);
     let types = String::from_utf8_lossy(zip.entry("[Content_Types].xml").payload(&package)).replace("</Types>", &format!("{types}</Types>"));
     parts.push(("[Content_Types].xml".into(), types.into_bytes()));
@@ -5863,6 +5872,228 @@ End Sub
         assert!(matches!(&wrong_sheet, Outcome::Failed(reason) if reason.contains("RunButton"))
             || matches!(wrong_sheet, Outcome::RuntimeError { number: 438, .. }), "{wrong_sheet:?}");
     }
+}
+
+/// What code and a person did to the controls on a sheet is in the saved file, and in a copy (dc-etcxb).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_save_keeps_the_controls_on_a_sheet() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    use support::parse_zip;
+    const API: &str = r#"
+Option Explicit
+Public Sub Change()
+    With Sheet1
+        .RunButton.Caption = "Weiter " & ChrW(8364)
+        .RunButton.Enabled = False
+        .Words.Text = "one" & vbCrLf & "t\two" & vbTab & "."
+        .Words.Locked = True
+        .Flag.Value = Null
+        .One.Value = True
+        .Steps.Max = 40
+        .Steps.Value = 30
+        .Bar.Min = -10
+        .Bar.Value = -5
+        .Pick.Value = "fig"
+        .Title.BackColor = vbRed
+    End With
+End Sub
+Public Function Now() As String
+    With Sheet1
+        Now = .RunButton.Caption & "|" & .RunButton.Enabled & "|" & Replace(Replace(.Words.Text, vbCrLf, "/"), vbTab, "+") & "|" & .Words.Locked & "|" _
+            & IsNull(.Flag.Value) & "|" & .One.Value & .Two.Value & "|" & .Steps.Max & " " & .Steps.Value & "|" & .Bar.Value & "|" & .Pick.Value & "|" & .Title.BackColor
+    End With
+End Function
+Public Sub Back()
+    Sheet1.Words.Text = ""
+    Sheet1.Words.Locked = False
+End Sub
+"#;
+    let cells = concat!(
+        r#"<row r="1"><c r="D1" t="inlineStr"><is><t>apple</t></is></c></row>"#,
+        r#"<row r="2"><c r="D2" t="inlineStr"><is><t>pear</t></is></c></row><row r="3"><c r="D3" t="inlineStr"><is><t>fig</t></is></c></row>"#,
+    );
+    let mut bytes = workbook_with_controls("Option Explicit\n", API, cells, &[
+        ("RunButton", "D7053240-CE69-11CD-A777-00DD01143C57", &[], ""),
+        ("Words", "8BD21D10-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("One", "8BD21D50-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Two", "8BD21D50-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Steps", "79176FB0-B7F2-11CE-97EF-00AA006D2776", &[], ""),
+        ("Bar", "DFD181E0-5E2F-11CE-A449-00AA004A803D", &[], ""),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], r#"listFillRange="Controls!D1:D3""#),
+        ("Title", "978C9E23-D4B0-11CE-BF2D-00AA003F40D0", &[], ""),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let open = |bytes: &[u8]| {
+        let mut session = opened(bytes, name);
+        let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new())
+            .with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+        (session, project)
+    };
+    let states = |bytes: &[u8]| -> Vec<Vec<u8>> { 
+        (1..=9).map(|n| support::d1::part(bytes, &format!("xl/activeX/activeX{n}.bin")).unwrap()).collect()
+    };
+    let changed = "Weiter €|False|one/t\\two+.|True|True|TrueFalse|40 30|-5|fig|255";
+
+    let (mut session, project) = open(&bytes);
+    let run = |project: &std::rc::Rc<calc_host_vba::WorkbookEvents>, session: &mut HostSession, entry: &str| {
+        match project.run_procedure(session, &format!("Api.{entry}"), &[]).outcome {
+            Outcome::Success(ProcedureResult::Text(text)) => text,
+            Outcome::Success(_) => String::new(),
+            other => format!("{other:?}"),
+        }
+    };
+    // Controls that nobody changed stay as the file has them.
+    let mut untouched = Vec::new();
+    run(&project, &mut session, "Now");
+    session.save_copy(&Default::default(), &mut untouched).unwrap();
+    assert_eq!(states(&untouched), states(&bytes));
+
+    assert_eq!(run(&project, &mut session, "Change"), "");
+    assert_eq!(run(&project, &mut session, "Now"), changed);
+    for copy in [true, false] {
+        // A save keeps them with events off too.
+        session.set_workbook_events_enabled(!copy);
+        let mut saved = Vec::new();
+        if copy {
+            session.save_copy(&Default::default(), &mut saved).unwrap();
+        } else {
+            session.save(&Default::default(), &mut saved).unwrap();
+        }
+        // The second option button never changed.
+        assert_eq!(states(&saved)[4], states(&bytes)[4]);
+        let (mut again, project) = open(&saved);
+        assert_eq!(run(&project, &mut again, "Now"), changed, "copy: {copy}");
+        // What the file has is written again as it is.
+        let mut twice = Vec::new();
+        again.save(&Default::default(), &mut twice).unwrap();
+        assert_eq!(states(&twice), states(&saved));
+        if !copy {
+            bytes = saved;
+        }
+    }
+    // A control that is again as it was made has its first state again.
+    let mut saved = Vec::new();
+    run(&project, &mut session, "Back");
+    session.save(&Default::default(), &mut saved).unwrap();
+    let (mut again, project) = open(&saved);
+    assert_eq!(run(&project, &mut again, "Now"), changed.replace("one/t\\two+.|True", "|False"));
+    assert_eq!(parse_zip(&saved).entries.len(), parse_zip(&bytes).entries.len());
+
+    // An edit of the project's code makes the controls again, as they are.
+    assert_eq!(run(&project, &mut again, "Change"), "");
+    calc_host_vba::take_debugger_edit(&mut again, "Api", &format!("{API}Public Sub More()\nEnd Sub\n")).unwrap();
+    let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new())
+        .with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut again, name, 1_000_000, None).unwrap().unwrap();
+    assert_eq!(run(&project, &mut again, "Now"), changed);
+}
+
+/// Code gives controls another place, size and font, and hides and shows them: in the file they are so too, in
+/// each of its places (dc-etcxb).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_save_keeps_where_the_controls_on_a_sheet_are() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    use support::d1::{part, part_text};
+    const CODE: &str = r#"
+Option Explicit
+Public Sub Change()
+    With CommandButton1
+        .Left = 60: .Top = 30: .Width = 90: .Height = 24
+        .Font.Name = "Segoe UI": .Font.Size = 14: .Font.Bold = True: .Font.Italic = True
+    End With
+    Label1.Visible = False
+    TextBox1.Font.Size = 20
+End Sub
+Public Sub Again()
+    Label1.Visible = True
+    With CommandButton1
+        .Left = 10: .Width = 100
+    End With
+End Sub
+Public Function Now() As String
+    With CommandButton1
+        Now = Round(.Left) & " " & Round(.Top) & " " & Round(.Width) & " " & Round(.Height) & "|" & .Font.Name & " " & .Font.Size & " " & .Font.Bold & .Font.Italic & .Font.Underline
+    End With
+    Now = Now & "|" & Label1.Visible & TextBox1.Visible & "|" & TextBox1.Font.Size & " " & TextBox1.Font.Name
+End Function
+"#;
+    let bytes = workbook_with_controls(CODE, "Option Explicit\n", "", &[
+        ("CommandButton1", "D7053240-CE69-11CD-A777-00DD01143C57", &[], ""),
+        ("Label1", "978C9E23-D4B0-11CE-BF2D-00AA003F40D0", &[], ""),
+        ("TextBox1", "8BD21D10-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("ListBox1", "8BD21D20-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("CheckBox1", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("ScrollBar1", "DFD181E0-5E2F-11CE-A449-00AA004A803D", &[], ""),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let project_of = |session: &mut HostSession| {
+        let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new())
+            .with_context(calc_vba::LoadContext::default());
+        calc_host_vba::open_file_project(&placement, &grant, session, name, 1_000_000, None).unwrap().unwrap()
+    };
+    let run = |project: &std::rc::Rc<calc_host_vba::WorkbookEvents>, session: &mut HostSession, entry: &str| {
+        match project.run_procedure(session, &format!("Sheet1.{entry}"), &[]).outcome {
+            Outcome::Success(ProcedureResult::Text(text)) => text,
+            Outcome::Success(_) => String::new(),
+            other => format!("{other:?}"),
+        }
+    };
+    let saved = |session: &mut HostSession| {
+        let mut saved = Vec::new();
+        session.save(&Default::default(), &mut saved).unwrap();
+        saved
+    };
+    let places = ["xl/worksheets/sheet1.xml", "xl/drawings/vmlDrawing1.vml", "xl/drawings/drawing1.xml"];
+
+    let mut session = opened(&bytes, name);
+    let project = project_of(&mut session);
+    let first = run(&project, &mut session, "Now");
+    let untouched = saved(&mut session);
+    for name in places.iter().map(|name| (*name).to_owned()).chain((1..=6).map(|n| format!("xl/activeX/activeX{n}.bin"))) {
+        assert_eq!(part(&untouched, &name), part(&bytes, &name), "{name}");
+    }
+
+    assert_eq!(run(&project, &mut session, "Change"), "");
+    let changed = "60 30 90 24|Segoe UI 14 TrueTrueFalse|FalseTrue|20 Tahoma";
+    assert_eq!(run(&project, &mut session, "Now"), changed);
+    let after = saved(&mut session);
+    // The columns are 48 points wide and the rows 15 points high.
+    let [sheet, vml, drawing] = places.map(|name| part_text(&after, name));
+    assert!(vml.contains("<x:Anchor>1, 16, 2, 0, 3, 8, 3, 12</x:Anchor>"), "{vml}");
+    let corner = "<xdr:col>1</xdr:col><xdr:colOff>152400</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff>";
+    assert!(sheet.contains(corner), "{sheet}");
+    assert!(drawing.contains(corner), "{drawing}");
+    assert_eq!(vml.matches("visibility:hidden").count(), 1, "{vml}");
+
+    let mut again = opened(&after, name);
+    let sheet = again.host().model().sheets()[0].id();
+    let hidden: Vec<_> = again.host().shapes(sheet).iter().filter(|shape| shape.kept.is_some() && shape.hidden).map(|shape| shape.name.clone()).collect();
+    assert_eq!(hidden, ["Label1"]);
+    let project = project_of(&mut again);
+    assert_eq!(run(&project, &mut again, "Now"), changed);
+    assert_eq!(part(&saved(&mut again), places[1]), part(&after, places[1]));
+
+    // Shown again, and moved once more, also after an edit of the code.
+    assert_eq!(run(&project, &mut again, "Again"), "");
+    calc_host_vba::take_debugger_edit(&mut again, "Sheet1", &format!("{CODE}Public Sub More()\nEnd Sub\n")).unwrap();
+    let project = project_of(&mut again);
+    let changed = "10 30 100 24|Segoe UI 14 TrueTrueFalse|TrueTrue|20 Tahoma";
+    assert_eq!(run(&project, &mut again, "Now"), changed);
+    let drawn = project.draw_sheet_controls(&mut again, sheet, None).unwrap().0;
+    let moved: Vec<_> = drawn.controls.iter().filter(|control| control.moved).map(|control| control.name.as_str()).collect();
+    assert_eq!(moved, ["CommandButton1"]);
+    let last = saved(&mut again);
+    assert_eq!(part_text(&last, places[1]).matches("visibility:hidden").count(), 0);
+    let mut third = opened(&last, name);
+    let project = project_of(&mut third);
+    assert_eq!(run(&project, &mut third, "Now"), changed);
+    assert_ne!(first, changed);
 }
 
 /// A person's clicks and keys on the controls of a sheet, and how the controls look then (dc-etcxb).

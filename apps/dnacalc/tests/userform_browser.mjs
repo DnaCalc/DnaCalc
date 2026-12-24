@@ -13,7 +13,8 @@
 // With messages.xlsm the form's code asks with a MsgBox while it is created and in a click.
 import { spawn } from "node:child_process";
 import { resolve, join, basename } from "node:path";
-import { mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { browser } from "../../../docs/guide/skinning/shots/cdp.mjs";
 
 const [binary, assets, workbook, shots] = process.argv.slice(2);
@@ -54,6 +55,13 @@ const centre = async (selector) => JSON.parse(await until(selector, () => js(`((
   return box.width ? JSON.stringify({ x: box.left + box.width / 2, y: box.top + box.height / 2 }) : "";
 })()`)));
 const click = async (selector) => { const { x, y } = await centre(selector); await page.click(x, y); };
+// Open a workbook through the page's own file input, as the Open button's picker does.
+const openWorkbook = async (file) => {
+  const { root } = await page.send("DOM.getDocument", { depth: -1, pierce: true });
+  const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[type="file"][accept*=".xlsm"]' });
+  if (!nodeId) throw new Error("no workbook file input in the page");
+  await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
+};
 const shot = async (name) => { if (shots) await page.shot(join(shots, name)); };
 const cell = (address) => js(`document.querySelector('[data-cell="${address}"]')?.textContent ?? null`);
 
@@ -61,11 +69,7 @@ try {
   const url = await server.ready;
   await page.goto(url, 3000);
   await until("the grid", () => js(`Boolean(document.querySelector('[data-dnacalc="grid"]'))`));
-  // Open the workbook through the page's own file input, as the Open button's picker does.
-  const { root } = await page.send("DOM.getDocument", { depth: -1, pierce: true });
-  const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[type="file"][accept*=".xlsm"]' });
-  if (!nodeId) throw new Error("no workbook file input in the page");
-  await page.send("DOM.setFileInputFiles", { nodeId, files: [resolve(workbook)] });
+  await openWorkbook(resolve(workbook));
   if (basename(workbook) === "messages.xlsm") await message("Before the form", "Yes");
   const sheet = basename(workbook).startsWith("sheet-");
   if (!sheet) await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-window"))`));
@@ -344,4 +348,23 @@ async function sheetControls() {
   await holds("C9", "7");
   await holds("A2", "fig");
   await shot("04-sheet-used.png");
+  // A downloaded copy has the controls as they are: opened again, they look the same.
+  // "Ask" has the frame of the button pressed last, which is not in a file.
+  const names = ["RunButton", "Words", "Pick", "Steps"];
+  const used = await Promise.all(names.map(picture));
+  const folder = mkdtempSync(join(tmpdir(), "sheet-controls-"));
+  await page.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder });
+  await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "F12", code: "F12", windowsVirtualKeyCode: 123 });
+  const copy = await until("the downloaded copy", () => readdirSync(folder).find(name => name.endsWith(".xlsm")));
+  await openWorkbook(join(folder, copy));
+  await message("Close sheet-controls.xlsm?", "Discard changes and open");
+  // The copy's own name: else the workbook on show would be compared with itself.
+  await until("the copy on show", () => js(`/sheet-controls \\(copy\\)\\.xlsm(?!\\.)/.test(document.querySelector("header")?.innerText ?? "")`), 100);
+  await until("the controls as they were saved", async () => {
+    const now = await Promise.all(names.map(picture));
+    return now.every((own, index) => own && own === used[index]);
+  }, 100);
+  await holds("A2", "fig");
+  await shot("05-sheet-reopened.png");
+  if (shots) copyFileSync(join(folder, copy), join(shots, "saved.xlsm"));
 }

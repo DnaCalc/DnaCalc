@@ -18,7 +18,7 @@ fn chosen(views: &[&str]) -> Arrangement {
 }
 
 fn deployment(arrangement: Arrangement, locked: bool) -> Deployment {
-    Deployment { schema: DeploymentSchema::V1, revision: "7".into(), arrangement: Some(arrangement), locked, bundled_views: Vec::new() }
+    Deployment { schema: DeploymentSchema::V1, revision: "7".into(), arrangement: Some(arrangement), locked, bundled_views: Vec::new(), built_in: Vec::new() }
 }
 
 fn own(arrangement: Arrangement, deployment: Option<&str>) -> Workspace {
@@ -54,7 +54,8 @@ fn dc_95izh__the_installation_comes_first_then_the_person_then_default() {
     let mine = own(chosen(&["notebook", "inspector"]), None);
     let amended = own(chosen(&["notebook", "inspector"]), Some("7"));
     let stale = own(chosen(&["notebook", "inspector"]), Some("6"));
-    let default = Arrangement::BUILT_IN.to_vec();
+    // Inspector is a panel only: the default list of views leaves it out.
+    let default = vec!["classic", "notebook", "map", "app", "forms"];
     let theirs = vec!["notebook", "inspector"];
     let given = vec!["map", "classic"];
     for (deployment, workspace, source, views) in [

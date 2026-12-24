@@ -77,6 +77,8 @@ mod number_text;
 mod number_words;
 mod ported;
 pub use ported::address::{name_character, sheet_name_needs_quotes};
+mod processor;
+pub use processor::{Processor, ProcessorUnavailable};
 pub mod trace;
 mod value_text;
 
@@ -120,8 +122,8 @@ pub fn text_order(a: &[u16], b: &[u16]) -> Option<std::cmp::Ordering> {
 }
 
 /// The x87 backend this build of the crate was compiled with (docs/design/x87-in-calc-func.md,
-/// "Backends"): `hard`, `hybrid-amd`, `hybrid-intel`, `soft-amd` or `soft-intel`. It is chosen when
-/// the crate is built, never by asking the processor. Witness and batch reports name it with the
+/// "Backends"): `hard`, `hybrid-amd`, `hybrid-intel`, `soft-amd` or `soft-intel`. It answers under
+/// the default numeric mode; [`Processor`] chooses another for a calculation. Witness and batch reports name it with the
 /// platform class they were judged on (docs/design/function-test-portfolio.md, section 7).
 pub fn x87_backend_name() -> &'static str {
     ported::excel_numeric::backend_name()

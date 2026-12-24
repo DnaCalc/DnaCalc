@@ -187,7 +187,8 @@ pub enum Refusal {
         id: crate::SurfaceId,
         why: crate::SurfaceFault,
     },
-    /// The sheet or the workbook's structure is protected with a password, and none came. Nothing changed.
+    /// The sheet or the workbook's structure is protected with a password, or a file needs one to open, and none
+    /// came. Nothing changed.
     PasswordNeeded,
     /// The password is not the one it is protected with. Nothing changed.
     WrongPassword,
@@ -688,6 +689,9 @@ pub struct WorkbookSummary {
     /// When the workbook calculates by itself. New in 1.30.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calculation: Option<CalculationMode>,
+    /// Whose processor's last digits the application calculates. New in 1.67.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processor: Option<ProcessorFacts>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -706,6 +710,24 @@ pub enum CalculationMode {
     /// Excel's Partial: every change but those of data tables.
     ExceptTables,
     Manual,
+}
+
+/// Whose processor's last digits calculations have. Excel's own answers differ in the last digit between Intel and
+/// AMD, because four of the processor's instructions do. New in 1.67.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Processor {
+    /// The one of the computer that calculates, as in Excel.
+    This,
+    Intel,
+    Amd,
+}
+
+/// The processor choice of the application now. New in 1.67.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessorFacts {
+    pub in_use: Processor,
+    /// Whether [`Processor::This`] can be chosen: not in a browser, which does not reach those instructions.
+    pub this_available: bool,
 }
 
 /// Authored changes compared with the open workbook.
@@ -795,6 +817,10 @@ pub struct WorksheetGeometry {
     /// The worksheet's tables, as the Table Design tab shows them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tables: Vec<TableFacts>,
+    /// The cells that offer a list of entries while they are active: cells whose validation has a list, and the
+    /// total rows of tables.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_lists: Vec<Area>,
     /// Outline groups of rows, each with its summary row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_groups: Vec<OutlineBand>,
@@ -871,6 +897,9 @@ pub struct AutoFitSample {
     /// A conditional format's icon stands beside the text and needs room of its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub icon: bool,
+    /// The CSS pixels to add to the text's width for a filter arrow in the cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrow: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3010,6 +3039,9 @@ pub enum Operation {
     CancelCalculation,
     /// Formulas > Calculation Options. New in 1.30.
     SetCalculation(CalculationMode),
+    /// Calculate as this processor in every workbook of the application, open now or later. No file keeps it.
+    /// New in 1.67.
+    SetProcessor(Processor),
     /// Data > Refresh All: every PivotTable reads its source again. New in 1.59.
     RefreshAll { workbook: WorkbookId },
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },

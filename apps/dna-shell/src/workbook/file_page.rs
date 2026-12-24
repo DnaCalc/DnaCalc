@@ -75,6 +75,11 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         "The lists the fill handle continues, such as the days of the week",
     ));
     found.push((
+        dna_kit::dialogs::processor::OPEN,
+        "Processor…",
+        "Calculate with the last digits of an Intel or an AMD computer",
+    ));
+    found.push((
         dna_kit::dialogs::add_ins::OPEN,
         "Add-ins…",
         "The add-ins whose functions your workbooks can use",

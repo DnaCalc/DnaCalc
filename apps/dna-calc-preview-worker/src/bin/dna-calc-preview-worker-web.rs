@@ -274,14 +274,18 @@ mod worker {
         ));
         deliver_addin_results(scope.clone(), hosted.clone(), port.clone());
         show_forms(scope.clone(), hosted.clone(), port.clone());
-        clock(&scope, hosted, port.clone())?;
+        clock(&scope, hosted.clone(), port.clone())?;
         let receive = Closure::<dyn FnMut(MessageEvent)>::new({
             let scope = scope.clone();
             move |event: MessageEvent| {
-                let (scope, host, port) = (scope.clone(), host.clone(), port.clone());
+                let (scope, host, port, hosted) = (scope.clone(), host.clone(), port.clone(), hosted.clone());
                 enter(move || {
                     if let Err(error) = receive_packet(&scope, &host, &port, &event) {
                         wasm_bindgen::throw_val(error);
+                    }
+                    // What the person does in an add-in's pane shouldn't wait for the clock.
+                    if !hosted.addin_worker_waits() && hosted.serve_addins() {
+                        advance(scope, host, port);
                     }
                 });
             }

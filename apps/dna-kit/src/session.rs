@@ -118,7 +118,8 @@ struct Inner {
     state_readers: Cell<usize>,
     /// A cell whose entry was asked to open before it arrived.
     opening: RefCell<Option<OpeningEdit>>,
-    notebook_profile: RefCell<Option<ViewId>>,
+    /// The stage block whose view takes keys as a notebook does.
+    notebook_profile: RefCell<Option<String>>,
     passive_views: RefCell<Vec<ViewId>>,
     layouts: RefCell<BTreeMap<ViewId, crate::view::Layout>>,
     /// The commands the shell's own controls stand for, each with the place that names it.
@@ -877,12 +878,14 @@ impl Session {
     }
 
     fn notebook_profile(self, view: &ViewId) -> bool {
-        self.inner().notebook_profile.borrow().as_ref() == Some(view)
+        let Some(block) = self.inner().notebook_profile.borrow().clone() else { return false };
+        self.layout_of(view).stage.iter().any(|placed| *placed == block)
     }
 
-    /// A command-mode view keeps an unrun Excel edit when Escape returns to its stage.
-    pub fn enable_notebook_keys(self, view: ViewId) {
-        self.inner().notebook_profile.replace(Some(view));
+    /// A view that places this stage block is a command-mode view: it keeps an unrun Excel edit when Escape
+    /// returns to its stage. It holds for the view of the code and for any document that places the block.
+    pub fn enable_notebook_keys(self, block: &str) {
+        self.inner().notebook_profile.replace(Some(block.to_owned()));
     }
 
     pub fn held_edit(self, at: Key) -> Option<EditSession> {
@@ -1777,7 +1780,16 @@ impl Session {
 
     pub fn open(self, name: String, bytes: Vec<u8>) {
         self.inner().type_ahead.reset();
-        self.update(|client| client.open(name, bytes));
+        self.open_with_password(name, bytes, None);
+    }
+
+    /// Opens a workbook with the password it was saved with. One that needs a password and has none asks for it.
+    pub(crate) fn open_with_password(self, name: String, bytes: Vec<u8>, password: Option<String>) {
+        self.update(|client| {
+            client.open_with(name, bytes, password, move |name, bytes| {
+                crate::dialogs::protection::ask_open_password(self, name, bytes);
+            })
+        });
     }
 
     /// Requests an empty workbook's name and package. Nothing opens until [`Session::open`] is given them.

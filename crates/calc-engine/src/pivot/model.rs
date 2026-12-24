@@ -231,7 +231,7 @@ fn axis(
 fn prepare(table: &PivotTable, cache: &PivotCache) -> Result<Prepared, PivotIssue> {
     let issue = || bad(table, "This model-pivot layout or snapshot is not modelled");
     let snapshot = cache.snapshot.as_ref().ok_or_else(issue)?;
-    if snapshot.numeric != calc_value::NumericMode::Fast {
+    if snapshot.numeric.target().is_some() {
         return Err(bad(
             table,
             "Model-pivot arithmetic in Exact mode is not modelled",

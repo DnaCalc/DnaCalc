@@ -48,7 +48,7 @@ impl PasswordHash {
         let spin_count = 100_000;
         Self {
             algorithm: "SHA-512".to_owned(),
-            hash: encode(&sha512(&salt, password, spin_count)),
+            hash: encode(&sha512(&salt, password, spin_count, false)),
             salt: encode(&salt),
             spin_count,
             legacy: String::new(),
@@ -72,7 +72,7 @@ impl PasswordHash {
             return Err("a password hash other than SHA-512");
         }
         let salt = decode(&self.salt).ok_or("a password salt that is not base64")?;
-        Ok(encode(&sha512(&salt, password, self.spin_count)) == self.hash)
+        Ok(encode(&sha512(&salt, password, self.spin_count, false)) == self.hash)
     }
 
     /// Compare a password to the legacy verifier (MS-XLS 2.2.9). `None` for a malformed verifier or a password outside
@@ -104,8 +104,9 @@ pub struct BookProtection {
 
 /// The hash of ECMA-376 (agile): SHA-512 of the salt and the UTF-16LE password, then `spin_count` rounds of SHA-512 over
 /// the previous hash and the round number (little-endian u32). Verified against Excel's own `sheetProtection` (ww22
-/// protect/packages.json, password "abc").
-fn sha512(salt: &[u8], password: &str, spin_count: u32) -> Vec<u8> {
+/// protect/packages.json, password "abc"). `number_first` hashes the round number before the previous hash, as the
+/// encryption of a whole file does (MS-OFFCRYPTO 2.3.4.11).
+pub(crate) fn sha512(salt: &[u8], password: &str, spin_count: u32, number_first: bool) -> Vec<u8> {
     use sha2::{Digest, Sha512, compress512, digest::generic_array::GenericArray};
     let mut hasher = Sha512::new();
     hasher.update(salt);
@@ -123,8 +124,9 @@ fn sha512(salt: &[u8], password: &str, spin_count: u32) -> Vec<u8> {
     block[68] = 0x80;
     block[126..].copy_from_slice(&(68u16 * 8).to_be_bytes());
     for round in 0..spin_count {
-        block[..64].copy_from_slice(&hash);
-        block[64..68].copy_from_slice(&round.to_le_bytes());
+        let (number, before) = if number_first { (0, 4) } else { (64, 0) };
+        block[before..before + 64].copy_from_slice(&hash);
+        block[number..number + 4].copy_from_slice(&round.to_le_bytes());
         let mut state = START;
         compress512(&mut state, std::slice::from_ref(&block));
         for (bytes, word) in hash.chunks_exact_mut(8).zip(state) {
@@ -136,7 +138,7 @@ fn sha512(salt: &[u8], password: &str, spin_count: u32) -> Vec<u8> {
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn encode(bytes: &[u8]) -> String {
+pub(crate) fn encode(bytes: &[u8]) -> String {
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
         let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
@@ -147,7 +149,7 @@ fn encode(bytes: &[u8]) -> String {
     out
 }
 
-fn decode(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let (mut n, mut bits) = (0u32, 0);
     for c in text.trim_end_matches('=').bytes() {

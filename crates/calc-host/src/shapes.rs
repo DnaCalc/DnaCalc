@@ -425,7 +425,8 @@ pub fn shape_layers(layers: &[(u32, String)], shapes: impl Iterator<Item = u32> 
     let now: BTreeSet<u32> = shapes.clone().collect();
     let mut places = layers.iter().enumerate().filter(|(_, (id, _))| now.contains(id)).map(|(place, _)| place as u32);
     let held: BTreeSet<u32> = layers.iter().map(|(id, _)| *id).collect();
-    let mut left = now.intersection(&held).count();
+    // An embedded object and its hidden shape in the drawing have one identifier.
+    let mut left = shapes.clone().filter(|id| held.contains(id)).count();
     let mut below = 0;
     shapes.map(|id| {
         if held.contains(&id) {
@@ -850,6 +851,12 @@ impl HostState {
                 *height as f64 / EMU_PER_POINT,
             ),
         }
+    }
+
+    /// The cells and offsets of a rectangle on `sheet`: left, top, width and height in points.
+    pub fn rectangle_anchor(&self, sheet: SheetId, [left, top, width, height]: [f64; 4]) -> ChartAnchor {
+        let point = |x, y| self.point_at(sheet, x, y);
+        ChartAnchor::TwoCell { from: point(left, top), to: point(left + width, top + height) }
     }
 
     /// Return the shape rectangle as left, top, width and height in points.

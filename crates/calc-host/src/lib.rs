@@ -338,7 +338,7 @@ pub use calc_engine::{
     EvalSelection, ResultStamp,
 };
 pub use presentation_commands::{
-    AUTOFIT_CELLS, autofit_band_cells, autofit_cells, can_edit, prepare_notebook_link, prepare_notebook_order,
+    AUTOFIT_CELLS, autofit_band_cells, autofit_cells, can_edit, merge_counts, prepare_notebook_link, prepare_notebook_order,
 };
 
 pub use calc_engine::contract::{
@@ -349,7 +349,7 @@ pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, Re
 
 mod table_formats;
 mod tables;
-pub use tables::{TableChange, prepare_edge_entry};
+pub use tables::{TableChange, follow_edges, total_choices};
 /// DrawingML colour modifiers.
 pub mod shape_colour;
 mod shapes;
@@ -383,7 +383,7 @@ mod pivot_style;
 pub use pivot_cell::{PivotCell, PivotCellSort, pivot_cell, prepare_pivot_sort_from};
 pub use pivot_expand::{PivotLabel, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
 pub use pivot_design::{
-    PivotBaseItem, PivotDesign, PivotForm, PivotLook, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_look, pivot_value_at,
+    PivotBaseItem, PivotDesign, PivotFieldLook, PivotFieldSubtotals, PivotForm, PivotLook, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_field_look, pivot_look, prepare_pivot_field, pivot_value_at,
     pivot_value_look, prepare_pivot_design, prepare_pivot_rename, prepare_pivot_source, prepare_pivot_value,
 };
 pub use pivot_detail::{DetailRefusal, DetailSheet, PivotDetail, PivotDetailSheet, pivot_detail};

@@ -94,10 +94,12 @@
 
 #![warn(missing_docs)]
 
+mod alternate_styles;
 mod blank;
 mod custom_xml;
 pub use custom_xml::CustomXmlItem;
 mod edit;
+mod encryption;
 mod formula_sources;
 pub use formula_sources::{FormulaSourceBudget, RegroupedFormulaSources, regroup_formula_sources};
 mod error;
@@ -113,6 +115,7 @@ mod save;
 mod session;
 mod session_look;
 mod source;
+mod strict;
 pub mod table_style;
 pub mod cell_styles;
 mod vba;
@@ -152,7 +155,7 @@ pub use save::file_form::{
     FileForm, FileFormError, file_form, file_form_with_links, file_form_with_lookup,
 };
 pub use save::{
-    DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
+    ActiveXChanges, ActiveXPlace, DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
     SheetProtectionSave, SpreadsheetFormat, StructuralEdits, WriteError, conditional_rule,
     merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, BarFill, VisualRule, VisualThreshold, prepare_save,
     rename_template_sheet, write,
@@ -220,29 +223,47 @@ pub fn archive_files(bytes: Vec<u8>, limits: &PackageLimits) -> Result<Vec<(Stri
 }
 
 /// Opens the package in `source` under `policy`. The document keeps `source` and reads part
-/// payloads from it lazily and when it is saved.
+/// payloads from it lazily and when it is saved. An encrypted workbook needs a source that knows its
+/// password ([`PackageRead::password`]).
 pub fn open(
     source: Arc<dyn PackageRead>,
     policy: &OpenPolicy,
 ) -> Result<OpenedDocument, OpenError> {
-    open_with_password(source, policy, None)
+    let password = source.password().map(str::to_owned);
+    open_with_password(source, policy, password.as_deref())
 }
 
-/// [`open`] with the password of an encrypted legacy Excel workbook (.xls, .xla, .xlt: XOR
-/// obfuscation, RC4 or RC4 CryptoAPI). `None` tries only the password Excel uses for a workbook
+/// [`open`] with the password of an encrypted workbook: a legacy one (.xls, .xla, .xlt: XOR
+/// obfuscation, RC4 or RC4 CryptoAPI) or an encrypted package (.xlsx, .xlsm, .xlsb: AES), whose
+/// saves are encrypted again with the same password. `None` tries only the password Excel uses for a workbook
 /// it saves read-only recommended (`VelvetSweatshop`); a workbook that needs another is
-/// [`OpenError::PasswordRequired`], and a wrong one [`OpenError::WrongPassword`]. A package that
-/// is not a legacy workbook ignores the password.
+/// [`OpenError::PasswordRequired`], and a wrong one [`OpenError::WrongPassword`]. A workbook
+/// without a password ignores it.
 pub fn open_with_password(
     source: Arc<dyn PackageRead>,
     policy: &OpenPolicy,
     password: Option<&str>,
 ) -> Result<OpenedDocument, OpenError> {
-    let package = match opc::Package::open(source.clone(), policy) {
+    let mut encryption = None;
+    let opened = match opc::Package::open(source.clone(), policy) {
+        Err(OpenError::NotAZipArchive) => match decrypted(source.as_ref(), policy, password)? {
+            Some((package, how)) => {
+                encryption = Some(how);
+                let inner: Arc<dyn PackageRead> = match source.name() {
+                    Some(name) => Arc::new(MemorySource::new(package).named(name)),
+                    None => Arc::new(MemorySource::new(package)),
+                };
+                opc::Package::open(inner, policy)
+            }
+            None => Err(OpenError::NotAZipArchive),
+        },
+        other => other,
+    };
+    let package = match opened {
         Ok(package) => package,
         // Not a ZIP archive: a compound file or raw BIFF stream is a legacy workbook. (The ZIP route is
         // tried first so a package's own bytes are not read at offset 0 before it is opened.)
-        Err(OpenError::NotAZipArchive) => {
+        Err(OpenError::NotAZipArchive) if encryption.is_none() => {
             let Some(bytes) = legacy_bytes(source.as_ref(), policy)? else {
                 return Err(OpenError::NotAZipArchive);
             };
@@ -255,20 +276,56 @@ pub fn open_with_password(
         }
         Err(other) => return Err(other),
     };
+    // A strict workbook is read, and saved, as the transitional package it stands for.
+    let rebuilt = |bytes: Vec<u8>| {
+        let bytes = MemorySource::new(bytes);
+        let bytes = match source.name() {
+            Some(name) => bytes.named(name),
+            None => bytes,
+        };
+        opc::Package::open(Arc::new(bytes), policy)
+    };
+    let package = match strict::convert(&package)? {
+        Some(converted) => rebuilt(converted)?,
+        None => package,
+    };
+    let package = match alternate_styles::resolve(&package)? {
+        Some(resolved) => rebuilt(resolved)?,
+        None => package,
+    };
     // An Excel binary workbook is read as the SpreadsheetML package it stands for.
     if let Some(workbook) = xlsb::binary_workbook(&package) {
         let converted = xlsb::convert(&package, &workbook)?;
         let original = Arc::new(package);
         let package = opc::Package::open(Arc::new(MemorySource::new(converted)), policy)?
-            .with_original_binary(original);
+            .with_original_binary(original)
+            .with_encryption(encryption);
         return Ok(OpenedDocument {
             package: Arc::new(package),
             legacy: None,
         });
     }
     Ok(OpenedDocument {
-        package: Arc::new(package),
+        package: Arc::new(package.with_encryption(encryption)),
         legacy: None,
+    })
+}
+
+/// The package inside the encrypted workbook in `source`; `None` when it isn't one.
+fn decrypted(
+    source: &dyn PackageRead,
+    policy: &OpenPolicy,
+    password: Option<&str>,
+) -> Result<Option<(Vec<u8>, encryption::Encryption)>, OpenError> {
+    use encryption::DecryptError;
+    let Some(bytes) = legacy_bytes(source, policy)? else {
+        return Ok(None);
+    };
+    encryption::decrypt(&bytes, password, &policy.package).map_err(|why| match why {
+        DecryptError::WrongPassword if password.is_some() => OpenError::WrongPassword,
+        DecryptError::WrongPassword => OpenError::PasswordRequired,
+        DecryptError::TooLarge { length, limit } => OpenError::PackageTooLarge { length, limit },
+        DecryptError::Unsupported(detail) => OpenError::LegacyWorkbook { stream: "EncryptionInfo".into(), detail },
     })
 }
 

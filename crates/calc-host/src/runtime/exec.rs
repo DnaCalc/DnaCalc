@@ -6,6 +6,7 @@
 //! The runtime holds a shared handle to each workbook's session (`HostRuntime::adopt`);
 //! the runtime's registry is the calculation domain: one set of sessions (dc-9cbv9).
 use crate::automation::{HostRuntime, busy};
+use calc_func::{Processor, ProcessorUnavailable};
 use calc_object_model::AutoError;
 use std::{cell::RefCell, rc::Rc};
 use crate::{CommandIngress, IntentError, Selection, SkinIntent};
@@ -112,6 +113,30 @@ impl HostRuntime {
     /// Set the regional settings before any workbook is open, for a host that loads add-ins first.
     pub fn set_regional_options(&self, options: &crate::HostOptions) {
         self.app.regional.replace(options.regional());
+    }
+
+    /// Whose processor's last bits the application's workbooks have, never [`Processor::Default`] (dc-vnkxi).
+    pub fn processor(&self) -> Processor {
+        Processor::in_use(&self.app.regional.borrow().numeric)
+    }
+
+    /// Calculate as `processor` in every workbook of the application, open now or opened later. The formulas of the
+    /// open ones are asked for again; a session that is in use at the moment (a macro's, a page's) is left to the
+    /// caller that holds it, whose identities the answer gives.
+    pub fn set_processor(&self, processor: Processor) -> Result<Vec<u64>, ProcessorUnavailable> {
+        let numeric = processor.numeric_mode()?;
+        self.app.regional.borrow_mut().numeric = numeric.clone();
+        let mut in_use = Vec::new();
+        for id in self.open_workbook_ids() {
+            let Some(session) = self.session_of(id) else { continue };
+            match session.try_borrow_mut() {
+                Ok(mut session) => {
+                    session.execute(crate::SessionCommand::SetNumericMode(numeric.clone()));
+                }
+                Err(_) => in_use.push(id),
+            }
+        }
+        Ok(in_use)
     }
 
     /// The shared session of workbook `workbook`, for a face that attaches to it (the skin host, HOST_LAYERS 4.10).

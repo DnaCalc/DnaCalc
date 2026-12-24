@@ -20,7 +20,8 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_MENU, VK_SHIFT,
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_ESCAPE,
+    VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -246,6 +247,20 @@ impl Pane {
         message.hwnd == self.window.get()
             && matches!(message.message, WM_KEYDOWN | WM_KEYUP | WM_CHAR)
             && !(F1..=F24).contains(&message.wParam.0)
+            && !self.is_spare_escape(message)
+    }
+
+    /// Escape, which the form uses only to close an open list.
+    fn is_spare_escape(&self, message: &MSG) -> bool {
+        message.message == WM_KEYDOWN
+            && message.wParam.0 == usize::from(VK_ESCAPE.0)
+            && self.open.try_borrow().is_ok_and(|open| open.as_ref().is_some_and(|open| open.board.list_open() == Ok(false)))
+    }
+
+    /// Escape leaves the pane, and the program knows best how: what it does for its own panes, it can do here. When it
+    /// takes no notice, the key comes to the window, which gives the focus away itself.
+    pub fn offers_escape(&self, message: &MSG) -> bool {
+        message.hwnd == self.window.get() && self.is_spare_escape(message) && self.site.offers(message, shift_state())
     }
 
     fn paint(&self, window: HWND) {
@@ -369,12 +384,22 @@ impl Pane {
             }
             WM_KEYDOWN => {
                 let (code, shift) = (first.0 as i16, shift_state());
+                let mut leaves = false;
                 self.input(|board| {
+                    if code == VK_ESCAPE.0 as i16 && !board.list_open()? {
+                        leaves = true;
+                        return Ok(Vec::new());
+                    }
                     if code == V && shift & 6 == 2 {
                         board.clipboard(&calcforms_pal_win::read_clipboard_text().unwrap_or_default())?;
                     }
                     board.key("keydown", code, shift)
                 });
+                if leaves {
+                    self.site.ui_deactivate();
+                    // Excel's main window, also while the pane floats. It gives the keys to the sheet.
+                    let _ = unsafe { SetFocus(Some(GetAncestor(window, GA_ROOTOWNER))) };
+                }
             }
             WM_KEYUP => self.input(|board| board.key("keyup", first.0 as i16, shift_state())),
             WM_CHAR => {

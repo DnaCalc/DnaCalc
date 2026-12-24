@@ -15,7 +15,9 @@ use std::sync::Arc;
 /// What a host is opened with besides the package.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostOptions {
-    /// The numeric mode every recalculation runs under.
+    /// The numeric mode every calculation of the workbook runs under, for as long as it is open.
+    /// [`calc_func::Processor::numeric_mode`] gives the one that calculates as a processor's maker.
+    /// A saved file does not hold it, and values read from a file stand until they are recalculated.
     pub numeric: NumericMode,
     /// The most formula cells an edit may leave the workbook holding when it adds formula cells:
     /// an edit that adds more formula cells than it removes and leaves more than this is refused
@@ -38,10 +40,12 @@ pub struct HostOptions {
 }
 
 impl HostOptions {
-    /// Only the regional settings, the others at their defaults: what another workbook of the
-    /// same application opens with.
+    /// Only what the application's workbooks share, the regional settings and whose processor they
+    /// calculate as, the others at their defaults: what another workbook of the same application
+    /// opens with.
     pub fn regional(&self) -> HostOptions {
         HostOptions {
+            numeric: self.numeric.clone(),
             locale: self.locale,
             time_leading_zero: self.time_leading_zero,
             ..HostOptions::default()
@@ -288,6 +292,8 @@ pub struct HostState {
     /// [`HostState::vba_project`] reads and the save writes. It is kept apart from the authored
     /// revisions, so Undo and Redo of workbook edits leave it. `None`: the package's own.
     pub(crate) vba_project: Option<Arc<[u8]>>,
+    /// The ActiveX controls that changed since the file was opened.
+    pub(crate) active_x: Arc<calc_doc::ActiveXChanges>,
 }
 
 pub(crate) fn next_command_scope() -> u64 {
@@ -812,6 +818,7 @@ impl HostState {
             editor: crate::Editor::Person,
             display_objects: None,
             vba_project: None,
+            active_x: Default::default(),
         };
         // The package's date system, the options' locale profile, and no clock until one is set:
         // NOW, TODAY and a date read without a year are refused.
@@ -842,6 +849,7 @@ impl HostState {
         host.book_protection = self.book_protection.clone();
         host.display_objects = self.display_objects;
         host.vba_project = self.vba_project.clone();
+        host.active_x = self.active_x.clone();
         host
     }
 
@@ -909,6 +917,17 @@ impl HostState {
     /// Borrows the workbook package and model as loaded at open.
     pub fn loaded(&self) -> &LoadedWorkbook {
         &self.loaded
+    }
+
+    /// The state of an ActiveX control that changed since the file was opened, as the save writes it to `part`
+    /// ([`calc_doc::SheetActiveXControl::data_part`]).
+    pub fn active_x_state(&self, part: &str) -> Option<&[u8]> {
+        self.active_x.states.get(part).map(Vec::as_slice)
+    }
+
+    /// Where the save puts the ActiveX control `id` of `sheet`, as far as that changed since the file was opened.
+    pub fn active_x_place(&self, sheet: SheetId, id: u32) -> Option<&calc_doc::ActiveXPlace> {
+        self.active_x.places.get(&(sheet, id))
     }
 
     /// The workbook's VBA project part as it now stands, an opaque blob for CalcVBA to read: the

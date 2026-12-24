@@ -1094,6 +1094,10 @@ impl Owner {
 
     /// Load or unload the add-in a page asked for last, for every page's workbook.
     fn serve_addins(&mut self) {
+        let active = self.active.and_then(|(id, channel)| self.conns.get(&id)?.channels.get(&channel));
+        if let Some(Entry::Skin(skin, _)) = active {
+            self.macros.tell_events(skin.host(), &self.desk);
+        }
         // A macro that waits holds its workbook, and what is asked waits with it.
         if !self.desk.waits() || self.runtime.macro_waits() {
             return;
@@ -1657,7 +1661,7 @@ mod tests {
         owner.text(1, calc_skin_host::SKIN_HANDSHAKE).unwrap();
         owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
         let addin = owner.desk.list().addins.remove(0);
-        assert_eq!(addin.features.commands, ["FillSquares", "OrdersEvent", "ShowOrders"]);
+        assert_eq!(addin.features.commands, ["FillSquares", "OrdersEvent", "ShowOrders", "ShowWeb", "WebEvent"]);
         let workbook = {
             let Some(Entry::Skin(skin, _)) = owner.conns[&1].channels.get(&1) else { panic!("a skin channel") };
             skin.host().workbook()

@@ -1,4 +1,15 @@
 :root, body, #dna-classic { margin: 0; min-height: 100%; }
+/* Before the program is there. */
+.dna-loading {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    font: 14px "Segoe UI", system-ui, sans-serif; color: var(--dna-ink, #17323a); background: var(--dna-paper, white);
+}
+.dna-loading p { margin: 0; text-align: center; padding-inline: 16px; }
+.dna-loading .dna-loading-name { font-size: 28px; font-weight: 600; }
+.dna-loading .dna-loading-bar { width: 220px; height: 4px; padding: 0; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, currentColor 15%, transparent); }
+.dna-loading-bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--dna-accent, #1f7a8c); animation: dna-loading 1.4s ease-in-out infinite alternate; }
+@keyframes dna-loading { from { transform: translateX(-10%); } to { transform: translateX(160%); } }
+@media (prefers-reduced-motion: reduce) { .dna-loading-bar::after { animation: none; width: 100%; opacity: .5; } }
 .dna-workbook {
     display: grid;
     grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
@@ -794,6 +805,26 @@
     cursor: crosshair;
     touch-action: none;
 }
+/* The arrow of a list of entries stands outside the active cell, after its end and at its foot. */
+.dna-sheet td:has(> .dna-entry-arrow) { overflow: visible; }
+.dna-sheet td:has(> .dna-entry-arrow):not(.dna-frozen-row, .dna-frozen-column) { position: relative; z-index: 3; }
+.dna-sheet .dna-entry-arrow {
+    position: absolute;
+    inset-inline-start: calc(100% + 1px);
+    inset-block-end: 0;
+    box-sizing: border-box;
+    inline-size: calc(17px * var(--dna-worksheet-scale, 1));
+    block-size: min(calc(18px * var(--dna-worksheet-scale, 1)), var(--dna-sheet-row, 20px));
+    padding: 0;
+    border: 1px solid #ababab;
+    border-radius: 0;
+    background: #fff;
+    color: #444;
+    font: 400 calc(12px * var(--dna-worksheet-scale, 1)) / 1 sans-serif;
+    text-align: center;
+    cursor: default;
+}
+.dna-sheet .dna-entry-arrow::before { content: "▾"; }
 /* A filter arrow keeps its whole button on the active cell too. */
 .dna-sheet td:is([data-filter-header="true"], [data-filter-header="pivot"]) > .dna-fill-handle {
     inline-size: 2px;

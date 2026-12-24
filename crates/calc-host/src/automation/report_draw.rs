@@ -1186,13 +1186,16 @@ impl WorkbookAutomation {
     fn ole_objects_of(session: &HostSession, sheet: SheetId) -> Vec<&Shape> {
         let host = session.host();
         let shapes = host.shapes(sheet);
+        // An embedded object and its hidden shape in the drawing have one identifier.
+        let mut seen = std::collections::BTreeSet::new();
         host.drawing_order(sheet)
             .into_iter()
             .filter_map(|item| match item {
-                crate::DrawingItem::Shape(id) => shapes.iter().find(|shape| shape.id == id),
+                crate::DrawingItem::Shape(id) if seen.insert(id) => shapes.iter().find(|shape| {
+                    shape.id == id && matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object"))
+                }),
                 _ => None,
             })
-            .filter(|shape| matches!(shape.kept.as_deref(), Some("ActiveX control" | "OLE object")))
             .collect()
     }
     fn ole_name(target: &ObjectRef) -> Result<&str, AutoError> {

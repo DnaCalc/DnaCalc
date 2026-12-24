@@ -748,6 +748,20 @@ impl ModelRoot {
         self.pages_of(at.sheet())?.cell(at)
     }
 
+    /// The formula of the column `index` of `table` in the total row, where it is one of its own (`custom`). While the
+    /// row shows its cell has the formula, which follows inserted rows and renames as any other.
+    pub fn totals_formula(&self, table: &crate::Table, index: usize) -> Option<String> {
+        let held = table.totals_formulas.get(index)?.as_ref()?;
+        let shown = (table.totals_rows > 0)
+            .then(|| CellKey::new(table.sheet, table.area.last().row(), table.area.first().column() + index as u32).ok())
+            .flatten()
+            .and_then(|at| self.cell(at));
+        Some(match shown {
+            Some(CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+            _ => held.clone(),
+        })
+    }
+
     /// The occupied cells of `area`, borrowed from the pages, in row-major order (by row, then by
     /// column); `None` when the area's sheet is not in this root.
     pub fn cells(&self, area: GridArea) -> Option<OccupiedCells<'_>> {

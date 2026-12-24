@@ -107,7 +107,7 @@ fn name_of(settings: &Value) -> String {
 }
 
 /// Why a case is not sent, or None.
-fn held_back(case: &Case) -> Option<String> {
+pub fn held_back(case: &Case) -> Option<String> {
     if crate::fuzz::known::excel_hang_risk(&case.function, &case.args) {
         return Some("a pattern that has kept Excel busy".to_owned());
     }
@@ -288,7 +288,7 @@ impl Visitor<'_, '_> {
     fn look_into_suspects(&mut self) -> Vec<Answered> {
         let (store, function) = (self.setting.store, &self.setting.spec.function);
         let suspects = store.suspects(function).into_iter().filter(|case| held_back(case).is_none());
-        let part: Vec<Candidate> = suspects.map(|case| Candidate { case, arm: "suspect".to_owned(), new: 0, seconds: 0.0 }).collect();
+        let part: Vec<Candidate> = suspects.map(|case| Candidate { case, arm: "suspect".to_owned(), new: 0, marks: 0, seconds: 0.0 }).collect();
         let mut out = Vec::new();
         if !self.room_to_search(part.len()) {
             return out;
@@ -366,7 +366,7 @@ impl Visitor<'_, '_> {
                     }
                 } else {
                     let arm = format!("kept/answer/{}", kept.case.function);
-                    let candidate = Candidate { case: kept.case.clone(), arm, new: 0, seconds: 0.0 };
+                    let candidate = Candidate { case: kept.case.clone(), arm, new: 0, marks: 0, seconds: 0.0 };
                     changed.push(Answered { candidate, excel: Ok(kept.excel.clone()), ours });
                 }
             }
@@ -514,6 +514,7 @@ pub fn visit(setting: &Setting, excel: &mut dyn Excel, arms: &mut Arms) -> (Visi
     let recalled = visitor.recall();
     let mut differences = visitor.sort(recalled, arms, 0.0);
     differences.extend(visitor.sort(suspects, arms, 0.0));
+    let agreed_before = visitor.explorer.behaviours().0;
     let mut quiet = 0;
     for _ in 0..setting.limits.rounds {
         if visitor.stop.is_some() || visitor.excel.spent() - spent > setting.limits.excel_seconds {
@@ -582,6 +583,8 @@ pub fn visit(setting: &Setting, excel: &mut dyn Excel, arms: &mut Arms) -> (Visi
     }
     let Visitor { mut visit, kept, records, mut stop, explorer, excel, .. } = visitor;
     (visit.settled, visit.seen) = explorer.behaviours();
+    visit.gained = Some(visit.settled - agreed_before);
+    visit.traits = explorer.traits.names();
     visit.findings = records.len();
     visit.excel_seconds = excel.spent() - spent;
     visit.seconds = started.elapsed().as_secs_f64();

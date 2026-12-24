@@ -12,6 +12,7 @@ use crate::Availability;
 use crate::catalogue::{CatalogueEntry, FunctionCallTarget, FunctionId, Kernel, ParameterClass};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::CalcEnvironment;
+use crate::ported::excel_numeric::AnsweringAs;
 use crate::value::{
     CalcValue, CellKey, CoreRef, GridArea, NumericMode, SheetId, WorksheetErrorCode,
 };
@@ -889,6 +890,7 @@ pub fn invoke(
     services: &mut EvalServices<'_>,
     scratch: &mut FunctionCallScratch,
 ) -> Result<CalcValue, FunctionFault> {
+    let _answering = AnsweringAs::mode(services.numeric_mode());
     if let Some(expected) = scratch.task_target.filter(|id| *id != target.entry.id) {
         return Err(FunctionFault::ContinuationTarget {
             expected,
@@ -987,6 +989,7 @@ pub fn invoke_slice(
     let Kernel::Resumable(start) = target.entry.kernel else {
         return invoke(target, arguments, services, scratch).map(Some);
     };
+    let _answering = AnsweringAs::mode(services.numeric_mode());
     if let Some(expected) = scratch.task_target.filter(|id| *id != target.entry.id) {
         return Err(FunctionFault::ContinuationTarget {
             expected,

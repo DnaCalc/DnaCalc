@@ -92,6 +92,8 @@ pub enum Commit {
     EditRange(crate::dialogs::edit_ranges::Step),
     /// Keep these as the user's own fill lists. No workbook changes.
     FillLists(Vec<Vec<String>>),
+    /// Calculate as this processor, and keep that as the person's own setting.
+    Processor(calc_skin::Processor),
     /// Move the selection to an address, as Go To does.
     GoTo(String),
     /// Insert text at the formula editor's opening selection, leaving its draft uncommitted.
@@ -512,6 +514,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::EditRange(step) => crate::dialogs::edit_ranges::proceed(session, target, step, range)?,
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::FillLists(lists) => crate::fill_lists::set(session, lists),
+        Commit::Processor(processor) => crate::processor::choose(session, processor),
         Commit::GoTo(address) => session.go_to(address),
         Commit::InsertDraft(text) => {
             insertion.ok_or("Open a formula draft first.")?.insert(session, &text)?;

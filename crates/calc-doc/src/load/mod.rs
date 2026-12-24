@@ -41,6 +41,7 @@ pub(crate) mod filter;
 pub(crate) mod page_setup;
 mod tab_color;
 pub mod pivot;
+pub(crate) mod iso_date;
 mod properties;
 pub use properties::{CustomProperty, DocumentProperties, PropertiesError, PropertyKind};
 pub(crate) mod review;
@@ -188,12 +189,17 @@ pub struct LoadedSheet {
 /// A control embedded in a worksheet, as the file has it.
 #[derive(Clone, Debug, Default)]
 pub struct SheetActiveXControl {
+    /// The identifier of its shape on the sheet.
+    pub id: u32,
+    pub hidden: bool,
     /// Identifier used by the worksheet's VBA module.
     pub name: String,
     /// The CLSID of the saved control, when its metadata is readable.
     pub class_id: Option<String>,
     /// The control's own saved state: its class ID and its properties, in a form only its class reads.
     pub data: Option<Vec<u8>>,
+    /// The part that holds `data`.
+    pub data_part: Option<String>,
     /// The cell its value is kept in.
     pub linked_cell: String,
     /// The cells its list comes from.
@@ -2723,6 +2729,7 @@ pub fn load_preserving_sheet_ids(
         }
     }
     let context = sheet::Context {
+        date1904: date_system == DateSystem::Date1904,
         shared_strings: &shared_strings,
         cell_formats,
         metadata: &metadata,

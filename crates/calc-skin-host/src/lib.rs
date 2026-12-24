@@ -1657,12 +1657,12 @@ impl WorkbookPort for Connection {
                     unreviewed: self.policy == WritePolicy::ApplyThenReview,
                 };
                 // The one cell typed in, where it held nothing: a table beside it takes its row or column in.
-                let blank = match &request.changes[..] {
-                    [Change::Model(ModelChange::Enter { at, .. })] => {
-                        cell(*at).ok().filter(|at| state.session().host().model().cell(*at).is_none())
-                    }
+                let entered = match &request.changes[..] {
+                    [Change::Model(ModelChange::Enter { at, .. })] => cell(*at).ok(),
                     _ => None,
                 };
+                let blank = entered.filter(|at| state.session().host().model().cell(*at).is_none());
+                let fill = HistoryEntry { label: "Fill".into(), ..entry.clone() };
                 let growth = HistoryEntry { label: "Table AutoExpansion".into(), ..entry.clone() };
                 let mut receipt = match prepared.change {
                     batch::PreparedChange::Paste(paste, _) => state.session_mut().dispatch_skin_paste(paste, entry),
@@ -1687,6 +1687,13 @@ impl WorkbookPort for Connection {
                 {
                     scope_changed = true;
                     receipt.recalc = grown.recalc.or(receipt.recalc);
+                }
+                if let Some(at) = entered
+                    && let Some(filled) = state.session_mut().dispatch_column_fill(at, Some(fill), &mut receipt)
+                    && filled.accepted()
+                {
+                    scope_changed = true;
+                    receipt.recalc = filled.recalc.or(receipt.recalc);
                 }
                 let pending = receipt
                     .committed
@@ -1868,6 +1875,16 @@ impl WorkbookPort for Connection {
                     CalculationMode::ExceptTables => calc_host::CalcMode::AutomaticExceptTables,
                     CalculationMode::Manual => calc_host::CalcMode::Manual,
                 })
+            }
+            Operation::SetProcessor(chosen) => {
+                self.check_write(&state)?;
+                let chosen = query::own_processor(chosen);
+                let refused = |why: calc_func::ProcessorUnavailable| Refusal::Excel { reason: why.to_string() };
+                let numeric = chosen.numeric_mode().map_err(refused)?;
+                let stamp = dispatch(&mut state, SkinIntent::SetNumericMode(numeric))?;
+                // The application's other workbooks, and those it opens later.
+                state.runtime.set_processor(chosen).map_err(refused)?;
+                return Ok(stamp);
             }
             Operation::RefreshAll { workbook } => {
                 self.check_write(&state)?;
@@ -2687,16 +2704,23 @@ impl Connection {
                 state.macros.mode(),
             )
         };
-        let file = self.host.borrow_mut().macros.take_file(&name, &bytes);
+        let source = calc_host::MemorySource::new(bytes.clone());
+        let source = match self.take_open_password() {
+            Some(password) => source.with_password(password),
+            None => source,
+        };
         let mut session = calc_host::HostSession::open_named(
-            std::sync::Arc::new(calc_host::MemorySource::new(bytes)),
+            std::sync::Arc::new(source),
             &calc_host::OpenPolicy::default(),
             options,
             &name,
         )
-        .map_err(|error| Refusal::Excel {
-            reason: format!("{error:?}"),
+        .map_err(|error| match error {
+            calc_host::OpenFailure::Package(calc_host::OpenError::PasswordRequired) => Refusal::PasswordNeeded,
+            calc_host::OpenFailure::Package(calc_host::OpenError::WrongPassword) => Refusal::WrongPassword,
+            error => Refusal::Excel { reason: format!("{error:?}") },
         })?;
+        let file = self.host.borrow_mut().macros.take_file(&name, &bytes);
         if let Some((path, _)) = &file {
             session.set_file_location(path.clone());
         }

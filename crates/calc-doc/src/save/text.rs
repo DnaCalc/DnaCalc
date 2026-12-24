@@ -126,7 +126,7 @@ struct RawAttribute<'a> {
 /// A start tag as the part wrote it: its name (prefix included), its attributes and whether it
 /// closes itself (`/>`). It is only rebuilt, never read for values: an attribute's value is read
 /// from the XML reader's element, with its references replaced, as the loader reads it.
-pub(super) struct RawTag<'a> {
+pub(crate) struct RawTag<'a> {
     name: &'a [u8],
     attributes: Vec<RawAttribute<'a>>,
     empty: bool,
@@ -142,7 +142,7 @@ impl<'a> RawTag<'a> {
     }
     /// Splits a start tag the XML reader has already accepted, so it is well formed: `<`, a name,
     /// attributes whose values are quoted, and `>` or `/>`.
-    pub(super) fn parse(tag: &'a [u8]) -> Self {
+    pub(crate) fn parse(tag: &'a [u8]) -> Self {
         let end = tag.len() - if tag.ends_with(b"/>") { 2 } else { 1 };
         let empty = tag.ends_with(b"/>");
         let mut at = 1;
@@ -209,11 +209,18 @@ impl<'a> RawTag<'a> {
         out
     }
 
+    /// Each attribute's name and value as written, the value without its quotes.
+    pub(crate) fn attributes(&self) -> impl Iterator<Item = (&'a [u8], &'a [u8])> + '_ {
+        self.attributes
+            .iter()
+            .map(|a| (a.name, &a.quoted[1..a.quoted.len() - 1]))
+    }
+
     pub(super) fn attribute_names(&self) -> impl Iterator<Item = &'a [u8]> + '_ {
         self.attributes.iter().map(|a| a.name)
     }
 
-    pub(super) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.empty
     }
 
@@ -236,7 +243,7 @@ impl<'a> RawTag<'a> {
     /// The tag rebuilt: each attribute named in `changes` set to its value (first among the
     /// attributes when the tag did not have it) or, for `None`, removed; every other attribute and
     /// namespace declaration as the part wrote it. `empty` says whether the tag closes itself.
-    pub(super) fn rebuilt(&self, changes: &[(&str, Option<&str>)], empty: bool) -> Vec<u8> {
+    pub(crate) fn rebuilt(&self, changes: &[(&str, Option<&str>)], empty: bool) -> Vec<u8> {
         let mut out = Vec::with_capacity(64);
         out.push(b'<');
         out.extend_from_slice(self.name);

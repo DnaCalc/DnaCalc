@@ -726,6 +726,11 @@ fn anchored_positions(
     Some(GridTimes { times: grid, last })
 }
 
+/// Whether the steps between two times are too many for a 32-bit count.
+fn is_far(pair: &[f64], step: f64) -> bool {
+    (pair[1] - pair[0]) / step >= 2f64.powi(31)
+}
+
 /// The slot of each time, counted from the first one. A time that shares a slot leaves the count at
 /// the time before it.
 fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
@@ -733,6 +738,11 @@ fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
     let mut anchor = times[0];
     for i in 1..times.len() {
         let steps = (times[i] - anchor) / step;
+        if is_far(&times[i - 1..=i], step) {
+            positions.push(positions[i - 1] + 1);
+            anchor = times[i];
+            continue;
+        }
         // A million missing slots are more than the missing readings allowed in any column.
         if steps > 1_000_000.0 {
             return fail(WorksheetErrorCode::Num);
@@ -753,7 +763,9 @@ fn walked_positions(times: &[f64], step: f64) -> Step<Vec<usize>> {
     Ok(positions)
 }
 
-/// The value of the readings that share a slot. A sum past the range is 0 ([`stored`]).
+/// The value of the readings that share a slot. A sum past the range is 0 ([`stored`]). Excel adds
+/// the sorted readings from the last to the first: 2^53, 1 and 1 give 2^53 + 2, and 1, 1 and 2^53
+/// give 2^53. [`super::c_sort`] has the order it sorts readings of the same time in.
 fn aggregate(group: &mut [f64], aggregation: f64) -> f64 {
     let total = |group: &[f64]| stored(group.iter().rev().sum::<f64>());
     match aggregation as u8 {
@@ -781,12 +793,20 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
     if y.len() < 2 {
         return fail(WorksheetErrorCode::Div0);
     }
-    // Times past the double range (Excel's NaN bits) are in no order.
-    if t.iter().any(|time| time.is_nan()) {
-        return fail(WorksheetErrorCode::Num);
+    // A time past the double range (Excel's NaN bits) is in no order and counts as the time after it.
+    // The last one is only too far away, and two leave the others without a step.
+    let mut t = t;
+    if let Some(at) = t.iter().position(|time| time.is_nan()) {
+        if t[at + 1..].iter().any(|time| time.is_nan()) {
+            return fail(WorksheetErrorCode::Num);
+        }
+        let Some(&next) = t.get(at + 1) else {
+            return fail(WorksheetErrorCode::Div0);
+        };
+        t[at] = next;
     }
     let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
-    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    super::c_sort::sort(&mut pairs, |a, b| a.0 > b.0);
     let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
     times.dedup_by(|a, b| *a == *b);
     if times.len() < 2 {
@@ -794,6 +814,20 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
     }
     let intervals: Vec<_> = times.windows(2).map(|p| p[1] - p[0]).collect();
     let (step, slotting) = timeline_step(&intervals)?;
+    // Excel counts a gap of 2^31 steps or more as one step, when most gaps are ordinary ones. A time
+    // so far away that a step back from it is lost in rounding is #DIV/0!.
+    let far = times.windows(2).filter(|pair| is_far(pair, step)).count();
+    let slotting = if far > 0 {
+        if 2 * far >= intervals.len() {
+            return fail(WorksheetErrorCode::Num);
+        }
+        if times.windows(2).any(|pair| is_far(pair, step) && pair[1] - step == pair[1]) {
+            return fail(WorksheetErrorCode::Div0);
+        }
+        Slotting::Walk
+    } else {
+        slotting
+    };
     let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
     let mut positions = walked_positions(&times, step)?;
     // A step that not every interval is close to needs a run of times that fit it.
@@ -859,7 +893,9 @@ fn prepare(y: Vec<f64>, t: Vec<f64>, completion: f64, aggregation: f64) -> Step<
         }
         completed.push(after);
     }
-    Ok(Series { calendar, values: completed, first: times[0], last, step })
+    // The first slot, measured back from the last time over gaps that count as one step.
+    let first = if far > 0 { last - (count - 1) as f64 * step } else { times[0] };
+    Ok(Series { calendar, values: completed, first, last, step })
 }
 
 /// TwoSum retains the addition's rounding residue. Final extrapolation is
@@ -1653,7 +1689,6 @@ fn detect_period(y: &[f64]) -> usize {
     let squares = power[1..].iter().map(|p| p * p).sum::<f64>();
     let deviation = (squares / (bins - 1) as f64 - mean_power * mean_power).max(0.0).sqrt();
     let outlier = (SHORT + 1..=last_lag).contains(&top_period) && power[top] - mean_power > 2.5 * deviation;
-    let dominant_period = if dominant { top_period } else { 0 };
     let spectral_period = if dominant || outlier { top_period } else { 0 };
 
     // The mean product of points a lag apart, over the mean square.
@@ -1672,8 +1707,6 @@ fn detect_period(y: &[f64]) -> usize {
         let distance = |k: usize| (1.0 / lag as f64 - k as f64 / n as f64).abs();
         power[if below < bins && distance(below + 1) < distance(below) { below + 1 } else { below }]
     };
-    // The frequency of two cycles a lag.
-    let harmonic_of = |lag: usize| (4 * n + lag) / (2 * lag);
 
     // The frequencies of at least the mean power, with their periods.
     let suggested: Vec<(usize, usize)> = (2..=bins)
@@ -1699,8 +1732,8 @@ fn detect_period(y: &[f64]) -> usize {
         let core_crest = crest_in(first, core_end.max(period).min(n - 1));
         let crest = crest_in(first, last);
         let hill = if !window.holds_two_lines() {
-            // Too few lags: the five around the crest are tested instead.
-            let crest = if period == 3 { 3 } else if period <= SHORT { core_crest } else { crest };
+            // Too few lags: the five around the crest are tested instead, for a short one.
+            let crest = if period == 3 { 3 } else { core_crest };
             let around = Window { first: crest.saturating_sub(2), core_end: crest + 2, last: crest + 2 };
             (crest <= SHORT && crest + 2 < n && around.is_hill(&correlation)).then_some(crest)
         } else if window.is_hill(&correlation) {
@@ -1757,47 +1790,46 @@ fn detect_period(y: &[f64]) -> usize {
                 continue;
             }
             let half = crest_in(twice.first, twice.last) / 2;
-            if (SHORT + 1..=last_lag).contains(&half) && half != last && correlation[half] > LEAST_CORRELATION && is_crest(half) {
+            if (SHORT + 1..=last_lag).contains(&half) && half != last && correlation[half] > LEAST_CORRELATION {
                 push_unique(&mut seasons, half);
             }
         }
     }
 
-    if let &[a, b] = seasons.as_slice()
-        && a.max(b) > SHORT
-    {
-        // Two periods, one of them long: the higher crest, unless the other has twice its power.
-        let (higher, lower) = if correlation[a] >= correlation[b] { (a, b) } else { (b, a) };
-        let (power_higher, power_lower) = (own_power(higher), own_power(lower));
-        let rival = if a.min(b) <= SHORT { spectral_period } else { dominant_period };
-        let competing = if lower == rival { power_higher } else if higher == rival { power_lower } else { power_higher.max(power_lower) };
-        // A cycle of 5.5 points has its hills at 5 and 11 and the spectrum's period at 6: a short pair
-        // keeps the higher crest against a third period that does not stand out, unless the other has twice its power.
-        let kept = a.min(b) <= SHORT && dominant_period == 0 && rival != a && rival != b && power_lower <= 2.0 * power_higher;
-        if rival != 0 && power[top] > 2.0 * competing && !kept {
-            return rival;
+    // Of the long periods, from the shortest up, the better correlated of two is kept unless the
+    // other has more than twice its power.
+    let mut long: Vec<usize> = seasons.iter().copied().filter(|&season| season > SHORT).collect();
+    long.sort_unstable();
+    let long_season = long.into_iter().reduce(|kept, next| {
+        let (power, next_power) = (own_power(kept), own_power(next));
+        let stays = if correlation[next] > correlation[kept] { power > 2.0 * next_power } else { next_power <= 2.0 * power };
+        if stays { kept } else { next }
+    });
+    if let Some(season) = long_season {
+        // It gives way to a short period with more than twice its power, if it is not the only hill
+        // or if it is two cycles of the spectrum's period, whose half falls between two lags.
+        let halves = [season / 2, season.div_ceil(2)];
+        let is_double = season % 2 == 1
+            && halves.contains(&top_period)
+            && halves.iter().all(|&half| correlation[half] >= LEAST_CORRELATION);
+        let gives_way = |power: f64| (seasons.len() > 1 || is_double) && power > 2.0 * own_power(season);
+        if dominant && gives_way(power[top]) {
+            return top_period;
         }
-        return if power_lower <= 2.0 * power_higher { higher } else if rival != 0 && lower < higher { rival } else { lower };
+        if !seasons.iter().any(|&short| short <= SHORT && gives_way(own_power(short))) {
+            return season;
+        }
     }
-    if spectral_period != 0 && seasons.iter().all(|&season| season <= SHORT) {
+    // The short periods and the spectrum's own compete by the size of their swing.
+    seasons.retain(|&season| season <= SHORT);
+    if spectral_period != 0 {
         push_unique(&mut seasons, spectral_period);
     }
-    let Some(season) = seasons
+    seasons
         .into_iter()
         .map(|season| (season, fundamental_amplitude(y, season)))
         .reduce(|best, next| if next.1 > best.1 { next } else { best })
-        .map(|(season, _)| season)
-    else {
-        return 0;
-    };
-    // A period whose half falls between two lags: the short period next to it has the spectrum.
-    let halves = [season / 2, season.div_ceil(2)];
-    let is_double = season > SHORT
-        && season % 2 == 1
-        && halves.contains(&dominant_period)
-        && top == harmonic_of(season)
-        && halves.iter().all(|&half| correlation[half] >= LEAST_CORRELATION);
-    if is_double { dominant_period } else { season }
+        .map_or(0, |(season, _)| season)
 }
 
 /// The five candidates Excel 20527 selects among for period two on five
@@ -2232,7 +2264,7 @@ pub(super) fn evaluate(
         0.0
     };
     if output == Output::Statistic && statistic == 8.0 {
-        return site.number(series.step);
+        return finite(site, series.step);
     }
     if output == Output::Confidence && confidence == 0.0 {
         return site.number(0.0);

@@ -2488,10 +2488,10 @@ fn ets_timelines_and_seasons_at_their_limits() {
     // 17-point histories on the tie between lags 11 and 12 that decides for a season of 5: agreeing there
     // was luck until such seasons were found at all (dc-mdn6p.27).
     for (rows, most) in [
-        (include_bytes!("fixtures/fb1-FORECAST.ETS.json").as_slice(), 136),
-        (include_bytes!("fixtures/fb1-FORECAST.ETS.CONFINT.json"), 51),
-        (include_bytes!("fixtures/fb1-FORECAST.ETS.STAT.json"), 986),
-        (include_bytes!("fixtures/fb1-FORECAST.ETS.SEASONALITY.json"), 393),
+        (include_bytes!("fixtures/fb1-FORECAST.ETS.json").as_slice(), 128),
+        (include_bytes!("fixtures/fb1-FORECAST.ETS.CONFINT.json"), 48),
+        (include_bytes!("fixtures/fb1-FORECAST.ETS.STAT.json"), 629),
+        (include_bytes!("fixtures/fb1-FORECAST.ETS.SEASONALITY.json"), 376),
     ] {
         let (rows, different) = excel_differences(rows);
         assert!(different.len() <= most, "{} of {rows} answers are not Excel's", different.len());

@@ -157,9 +157,13 @@ fn anchor(control: &FormControl) -> (String, String) {
         point(from),
         point(to)
     );
-    // VML's x:Anchor: left column, offset, top row, offset, right column, offset, bottom row, offset (in pixels).
+    (sheet, vml_points(from, to))
+}
+
+/// VML's x:Anchor: left column, offset, top row, offset, right column, offset, bottom row, offset (in pixels).
+pub(super) fn vml_points(from: &calc_doc_model::DrawingPoint, to: &calc_doc_model::DrawingPoint) -> String {
     let pixels = |emu: i64| emu / 9525;
-    let vml = format!(
+    format!(
         "{}, {}, {}, {}, {}, {}, {}, {}",
         from.column,
         pixels(from.column_offset),
@@ -169,8 +173,7 @@ fn anchor(control: &FormControl) -> (String, String) {
         pixels(to.column_offset),
         to.row,
         pixels(to.row_offset)
-    );
-    (sheet, vml)
+    )
 }
 
 pub(super) fn vml_anchor(control: &FormControl) -> String {

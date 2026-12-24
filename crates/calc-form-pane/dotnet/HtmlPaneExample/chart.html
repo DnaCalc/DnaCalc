@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Chart to drag</title>
+<style>
+  body { font: 13px system-ui, sans-serif; margin: 12px; color: #1f1f1f; background: #fff; }
+  button { font: inherit; padding: 4px 10px; }
+  .row { display: grid; grid-template-columns: 80px 1fr 48px; gap: 8px; margin: 6px 0; align-items: center; }
+  .row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track { background: #eee; height: 24px; touch-action: none; cursor: ew-resize; }
+  .bar { background: #217346; height: 100%; }
+  .row output { text-align: right; }
+  .formula .track { cursor: default; }
+  .formula .bar { background: #5b6b7a; }
+</style>
+<button id="read">Use the selected cells</button>
+<div id="chart"></div>
+<p id="help">Drag a green bar to change its cell. Grey bars are formulas.</p>
+<script>
+  const host = window.chrome.webview, chart = document.getElementById("chart");
+  let bars = [], scale = 1, held = null;
+  const draw = () => bars.forEach((bar, at) => {
+    const row = chart.children[at];
+    row.querySelector(".bar").style.width = Math.min(100, Math.max(0, 100 * bar.value / scale)) + "%";
+    row.querySelector("output").textContent = bar.value;
+  });
+  const move = event => {
+    const box = held.track.getBoundingClientRect();
+    bars[held.at].value = Math.round(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * scale);
+    draw();
+  };
+  host.addEventListener("message", ({ data }) => {
+    bars = data.filter(bar => bar.value !== null).map(bar => ({ ...bar, row: data.indexOf(bar) }));
+    scale = Math.max(1, ...bars.map(bar => bar.value)) * 1.25;
+    chart.replaceChildren(...bars.map((bar, at) => {
+      const row = document.createElement("div"), label = document.createElement("span"), track = document.createElement("div");
+      row.className = bar.formula ? "row formula" : "row";
+      label.textContent = bar.label;
+      track.className = "track";
+      track.append(Object.assign(document.createElement("div"), { className: "bar" }));
+      if (!bar.formula) {
+        track.onpointerdown = event => { held = { at, track }; track.setPointerCapture(event.pointerId); move(event); };
+        track.onpointermove = event => held && move(event);
+        track.onpointerup = () => { held = null; host.postMessage(`${bar.row} ${bars[at].value}`); };
+      }
+      row.append(label, track, document.createElement("output"));
+      return row;
+    }));
+    draw();
+  });
+  document.getElementById("read").onclick = () => host.postMessage("selection");
+  host.postMessage("start");
+</script>

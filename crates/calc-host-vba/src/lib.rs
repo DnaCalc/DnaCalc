@@ -57,6 +57,8 @@ pub struct WorkbookEvents {
     resumes: Cell<bool>,
     /// The sheets with controls on CalcForms, the modules that hold these, and the controls' places in the file.
     sheet_controls: Vec<(SheetId, String, ControlPlaces)>,
+    /// The state from which each control on a sheet was made.
+    control_states: Vec<ControlState>,
     /// The event just delivered waits.
     paused: Cell<bool>,
     /// A macro the application started waits at this prompt.
@@ -385,6 +387,8 @@ pub fn take_debugger_edit(
         .and_then(|changed| changed.to_blob())
         .map_err(FileProjectError::Project)?;
     session.set_vba_project(changed);
+    // The new project makes the controls on the sheets again, from how they are now.
+    session.keep_controls();
     Ok(())
 }
 
@@ -656,7 +660,15 @@ fn prepare_file_project_selected(
             if target == ModuleTarget::Form {
                 form_designs.insert(module.name.clone(), forms::design_of(&part.bytes, &module.name, project.code_page()));
             } else if let ModuleTarget::Worksheet(sheet) = target {
-                let controls = host.loaded().worksheet_active_x_controls(sheet);
+                let mut controls = host.loaded().worksheet_active_x_controls(sheet);
+                for control in &mut controls {
+                    let kept = control.data_part.as_deref().and_then(|part| host.active_x_state(part));
+                    control.data = kept.map(<[u8]>::to_vec).or(control.data.take());
+                    if let Some(place) = host.active_x_place(sheet, control.id) {
+                        control.anchor = place.anchor.clone().or(control.anchor.take());
+                        control.hidden = place.hidden.unwrap_or(control.hidden);
+                    }
+                }
                 if !controls.is_empty() {
                     sheet_designs.push(SheetDesign { module: module.name.clone(), sheet, controls });
                 }
@@ -897,6 +909,20 @@ struct SheetDesign {
     controls: Vec<calc_doc::SheetActiveXControl>,
 }
 
+/// The state from which a control on a sheet was made.
+struct ControlState {
+    sheet: SheetId,
+    name: String,
+    class: String,
+    part: String,
+    data: Vec<u8>,
+    /// In points.
+    size: (f64, f64),
+    id: u32,
+    anchor: Option<calc_doc::model::ChartAnchor>,
+    hidden: bool,
+}
+
 /// The controls of `design` that CalcForms has, in points from the sheet's corner, and the others.
 fn calcforms_controls(host: &HostState, design: &SheetDesign) -> (calcforms::SheetControls, Vec<calc_doc::SheetActiveXControl>) {
     let mut others = Vec::new();
@@ -912,6 +938,7 @@ fn calcforms_controls(host: &HostState, design: &SheetDesign) -> (calcforms::She
         }
         control.control_source.clone_from(&saved.linked_cell);
         control.row_source.clone_from(&saved.list_fill_range);
+        control.visible = !saved.hidden;
         controls.push(control);
     }
     (calcforms::SheetControls { module: design.module.clone(), controls }, others)
@@ -983,6 +1010,25 @@ fn prepare_project(
 ) -> Result<Rc<WorkbookEvents>, String> {
     let file_project = grant.is_some();
     let on_calcforms: Vec<_> = sheet_designs.iter().map(|design| calcforms_controls(host, design)).collect();
+    let control_states = sheet_designs
+        .iter()
+        .zip(&on_calcforms)
+        .flat_map(|(design, (own, _))| own.controls.iter().map(move |control| (design, control)))
+        .filter_map(|(design, control)| {
+            let saved = design.controls.iter().find(|saved| saved.name == control.name)?;
+            Some(ControlState {
+                sheet: design.sheet,
+                name: saved.name.clone(),
+                class: saved.class_id.clone()?,
+                part: saved.data_part.clone()?,
+                data: saved.data.clone()?,
+                size: (control.width, control.height),
+                id: saved.id,
+                anchor: saved.anchor.clone(),
+                hidden: saved.hidden,
+            })
+        })
+        .collect();
     let is_form = |module: &&ModuleSource| module.target == ModuleTarget::Form;
     let calcforms = modules.iter().any(|module| is_form(&module))
         || on_calcforms.iter().any(|(own, _)| !own.controls.is_empty());
@@ -1059,7 +1105,13 @@ fn prepare_project(
     let control_modules: Vec<_> = sheet_controls
         .iter()
         .map(|(sheet, own)| {
-            let places = own.controls.iter().map(|own| (own.name.clone(), [own.left, own.top, own.width, own.height]));
+            let kept = |name: &str| {
+                let design = sheet_designs.iter().find(|design| design.sheet == *sheet)?;
+                let saved = design.controls.iter().find(|saved| saved.name == name)?;
+                host.active_x_place(*sheet, saved.id)?.anchor.as_ref()
+            };
+            let in_file = own.controls.iter().filter(|own| kept(&own.name).is_none());
+            let places = in_file.map(|own| (own.name.clone(), [own.left, own.top, own.width, own.height]));
             (*sheet, own.module.clone(), places.collect())
         })
         .collect();
@@ -1154,6 +1206,7 @@ fn prepare_project(
         page: Default::default(),
         resumes: Cell::new(false),
         sheet_controls: control_modules,
+        control_states,
         paused: Cell::new(false),
         waiting_macro: Default::default(),
     };
@@ -1492,5 +1545,38 @@ impl WorkbookEventHandler for WorkbookEvents {
             edits: vec![],
             cancel,
         })
+    }
+    fn keep_controls(&self, session: &mut calc_host::HostSession) {
+        for (sheet, module, _) in &self.sheet_controls {
+            let states = self
+                .automation
+                .with_event_session(session, self.file_project, || self.project.sheet_control_states(module));
+            for state in states.into_iter().flatten() {
+                let made = |made: &&ControlState| made.sheet == *sheet && made.name.eq_ignore_ascii_case(&state.name);
+                let Some(made) = self.control_states.iter().find(made) else { continue };
+                match calcforms::write_sheet_control(&made.class, &made.data, made.size, &state.properties) {
+                    Ok(Some(data)) => session.set_active_x_state(made.part.clone(), data),
+                    // It is again as it was made, but another state was kept since.
+                    Ok(None) if session.host().active_x_state(&made.part).is_some() => {
+                        session.set_active_x_state(made.part.clone(), made.data.clone());
+                    }
+                    Ok(None) => {}
+                    // A text that is too long for the file: the control keeps the state it has there.
+                    Err(_) => {}
+                }
+                let kept = session.host().active_x_place(*sheet, made.id).cloned().unwrap_or_default();
+                let place = calc_doc::ActiveXPlace {
+                    anchor: match state.place() {
+                        Some(place) => Some(session.host().rectangle_anchor(*sheet, place)),
+                        // Again where it was made, though a save had it elsewhere since.
+                        None => kept.anchor.as_ref().and(made.anchor.clone()),
+                    },
+                    hidden: state.visible().map(|visible| !visible).or(kept.hidden.map(|_| made.hidden)),
+                };
+                if place != kept {
+                    session.set_active_x_place(*sheet, made.id, place);
+                }
+            }
+        }
     }
 }

@@ -47,6 +47,9 @@ export interface Settings {
     seed?: number | bigint;
     /** Dates count from 1904. */
     date1904?: boolean;
+    /** Whose processor's last bits the answers have: a model of Intel's (very close, not exact) or of AMD's, the default.
+     * "this", the machine's own, is not available in WebAssembly. */
+    processor?: "default" | "intel" | "amd";
 }
 export interface FunctionInfo { name: string; signature: string; description: string; fewest: number; most: number; volatile: boolean; available: boolean }
 export interface ParameterInfo { name: string; optional: boolean; repeats: boolean; onlyCells: boolean }
@@ -60,6 +63,7 @@ export interface CallHere { name: string; signature: string; description: string
 /** Excel's worksheet functions, each a method, and formulas of them. */
 export class Formulas {
     constructor(settings?: Settings);
+    readonly processor: "intel" | "amd";
     /** Call a worksheet function by its name. */
     fn(name: string, ...given: Argument[]): Answer;
     list(): FunctionInfo[];

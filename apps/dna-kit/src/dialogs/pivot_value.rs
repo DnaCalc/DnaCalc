@@ -1,9 +1,12 @@
 //! Value Field Settings of a PivotTable: a value field's name, how it sums up its records and what its totals are shown
 //! as. The names are those of Microsoft's pages "Summarize values in a PivotTable" and "Show different calculations in
-//! PivotTable value fields". Its number format is not offered.
+//! PivotTable value fields". Excel opens Format Cells from a button Number Format; here its Number tab is a tab of the
+//! window, so that one OK takes everything.
 
 use crate::dialog::piece::about;
-use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target};
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Own, Spec, State, Tab, Target, Value};
+use super::format_cells;
+use super::number_format::Choices;
 use crate::pivots::{ActivePivot, SUMMARIES, automatic_caption};
 use crate::{Live, Session, Watch};
 use calc_skin::{
@@ -11,6 +14,8 @@ use calc_skin::{
 };
 use leptos::prelude::*;
 
+/// The tab with the number format.
+pub const NUMBER_TAB: &str = "number";
 pub const VALUE: &str = "classic.pivot-value-settings";
 
 const SOURCE: FieldId = "pivot-value.source";
@@ -46,7 +51,7 @@ const PREVIOUS: &str = "previous";
 const NEXT: &str = "next";
 
 #[derive(Clone, Copy, Default)]
-struct Reading(RwSignal<Option<Watch<query::PivotValueAt>>>);
+struct Reading(RwSignal<Option<Watch<query::PivotValueAt>>>, RwSignal<Option<Watch<query::CellFormatFor>>>);
 
 /// The value field the window works for, by its place among the values.
 #[derive(Clone, Copy, Default)]
@@ -86,12 +91,15 @@ pub static FAMILY: Family = Family {
                 Field::new(BASE_ITEM, "Base &item:", Kind::List(Vec::new(), 6)).beside(),
                 Field::new(BASES, "", Kind::Edit { max_length: 0 }),
             ],
-        }],
+        }, Tab { id: NUMBER_TAB, label: "Number Format", ..format_cells::number_tab() }],
     },
     begin: |session, target| {
         if let Some((_, at)) = chosen(session) {
             let watch = session.watch(query::PivotValueAt { at: target.active, value: at as u32 });
-            session.local::<Reading>().0.set(Some(watch));
+            let format = session.watch(query::CellFormatFor { areas: vec![calc_skin::grid::Area(target.active, target.active)], active: target.active });
+            let reading = session.local::<Reading>();
+            reading.0.set(Some(watch));
+            reading.1.set(Some(format));
         }
     },
     poll: |session, target, state| {
@@ -105,6 +113,17 @@ pub static FAMILY: Family = Family {
             Live::Refused(reason) => return Live::Refused(reason),
             _ => return Live::Loading,
         };
+        // The codes that the workbook has made, and the active cell's text for the sample.
+        let Some(format) = session.local::<Reading>().1.get() else { return Live::Loading };
+        match session.read(format) {
+            Live::Ready(answer) if answer.stamp.model == target.revision => {
+                state.set("meta.custom-formats", Value::Text(answer.body.custom_formats.join("\n")));
+                state.set("meta.sample", Value::Text(answer.body.sample_text.clone()));
+            }
+            Live::Refused(reason) => return Live::Refused(reason),
+            _ => return Live::Loading,
+        }
+        format_cells::show_number(state, &Choices::of(&shown.number_format), Some(&shown.number_format));
         let value = &facts.arrangement.values[at];
         let automatic = automatic_caption(&facts, value.summary, value.field);
         state.set_text(NAME, if value.caption.is_empty() { automatic } else { value.caption.clone() });
@@ -115,7 +134,11 @@ pub static FAMILY: Family = Family {
         Live::Ready(())
     },
     end: |session| {
-        if let Some(watch) = session.local::<Reading>().0.try_update(Option::take).flatten() {
+        let reading = session.local::<Reading>();
+        if let Some(watch) = reading.0.try_update(Option::take).flatten() {
+            session.unwatch(watch);
+        }
+        if let Some(watch) = reading.1.try_update(Option::take).flatten() {
             session.unwatch(watch);
         }
     },
@@ -124,9 +147,12 @@ pub static FAMILY: Family = Family {
         BASE_ITEM => calculation(state).has_base_item(),
         _ => true,
     },
-    shown: |_, field| field != HELD && field != BASES,
+    shown: |state, field| field != HELD && field != BASES && format_cells::shown(state, field),
     // A name that is Excel's own follows the way the field sums up, and the base items are those of the base field.
     changed: |state, field| {
+        if field.starts_with("number.") {
+            return format_cells::changed(state, field);
+        }
         if field == BASE_FIELD {
             let Some(shown) = bases(state) else { return };
             let base = shown.bases.iter().find(|base| Some(base.field.to_string().as_str()) == state.choice(BASE_FIELD));
@@ -148,19 +174,24 @@ pub static FAMILY: Family = Family {
         let ((facts, at), summary) = held(state).zip(summary(state)).ok_or("Choose how to summarize the values.")?;
         let name = state.text(NAME).trim();
         // Excel refuses the name of a field of the source, whatever its case.
-        let taken = facts.fields.iter().map(|field| &field.name)
-            .chain(facts.arrangement.values.iter().enumerate().filter(|(other, _)| *other != at).map(|(_, value)| &value.caption))
+        let taken = facts.fields.iter().flat_map(|field| [field.name.as_str(), field.source_name()])
+            .chain(facts.arrangement.values.iter().enumerate().filter(|(other, _)| *other != at).map(|(_, value)| value.caption.as_str()))
             .any(|other| other.to_lowercase() == name.to_lowercase());
         if name.is_empty() || taken {
             return Err(if taken { "PivotTable field name already exists." } else { "Type a name for the field." }.into());
         }
         let next = shown(state)?;
+        let code = state.changed("number.code").then(|| state.text("number.code").to_owned());
+        if code.as_ref().is_some_and(String::is_empty) {
+            return Err("Enter a number format code in the Type box.".into());
+        }
         let change = PivotEdit::Value {
             value: at as u32,
             summary: Some(summary),
             caption: Some(name.to_owned()),
             // What stays is not sent again.
             shown: Some(next).filter(|next| bases(state).is_none_or(|held| held.shown != *next)),
+            number_format: code,
         };
         Ok(Commit::Edit(target.batch("Value Field Settings", ModelChange::ChangePivot { at: facts.area.0, change })))
     },
@@ -171,7 +202,7 @@ pub static FAMILY: Family = Family {
 /// The field of the source whose values it sums up.
 static ABOUT: Own = Own::drawn(|session| {
     let name = chosen(session).and_then(|(facts, at)| {
-        facts.fields.get(facts.arrangement.values[at].field as usize).map(|field| field.name.clone())
+        facts.fields.get(facts.arrangement.values[at].field as usize).map(|field| field.source_name().to_owned())
     });
     about("Source Name:", &name.unwrap_or_default(), "pivot-value-source")
 });
@@ -252,7 +283,7 @@ mod tests {
     fn dc_sei2d__a_value_fields_own_name_follows_its_summary() {
         let facts = PivotFacts {
             name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 9, 2)), source: None, style: None, options: Vec::new(), fixed: None,
-            fields: ["Region", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false }).to_vec(),
+            fields: ["Region", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false, source: None, settings: Default::default() }).to_vec(),
             arrangement: PivotArrangement {
                 rows: vec![PivotPlace::Field(0)],
                 values: vec![PivotValue { held: Some(0), field: 1, summary: PivotSummary::Sum, caption: "Sum of Amount".into() }],
@@ -276,7 +307,7 @@ mod tests {
             },
             other => panic!("{other:?}"),
         };
-        let wanted = |summary, caption: &str, shown| PivotEdit::Value { value: 0, summary: Some(summary), caption: Some(caption.into()), shown };
+        let wanted = |summary, caption: &str, shown| PivotEdit::Value { value: 0, summary: Some(summary), caption: Some(caption.into()), shown, number_format: None };
         let plain = Some(PivotShown::default());
         assert_eq!(asked(&state), Ok(wanted(PivotSummary::Average, "Average of Amount", plain)));
         // A name of the person's own stays.
@@ -289,7 +320,7 @@ mod tests {
         let base = |field, name: &str, items: &[&str]| PivotBaseField {
             field, name: name.into(), items: (0..).zip(items).map(|(at, item)| (at, item.to_string())).collect(),
         };
-        show(&mut state, &PivotValueFacts { shown: held, bases: vec![base(0, "Region", &["East", "West"]), base(2, "Quarter", &["Q1"])] });
+        show(&mut state, &PivotValueFacts { shown: held, bases: vec![base(0, "Region", &["East", "West"]), base(2, "Quarter", &["Q1"])], number_format: String::new() });
         assert_eq!(asked(&state), Ok(wanted(PivotSummary::Max, "Typical", None)));
         state.set_choice(SHOWN, "difference");
         state.set_choice(BASE_ITEM, "1");
@@ -301,6 +332,10 @@ mod tests {
         assert_eq!(asked(&state), Ok(wanted(PivotSummary::Max, "Typical", difference(2, PivotBase::Previous))));
         state.set_choice(SHOWN, "none");
         assert_eq!(asked(&state), Ok(wanted(PivotSummary::Max, "Typical", plain)));
+        // The number format goes along when it is another one.
+        state.set_choice("number.category", "Percentage");
+        (FAMILY.changed)(&mut state, "number.category");
+        assert!(matches!(asked(&state), Ok(PivotEdit::Value { number_format: Some(code), .. }) if code == "0.00%"));
         state.set_text(NAME, "amount");
         assert_eq!(asked(&state), Err::<_, String>("PivotTable field name already exists.".into()));
     }
