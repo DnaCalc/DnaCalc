@@ -325,9 +325,10 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
         .unwrap_or_default();
         let data = state.and_then(|id| {
             let own = package.relationships_of(Some(part))?;
-            let binary = own.items().iter().find(|item| item.id == id)?.resolved.as_deref()?;
-            package.read_part(binary).ok()
+            let binary = own.items().iter().find(|item| item.id == id)?.resolved.clone()?;
+            Some((package.read_part(&binary).ok()?, binary))
         });
+        let (data, data_part) = data.unzip();
         let properties = control.child("controlPr");
         let text = |name: &str| properties.and_then(|own| own.attribute(name)).unwrap_or_default().to_owned();
         let anchor = properties.and_then(|own| own.child("anchor")).map(|anchor| ChartAnchor::TwoCell {
@@ -338,6 +339,7 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
             name: name.to_owned(),
             class_id,
             data,
+            data_part,
             linked_cell: text("linkedCell"),
             list_fill_range: text("listFillRange"),
             anchor,

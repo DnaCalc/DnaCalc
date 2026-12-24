@@ -137,6 +137,9 @@ pub trait WorkbookEventHandler {
         session: &mut HostSession,
         operation: SaveOperation,
     ) -> Result<BeforeSaveOutcome, String>;
+    /// Put the state of the workbook's running ActiveX controls where a save takes it from
+    /// ([`HostSession::set_active_x_state`]).
+    fn keep_controls(&self, _session: &mut HostSession) {}
     /// Whether the event just delivered waits at a question to the person. The session keeps it with the
     /// events after it, and delivers it again after [`Self::resume`] ([`HostSession::resume_events`]).
     fn paused(&self) -> bool {
@@ -753,6 +756,13 @@ impl HostSession {
         WorkbookEventFailures {
             failures: self.workbook_events.failures.drain(..).collect(),
             omitted: std::mem::take(&mut self.workbook_events.omitted),
+        }
+    }
+    /// Ask the running ActiveX controls for their state ([`WorkbookEventHandler::keep_controls`]), also while
+    /// events are off. A save does it itself.
+    pub fn keep_controls(&mut self) {
+        if let Some(owner) = self.workbook_events.owner.clone() {
+            owner.keep_controls(self);
         }
     }
     fn event_owner(&self) -> Option<Rc<dyn WorkbookEventHandler>> {
