@@ -34100,6 +34100,43 @@ fn dc_e6b0j__manual_save_with_a_refused_cell_calculates_the_rest_and_keeps_the_r
     assert_eq!(cache.value(), &cached_of(&CalcValue::number(1.25)));
 }
 
+/// An ordinary save of an automatic workbook keeps the file's value of a formula that DNA Calc can't calculate (NOW
+/// with no clock is refused) and of a formula that reads it, both marked to be calculated again, and the metadata of a
+/// value that stays the same. A formula entered since has no value of the file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e6b0j__an_automatic_save_keeps_the_values_of_refused_formulas() {
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
+        xml.replace("<sheetData/>", r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><f>A1*2</f><v>2</v></c><c r="C1"><f>NOW()</f><v>39028.656119097221</v></c><c r="D1" t="str"><f>IF(C1&gt;0,"late","early")</f><v>late</v></c><c r="E1"><f>NOW()+2</f><v>7</v></c><c r="F1"><f t="array" ref="F1:G1">NOW()+{1,2}</f><v>8</v></c><c r="G1"><v>9</v></c></row></sheetData>"#)
+    });
+    let mut book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    enter(&mut book, at(s, "A1"), "6");
+    enter(&mut book, at(s, "E1"), "=NOW()+3");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"<c r="B1"><f>A1*2</f><v>12</v></c>"#), "{xml}");
+    assert!(xml.contains(r#"<c r="C1"><f ca="1">NOW()</f><v>39028.65611909722</v></c>"#), "{xml}");
+    assert!(xml.contains(r#"<c r="D1" t="str"><f ca="1">IF(C1&gt;0,"late","early")</f><v>late</v></c>"#), "{xml}");
+    assert!(xml.contains(r#"<c s="1" r="E1"><f ca="1">NOW()+3</f></c>"#), "{xml}");
+    assert!(xml.contains(r#"<c r="F1"><f aca="1" ca="1" t="array" ref="F1:G1">NOW()+{1,2}</f><v>8</v></c><c r="G1"><v>9</v></c>"#), "{xml}");
+}
+
+/// Some programs write a sheet's AutoFilter range with `$`, which Excel's own files don't have.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e6b0j__an_absolute_filter_range_opens() {
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| {
+        xml.replace("<sheetData/>", r#"<sheetData><row r="1"><c r="A1"><v>5</v></c></row><row r="2"><c r="A2"><v>6</v></c></row></sheetData><autoFilter ref="$A$1:$A$2"/>"#)
+    });
+    let book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    let filter = book.host().model().definitions().auto_filter(s).expect("the filter is read");
+    assert_eq!(filter.area.first(), at(s, "A1"));
+    assert_eq!(filter.area.last(), at(s, "A2"));
+}
+
 /// Replacing a refused formula with another refused formula must not write the old formula's file cache onto the
 /// new one when saving (rw12 finding 5, dc-iq8o8): the new formula has no cache of its own.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -364,6 +364,17 @@ fn table_attributes(table: DataTable) -> [(&'static str, Option<String>); 6] {
     ]
 }
 
+/// What stands between the tags of an element without children.
+fn element_text(element: &[u8]) -> &[u8] {
+    let start = element.iter().position(|byte| *byte == b'>').map_or(0, |at| at + 1);
+    let end = element.iter().rposition(|byte| *byte == b'<').unwrap_or(0);
+    element.get(start..end).unwrap_or_default()
+}
+
+fn parsed(number: &[u8]) -> Option<f64> {
+    std::str::from_utf8(number).ok()?.trim().parse().ok()
+}
+
 /// Whether the part's `<f>` is the one of `table`.
 fn holds_table(held: &XmlElement, table: DataTable) -> bool {
     let flag = |text: Option<&str>| matches!(text.map(collapsed), Some("1" | "true"));
@@ -1617,7 +1628,17 @@ impl<'j> Rewrite<'_, 'j> {
                 let kind = cache.as_ref().and_then(|(kind, _, _)| *kind);
                 let vm = cache
                     .as_ref()
-                    .and_then(|(_, _, vm)| vm.map(|vm| vm.to_string()));
+                    .and_then(|(_, _, vm)| vm.map(|vm| vm.to_string()))
+                    .or_else(|| {
+                        // The metadata of a cube member's or a data type's value stays with the value it is of.
+                        // An error's says which error it stands for, and a plain error has none.
+                        let (kind, text, _) = cache.as_ref()?;
+                        let held = value.map(|(start, end)| element_text(&self.source()[start..end]))?;
+                        let same = held == &text[..]
+                            || (kind.is_none() && parsed(held).is_some() && parsed(held) == parsed(text));
+                        (*kind != Some("e") && *kind == element.attribute("t").filter(|t| *t != "n") && same)
+                            .then(|| element.attribute("vm").map(str::to_owned))?
+                    });
                 self.splice.replace(
                     span,
                     &tag.rebuilt(
