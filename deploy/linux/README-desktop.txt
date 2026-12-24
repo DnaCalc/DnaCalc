@@ -1,0 +1,22 @@
+DNA Calc @VERSION@ for Linux (x86-64)
+
+Opens, calculates, edits and saves Excel workbooks in a window of its own.
+
+Install on Ubuntu 24.04 or later, or Debian 13:
+
+  sudo apt install ./dna-calc_@VERSION@_amd64.deb
+
+It then stands among the applications as DNA Calc. From a terminal:
+
+  dna-calc [book.xlsx]
+  dna-calc --macros off|guarded|unguarded [--open book.xlsm]
+
+On another distribution, install WebKitGTK 4.1 (Fedora and Arch: webkit2gtk-4.1), unpack
+dna-calc-@VERSION@-linux-x64.tar.gz over /usr/local, or run bin/dna-calc from where you unpacked it.
+
+Settings are kept in ~/.config/dnacalc and the window's own data in ~/.local/share/dnacalc/webview.
+Macros start off; choose their level under Macros in the program. An add-in for Windows (.xll) or a
+COM add-in does not load here: an add-in must be built for Linux.
+
+LICENSE is the MIT licence of DNA Calc. THIRD-PARTY-NOTICES.txt lists the notices of ported code and
+the crates linked in. https://dnacalc.com

@@ -1,0 +1,237 @@
+//! The application's window on a Mac, its menu bar, and what Finder and the Dock ask of the program. A window is known
+//! to the rest of the program by a number, as on Windows; the number of a window that has closed finds nothing.
+use super::main_thread;
+use objc2::{
+    DefinedClass, MainThreadOnly, define_class, msg_send,
+    rc::Retained,
+    runtime::{NSObject, NSObjectProtocol, ProtocolObject},
+    sel,
+};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSBackingStoreType,
+    NSMenu, NSMenuItem, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+};
+use objc2_foundation::{NSNotification, NSPoint, NSRect, NSSize, NSString};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::c_void,
+    rc::Rc,
+};
+
+/// Asks whether the window may close: `false` keeps it open.
+pub type CloseHandler = Rc<dyn Fn() -> bool>;
+
+/// The window as the page's view gets it.
+pub(in crate::window) type Window = Retained<NSWindow>;
+
+thread_local! {
+    static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
+}
+
+fn number(window: &NSWindow) -> usize {
+    std::ptr::from_ref(window) as usize
+}
+
+/// The open window with this number.
+pub(in crate::window) fn window_of(number_of: usize) -> Option<Window> {
+    WINDOWS.with_borrow(|windows| windows.iter().find(|window| number(window) == number_of).cloned())
+}
+
+#[derive(Default)]
+struct Answers {
+    close: RefCell<Option<CloseHandler>>,
+    /// One question at a time: its own event loop lets the person press Close again.
+    asking: Cell<bool>,
+}
+
+impl Answers {
+    fn closes(&self) -> bool {
+        if self.asking.replace(true) {
+            return false;
+        }
+        let handler = self.close.borrow().clone();
+        let closes = handler.is_none_or(|handler| handler());
+        self.asking.set(false);
+        closes
+    }
+}
+
+define_class!(
+    // SAFETY: NSObject has no rules for its subclasses, and this one has no Drop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "DnaCalcShell"]
+    #[ivars = Answers]
+    struct Delegate;
+
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    unsafe impl NSWindowDelegate for Delegate {
+        #[unsafe(method(windowShouldClose:))]
+        fn window_should_close(&self, _: &NSWindow) -> bool {
+            self.ivars().closes()
+        }
+
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, notification: &NSNotification) {
+            let gone = notification.object().map(|object| Retained::as_ptr(&object) as usize);
+            WINDOWS.with_borrow_mut(|windows| windows.retain(|window| Some(number(window)) != gone));
+            super::wake();
+        }
+    }
+
+    unsafe impl NSApplicationDelegate for Delegate {
+        /// Quit from the menu, the Dock or the system closes the window, and with it the program: AppKit's own way out
+        /// ends the process on the spot.
+        #[unsafe(method(applicationShouldTerminate:))]
+        fn should_terminate(&self, _: &NSApplication) -> NSApplicationTerminateReply {
+            for window in WINDOWS.with_borrow(Clone::clone) {
+                window.performClose(None);
+            }
+            NSApplicationTerminateReply::TerminateCancel
+        }
+    }
+);
+
+/// The application's window, owned by the program's first thread.
+pub struct Shell {
+    window: Window,
+    delegate: Retained<Delegate>,
+}
+
+impl Shell {
+    /// The window, hidden, titled `title`.
+    pub fn new(title: &str) -> Result<Self, String> {
+        let first = objc2::MainThreadMarker::new().ok_or("the window belongs to the first thread of the program")?;
+        let app = NSApplication::sharedApplication(first);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+        let delegate = Delegate::alloc(first).set_ivars(Answers::default());
+        // SAFETY: NSObject's own initializer.
+        let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
+        app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        app.setMainMenu(Some(&menu_bar(title)));
+        let style = NSWindowStyleMask::Titled
+            | NSWindowStyleMask::Closable
+            | NSWindowStyleMask::Miniaturizable
+            | NSWindowStyleMask::Resizable;
+        let place = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1280.0, 900.0));
+        // SAFETY: the window is not released when it closes, since `WINDOWS` and the shell hold it.
+        let window = unsafe {
+            let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(first), place, style, NSBackingStoreType::Buffered, false,
+            );
+            window.setReleasedWhenClosed(false);
+            window
+        };
+        window.setTitle(&NSString::from_str(title));
+        window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        window.center();
+        app.finishLaunching();
+        WINDOWS.with_borrow_mut(|windows| windows.push(window.clone()));
+        Ok(Self { window, delegate })
+    }
+
+    /// Sets (or with `None` clears) what decides whether the window may close.
+    pub fn set_close_handler(&self, handler: Option<CloseHandler>) {
+        *self.delegate.ivars().close.borrow_mut() = handler;
+    }
+
+    /// Sets the window's title.
+    pub fn set_title(&self, title: &str) {
+        self.window.setTitle(&NSString::from_str(title));
+    }
+
+    /// The window the application puts its page in.
+    pub fn workbook_hwnd(&self) -> *mut c_void {
+        self.hwnd() as *mut c_void
+    }
+
+    /// The window, as the number the program passes on.
+    pub fn hwnd(&self) -> usize {
+        number(&self.window)
+    }
+
+    /// Sizes the window and shows it.
+    pub fn show(&self, width: i32, height: i32) {
+        self.size(width, height);
+        self.window.center();
+        show_window(self.hwnd(), true);
+    }
+
+    /// Sizes the window and leaves it hidden.
+    pub fn size(&self, width: i32, height: i32) {
+        self.window.setContentSize(NSSize::new(width.into(), height.into()));
+    }
+}
+
+impl Drop for Shell {
+    fn drop(&mut self) {
+        self.set_close_handler(None);
+        self.window.close();
+    }
+}
+
+/// The menus that a Mac program has to have for its keys to work: Cmd+C and the others of the Edit menu reach the page
+/// through it, and Cmd+Q the program.
+fn menu_bar(title: &str) -> Retained<NSMenu> {
+    let first = main_thread();
+    let item = |menu: &NSMenu, title: &str, action, key: &str| {
+        // SAFETY: each action is one that the first responder or the application has.
+        unsafe { menu.addItemWithTitle_action_keyEquivalent(&NSString::from_str(title), action, &NSString::from_str(key)) };
+    };
+    let bar = NSMenu::new(first);
+    let add = |name: &str, fill: &dyn Fn(&NSMenu)| {
+        let menu = NSMenu::initWithTitle(NSMenu::alloc(first), &NSString::from_str(name));
+        fill(&menu);
+        let holder = NSMenuItem::new(first);
+        holder.setSubmenu(Some(&menu));
+        bar.addItem(&holder);
+    };
+    add(title, &|menu| {
+        item(menu, &format!("About {title}"), Some(sel!(orderFrontStandardAboutPanel:)), "");
+        menu.addItem(&NSMenuItem::separatorItem(first));
+        item(menu, &format!("Hide {title}"), Some(sel!(hide:)), "h");
+        menu.addItem(&NSMenuItem::separatorItem(first));
+        item(menu, &format!("Quit {title}"), Some(sel!(terminate:)), "q");
+    });
+    add("Edit", &|menu| {
+        item(menu, "Cut", Some(sel!(cut:)), "x");
+        item(menu, "Copy", Some(sel!(copy:)), "c");
+        item(menu, "Paste", Some(sel!(paste:)), "v");
+        item(menu, "Select All", Some(sel!(selectAll:)), "a");
+    });
+    add("Window", &|menu| {
+        item(menu, "Minimize", Some(sel!(performMiniaturize:)), "m");
+        item(menu, "Close", Some(sel!(performClose:)), "w");
+    });
+    bar
+}
+
+/// Sets the title of the window with this number, from a closure that cannot hold the shell.
+pub fn set_window_title(hwnd: usize, title: &str) {
+    if let Some(window) = window_of(hwnd) {
+        window.setTitle(&NSString::from_str(title));
+    }
+}
+
+/// Whether the window with this number shows.
+pub fn window_visible(hwnd: usize) -> bool {
+    window_of(hwnd).is_some_and(|window| window.isVisible())
+}
+
+/// Shows (and brings forward) or hides the window with this number.
+pub fn show_window(hwnd: usize, visible: bool) {
+    let Some(window) = window_of(hwnd) else { return };
+    if visible {
+        window.makeKeyAndOrderFront(None);
+        NSApplication::sharedApplication(main_thread()).activate();
+    } else {
+        window.orderOut(None);
+    }
+}
+
+/// The size of the window's inside, while it is open.
+pub fn client_size(window: *mut c_void) -> Option<(i32, i32)> {
+    let size = window_of(window as usize)?.contentView()?.frame().size;
+    Some((size.width as i32, size.height as i32))
+}

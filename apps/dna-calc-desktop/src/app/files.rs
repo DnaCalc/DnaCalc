@@ -121,7 +121,7 @@ impl App {
             .ok_or_else(busy)?;
         // Its name and folder changed: the object model and the COM registration follow.
         if saved == Ok(true) {
-            self.classic_seen.replace(None);
+            self.com.workbook_renamed();
             self.sync_classic_automation();
             self.publish_workbook();
         }

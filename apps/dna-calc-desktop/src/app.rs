@@ -11,14 +11,23 @@
 mod closing;
 mod files;
 mod manage_addins;
+#[cfg(windows)]
 mod classic_com;
+#[cfg(windows)]
+mod com;
+#[cfg(not(windows))]
+#[path = "app/no_com.rs"]
+mod com;
+#[cfg(not(windows))]
+mod characters;
 
 use crate::carrier::{CHANNEL_MARK, SkinCarrier, channel_of, is_skin_handshake};
+use com::Com;
 use crate::fetch::ThreadedFetch;
 use crate::file_import::LocalFiles;
 use calc_addin_host::{AddinHost, Document};
 use calc_platform_desktop::{
-    Shell, ThreadMessage, TimerWatch, WebView, WebViewOptions, per_monitor_dpi_aware,
+    Shell, ThreadMessage, TimerWatch, WebView, WebViewOptions,
     run_message_loop, split_message,
 };
 use std::{
@@ -164,30 +173,22 @@ fn options(args: &[String]) -> Result<Options, String> {
 const TICK_MS: u32 = 8;
 const TICK_ID: usize = 0x444e41;
 
+/// The host of the page's address (`calc_platform_desktop::page_url`).
+const HOST: &str = "dnacalc.app";
+
 /// The workbook name the add-ins see.
 const WORKBOOK: &str = "Book1";
 
 struct App {
-    automation_server: RefCell<Option<calc_com_host::LocalAutomation>>,
-    publish_automation: Cell<bool>,
-    start_com_addins: Cell<bool>,
-    ribbon_busy: Cell<bool>,
-    ribbon_revision: Cell<Option<u64>>,
-    ribbon_view: RefCell<Vec<calc_com_host::RibbonButton>>,
-    ribbon_error: RefCell<Option<String>>,
+    /// What COM clients and COM add-ins have of the program: on Windows only.
+    com: Com,
     startup_error: RefCell<Option<String>>,
     /// The workbook the program holds until Classic's page connects: the one a COM client of a
     /// headless start (`-Embedding` with no page) works on. It leaves the runtime when Classic's
     /// workbook opens.
     provisional: RefCell<Option<calc_skin_host::SkinHost>>,
-    /// The object model COM clients and add-ins reach: bound to the provisional workbook at start,
-    /// and to Classic's workbook once Classic's page connects (dc-7e5b6).
-    automation: RefCell<Rc<calc_host::automation::WorkbookAutomation>>,
-    automation_observer: RefCell<Rc<dyn calc_host::WorkbookEventObserver>>,
-    /// Classic's workbook in the program's runtime, and what the object model last saw of it (the
-    /// workbook on show and its sheets), to follow an open or a renamed sheet.
+    /// Classic's workbook in the program's runtime.
     classic_workbook: Cell<Option<u64>>,
-    classic_seen: RefCell<Option<(calc_skin::WorkbookId, Vec<String>)>>,
     /// The page's WebView: absent while the app runs headless for a COM client.
     web: Option<WebView>,
     journal: Option<crate::journal::DesktopSession>,
@@ -196,17 +197,12 @@ struct App {
     addins: RefCell<AddinHost>,
     /// The list the Add-ins window shows, and the VBA add-ins: hidden workbooks of the program's runtime.
     addin_list: crate::addins::Addins,
-    /// The macro level and the object model's revision that the listed COM add-ins were read at.
-    com_listed: Cell<Option<(calc_macro_security::MacroSecurity, u64)>>,
     fetch: Rc<ThreadedFetch>,
     frame: *mut std::ffi::c_void,
     probe: Option<PathBuf>,
     quit: Cell<bool>,
     /// The outermost window (what `Application.Hwnd` gives).
     window: usize,
-    /// How many connections COM clients had made when the program last found none left
-    /// (dc-4ov5z): it acts again only after a new one.
-    clients_answered: Cell<usize>,
     /// A hidden COM start whose page has not connected by then shows its window rather than keep
     /// the client waiting for a server that is never published.
     show_by: Cell<Option<Instant>>,
@@ -266,23 +262,7 @@ fn read_open_file(
 fn vba_pump() -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
     let mut told = false;
     Box::new(move |stopped| {
-        let refusing = match stopped {
-            crate::vba_debug::Stopped::InCalculation => {
-                match calc_com_host::RefusingCalls::register() {
-                    Ok(refusing) => Some(refusing),
-                    Err(why) => {
-                        if !std::mem::replace(&mut told, true) {
-                            eprintln!(
-                                "dna-calc-desktop: external COM calls are served while VBA is \
-                                 stopped in a calculation: {why}"
-                            );
-                        }
-                        None
-                    }
-                }
-            }
-            crate::vba_debug::Stopped::InRun => None,
-        };
+        let refusing = com::refuse_calls(stopped, &mut told);
         calc_platform_desktop::pump_window_messages();
         drop(refusing);
     })
@@ -329,8 +309,6 @@ impl App {
     fn open_skin_primary(&self) -> Result<calc_skin_host::WireSession, String> {
         let opened = self.opening.borrow_mut().take();
         let origin = opened.as_ref().map(|file| file.origin).unwrap_or_default();
-        let short_date = calc_xll_host::windows_short_date().ok();
-        let time_leading_zero = calc_xll_host::windows_time_leading_zero().unwrap_or_default();
         let options = crate::carrier::regional_options();
         let mut session = match opened {
             Some(opened) => {
@@ -370,10 +348,7 @@ impl App {
         // Read the machine clock at open and at each requested calculation.
         let wire = calc_skin_host::WireSession::from_host(host);
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
-        wire.host().set_number_shortcuts(crate::carrier::number_shortcuts(
-            short_date.as_deref(), time_leading_zero,
-            calc_xll_host::windows_24_hour_clock().ok(), calc_xll_host::windows_currency().ok(),
-        ));
+        wire.host().set_number_shortcuts(crate::carrier::computer_shortcuts());
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }
@@ -585,7 +560,7 @@ impl App {
             return;
         }
         if is_skin_handshake(message) {
-            self.ribbon_revision.set(None);
+            self.com.page_connects();
             match self.open_skin_primary() {
                 Ok(wire) => {
                     self.skin.borrow_mut().set_primary(wire);
@@ -636,50 +611,14 @@ impl App {
         eprintln!("dna-calc-desktop: a message that is not Classic's is dropped: {:?}", text.chars().take(40).collect::<String>());
     }
 
-    fn publish_workbook(&self) {
-        let Ok(mut registration) = self.automation_server.try_borrow_mut() else {
-            return;
-        };
-        let Some(registration) = registration.as_mut() else {
-            return;
-        };
-        // Classic's workbook when Classic's page is connected (dc-7e5b6), else the provisional one.
-        let Some((id, path)) = self.shown_registration() else {
-            return;
-        };
-        if let Err(why) = registration.set_workbook(id, &path) {
-            eprintln!("dna-calc-desktop: workbook COM registration: {why}");
-        }
-    }
-
     /// Stores the macro security level the person chose in the page, per user (dc-15dk).
     fn store_macro_policy(&self, now: calc_macro_security::MacroPolicy) {
         let previous = self.macro_policy.replace(now);
         if previous.level() != now.level() {
-            let allowed = now.level() == calc_macro_security::MacroSecurity::Unguarded;
-            // While an add-in loads the set is busy; `list_com_addins` admits them at a later tick.
-            let projection = self.addins.try_borrow().map(|addins| addins.projection_handle());
-            if let Ok(projection) = projection
-                && let Err(why) = projection.set_registered_com_addins(allowed)
-            {
-                eprintln!("dna-calc-desktop: cannot change COM add-in admission: {why}");
-            }
+            self.admit_com_addins(now.level());
         }
         if let Err(why) = persist_macro_policy(&self.settings, previous, now) {
             eprintln!("dna-calc-desktop: the macro security level is not stored: {why}");
-        }
-    }
-
-    /// The object model's view of the workbook on show: its sheets and its events switch.
-    fn bind_sheets(&self) {
-        let Ok(workbook) = self.automation.borrow().workbook_identity() else {
-            return;
-        };
-        let Some(session) = calc_host::automation::HostRuntime::thread_default().session_of(workbook) else {
-            return;
-        };
-        if let Ok(session) = session.try_borrow() {
-            self.automation.borrow().context_changed(&session);
         }
     }
 
@@ -699,86 +638,10 @@ impl App {
         self.post_primary_packets();
     }
 
-    /// Native returns, RTD, calculation and the window's size, once per tick.
-    fn start_com_addins_when_workbook_ready(&self) {
-        if self.opening.borrow().is_some() || !self.start_com_addins.get() {
-            return;
-        }
-        // An add-in that is loading asks again at a later tick.
-        let Ok(projection) = self.addins.try_borrow().map(|addins| addins.projection_handle()) else { return };
-        self.start_com_addins.set(false);
-        self.ribbon_busy.set(true);
-        match projection.start_registered_com_addins() {
-            Ok(failures) => {
-                for (progid, why) in failures {
-                    eprintln!("dna-calc-desktop: COM add-in {progid}: {why}");
-                }
-            }
-            Err(why) => eprintln!("dna-calc-desktop: COM add-in discovery: {why}"),
-        }
-        self.ribbon_busy.set(false);
-    }
-
-    fn update_ribbon(&self, action: Option<u64>) {
-        if self.start_com_addins.get() || self.ribbon_busy.replace(true) {
-            return;
-        }
-        let Ok(addins) = self.addins.try_borrow() else {
-            self.ribbon_busy.set(false);
-            return;
-        };
-        let projection = addins.projection_handle();
-        drop(addins);
-        let previous_revision = self.ribbon_revision.get();
-        if action.is_none() && previous_revision == Some(projection.ribbon_revision()) {
-            self.ribbon_busy.set(false);
-            return;
-        }
-        if let Some(token) = action
-            && let Err(why) = projection.click_ribbon(token)
-        {
-            eprintln!("dna-calc-desktop: COM ribbon action: {why}");
-        }
-        self.ribbon_revision.set(Some(projection.ribbon_revision()));
-        match projection.ribbon_buttons() {
-            Ok(buttons) => {
-                self.ribbon_error.take();
-                let buttons: Vec<_> = buttons
-                    .into_iter()
-                    .filter(|button| button.visible)
-                    .collect();
-                if previous_revision.is_none()
-                    || self.ribbon_view.borrow().as_slice() != buttons.as_slice()
-                {
-                    let wire: Vec<_> = buttons
-                        .iter()
-                        .map(|button| {
-                            serde_json::json!({
-                                "token": button.token.to_string(),
-                                "tab": button.tab,
-                                "group": button.group,
-                                "label": button.label,
-                                "enabled": button.enabled,
-                            })
-                        })
-                        .collect();
-                    self.ribbon_view.replace(buttons);
-                    self.post(&format!("ribbon:{}", serde_json::Value::Array(wire)), None);
-                }
-            }
-            Err(why) if self.ribbon_error.borrow().as_ref() != Some(&why) => {
-                eprintln!("dna-calc-desktop: COM ribbon: {why}");
-                self.ribbon_error.replace(Some(why));
-            }
-            Err(_) => {}
-        }
-        self.ribbon_busy.set(false);
-    }
-
     fn tick(&self) {
         if self.show_by.get().is_some_and(|by| Instant::now() >= by) {
             self.show_by.set(None);
-            if self.publish_automation.get() {
+            if self.com.waits_for_page() {
                 eprintln!(
                     "dna-calc-desktop: the page has not connected in a hidden COM start; showing the window"
                 );
@@ -796,6 +659,7 @@ impl App {
         self.serve_addins();
     }
 
+    /// Native returns, RTD, calculation and the window's size, once per tick.
     fn tick_server(&self) {
         self.update_ribbon(None);
         if let Some(web) = &self.web {
@@ -846,19 +710,15 @@ impl App {
     }
 }
 
-/// The browser profile when `DNACALC_WEBVIEW2_DATA` names none: `%LOCALAPPDATA%\DNA Calc\webview2`,
-/// else a folder under the temporary directory.
-fn default_data_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA")
-        .filter(|v| !v.is_empty())
-        .map(|base| PathBuf::from(base).join("DNA Calc").join("webview2"))
-        .unwrap_or_else(|| std::env::temp_dir().join("dnacalc-webview2"))
-}
-
 pub fn run(args: &[String]) -> Result<(), String> {
     let o = options(args)?;
     let opening = o.open.as_deref().map(read_open_file).transpose()?;
+    #[cfg(not(windows))]
+    if o.automation {
+        return Err("--automation and -Embedding serve COM clients, which only Windows has".into());
+    }
     // WebView2 is the app's window: say clearly what is missing and where to get it.
+    #[cfg(windows)]
     if !o.headless && o.probe.is_none() && calc_platform_desktop::runtime_version().is_none() {
         let text = crate::embedded::missing_runtime_message();
         eprintln!("dna-calc-desktop: {text}");
@@ -880,13 +740,13 @@ Open the download page now?"
         return Err(text);
     }
     // Per-monitor awareness: the page renders at the display's real scale.
-    per_monitor_dpi_aware();
+    #[cfg(windows)]
+    calc_platform_desktop::per_monitor_dpi_aware();
     let shell = Shell::new("DNA Calc")?;
     let frame = shell.workbook_hwnd();
     // A COM start (dc-4ov5z) is not the person's until a client shows it: hidden, and it ends when
     // its last client lets go. With no page there is nothing to show (dc-j5c2s).
-    crate::automation::USER_CONTROL.store(!o.embedding, std::sync::atomic::Ordering::SeqCst);
-    crate::automation::PAGE_IN_WINDOW.store(!o.headless, std::sync::atomic::Ordering::SeqCst);
+    com::started(!o.embedding, !o.headless);
     if !o.headless {
         if o.embedding {
             shell.size(o.size.0, o.size.1);
@@ -894,9 +754,7 @@ Open the download page now?"
             shell.show(o.size.0, o.size.1);
         }
     }
-    let user_data = std::env::var_os("DNACALC_WEBVIEW2_DATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(default_data_dir);
+    let user_data = calc_platform_desktop::folders::page_data();
     let mut browser_args = o.webview_args.clone();
     if let Some(port) = o.debug_port {
         browser_args.push_str(&format!(
@@ -922,7 +780,7 @@ Open the download page now?"
             eprintln!("dna-calc-desktop: {why}");
         }
         // Paste from the ribbon or a menu reads the clipboard without a prompt, as Excel's does.
-        if let Err(why) = web.allow_clipboard_read("https://dnacalc.app") {
+        if let Err(why) = web.allow_clipboard_read(calc_platform_desktop::page_url(HOST, "").trim_end_matches('/')) {
             eprintln!("dna-calc-desktop: clipboard read: {why}");
         }
         if o.no_print_ui {
@@ -939,7 +797,10 @@ Open the download page now?"
             ))?;
         }
         web.add_script(include_str!("../../dna-calc-preview/web/desktop-bridge.js"))?;
+        #[cfg(windows)]
         web.add_script(include_str!("ribbon.js"))?;
+        #[cfg(not(windows))]
+        web.draw_characters(characters::draw);
         if let Some(folder) = &o.save_dir {
             std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
             web.save_downloads_to(folder)?;
@@ -969,8 +830,7 @@ Open the download page now?"
     // The add-in set always exists: the page loads add-ins into it whenever the person asks.
     let mut functions = None;
     let mut vba_addins = calc_host_vba::VbaAddins::default();
-    let automation;
-    let automation_observer;
+    let com;
     let (addins, rtd) = {
         let sheets: Vec<(calc_value::SheetId, String)> = session
             .borrow()
@@ -981,6 +841,7 @@ Open the download page now?"
             .collect();
         let sheet_refs: Vec<_> = sheets.iter().map(|(id, name)| (*id, name.as_str())).collect();
         let mut set = AddinHost::new(
+            #[cfg(windows)]
             &shell,
             &Document {
                 workbook: WORKBOOK,
@@ -988,21 +849,11 @@ Open the download page now?"
                 sheets: &sheet_refs,
             },
         )?;
-        // The COM scope binds to the id the runtime issued for the workbook (dc-7gz86): the page and
-        // the COM client then share one window table, ScreenUpdating and feed.
-        (automation, automation_observer) = crate::automation::bind_automation(
-            &set,
-            crate::automation::SessionAccess::Session(Rc::downgrade(&session)),
-            &runtime,
-            provisional_book,
-        )?;
-        session.borrow_mut().set_workbook_event_observer(Some(automation_observer.clone()));
+        com = Com::bind(&set, &session, &runtime, provisional_book, o.automation)?;
         // The add-ins below load before Classic's workbook opens.
         runtime.set_regional_options(&crate::carrier::regional_options());
         runtime.set_wait_pump(move || wait_pump(frame));
-        set.projection_handle().set_registered_com_addins(
-            macro_policy.level() == calc_macro_security::MacroSecurity::Unguarded,
-        )?;
+        com::admit(&set, macro_policy.level())?;
         for xll in &o.xlls {
             let level = macro_policy.level();
             for note in crate::addins::load_named(&mut set, &mut vba_addins, &runtime, level, xll)? {
@@ -1033,30 +884,19 @@ Open the download page now?"
         crate::addins::Addins::new(runtime.clone(), &addins, vba_addins, &settings, !o.embedding, macro_policy);
     // Declared after the shell so that it drops first: the add-ins close while their windows exist.
     let app = Rc::new(App {
-        automation_server: RefCell::default(),
-        publish_automation: Cell::new(o.automation),
-        start_com_addins: Cell::new(true),
-        ribbon_busy: Cell::new(false),
-        ribbon_revision: Cell::new(None),
-        ribbon_view: RefCell::default(),
-        ribbon_error: RefCell::default(),
+        com,
         startup_error: RefCell::default(),
         provisional: RefCell::new(Some(provisional)),
-        automation: RefCell::new(automation),
-        automation_observer: RefCell::new(automation_observer),
         classic_workbook: Cell::new(None),
-        classic_seen: RefCell::new(None),
         web,
         journal,
         addins: RefCell::new(addins),
         addin_list,
-        com_listed: Cell::new(None),
         fetch,
         frame,
         probe: o.probe.clone(),
         quit: Cell::new(false),
         window: shell.hwnd(),
-        clients_answered: Cell::new(0),
         show_by: Cell::new(
             (o.embedding && !o.headless).then(|| Instant::now() + Duration::from_secs(15)),
         ),
@@ -1101,18 +941,18 @@ Open the download page now?"
                 include_str!("../probe/webgpu.html"),
             )
             .map_err(|e| e.to_string())?;
-            web.map_folder("dnacalc.app", &folder)?;
-            "https://dnacalc.app/webgpu.html".to_owned()
+            web.map_folder(HOST, &folder)?;
+            calc_platform_desktop::page_url(HOST, "webgpu.html")
         } else if let Some(url) = &o.url {
             url.clone()
         } else if let Some(assets) = &o.assets {
-            web.map_folder("dnacalc.app", assets)?;
-            "https://dnacalc.app/index.html".to_owned()
+            web.map_folder(HOST, assets)?;
+            calc_platform_desktop::page_url(HOST, "index.html")
         } else {
             // The page this executable carries, answered from memory at the same origin.
             let page = crate::embedded::page()?;
-            web.serve_assets("dnacalc.app", Rc::new(page))?;
-            "https://dnacalc.app/index.html".to_owned()
+            web.serve_assets(HOST, std::sync::Arc::new(page))?;
+            calc_platform_desktop::page_url(HOST, "index.html")
         };
         app.bind_sheets();
         web.navigate(&target)?;
@@ -1120,10 +960,7 @@ Open the download page now?"
         // Headless: the runtime is the app. The COM server is published now, over the workbook
         // the runtime already holds, and no page connects (dc-fxdaz).
         app.bind_sheets();
-        let projection = app.addins.borrow().projection_handle();
-        *app.automation_server.borrow_mut() =
-            Some(calc_com_host::LocalAutomation::publish(projection)?);
-        app.publish_automation.set(false);
+        app.publish_automation()?;
         app.publish_workbook();
         app.start_com_addins_when_workbook_ready();
     }
@@ -1143,8 +980,7 @@ Open the download page now?"
         || {
             timer.check();
             if app.finish_pending_close()
-                || (crate::automation::QUIT_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst)
-                    && app.may_quit())
+                || (com::quit_asked() && app.may_quit())
             {
                 app.quit.set(true);
             }
@@ -1167,9 +1003,7 @@ Open the download page now?"
     );
     drop(timer);
     let startup_error = app.startup_error.take();
-    let projection = app.addins.borrow().projection_handle();
-    let shutdown = projection.close_addins();
-    drop(projection);
+    let shutdown = app.addins.borrow().close_addins();
     drop(app);
     drop(shell);
     startup_error.map_or(shutdown, Err)
