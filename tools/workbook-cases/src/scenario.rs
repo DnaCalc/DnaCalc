@@ -77,7 +77,9 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 
+mod edits;
 mod standins;
+use edits::Edit;
 use standins::AddIns;
 
 pub const USAGE: &str =
@@ -398,6 +400,7 @@ pub(crate) enum Step {
     },
     /// Precision as displayed, which cannot be taken back.
     DisplayedPrecision,
+    Edit(Edit),
     /// Wait until the case's add-in has no asynchronous call in flight.
     WaitAsync,
     /// Let time pass (an RTD update, Excel's throttle interval).
@@ -418,7 +421,7 @@ pub(crate) fn only_fuzzed(op: &str) -> bool {
             | "unmerge"
             | "number-format"
             | "displayed-precision"
-    )
+    ) || edits::arity(op).is_some()
 }
 
 /// The kind the README's table gives an operation; `unknown` for one it does not list.
@@ -439,6 +442,7 @@ pub(crate) fn kind_of(op: &str) -> &'static str {
         "table-resize" | "table-rename" | "table-column-formula" => "table",
         "merge" | "unmerge" | "number-format" => "format",
         "displayed-precision" => "calc-control",
+        op if edits::arity(op).is_some() => "edit",
         "wait-async" | "wait" => "async",
         _ => "unknown",
     }
@@ -799,7 +803,19 @@ pub(crate) fn read_step(op: &str, args: &[Value]) -> Result<Step, String> {
             arity(1)?;
             Step::Wait { ms: whole(0)? }
         }
-        other => return Err(format!("the harness knows no step {other:?}")),
+        other => {
+            let wanted = edits::arity(other)
+                .ok_or_else(|| format!("the harness knows no step {other:?}"))?;
+            arity(wanted)?;
+            let args = edits::Args {
+                text: &text,
+                whole: &whole,
+                flag: &flag,
+                cell: &cell,
+                range: &range,
+            };
+            Step::Edit(edits::read(other, &args)?)
+        }
     })
 }
 
@@ -1928,6 +1944,7 @@ pub(crate) fn apply(
             )
         }
         Step::DisplayedPrecision => send(session, SkinIntent::SetDisplayedPrecision, drive),
+        Step::Edit(edit) => edits::apply(session, edit, drive),
         // The add-in's calls returned while the step before settled (`settle`); nothing is
         // dispatched. Without a stand-in there is no add-in to wait for.
         Step::WaitAsync => {

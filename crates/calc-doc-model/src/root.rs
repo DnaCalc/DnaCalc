@@ -1083,6 +1083,18 @@ impl ModelRoot {
                     if !matches!(input, CellInput::Formula(_)) {
                         return Err(ApplyError::ArrayInput { operation });
                     }
+                    // A dynamic array written again where it stands, as when its references follow a cut, enters
+                    // nothing in the cells its spill had in the file: what was entered there since stays, and
+                    // stands in its way (dc-v3ikr.52).
+                    let stands = matches!(array.kind(), ArrayKind::Dynamic { .. })
+                        && self.definitions.array(array.anchor()).is_some_and(|kept| kept.area() == array.area());
+                    let array = if stands
+                        && self.cells(array.area()).into_iter().flatten().any(|(at, _)| at != array.anchor())
+                    {
+                        &ArrayFormula::new(GridArea::cell(array.anchor()), array.kind())
+                    } else {
+                        array
+                    };
                     let area = array.area();
                     edited.push(area);
                     if let Some(sources) = &mut text_sources {

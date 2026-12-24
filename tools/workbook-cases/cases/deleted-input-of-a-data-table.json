@@ -1,0 +1,34 @@
+{
+  "case": "deleted-input-of-a-data-table",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "deleted-input-of-a-data-table",
+    "property": "sound"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "data-table",
+      "Data!C12:D15",
+      null,
+      "Data!A4"
+    ],
+    [
+      "delete-rows",
+      "Data",
+      4,
+      2
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "Data"
+      }
+    ]
+  }
+}

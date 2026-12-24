@@ -1,0 +1,37 @@
+{
+  "case": "undo-of-a-single-cell-array-in-a-table",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "undo-of-a-single-cell-array-in-a-table",
+    "property": "undo"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "enter",
+      "T-2!B4:D7",
+      "=$C$5"
+    ],
+    [
+      "table-add",
+      "T-2!B2:D6",
+      "Stock"
+    ],
+    [
+      "set",
+      "T-2!B5",
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "T-2"
+      }
+    ]
+  }
+}

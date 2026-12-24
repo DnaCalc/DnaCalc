@@ -1651,6 +1651,33 @@ impl EngineState {
         }
     }
 
+    /// Shows what `held` shows where `to` says its cells went, in the formula cells there that show nothing: cells cut or
+    /// shifted under Manual calculation keep their values (dc-v3ikr.52). Whether there were any.
+    pub fn hold_moved(&mut self, held: &DeletedResults, to: &dyn Fn(CellKey) -> Option<CellKey>) -> bool {
+        let mut placed = BTreeSet::new();
+        for (at, result) in &held.results {
+            let Some(there) = to(*at) else { continue };
+            let Some(node) = self.node_at(there) else { continue };
+            if self.results.of(node).is_none() {
+                if self.hold_result(there, result.clone()) {
+                    placed.insert(*at);
+                }
+            } else if there == *at {
+                // Its references followed the cells; it is no formula newly entered.
+                self.entered.remove(&node);
+            }
+        }
+        for spill in held.spills.iter().chain(&held.cached_arrays) {
+            if placed.contains(&spill.anchor())
+                && let Some(there) = to(spill.anchor())
+                && let Some(moved) = spill.moved_to(there)
+            {
+                self.hold_spill(moved);
+            }
+        }
+        !placed.is_empty()
+    }
+
     /// Shows `result` in the formula cell `at` as a held display with no stamp: it proves nothing and
     /// the node stays pending. Under Manual calculation Excel places a copied or filled formula
     /// together with the value its source cell shows (dc-brv78). Returns whether the cell holds a formula.
@@ -1686,6 +1713,13 @@ impl EngineState {
             Some(_) => &mut self.spills,
             None => return,
         };
+        if spill.is_fixed() {
+            // An array over fixed cells takes them; a spill that reaches one of them shows its anchor alone.
+            let reaching: Vec<CellKey> = index.meeting(spill.area()).iter().map(|spill| spill.anchor()).collect();
+            for anchor in reaching {
+                index.remove(anchor);
+            }
+        }
         if index.meeting(spill.area()).is_empty() {
             index.insert(spill);
         }
@@ -2097,6 +2131,8 @@ impl EngineState {
             self.subtotal_cells.remove(&record.anchor);
             self.pending.remove(&node);
             self.range_redemand.remove(&node);
+            self.cycle_members.remove(&node);
+            self.cycle_unmet.remove(&node);
             self.retired.insert(record.anchor);
             self.anchor_epoch = self
                 .anchor_epoch

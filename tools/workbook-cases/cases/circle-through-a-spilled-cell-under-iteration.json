@@ -1,0 +1,37 @@
+{
+  "case": "circle-through-a-spilled-cell-under-iteration",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "circle-through-a-spilled-cell-under-iteration",
+    "property": "sound"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "iteration",
+      true
+    ],
+    [
+      "fill-right",
+      "Data!A4:B4"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C4": "=SUM(C2:E6)+INDIRECT(\"A\"&B4)",
+          "C5": "=SCAN(0,S!$B3:D7,LAMBDA(a,v,a+N(v)))"
+        },
+        "name": "S"
+      },
+      {
+        "cells": {},
+        "name": "Data"
+      }
+    ]
+  }
+}

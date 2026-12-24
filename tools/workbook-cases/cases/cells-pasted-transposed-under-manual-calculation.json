@@ -1,0 +1,33 @@
+{
+  "case": "cells-pasted-transposed-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "cells-pasted-transposed-under-manual-calculation",
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "paste-transposed",
+      "S!F1:H2",
+      "S!C5"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "F1": "=1"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

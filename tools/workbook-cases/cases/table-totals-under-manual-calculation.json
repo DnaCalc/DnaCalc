@@ -1,0 +1,52 @@
+{
+  "case": "table-totals-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "table-totals-under-manual-calculation",
+    "property": "undo"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "table-totals",
+      "Orders",
+      true
+    ],
+    [
+      "table-totals",
+      "Stock",
+      true
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "Data",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      },
+      {
+        "cells": {},
+        "name": "My Sheet",
+        "tables": [
+          {
+            "name": "Orders",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

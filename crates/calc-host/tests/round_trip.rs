@@ -25968,7 +25968,7 @@ fn dc_971p_38__unknown_legacy_drawing_namespace_keeps_shift_and_sort_refusals() 
     );
     let mut book = session(&bytes);
     let s = book.host().sheets()[0].id();
-    assert!(!book.host().loaded().cell_shift_metadata_supported(s));
+    assert!(!book.host().loaded().cell_shift_metadata_supported(s, false));
     assert!(!book.host().loaded().cell_sort_metadata_supported(s));
     assert!(enter(&mut book, at(s, "A1"), "2").accepted());
     assert!(enter(&mut book, at(s, "A2"), "1").accepted());

@@ -1,0 +1,50 @@
+{
+  "case": "table-column-inserted-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "table-column-inserted-under-manual-calculation",
+    "property": "undo"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "table-rename",
+      "Orders",
+      "Items"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "table-insert-column",
+      "Items",
+      "Qty"
+    ],
+    [
+      "set",
+      "T-2!C2",
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "E1": "Qty",
+          "G2": "=[@Qty]"
+        },
+        "name": "T-2",
+        "tables": [
+          {
+            "name": "Orders",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

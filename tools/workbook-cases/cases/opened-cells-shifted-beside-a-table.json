@@ -1,0 +1,33 @@
+{
+  "case": "opened-cells-shifted-beside-a-table",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "opened-cells-shifted-beside-a-table",
+    "property": "loaded"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "insert-cells",
+      "My Sheet!A1:A5",
+      "rows"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "My Sheet",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

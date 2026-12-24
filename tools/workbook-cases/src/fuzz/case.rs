@@ -155,7 +155,12 @@ impl Case {
         let entered = self
             .steps
             .iter()
-            .filter(|step| matches!(step[0].as_str(), Some("formula" | "set" | "type")))
+            .filter(|step| {
+                matches!(
+                    step[0].as_str(),
+                    Some("formula" | "set" | "type" | "array" | "enter")
+                )
+            })
             .filter_map(|step| step.get(2)?.as_str());
         let named = self.names.iter().map(|(_, refers)| refers.as_str());
         held.chain(entered)

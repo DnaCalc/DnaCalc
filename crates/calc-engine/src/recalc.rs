@@ -9207,16 +9207,24 @@ fn place_value(
         SpillOutcome::Blocked { extent } => Some(*extent),
         _ => None,
     };
-    let published = if shared.uses_displayed_precision() && matches!(outcome, SpillOutcome::Fills(_)) {
-        Err(precision_refusal("PrecisionAsDisplayed for an array result"))
-    } else {
-        outcome
-            .publishable_value()
-            .and_then(|value| shared.round_cell_result(formula, value))
+    // Under precision as displayed each cell of a spill holds what its own format shows (dc-v3ikr.45).
+    let outcome = match outcome {
+        SpillOutcome::Fills(spill) if shared.uses_displayed_precision() => spill
+            .rounded(|at, value| shared.round_cell_result(at, value))
+            .map(SpillOutcome::Fills),
+        outcome => Ok(outcome),
     };
-    let spill = match outcome {
-        SpillOutcome::Fills(spill) => Some(spill),
-        SpillOutcome::Scalar(_) | SpillOutcome::Blocked { .. } => None,
+    let (published, spill) = match outcome {
+        Ok(outcome) => (
+            outcome
+                .publishable_value()
+                .and_then(|value| shared.round_cell_result(formula, value)),
+            match outcome {
+                SpillOutcome::Fills(spill) => Some(spill),
+                SpillOutcome::Scalar(_) | SpillOutcome::Blocked { .. } => None,
+            },
+        ),
+        Err(refusal) => (Err(refusal), None),
     };
     let result = match published {
         Ok(value) => FormulaResult::Calculated {
@@ -9435,6 +9443,10 @@ fn collision(
     if inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor) {
         return Collision::Blocked;
     }
+    // A formula in a table does not spill (Microsoft's description of #SPILL!, "Table formula"; dc-v3ikr.36).
+    if inputs.definitions().tables().iter().any(|table| table.area.contains(anchor)) {
+        return Collision::Blocked;
+    }
     // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q).
     let merges = crate::spill::merged_areas(view.state, inputs, extent.sheet());
     if merges.iter().any(|merge| spill::merge_blocks(extent, *merge)) {
@@ -9457,7 +9469,7 @@ fn collision(
         let Some(owner) = view.state.node_at(other).filter(|owner| *owner != node) else {
             continue;
         };
-        match view.standing(owner) {
+        match view.shape_standing(owner, other) {
             NodeStanding::Pending if spill.is_fixed() => return Collision::Blocked,
             NodeStanding::Pending => {
                 // A reference waiting only for its source values may
@@ -9487,7 +9499,7 @@ fn collision(
         let Some(owner) = view.state.node_at(other) else {
             continue;
         };
-        match view.standing(owner) {
+        match view.shape_standing(owner, other) {
             NodeStanding::Pending if legacy => return Collision::Blocked,
             NodeStanding::Pending => {
                 return Collision::Waits {

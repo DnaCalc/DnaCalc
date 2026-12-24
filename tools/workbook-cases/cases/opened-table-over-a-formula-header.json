@@ -1,0 +1,29 @@
+{
+  "case": "opened-table-over-a-formula-header",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "opened-table-over-a-formula-header",
+    "property": "loaded"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "table-add",
+      "S!B4:C7",
+      "Stock"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B4": "=1"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

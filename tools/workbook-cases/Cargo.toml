@@ -12,6 +12,7 @@ portability = "native-only"
 # Only what a workbook needs: the fuzzer is built on its own, with and without coverage counters.
 [dependencies]
 calc-doc = { path = "../../crates/calc-doc" }
+calc-doc-model = { path = "../../crates/calc-doc-model" }
 calc-fml = { path = "../../crates/calc-fml" }
 calc-func = { path = "../../crates/calc-func" }
 calc-host = { path = "../../crates/calc-host", features = ["schedule-trace"] }

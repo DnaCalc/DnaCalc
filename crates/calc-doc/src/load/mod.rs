@@ -1150,20 +1150,10 @@ impl LoadedWorkbook {
         }
     }
 
-    /// Whether a rectangular shift can preserve this sheet's position metadata today.
-    pub fn cell_shift_metadata_supported(&self, sheet: SheetId) -> bool {
-        self.cell_position_metadata_supported(sheet, false, false, false)
-    }
-
-    /// [`Self::cell_shift_metadata_supported`] for a shift whose caller has checked every pivot table and cache
-    /// itself (dc-8wp.16): the sheet's pivot table relationships do not refuse it; the pivot parts are not changed.
-    pub fn cell_shift_metadata_supported_beside_pivots(&self, sheet: SheetId) -> bool {
-        self.cell_position_metadata_supported(sheet, false, true, false)
-    }
-
-    /// Validate the imported table parts for a cell shift that also edits one table.
-    /// The caller checks whether the shift intersects any other table or pivot.
-    pub fn table_cell_shift_metadata_supported(&self, sheet: SheetId, pivots_checked: bool) -> bool {
+    /// Whether the cells of `sheet` can be shifted, its imported table parts being plain ones. The caller checks whether
+    /// the shift meets a table and, with `pivots_checked`, every pivot table and cache (dc-8wp.16); the pivot parts are
+    /// not changed.
+    pub fn cell_shift_metadata_supported(&self, sheet: SheetId, pivots_checked: bool) -> bool {
         self.cell_position_metadata_supported(sheet, false, pivots_checked, true)
     }
 

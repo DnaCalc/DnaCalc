@@ -13,7 +13,7 @@ use smart_fuzz::Rng;
 const ROWS: u32 = 12;
 const COLUMNS: u32 = 8;
 const SHEET_NAMES: [&str; 5] = ["S", "Data", "My Sheet", "Q1", "T-2"];
-const NAMES: [&str; 3] = ["Rate", "Block", "Calc_1"];
+const NAMES: [&str; 4] = ["Rate", "Fee", "Block", "Calc_1"];
 /// The names of the generated tables, on the first sheet and the second, and one more to rename to. A name such as
 /// `Tab1` is also a cell address (column TAB): Excel saves that table as `Tab1_`, and formulas that name it cannot
 /// be entered.
@@ -59,7 +59,11 @@ const FORMS: [(&str, &[&str]); 16] = [
             "PRODUCT(%)",
             "SUMPRODUCT(%*1)",
             "SUBTOTAL(9,%)",
+            "SUBTOTAL(109,%)",
+            "SUBTOTAL(10~,%)",
+            "SUBTOTAL(2,%)+SUBTOTAL(9,%)",
             "AGGREGATE(9,6,%)",
+            "AGGREGATE(9,5,%)",
             "MEDIAN(%)",
             "LARGE(%,~)",
         ],
@@ -74,6 +78,11 @@ const FORMS: [(&str, &[&str]); 16] = [
             "SUMIFS(%,%,\"<>\"&@)",
             "AVERAGEIF(%,\">0\")",
             "MAXIFS(%,%,\">0\")",
+            // A criterion of several values in an ordinary formula, as real workbooks have it.
+            "SUMPRODUCT(COUNTIF(%,%))",
+            "SUMPRODUCT(COUNTIF(%,ROW($1:$4)))",
+            "SUMPRODUCT(SUMIF(%,ROW($1:$3),%))",
+            "SUMPRODUCT((%=@)*1)",
         ],
     ),
     (
@@ -200,7 +209,13 @@ const FORMS: [(&str, &[&str]); 16] = [
             "SUM(TABLE[[Qty]:[Price]])",
             "COUNTA(TABLE[#Headers])",
             "SUM(TABLE[#All])",
+            "SUBTOTAL(109,TABLE[COLUMN])",
+            "SUM(TABLE[#Totals])",
+            "SUMIF(TABLE[Qty],@,TABLE[COLUMN])",
+            "XLOOKUP(@,TABLE[Qty],TABLE[COLUMN],0)",
             "TABLE[COLUMN]*2",
+            "SUM(INDIRECT(\"TABLE\"))",
+            "SUM(INDIRECT(\"TABLE[COLUMN]\"))",
         ],
     ),
     (
@@ -222,12 +237,14 @@ const FORMS: [(&str, &[&str]); 16] = [
             "CELL(\"row\",@)",
             "VALUE(@)",
             "TEXT(@,\"0.00\")",
+            "TEXT(@*1234,\"#,##0.0\")",
+            "VALUE(\"1,234.5\")+@",
         ],
     ),
 ];
 
 /// The kinds of step, and how often each is taken in a case made around something else.
-const STEPS: [(&str, u32); 32] = [
+const STEPS: [(&str, u32); 56] = [
     ("set", 30),
     ("formula", 18),
     ("clear", 6),
@@ -260,7 +277,44 @@ const STEPS: [(&str, u32); 32] = [
     ("calculate", 2),
     ("calculate-sheet", 1),
     ("calculate-range", 1),
+    ("hide-rows", 4),
+    ("show-rows", 2),
+    ("filter", 4),
+    ("filter-off", 1),
+    ("filter-again", 2),
+    ("cut", 6),
+    ("insert-cells", 4),
+    ("delete-cells", 4),
+    ("paste-values", 3),
+    ("paste-transposed", 2),
+    ("array", 3),
+    ("enter", 4),
+    ("data-table", 1),
+    ("iteration", 1),
+    ("table-add", 2),
+    ("table-unlist", 1),
+    ("table-totals", 2),
+    ("table-total", 2),
+    ("table-column-rename", 2),
+    ("table-insert-column", 1),
+    ("table-delete-column", 1),
+    ("table-insert-row", 3),
+    ("table-delete-row", 2),
+    ("table-type", 4),
 ];
+
+/// The part of the kinds of step that a new case draws its steps from. With all of them in every case each comes
+/// up once or not at all, and what takes two or three of one kind is not reached.
+const KINDS_KEPT: usize = 30;
+
+/// Columns of values so long that the engine keeps an index of what lookups find in them, or shares one walk of
+/// them among the formulas that read them.
+const TALL: [&str; 3] = ["lookup", "aggregate", "condition"];
+
+/// Whether a kind of step needs a table.
+fn on_table(step: &str) -> bool {
+    step.starts_with("table-") && step != "table-add"
+}
 
 const CHANGES: [&str; 7] = [
     "by-hand",
@@ -276,8 +330,9 @@ const CHANGES: [&str; 7] = [
 pub(crate) fn arms() -> Vec<String> {
     let forms = FORMS.iter().map(|(name, _)| format!("new/formula/{name}"));
     let steps = STEPS.iter().map(|(name, _)| format!("new/step/{name}"));
+    let tall = TALL.iter().map(|name| format!("new/tall/{name}"));
     let changes = CHANGES.iter().map(|name| format!("change/{name}"));
-    forms.chain(steps).chain(changes).collect()
+    forms.chain(tall).chain(steps).chain(changes).collect()
 }
 
 /// The workbook as the maker knows it while it writes steps: only names, which is all a reference needs.
@@ -295,12 +350,19 @@ struct Maker<'a> {
     /// The kinds of formula and step this case is made around.
     form: Option<&'a str>,
     step: Option<&'a str>,
+    /// How often each kind of step is taken in this case.
+    weights: Vec<f64>,
+    /// The rows of the long columns A and B, and 0 where there are none.
+    tall: u32,
+    /// A range that many formulas of the case read.
+    shared: Option<String>,
 }
 
 /// The kind of formula that a kind of step has the most to change in: a case made around the step has more of them.
 fn companion(step: &str) -> Option<&'static str> {
     match step {
-        "table-resize" | "table-rename" | "table-column-formula" => Some("table"),
+        "hide-rows" | "show-rows" | "filter" | "filter-off" | "filter-again" => Some("aggregate"),
+        step if on_table(step) => Some("table"),
         "merge" | "unmerge" => Some("spill"),
         "number-format" | "displayed-precision" => Some("arithmetic"),
         "name" | "delete-name" | "rename-name" => Some("name"),
@@ -390,6 +452,18 @@ impl Maker<'_> {
     }
 
     fn range(&mut self) -> String {
+        if self.tall > 0 && self.rng.percent(60) {
+            let column = *self.rng.pick(&["A", "A", "B"]);
+            let (first, last) = match self.rng.below(6) {
+                0 => (2, self.tall),
+                1 => (1, self.tall + 2),
+                _ => (1, self.tall),
+            };
+            return format!("${column}${first}:${column}${last}");
+        }
+        if let Some(shared) = self.shared.clone().filter(|_| self.rng.percent(50)) {
+            return shared;
+        }
         let (first, last) = self.area();
         format!("{}:{}", self.cell_text(first), self.cell_text(last))
     }
@@ -592,19 +666,11 @@ impl Maker<'_> {
         {
             return name;
         }
-        if !self.tables.is_empty() && self.rng.percent(6) {
-            return "table-resize";
-        }
         if self.precise && self.rng.percent(20) {
             return "number-format";
         }
-        let weights: Vec<f64> = STEPS.iter().map(|(_, weight)| f64::from(*weight)).collect();
-        let kind = STEPS[self.rng.weighted(&weights).expect("some weight")].0;
-        if matches!(
-            kind,
-            "table-resize" | "table-rename" | "table-column-formula"
-        ) && self.tables.is_empty()
-        {
+        let kind = STEPS[self.rng.weighted(&self.weights).expect("some weight")].0;
+        if on_table(kind) && self.tables.is_empty() {
             return "set";
         }
         kind
@@ -629,6 +695,33 @@ impl Maker<'_> {
         }
     }
 
+    /// The kinds of step a new case takes: entries, the kind it is made around, and some of the others.
+    fn choose_kinds(&mut self) {
+        let table = !self.tables.is_empty();
+        self.weights = STEPS
+            .iter()
+            .map(|(name, weight)| {
+                let kept = matches!(*name, "set" | "formula")
+                    || self.step == Some(name)
+                    || self.rng.percent(KINDS_KEPT);
+                // In a workbook with tables, what can be done to a table is done more.
+                let more = if table && on_table(name) { 3 } else { 1 };
+                f64::from(if kept { weight * more } else { 0 })
+            })
+            .collect();
+    }
+
+    /// A table's name and the sheet it was made on.
+    fn table(&mut self) -> (String, String) {
+        let index = self.rng.below(self.tables.len().max(1));
+        let sheet = self.sheets.get(index).unwrap_or(&self.sheets[0]).clone();
+        let table = self.tables.get(index);
+        (
+            table.map_or(TABLE_NAMES[0], String::as_str).to_owned(),
+            sheet,
+        )
+    }
+
     /// The step that makes the last column of a table a calculated one.
     fn column_formula(&mut self) -> Vec<Value> {
         let index = self.rng.below(self.tables.len().max(1));
@@ -643,6 +736,9 @@ impl Maker<'_> {
             "SUM(E2:F2)",
             "$A$1*E2",
             "SUM([Qty])",
+            "SUM([@[Qty]:[Price]])",
+            "COUNTA([@[Qty]:[Price]])",
+            "SUM(E$2:E2)",
         ]);
         vec![
             json!("table-column-formula"),
@@ -804,9 +900,136 @@ impl Maker<'_> {
                     Some((sheet, at)) => json!(format!("{sheet}!{}", range_name(at, at))),
                     None => json!(self.range_ref()),
                 });
+                step.push(json!(*self.rng.pick(&[
+                    "0",
+                    "0.0",
+                    "0%",
+                    "0.00",
+                    "General",
+                    "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
+                ])));
+            }
+            "hide-rows" | "show-rows" => {
+                step.push(json!(self.sheet()));
+                step.push(json!(1 + self.rng.below(8)));
+                step.push(json!(1 + self.rng.below(3)));
+            }
+            "filter" => {
+                let (sheet, at) = (self.sheet(), self.at());
+                let last = (
+                    at.0 + 3 + self.rng.below(6) as u32,
+                    at.1 + self.rng.below(3) as u32,
+                );
+                step.push(json!(format!("{sheet}!{}", range_name(at, last))));
+                step.push(json!(1 + self.rng.below((last.1 - at.1 + 1) as usize)));
                 step.push(json!(
-                    *self.rng.pick(&["0", "0.0", "0%", "0.00", "General"])
+                    *self.rng.pick(&[">1", "<3", "<>2", "=1", "=a", ">=2"])
                 ));
+            }
+            "filter-off" | "filter-again" => step.push(json!(self.sheet())),
+            "cut" | "paste-values" | "paste-transposed" => {
+                step.push(json!(self.range_ref()));
+                step.push(json!(self.cell_ref()));
+            }
+            "insert-cells" | "delete-cells" => {
+                step.push(json!(self.range_ref()));
+                step.push(json!(*self.rng.pick(&["rows", "rows", "cols"])));
+            }
+            "array" => {
+                step.push(json!(self.range_ref()));
+                step.push(json!(self.formula()));
+            }
+            "enter" => {
+                step.push(json!(self.range_ref()));
+                let formula = self.formula();
+                let text = *self.rng.pick(&["1", "2", "a", ""]);
+                step.push(json!(if self.rng.percent(70) {
+                    formula.as_str()
+                } else {
+                    text
+                }));
+            }
+            "data-table" => {
+                let (sheet, at) = (self.sheet(), self.at());
+                let first = (at.0 + 1, at.1 + 1);
+                let last = (
+                    first.0 + 1 + self.rng.below(3) as u32,
+                    first.1 + self.rng.below(2) as u32,
+                );
+                step.push(json!(format!("{sheet}!{}", range_name(first, last))));
+                let input = self.at();
+                let input = json!(format!("{sheet}!{}", cell_name(input)));
+                let row = self.rng.percent(30);
+                step.push(if row { input.clone() } else { Value::Null });
+                step.push(if row { Value::Null } else { input });
+            }
+            "iteration" => step.push(json!(self.rng.percent(75))),
+            "table-add" => {
+                let (sheet, at) = (self.sheet(), self.at());
+                let last = (
+                    at.0 + 2 + self.rng.below(4) as u32,
+                    at.1 + self.rng.below(3) as u32,
+                );
+                step.push(json!(format!("{sheet}!{}", range_name(at, last))));
+                let name = *self.rng.pick(&TABLE_NAMES);
+                step.push(json!(name));
+            }
+            "table-unlist" => step.push(json!(self.table().0)),
+            "table-totals" => {
+                step.push(json!(self.table().0));
+                step.push(json!(self.rng.percent(70)));
+            }
+            "table-total" => {
+                step.push(json!(self.table().0));
+                step.push(json!(*self.rng.pick(&TABLE_COLUMNS)));
+                step.push(json!(*self.rng.pick(&[
+                    "sum",
+                    "count",
+                    "average",
+                    "max",
+                    "countNums",
+                    ""
+                ])));
+            }
+            "table-column-rename" => {
+                step.push(json!(self.table().0));
+                step.push(json!(*self.rng.pick(&TABLE_COLUMNS)));
+                step.push(json!(*self.rng.pick(&[
+                    "Qty",
+                    "Price",
+                    "Amount",
+                    "Net price"
+                ])));
+            }
+            "table-insert-column" | "table-delete-column" => {
+                step.push(json!(self.table().0));
+                step.push(json!(*self.rng.pick(&TABLE_COLUMNS)));
+            }
+            "table-insert-row" | "table-delete-row" => {
+                step.push(json!(self.table().0));
+                step.push(json!(1 + self.rng.below(4)));
+            }
+            // An entry in a table, in its headers, or just below or beside it, where the table grows with it.
+            "table-type" => {
+                let sheet = self.table().1;
+                let at = match self.rng.below(6) {
+                    0 => (1, 5 + self.rng.below(4) as u32),
+                    1 => (2 + self.rng.below(4) as u32, 8),
+                    2 | 3 => (5 + self.rng.below(3) as u32, 5 + self.rng.below(3) as u32),
+                    _ => (2 + self.rng.below(3) as u32, 5 + self.rng.below(3) as u32),
+                };
+                let cell = json!(format!("{sheet}!{}", cell_name(at)));
+                let text = *self.rng.pick(&[
+                    "1",
+                    "2",
+                    "7",
+                    "Net",
+                    "=[@Qty]*2",
+                    "=E2+1",
+                    "=SUM(E2:F2)",
+                    "=[@Qty]+[@Price]",
+                ]);
+                return vec![json!("formula"), cell, json!(text)];
             }
             "calc-mode" => step.push(json!(*self.rng.pick(&["manual", "automatic", "automatic"]))),
             "calculate-sheet" => step.push(json!(self.sheet())),
@@ -826,7 +1049,7 @@ impl Maker<'_> {
             }
         }
         let tables =
-            self.form == Some("table") || self.step == Some("table-resize") || self.rng.percent(15);
+            self.form == Some("table") || self.step.is_some_and(on_table) || self.rng.percent(15);
         if tables {
             // A second one has the same columns at the same places, so that a formula in it reads the same.
             let count = 1 + usize::from(self.sheets.len() > 1 && self.rng.percent(50));
@@ -842,6 +1065,24 @@ impl Maker<'_> {
                 sheet.cells.insert((row, 1), self.constant());
                 if self.rng.percent(50) {
                     sheet.cells.insert((row, 2), self.constant());
+                }
+            }
+            if index == 0 && self.tall > 0 {
+                // Values that come again, a few of them texts, and a second column that may follow from the first.
+                let follows = self.rng.percent(50);
+                for row in 1..=self.tall {
+                    let value = match self.rng.below(12) {
+                        0 => json!(*self.rng.pick(&["a", "x", "1", "Qty"])),
+                        1 => continue,
+                        _ => json!(self.rng.below(9)),
+                    };
+                    sheet.cells.insert((row, 1), value);
+                    let second = if follows {
+                        json!(format!("=A{row}*2"))
+                    } else {
+                        json!(self.rng.below(5))
+                    };
+                    sheet.cells.insert((row, 2), second);
                 }
             }
             if let Some(table) = self.tables.get(index).cloned() {
@@ -951,12 +1192,23 @@ pub(crate) fn make(arm: &str, held: Option<(&Case, &Case)>, rng: &mut Rng) -> Ca
         formulas: Vec::new(),
         reads: Vec::new(),
         precise: false,
-        form: arm.strip_prefix("new/formula/"),
+        form: arm
+            .strip_prefix("new/formula/")
+            .or(arm.strip_prefix("new/tall/")),
         step: arm.strip_prefix("new/step/"),
+        weights: Vec::new(),
+        tall: 0,
+        shared: None,
     };
+    if arm.starts_with("new/tall/") {
+        maker.tall = 17 + maker.rng.below(28) as u32;
+    } else if maker.rng.percent(25) {
+        maker.shared = Some(maker.range());
+    }
     let formats = matches!(maker.step, Some("number-format" | "displayed-precision"));
     maker.precise = maker.rng.percent(if formats { 80 } else { 4 });
     let mut case = maker.workbook();
+    maker.choose_kinds();
     if maker.precise {
         case.steps.push(vec![json!("displayed-precision")]);
     }
@@ -1103,6 +1355,9 @@ fn maker_after<'a>(case: &Case, steps: usize, rng: &'a mut Rng) -> Maker<'a> {
             .any(|step| step[0] == "displayed-precision"),
         form: None,
         step: None,
+        weights: STEPS.iter().map(|(_, weight)| f64::from(*weight)).collect(),
+        tall: 0,
+        shared: None,
     }
 }
 
