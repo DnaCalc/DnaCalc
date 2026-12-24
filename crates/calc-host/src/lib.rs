@@ -373,11 +373,13 @@ mod copy_metadata;
 pub use calc_doc_model::note_segments;
 
 mod pivot;
+mod pivot_cell;
 mod pivot_design;
 mod pivot_detail;
 mod pivot_expand;
 mod pivot_filter;
 mod pivot_style;
+pub use pivot_cell::{PivotCell, PivotCellSort, pivot_cell, prepare_pivot_sort_from};
 pub use pivot_expand::{PivotLabel, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
 pub use pivot_design::{
     PivotBaseItem, PivotDesign, PivotForm, PivotLook, PivotShowAs, PivotSubtotals, PivotValueChange, PivotValueLook, pivot_look, pivot_value_at,

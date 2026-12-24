@@ -66,6 +66,7 @@ mod pivot_detail;
 mod pivot_design;
 mod pivot_fields;
 mod pivot_frame;
+mod pivot_menu;
 mod point_edge;
 mod comments_pane;
 mod navigation_pane;
@@ -1959,6 +1960,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.push(navigation_pane::command(view, session));
     commands.extend(pivot_fields::commands(view, session));
     commands.extend(pivot_design::commands(view, session));
+    commands.extend(pivot_menu::commands(view, session));
     commands.extend(checkboxes::commands(view, session));
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));

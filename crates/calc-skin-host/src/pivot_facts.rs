@@ -1,10 +1,10 @@
 //! A PivotTable as its tabs and its field list show it, and the arrangement they ask for.
 
 use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotTable};
-use calc_host::{CellEdit, HostState, PivotDesign, PivotValueField};
+use calc_host::{CellEdit, HostState, PivotBaseItem, PivotDesign, PivotShowAs, PivotValueChange, PivotValueField};
 use calc_host::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
-use calc_skin::{PivotArrangement, PivotEdit, PivotFacts, PivotFieldFacts, PivotForm, PivotOption, PivotPlace, PivotSubtotals, PivotSummary, PivotValue, Refusal};
+use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotForm, PivotOption, PivotPlace, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
 
 /// The place of the value fields' names in a file's list of row or column fields.
 const VALUES: i32 = -2;
@@ -22,6 +22,56 @@ const SUMMARIES: [(PivotSummary, &str); 11] = [
     (PivotSummary::Var, "var"),
     (PivotSummary::VarP, "varp"),
 ];
+
+const CALCULATIONS: [(PivotCalculation, PivotShowAs); 15] = [
+    (PivotCalculation::None, PivotShowAs::Normal),
+    (PivotCalculation::PercentOfTotal, PivotShowAs::PercentOfTotal),
+    (PivotCalculation::PercentOfColumn, PivotShowAs::PercentOfColumn),
+    (PivotCalculation::PercentOfRow, PivotShowAs::PercentOfRow),
+    (PivotCalculation::PercentOf, PivotShowAs::PercentOf),
+    (PivotCalculation::PercentOfParentRow, PivotShowAs::PercentOfParentRow),
+    (PivotCalculation::PercentOfParentColumn, PivotShowAs::PercentOfParentColumn),
+    (PivotCalculation::PercentOfParent, PivotShowAs::PercentOfParent),
+    (PivotCalculation::Difference, PivotShowAs::Difference),
+    (PivotCalculation::PercentDifference, PivotShowAs::PercentDifference),
+    (PivotCalculation::RunningTotal, PivotShowAs::RunningTotal),
+    (PivotCalculation::PercentOfRunningTotal, PivotShowAs::PercentOfRunningTotal),
+    (PivotCalculation::RankAscending, PivotShowAs::RankAscending),
+    (PivotCalculation::RankDescending, PivotShowAs::RankDescending),
+    (PivotCalculation::Index, PivotShowAs::Index),
+];
+
+/// What the cell `at` shows and, where `sorts`, what Sort orders from there.
+pub(crate) fn cell(host: &HostState, at: CellKey, sorts: bool) -> Option<PivotCell> {
+    let held = calc_host::pivot_cell(host, at)?;
+    let sort = held.sort.filter(|_| sorts).and_then(|sort| Some(PivotCellSort {
+        field: u32::try_from(sort.field).ok()?,
+        content: match sort.content {
+            calc_host::ColumnContent::Text => FilterContent::Text,
+            calc_host::ColumnContent::Number => FilterContent::Number,
+            calc_host::ColumnContent::Date => FilterContent::Date,
+        },
+        sorted: sort.sorted,
+    }));
+    Some(PivotCell { value: held.value, sort })
+}
+
+pub(crate) fn value_facts(host: &HostState, at: CellKey, value: u32) -> Option<PivotValueFacts> {
+    let look = calc_host::pivot_value_look(host, at, value)?;
+    let (show, field, item) = look.show;
+    Some(PivotValueFacts {
+        shown: PivotShown {
+            calculation: CALCULATIONS.iter().find(|(_, own)| *own == show).map_or(PivotCalculation::None, |(own, _)| *own),
+            field,
+            item: item.map(|item| match item {
+                PivotBaseItem::Previous => PivotBase::Previous,
+                PivotBaseItem::Next => PivotBase::Next,
+                PivotBaseItem::Item(item) => PivotBase::Item(item),
+            }),
+        },
+        bases: look.bases.into_iter().map(|(field, name, items)| PivotBaseField { field, name, items }).collect(),
+    })
+}
 
 fn token(summary: PivotSummary) -> &'static str {
     SUMMARIES.iter().find(|(own, _)| *own == summary).map_or("sum", |(_, token)| token)
@@ -142,6 +192,26 @@ pub(crate) fn reference(host: &HostState, at: CellKey) -> Result<String, Refusal
 pub(crate) fn change(host: &HostState, at: CellKey, change: &PivotEdit) -> Result<Vec<CellEdit>, Refusal> {
     let design = match change {
         PivotEdit::Name(name) => return calc_host::prepare_pivot_rename(host, at, name).map_err(crate::invalid),
+        PivotEdit::Value { value, summary, caption, shown } => {
+            let change = PivotValueChange {
+                subtotal: summary.map(|summary| token(summary).to_owned()),
+                caption: caption.clone(),
+                number_format: None,
+                show: shown.map(|shown| (
+                    CALCULATIONS.iter().find(|(own, _)| *own == shown.calculation).map_or(PivotShowAs::Normal, |(_, show)| *show),
+                    shown.field,
+                    shown.item.map(|item| match item {
+                        PivotBase::Previous => PivotBaseItem::Previous,
+                        PivotBase::Next => PivotBaseItem::Next,
+                        PivotBase::Item(item) => PivotBaseItem::Item(item),
+                    }),
+                )),
+            };
+            return calc_host::prepare_pivot_value(host, at, *value, &change).map_err(crate::invalid);
+        }
+        PivotEdit::Source(source) => {
+            return calc_host::prepare_pivot_source(host, at, crate::grid_area(*source)?).map_err(crate::invalid);
+        }
         PivotEdit::Form(form) => PivotDesign::Form(match form {
             PivotForm::Compact => calc_host::PivotForm::Compact,
             PivotForm::Outline => calc_host::PivotForm::Outline,

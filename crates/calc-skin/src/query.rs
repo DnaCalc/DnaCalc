@@ -109,6 +109,14 @@ query!(
     PivotAt { at: Key } => Option<crate::PivotFacts>,
     |q: &PivotAt| WorkbookQuery::Pivot { at: q.at });
 query!(
+    /// What a cell of a PivotTable shows and sorts, or nothing for any other cell.
+    PivotCellAt { at: Key } => Option<crate::PivotCell>,
+    |q: &PivotCellAt| WorkbookQuery::PivotCell { at: q.at });
+query!(
+    /// Show Values As of one value field of the PivotTable at a cell.
+    PivotValueAt { at: Key, value: u32 } => Option<crate::PivotValueFacts>,
+    |q: &PivotValueAt| WorkbookQuery::PivotValue { at: q.at, value: q.value });
+query!(
     /// What Show Details needs to know before it makes the sheet, or nothing where Excel does nothing.
     PivotDetailAt { at: Key } => Option<PivotDetailColumns>,
     |q: &PivotDetailAt| WorkbookQuery::PivotDetail { at: q.at });

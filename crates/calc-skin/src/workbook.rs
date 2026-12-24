@@ -248,6 +248,10 @@ pub enum WorkbookQuery {
     PivotDetail { at: Key },
     /// The PivotTable that has the cell `at`, or a report filter there: its fields and where they stand. New in 1.60.
     Pivot { at: Key },
+    /// What the PivotTable cell `at` shows and what Sort orders from there. New in 1.63.
+    PivotCell { at: Key },
+    /// Show Values As of the value field at the place `value` of the PivotTable at `at`. New in 1.63.
+    PivotValue { at: Key, value: u32 },
     /// The item whose row or column label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
     PivotLabel { at: Key },
     InputCandidates {
@@ -1942,6 +1946,9 @@ pub enum ModelChange {
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
     /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
     SortPivot { at: Key, field: u32, sort: crate::PivotSort },
+    /// Sort from a cell of a PivotTable: from a value, the items of its row by the values of its column; from a label,
+    /// the items of its field by their labels. New in 1.63.
+    SortPivotFrom { at: Key, descending: bool },
     /// Filter `field` by its labels or a value field, from the PivotTable arrow at `at`. The rule takes the place of
     /// the field's other filters, unless the table allows several for a field. None clears all the field's filters.
     /// New in 1.47.

@@ -597,7 +597,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
         WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. }
-        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
+        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotCell { .. } | WorkbookQuery::PivotValue { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1656,6 +1656,20 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::PivotAt::encode(&crate::pivot_facts::facts(host, at))?
+        }
+        WorkbookQuery::PivotCell { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let area = calc_host::value::GridArea::cell(at);
+            let sorts = batch::allowed(host, area, calc_host::ProtectedEdit::PivotFilter).is_ok();
+            query::PivotCellAt::encode(&crate::pivot_facts::cell(host, at, sorts))?
+        }
+        WorkbookQuery::PivotValue { at, value } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let facts = crate::pivot_facts::value_facts(host, at, *value);
+            meter.charge_bytes(&facts)?;
+            query::PivotValueAt::encode(&facts)?
         }
         WorkbookQuery::PivotDetail { at } => {
             let at = cell(*at)?;
