@@ -98,10 +98,7 @@ pub(super) fn items(session: Session, cell: &PivotCell, [copy, sort, summarize, 
     if cell.value.is_some() {
         items.push((NUMBER_FORMAT, "Number Format…".into()));
     }
-    items.push((REFRESH, "Refresh".into()));
-    if !cell.heading {
-        items.push((sort, "Sort".into()));
-    }
+    items.extend([(REFRESH, "Refresh".into()), (sort, "Sort".into())]);
     if let Some((slot, name)) = table(session).filter(|facts| facts.fixed.is_none()).and_then(|facts| shown(&facts, cell)) {
         let label = slot.area != FieldArea::Values;
         if label {

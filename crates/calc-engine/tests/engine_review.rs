@@ -564,8 +564,7 @@ fn r1__an_inserted_row_keeps_the_trim_markers() {
         &root,
         &formula_text("ROWS(A1.:.A4)"),
         at(s, 9, 9),
-        area(s, 1, 1, 4, 1),
-        at(s, 11, 1),
+        &calc_engine::move_edit(&root, area(s, 1, 1, 4, 1), at(s, 11, 1)).unwrap(),
     );
     assert_eq!(moved, Some(formula_text("ROWS(A11.:.A14)")));
 }

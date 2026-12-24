@@ -474,7 +474,8 @@ pub fn vacates_chart_sheet(model: &ModelRoot, batch: &OpBatch) -> bool {
 ///
 /// A batch that begins with an insertion may go on to fill the new sheet: cells and array formulas
 /// on that sheet only, then its visibility, layout, rules, names and styles, all in the one revision. The host
-/// checks those further operations against a revision that holds the empty sheet.
+/// checks those further operations against a revision that holds the empty sheet. A batch that moves a PivotTable there
+/// clears its old cells too, and the formulas and names that read it follow.
 pub fn prepare_sheet_edit(
     model: &ModelRoot,
     batch: &OpBatch,
@@ -489,6 +490,7 @@ pub fn prepare_sheet_edit(
             ))
         ))
     .then(|| issue());
+    let moves_pivot = initializing.is_some() && batch.operations.iter().any(|op| matches!(op, WorkbookOp::SetPivots(_)));
     for (operation, op) in batch.operations.iter().enumerate() {
         let allowed = match op {
             WorkbookOp::EditSheet(calc_doc_model::SheetEdit::SetVisibility { sheet, .. })
@@ -497,16 +499,16 @@ pub fn prepare_sheet_edit(
                 true
             }
             WorkbookOp::EditSheet(_) => initializing.is_none() || operation == 0,
-            WorkbookOp::SetCell { at, input } if initializing == Some(at.sheet()) => {
+            WorkbookOp::SetCell { at, input } if moves_pivot || initializing == Some(at.sheet()) => {
                 if let CellInput::Error(code) = input && !error_constant_writable(*code) {
                     return Err(EditError::ErrorConstant { operation, code: *code });
                 }
                 true
             }
             WorkbookOp::SetCell { .. } => false,
-            WorkbookOp::SetArray { array, .. } => initializing == Some(array.area().sheet()),
+            WorkbookOp::SetArray { array, .. } => moves_pivot || initializing == Some(array.area().sheet()),
             WorkbookOp::SetDataTable(table) => initializing == Some(table.area().sheet()),
-            WorkbookOp::Clear { area } => initializing == Some(area.sheet()),
+            WorkbookOp::Clear { area } => moves_pivot || initializing == Some(area.sheet()),
             WorkbookOp::EditAxis(_) => false,
             WorkbookOp::SetCharts { .. } => initializing.is_some() || vacates_chart_sheet(model, batch),
             _ => initializing.is_some(),

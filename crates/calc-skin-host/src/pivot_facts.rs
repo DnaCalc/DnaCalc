@@ -248,6 +248,10 @@ pub(crate) fn change(host: &HostState, at: CellKey, change: &PivotEdit) -> Resul
             };
             return calc_host::prepare_pivot_value(host, at, *value, &change).map_err(crate::invalid);
         }
+        PivotEdit::SourceText(text) => {
+            let records = calc_host::PivotRecords::Named { text: text.clone(), at };
+            return calc_host::prepare_pivot_source(host, at, records).map_err(crate::invalid);
+        }
         PivotEdit::Source(source) => {
             return calc_host::prepare_pivot_source(host, at, crate::grid_area(*source)?).map_err(crate::invalid);
         }

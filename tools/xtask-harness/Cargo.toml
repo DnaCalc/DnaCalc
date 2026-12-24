@@ -34,6 +34,8 @@ calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "7e31251c
 # DNACALC_TRUST_ALL_MACROS=1 trusts every workbook file's project beside the manifest (dc-15dk).
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../calc-verdict" }
+# `cargo xtask site pack` puts a Brotli copy beside each large program and script.
+small-copy = { path = "../small-copy" }
 smart-fuzz = { path = "../smart-fuzz" }
 # The site pages the applications link to (`calc_skin::site`); the content pack checks each is built.
 calc-object-model = { path = "../../crates/calc-object-model" }
