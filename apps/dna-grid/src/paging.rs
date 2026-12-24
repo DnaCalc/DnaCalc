@@ -1,4 +1,8 @@
 //! Worksheet paging uses the visible body of the worksheet, beyond its pinned headings and panes.
+mod wheel;
+
+pub(super) use wheel::wheel;
+
 use calc_skin::{
     WorkbookId, WorksheetGeometry,
     grid::{Area, Direction, Key, Sheet},
@@ -47,9 +51,15 @@ struct Paging {
     /// Where the scrolling body's top left is on the sheet, in painted pixels from the first
     /// scrolling column and row: what the scroll bars show.
     offset: RwSignal<(f64, f64)>,
-    /// How far the scroll bars reach, in the same pixels: past the scroll position by a few
-    /// windows, so a scroll can always go on (Excel's bars grow as the window moves down).
+    /// How far the scroll bars reach, in the same pixels: the end of the cells in use, or the scroll position when
+    /// that is past it, as in Excel.
     extent: RwSignal<(f64, f64)>,
+    /// The last row and column in use, for the scroll bars, as the workbook last told.
+    used: RwSignal<Option<(WorkbookId, Sheet, (u32, u32))>>,
+    /// The workbook revision whose cells in use were asked for.
+    used_asked: RwSignal<Option<(WorkbookId, Sheet, calc_skin::Revision)>>,
+    /// A scroll bar is held: its reach does not shrink under the pointer.
+    held: RwSignal<bool>,
     /// The cells Zoom to Selection shows once the sheet is drawn at the zoom it chose.
     fitting: RwSignal<Option<(Area, u32)>>,
     /// When the window that follows a scroll was asked for (ms).
@@ -160,6 +170,34 @@ fn holds(area: Area, at: Key) -> bool {
     at.cell().is_some_and(|cell| area.area().is_some_and(|area| area.contains(cell)))
 }
 
+/// Whether a window of `area` shows `at`: a frozen row or column is there wherever the window has scrolled to.
+fn shows(session: Session, area: Area, at: Key) -> bool {
+    let frozen = match untrack(|| session.worksheet_geometry()) {
+        Live::Ready(answer) => (answer.body.frozen_rows, answer.body.frozen_columns),
+        _ => (0, 0),
+    };
+    holds(area, beside_frozen(area.0, at, frozen))
+}
+
+/// `at`, moved to the row and column of a window's `first` cell where it is frozen.
+fn beside_frozen(first: Key, at: Key, (rows, columns): (u32, u32)) -> Key {
+    Key(at.0, at.1, if at.2 <= rows { first.2 } else { at.2 }, if at.3 <= columns { first.3 } else { at.3 })
+}
+
+/// `at` is to be shown: a window scrolled to elsewhere on its sheet no longer stays, also when it was scrolled
+/// there while `at` was the active cell.
+pub(super) fn release(session: Session, at: Key) {
+    let model = session.mounted::<Paging>();
+    let elsewhere = |page: Option<Page>| page.is_some_and(|page| (page.area.0.0, page.area.0.1) == (at.0, at.1)
+        && !shows(session, page.area, at));
+    if elsewhere(model.current.get_untracked()) {
+        if elsewhere(model.pending.get_untracked()) {
+            model.pending.set(None);
+        }
+        model.current.set(None);
+    }
+}
+
 /// The window the grid shows for the active cell `at`: the page the last paging key or the
 /// restored scroll chose, else the window already drawn while it holds `at`, else the page of `at`;
 /// each filled out to the grid's size. Paging, scroll reports and Freeze Panes read the same one.
@@ -167,11 +205,11 @@ pub(super) fn projected(session: Session, at: Key) -> Area {
     let workbook = session.stamp().map(|stamp| stamp.workbook);
     let viewport = session.mounted::<Paging>().current.get();
     let paged = viewport
-        .filter(|page| workbook == Some(page.workbook) && (page.stationary == Some(at) || holds(page.area, at)))
+        .filter(|page| workbook == Some(page.workbook) && (page.stationary == Some(at) || shows(session, page.area, at)))
         .map(|page| window_of(session, page));
     let drawn = || {
         session.mounted::<Drawn>().0.get_value()
-            .filter(|(shown, area)| workbook == Some(*shown) && holds(*area, at))
+            .filter(|(shown, area)| workbook == Some(*shown) && shows(session, *area, at))
             .map(|(_, area)| area)
     };
     paged.or_else(drawn).unwrap_or_else(|| fill_viewport(session, super::page_of(at)))
@@ -638,16 +676,56 @@ impl Position {
             .max(self.columns.first_scrolling)
     }
 
-    /// The scroll bars' reach, as the furthest offset: two windows past the body and never short
-    /// of the drawn window, within the sheet.
-    fn extent(&self) -> (f64, f64) {
+    /// The scroll bars' reach, as the furthest offset: the last of the cells in `used` (row, column) at the far edge
+    /// of the body, and at least one body further than the start, so that an empty sheet scrolls too.
+    fn extent(&self, used: (u32, u32)) -> (f64, f64) {
         let reach = |span: Span, end: f64, sheet: f64| {
-            (span.offset + 2.0 * span.available).max(end - span.available).min(sheet - span.available).max(0.0)
+            (end - span.available).max(span.available).min(sheet - span.available).max(span.offset)
         };
         (
-            reach(self.columns, self.column_start(self.columns.last + 1), self.column_start(super::LAST_COLUMN + 1)),
-            reach(self.rows, self.row_start(self.rows.last + 1), self.row_start(super::LAST_ROW + 1)),
+            reach(self.columns, self.column_start(used.1 + 1), self.column_start(super::LAST_COLUMN + 1)),
+            reach(self.rows, self.row_start(used.0 + 1), self.row_start(super::LAST_ROW + 1)),
         )
+    }
+
+    /// The scroll bars' reach for the cells in use as far as they are known; a scroll after an edit asks again.
+    fn measure(&self, session: Session) {
+        let model = session.mounted::<Paging>();
+        let sheet = Sheet(self.at.0, self.at.1);
+        let used = model.used.get_untracked()
+            .filter(|used| (used.0, used.1) == (self.workbook, sheet))
+            .map_or((1, 1), |used| used.2);
+        let mut extent = self.extent(used);
+        if model.held.get_untracked() {
+            let before = model.extent.get_untracked();
+            extent = (extent.0.max(before.0), extent.1.max(before.1));
+        }
+        if model.extent.get_untracked() != extent {
+            model.extent.set(extent);
+        }
+        let Some(stamp) = session.stamp() else { return };
+        let asked = Some((self.workbook, sheet, stamp.model));
+        if model.used_asked.get_untracked() == asked {
+            return;
+        }
+        model.used_asked.set(asked);
+        let request = calc_skin::query::SpecialCellsOf {
+            areas: vec![Area(self.at, self.at)], active: self.at, kind: calc_skin::SpecialCells::LastCell,
+        };
+        let workbook = self.workbook;
+        session.ask_once(request, move |answer| {
+            if model.used_asked.try_get_untracked().flatten() != asked {
+                return;
+            }
+            // An empty sheet has no last cell.
+            let last = answer.map_or((1, 1), |found| (found.body.active.2, found.body.active.3));
+            if model.used.get_untracked() != Some((workbook, sheet, last)) {
+                model.used.set(Some((workbook, sheet, last)));
+                if let Some(position) = Position::read(session) {
+                    position.measure(session);
+                }
+            }
+        });
     }
 
     /// The rows and columns to draw for a body at `offset`: those in view, and `around` (columns, rows) of what is in
@@ -799,8 +877,8 @@ pub(super) fn follow(session: Session) {
     let model = session.mounted::<Paging>();
     let Some(position) = Position::read(session) else { return };
     let offset = (position.columns.offset, position.rows.offset);
+    position.measure(session);
     model.offset.set(offset);
-    model.extent.set(position.extent());
     if let Some(page) = model.pending.get_untracked() {
         // The next window is loading; the position reached meanwhile is kept for it. One that
         // has not come in a second will not (the grid was resized meanwhile): it is dropped.
@@ -835,6 +913,17 @@ pub(super) fn scroll_bars(session: Session) -> (RwSignal<(f64, f64)>, RwSignal<(
     (model.offset, model.extent)
 }
 
+/// A scroll bar is held, or let go: then it reaches as far as it does for the place it was left at.
+pub(super) fn hold(session: Session, held: bool) {
+    let model = session.mounted::<Paging>();
+    if model.held.try_get_untracked().is_some_and(|before| before != held) {
+        model.held.set(held);
+        if !held {
+            follow(session);
+        }
+    }
+}
+
 /// The first scrolling row or column where the scroll bars stand, which can be ahead of the window drawn.
 pub(super) fn first_band(session: Session, rows: bool) -> Option<String> {
     let position = Position::read(session)?;
@@ -853,8 +942,8 @@ pub(super) fn scroll_to(session: Session, rows: bool, offset: f64) {
     let current = (position.columns.offset, position.rows.offset);
     let target = if rows { (current.0, offset) } else { (offset, current.1) };
     let model = session.mounted::<Paging>();
+    position.measure(session);
     model.offset.set(target);
-    model.extent.set(position.extent());
     position.jump(session, target);
 }
 
@@ -936,8 +1025,8 @@ pub(super) fn show_fitted(session: Session) {
             let Some(position) = Position::read(session) else { return };
             let target = position.edges(area).0;
             let model = session.mounted::<Paging>();
+            position.measure(session);
             model.offset.set(target);
-            model.extent.set(position.extent());
             position.jump(session, target);
         });
     }
@@ -1083,6 +1172,28 @@ mod tests {
         assert!((985..=988).contains(&middle.0.2) && (1031..=1036).contains(&middle.1.2), "{middle:?}");
         assert_eq!((middle.0.2 % STEP, middle.1.2 % STEP), (0, 0));
         assert_eq!(at(super::super::LAST_ROW - 5).1.2, super::super::LAST_ROW);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_the_scroll_bars_cover_the_cells_in_use() {
+        let shown = Area(Key(1, 1, 1, 1), Key(1, 1, 40, 20));
+        let top = position(shown, (0.0, 0.0));
+        // At the end of the bar the last row in use is the last one in view.
+        assert_eq!(top.extent((4785, 7)).1, top.row_start(4786 - 20));
+        // An empty sheet scrolls by one view, and a place past the cells in use is the end of the bar.
+        assert_eq!(top.extent((1, 1)), (top.columns.available, top.rows.available));
+        let far = position(shown, (0.0, top.row_start(9000)));
+        assert_eq!(far.extent((4785, 7)).1, far.rows.offset);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_a_frozen_cell_is_in_every_window_of_its_columns() {
+        let far = Area(Key(1, 1, 900, 1), Key(1, 1, 960, 20));
+        let in_view = |row, column| holds(far, beside_frozen(far.0, Key(1, 1, row, column), (5, 1)));
+        assert!(in_view(2, 3) && in_view(930, 3));
+        assert!(!in_view(6, 3) && !in_view(2, 30));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
