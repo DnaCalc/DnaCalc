@@ -172,7 +172,7 @@ fn fit_next(session: Session, mut fit: Fit, mut changes: Vec<Change>) {
     };
     let on = |at: Key| Key(sheet.0, sheet.1, at.2, at.3);
     let area = Area(on(fit.area.0), on(fit.area.1));
-    session.ask_once(
+    session.ask_in_turn(
         query::AutoFitContentsFor {
             area,
             rows: fit.rows,

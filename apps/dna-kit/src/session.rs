@@ -143,6 +143,14 @@ struct StateWatches {
     permissions: Watch<query::EditPermissionsFor>,
 }
 
+/// The element with the keyboard, when it is in what `selector` finds.
+fn focused_in(selector: &str) -> Option<leptos::web_sys::HtmlElement> {
+    use leptos::wasm_bindgen::JsCast;
+    let element = document().active_element()?;
+    element.closest(selector).ok()??;
+    element.dyn_into().ok()
+}
+
 #[derive(Default)]
 struct TypeAhead {
     pending: RefCell<VecDeque<AfterEntry>>,
@@ -156,6 +164,14 @@ struct TypeAhead {
     /// How many of those the browser answers. It may never do so, or only after a person allows it.
     browser_reads: Cell<usize>,
     generation: Cell<u64>,
+    /// Worksheets on the page that open an editor in a cell.
+    editable: Cell<usize>,
+    /// The draft whose editor, or the Formula Bar in its place, has taken the keyboard.
+    taken: Cell<Option<Key>>,
+    /// The editor in a cell.
+    editor: RefCell<Option<leptos::web_sys::HtmlElement>>,
+    /// A menu or list that has opened: the selector of its element.
+    menu: Cell<Option<&'static str>>,
 }
 
 impl TypeAhead {
@@ -336,6 +352,9 @@ impl Session {
             }
             changes
         };
+        if changes.edit && self.cell_draft().is_none() {
+            inner.type_ahead.taken.set(None);
+        }
         let geometry_changed = (changes.selection || changes.stamp) && self.aim_cell_watches(&inner);
         self.record(&inner, &changes);
         self.flush(&inner);
@@ -400,7 +419,7 @@ impl Session {
         if input.replaying.replace(true) {
             return;
         }
-        while input.opened.get() && input.reads.get() == 0
+        while input.opened.get() && input.reads.get() == 0 && !self.editor_opens()
             && self.peek(|client| matches!(client.seam(), Seam::Idle) && !client.travelling())
         {
             if let Some(expected) = input.edit_frame.get() {
@@ -416,6 +435,16 @@ impl Session {
             let Some(next) = input.pending.borrow_mut().pop_front() else { break };
             match next {
                 AfterEntry::Key(key) => {
+                    let menu = input.menu.get().and_then(focused_in);
+                    let opened = menu.is_some();
+                    if let Some(element) = menu.or_else(|| self.editor_on_page()) {
+                        crate::page_key::press(&element, &key);
+                        // The next entry may be in the same cell, with an editor of its own.
+                        if opened || self.cell_draft().is_none() {
+                            self.after_the_page();
+                        }
+                        continue;
+                    }
                     // An Alt that is held down now is no part of an earlier key.
                     let alt = inner.alt_tap.get();
                     self.key(&key, Focus::Stage);
@@ -426,6 +455,69 @@ impl Session {
             }
         }
         input.replaying.set(false);
+    }
+
+    fn cell_draft(self) -> Option<Key> {
+        self.peek(|client| client.edit().filter(|draft| draft.surface == EditSurface::Cell).map(|draft| draft.at))
+    }
+
+    /// An entry has begun, but its editor is not in the cell yet: the next keys wait for it.
+    fn editor_opens(self) -> bool {
+        let inner = self.inner();
+        inner.type_ahead.editable.get() > 0
+            && (inner.opening.borrow().as_ref().is_some_and(|edit| edit.surface == EditSurface::Cell)
+                || self.cell_draft().is_some_and(|at| inner.type_ahead.taken.get() != Some(at)))
+    }
+
+    /// Until the owner's clean-up this page has a worksheet that opens an editor in its cells.
+    pub fn edits_in_cells(self) {
+        let count = move |by: isize| {
+            let inner = self.inner();
+            let editable = &inner.type_ahead.editable;
+            editable.set(editable.get().saturating_add_signed(by));
+        };
+        count(1);
+        on_cleanup(move || count(-1));
+    }
+
+    fn editor_on_page(self) -> Option<leptos::web_sys::HtmlElement> {
+        self.cell_draft()?;
+        self.inner().type_ahead.editor.borrow().clone().filter(|editor| editor.is_connected())
+    }
+
+    /// The next key waits until the page has drawn what the last one did.
+    fn after_the_page(self) {
+        let go_on = self.before_next_input(|()| ());
+        set_timeout(move || go_on(()), std::time::Duration::ZERO);
+    }
+
+    /// The editor in the cell has the keyboard and takes the keys that were pressed before.
+    pub fn editor_took_keys(self, editor: leptos::web_sys::HtmlElement) {
+        self.inner().type_ahead.editor.replace(Some(editor));
+        self.draft_took_keys();
+    }
+
+    /// A menu or list over the worksheet opens, and `selector` finds it. The keys wait until it has the keyboard and
+    /// go to it as long as it does. `open` says whether it is still wanted.
+    pub fn menu_opens(self, selector: &'static str, open: impl Fn() -> bool + 'static) {
+        fn look(frames: u32, there: impl Fn() -> bool + 'static, done: impl FnOnce(()) + 'static) {
+            if frames == 0 || there() {
+                done(());
+            } else {
+                request_animation_frame(move || look(frames - 1, there, done));
+            }
+        }
+        if cfg!(target_arch = "wasm32") {
+            self.inner().type_ahead.menu.set(Some(selector));
+            look(60, move || !open() || focused_in(selector).is_some(), self.before_next_input(|()| ()));
+        }
+    }
+
+    /// What is being typed has the keyboard, in its cell or in the Formula Bar.
+    pub fn draft_took_keys(self) {
+        let inner = self.inner();
+        inner.type_ahead.taken.set(self.cell_draft());
+        self.replay_type_ahead(&inner);
     }
 
     /// Writes what this call made durable work of: the changes the workbook accepted, the
@@ -509,6 +601,17 @@ impl Session {
             client.ask_once(query, complete);
             Changes::default()
         });
+    }
+
+    /// [`Self::ask_once`] for a command that acts on the answer: the keys after it wait until it has.
+    pub fn ask_in_turn<Q: Query>(self, query: Q, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static) {
+        self.ask_once(query, self.before_next_input(complete));
+    }
+
+    pub fn ask_in_turn_with_budget<Q: Query>(
+        self, query: Q, budget: Budget, complete: impl FnOnce(Result<Answer<Q::Answer>, Refusal>) + 'static,
+    ) {
+        self.ask_once_with_budget(query, budget, self.before_next_input(complete));
     }
 
     /// Asks the workbook once within `budget`; see [`Client::ask_once_with_budget`].
@@ -1107,7 +1210,7 @@ impl Session {
             calc_skin::SpecialCells::Formulas(_) | calc_skin::SpecialCells::Constants(_)
             | calc_skin::SpecialCells::Notes | calc_skin::SpecialCells::LastCell
             | calc_skin::SpecialCells::Precedents { .. } | calc_skin::SpecialCells::Dependents { .. });
-        self.ask_once(request, move |answer| {
+        self.ask_in_turn(request, move |answer| {
             if self.view() != view || self.mode() != mode
                 || !self.selection().is_some_and(|current| {
                     current.target == selection.target && current.active == selection.active
@@ -2869,6 +2972,13 @@ impl Session {
         let mut context = self.context();
         context.component = component.map(str::to_owned);
         let bare_alt = input.key == "Alt" && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing;
+        if component.is_none() && focus == Focus::Stage && self.editor_opens()
+            && !matches!(input.key.as_str(), "Alt" | "Control" | "Meta" | "Shift" | "AltGraph" | "CapsLock")
+        {
+            inner.alt_tap.set(false);
+            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
+            return true;
+        }
         if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && (self.awaiting_input() || self.awaiting_workbook()) {
             if bare_alt && (self.awaiting_workbook() || self.answers_alt(&context.view)) {
                 inner.alt_tap.set(true);
@@ -2889,7 +2999,12 @@ impl Session {
             // Where there is no workbook yet, a new one or a file can still be asked for.
             let opens = matches!(&resolution, Resolution::Command(command)
                 if matches!(command.as_str(), crate::files::NEW | crate::files::OPEN) && self.awaiting_workbook());
-            if !opens && (matches!(resolution, Resolution::Command(_)) || input.text().is_some()) {
+            // A key like Ctrl+Enter has its command only once the keys before it have begun an entry.
+            let named = matches!(input.key.as_str(), "Enter" | "Tab" | "Escape" | "Backspace" | "Delete" | "Insert" | "Home" | "End"
+                | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "F2" | "F4");
+            if !opens && (named || matches!(resolution, Resolution::Command(_)) || input.text().is_some()) {
+                // Alt with a key is no Alt alone.
+                inner.alt_tap.set(false);
                 inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
                 return true;
             }
@@ -2993,7 +3108,7 @@ impl Session {
         if text.is_empty() || chord {
             return false;
         }
-        if self.awaiting_input() || self.awaiting_workbook() {
+        if self.awaiting_input() || self.awaiting_workbook() || self.editor_opens() {
             let text = text.to_owned();
             self.inner().type_ahead.pending.borrow_mut().push_back(AfterEntry::Action(Box::new(move || {
                 self.type_on_stage(&text);

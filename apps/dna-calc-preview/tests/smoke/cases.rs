@@ -26319,10 +26319,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // The keys that begin an entry open the cell's editor, and what came before it stood there was lost.
+    Case {
+        name: "Classic gives an entry's keys to the cell's editor as soon as it is there",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "12\u{e007}=\u{e013}+1\u{e007}\u{e013}\u{e032}\u{e003}2\u{e007}\u{e008}\u{e015}\u{e000}7\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C6]", "7")),
+            Action::Wait(Check::Value("name-box", "C5")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C3]", "12"),
+            Check::Text("[data-cell=C4]", "14"),
+            Check::Text("[data-cell=C5]", "7"),
+        ],
+    },
+    // The keys after Ctrl+' and Alt+Down did not wait for the copy and the list.
+    Case {
+        name: "Classic gives the keys after Copy from Above and Pick from List to what they open",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "a\u{e007}b\u{e007}\u{e009}'\u{e000}\u{e007}\u{e00a}\u{e015}\u{e000}\u{e015}\u{e007}\u{e007}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C7]", "5")),
+            Action::Wait(Check::Value("name-box", "C8")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C5]", "b"),
+            Check::Text("[data-cell=C6]", "b"),
+            Check::Absent("[data-dnacalc=column-entry-list]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 688;
+const DIALOG_CASES: usize = 690;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30942,4 +30974,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("customized-view", 685),
     dialog_single_case("names-page", 686),
     dialog_single_case("board-and-row-panel", 687),
+    dialog_single_case("classic-editor-in-turn", 688),
+    dialog_single_case("classic-list-in-turn", 689),
 ];
