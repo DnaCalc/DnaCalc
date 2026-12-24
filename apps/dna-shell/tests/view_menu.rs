@@ -22,7 +22,7 @@ fn start(arrangement: Option<Arrangement>, locked: bool) -> Page {
         HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default())
             .unwrap();
     let deployment = arrangement.map(|arrangement| Deployment {
-        schema: DeploymentSchema::V1, revision: "1".into(), arrangement: Some(arrangement), locked, bundled_views: Vec::new(),
+        schema: DeploymentSchema::V1, revision: "1".into(), arrangement: Some(arrangement), locked, bundled_views: Vec::new(), built_in: Vec::new(),
     });
     Page::started(
         book,

@@ -330,7 +330,10 @@ fn identity(view: &ViewManifest, check: &mut Check<'_>) {
     let id = view.id.0.as_str();
     let slug = id.strip_prefix("custom.");
     let own = slug.unwrap_or(id);
-    if is_products(own) {
+    // Under the bare ID of one of DNA Calc's own views a document is a person's version of that view. Whether
+    // a window takes it is the window's rule: it must have that view, as a document, to put back.
+    if slug.is_none() && id != Arrangement::CLASSIC && Arrangement::BUILT_IN.contains(&id) {
+    } else if is_products(own) {
         check.fault("id", format!("{id} is reserved"));
     } else if !slug.is_some_and(|slug| !slug.contains('.') && crate::skin::is_slug(slug)) {
         check.fault("id", "The ID must be custom. and lowercase letters and digits, joined by single hyphens");

@@ -103,7 +103,7 @@ pub fn shown(session: Session) -> Option<Shown> {
     let draft = draft?;
     let would = would(session, &draft).ok()?;
     let (stages, given, tools, changed) = held(session, |held| {
-        let given = held.given().map_or_else(Vec::new, |given| given.bundled_views.clone());
+        let given: Vec<ViewManifest> = held.given().into_iter().flat_map(|given| given.came()).cloned().collect();
         Ok((held.stages.clone(), given, held.tools.clone(), draft.changed(held.amended())))
     })
     .ok()?;
@@ -213,7 +213,7 @@ pub fn rename(session: Session, view: &ViewId, name: &str) -> Result<(), String>
 /// A view document of the draft or of the installation, as a file holds it.
 fn document(session: Session, view: &ViewId) -> Result<ViewManifest, String> {
     let own = state(session).with_untracked(|now| now.draft.as_ref()?.views.iter().find(|held| held.id == *view).cloned());
-    let given = held(session, |held| Ok(held.given().and_then(|given| given.bundled_views.iter().find(|held| held.id == *view).cloned())))?;
+    let given = held(session, |held| Ok(held.given().and_then(|given| given.came().find(|held| held.id == *view).cloned())))?;
     let changed = state(session).with_untracked(|now| Some(now.draft.as_ref()?.changed.iter().find(|held| held.view.id == *view)?.view.clone()));
     own.or(changed).or(given).ok_or_else(|| format!("{} has no document to copy", session.view_name(view)))
 }

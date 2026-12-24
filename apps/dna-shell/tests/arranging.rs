@@ -214,7 +214,7 @@ fn dc_ukuui__the_screen_says_who_holds_the_arrangement_and_what_it_lacks() {
         revision: "1".into(),
         arrangement: Some(Arrangement::chosen(vec![id("classic"), id("custom.gone")], id("classic"))),
         locked,
-        bundled_views: Vec::new(),
+        bundled_views: Vec::new(), built_in: Vec::new(),
     });
     let locked = start(given(true), &store).session;
     locked.command("arrange.open").unwrap();

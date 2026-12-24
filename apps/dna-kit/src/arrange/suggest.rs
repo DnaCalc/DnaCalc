@@ -72,9 +72,9 @@ impl Default for Suggesting {
 
 impl Held {
     pub(super) fn known(&self) -> Vec<&ViewManifest> {
-        let bundled = self.deployment.as_ref().ok().and_then(Option::as_ref).map_or(&[][..], |given| &given.bundled_views);
+        let came = self.deployment.as_ref().ok().and_then(Option::as_ref).into_iter().flat_map(|given| given.came());
         let own = self.settings.current().map_or(&[][..], |own| &own.views);
-        bundled.iter().chain(own).collect()
+        came.chain(own).collect()
     }
 
     /// The person's settings as they would be with a suggestion in them.
