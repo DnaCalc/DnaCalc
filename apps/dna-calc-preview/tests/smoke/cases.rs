@@ -23504,6 +23504,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "8\u{e004}"),
             Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
             Action::Wait(Check::Text("[data-cell=B2]", "8")),
+            // A typed header renames its column, and an emptied one gets a name of its own.
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "Item\u{e007}"),
+            Action::WaitWorkbook(Check::TextContains("[data-cell=B1]", "Item2")),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "\u{e017}"),
+            Action::WaitWorkbook(Check::TextContains("[data-cell=B1]", "Column1")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Text("[data-cell=A5]", "c")],
     },

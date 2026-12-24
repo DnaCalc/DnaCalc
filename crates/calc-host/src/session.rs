@@ -2016,8 +2016,7 @@ impl HostSession {
                 let done = self
                     .prepare_typed(at, &text, &[GridArea::cell(at)])
                     .and_then(|mut typed| {
-                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
-                        typed.edits.extend(formats);
+                        self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
                     });
                 if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
@@ -2061,8 +2060,7 @@ impl HostSession {
                 Some(at) => self
                     .prepare_typed(at, &text, &self.selection().areas)
                     .and_then(|mut typed| {
-                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
-                        typed.edits.extend(formats);
+                        self.finish_entry(at, &mut typed)?;
                         self.enter(typed.edits, &mut receipt)
                     }),
                 None => Err(IntentError::EmptySelection),
@@ -2833,6 +2831,20 @@ impl HostSession {
         let forced = text.starts_with('\'').then(|| format!("'{text}"));
         let entry = CellEntry::Pasted(forced.as_deref().unwrap_or(text));
         self.prepare_entries_from(at, &[GridArea::cell(at)], entry)
+    }
+
+    /// What an entry in one cell changes beside the cell: its format, or in the header or total row of a table the
+    /// table itself.
+    fn finish_entry(&self, at: CellKey, typed: &mut TypedEntry) -> Result<(), IntentError> {
+        let input = crate::entry_format::entered(&typed.edits, at);
+        match crate::tables::prepare_edge_entry(&self.host, at, &typed.text, input).map_err(IntentError::Workbook)? {
+            Some(edits) => typed.edits = edits,
+            None => {
+                let formats = self.prepare_entry_formats(std::slice::from_ref(typed))?;
+                typed.edits.extend(formats);
+            }
+        }
+        Ok(())
     }
 
     /// The formats Excel gives the cells of `typed` ([`crate::entry_format`]).
