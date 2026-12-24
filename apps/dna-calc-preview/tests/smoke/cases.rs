@@ -15908,7 +15908,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
             Action::KeyChord("\u{e009}", "\u{e00f}"),
             Action::Wait(Check::Attr("[role=tab][value='alignment']", "aria-selected", "true")),
-            Action::Wait(Check::Rendered("[data-field='alignment.wrap']", true)),
+            Action::Wait(Check::Rendered("[data-field='align.wrap']", true)),
             Action::Wait(Check::Rendered("[data-field='number.category']", false)),
             Action::KeyChord("\u{e00a}", "w"),
             Action::Wait(Check::Js(
