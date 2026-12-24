@@ -447,9 +447,8 @@ impl Board {
             let focused = self.focused().ok().flatten();
             let selection = self.selection().ok().flatten();
             self.build(form, look)?;
-            if let Some(focused) = focused
-                && form.controls.iter().any(|control| control.id == focused && control.takes_focus())
-            {
+            let Some(focused) = focused else { return self.leave().map(drop) };
+            if form.controls.iter().any(|control| control.id == focused && control.takes_focus()) {
                 // The person goes on typing where they were.
                 self.focus_at(&focused, selection.unwrap_or((0, -1)))?;
             }
@@ -1120,6 +1119,7 @@ mod tests {
             value: Value::Face(Face::default()),
             ..control(id, Kind::RibbonButton { large, arrow }, x, 0.0, 40.0, 54.0)
         };
+        let off = Control { enabled: false, parent: Some("group".into()), ..button("paste", true, Arrow::Split, 150.) };
         let mut form = Form {
             title: "Home".into(),
             width: 300.0,
@@ -1129,6 +1129,7 @@ mod tests {
                 button("bold", true, Arrow::None, 0.0),
                 button("fill", true, Arrow::Split, 50.0),
                 button("menu", true, Arrow::Whole, 100.0),
+                off,
                 control("text", Kind::Text { lines: false, secret: false, locked: false, most: 0 }, 210.0, 5.0, 60.0, 18.0),
             ],
         };
@@ -1151,7 +1152,9 @@ mod tests {
         let before = board.drawing().unwrap().unwrap();
         form.controls[1].value = Value::Face(Face { on: Some(true), open: false, mark: Some(0xFF0000) });
         form.controls[2].picture = picture("blue");
+        form.controls[4].enabled = true;
         board.update(&form, Look::default()).unwrap();
+        assert_eq!(board.focused().unwrap(), None);
         let after = board.drawing().unwrap().unwrap();
         assert_ne!(before["steps"], after["steps"]);
         // Only the new picture travels.
@@ -1160,10 +1163,10 @@ mod tests {
         assert_eq!((&described[1]["split"], &described[2]["split"]), (&serde_json::Value::Null, &serde_json::json!("below")));
         // A button gives way to a small one without a new form.
         form.controls[2].kind = Kind::RibbonButton { large: false, arrow: Arrow::Split };
-        form.controls[2].place = Place { x: 50.0, y: 0.0, w: 60.0, h: 18.0 };
+        form.controls[2].place = Place { x: 50.0, y: 0.0, w: 50.0, h: 18.0 };
         board.update(&form, Look::default()).unwrap();
         assert_eq!(press(&mut board, 60, 9), [Event::Pressed { id: "fill".into() }]);
-        assert_eq!(press(&mut board, 104, 9), [Event::Unfolded { id: "fill".into() }]);
+        assert_eq!(press(&mut board, 95, 9), [Event::Unfolded { id: "fill".into() }]);
     }
 
     #[test]

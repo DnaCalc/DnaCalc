@@ -105,7 +105,7 @@ struct Live {
     page: Object,
     client: JsValue,
     /// Keeps the page's way to send alive.
-    _send: Closure<dyn FnMut(String)>,
+    _send: Closure<dyn Fn(String)>,
 }
 
 impl Live {
@@ -265,7 +265,7 @@ pub fn FormView(
         if quiet {
             board.leave()?;
         }
-        let send = Closure::new(move |message: String| {
+        let send = Closure::<dyn Fn(String)>::new(move |message: String| {
             queue.update_value(|queue| queue.push_back(message));
             serve();
         });

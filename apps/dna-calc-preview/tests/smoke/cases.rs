@@ -20821,7 +20821,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Rendered("[data-dnacalc=ribbon-group][data-group=Font] [data-node='h-1']", true)),
             Action::Wait(Check::Js("the group holds the profile's places under its name, in Excel's order",
-                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=Font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node).join() === 'TabHome.GroupFont.Font,TabHome.GroupFont.FontSize,TabHome.GroupFont.FontSizeIncrease,TabHome.GroupFont.FontSizeDecrease,h-1,h-2,TabHome.GroupFont.UnderlineGallery,h-b,TabHome.GroupFont.CellFillColorPicker,TabHome.GroupFont.FontColorPicker,h-f-n' && group.querySelector('[role=toolbar]').getAttribute('aria-label') === 'Font' })()")),
+                "(() => { const group = document.querySelector('[data-dnacalc=ribbon-group][data-group=Font]'); return [...group.querySelectorAll('[data-node]')].map(node => node.dataset.node).join() === 'TabHome.GroupFont.Font,TabHome.GroupFont.FontSize,TabHome.GroupFont.FontSizeIncrease,TabHome.GroupFont.FontSizeDecrease,h-1,h-2,TabHome.GroupFont.UnderlineGallery,h-b,TabHome.GroupFont.CellFillColorPicker,TabHome.GroupFont.FontColorPicker,h-f-n' && group.getAttribute('aria-label') === 'Font' })()")),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "false")),
             Action::Keys("grid", "\u{e03a}h1"),
             Action::Wait(Check::Attr("[data-node='h-1']", "aria-pressed", "true")),
@@ -22515,8 +22515,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "(() => { const items = [...document.querySelectorAll(`.dna-ribbon-panel [data-group='Cells'] > button[data-node]`)].filter(item => item.getBoundingClientRect().width > 0); \
                  const tops = items.map(item => item.getBoundingClientRect().top); \
                  return items.length === 3 && tops[0] < tops[1] && tops[1] < tops[2] && items.every(item => item.textContent.trim().length > 0); })()")),
-            Action::Window(1100, 1000),
-            Action::Wait(Check::Js("at 1100 Editing is a button before Font is, Font has narrower boxes, and the groups fit in one row",
+            Action::Window(1005, 1000),
+            Action::Wait(Check::Js("at 1005 Editing is a button before Font is, Font has narrower boxes, and the groups fit in one row",
                 "(() => { const panel = document.querySelector('.dna-ribbon-panel'); const groups = [...panel.querySelectorAll('[data-group]')]; \
                  const of = name => panel.querySelector(`[data-group='${name}']`).dataset; \
                  return of('Editing').narrow === 'true' && of('Font').narrow === 'false' && of('Font').form === 'slim' && of('Styles').narrow === 'false' \
@@ -22829,7 +22829,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("dialog")),
             // Review's button is Unprotect Sheet now. A wrong password changes nothing.
             Action::Click("[data-ribbon-tab='r']"),
-            Action::Click("[data-group='Protect'] > button"),
             Action::Wait(Check::Text("[data-node='r-p-s']", "Unprotect Sheet")),
             Action::Ribbon("r", &["r-p-s"]),
             Action::Wait(Check::Rendered("[data-dialog='unprotect-sheet'][data-dialog-ready='true']", true)),

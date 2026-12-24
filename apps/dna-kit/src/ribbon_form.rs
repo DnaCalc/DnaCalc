@@ -66,10 +66,6 @@ fn text_width(text: &str) -> f64 {
     dna_forms::text_size(text, false, None).0
 }
 
-fn button_name(group: &Group) -> String {
-    layout::two_lines(&group.label)
-}
-
 /// Where each group stands, and the form's size.
 fn arrange(groups: &[Group], nodes: &[CommandNode], room: Room) -> (Vec<Drawn>, f64, f64) {
     let (width, low) = (room.width.get() * POINT, room.low.get());
@@ -82,7 +78,11 @@ fn arrange(groups: &[Group], nodes: &[CommandNode], room: Room) -> (Vec<Drawn>, 
             own
         })
         .collect();
-    let button = |at: usize| layout::large_width(&button_name(&groups[at]), true, &text_width) + 8.;
+    let button = |at: usize| 8. + if low {
+        layout::low_width(&groups[at].label, &text_width)
+    } else {
+        layout::large_width(&layout::two_lines(&groups[at].label), true, &text_width)
+    };
     let lay = |at: usize, form: &str| layout::group(&groups[at].label, parts[at], form, low, &text_width);
     let (forms, buttons): (Vec<String>, Vec<bool>) = room.plan.with_value(|plan| {
         let mut wide = |at: usize, level: usize| {
@@ -267,7 +267,7 @@ fn form(bar: Bar, title: &str, groups: &[Group], room: Room, typed: &BTreeMap<St
         let open = room.flyout.get() == Some(index);
         controls.push(Control {
             parent: Some(id.clone()),
-            caption: button_name(group),
+            caption: if room.low.get() { group.label.clone() } else { layout::two_lines(&group.label) },
             picture: own.iter().find_map(|(node, _)| first_picture(std::slice::from_ref(node))),
             shown: drawn.button,
             value: Shown::Face(Face { on: None, open, mark: None }),
@@ -394,7 +394,8 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
         <div class=class data-open="true" style:left=side(id.clone(), 0) style:top=side(id.clone(), 1)
             style:width=side(id.clone(), 2) style:height=side(id, 3)>{content}</div>
     };
-    let open = Memo::new(move |_| bar.shown.with(|tree| tree.iter().find(|node| node.opens() && menu_open(bar, &node.id)).map(|node| node.id.clone())));
+    // The whole node: the workbook fills some menus while they stand open.
+    let open = Memo::new(move |_| bar.shown.with(|tree| tree.iter().find(|node| node.opens() && menu_open(bar, &node.id)).cloned()));
     let lists = Memo::new(move |_| made.with(|(form, _)| form.controls.iter()
         .filter(|control| control.kind == Kind::Combo && control.shown && control.enabled)
         .map(|control| control.id.clone()).collect::<Vec<_>>()));
@@ -421,6 +422,8 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
         })
     };
     let full = StoredValue::new(full);
+    // A group that has room again needs its flyout no more.
+    let flyout = Memo::new(move |_| room.flyout.get().filter(|at| place(&format!("{GROUP_BUTTON}{at}")).is_some()));
     let ready = Memo::new(move |_| made.with(|(form, _)| !form.controls.is_empty()));
     let form = Memo::new(move |_| made.with(|(form, _)| form.clone()));
     view! {
@@ -439,8 +442,8 @@ pub(crate) fn view(bar: Bar, title: String, groups: Vec<Group>, room: Room, kept
                 <FormView form=form handle=Handle::default() on_event=on_event on_key=on_key quiet=true keep=kept.clone()/>
             </Show>
             <For each=move || lists.get() key=|id| id.clone() children=list />
-            {move || open.get().and_then(|id| Some((node(&id)?, id))).map(|(node, id)| anchored(id, "dna-bar-entry dna-ribbon-anchor", menu_of(bar, &node)))}
-            {move || room.flyout.get().map(|at| {
+            {move || open.get().map(|node| anchored(node.id.clone(), "dna-bar-entry dna-ribbon-anchor", menu_of(bar, &node)))}
+            {move || flyout.get().map(|at| {
                 let middle = room.width.get_untracked() / 2.;
                 let id = format!("{GROUP_BUTTON}{at}");
                 // Towards the side with room: a group in the right half opens leftwards.

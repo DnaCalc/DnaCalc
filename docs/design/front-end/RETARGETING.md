@@ -61,11 +61,17 @@ Since 24 December 2026 the dialogs of `dna-kit` are CalcForms forms, on the owne
 - The rules of a dialog stay in `dialog/model.rs`, its layout in `dialog/layout.rs`.
 - A `Kind::Hole` leaves a place for page elements of the owner, for what CalcForms has no control for yet. Each one is work that a second platform would have to do again, so they are to go.
 
+### The ribbon
+
+A ribbon tab is one form. `ribbon_form/layout.rs` in `dna-kit` places its groups and buttons and decides what a narrow or low window folds; it knows no page. `ribbon_form.rs` makes the `Form` from that and from the state of the commands. A press goes back to `command_bar.rs`, whose menus are still page elements and open under the button's place in the form.
+
+Two settings of `FormView` serve such a form. With `quiet` a click on a button leaves the focus where it was, on the sheet. With `keep` a form that comes and goes keeps its controls, so that a tab seen before returns at once.
+
 ### What still draws with page elements, in the order to move it
 
-1. The holes in the dialogs: color palettes, borders, previews. CalcForms gets a palette first.
+1. The holes left in the dialogs: borders and previews. Color palettes are a control since 24 December.
 2. The menus that open from the ribbon and from the sheet (`worksheet_menu.rs`, `cell_menu.rs`, `filter_menu.rs`, `object_menu.rs`): a menu is a list of rows with a picture, a caption and a key, so one control serves all.
-3. The ribbon and the Quick Access Toolbar (`command_bar.rs`), when CalcForms has a button with a picture, a split button and a group. A redraw of a whole ribbon tab has to be measured first.
+3. The Quick Access Toolbar (`command_bar.rs`). It can use the ribbon's buttons.
 4. The side panels (`dock.rs` and what stands in it), each a form that follows its panel's size.
 5. The formula bar, Name Box, sheet tabs and status bar.
 6. The File page and the view editor.

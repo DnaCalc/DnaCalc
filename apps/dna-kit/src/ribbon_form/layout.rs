@@ -132,6 +132,11 @@ pub fn large_width(caption: &str, arrow: bool, size: &dyn Fn(&str) -> f64) -> f6
     size(first).max(second).max(LARGE_PICTURE) + 2. * PAD
 }
 
+/// The same for a group's button in a low window, which is a small one.
+pub fn low_width(caption: &str, size: &dyn Fn(&str) -> f64) -> f64 {
+    SMALL_PICTURE + size(caption) + ARROW + 2. * PAD
+}
+
 fn small_width(node: &CommandNode, caption: &str, size: &dyn Fn(&str) -> f64) -> f64 {
     let mut width = if node.icon.is_some() { SMALL_PICTURE } else { 0. };
     if !caption.is_empty() {
@@ -189,9 +194,10 @@ impl Pen<'_> {
         }
         let tick = node.icon.as_deref() == Some("check-box");
         let large = node.line == Some(NodeLine::Tall);
-        let bare = node.icon.is_some() && !tick && if large { self.form.stack && self.form.bare } else { self.form.bare || !node.captioned };
+        let corner = node.line == Some(NodeLine::Corner);
+        let bare = corner || node.icon.is_some() && !tick && if large { self.form.stack && self.form.bare } else { self.form.bare || !node.captioned };
         let caption = if bare { "" } else { face(&node.label) };
-        let width = small_width(node, caption, self.size);
+        let width = if corner { SMALL_PICTURE + 2. * PAD } else { small_width(node, caption, self.size) };
         self.put(&node.id, Shape::Small { caption: caption.to_owned() }, x, y, width, LINE);
         x + width
     }
@@ -297,7 +303,7 @@ mod tests {
             node("size", NodeKind::Combo, "Size", Some(FirstOfTwo)),
             node("bold", NodeKind::Toggle, "Bold", Some(SecondOfTwo)),
             node("fill", NodeKind::Split, "Fill Color", Some(SecondOfTwo)),
-            CommandNode { captioned: true, ..node("wrap", NodeKind::Toggle, "Wrap Text", Some(FirstOfThree)) },
+            CommandNode { captioned: true, ..node("wrap", NodeKind::Toggle, "Wrap the Cell Text", Some(FirstOfThree)) },
             node("width", NodeKind::Combo, "Width", Some(SecondOfThree)),
             node("dialog", NodeKind::Button, "Font Settings...", Some(Corner)),
         ]
@@ -376,7 +382,7 @@ mod tests {
         assert_eq!(shape("stack", false, "also").place.y, LINE);
         assert_eq!(shape("bare stack", false, "tall").shape, Shape::Small { caption: String::new() });
         assert_eq!(shape("bare", false, "tall").shape, shape("", false, "tall").shape);
-        assert_eq!(shape("", false, "wrap").shape, Shape::Small { caption: "Wrap Text".into() });
+        assert_eq!(shape("", false, "wrap").shape, Shape::Small { caption: "Wrap the Cell Text".into() });
         assert_eq!(shape("bare", false, "wrap").shape, Shape::Small { caption: String::new() });
         assert!(shape("slim", false, "font").place.w < shape("", false, "font").place.w);
         let width = |form: &str| group("Font", &nodes, form, false, &size).width;
