@@ -425,7 +425,8 @@ pub fn shape_layers(layers: &[(u32, String)], shapes: impl Iterator<Item = u32> 
     let now: BTreeSet<u32> = shapes.clone().collect();
     let mut places = layers.iter().enumerate().filter(|(_, (id, _))| now.contains(id)).map(|(place, _)| place as u32);
     let held: BTreeSet<u32> = layers.iter().map(|(id, _)| *id).collect();
-    let mut left = now.intersection(&held).count();
+    // An embedded object and its hidden shape in the drawing have one identifier.
+    let mut left = shapes.clone().filter(|id| held.contains(id)).count();
     let mut below = 0;
     shapes.map(|id| {
         if held.contains(&id) {

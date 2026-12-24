@@ -698,6 +698,21 @@ fn dc_17spk_12_formula2_reads_the_ww36_saved_operators() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Excel writes a hidden shape beside each embedded object, with the same identifier: OLEObjects has the object once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_embedded_object_is_in_oleobjects_once() {
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/kept-objects.xlsx").to_vec();
+    let session = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let (_host, model) = setup_session(session);
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let objects = obj(invoke_kind(&model, &sheet, "OLEObjects", InvokeKind::Method, vec![]).unwrap());
+    assert!(matches!(invoke(&model, &objects, "Count", vec![]).unwrap(), AutoValue::I4(1)));
+    let object = obj(invoke_kind(&model, &sheet, "OLEObjects", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+    assert_eq!(text(&model, &object, "Name"), "Object 1");
+    assert!(matches!(invoke(&model, &object, "Visible", vec![]).unwrap(), AutoValue::Bool(true)));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_2_horizontal_alignment_formats_a_whole_column() {

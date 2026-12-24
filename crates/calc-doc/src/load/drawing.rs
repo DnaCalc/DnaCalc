@@ -127,9 +127,9 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
         }
     };
     let (ole, controls, active_x) = sheet_objects(package, sheet_part);
-    // Excel writes a hidden shape in the drawing for each of these too, under the same identifier.
-    let objects: std::collections::BTreeSet<u32> = ole.iter().chain(&active_x).map(|object| object.id).collect();
-    read.shapes.retain(|shape| !(shape.hidden && objects.contains(&shape.id)));
+    // Excel writes a hidden shape in the drawing for each control too, under the same identifier.
+    let controls_of: std::collections::BTreeSet<u32> = active_x.iter().map(|control| control.id).collect();
+    read.shapes.retain(|shape| !(shape.hidden && controls_of.contains(&shape.id)));
     read.shapes.extend(ole);
     read.shapes.extend(active_x);
     // A form control's caption is the text of the hidden shape Excel writes for it in the drawing, else the text of its
