@@ -216,7 +216,11 @@ fn inside(session: Session, studio: Studio) -> impl IntoView {
             return;
         }
         if let Some((.., arrangement)) = PRESETS.iter().find(|(name, ..)| id.strip_prefix(PRESET) == Some(*name)) {
-            return act(editor::follow(session, arrangement()));
+            // Default offers what this program has, its tools too.
+            let tools = dna_kit::arrange::tools(session);
+            let tools: Vec<_> = tools.iter().map(String::as_str).collect();
+            let whole = arrangement().map(|own| if own.include_installed { own.with_tools(&tools) } else { own });
+            return act(editor::follow(session, whole));
         }
         match id.as_str() {
             APPLY | CANCEL => {

@@ -11329,6 +11329,52 @@ fn dc_sei2d__notes_become_comments_and_stay_so_in_the_file() {
     assert_eq!(shown(&host)[0].as_ref().unwrap().1.len(), 2);
 }
 
+/// RATE and HOUR are also functions: a formula that comes in the same batch as a name of that spelling reads
+/// the name, in any order.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_62ywo_a_formula_reads_a_name_that_its_own_batch_defines() {
+    let mut wrong = Vec::new();
+    for turned in [false, true] {
+        let (host, sheet) = workbook();
+        let connection = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+        });
+        let commit = |id, changes| {
+            let mut change = batch(id, changes);
+            change.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+            connection.commit(change).unwrap();
+            while host.advance() {}
+        };
+        let mut check = |when: &str, wanted: &[(u32, u32, &str)]| {
+            for (row, column, want) in wanted {
+                let value = shown_text(&connection, at(*row, *column));
+                if value != *want {
+                    wrong.push(format!("turned {turned}, {when}, row {row} column {column}: {value}, not {want}"));
+                }
+            }
+        };
+        let mut changes = vec![
+            enter(at(1, 1), "40"), define("Rate", "=0.25"), define("Hour", "={1;2}"),
+            enter(at(1, 3), "=Rate*A1"), enter(at(2, 3), "=SUM(Rate,1)"), enter(at(1, 4), "=Hour*A1"), enter(at(3, 3), "=Rate"),
+        ];
+        if turned {
+            changes.reverse();
+        }
+        commit(1, changes);
+        check("entered", &[(1, 3, "10"), (2, 3, "1.25"), (1, 4, "40"), (2, 4, "80"), (3, 3, "0.25")]);
+        commit(2, vec![Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::SetFormula { name: "Rate".into(), formula: "=0.5".into(), comment: None },
+        })]);
+        check("changed", &[(1, 3, "20"), (2, 3, "1.5"), (3, 3, "0.5")]);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The jobs list, a table in A4:H12 with a calculated column F, a list rule on C5:C12 and conditional formats on C5:C40,
 /// and what each change makes of it as in Excel 16.0.20625 (24 December 2026).
 #[test]
@@ -11473,6 +11519,118 @@ fn dc_38964__a_table_takes_in_the_row_typed_under_it_and_rows_inserted_with_its_
     }
 }
 
+/// What a new row of the jobs list has of its columns' formats, as in Excel 16.0.20625 (24 December 2026): the format
+/// given to a whole column, and none that the file only shows in the cells.
+#[test]
+/// Native-only: opens a workbook file.
+fn dc_7agsh__a_new_table_row_has_the_checkbox_and_formats_of_its_columns() {
+    let open = |bytes: Vec<u8>| {
+        let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options).unwrap())
+    };
+    let jobs = || open(include_bytes!("fixtures/jobs-list.xlsx").to_vec());
+    let saved = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let send = |host: &SkinHost, id: u64, change: ModelChange| {
+        let port = port(host);
+        let stamp = port.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(change)]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        port.commit(request).unwrap();
+        while host.advance() {}
+    };
+    let sheet = ask(&port(&jobs()), query::Summary).sheets[0].sheet;
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let area = |top, left, bottom, right| Area(key(top, left), key(bottom, right));
+    // (fill, bold, number format, checkbox, value) of a cell.
+    let look = |host: &SkinHost, row, column| host.with_session(SelectionCause::Open, |session| {
+        let held = session.host();
+        let at = calc_host::value::CellKey::new(held.sheets()[0].id(), row, column).unwrap();
+        let styles = held.styles();
+        let id = held.cell_style(at);
+        let format = &styles.cell_formats[id as usize];
+        let fill = format.fill_id.and_then(|id| styles.fills[id as usize].fg_color.clone()).and_then(|color| color.rgb);
+        let bold = format.font_id.is_some_and(|id| styles.fonts[id as usize].bold);
+        let ticked = matches!(held.model().cell(at), Some(calc_host::CellInput::Logical(false)));
+        (fill, bold, styles.number_format_code(id).unwrap_or("General").to_owned(), format.checkbox, ticked)
+    });
+    let plain = || (None, false, "General".to_owned(), false, false);
+    let format = |host: &SkinHost, id, cells: Area, patch: calc_host::FormatPatch| {
+        host.with_session(SelectionCause::Open, |session| {
+            let grid = |key: Key| calc_host::value::CellKey::new(session.host().sheets()[0].id(), key.2, key.3).unwrap();
+            let area = calc_host::value::GridArea::new(grid(cells.0), grid(cells.1)).unwrap();
+            let edits = calc_host::prepare_format_cells(session.host(), &[area], &patch, &Default::default()).unwrap();
+            let receipt = session.dispatch(calc_host::SkinIntent::Edit { edits });
+            assert!(receipt.accepted(), "{id}: {receipt:?}");
+        });
+    };
+    let number = |code: &str| calc_host::FormatPatch { number_format: Some(code.into()), ..Default::default() };
+
+    // The file says nothing of its columns, so a new row has no number format, although all cells above have one.
+    let host = jobs();
+    assert_ne!(look(&host, 12, 4).2, "General");
+    send(&host, 1, ModelChange::Enter { at: key(13, 1), text: "Mast".into(), over: false });
+    assert_eq!(look(&host, 13, 4), plain());
+
+    // Checkboxes in H and a fill in B on the whole column, a format on one cell of A and on most of G.
+    let host = jobs();
+    send(&host, 1, ModelChange::Checkboxes { areas: vec![area(5, 8, 12, 8)], change: calc_skin::CheckboxChange::Insert });
+    format(&host, 2, area(5, 2, 12, 2), calc_host::FormatPatch { fill: Some("FFFF00".into()), bold: Some(true), ..Default::default() });
+    format(&host, 3, area(12, 1, 12, 1), calc_host::FormatPatch { fill: Some("FF0000".into()), ..Default::default() });
+    format(&host, 4, area(5, 5, 12, 5), number("0.00%"));
+    format(&host, 5, area(5, 7, 11, 7), number("0.000"));
+    let expected = |host: &SkinHost, row| {
+        assert_eq!(look(host, row, 2), (Some("FFFFFF00".into()), true, "General".into(), false, false));
+        assert_eq!(look(host, row, 5), (None, false, "0.00%".into(), false, false));
+        assert_eq!((look(host, row, 1), look(host, row, 7)), (plain(), plain()));
+        assert_eq!(look(host, row, 8), (None, false, "General".into(), true, true));
+    };
+    // The formats stay with the table when it is saved and opened again.
+    let again = open(saved(&host));
+    for host in [&host, &again] {
+        // What a cell has already stays, except its number format.
+        format(host, 6, area(13, 4, 13, 4), calc_host::FormatPatch { fill: Some("FF0000".into()), ..Default::default() });
+        send(host, 7, ModelChange::Enter { at: key(13, 1), text: "Mast".into(), over: false });
+        expected(host, 13);
+        assert_eq!(look(host, 13, 4).0.as_deref(), Some("FFFF0000"));
+        send(host, 8, ModelChange::Enter { at: key(14, 5), text: "5%".into(), over: false });
+        expected(&open(saved(host)), 14);
+    }
+    // Taking the growth back takes its formats along, and not the entry.
+    send(&host, 9, ModelChange::Enter { at: key(15, 1), text: "Rig".into(), over: false });
+    host.with_session(SelectionCause::Open, |session| assert!(session.dispatch(calc_host::SkinIntent::Undo).accepted()));
+    assert_eq!((look(&host, 15, 2), look(&host, 15, 8)), (plain(), plain()));
+
+    // A table made over formatted cells keeps what each column has all the way down, also when it brings its headers.
+    for headers in [true, false] {
+        // Cells don't shift yet on a sheet with conditional formats, as the jobs list has.
+        let host = if headers { jobs() } else { workbook().0 };
+        let top = if headers { 21 } else { 20 };
+        format(&host, 1, area(top, 2, 22, 2), calc_host::FormatPatch { fill: Some("FFFF00".into()), ..number("0.0") });
+        format(&host, 2, area(22, 3, 22, 3), number("0.0"));
+        for (row, column, text) in [(20, 2, "Size"), (20, 3, "Price"), (21, 2, "1"), (22, 2, "2"), (22, 3, "3")] {
+            send(&host, 10 + u64::from(row * 10 + column), ModelChange::Enter { at: key(row, column), text: text.into(), over: false });
+        }
+        send(&host, 500, ModelChange::CreateTable { selected: area(20, 2, 22, 3), headers, style: None });
+        let below = if headers { 23 } else { 24 };
+        send(&host, 501, ModelChange::Enter { at: key(below, 3), text: "4".into(), over: false });
+        assert_eq!(look(&host, below, 2), (Some("FFFFFF00".into()), false, "0.0".into(), false, false), "{headers}");
+        assert_eq!(look(&host, below, 3), plain(), "{headers}");
+    }
+
+    // An inserted row takes the format of the row above it, and FALSE in its checkbox.
+    let host = jobs();
+    send(&host, 1, ModelChange::Checkboxes { areas: vec![area(5, 8, 12, 8)], change: calc_skin::CheckboxChange::Insert });
+    format(&host, 2, area(12, 1, 12, 1), calc_host::FormatPatch { fill: Some("FF0000".into()), ..Default::default() });
+    let selected = area(12, 1, 12, 1);
+    send(&host, 3, ModelChange::ShiftTable { selected, shift: TableShift::RowBelow });
+    assert_eq!((look(&host, 13, 1).0.as_deref(), look(&host, 13, 4).2), (Some("FFFF0000"), look(&host, 12, 4).2));
+    assert_eq!((look(&host, 13, 8).3, look(&host, 13, 8).4), (true, true));
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_1eqyi_a_name_without_a_cell_gives_its_value_and_follows_a_change() {
@@ -11577,14 +11735,11 @@ fn dc_1eqyi_a_page_binds_to_a_name_without_a_cell_and_changes_its_constant() {
         define("Rate", "=0.15"),
         define("Owner", "=\"Finance \"\"A\"\"\""),
         define("Hours", "=Sheet1!$A$1"),
+        define("Tax", "=Rate*100"),
+        enter(Key(sheet.0, sheet.1, 2, 1), "=Rate*A1"),
     ]);
     first.base = Some(revision());
     connection.commit(first).unwrap();
-    // In a change of its own: a formula entered in the same change as the name it reads gives #VALUE!, in a
-    // cell and in another name, and stays so (dc-62ywo).
-    let mut second = batch(2, vec![define("Tax", "=Rate*100"), enter(Key(sheet.0, sheet.1, 2, 1), "=Rate*A1")]);
-    second.base = Some(revision());
-    connection.commit(second).unwrap();
     connection.commit(batch(3, vec![bind(1, "Rate"), bind(2, "Owner"), bind(3, "Tax"), bind(4, "Hours")])).unwrap();
     while host.advance() {}
     let number = |value: f64| RawValue::Number { bits: value.to_bits() };

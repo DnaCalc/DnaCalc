@@ -1058,6 +1058,7 @@ mod tests {
             opaque: false,
             axis_opaque: false,
             column_formulas: vec![],
+            column_formats: vec![],
             name: "T".into(),
             display_name: "T".into(),
             part: "t".into(),
@@ -1172,6 +1173,7 @@ fn edit_table_columns(
             cut(&mut table.totals_functions, a, b);
             cut(&mut table.totals_labels, a, b);
             cut(&mut table.column_formulas, a, b);
+            cut(&mut table.column_formats, a, b);
         }
         crate::op::AxisChange::Insert => {
             if !(left < edit.first() && edit.first() <= right) {
@@ -1190,6 +1192,7 @@ fn edit_table_columns(
                 pad(&mut table.totals_functions, at + k);
                 pad(&mut table.totals_labels, at + k);
                 pad(&mut table.column_formulas, at + k);
+                pad(&mut table.column_formats, at + k);
                 inserted.push((edit.first() + k as u32, name));
             }
         }

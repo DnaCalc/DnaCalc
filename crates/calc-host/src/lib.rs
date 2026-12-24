@@ -347,6 +347,7 @@ pub use calc_engine::contract::{
 
 pub use calc_engine::contract::{AsyncDisposition, AsyncRejection, AsyncToken, ResultDestination};
 
+mod table_formats;
 mod tables;
 pub use tables::TableChange;
 /// DrawingML colour modifiers.

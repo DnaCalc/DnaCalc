@@ -33,6 +33,7 @@ pub mod named_line;
 pub mod note_display;
 pub mod office_panes;
 pub mod page;
+mod page_key;
 pub mod paste_special;
 pub mod range_pick;
 pub mod menu_form;
@@ -101,6 +102,7 @@ pub struct Registry {
     custom: Option<session::CustomView>,
     compositions: Vec<view::Composition>,
     block_panels: view::BlockPanels,
+    block_fits: view::BlockFits,
     block_docks: Vec<view::DockSpec>,
 }
 

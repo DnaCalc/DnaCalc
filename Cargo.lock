@@ -2290,6 +2290,7 @@ dependencies = [
  "dna-shell",
  "dna-skin-runtime",
  "dna-view-app",
+ "dna-view-board",
  "dna-view-classic",
  "dna-view-custom",
  "dna-view-explorer",
@@ -2477,6 +2478,7 @@ dependencies = [
  "dna-kit",
  "dna-skin-runtime",
  "dna-view-app",
+ "dna-view-board",
  "dna-view-classic",
  "dna-view-custom",
  "dna-view-explorer",
@@ -2519,6 +2521,17 @@ dependencies = [
  "leptos",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "dna-view-board"
+version = "0.1.0"
+dependencies = [
+ "calc-skin",
+ "dna-kit",
+ "leptos",
+ "serde_json",
+ "wasm-bindgen-test",
 ]
 
 [[package]]

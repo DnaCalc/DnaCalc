@@ -92,7 +92,7 @@
   }
 
   if (window.__dnacalcCalcForms) {
-    carrier.send("letters\t" + JSON.stringify(window.__dnacalcCalcForms.letterWidths()));
+    window.__dnacalcCalcForms.followLetters(function (widths) { carrier.send("letters\t" + JSON.stringify(widths)); });
   }
   carrier.listen(function (text) {
     var message = JSON.parse(text);

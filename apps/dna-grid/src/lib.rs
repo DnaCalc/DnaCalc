@@ -21,6 +21,7 @@ use dna_formula_ui::formula_field::{
 use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}, dialogs::protection, charts::ActiveChart, sparklines::ActiveSparkline};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 mod alignment;
 mod autofit;
@@ -445,7 +446,7 @@ fn change_cell_format(
     let view = session.view();
     let revision = |stamp: Stamp| (stamp.workbook, stamp.model);
     let request = query::CellFormatFor { areas: areas.clone(), active };
-    session.ask_once(request, session.before_next_input(move |result: Result<calc_skin::Answer<calc_skin::CellFormatFacts>, Refusal>| {
+    session.ask_in_turn(request, move |result| {
         if !selection_unchanged(session, selection) || session.view() != view
             || session.mode() != InputMode::Ready || session.stamp().map(revision) != Some(revision(stamp))
         {
@@ -470,7 +471,7 @@ fn change_cell_format(
         if format != CellFormatting::default() {
             session.submit(format_batch(stamp, label, areas, format));
         }
-    }));
+    });
     Ok(())
 }
 
@@ -912,7 +913,8 @@ impl Walk {
         }
     }
 
-    fn navigate(self, session: Session, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
+    /// `stamp` is the workbook's newest revision, which the page may not show yet after an entry.
+    fn navigate(self, session: Session, stamp: Option<Stamp>, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
         if let Some(mut selection) = session.selection() {
             if self.in_selection(&mut selection, merges) {
                 tab_run.set_value(None);
@@ -925,7 +927,9 @@ impl Walk {
                     Self::Right => LimitedKey::Tab,
                     Self::Left => LimitedKey::BackTab,
                 }));
-            } else if let (Some(at), Some(stamp)) = (selection.active, session.stamp()) {
+            } else if matches!(self, Self::Right) && selection.active.is_some_and(|at| tables::add_row_after(session, stamp, at)) {
+                tab_run.set_value(None);
+            } else if let (Some(at), Some(stamp)) = (selection.active, stamp) {
                 let workbook = stamp.workbook;
                 let run = tab_run.get_value().filter(|run| (run.workbook, run.current) == (workbook, at));
                 let start_column = run.map_or(at.3, |run| run.start_column);
@@ -948,15 +952,12 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
     }
     let above = step(at, -1, 0);
     let view = session.view();
-    let draft = session.draft_revision();
-    let selection = session.selection().map(|selection| selection.seq);
     let revision = |stamp: Stamp| (stamp.workbook, stamp.model);
     let current = move || session.active() == Some(at) && session.view() == view
         && matches!(session.mode(), InputMode::Ready | InputMode::Enter | InputMode::Edit)
-        && session.draft_revision() == draft && session.selection().map(|selection| selection.seq) == selection
         && session.stamp().map(revision) == Some(revision(stamp));
     if copy_value {
-        session.ask_once(query::Cells { interest: Interest::Area(Area(above, above)) }, move |result| {
+        session.ask_in_turn(query::Cells { interest: Interest::Area(Area(above, above)) }, move |result| {
             if !current() { return; }
             match result {
                 Ok(answer) if revision(answer.stamp) == revision(stamp) => {
@@ -978,7 +979,7 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
             }
         });
     } else {
-        session.ask_once(query::Formula { at: above }, move |result| {
+        session.ask_in_turn(query::Formula { at: above }, move |result| {
             if !current() { return; }
             match result {
                 Ok(answer) if revision(answer.stamp) == revision(stamp) && !answer.body.input.is_empty() => {
@@ -1148,8 +1149,8 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     };
     let walk = |id, label, chord, direction: Walk| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
-            let advance = move || axes.with_untracked(|(layout, merges)| {
-                direction.navigate(session, tab_run, layout, merges);
+            let advance = move |stamp| axes.with_untracked(|(layout, merges)| {
+                direction.navigate(session, stamp, tab_run, layout, merges);
             });
             if session.mode().editing() {
                 if matches!(direction, Walk::Down) {
@@ -1157,9 +1158,9 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
                 }
                 let selection = session.selection();
                 let view = session.view();
-                session.commit_edit_then(move || {
+                session.commit_edit_then_with_stamp(move |stamp| {
                     if selection.is_some_and(|original| selection_unchanged(session, original)) && session.view() == view {
-                        advance();
+                        advance(Some(stamp));
                     }
                 });
             } else if matches!(direction, Walk::Down) && session.consume_end_mode() {
@@ -1170,7 +1171,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
             {
                 tab_run.set_value(None);
             } else {
-                advance();
+                advance(session.stamp());
             }
             Ok(())
         })
@@ -2279,6 +2280,9 @@ fn InlineCellEditor(
         assist.caret.set(at);
     }
     mounted_editor.set(Some(assist));
+    // Over a cell that is not drawn the editor gets no slot. The keys then go into the draft without it.
+    let edited = untrack(|| session.edit()).map(|draft| draft.at);
+    set_timeout(move || if session.edit().map(|draft| draft.at) == edited { session.draft_took_keys() }, Duration::from_millis(500));
     on_cleanup(move || {
         mounted_editor.try_set(None);
     });
@@ -2383,6 +2387,7 @@ fn EditorSlot(session: Session, mounted_editor: RwSignal<Option<FormulaAssist>, 
                 || element.matches("[data-dnacalc=grid], .dna-book-stage").unwrap_or(false)
         });
         if !lost {
+            session.draft_took_keys();
             return;
         }
         // A scroll that brings the edited cell back into the drawn window goes on where it is.
@@ -2390,10 +2395,14 @@ fn EditorSlot(session: Session, mounted_editor: RwSignal<Option<FormulaAssist>, 
         options.set_prevent_scroll(!first);
         let _ = field.focus_with_options(&options);
         if first {
+            if let Some(draft) = session.edit().filter(|draft| draft.text != field.value()) {
+                field.set_value(&draft.text);
+            }
             let end = field.value().encode_utf16().count() as u32;
             let caret = session.edit().and_then(|draft| draft.initial_caret).unwrap_or(end).min(end);
             let _ = field.set_selection_range(caret, caret);
             assist.caret.set(caret as usize);
+            session.editor_took_keys(field.clone().into());
         } else if let (Some(start), Some(end)) = (start, end) {
             let _ = field.set_selection_range(start, end);
         }
@@ -3022,6 +3031,10 @@ fn worksheet(
             cell_menu::cancel(session);
             point_marks::clear_drag(session);
         });
+    }
+    // A session without a page has no editor that could take the keys.
+    if editable && cfg!(target_arch = "wasm32") {
+        session.edits_in_cells();
     }
     let inline_edit = Memo::new(move |_| {
         editable.then(|| session.edit()).flatten()

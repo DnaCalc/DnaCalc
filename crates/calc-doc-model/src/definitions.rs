@@ -200,6 +200,8 @@ pub struct Table {
     pub axis_opaque: bool,
     /// Calculated-column sources, anchored at the first data row.
     pub column_formulas: Vec<Option<String>>,
+    /// For each column, the differential format that rows new in the table get (`dataDxfId`).
+    pub column_formats: Vec<Option<u32>>,
     /// The table's `name`.
     pub name: String,
     /// The table's `displayName`, the name structured references use.
