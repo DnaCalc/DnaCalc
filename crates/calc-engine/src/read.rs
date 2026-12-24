@@ -962,7 +962,9 @@ impl BoundarySnapshot {
             let at = node.anchor();
             let selected = scope.contains(at);
             if (selected && !selected_refused.contains(&node.id()))
+                // A data table's cell has a node and no formula of its own; a formula outside reads what it shows.
                 || !matches!(inputs.cell(at), Some(CellInput::Formula(_)))
+                    && (selected || inputs.definitions().data_table_containing(at).is_none())
             {
                 continue;
             }
@@ -1347,6 +1349,31 @@ impl<'a> RecalcView<'a> {
         }
     }
 
+    /// [`RecalcView::standing_at`] for a reader of the extent of `node`'s result. A formula of the
+    /// iterating sweep that is still to be calculated in it holds the extent of the last sweep for a
+    /// reader before it in cell order, as it holds its value ([`crate::recalc::Sweep::reads_start`]):
+    /// a wait would close a circle that is in the sweep already, and never end (dc-v3ikr.52).
+    pub(crate) fn shape_standing(&self, node: NodeId, at: CellKey) -> NodeStanding<'a> {
+        let standing = self.standing_at(node, at);
+        if matches!(standing, NodeStanding::Pending) && self.reads_last_sweep(node, at) {
+            return match self.progress.staged(node) {
+                Some(result) => NodeStanding::Staged(result),
+                None => NodeStanding::Published(self.state.result_of(node, at)),
+            };
+        }
+        standing
+    }
+
+    /// Whether the formula reading reads `node`, at `at`, as the iterating sweep began.
+    fn reads_last_sweep(&self, node: NodeId, at: CellKey) -> bool {
+        self.iterates.is_some_and(|sweep| {
+            sweep.contains(node)
+                && self.caller.is_some_and(|reader| {
+                    sweep.reads_start(at, crate::recalc::live_anchor(self.state, reader))
+                })
+        })
+    }
+
     /// The standing of a node that is not live: its staged result, or no published one.
     fn standing_at_unknown(&self, node: NodeId) -> NodeStanding<'a> {
         if self.progress.is_scheduled(node) {
@@ -1422,7 +1449,7 @@ impl<'a> RecalcView<'a> {
                 }
             }
             if let Some(node) = self.state.node_at(anchor) {
-                match self.standing(node) {
+                match self.shape_standing(node, anchor) {
                     NodeStanding::Pending => return Err((node, anchor)),
                     NodeStanding::Staged(_) => {}
                     NodeStanding::Published(_) => return Ok(Some(spill)),
@@ -2085,7 +2112,7 @@ impl<'a> WorkbookReader<'a> {
         };
         // The file's area of an array formula: a calculated result's own spill, which the engine
         // tracks, has decided the cell is blank; any other result leaves it unknown.
-        match view.standing(node) {
+        match view.shape_standing(node, array.anchor()) {
             NodeStanding::Pending => {
                 self.wait(at, node);
                 Overlay::Missing
@@ -2851,7 +2878,7 @@ impl ReferenceReader for WorkbookReader<'_> {
             }
             return SpillExtent::NotModelled;
         }
-        let (result, spill) = match view.standing(node) {
+        let (result, spill) = match view.shape_standing(node, anchor) {
             NodeStanding::Pending => {
                 self.wait(anchor, node);
                 return SpillExtent::NotModelled;

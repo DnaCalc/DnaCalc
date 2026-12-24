@@ -1,0 +1,30 @@
+{
+  "case": "undo-of-an-array-over-other-formulas",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "undo-of-an-array-over-other-formulas",
+    "property": "undo"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "array",
+      "Q1!C3:E6",
+      "=XMATCH(C2,B5:B10)%"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C5": 1,
+          "D3": "=A1:A4"
+        },
+        "name": "Q1"
+      }
+    ]
+  }
+}

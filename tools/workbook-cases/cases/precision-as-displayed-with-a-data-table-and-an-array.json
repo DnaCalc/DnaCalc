@@ -1,0 +1,34 @@
+{
+  "case": "precision-as-displayed-with-a-data-table-and-an-array",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "precision-as-displayed-with-a-data-table-and-an-array",
+    "property": "fresh"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "displayed-precision"
+    ],
+    [
+      "data-table",
+      "My Sheet!D3:E4",
+      null,
+      "My Sheet!C4"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B5": "=1",
+          "D1": "=BYCOL(B3:D7,LAMBDA(c,1))"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

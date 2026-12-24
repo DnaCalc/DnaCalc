@@ -1,0 +1,29 @@
+{
+  "case": "circle-through-the-size-of-a-spill-under-iteration",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "circle-through-the-size-of-a-spill-under-iteration",
+    "property": "sound"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "iteration",
+      true
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A4": "=IFS(SCAN(0,G9:G9,LAMBDA(a,v,a+N(v)))>1,INDEX(B5#,2),TRUE,E3)",
+          "B5": "=SUBTOTAL(102,A1:A4)"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

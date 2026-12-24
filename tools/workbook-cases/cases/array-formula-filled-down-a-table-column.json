@@ -1,0 +1,33 @@
+{
+  "case": "array-formula-filled-down-a-table-column",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "array-formula-filled-down-a-table-column",
+    "property": "explained"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "formula",
+      "S!H3",
+      "=IF(C4,1,SEQUENCE(4))"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "S",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

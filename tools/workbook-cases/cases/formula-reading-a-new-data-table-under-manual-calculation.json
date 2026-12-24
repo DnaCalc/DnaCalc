@@ -1,0 +1,37 @@
+{
+  "case": "formula-reading-a-new-data-table-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "formula-reading-a-new-data-table-under-manual-calculation",
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "data-table",
+      "S!B5:B7",
+      null,
+      "S!B4"
+    ],
+    [
+      "formula",
+      "S!C12",
+      "=B:C%"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "S"
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "case": "opened-filter-over-a-spill",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "opened-filter-over-a-spill",
+    "property": "loaded"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "filter",
+      "S!A4:C9",
+      1,
+      "<>2"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "T-2"
+      },
+      {
+        "cells": {
+          "A4": "='T-2'!C3:$C6"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

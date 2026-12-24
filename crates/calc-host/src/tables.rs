@@ -121,12 +121,12 @@ pub(crate) fn cell_text(host: &HostState, at: CellKey) -> Result<String, String>
         crate::project(host, &ProjectionRequest { cells: vec![at] }).map_err(|e| e.to_string())?;
     let value = match page.cells().first().map(|c| c.value()) {
         Some(ProjectedValue::Empty) => return Ok(String::new()),
-        Some(ProjectedValue::Literal(v) | ProjectedValue::Calculated { value: v, .. }) => v,
-        _ => {
-            return Err(refusal(
-                "Calculate header formulas before creating the table",
-            ));
-        }
+        // The value a file holds counts, as everywhere (dc-v3ikr.53).
+        Some(value) => value.shown(),
+        None => None,
+    };
+    let Some(value) = value.as_deref() else {
+        return Err(refusal("Calculate header formulas before creating the table"));
     };
     if matches!(value.core_ref(), CoreRef::Number(_) | CoreRef::Text(_)) {
         let code = host
@@ -245,6 +245,17 @@ fn column_index(table: &Table, column: u32) -> Result<usize, String> {
         .map(|i| i as usize)
         .ok_or_else(|| refusal("Choose a table column"))
 }
+/// The form of a calculated column's formulas, which the table's own text of the formula does not tell: that of the
+/// first formula in the column's data cells.
+fn column_form(host: &HostState, table: &Table, column: u32) -> calc_doc_model::FormulaForm {
+    let rows = table.area.first().row() + table.header_rows..=table.area.last().row() - table.totals_rows;
+    rows.filter_map(|row| CellKey::new(table.sheet, row, column).ok())
+        .find_map(|at| match host.model().cell(at) {
+            Some(CellInput::Formula(formula)) => Some(formula.form()),
+            _ => None,
+        })
+        .unwrap_or(calc_doc_model::FormulaForm::Legacy)
+}
 fn calculated_input(
     host: &HostState,
     table: &Table,
@@ -262,6 +273,8 @@ fn calculated_input(
     .unwrap();
     let target = CellKey::new(table.sheet, row, first.column()).unwrap();
     let formula = formula_text(source)?;
+    let formula = FormulaText::with_form(formula.text().clone(), column_form(host, table, first.column()))
+        .map_err(|_| refusal("Enter a column formula"))?;
     let formula = if first == target {
         formula
     } else {
@@ -1569,7 +1582,16 @@ pub(crate) fn column_fill(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>
         column: at.column(),
         formula: Some(formula.text().to_string_lossy()),
     };
-    prepare(host, host.revision().get(), change).ok()
+    let mut edits = prepare(host, host.revision().get(), change).ok()?;
+    // The column takes the form of what was entered: a formula that handles arrays does so in every row.
+    for edit in &mut edits {
+        if let CellEdit::Set { at: cell, input: CellInput::Formula(formula) } = edit
+            && cell.column() == at.column()
+        {
+            *formula = FormulaText::with_form(formula.text().clone(), typed.form()).ok()?;
+        }
+    }
+    Some(edits)
 }
 
 fn column_name_allowed(name: &str) -> bool {
@@ -2016,7 +2038,7 @@ pub(crate) fn validate_cells(
     let tables = authored.unwrap_or(host.model().definitions().tables());
     for table in tables {
         if batch.operations.iter().any(|op| {
-            matches!(op, O::SetArray { array, .. } if array.area().intersection(table.area).is_some())
+            matches!(op, O::SetArray { array, .. } if array.area().cell_count() > 1 && array.area().intersection(table.area).is_some())
         }) {
             return Err(refusal("Table data cannot contain array formulas"));
         }
@@ -2066,7 +2088,12 @@ pub(crate) fn validate_cells(
                         .unwrap();
                         let expected = calculated_input(host, table, index, row)?;
                         let proposed = proposed_at(at).unwrap_or(host.model().cell(at));
-                        if proposed != Some(&expected) {
+                        let same = match (proposed, &expected) {
+                            // Whether a formula handles arrays is the cell's own; the table keeps only the text.
+                            (Some(CellInput::Formula(own)), CellInput::Formula(rule)) => own.text() == rule.text(),
+                            (own, rule) => own == Some(rule),
+                        };
+                        if !same {
                             return Err(refusal(
                                 "Calculated-column metadata and its data formulas must change together",
                             ));

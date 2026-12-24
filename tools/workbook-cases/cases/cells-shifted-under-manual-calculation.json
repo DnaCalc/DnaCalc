@@ -1,0 +1,38 @@
+{
+  "case": "cells-shifted-under-manual-calculation",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "cells-shifted-under-manual-calculation",
+    "property": "undo"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "insert-cells",
+      "Data!A2:B3",
+      "rows"
+    ],
+    [
+      "copy",
+      "Data!B11:B14",
+      "Data!A4"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A3": "=1"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

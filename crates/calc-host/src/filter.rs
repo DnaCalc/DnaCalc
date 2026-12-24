@@ -980,7 +980,7 @@ pub(crate) fn apply(
     for row in first..=filter.area.last().row() {
         for (col, texts, groups, blank) in &listed {
             let at = CellKey::new(filter.area.sheet(), row, *col).unwrap();
-            if host.model().definitions().not_available(at, host.model().cell(at).is_some()) {
+            if unreadable(host, at) {
                 return Err(refusal("cannot read unloaded data"));
             }
             let value = context.read_cell(at).map_err(refusal)?;
@@ -1000,11 +1000,7 @@ pub(crate) fn apply(
                 break;
             }
             let at = CellKey::new(filter.area.sheet(), row, *col).unwrap();
-            if host
-                .model()
-                .definitions()
-                .not_available(at, host.model().cell(at).is_some())
-            {
+            if unreadable(host, at) {
                 return Err(refusal("cannot read unloaded data"));
             }
             let result = plan
@@ -1032,6 +1028,14 @@ pub(crate) fn apply(
     }
     hidden.extend(unlike_icon);
     Ok(hidden)
+}
+/// Whether nothing is known of what the cell shows: the value a file holds for a spilled cell is known (dc-v3ikr.53).
+fn unreadable(host: &HostState, at: CellKey) -> bool {
+    host.model().definitions().not_available(at, host.model().cell(at).is_some())
+        && crate::project(host, &crate::ProjectionRequest { cells: vec![at] })
+            .ok()
+            .and_then(|page| page.cells().first().map(|cell| cell.value().shown().is_none()))
+            .unwrap_or(true)
 }
 fn filter_on_header(host: &HostState, at: CellKey) -> Option<(&AutoFilter, Option<&str>)> {
     let definitions = host.model().definitions();

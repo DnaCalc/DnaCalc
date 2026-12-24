@@ -2,15 +2,18 @@
 //! same case can be run in several ways that must not show ([`Way`]).
 
 use super::case::Case;
+use super::explain::{Area, Facts, TableFacts};
 use crate::scenario::{
     CellRef, DEFAULT_CLOCK, DnaBook, DnaCell, Drive, Entry, RangeRef, Standing, Step, apply,
     area_of, cell_name, parse_entry, parse_range, read_dna, read_step, send,
 };
 use calc_doc::blank_package_for_sheets;
-use calc_host::value::CellKey;
+use calc_doc_model::RowHidden;
+use calc_host::value::{CellKey, GridArea};
 use calc_host::{
-    CalcMode, CellEdit, FormatProfile, HostOptions, HostSession, HostState, MemorySource,
-    OpenPolicy, PackageRead, SavePolicy, SkinIntent, TableChange, WorkBudget, WorkbookCommand,
+    ArrayKind, CalcMode, CellEdit, FormatProfile, HostOptions, HostSession, HostState,
+    MemorySource, OpenPolicy, PackageRead, SavePolicy, SkinIntent, TableChange, WorkBudget,
+    WorkbookCommand,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -50,6 +53,7 @@ pub(crate) struct State {
     pub displayed_precision: bool,
     /// Undo entries.
     pub depth: usize,
+    pub facts: Facts,
 }
 
 impl State {
@@ -125,6 +129,43 @@ fn overrun(host: &HostState, book: &DnaBook) -> Option<(&'static str, String)> {
     None
 }
 
+fn facts(host: &HostState) -> Facts {
+    let held = host.model().definitions();
+    let places: BTreeMap<_, _> = (host.sheets().iter().enumerate())
+        .map(|(place, sheet)| (sheet.id(), place))
+        .collect();
+    let area = |area: GridArea| Area {
+        sheet: places[&area.sheet()],
+        first: (area.first().row(), area.first().column()),
+        last: (area.last().row(), area.last().column()),
+    };
+    let arrays = held
+        .arrays()
+        .filter(|array| array.kind() == ArrayKind::Legacy);
+    Facts {
+        tables: (held.tables().iter())
+            .map(|table| TableFacts {
+                name: table.display_name.clone(),
+                area: area(table.area),
+                columns: table.columns.clone(),
+                headers: table.header_rows,
+                totals: table.totals_rows,
+            })
+            .collect(),
+        names: (held.name_table().definitions())
+            .map(|name| (name.name.clone(), name.formula.clone()))
+            .collect(),
+        hidden: (held.hidden_rows_all())
+            .filter_map(|(sheet, row, why)| {
+                Some((*places.get(&sheet)?, row, why == RowHidden::Filtered))
+            })
+            .collect(),
+        fixed: (arrays.map(|array| area(array.area())))
+            .chain(held.data_tables().iter().map(|table| area(table.area())))
+            .collect(),
+    }
+}
+
 /// The refusals of an array that feeds itself (dc-b1l, dc-hsa5).
 const UNSETTLED: [&str; 2] = ["did not stabilize", "kept changing size"];
 
@@ -156,6 +197,17 @@ pub(crate) fn state_of(
             format!("{sheet}!{range} {:?}", table.columns),
         )
     }));
+    let facts = facts(host);
+    for (place, sheet) in host.sheets().iter().enumerate() {
+        let name = sheet.name().text().to_string_lossy();
+        let hidden: Vec<_> = (facts.hidden.iter())
+            .filter(|held| held.0 == place)
+            .map(|(_, row, filtered)| format!("{row}{}", if *filtered { "f" } else { "" }))
+            .collect();
+        if !hidden.is_empty() {
+            definitions.push((format!("hidden rows of {name}"), hidden.join(" ")));
+        }
+    }
     definitions.sort();
     let book = read_dna(host, &drive.published)?;
     let unsettled = |cell: &DnaCell| matches!(&cell.standing, Standing::Refused(why) if UNSETTLED.iter().any(|text| why.contains(text)));
@@ -175,6 +227,7 @@ pub(crate) fn state_of(
         circular,
         displayed_precision: host.precision_as_displayed(),
         depth: session.history_depth().0,
+        facts,
     })
 }
 
@@ -435,6 +488,8 @@ pub(crate) struct Except {
     pub sheet_names: bool,
     /// A file just opened keeps values and no refusals or spill ranges: those come with its first calculation.
     pub uncalculated: bool,
+    /// Both took the same steps one after another, so that circular references too give the same.
+    pub same_way: bool,
 }
 
 const SPILL: &str = "e:2045";

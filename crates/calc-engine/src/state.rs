@@ -1746,6 +1746,35 @@ impl EngineState {
                 }
             }
         }
+        // Who reads a spill's cells reads its formula now: the readers kept from before no longer hold (dc-v3ikr.52).
+        self.spill_epoch += 1;
+    }
+
+    /// Shows what `held` shows where `to` says its cells went, in the formula cells there that show nothing: cells cut or
+    /// shifted under Manual calculation keep their values (dc-v3ikr.52). Whether there were any.
+    pub fn hold_moved(&mut self, held: &DeletedResults, to: &dyn Fn(CellKey) -> Option<CellKey>) -> bool {
+        let mut placed = BTreeSet::new();
+        for (at, result) in &held.results {
+            let Some(there) = to(*at) else { continue };
+            let Some(node) = self.node_at(there) else { continue };
+            if self.results.of(node).is_none() {
+                if self.hold_result(there, result.clone()) {
+                    placed.insert(*at);
+                }
+            } else if there == *at {
+                // Its references followed the cells; it is no formula newly entered.
+                self.entered.remove(&node);
+            }
+        }
+        for spill in held.spills.iter().chain(&held.cached_arrays) {
+            if placed.contains(&spill.anchor())
+                && let Some(there) = to(spill.anchor())
+                && let Some(moved) = spill.moved_to(there)
+            {
+                self.hold_spill(moved);
+            }
+        }
+        !placed.is_empty()
     }
 
     /// Shows `result` in the formula cell `at` as a held display with no stamp: it proves nothing and
@@ -1762,6 +1791,7 @@ impl EngineState {
         // them, and a save would find values beside a formula that fills one cell (dc-v3ikr.47).
         if let Some(spill) = self.spills.remove(at) {
             self.released_spills.insert(at, spill);
+            self.spill_epoch += 1;
         }
         self.cached_arrays.remove(at);
         true
@@ -1783,9 +1813,18 @@ impl EngineState {
             Some(_) => &mut self.spills,
             None => return,
         };
+        if spill.is_fixed() {
+            // An array over fixed cells takes them; a spill that reaches one of them shows its anchor alone.
+            let reaching: Vec<CellKey> = index.meeting(spill.area()).iter().map(|spill| spill.anchor()).collect();
+            for anchor in reaching {
+                index.remove(anchor);
+            }
+        }
         if index.meeting(spill.area()).is_empty() {
             index.insert(spill);
         }
+        // The readers of its cells are its anchor's readers now: those kept from before no longer hold (dc-v3ikr.52).
+        self.spill_epoch += 1;
     }
 
     /// Rebase a package extension while retaining unchanged live holdings as stale displays.
@@ -2200,6 +2239,8 @@ impl EngineState {
             self.subtotal_cells.remove(&record.anchor);
             self.pending.remove(&node);
             self.range_redemand.remove(&node);
+            self.cycle_members.remove(&node);
+            self.cycle_unmet.remove(&node);
             self.retired.insert(record.anchor);
             self.anchor_epoch = self
                 .anchor_epoch
@@ -2331,7 +2372,13 @@ impl EngineState {
     /// Takes the spill last published at `anchor`, also where an edit has taken its formula away.
     pub(crate) fn take_spill(&mut self, anchor: CellKey) -> Option<Spill> {
         let released = self.released_spills.remove(&anchor);
-        self.spills.remove(anchor).or(released)
+        let held = self.spills.remove(anchor);
+        if held.is_none() && released.is_some() {
+            // The index has not had it since its release. One that comes back the same is no change to who reads the
+            // values, but the readers kept from meanwhile no longer hold (dc-v3ikr.52).
+            self.spill_epoch += 1;
+        }
+        held.or(released)
     }
 
     /// Records a node issued by this state's allocator at `anchor`, unbound. The caller makes it

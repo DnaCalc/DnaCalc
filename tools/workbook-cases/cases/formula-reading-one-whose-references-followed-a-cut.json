@@ -1,0 +1,42 @@
+{
+  "case": "formula-reading-one-whose-references-followed-a-cut",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "formula-reading-one-whose-references-followed-a-cut",
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "cut",
+      "My Sheet!B1:B5",
+      "Data!B1"
+    ],
+    [
+      "formula",
+      "Data!C5",
+      "=SUM('Data:My Sheet'!A8:A10)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "Data"
+      },
+      {
+        "cells": {
+          "A8": "=B5:B$5"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

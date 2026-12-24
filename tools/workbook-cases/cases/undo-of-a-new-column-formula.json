@@ -1,0 +1,47 @@
+{
+  "case": "undo-of-a-new-column-formula",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "undo-of-a-new-column-formula",
+    "property": "undo"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "table-column-formula",
+      "Stock",
+      "Total",
+      "SUM([Qty])"
+    ],
+    [
+      "set",
+      "Data!G2",
+      1
+    ],
+    [
+      "table-column-formula",
+      "Stock",
+      "Total",
+      "SUM(E2:F2)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "G1": "Total"
+        },
+        "name": "Data",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}
