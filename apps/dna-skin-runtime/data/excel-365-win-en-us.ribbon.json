@@ -3018,6 +3018,11 @@
    "kind": "button",
    "command": "classic.pivot-source"
   },
+  "PivotTableOptions": {
+   "kind": "button",
+   "command": "classic.pivot-options",
+   "state": "pivot"
+  },
   "PivotTableFieldSettings": {
    "kind": "button",
    "command": "grid.pivot-field-settings",

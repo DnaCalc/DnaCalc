@@ -4,7 +4,7 @@ use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotTable};
 use calc_host::{CellEdit, HostState, PivotBaseItem, PivotDesign, PivotShowAs, PivotValueChange, PivotValueField};
 use calc_host::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
-use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotFieldSettings, PivotFieldSubtotals, PivotForm, PivotOption, PivotPlace, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
+use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotFieldSettings, PivotFieldSubtotals, PivotForm, PivotOption, PivotPlace, PivotSettings, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
 
 /// The place of the value fields' names in a file's list of row or column fields.
 const VALUES: i32 = -2;
@@ -161,9 +161,29 @@ pub(crate) fn facts(host: &HostState, at: CellKey) -> Option<PivotFacts> {
             ("showRowStripes", PivotOption::BandedRows),
             ("showColStripes", PivotOption::BandedColumns),
         ].into_iter().filter(|(name, _)| matches!(attribute(table, name), Some("1" | "true"))).map(|(_, option)| option).collect(),
+        settings: whole(table),
         fixed: (!table.unsupported.is_empty() || cache.source_type != "worksheet")
             .then(|| "The fields of this PivotTable cannot be moved here.".to_owned()),
     })
+}
+
+/// PivotTable Options.
+fn whole(table: &PivotTable) -> PivotSettings {
+    let held = calc_host::pivot_settings(table);
+    PivotSettings {
+        indent: held.indent,
+        merge_labels: held.merge_labels,
+        filters_across: held.filters_across,
+        filters_per_line: held.filters_per_line,
+        empty: held.empty,
+        error: held.error,
+        row_totals: held.row_totals,
+        column_totals: held.column_totals,
+        several_filters: held.several_filters,
+        custom_lists: held.custom_lists,
+        field_headers: held.field_headers,
+        show_details: held.show_details,
+    }
 }
 
 fn own_name(table: &PivotTable, field: usize) -> Option<&String> {
@@ -251,6 +271,24 @@ pub(crate) fn change(host: &HostState, at: CellKey, change: &PivotEdit) -> Resul
         PivotEdit::SourceText(text) => {
             let records = calc_host::PivotRecords::Named { text: text.clone(), at };
             return calc_host::prepare_pivot_source(host, at, records).map_err(crate::invalid);
+        }
+        PivotEdit::Settings { name, settings } => {
+            let wanted = calc_host::PivotSettings {
+                name: name.clone(),
+                indent: settings.indent,
+                merge_labels: settings.merge_labels,
+                filters_across: settings.filters_across,
+                filters_per_line: settings.filters_per_line,
+                empty: settings.empty.clone(),
+                error: settings.error.clone(),
+                row_totals: settings.row_totals,
+                column_totals: settings.column_totals,
+                several_filters: settings.several_filters,
+                custom_lists: settings.custom_lists,
+                field_headers: settings.field_headers,
+                show_details: settings.show_details,
+            };
+            return calc_host::prepare_pivot_settings(host, at, &wanted).map_err(crate::invalid);
         }
         PivotEdit::Source(source) => {
             return calc_host::prepare_pivot_source(host, at, crate::grid_area(*source)?).map_err(crate::invalid);
