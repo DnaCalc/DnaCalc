@@ -5865,6 +5865,124 @@ End Sub
     }
 }
 
+/// What code and a person did to the controls on a sheet is in the saved file, and in a copy (dc-etcxb).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_save_keeps_the_controls_on_a_sheet() {
+    use calc_host_vba::{Outcome, ProcedureResult};
+    use support::parse_zip;
+    const API: &str = r#"
+Option Explicit
+Public Sub Change()
+    With Sheet1
+        .RunButton.Caption = "Weiter " & ChrW(8364)
+        .RunButton.Enabled = False
+        .Words.Text = "one" & vbCrLf & "t\two" & vbTab & "."
+        .Words.Locked = True
+        .Flag.Value = Null
+        .One.Value = True
+        .Steps.Max = 40
+        .Steps.Value = 30
+        .Bar.Min = -10
+        .Bar.Value = -5
+        .Pick.Value = "fig"
+        .Title.BackColor = vbRed
+    End With
+End Sub
+Public Function Now() As String
+    With Sheet1
+        Now = .RunButton.Caption & "|" & .RunButton.Enabled & "|" & Replace(Replace(.Words.Text, vbCrLf, "/"), vbTab, "+") & "|" & .Words.Locked & "|" _
+            & IsNull(.Flag.Value) & "|" & .One.Value & .Two.Value & "|" & .Steps.Max & " " & .Steps.Value & "|" & .Bar.Value & "|" & .Pick.Value & "|" & .Title.BackColor
+    End With
+End Function
+Public Sub Back()
+    Sheet1.Words.Text = ""
+    Sheet1.Words.Locked = False
+End Sub
+"#;
+    let cells = concat!(
+        r#"<row r="1"><c r="D1" t="inlineStr"><is><t>apple</t></is></c></row>"#,
+        r#"<row r="2"><c r="D2" t="inlineStr"><is><t>pear</t></is></c></row><row r="3"><c r="D3" t="inlineStr"><is><t>fig</t></is></c></row>"#,
+    );
+    let mut bytes = workbook_with_controls("Option Explicit\n", API, cells, &[
+        ("RunButton", "D7053240-CE69-11CD-A777-00DD01143C57", &[], ""),
+        ("Words", "8BD21D10-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Flag", "8BD21D40-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("One", "8BD21D50-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Two", "8BD21D50-EC42-11CE-9E0D-00AA006002F3", &[], ""),
+        ("Steps", "79176FB0-B7F2-11CE-97EF-00AA006D2776", &[], ""),
+        ("Bar", "DFD181E0-5E2F-11CE-A449-00AA004A803D", &[], ""),
+        ("Pick", "8BD21D30-EC42-11CE-9E0D-00AA006002F3", &[], r#"listFillRange="Controls!D1:D3""#),
+        ("Title", "978C9E23-D4B0-11CE-BF2D-00AA003F40D0", &[], ""),
+    ]);
+    let grant = calc_host_vba::ProjectGrant::trust_all("authored controls", calc_macro_security::VbaPolicy::Guarded);
+    let name = "Controls.xlsm";
+    let open = |bytes: &[u8]| {
+        let mut session = opened(bytes, name);
+        let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new())
+            .with_context(calc_vba::LoadContext::default());
+        let project = calc_host_vba::open_file_project(&placement, &grant, &mut session, name, 1_000_000, None).unwrap().unwrap();
+        (session, project)
+    };
+    let states = |bytes: &[u8]| -> Vec<Vec<u8>> { 
+        (1..=9).map(|n| support::d1::part(bytes, &format!("xl/activeX/activeX{n}.bin")).unwrap()).collect()
+    };
+    let changed = "Weiter €|False|one/t\\two+.|True|True|TrueFalse|40 30|-5|fig|255";
+
+    let (mut session, project) = open(&bytes);
+    let run = |project: &std::rc::Rc<calc_host_vba::WorkbookEvents>, session: &mut HostSession, entry: &str| {
+        match project.run_procedure(session, &format!("Api.{entry}"), &[]).outcome {
+            Outcome::Success(ProcedureResult::Text(text)) => text,
+            Outcome::Success(_) => String::new(),
+            other => format!("{other:?}"),
+        }
+    };
+    // Controls that nobody changed stay as the file has them.
+    let mut untouched = Vec::new();
+    run(&project, &mut session, "Now");
+    session.save_copy(&Default::default(), &mut untouched).unwrap();
+    assert_eq!(states(&untouched), states(&bytes));
+
+    assert_eq!(run(&project, &mut session, "Change"), "");
+    assert_eq!(run(&project, &mut session, "Now"), changed);
+    for copy in [true, false] {
+        // A save keeps them with events off too.
+        session.set_workbook_events_enabled(!copy);
+        let mut saved = Vec::new();
+        if copy {
+            session.save_copy(&Default::default(), &mut saved).unwrap();
+        } else {
+            session.save(&Default::default(), &mut saved).unwrap();
+        }
+        // The second option button never changed.
+        assert_eq!(states(&saved)[4], states(&bytes)[4]);
+        let (mut again, project) = open(&saved);
+        assert_eq!(run(&project, &mut again, "Now"), changed, "copy: {copy}");
+        // What the file has is written again as it is.
+        let mut twice = Vec::new();
+        again.save(&Default::default(), &mut twice).unwrap();
+        assert_eq!(states(&twice), states(&saved));
+        if !copy {
+            bytes = saved;
+        }
+    }
+    // A control that is again as it was made has its first state again.
+    let mut saved = Vec::new();
+    run(&project, &mut session, "Back");
+    session.save(&Default::default(), &mut saved).unwrap();
+    let (mut again, project) = open(&saved);
+    assert_eq!(run(&project, &mut again, "Now"), changed.replace("one/t\\two+.|True", "|False"));
+    assert_eq!(parse_zip(&saved).entries.len(), parse_zip(&bytes).entries.len());
+
+    // An edit of the project's code makes the controls again, as they are.
+    assert_eq!(run(&project, &mut again, "Change"), "");
+    calc_host_vba::take_debugger_edit(&mut again, "Api", &format!("{API}Public Sub More()\nEnd Sub\n")).unwrap();
+    let placement = calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new())
+        .with_context(calc_vba::LoadContext::default());
+    let project = calc_host_vba::open_file_project(&placement, &grant, &mut again, name, 1_000_000, None).unwrap().unwrap();
+    assert_eq!(run(&project, &mut again, "Now"), changed);
+}
+
 /// A person's clicks and keys on the controls of a sheet, and how the controls look then (dc-etcxb).
 #[cfg(not(target_arch = "wasm32"))]
 #[test]

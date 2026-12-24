@@ -28,7 +28,7 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   own where there is one, as in Excel, and the AMD model elsewhere. "This machine's" where the library
   cannot use it is refused, never replaced. The choice covers the functions, formulas and workbooks of the
   engine for its life; no file remembers it. `dna_processor` tells which is in use. Every wrapper has it as one
-  optional setting; the COM server has none and stays on the default. The shape is ours and the owner may change it.
+  optional setting; the COM server has it as a property of its application. The shape is ours and the owner may change it.
   Models: docs/design/x87-in-calc-func.md.
 - **C# names** begin with `DnaCalc` for now (`DnaCalcEngine`, `DnaCalcWorkbook`), because `Engine`, `Formula`
   and `Workbook` clash with other libraries; the owner is still choosing between that and `Dna`.
@@ -58,6 +58,11 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   - The program and the library share the class. Where both are registered, `CreateObject` gives the library, in the
     client's process; a client that asks for a local server gets the program. Each keeps what the other needs when
     it is unregistered.
+  - `Application.DnaCalcProcessor` is a property of ours: whose processor's last bits the application calculates. It
+    reads 1 (this machine), 2 (Intel) or 3 (AMD) and also takes 0 for the default, the numbers of
+    `dna_settings.processor`. Setting it calculates every open workbook again, in manual calculation too. The type
+    library does not have it, because that describes Excel's interfaces, so a client reaches it by name:
+    `CreateObject` in a script, `As Object` in VBA. The program's own COM server does not have it yet.
   - `tests/com_client.c` checks all of this from C on Windows, and `examples/loan.vbs` is a script.
 - **JavaScript** (`js/`, trial) is the same three C libraries compiled for `wasm32-unknown-unknown`, with no
   binding generator: `js/library.js` reads and writes `dna_value` in the module's memory, as the Python wrapper

@@ -230,6 +230,8 @@ pub enum SkinIntent {
     SetCalcMode(CalcMode),
     /// Sets `Application.CalculateBeforeSave` (dc-oxh8w.53).
     SetCalculateBeforeSave(bool),
+    /// Calculates under this numeric mode from now on, and every formula again when it is another one.
+    SetNumericMode(calc_doc_model::value::NumericMode),
     /// Sets `Workbook.PrecisionAsDisplayed` to false.
     SetFullPrecision,
     /// Enables `Workbook.PrecisionAsDisplayed` and rounds the workbook's numeric inputs.
@@ -1405,6 +1407,14 @@ impl HostSession {
         self.host.vba_project = Some(project.into());
     }
 
+    /// Sets the state that the next save writes for an ActiveX control, by the part that holds it
+    /// ([`calc_doc::SheetActiveXControl::data_part`]). Like [`Self::set_vba_project`] it makes no revision and no Undo step.
+    pub fn set_active_x_state(&mut self, part: String, state: Vec<u8>) {
+        if self.host.active_x_state(&part) != Some(&state) {
+            Arc::make_mut(&mut self.host.active_x).insert(part, state);
+        }
+    }
+
     /// The number of steps an undo can take back and a redo can commit again.
     pub fn history_depth(&self) -> (usize, usize) {
         (self.history.undo_depth(), self.history.redo_depth())
@@ -1607,6 +1617,7 @@ impl HostSession {
                 "The BeforeSave handler removed the active worksheet",
             ));
         }
+        self.keep_controls();
         let enabled = |sheet| !context.disabled_sheets.contains(&sheet);
         let scope = if !enabled(context.active_sheet) {
             None
@@ -2223,6 +2234,15 @@ impl HostSession {
             }
             SkinIntent::SetCalculateBeforeSave(on) => {
                 self.host.options.calculate_before_save = Some(on);
+                Ok(())
+            }
+            SkinIntent::SetNumericMode(mode) => {
+                if self.host.options.numeric != mode {
+                    self.host.revoke_calculation_handles();
+                    self.host.options.numeric = mode;
+                    calculate_full(&mut self.host);
+                    self.recalculate(&mut receipt);
+                }
                 Ok(())
             }
             SkinIntent::SetDisplayedPrecision => self.set_displayed_precision(&mut receipt),
@@ -3773,6 +3793,7 @@ impl HostSession {
                 .map_err(IntentError::Command)?;
         self.host.loaded = source;
         self.host.vba_project = None;
+        self.host.active_x = Default::default();
         self.host.axis_edits.clear();
         let revision = committed.revision();
         receipt.committed = Some(committed);
@@ -3940,6 +3961,7 @@ impl HostSession {
         if let Some(source) = source {
             self.host.loaded = source;
             self.host.vba_project = None;
+            self.host.active_x = Default::default();
             self.host.axis_edits = axis_edits;
         }
         let revision = committed.revision();

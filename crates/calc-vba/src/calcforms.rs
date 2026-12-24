@@ -29,7 +29,7 @@ use std::{
 
 pub use calcforms_calcvba_adapter::office::{ControlKind, PersistedControl, PersistedPage, SavedForm};
 pub use calcforms_calcvba_adapter::session::FormInput;
-pub use sheet::{SheetControls, read_control as read_sheet_control};
+pub use sheet::{SheetControls, SheetState, read_control as read_sheet_control, write_control as write_sheet_control};
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
 pub use calc_form_drawing::{LetterWidths, PageLetters};
 use calc_form_drawing as drawing;
@@ -753,6 +753,14 @@ pub(crate) fn draw_sheet(
         (None, None) => return None,
     }
     Some((drawing, now.copied))
+}
+
+/// What the controls on the sheet of `module` have for the file. `None` where they were never made.
+pub(crate) fn sheet_states(session: Weak<calcvba_host::OwnedSession>, module: &str) -> Option<Vec<SheetState>> {
+    let session = session.upgrade()?;
+    let args = [Variant::from_string(module)];
+    let answer = call_procedure(&session, sheet::SHEET_CONTROLS_MODULE, sheet::SHEET_CONTROL_STATES, &args)?.ok()?;
+    SheetState::read(&answer.as_bstr()?.to_string())
 }
 
 /// Call a procedure of a project whose own macro may be running. `None` without such a procedure.
