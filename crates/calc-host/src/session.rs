@@ -488,6 +488,13 @@ pub struct SkinMove {
     pub selection: Option<Selection>,
 }
 
+/// PivotTables whose columns are to be fitted, by the names of their package parts, as part of the step with this number.
+struct PivotFit {
+    step: u64,
+    parts: Vec<String>,
+    before: BeforePaste,
+}
+
 /// The workbook before a paste, which Undo brings back when a table took in rows of it in the same step.
 pub struct BeforePaste {
     model: Arc<calc_doc_model::ModelRoot>,
@@ -544,6 +551,9 @@ pub struct HostSession {
     sheet_keys: BTreeSet<crate::SheetKey>,
     /// Formulas that the running command entered under Manual calculation ([`Self::show_entered`]).
     unshown: Vec<CellKey>,
+    /// The PivotTables that the last step laid out and whose columns take the width of their texts: the page that shows
+    /// them measures these.
+    pivot_fit: Option<PivotFit>,
     /// The arrays among them that took the place of another formula, whose value their cell may still show.
     replacing: BTreeSet<CellKey>,
     history: History,
@@ -872,6 +882,7 @@ impl HostSession {
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
+            pivot_fit: None,
             replacing: BTreeSet::new(),
             host,
             history: History::new(UNDO_LIMIT),
@@ -1891,6 +1902,20 @@ impl HostSession {
             self.history.join_last(before.model, before.axis_edits);
         }
         Some(done)
+    }
+
+    /// The cells that decide the column widths of the PivotTables laid out by the last step, by sheet
+    /// (Autofit column widths on update).
+    pub fn pivot_cells_to_fit(&self) -> std::collections::BTreeMap<SheetId, Vec<CellKey>> {
+        let fit = self.pivot_fit.as_ref().filter(|fit| fit.step == self.history.step() && !self.history.macro_running());
+        fit.map(|fit| crate::pivot::fitted_cells(&self.host, &fit.parts)).unwrap_or_default()
+    }
+
+    /// Make the widths just set for [`Self::pivot_cells_to_fit`] part of the step that laid out the PivotTables.
+    pub fn join_pivot_fit(&mut self) {
+        if let Some(fit) = self.pivot_fit.take() && fit.step + 1 == self.history.step() {
+            self.history.join_last(fit.before.model, fit.before.axis_edits);
+        }
     }
 
     /// The workbook as it is now, for [`Self::join_pasted_rows`].
@@ -3780,6 +3805,8 @@ impl HostSession {
             }));
         }
         let taken = crate::history::shown_where(&self.host.engine, &edits);
+        let laid_out = if coordinates.is_empty() { crate::pivot::laid_out(&self.host, &edits) } else { Vec::new() };
+        let earlier = (!laid_out.is_empty()).then(|| self.before_paste());
         self.commit_moves(&edits, &coordinates, None, receipt)?;
         if self.host.calc_mode() == CalcMode::Manual {
             // Without a move, a formula in a cell that had one is another formula.
@@ -3828,6 +3855,13 @@ impl HostSession {
             after: self.shown(),
             taken,
         });
+        if let Some(before) = earlier {
+            let step = self.history.step();
+            match &mut self.pivot_fit {
+                Some(fit) if fit.step == step => fit.parts.extend(laid_out),
+                fit => *fit = Some(PivotFit { step, parts: laid_out, before }),
+            }
+        }
         self.after_commit(receipt, undo_entry);
         Ok(())
     }
@@ -4068,6 +4102,7 @@ impl HostSession {
             ));
         }
         let mut step = self.history.pop_undo().ok_or(IntentError::NothingToUndo)?;
+        self.pivot_fit = None;
         let taken = crate::history::shown_where(&self.host.engine, &step.forward);
         let inverse = match &step.inverse {
             Ok(inverse) => inverse.clone(),

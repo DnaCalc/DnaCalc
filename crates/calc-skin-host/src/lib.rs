@@ -1679,6 +1679,9 @@ impl WorkbookPort for Connection {
                 if let Some(error) = receipt.error {
                     return Err(batch::refusal(error));
                 }
+                if request.changes.iter().all(|change| matches!(change, Change::Model(ModelChange::FitPivotColumns { .. }))) {
+                    state.session_mut().join_pivot_fit();
+                }
                 if let Some(copy) = &prepared.copied {
                     state.session_mut().finish_sheet_copy(copy);
                 }

@@ -12119,6 +12119,78 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
     assert!(faults.is_empty(), "{} of {compared} differ:\n{}", faults.len(), faults.join("\n"));
 }
 
+/// Autofit column widths on update: the texts that decide the widths are told after each change that lays a PivotTable
+/// out, and the widths join its step (Excel 16.0.20625, 25 December 2026).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_pivot_tables_columns_take_the_width_of_their_texts() {
+    use calc_skin::{PivotArrangement, PivotEdit, PivotPlace::Field, PivotSettings, PivotSummary, PivotValue};
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let texts = [["Region", "Product", "Amount"], ["West", "Tea", "2"], ["A region with a long name", "Tea", "5"], ["West", "Milk", "7"]];
+    let entries = texts.iter().zip(1..).flat_map(|(texts, row)| texts.iter().zip(1..).map(move |(text, column)| (row, column, *text)));
+    let mut entries: Vec<_> = entries.map(|(row, column, text)| enter(at(row, column), text)).collect();
+    // A long text under the table doesn't count.
+    entries.push(enter(at(40, 6), "A much longer text than any label of the table has"));
+    connection.commit(batch(1, entries)).unwrap();
+    host.with_session(SelectionCause::Open, |session| {
+        let revision = session.host().revision().get();
+        let source = Area(at(1, 1), at(4, 3)).area().unwrap();
+        assert!(session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::PivotCreate {
+            revision, source, destination: "F5".into(), row: 0, value: 2, subtotal: "sum".into(),
+        })).accepted());
+    });
+    while host.advance() {}
+    let told = || ask(&connection, query::PivotColumnsToFit);
+    let samples = |band| {
+        let columns = told();
+        let [columns] = &columns[..] else { panic!("{columns:?}") };
+        assert_eq!(columns.sheet, sheet);
+        columns.contents.samples.iter().filter(|sample| sample.band == band).map(|sample| (sample.text.clone(), sample.arrow)).collect::<Vec<_>>()
+    };
+    let sequence = std::cell::Cell::new(1);
+    let commit = |change| {
+        sequence.set(sequence.get() + 1);
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        connection.commit(revised(sequence.get(), stamp, change)).unwrap();
+        while host.advance() {}
+    };
+    let width = |column| ask(&connection, query::Geometry { sheet }).columns.iter().find(|band| (band.0..=band.1).contains(&column)).and_then(|band| band.2).map(f64::floor);
+    assert!(samples(6).contains(&("A region with a long name".into(), None)), "{:?}", samples(6));
+    assert!(samples(6).contains(&("Row Labels".into(), Some(16))), "{:?}", samples(6));
+    assert!(samples(6).iter().all(|(text, _)| !text.contains("much longer")));
+
+    // The widths belong to the step that made the table, and are asked for once.
+    commit(ModelChange::FitPivotColumns { sheet, sizes: vec![(6, 23.0), (7, 14.0)] });
+    assert_eq!((width(6), width(7)), (Some(23.0), Some(14.0)));
+    assert_eq!(told(), []);
+    let facts = || ask(&connection, query::PivotAt { at: at(5, 6) });
+    let sum = PivotValue { held: Some(0), field: 2, summary: PivotSummary::Sum, caption: "Sum of Amount".into() };
+    let crossed = PivotArrangement { rows: vec![Field(0)], columns: vec![Field(1)], filters: Vec::new(), values: vec![sum] };
+    commit(ModelChange::ArrangePivot { at: at(5, 6), arrangement: crossed.clone() });
+    assert!(samples(7).contains(&("Column Labels".into(), Some(16))), "{:?}", samples(7));
+    commit(ModelChange::FitPivotColumns { sheet, sizes: vec![(7, 16.0), (8, 5.0), (9, 11.0)] });
+    assert_eq!((width(6), width(7), width(8)), (Some(23.0), Some(16.0), Some(5.0)));
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!((width(7), width(8), facts().unwrap().arrangement.columns), (Some(14.0), None, vec![]));
+    assert_eq!(told(), []);
+    connection.run(Operation::Redo).unwrap();
+    assert_eq!((width(7), width(8), facts().unwrap().arrangement.columns), (Some(16.0), Some(5.0), vec![Field(1)]));
+
+    // A change of the style alone asks again. A change elsewhere, and a table that shall keep its widths, don't.
+    commit(ModelChange::ChangePivot { at: at(5, 6), change: PivotEdit::Style(Some("PivotStyleMedium9".into())) });
+    assert_eq!(told().len(), 1);
+    connection.commit(batch(sequence.get() + 1, vec![enter(at(50, 1), "x")])).unwrap();
+    sequence.set(sequence.get() + 1);
+    assert_eq!(told(), []);
+    let facts = facts().unwrap();
+    assert!(facts.settings.autofit);
+    let settings = PivotSettings { autofit: false, ..facts.settings };
+    commit(ModelChange::ChangePivot { at: at(5, 6), change: PivotEdit::Settings { name: facts.name, settings } });
+    assert_eq!(told(), []);
+}
+
 /// What a new row of the jobs list has of its columns' formats, as in Excel 16.0.20625 (24 December 2026): the format
 /// given to a whole column, and none that the file only shows in the cells.
 #[test]

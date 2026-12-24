@@ -290,6 +290,8 @@ pub struct PivotSettings {
     pub field_headers: bool,
     /// Show Details lists the records behind a value.
     pub show_details: bool,
+    /// Every update gives the table's columns the width of their texts.
+    pub autofit: bool,
 }
 
 impl Default for PivotSettings {
@@ -297,6 +299,7 @@ impl Default for PivotSettings {
         Self {
             indent: 1, merge_labels: false, filters_across: false, filters_per_line: 0, empty: Some(String::new()), error: None, row_totals: true,
             column_totals: true, several_filters: false, custom_lists: true, field_headers: true, show_details: true,
+            autofit: true,
         }
     }
 }

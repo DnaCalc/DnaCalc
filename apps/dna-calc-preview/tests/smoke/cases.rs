@@ -26225,6 +26225,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("dialog")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::WaitWorkbook(Check::Text("[data-cell=E6]", "62")),
+            // Autofit column widths on update: the columns get narrow at once, and one Undo takes back both.
+            Action::ContextClick("[data-cell=C4]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.pivot-options']"),
+            Action::Wait(Check::Rendered("[data-field='pivot-options.autofit']", true)),
+            Action::Click("[data-field='pivot-options.autofit']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Js("a column of small numbers is narrow", "document.querySelector('[data-cell=D5]').getBoundingClientRect().width < 50")),
+            Action::Wait(Check::Js("a column with a button has room for it", "document.querySelector('[data-cell=C5]').getBoundingClientRect().width > 90")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Js("the width is back", "document.querySelector('[data-cell=D5]').getBoundingClientRect().width > 60")),
+            Action::Wait(Check::Js("so is the other one", "document.querySelector('[data-cell=C5]').getBoundingClientRect().width < 80")),
             // Without the last record.
             Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableData.PivotTableEditDataSource"]),
             Action::Wait(Check::Rendered("[data-dialog='pivot-source'][data-dialog-ready='true']", true)),

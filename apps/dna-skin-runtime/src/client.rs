@@ -2316,6 +2316,9 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
     {
         return Ok(());
     }
+    if batch.changes.iter().all(|change| matches!(change, Change::Model(ModelChange::FitPivotColumns { .. }))) {
+        return Ok(());
+    }
     let [Change::Model(change)] = batch.changes.as_slice() else {
         return if batch.changes.iter().any(|change| matches!(change, Change::Model(_))) {
             Err(unsupported())
