@@ -4065,6 +4065,21 @@ fn ets_values_past_the_double_range() {
     exact(call("FORECAST.ETS", vec![n(7.0), swing, times(6), n(2.0)]), w(0x7fb9c84716a61c96));
 }
 
+/// A gap of 2^31 steps or more counts as one step while most gaps are ordinary, and a time so far
+/// away that a step back from it is lost in rounding is #DIV/0! (Excel 16.0.20625, dc-mdn6p.12).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_gaps_of_very_many_steps() {
+    let readings = [10.0, 12.0, 15.0, 14.0, 18.0, 11.0];
+    let forecast = |times: &[f64]| {
+        call("FORECAST.ETS", vec![n(times[times.len() - 1]), col(&readings[..times.len()]), col(times)])
+    };
+    exact(forecast(&[7.0, 14.0, 21.0, 28.0, 7e11]), f64::from_bits(0x4030f807766565cd));
+    exact(forecast(&[2.0, 4.0, 6.0, 8.0, 6e11, 1.2e12]), f64::from_bits(0x402c09d513409c24));
+    error(forecast(&[1.0, 2.0, 3.0, 4.0, 1e18]), Div0);
+    error(forecast(&[1.0, 2.0, 3.0, 1e12, 2e12]), Num);
+}
+
 /// Times past the double range (Excel 16.0.20625, sweep280 fx-fn-pe5-1; A1:A6 = 10, 12, 15, 14, 18,
 /// 21, C7 = ROUND(8E+307*2,-308), C8 = -C7): no comparison orders such a time, its reading shares
 /// the slot of the reading before it (the next one's when first), the other intervals must anchor
