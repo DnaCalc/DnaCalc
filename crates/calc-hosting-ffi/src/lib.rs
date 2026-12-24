@@ -2,6 +2,8 @@
 //! `HostSession`s of one `HostRuntime`, and object model calls are members of `WorkbookAutomation`.
 #![allow(clippy::missing_safety_doc)]
 
+#[cfg(windows)]
+mod com;
 mod value;
 
 use calc_fml::{CallableTable, FormatProfile};

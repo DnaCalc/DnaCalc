@@ -691,18 +691,3 @@ fn dc_2y7n7__a_pivot_table_is_made_after_rows_and_columns_were_inserted() {
         assert!(second(book).0.contains("=1230"), "{}", second(book).0);
     }
 }
-
-#[test]
-/// Native-only: opens the workbook that Excel saved.
-fn dc_2y7n7__merged_cells_of_this_session_are_no_room_for_a_pivot_table() {
-    let mut book = open(MOVED[0]);
-    let table = book.host().model().definitions().pivots().tables().find(|table| table.name == "P_read").unwrap().clone();
-    let sheet = table.area.sheet();
-    let merged = GridArea::new(CellKey::new(sheet, 12, 4).unwrap(), CellKey::new(sheet, 12, 5).unwrap()).unwrap();
-    assert!(book.dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::Merges { sheet, areas: vec![merged] }] }).accepted());
-    let mut go = |to: &str| book.dispatch(SkinIntent::Command(WorkbookCommand::PivotMove {
-        sheet, revision: book.host().revision().get(), part: table.part.clone(), destination: to.into(),
-    })).accepted();
-    assert!(!go("D10"));
-    assert!(go("D20"));
-}

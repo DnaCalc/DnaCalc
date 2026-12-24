@@ -34,11 +34,23 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
 - **VBA** reaches the library through `Declare` (`vba/DnaCalc.bas`), in Excel's VBA, in CalcVBA and in a
   program that CalcVBA compiles. The module stays within what CalcVBA's `Exe` target compiles: no
   `LSet` of records and no ByRef elements. `dna_copy` exists for it.
-- **VBA through a reference** (owner, 2026-12-24: yes): `dnacalc.dll` becomes an in-process COM server from
-  `calc-com-host`, with its type library. Not built. It is activated only as DNA Calc: ProgID
-  `DnaCalc.Application`, our own CLSID, LIBID and type library name. It never registers, answers to or
-  shadows `Excel.Application` or any other Excel key, in PowerShell or elsewhere (owner, 2026-12-24).
-- **PowerShell** (`powershell/DnaCalc`) needs PowerShell 7.6 and stands on the C# wrapper.
+- **COM** (owner, 2026-12-24; dc-nqe35): `dnacalc.dll` is itself an in-process COM server, over
+  `calc-com-host`. `regsvr32 dnacalc.dll` registers it for the current user, for clients of the library's own
+  bitness, and `regsvr32 /u` takes that back; its type library gives VBA's Tools > References and other
+  early-bound clients the object model. It is activated only as DNA Calc: ProgID `DnaCalc.Application` with our
+  own CLSID, never `Excel.Application`, whatever language the client is in. (`Application.Name` stays
+  "Microsoft Excel", as in the program, because code written for Excel compares it.)
+  - Each `CreateObject` makes an application of its own that starts with no workbook, as a started Excel does, and
+    ends when the client lets go of the last object. `calc_host::automation::ProgramAutomation` is that
+    application's object model; it is not tied to COM.
+  - `Workbooks.Open`, `Add`, `Close`, `Workbook.Save`, `SaveAs`, `SaveCopyAs` and `Saved` work, with events. There
+    is no one to ask, so `SaveAs` over an existing file is an error unless `DisplayAlerts` is False. There is no
+    window, so `Visible = True` is an error that says so.
+  - Macros of an opened file run Guarded, and `Application.Run` calls them.
+  - The program and the library share the class. Where both are registered, `CreateObject` gives the library, in the
+    client's process; a client that asks for a local server gets the program. Each keeps what the other needs when
+    it is unregistered.
+  - `tests/com_client.c` checks all of this from C on Windows, and `examples/loan.vbs` is a script.
 - **JavaScript** (`js/`, trial) is the same three C libraries compiled for `wasm32-unknown-unknown`, with no
   binding generator: `js/library.js` reads and writes `dna_value` in the module's memory, as the Python wrapper
   does. The module imports three functions: the clock, the words of a fault, and the call of a program's own
@@ -46,9 +58,10 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   fault ends the module, because WebAssembly cannot unwind. The object model is by name only; Office.js's
   names come later. The `.wasm` files are built, not kept:
   `cargo build --profile web --target wasm32-unknown-unknown -p calc-ffi-functions` and copied to `js/`.
-- **Open:** the COM server in `dnacalc.dll`; a run on real Windows and with the Microsoft compiler, and a
+- **Open:** a run on real Windows and with the Microsoft compiler, and a
   macOS build; Excel's VBA with `DnaCalc.bas`; in the functions library, EDATE and its like refuse an array
-  beside a range; `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
+  beside a range; `Range.Value` refuses a cell with a currency number format, which `=PMT(…)` gives a cell by
+  itself, until Excel is measured (dc-1nbp.6; `Value2` works); `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
   on Linux has no option that names the folder of a `Declare` library (a compiled program does find it).
 - Publishing to PyPI, NuGet, npm, PowerShell Gallery or a GitHub release waits for the owner's yes.
 
