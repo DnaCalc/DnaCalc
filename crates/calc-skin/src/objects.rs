@@ -224,7 +224,7 @@ pub struct DrawingObject {
     /// The place of a top-level object among the sheet's charts and drawings, from the bottom to the top.
     #[serde(default)]
     pub layer: u32,
-    /// A click runs its assigned macro. New in 1.62.
+    /// A click runs its assigned macro. New in 1.63.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_macro: bool,
     /// An ActiveX control that works: the file's macros are on. New in 1.61.
