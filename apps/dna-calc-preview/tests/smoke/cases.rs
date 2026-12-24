@@ -26199,11 +26199,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Click("[data-cell=C3]"),
-            Action::Keys("grid", "12\u{e007}=\u{e013}+1\u{e007}\u{e013}\u{e032}\u{e003}2\u{e007}"),
-            Action::Wait(Check::Text("[data-cell=C4]", "14")),
+            Action::Keys("grid", "12\u{e007}=\u{e013}+1\u{e007}\u{e013}\u{e032}\u{e003}2\u{e007}\u{e008}\u{e015}\u{e000}7\u{e009}\u{e007}\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=C6]", "7")),
             Action::Wait(Check::Value("name-box", "C5")),
         ],
-        checks: &[Check::Text("[data-cell=C3]", "12"), Check::Text("[data-cell=C5]", "")],
+        checks: &[
+            Check::Text("[data-cell=C3]", "12"),
+            Check::Text("[data-cell=C4]", "14"),
+            Check::Text("[data-cell=C5]", "7"),
+        ],
     },
     // The keys after Ctrl+' and Alt+Down did not wait for the copy and the list.
     Case {

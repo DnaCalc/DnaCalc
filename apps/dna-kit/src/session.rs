@@ -1209,7 +1209,7 @@ impl Session {
             calc_skin::SpecialCells::Formulas(_) | calc_skin::SpecialCells::Constants(_)
             | calc_skin::SpecialCells::Notes | calc_skin::SpecialCells::LastCell
             | calc_skin::SpecialCells::Precedents { .. } | calc_skin::SpecialCells::Dependents { .. });
-        self.ask_once(request, move |answer| {
+        self.ask_in_turn(request, move |answer| {
             if self.view() != view || self.mode() != mode
                 || !self.selection().is_some_and(|current| {
                     current.target == selection.target && current.active == selection.active
@@ -2977,7 +2977,10 @@ impl Session {
             // Where there is no workbook yet, a new one or a file can still be asked for.
             let opens = matches!(&resolution, Resolution::Command(command)
                 if matches!(command.as_str(), crate::files::NEW | crate::files::OPEN) && self.awaiting_workbook());
-            if !opens && (matches!(resolution, Resolution::Command(_)) || input.text().is_some()) {
+            // A key like Ctrl+Enter has its command only once the keys before it have begun an entry.
+            let named = matches!(input.key.as_str(), "Enter" | "Tab" | "Escape" | "Backspace" | "Delete" | "Insert" | "Home" | "End"
+                | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" | "F2" | "F4");
+            if !opens && (named || matches!(resolution, Resolution::Command(_)) || input.text().is_some()) {
                 // Alt with a key is no Alt alone.
                 inner.alt_tap.set(false);
                 inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));

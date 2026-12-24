@@ -676,7 +676,7 @@ fn add_selection_query<Q: query::Query>(
     let stamp = session.stamp().ok_or("The worksheet is still loading.")?;
     let view = session.view();
     let selection = session.selection();
-    session.ask_in_turn(request, move |answer| {
+    session.ask_once(request, move |answer| {
         if !session.adding_selection() || session.view() != view || session.mode() != InputMode::Ready
             || session.stamp() != Some(stamp) || session.selection() != selection
         {
