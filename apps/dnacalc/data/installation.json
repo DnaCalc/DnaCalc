@@ -938,7 +938,7 @@
     {"id":"view.classic","args":null,"label":"Show Grid","chords":[{"chord":"Ctrl+Alt+1","layer":"shell"},{"chord":"Alt+Shift+1","layer":"shell"}]},
     {"id":"view.close-companion","args":null,"label":"Close the view beside this one"},
     {"id":"view.companion","args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"label":"Open a view beside this one"},
-    {"id":"view.forms","args":null,"label":"Show Forms maker"},
+    {"id":"view.forms","args":null,"label":"Show App builder"},
     {"id":"view.inspector","args":null,"label":"Show Inspector","chords":[{"chord":"Ctrl+Alt+2","layer":"shell"},{"chord":"Alt+Shift+2","layer":"shell"}]},
     {"id":"view.macro-back","args":null,"label":"Previous view or cell","enabled_when":"!editing","chords":[{"chord":"Alt+ArrowLeft","when":"!editing","layer":"component"}]},
     {"id":"view.map","args":null,"label":"Show Model map","chords":[{"chord":"Ctrl+Alt+4","layer":"shell"},{"chord":"Alt+Shift+4","layer":"shell"}]},

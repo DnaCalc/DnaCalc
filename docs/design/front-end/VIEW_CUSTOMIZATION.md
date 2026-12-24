@@ -168,7 +168,7 @@ Settings written before this have no `changed` and read as "everything as it cam
 Govert, 24 December 2026: "We definitely should think of our views as being flexible about the backing being
 cell/grid based vs defined names based (or a mixture)."
 
-What the contract has (read on 24 Dec; the thread on the story of flexible views tried the engine):
+What the contract had before this work (read on 24 Dec; the thread on the story of flexible views tried the engine):
 
 - The engine calculates a name that has no cell behind it, also when names use each other, and a cell that
   reads it spills. It refuses an array name inside a function that takes one value (dc-b1l).
@@ -184,14 +184,26 @@ Built on 24 Dec 2026 (contract 1.65):
   `complete`), and `source` when the name stands for cells. The answer has the workbook's stamp and a watch on
   it is answered again after an edit or a calculation. A name that is a function is refused. `at` is the cell
   the name is read from, for names with relative references.
-- Found with it: a name whose formula multiplies an array name by another name gives #VALUE! in each element,
-  in a cell too (dc-62ywo). The query shows what the engine calculates, so it shows those errors.
+- `Structure.values` (with `value_count`) lists the visible names that calculate a value and stand for no
+  cell, without value or size, so the Model map and the App builder can offer them. `NamedPort.spill` marks a
+  name that stands for a spill.
+- Contract 1.66: a bound slot of a page may be a defined name that stands for no cell. An anchor on a name
+  already existed (`PresentationChange::Bind` with `SourceRef::Name`). Now a value binding answers
+  `BindingValue::Name` with what the name calculates to, `BoundInput` gives the constant a name is defined as
+  and says it is writable, and `EnterBound` writes the entry back as the name's definition. What reads as a
+  plain number, TRUE or FALSE is that; anything else is the text; a formula typed into an input is refused. A
+  name defined by a formula is shown and never written. A name for one cell is that cell, for reading and
+  writing. The change needs the current revision, like every change to a name.
+- The page draws it (dna-kit page.rs `named_scalar`, editor.rs `mount_name`): one value as text, an array as
+  a small table, an input as a text field. Drawn values have no number format: see point 1 below.
+- Found with it (dc-62ywo): a formula entered in the same change as the name it reads gives #VALUE! and stays
+  so, in a cell and in another name. Entered in separate changes it is right. So a page that sets up several
+  names does it one change per name until that is repaired.
 
 Still proposed, not built:
 
-1. Names without cells in `Structure`, so the Model map and the App builder can list them as inputs and
-   outputs.
-2. A bound slot of a block may name a cell, a range or a defined name. A write to a name's slot is
-   `NameChange::Define` with a constant.
-3. Number format and validation have no place on a name. A block that shows a name holds them in its own
-   properties.
+1. Number format and validation have no place on a name. A block that shows a name holds them in its own
+   properties. Until then an input for a name is a plain text field: no date, no percentage, no list, no
+   slider.
+2. Increment, reset to the opening value, scenarios and the comparison with a baseline work on cells only and
+   refuse a name without a cell.

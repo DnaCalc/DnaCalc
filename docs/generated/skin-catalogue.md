@@ -1035,7 +1035,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `view.classic` | Show Grid | Puts the Classic view on the stage. |  |  |  | Ctrl+Alt+1 (shell), Alt+Shift+1 (shell) |  |  |
 | `view.close-companion` | Close the view beside this one | Closes the view beside the one on the stage. |  |  |  |  |  |  |
 | `view.companion` | Open a view beside this one | Opens the view with the given id beside the one on the stage. | `{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}` |  |  |  |  |  |
-| `view.forms` | Show Forms maker | Puts the Forms maker on the stage. |  |  |  |  |  |  |
+| `view.forms` | Show App builder | Puts the Forms maker on the stage. |  |  |  |  |  |  |
 | `view.inspector` | Show Inspector | Puts the Inspector on the stage. |  |  |  | Ctrl+Alt+2 (shell), Alt+Shift+2 (shell) |  |  |
 | `view.macro-back` | Previous view or cell | Goes back to the view, panel or cell that was there before a macro changed it. |  | !editing |  | Alt+ArrowLeft (component) |  |  |
 | `view.map` | Show Model map | Puts the Model map on the stage. |  |  |  | Ctrl+Alt+4 (shell), Alt+Shift+4 (shell) |  |  |
