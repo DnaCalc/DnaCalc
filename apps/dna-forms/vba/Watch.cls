@@ -12,6 +12,7 @@ Private WithEvents P As MSForms.TabStrip
 Private WithEvents K As CalcFormsExtra.ColorPalette
 Private WithEvents F As CalcFormsExtra.RibbonButton
 Private WithEvents M As CalcFormsExtra.MenuList
+Private WithEvents N As CalcFormsExtra.TreeList
 
 Public Sub OnText(ByVal X As MSForms.TextBox)
     Set T = X
@@ -42,6 +43,9 @@ Public Sub OnStrip(ByVal X As MSForms.TabStrip)
 End Sub
 Public Sub OnMenu(ByVal X As CalcFormsExtra.MenuList)
     Set M = X
+End Sub
+Public Sub OnTree(ByVal X As CalcFormsExtra.TreeList)
+    Set N = X
 End Sub
 Public Sub OnPalette(ByVal X As CalcFormsExtra.ColorPalette)
     Set K = X
@@ -114,4 +118,20 @@ Private Sub M_SubmenuLeft()
 End Sub
 Private Sub M_Leave(ByVal Way As Long)
     Note M.Name, "leave", CStr(Way)
+End Sub
+Private Sub N_Change()
+    Note N.Name, "rows", CStr(N.ListIndex)
+End Sub
+Private Sub N_Check(ByVal Index As Long, ByVal Value As Boolean)
+    Note N.Name, "check", CStr(Index) & "," & IIf(Value, "1", "0")
+End Sub
+' A press on the text is one on the check box.
+Private Sub N_Click(ByVal Index As Long)
+    Dim Value As Boolean
+    If Not IsNull(N.Checked(Index)) Then Value = Not N.Checked(Index) Else Value = True
+    N.Checked(Index) = Value
+    N_Check Index, Value
+End Sub
+Private Sub N_Expand(ByVal Index As Long, ByVal Opened As Boolean)
+    Note N.Name, "expand", CStr(Index) & "," & IIf(Opened, "1", "0")
 End Sub

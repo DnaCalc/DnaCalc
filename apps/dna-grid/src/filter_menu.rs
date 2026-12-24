@@ -1,5 +1,5 @@
 //! The menu of a filter arrow: sort, clear, filter by color, icon or condition, and the list of values (filter_list.rs).
-//! Its entries and its submenus are CalcForms forms; the search field and the list of values are the page's own.
+//! Its entries, its submenus and the list are CalcForms forms of their own.
 
 use super::{
     cell_icons,
@@ -123,7 +123,6 @@ impl Entry {
 }
 
 /// The width of the list of values with its search field, in points.
-const LIST_WIDTH: f64 = 189.;
 
 /// The entries of the menu at `depth`, drawn.
 pub(super) fn draw(session: Session, title: &'static str, depth: usize, entries: Vec<Entry>) -> impl IntoView {
@@ -150,9 +149,9 @@ pub(super) fn draw(session: Session, title: &'static str, depth: usize, entries:
         }).collect());
         let mut form = menu_form::form(title, rows);
         // The first menu is as wide as the list of values below it.
-        if depth == 0 && form.width < LIST_WIDTH {
-            form.width = LIST_WIDTH;
-            form.controls[0].place.w = LIST_WIDTH;
+        if depth == 0 && form.width < filter_list::WIDTH {
+            form.width = filter_list::WIDTH;
+            form.controls[0].place.w = filter_list::WIDTH;
         }
         form
     });
@@ -424,7 +423,7 @@ fn panel_at(depth: usize) -> Option<HtmlElement> {
 }
 
 fn move_focus(panel: &Element, from: Option<&Element>, by: i32) {
-    let places = "[role^=menuitem]:not(:disabled), button:not([role]):not(:disabled):not([tabindex='-1']), input, select";
+    let places = "[role^=menuitem]:not(:disabled), input, select";
     let Ok(list) = panel.query_selector_all(places) else { return };
     let shown = |item: &HtmlElement| item.get_bounding_client_rect().height() > 0.0;
     let items: Vec<HtmlElement> =
@@ -441,30 +440,30 @@ fn move_focus(panel: &Element, from: Option<&Element>, by: i32) {
     let _ = items[next as usize].focus();
 }
 
+/// Takes the keys from the list of values to the first entry of the menu, or to its last.
+pub(super) fn leave_list() -> Callback<bool> {
+    Callback::new(|first| {
+        let entries = panel_at(0).and_then(|panel| panel.query_selector_all("[role^=menuitem]:not(:disabled)").ok());
+        let entry = entries.and_then(|entries| entries.item(if first { 0 } else { entries.length().checked_sub(1)? }));
+        if let Some(entry) = entry.and_then(|entry| entry.dyn_into::<HtmlElement>().ok()) {
+            let _ = entry.focus();
+        }
+    })
+}
+
 /// The keys of the menu. Only the Escape that closes it goes on to the page's own keys.
 pub(super) fn on_key(session: Session, event: &KeyboardEvent) {
     let Some(target) = event.target().and_then(|target| target.dyn_into::<Element>().ok()) else { return };
     let Some(panel) = target.closest("[data-dnacalc]").ok().flatten() else { return };
     let depth: usize = panel.get_attribute("data-depth").and_then(|depth| depth.parse().ok()).unwrap_or(0);
     let open = session.mounted::<Menu>().open;
-    let typing = target.get_attribute("type").as_deref() == Some("search");
     let button = target.tag_name() == "BUTTON";
     let key = event.key();
-    // The button that opens or closes the dates under the year, month or day that has the keys.
-    let toggle = target.closest(".dna-filter-date").ok().flatten()
-        .and_then(|row| row.query_selector("button").ok().flatten())
-        .and_then(|button| button.dyn_into::<HtmlElement>().ok());
     let choosing = target.tag_name() == "SELECT";
     match key.as_str() {
         "ArrowDown" | "ArrowUp" | "ArrowLeft" | "ArrowRight" if choosing => {
             event.stop_propagation();
             return;
-        }
-        "ArrowLeft" | "ArrowRight" if toggle.is_some() => {
-            let open = if key == "ArrowRight" { "false" } else { "true" };
-            if let Some(button) = toggle.filter(|button| button.get_attribute("aria-expanded").as_deref() == Some(open)) {
-                button.click();
-            }
         }
         "Enter" if !button => { let _ = session.command(APPLY_FILTER); }
         "Escape" if depth == 0 => return,
@@ -485,7 +484,7 @@ pub(super) fn on_key(session: Session, event: &KeyboardEvent) {
                 let _ = entry.focus();
             }
         }
-        letter if depth == 0 && !typing && !choosing && !event.ctrl_key() && !event.alt_key() && !event.meta_key()
+        letter if depth == 0 && !choosing && !event.ctrl_key() && !event.alt_key() && !event.meta_key()
             && letter.len() == 1 && letter.as_bytes()[0].is_ascii_alphabetic() =>
         {
             let entry = format!("[data-key='{}']", letter.to_ascii_uppercase());
@@ -550,9 +549,8 @@ pub(super) fn view(session: Session, request: Request, x: i32, y: i32) -> impl I
             on:keydown=move |event| on_key(session, &event)
             style:left=format!("{}px", x.max(0)) style:top=format!("{}px", y.max(0)) style:translate=inside(x.max(0), y.max(0))>
             {draw(session, "AutoFilter", 0, entries)}
-            <div class="dna-filter-choices" on:pointerenter=close_branches>
-                {filter_list::view(menu.draft)}
-                {filter_list::buttons(session, menu.draft)}
+            <div on:pointerenter=close_branches>
+                {filter_list::view(session, menu.draft, leave_list())}
             </div>
         </div>
         {submenus(session, move |branch| match branch {

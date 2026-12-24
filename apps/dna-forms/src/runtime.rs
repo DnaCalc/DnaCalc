@@ -3,7 +3,7 @@
 //! [`Board`] is one form in it. It holds the [`Form`] as CalcForms has it, so that the next one
 //! costs only its differences.
 
-use crate::form::{Arrow, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, MenuRow, Pick, Value};
+use crate::form::{Arrow, Control, Event, FONT, FONT_SIZE, Form, Kind, Look, MenuRow, Pick, TreeRow, Value};
 use calc_form_drawing::PageLetters;
 use calcforms_calcvba_adapter::{extra, office};
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
@@ -336,6 +336,7 @@ impl Board {
                 }
                 Kind::RibbonGroup => ("RibbonGroup", String::new()),
                 Kind::Menu => ("MenuList", String::new()),
+                Kind::Tree => ("TreeList", String::new()),
             };
             let [x, y, w, h] = placed(form, control);
             self.runtime.call(
@@ -389,6 +390,12 @@ impl Board {
     }
 
     fn fill(&self, control: &Control) -> Result<()> {
+        if control.kind == Kind::Tree {
+            let clean = |text: &str| text.replace(['\n', '\t'], " ");
+            let rows: Vec<String> = control.tree.iter()
+                .map(|row| format!("{}\t{}\t{}", row.level, tree_marks(row), clean(&row.text))).collect();
+            return self.runtime.call("SetTree", &[text(&control.id), text(&rows.join("\n"))]).map(drop);
+        }
         if control.kind == Kind::Menu {
             let rows: Vec<String> = control.menu.iter().map(|row| self.menu_line(row)).collect();
             return self.runtime.call("SetMenu", &[text(&control.id), text(&rows.join("\n"))]).map(drop);
@@ -456,6 +463,11 @@ impl Board {
     }
 
     fn set(&self, control: &Control) -> Result<()> {
+        if control.kind == Kind::Tree {
+            let Value::Rows(rows) = &control.value else { return Ok(()) };
+            let row = rows.first().filter(|row| **row < control.tree.len()).map_or(-1, |row| *row as i32);
+            return self.runtime.call("MarkTreeRow", &[text(&control.id), whole(row)]).map(drop);
+        }
         if control.kind == Kind::Menu {
             let Value::Rows(rows) = &control.value else { return Ok(()) };
             let row = rows.first().filter(|row| **row < control.menu.len()).map_or(-1, |row| *row as i32);
@@ -535,8 +547,20 @@ impl Board {
                     self.fill(new)?;
                 }
             }
+            let same_tree = old.tree.len() == new.tree.len()
+                && old.tree.iter().zip(&new.tree).all(|(old, new)| (&old.text, old.level) == (&new.text, new.level));
+            if !same_tree {
+                self.fill(new)?;
+            } else {
+                let changed: Vec<String> = old.tree.iter().zip(&new.tree).enumerate()
+                    .filter(|(_, (old, new))| (old.open, old.checked) != (new.open, new.checked))
+                    .map(|(at, (_, new))| format!("{at}\t{}", tree_marks(new))).collect();
+                if !changed.is_empty() {
+                    self.runtime.call("ChangeTree", &[id(), text(&changed.join("\n"))])?;
+                }
+            }
             // New rows leave no row chosen.
-            if old.value != new.value || old.items != new.items {
+            if old.value != new.value || old.items != new.items || !same_tree {
                 // A text that is chosen as a whole stays so: the person is about to replace it.
                 let whole = line_length(new).is_some() && self.focused()?.as_deref() == Some(&new.id)
                     && self.selection()? == line_length(&old).map(|length| (0, length));
@@ -727,6 +751,18 @@ impl Board {
                 None => Event::Chosen { id, row: item.id.clone() },
             }]);
         }
+        if control.kind == Kind::Tree {
+            let Some(row) = value.parse::<usize>().ok().filter(|row| *row < control.tree.len() && control.enabled) else {
+                return Ok(Vec::new());
+            };
+            let on = control.tree[row].checked != Some(true);
+            self.choose()?;
+            self.form.controls[at].tree[row].checked = Some(on);
+            let line = format!("{row}\t{}", tree_marks(&self.form.controls[at].tree[row]));
+            self.runtime.call("ChangeTree", &[text(id), text(&line)])?;
+            self.runtime.call("Render", &[])?;
+            return Ok(vec![Event::Checked { id: id.into(), row, on }]);
+        }
         let value = match control.kind {
             Kind::Text { .. } | Kind::Combo => Value::Text(value.into()),
             Kind::Palette { .. } => {
@@ -796,6 +832,20 @@ impl Board {
                     events.push(Event::SubmenuLeft { id: id.into() });
                     continue;
                 }
+                "check" | "expand" => {
+                    let [row, now] = rows()[..] else { continue };
+                    let Some(control) = self.form.controls.iter_mut().find(|control| control.id == id) else { continue };
+                    let Some(held) = control.tree.get_mut(row) else { continue };
+                    let (id, now) = (id.to_owned(), now == 1);
+                    events.push(if what == "check" {
+                        held.checked = Some(now);
+                        Event::Checked { id, row, on: now }
+                    } else {
+                        held.open = now;
+                        Event::Expanded { id, row, open: now }
+                    });
+                    continue;
+                }
                 "leave" => {
                     events.push(Event::LeftMenu { id: id.into(), escape: value == "1" });
                     continue;
@@ -842,6 +892,31 @@ impl Board {
         let parts: Vec<f64> = state.split(',').filter_map(|part| part.parse().ok()).collect();
         let [marked, top, width, height] = parts[..] else { return Err("the menu says nothing".into()) };
         Ok(((marked >= 0.0).then_some(marked as usize), top / 100.0, [width / 100.0, height / 100.0]))
+    }
+
+    /// The rows of a tree in view and some around them, for the page's elements.
+    fn tree_rows(&self, control: &Control) -> Result<Vec<serde_json::Value>> {
+        const AROUND: f64 = 50.0 * TREE_ROW;
+        self.choose()?;
+        let state = self.runtime.call("TreeState", &[text(&control.id)])?.as_bstr().map(|text| text.to_string()).unwrap_or_default();
+        let parts: Vec<f64> = state.split(',').filter_map(|part| part.parse().ok()).collect();
+        let [marked, scrolled] = parts[..] else { return Err("the tree says nothing".into()) };
+        let shown = shown_rows(&control.tree);
+        let count = shown.len();
+        let rows = shown.into_iter().enumerate().filter_map(|(place, at)| {
+            let top = TREE_EDGE + place as f64 * TREE_ROW - scrolled / 100.0;
+            if top < -AROUND || top > control.place.h + AROUND {
+                return None;
+            }
+            let row = &control.tree[at];
+            let parent = control.tree.get(at + 1).is_some_and(|next| next.level > row.level);
+            Some(serde_json::json!({
+                "row": at, "name": row.name, "text": row.text, "level": row.level, "checked": row.checked, "marks": row.marks,
+                "open": parent.then_some(row.open), "marked": marked == at as f64, "place": place + 1, "of": count, "top": top,
+                "height": TREE_ROW, "left": TREE_EDGE + row.level as f64 * TREE_INDENT,
+            }))
+        });
+        Ok(rows.collect())
     }
 
     /// Marks a row of a menu: the page's focus came to its element.
@@ -971,6 +1046,9 @@ impl Board {
                 };
                 entry["menu"] = control.menu.iter().enumerate().map(row).collect::<Vec<_>>().into();
             }
+            if control.kind == Kind::Tree {
+                entry["tree"] = self.tree_rows(control)?.into();
+            }
             if control.kind == Kind::Tabs {
                 let widths = control.items.iter().map(|row| text_size(&row.join(" "), control.bold, None).0 + TAB_PADDING);
                 entry["widths"] = widths.collect::<Vec<_>>().into();
@@ -995,6 +1073,35 @@ fn line_length(control: &Control) -> Option<i32> {
 
 /// What CalcForms' tab strip adds to the width of each tab's text.
 const TAB_PADDING: f64 = 9.0;
+
+// The measures of CalcForms' TreeList, in points.
+const TREE_ROW: f64 = 15.0;
+const TREE_EDGE: f64 = 1.5;
+const TREE_INDENT: f64 = 10.5;
+
+/// Whether a row is open and its check, as Host.bas reads them.
+fn tree_marks(row: &TreeRow) -> String {
+    let check = match row.checked {
+        Some(false) => 0,
+        Some(true) => 1,
+        None => 2,
+    };
+    format!("{}\t{check}", u8::from(row.open))
+}
+
+/// The rows that no closed row hides.
+fn shown_rows(rows: &[TreeRow]) -> Vec<usize> {
+    let mut closed = None;
+    let mut shown = Vec::new();
+    for (at, row) in rows.iter().enumerate() {
+        if closed.is_some_and(|level| row.level > level) {
+            continue;
+        }
+        closed = (!row.open).then_some(row.level);
+        shown.push(at);
+    }
+    shown
+}
 
 // The measures of CalcForms' MenuList, in points.
 const MENU_ROW: f64 = 16.5;
@@ -1084,6 +1191,7 @@ fn kind_word(kind: &Kind) -> &'static str {
         Kind::RibbonGroup => "ribbon-group",
         Kind::Hole => "hole",
         Kind::Menu => "menu",
+        Kind::Tree => "tree",
     }
 }
 
@@ -1323,6 +1431,80 @@ mod tests {
         assert_eq!(board.repeat_delay().unwrap(), None);
         let listed = board.described().unwrap();
         assert!(listed[0]["menu"][1]["top"].as_f64().unwrap() < 0.0, "{listed}");
+    }
+
+    #[test]
+    fn a_tree_opens_checks_and_follows_its_owner() {
+        let row = |text: &str, level: usize, open: bool, checked: Option<bool>| TreeRow {
+            name: text.into(), text: text.into(), level, open, checked, marks: Vec::new(),
+        };
+        let tree = Control {
+            tree: vec![row("All", 0, true, None), row("2026", 0, false, Some(true)), row("May", 1, true, Some(true)), row("Nut", 0, true, Some(false))],
+            value: Value::Rows(vec![0]),
+            ..control("tree", Kind::Tree, 0.0, 0.0, 120.0, 63.0)
+        };
+        let mut form = Form { title: "Tree".into(), width: 120.0, height: 63.0, controls: vec![tree] };
+        let mut board = Board::open(&form, Look::default()).unwrap();
+        let shown = |board: &Board| {
+            let rows = board.described().unwrap()[0]["tree"].clone();
+            rows.as_array().unwrap().iter().map(|row| format!("{}@{}", row["text"].as_str().unwrap(), row["top"])).collect::<Vec<_>>().join(" ")
+        };
+        let press = |board: &mut Board, x: i32, y: i32| {
+            let mut events = board.mouse("mousedown", x, y, 1, 0).unwrap();
+            events.extend(board.mouse("mouseup", x, y, 1, 0).unwrap());
+            events
+        };
+        let checked = |row: usize, on: bool| Event::Checked { id: "tree".into(), row, on };
+        let marked = |row: usize| Event::Changed { id: "tree".into(), value: Value::Rows(vec![row]) };
+        assert_eq!(shown(&board), "All@1.5 2026@16.5 Nut@31.5");
+        // The box, the text and the arrow.
+        assert_eq!(press(&mut board, 19, 39), [marked(3), checked(3, true)]);
+        assert_eq!(press(&mut board, 40, 9), [marked(0), checked(0, true)]);
+        assert_eq!(press(&mut board, 7, 24), [Event::Expanded { id: "tree".into(), row: 1, open: true }]);
+        assert_eq!(shown(&board), "All@1.5 2026@16.5 May@31.5 Nut@46.5");
+        // The keys, and the page element.
+        board.key("keydown", 40, 0).unwrap();
+        assert_eq!(board.key("keydown", 32, 0).unwrap(), [checked(1, false)]);
+        assert_eq!(board.key("keydown", 37, 0).unwrap(), [Event::Expanded { id: "tree".into(), row: 1, open: false }]);
+        assert_eq!(board.enter("tree", "3").unwrap(), [checked(3, false)]);
+        // The owner answers with a tick of its own, and then with other rows.
+        form = board.form.clone();
+        form.controls[0].tree[2].checked = Some(false);
+        form.controls[0].tree[1].open = true;
+        board.update(&form, Look::default()).unwrap();
+        assert_eq!(shown(&board), "All@1.5 2026@16.5 May@31.5 Nut@46.5");
+        assert_eq!(press(&mut board, 60, 39), [marked(2), checked(2, true)], "the runtime had it unchecked");
+        form = board.form.clone();
+        form.controls[0].tree = (0..500).map(|at| row(&at.to_string(), 0, true, Some(true))).collect();
+        form.controls[0].value = Value::Rows(vec![400]);
+        board.update(&form, Look::default()).unwrap();
+        let rows = shown(&board);
+        assert!(rows.contains("400@46.5") && !rows.contains("300@"), "{rows}");
+        board.scroll("tree", -3).unwrap();
+        assert!(shown(&board).contains("400@91.5"));
+    }
+
+    /// `cargo test --release -p dna-forms -- --ignored --nocapture time_of`
+    #[test]
+    #[ignore = "a measure, not a test"]
+    fn time_of_a_long_tree() {
+        let row = |at: usize| TreeRow { name: at.to_string(), text: format!("Value {at}"), level: 0, open: true, checked: Some(true), marks: Vec::new() };
+        let tree = Control { tree: (0..10_000).map(row).collect(), ..control("tree", Kind::Tree, 0.0, 0.0, 120.0, 153.0) };
+        let mut form = Form { title: "Tree".into(), width: 120.0, height: 153.0, controls: vec![tree] };
+        let mut time = |what: &str, run: &mut dyn FnMut()| {
+            let start = std::time::Instant::now();
+            run();
+            println!("{what}: {:?}", start.elapsed());
+        };
+        let mut board = None;
+        time("open", &mut || board = Some(Board::open(&form, Look::default()).unwrap()));
+        let mut board = board.unwrap();
+        for row in &mut form.controls[0].tree {
+            row.checked = Some(false);
+        }
+        time("clear every check", &mut || board.update(&form, Look::default()).unwrap());
+        form.controls[0].tree.truncate(5_000);
+        time("half of the rows", &mut || board.update(&form, Look::default()).unwrap());
     }
 
     #[test]

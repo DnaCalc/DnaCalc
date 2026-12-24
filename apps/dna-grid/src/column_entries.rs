@@ -562,9 +562,8 @@ fn pivot_list(
             style:translate=super::filter_menu::inside(x.max(0), y.max(0))>
             {fields.map(|fields| view! { <div class="dna-filter-choices">{fields}</div> })}
             {super::filter_menu::draw(session, "Filter", 0, entries)}
-            <div class="dna-filter-choices" on:pointerenter=close_submenu>
-                {super::filter_list::view(draft)}
-                {super::filter_list::buttons(session, draft)}
+            <div on:pointerenter=close_submenu>
+                {super::filter_list::view(session, draft, super::filter_menu::leave_list())}
             </div>
         </div>
         {submenus}

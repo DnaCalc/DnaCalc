@@ -82,6 +82,11 @@
         // The runtime scrolls the rows, and places the elements anew.
         node.addEventListener("scroll", function () { node.scrollTop = 0; });
       }
+      if (kind === "tree") {
+        node.setAttribute("role", "tree");
+        node.style.overflow = "hidden";
+        node.addEventListener("scroll", function () { node.scrollTop = 0; });
+      }
       if (kind === "spin") { node.setAttribute("role", "presentation"); }
       if (writes) { node.autocomplete = "off"; node.spellcheck = false; }
       node.addEventListener("focus", function () {
@@ -175,6 +180,8 @@
         });
       } else if (kind === "menu") {
         menu(node, control);
+      } else if (kind === "tree") {
+        tree(entry, control);
       } else if (kind === "spin") {
         parts(node, 2, "button").forEach(function (arrow, at) {
           arrow.type = "button";
@@ -211,6 +218,43 @@
         mark(row, "aria-keyshortcuts", now.shortcut || null);
         (now.marks || []).forEach(function (pair) { mark(row, pair[0], pair[1]); });
         words(row, now.caption || "");
+        if (now.marked) { marked = id; }
+      });
+      mark(node, "aria-activedescendant", marked);
+    }
+
+    // Each row is a label with its check box and, over its arrow, a button. The rows far out of view have none.
+    function tree(entry, control) {
+      var node = entry.node, marked = null;
+      parts(node, control.tree.length, "label").forEach(function (row, at) {
+        var now = control.tree[at], id = group + "-" + control.name + "-" + now.row;
+        if (!row.firstChild) { row.append(document.createElement("input"), document.createElement("span"), document.createElement("button")); }
+        var check = row.children[0], arrow = row.children[2];
+        row.style.position = check.style.position = arrow.style.position = "absolute";
+        box(arrow, now.left, 0, 11.25, now.height);
+        arrow.type = "button";
+        arrow.tabIndex = -1;
+        arrow.hidden = now.open === null;
+        mark(arrow, "aria-label", now.open ? "Close" : "Open");
+        box(row, 0, now.top, control.place[2], now.height);
+        box(check, now.left + 11.25, 0, 13.5, now.height);
+        style(check, { margin: "0" });
+        mark(row, "id", id);
+        mark(row, "role", "treeitem");
+        mark(row, "aria-level", now.level + 1);
+        mark(row, "aria-posinset", now.place);
+        mark(row, "aria-setsize", now.of);
+        mark(row, "aria-expanded", now.open === null ? null : String(now.open));
+        mark(row, "aria-checked", now.checked === null ? "mixed" : String(now.checked));
+        check.type = "checkbox";
+        check.tabIndex = -1;
+        check.onfocus = function () { node.focus({ preventScroll: true }); };
+        mark(check, "value", now.name);
+        mark(check, "data-row", now.row);
+        check.checked = now.checked === true;
+        check.indeterminate = now.checked === null;
+        words(row.children[1], now.text);
+        row.rowMarks = attributes(check, now.marks, row.rowMarks);
         if (now.marked) { marked = id; }
       });
       mark(node, "aria-activedescendant", marked);
@@ -333,6 +377,13 @@
       if (quiet && event.target.matches("input") && !event.target.disabled) { focus(); }
       window.addEventListener("mouseup", up, true);
     });
+    // A screen reader's own way to press a control. It chooses a list's row without a press, by `change`.
+    function pressOn(element) {
+      var place = element.getBoundingClientRect(), corner = canvas.getBoundingClientRect();
+      var x = Math.round((place.left - corner.left + Math.min(place.width / 2, 8)) / ZOOM);
+      var y = Math.round((place.top - corner.top + place.height / 2) / ZOOM);
+      ["mousedown", "mouseup"].forEach(function (kind) { send(["mouse", kind, x, y, 1, 0].join("\t")); });
+    }
     layer.addEventListener("click", function (event) {
       // The native element must not change by itself: it says what the runtime says.
       event.preventDefault();
@@ -340,16 +391,16 @@
       var entry = node && shown.get(node.getAttribute("data-control"));
       var tab = event.target.closest("[role=tab]");
       var row = event.target.closest("[role=menu] > button");
-      if (row) {
+      var branch = event.target.closest("[role=treeitem]");
+      if (branch) {
+        if (!pressed && event.target.matches("button")) { pressOn(event.target); }
+        else if (!pressed) { send("set\t" + entry.control.name + "\t" + branch.firstChild.getAttribute("data-row")); }
+      } else if (row) {
         if (!pressed) { send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(row)); }
       } else if (tab) {
         send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(tab));
       } else if (!pressed && entry && entry.control.enabled && event.target.matches("button, [type=checkbox], [type=radio]")) {
-        // A screen reader's own way to press a control. It chooses a list's row without a press, by `change`.
-        var place = event.target.getBoundingClientRect(), corner = canvas.getBoundingClientRect();
-        var x = Math.round((place.left - corner.left + Math.min(place.width / 2, 8)) / ZOOM);
-        var y = Math.round((place.top - corner.top + place.height / 2) / ZOOM);
-        ["mousedown", "mouseup"].forEach(function (kind) { send(["mouse", kind, x, y, 1, 0].join("\t")); });
+        pressOn(event.target);
       }
       pressed = false;
       setTimeout(function () { describe(latest); }, 0);

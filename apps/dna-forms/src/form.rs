@@ -53,6 +53,8 @@ pub struct Control {
     pub arrow_marks: Vec<(String, String)>,
     /// The rows of a [`Kind::Menu`].
     pub menu: Vec<MenuRow>,
+    /// The rows of a [`Kind::Tree`].
+    pub tree: Vec<TreeRow>,
 }
 
 impl Control {
@@ -76,6 +78,7 @@ impl Control {
             marks: Vec::new(),
             arrow_marks: Vec::new(),
             menu: Vec::new(),
+            tree: Vec::new(),
         }
     }
 }
@@ -119,6 +122,23 @@ pub enum Kind {
     /// do not fit scroll. Its value is the row that is marked at first. The owner opens the submenus, each a
     /// form of its own.
     Menu,
+    /// Rows under rows that open and close, in [`Control::tree`], each with a check box. Its value is the marked row.
+    Tree,
+}
+
+/// One row of a [`Kind::Tree`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeRow {
+    /// The value of its page element.
+    pub name: String,
+    pub text: String,
+    /// 0 for the outermost rows. A row belongs to the last row before it with a lower level.
+    pub level: usize,
+    pub open: bool,
+    /// `None` where only some of the rows below it are checked. That is the owner's to say.
+    pub checked: Option<bool>,
+    /// Attributes of the page element that stands for the row.
+    pub marks: Vec<(String, String)>,
 }
 
 /// One row of a [`Kind::Menu`].
@@ -235,6 +255,10 @@ pub enum Event {
     Submenu { id: String, row: String, top: f64, by_pointer: bool },
     /// The mark went to another row while a submenu was open: it closes.
     SubmenuLeft { id: String },
+    /// The check box of a [`Kind::Tree`]'s row was changed.
+    Checked { id: String, row: usize, on: bool },
+    /// A row of a [`Kind::Tree`] was opened or closed.
+    Expanded { id: String, row: usize, open: bool },
     /// Escape, or the Left key, which goes back only from a submenu.
     LeftMenu { id: String, escape: bool },
 }

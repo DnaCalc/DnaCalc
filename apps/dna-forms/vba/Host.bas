@@ -68,7 +68,7 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
     Dim Drop As MSForms.ComboBox, Arrows As MSForms.SpinButton, Strip As MSForms.TabStrip, Group As MSForms.Frame
     Dim Own As Object, Palette As CalcFormsExtra.ColorPalette, Words() As String
     Dim Part As CalcFormsExtra.RibbonGroup, Face As CalcFormsExtra.RibbonButton
-    Dim Menu As CalcFormsExtra.MenuList
+    Dim Menu As CalcFormsExtra.MenuList, Tree As CalcFormsExtra.TreeList
     Glyph = Kind
     If Kind = "Drop" Then Glyph = "ComboBox"
     If Kind = "ColorPalette" Then
@@ -87,6 +87,11 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Set Menu = New CalcFormsExtra.MenuList
         mForm.Controls.AddControl Menu, Name
         Set Made = Menu
+    ElseIf Kind = "TreeList" Then
+        Set Tree = New CalcFormsExtra.TreeList
+        Tree.CheckBoxes = True
+        mForm.Controls.AddControl Tree, Name
+        Set Made = Tree
     Else
         Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
     End If
@@ -187,6 +192,8 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             Group.Caption = Caption
         Case "MenuList"
             Watcher.OnMenu Menu
+        Case "TreeList"
+            Watcher.OnTree Tree
     End Select
     Place Name, L, T, W, H
     mWatches.Add Watcher
@@ -342,6 +349,13 @@ Public Sub Scroll(ByVal Name As String, ByVal Rows As Long)
         Dim Menu As CalcFormsExtra.MenuList
         Set Menu = X
         Menu.ScrollTop = Menu.ScrollTop + Rows * 16.5
+        mForm.Render 96, 96
+        Exit Sub
+    End If
+    If TypeOf X Is CalcFormsExtra.TreeList Then
+        Dim Tree As CalcFormsExtra.TreeList
+        Set Tree = X
+        Tree.ScrollTop = Tree.ScrollTop + Rows * Tree.RowHeight
         mForm.Render 96, 96
         Exit Sub
     End If
@@ -518,4 +532,53 @@ Public Function MenuState(ByVal Name As String) As String
     Set Menu = mForm.ControlByName(Name)
     MenuState = CStr(Menu.ListIndex) & "," & CStr(CLng(Menu.ScrollTop * 100)) & "," & _
         CStr(CLng(Menu.BestWidth * 100)) & "," & CStr(CLng(Menu.BestHeight * 100))
+End Function
+
+' --- Trees ---
+' One line for each row: its level, 1 when it is open, its check (1, 0, or 2 for some of the rows below) and its text.
+Public Sub SetTree(ByVal Name As String, ByVal Items As String)
+    Dim Tree As CalcFormsExtra.TreeList, Rows() As String, Cells() As String, R As Long
+    Set Tree = mForm.ControlByName(Name)
+    mSetting = True
+    Tree.Clear
+    Rows = Split(Items, vbLf)
+    For R = 0 To UBound(Rows)
+        Cells = Split(Rows(R), vbTab)
+        Tree.AddItem Cells(3), CLng(Cells(0))
+        SetTreeRow Tree, R, Cells(1), Cells(2)
+    Next R
+    mSetting = False
+End Sub
+
+Private Sub SetTreeRow(ByVal Tree As CalcFormsExtra.TreeList, ByVal Row As Long, ByVal Opened As String, ByVal Check As String)
+    If Tree.Expanded(Row) <> (Opened = "1") Then Tree.Expanded(Row) = (Opened = "1")
+    If Check = "2" Then Tree.Checked(Row) = Null Else Tree.Checked(Row) = (Check = "1")
+End Sub
+
+' One line for each row that changed: its number, whether it is open, and its check.
+Public Sub ChangeTree(ByVal Name As String, ByVal Items As String)
+    Dim Tree As CalcFormsExtra.TreeList, Rows() As String, Cells() As String, R As Long
+    Set Tree = mForm.ControlByName(Name)
+    mSetting = True
+    Rows = Split(Items, vbLf)
+    For R = 0 To UBound(Rows)
+        Cells = Split(Rows(R), vbTab)
+        SetTreeRow Tree, CLng(Cells(0)), Cells(1), Cells(2)
+    Next R
+    mSetting = False
+End Sub
+
+Public Sub MarkTreeRow(ByVal Name As String, ByVal Row As Long)
+    Dim Tree As CalcFormsExtra.TreeList
+    Set Tree = mForm.ControlByName(Name)
+    mSetting = True
+    If Tree.ListIndex <> Row Then Tree.ListIndex = Row
+    mSetting = False
+End Sub
+
+' The marked row, and how far the rows are scrolled in hundredths of a point.
+Public Function TreeState(ByVal Name As String) As String
+    Dim Tree As CalcFormsExtra.TreeList
+    Set Tree = mForm.ControlByName(Name)
+    TreeState = CStr(Tree.ListIndex) & "," & CStr(CLng(Tree.ScrollTop * 100))
 End Function
