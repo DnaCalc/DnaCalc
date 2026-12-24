@@ -187,6 +187,7 @@ fn beside_frozen(first: Key, at: Key, (rows, columns): (u32, u32)) -> Key {
 /// `at` is to be shown: a window scrolled to elsewhere on its sheet no longer stays, also when it was scrolled
 /// there while `at` was the active cell.
 pub(super) fn release(session: Session, at: Key) {
+    wheel::stop(session);
     let model = session.mounted::<Paging>();
     let elsewhere = |page: Option<Page>| page.is_some_and(|page| (page.area.0.0, page.area.0.1) == (at.0, at.1)
         && !shows(session, page.area, at));
@@ -416,6 +417,7 @@ pub(super) fn scroll_band(session: Session, direction: Direction) -> Result<(), 
 }
 
 fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: bool) -> Result<(), String> {
+    wheel::stop(session);
     let at = session.active().ok_or("Select a worksheet cell first.")?;
     let workbook = session
         .stamp()
@@ -943,6 +945,7 @@ pub(super) fn first_band(session: Session, rows: bool) -> Option<String> {
 
 /// A scroll bar moved to `offset` on its axis: the window there is drawn.
 pub(super) fn scroll_to(session: Session, rows: bool, offset: f64) {
+    wheel::stop(session);
     let Some(position) = Position::read(session) else { return };
     let current = (position.columns.offset, position.rows.offset);
     let target = if rows { (current.0, offset) } else { (offset, current.1) };
