@@ -182,10 +182,6 @@ pub struct ProjectReferences {
     pub(crate) types_only: std::sync::Arc<crate::typelib_table::TypeLibraryTable>,
 }
 impl ProjectReferences {
-    /// Whether a worksheet's ActiveX controls use the MSForms type library.
-    pub fn has_worksheet_controls(&self) -> bool {
-        !self.worksheet_controls.is_empty()
-    }
     pub fn none() -> Self {
         Self::default()
     }
