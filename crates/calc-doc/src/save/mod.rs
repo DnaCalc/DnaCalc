@@ -130,6 +130,8 @@ pub(crate) struct Edited {
     /// The formula cells the next calculation takes ([`DocumentSnapshot::with_calculated_again`]); `None` keeps the
     /// marks the file has.
     again: Option<BTreeSet<CellKey>>,
+    /// The numbers among the names of charts, as their cells show them ([`DocumentSnapshot::with_shown_chart_names`]).
+    shown_names: BTreeMap<CellKey, String>,
     /// `calcPr` settings an edit changed: (calcOnSave, fullPrecision), each `None` where the file's stands.
     calc_overrides: (Option<bool>, Option<bool>),
     pivot_outputs: Arc<BTreeMap<CellKey, calc_doc_model::value::CalcValue>>,
@@ -197,6 +199,7 @@ impl DocumentSnapshot {
                 sheet_rewriter: None,
                 cache_state: None,
                 again: None,
+                shown_names: BTreeMap::new(),
                 calc_overrides: (None, None),
                 pivot_outputs: Default::default(),
                 custom_xml: Vec::new(),
@@ -273,6 +276,15 @@ impl DocumentSnapshot {
     pub fn with_calculated_again(mut self, cells: BTreeSet<CellKey>) -> Self {
         if let Some(edit) = self.edit.as_mut() {
             edit.again = Some(cells);
+        }
+        self
+    }
+
+    /// The numbers that stand among the texts that name a chart's points, as their cells show them: the chart's part holds
+    /// those texts. Without one the names in the part stay as the file has them.
+    pub fn with_shown_chart_names(mut self, names: BTreeMap<CellKey, String>) -> Self {
+        if let Some(edit) = self.edit.as_mut() {
+            edit.shown_names = names;
         }
         self
     }
