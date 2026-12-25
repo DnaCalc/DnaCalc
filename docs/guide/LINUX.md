@@ -103,15 +103,16 @@ For one run, or from a script: `dna-calc --addin Tools.xlam --macros guarded`.
 
 ### Your first add-in, in JavaScript
 
-An Office Add-in needs no compiler. Make a folder with these four files; they are also in [linux/first-addin](linux/first-addin), and the app's package puts them in
+An Office Add-in needs no compiler. Make a folder with these five files; they are also in [linux/first-addin](linux/first-addin), and the app's package puts them in
 `/usr/share/dna-calc/first-addin`.
 
 | File | What it holds |
 |---|---|
-| [`manifest.xml`](linux/first-addin/manifest.xml) | the add-in's name, the namespace `FIRST` and the names of the other files |
+| [`manifest.xml`](linux/first-addin/manifest.xml) | the add-in's name, the namespace `FIRST`, its button on the ribbon and the names of the other files |
 | [`functions.json`](linux/first-addin/functions.json) | each function's name, parameters and options |
 | [`functions.js`](linux/first-addin/functions.js) | the functions |
 | [`pane.html`](linux/first-addin/pane.html) | the task pane: a page that uses `Excel.run` |
+| [`icon.png`](linux/first-addin/icon.png) | the button's picture |
 
 The names in the manifest are relative to its folder, so no web server is needed. A manifest made for Excel, whose names are
 `https://localhost:3000/...`, loads too: each address is looked up by its path beside the manifest.
@@ -120,10 +121,10 @@ The names in the manifest are relative to its folder, so no web server is needed
 dna-calc --addin docs/guide/linux/first-addin/manifest.xml --macros guarded
 ```
 
-Type `=FIRST.GROSS(100)` and it shows 115. Type `=FIRST.CLOCK()` and it counts the seconds. The pane opens beside the sheet;
-choose an empty cell and press **Fill**. Edit a file, then start again to see the change.
+Type `=FIRST.GROSS(100)` and it shows 115. Type `=FIRST.CLOCK()` and it counts the seconds. Press **Prices** at the
+end of the Home tab and the pane opens beside the sheet; choose an empty cell and press **Fill**. Edit a file, then start again to see the change.
 
-To give it to somebody, put the four files in one archive (`zip first-addin.zip manifest.xml functions.json functions.js pane.html`).
+To give it to somebody, put the five files in one archive (`zip first-addin.zip manifest.xml functions.json functions.js pane.html icon.png`).
 They choose the archive in the Add-ins window. The same files load in Excel by the usual way for Office Add-ins, from a web server.
 
 A function may return a value, an array, a Promise, or stream values. What `Excel.run` offers is listed member by member in
