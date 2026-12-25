@@ -1,0 +1,24 @@
+<Project>
+  <!-- Import this in an add-in's project for its build without Windows. It references the library, and leaves out of
+       the .resx files the pictures and other objects of Windows, which no other system can read: a Designer file that
+       asks for one gets null. -->
+  <PropertyGroup>
+    <DnaCalcFormsResx>&lt;xsl:stylesheet version='1.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform'&gt;&lt;xsl:template match='@*|node()'&gt;&lt;xsl:copy&gt;&lt;xsl:apply-templates select='@*|node()'/&gt;&lt;/xsl:copy&gt;&lt;/xsl:template&gt;&lt;xsl:template match='data[@type or @mimetype]|assembly|metadata'/&gt;&lt;/xsl:stylesheet&gt;</DnaCalcFormsResx>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DnaCalcFormsReference)' != 'false'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)DnaCalc.Forms.csproj" />
+  </ItemGroup>
+  <!-- After the build has named the resources, which it does from the class beside each file. -->
+  <Target Name="DnaCalcFormsResources" AfterTargets="PrepareResourceNames">
+    <ItemGroup>
+      <_DnaCalcResx Include="@(EmbeddedResource)" Condition="'%(Extension)' == '.resx'" />
+      <_DnaCalcResxOut Include="@(_DnaCalcResx->'$(IntermediateOutputPath)forms/%(RelativeDir)%(Filename).resx')" />
+    </ItemGroup>
+    <MakeDir Directories="@(_DnaCalcResxOut->'%(RootDir)%(Directory)')" />
+    <XslTransformation Condition="'@(_DnaCalcResx)' != ''" XslContent="$(DnaCalcFormsResx)" XmlInputPaths="@(_DnaCalcResx)" OutputPaths="@(_DnaCalcResxOut)" />
+    <ItemGroup>
+      <EmbeddedResource Remove="@(_DnaCalcResx)" />
+      <EmbeddedResource Include="@(_DnaCalcResxOut)" />
+    </ItemGroup>
+  </Target>
+</Project>
