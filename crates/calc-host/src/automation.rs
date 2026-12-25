@@ -714,6 +714,14 @@ impl WorkbookAutomation {
         })
     }
 
+    /// Tell `events` that this workbook is open now: Excel's `WorkbookOpen` for a file, and `NewWorkbook` for one that has none.
+    pub fn announce(self: &Rc<Self>, session: &mut HostSession, events: &dyn EventSource) -> Result<(), AutoError> {
+        let event = if session.file_full_name().contains(['/', '\\']) { "WorkbookOpen" } else { "NewWorkbook" };
+        self.with_event_session(session, false, || {
+            events.raise(&self.application(), "AppEvents", event, &[AutoValue::Object(self.workbook_object()?)])
+        })
+    }
+
     /// Forward this workbook's ordinary session events to the application's VBA subscribers.
     pub fn application_event_source(self: &Rc<Self>) -> Rc<dyn WorkbookEventObserver> {
         Rc::new(ApplicationEventSource(self.clone()))
@@ -2351,6 +2359,81 @@ pub struct AutomationObserver {
     events: Rc<dyn EventSource>,
 }
 impl AutomationObserver {
+    /// An event of the workbook: `name` on the workbook, and `whole`, with the workbook first, on the Application.
+    fn book_event(
+        &self,
+        session: &mut HostSession,
+        name: &str,
+        whole: &str,
+        args: impl FnOnce(&Rc<WorkbookAutomation>) -> Result<Vec<AutoValue>, AutoError>,
+        mut cancel: Option<&mut bool>,
+    ) -> Result<(), String> {
+        let events_enabled = session.workbook_events_switch();
+        let mut raise = |source: &ObjectRef, interface, event, args: &[AutoValue]| match cancel.as_deref_mut() {
+            Some(cancel) => self.events.raise_with_cancel(source, interface, event, args, cancel),
+            None => self.events.raise(source, interface, event, args),
+        };
+        self.model
+            .with_event_session(session, false, || {
+                let workbook = self.model.workbook_object()?;
+                let mut args = args(&self.model)?;
+                let document = raise(&workbook, "WorkbookEvents", name, &args);
+                if !events_enabled.get() {
+                    return document;
+                }
+                args.insert(0, AutoValue::Object(workbook));
+                document.and(raise(&self.model.application(), "AppEvents", whole, &args))
+            })
+            .map_err(|error: AutoError| error.description())
+    }
+
+    /// A sheet that became the active one, or was it until now.
+    fn sheet_shown(&self, session: &mut HostSession, sheet: SheetId, own: &str, whole: &str) -> Result<(), String> {
+        let events_enabled = session.workbook_events_switch();
+        self.model
+            .with_event_session(session, false, || {
+                // A chart sheet has events of another interface.
+                let mut told = match self.model.worksheet_object(sheet) {
+                    Ok(worksheet) if self.model.sheet_object(sheet)? == worksheet => self.events.raise(&worksheet, "DocEvents", own, &[]),
+                    _ => Ok(()),
+                };
+                let args = [AutoValue::Object(self.model.sheet_object(sheet)?)];
+                for (source, interface) in [(self.model.workbook_object()?, "WorkbookEvents"), (self.model.application(), "AppEvents")] {
+                    if events_enabled.get() {
+                        told = told.and(self.events.raise(&source, interface, whole, &args));
+                    }
+                }
+                told
+            })
+            .map_err(|error: AutoError| error.description())
+    }
+
+    fn before_double_click(&self, session: &mut HostSession, at: CellKey, cancel: &mut bool) -> Result<(), String> {
+        let sheet = at.sheet();
+        let target = ReferenceLike::from_areas(vec![GridArea::cell(at)]).map_err(|error| error.to_string())?;
+        self.model.context_changed(session);
+        let sources = || Ok::<_, AutoError>([
+            (self.model.worksheet_object(sheet)?, "DocEvents", "BeforeDoubleClick"),
+            (self.model.workbook_object()?, "WorkbookEvents", "SheetBeforeDoubleClick"),
+            (self.model.application(), "AppEvents", "SheetBeforeDoubleClick"),
+        ]);
+        let mut told = Ok(());
+        for (source, interface, event) in sources().map_err(|error| error.description())? {
+            if !session.workbook_events_enabled() {
+                break;
+            }
+            let raised = self.model.acquire_event_range(session, &target).and_then(|range| {
+                let mut args = vec![AutoValue::Object(range)];
+                if interface != "DocEvents" {
+                    args.insert(0, AutoValue::Object(self.model.worksheet_object(sheet)?));
+                }
+                self.model.with_event_session(session, false, || self.events.raise_with_cancel(&source, interface, event, &args, cancel))
+            });
+            told = told.and(raised);
+        }
+        told.map_err(|error| error.description())
+    }
+
     fn before_close(&self, session: &mut HostSession, cancel: &mut bool) -> Result<(), String> {
         let events_enabled = session.workbook_events_switch();
         self.model
@@ -2462,7 +2545,18 @@ impl WorkbookEventObserver for AutomationObserver {
         let (window, active) = match *event {
             crate::DocumentEvent::WindowActivation { window, active } => (window, active),
             crate::DocumentEvent::BeforeClose => return self.before_close(session, cancel),
-            _ => return Ok(()),
+            crate::DocumentEvent::BeforePrint => {
+                return self.book_event(session, "BeforePrint", "WorkbookBeforePrint", |_| Ok(Vec::new()), Some(cancel));
+            }
+            crate::DocumentEvent::AfterSave { success } => {
+                return self.book_event(session, "AfterSave", "WorkbookAfterSave", |_| Ok(vec![AutoValue::Bool(success)]), None);
+            }
+            crate::DocumentEvent::NewSheet { sheet } => {
+                return self.book_event(session, "NewSheet", "WorkbookNewSheet", |model| Ok(vec![AutoValue::Object(model.sheet_object(sheet)?)]), None);
+            }
+            crate::DocumentEvent::SheetActivate { sheet } => return self.sheet_shown(session, sheet, "Activate", "SheetActivate"),
+            crate::DocumentEvent::SheetDeactivate { sheet } => return self.sheet_shown(session, sheet, "Deactivate", "SheetDeactivate"),
+            crate::DocumentEvent::BeforeDoubleClick { at } => return self.before_double_click(session, at, cancel),
         };
         let name = if active { "WindowActivate" } else { "WindowDeactivate" };
         let events_enabled = session.workbook_events_switch();

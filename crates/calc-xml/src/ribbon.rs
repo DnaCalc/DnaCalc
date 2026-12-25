@@ -237,6 +237,17 @@ fn attributes(attributes: Vec<crate::XmlAttribute>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What a page shows in place of a control that it has no drawing of. Its attributes and callbacks are the same.
+fn shown_as(name: &str) -> Option<RibbonKind> {
+    Some(match name {
+        "gallery" => RibbonKind::DropDown,
+        // A label has no onAction, and a button without one does nothing.
+        "labelControl" => RibbonKind::Button,
+        "buttonGroup" | "dialogBoxLauncher" => RibbonKind::Box,
+        _ => return None,
+    })
+}
+
 fn read_children(
     reader: &mut XmlReader<'_>,
     namespace: &str,
@@ -247,7 +258,7 @@ fn read_children(
     loop {
         match reader.next_event().map_err(|why| why.to_string())? {
             Some(XmlEvent::Start(element)) => {
-                let kind = RibbonKind::parse(&element.name.local);
+                let kind = RibbonKind::parse(&element.name.local).or_else(|| shown_as(&element.name.local));
                 if let Some(kind) = kind
                     && element.name.namespace.as_deref() == Some(namespace)
                     && parent.accepts(kind)

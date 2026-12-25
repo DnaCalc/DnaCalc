@@ -304,10 +304,20 @@ mod office {
         assert!(page.shown(1).contains("#NAME?"), "{}", page.shown(1));
     }
 
-    /// What the host sent the page's surfaces since.
+    thread_local! {
+        /// The surfaces that hold the add-in's buttons on the ribbon.
+        static RIBBON: std::cell::RefCell<Vec<calc_skin::SurfaceId>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// What the host sent the page's surfaces since, without the add-in's buttons on the ribbon.
     fn told(page: &Page) -> Vec<SurfaceMessage> {
         let packets = page.port.next_packets().unwrap();
         packets.into_iter().filter_map(|packet| match packet.envelope.message {
+            Message::Surface(SurfaceMessage::Open(SurfaceRequest { id, body: SurfaceBody::Contribution(_), .. })) => {
+                RIBBON.with_borrow_mut(|ribbon| ribbon.push(id));
+                None
+            }
+            Message::Surface(SurfaceMessage::Cancel { id, .. }) if RIBBON.with_borrow(|ribbon| ribbon.contains(&id)) => None,
             Message::Surface(message) => Some(message),
             _ => None,
         }).collect()

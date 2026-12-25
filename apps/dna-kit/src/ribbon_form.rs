@@ -119,6 +119,10 @@ fn mark(name: &str, value: impl Into<String>) -> (String, String) {
 /// The picture of a node as an SVG file. `color` is the one that a color button would apply.
 pub(crate) fn picture(node: &CommandNode, color: Option<&str>, on: bool) -> Option<Arc<str>> {
     let name = node.icon.as_deref()?;
+    // An add-in brings its own.
+    if name.starts_with("data:image/") && !name.contains(['"', '<', '&']) {
+        return Some(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><image href="{name}" width="32" height="32"/></svg>"#).into());
+    }
     let inside = crate::shapes::picture(name).map(|inside| inside.to_string()).or_else(|| crate::icons::picture(name).map(str::to_owned))?;
     let chosen = format!(r#"stroke="{}""#, color.unwrap_or("currentColor"));
     let tick = if on { "" } else { r#"stroke="none""# };

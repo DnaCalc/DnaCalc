@@ -830,6 +830,18 @@ fn run(
             })?;
             workbook.object(&values)
         }
+        // An add-in's worksheet functions change nothing of the program.
+        ribbon if ribbon == XL_DNA_RIBBON || is_menu_function(ribbon) => {
+            if !matches!(frame.kind, FrameKind::Macro | FrameKind::Lifecycle) {
+                return Err((INVALID_FUNCTION, "dc-gm23w: an add-in changes the ribbon in its commands and when it opens".into()));
+            }
+            let state = &mut *frame.state.borrow_mut();
+            let own = state.ribbons.entry(crate::native::whole(&frame.origin.path)).or_default();
+            let before = own.revision();
+            let answer = if ribbon == XL_DNA_RIBBON { own.call(&values)? } else { own.menu(ribbon, &values)? };
+            state.ribbon_revision += own.revision() - before;
+            answer
+        }
         XL_DNA_PANE => {
             let workbook = frame.state.borrow().workbook.clone().filter(|_| frame.kind == FrameKind::Macro);
             workbook.ok_or_else(no_panes)?.pane(&values)?

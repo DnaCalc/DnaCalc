@@ -332,6 +332,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     register(session, chrome, &views);
     session.install_shell_controls("shell.deck", &deck_commands());
     session.install(strip::commands(session));
+    session.install(dna_kit::addin_ribbon::commands(session));
     session.install(document_chrome::commands(session));
     session.install(vec![dna_kit::page::clock::command(session)]);
     session.install(dna_kit::files::commands(session));
@@ -1072,9 +1073,28 @@ pub fn workbook(
             .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile)))??;
         Some(dna_kit::arrange::ribbon::profile(session, &profile))
     };
+    // The ribbon's own tabs, and with them what the loaded add-ins have on it.
+    let shown_tabs = Memo::new(move |_| {
+        let profile = ribbon_profile()?;
+        Some((profile.clone(), dna_kit::command_bar::profile_tabs(&profile)?))
+    });
+    let addins = Memo::new(move |_| dna_kit::addin_ribbon::shown(session));
+    let all_tabs = Memo::new(move |_| shown_tabs.with(|shown| shown.as_ref()
+        .map(|(profile, own)| addins.with(|addins| dna_kit::addin_ribbon::with_addins(profile, own, addins))).unwrap_or_default()));
+    Effect::new(move |_| {
+        let Some((profile, own)) = shown_tabs.get() else { return };
+        let tips = all_tabs.with(|tabs| dna_kit::addin_ribbon::tips(&own, tabs));
+        if let Some(tips) = dna_kit::ribbon::key_tips_with(&profile, tips) {
+            untrack(|| session.set_key_tips(session.view(), tips));
+        }
+    });
     let found = move |text: &str| {
         let ribbon = ribbon_profile().and_then(|profile| dna_kit::ribbon::RibbonProfile::resolved(&profile));
-        dna_kit::search::found(session, &ribbon.map(dna_kit::ribbon::Resolved::leaves).unwrap_or_default(), text)
+        let mut leaves = ribbon.map(dna_kit::ribbon::Resolved::leaves).unwrap_or_default();
+        if let (Some((_, own)), false) = (shown_tabs.get(), addins.with(Vec::is_empty)) {
+            leaves.extend(dna_kit::addin_ribbon::leaves(&own, &all_tabs.get()));
+        }
+        dna_kit::search::found(session, &leaves, text)
     };
     let bridge_parts = Memo::new(move |_| {
         // The Formula Bar switch takes the name box with it.
@@ -1284,15 +1304,11 @@ pub fn workbook(
                 {move || own_ribbon.get().then(|| {
                     // With what the person changed of it, and its key tips with it.
                     let profile = ribbon_profile()?;
-                    if let Some(tips) = dna_kit::ribbon::key_tips(&profile) {
-                        untrack(|| session.set_key_tips(session.view(), tips));
-                    }
-                    let tabs = dna_kit::command_bar::profile_tabs(&profile)?;
                     let of = profile.clone();
                     Some(view! {
                         <div class="dna-book-bars dna-deck-ribbon"
                             on:contextmenu=move |event| toolbar_menu::open(session, false, &of, Some(chrome.deck_folded.get_untracked()), &event)>
-                            {dna_kit::command_bar::ribbon_with(session, format!("{}/ribbon", session.view().0), tabs,
+                            {dna_kit::command_bar::ribbon_with(session, format!("{}/ribbon", session.view().0), all_tabs.into(),
                                 dna_kit::command_bar::profile_contextual(&profile),
                                 dna_kit::command_bar::profile_steps(&profile),
                                 chrome.deck_folded.into(), Callback::new(move |()| chrome.deck_folded.set(false)))}

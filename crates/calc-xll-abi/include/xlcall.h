@@ -216,6 +216,23 @@ typedef struct xloper12 {
  *                                 {"event":"closed"} the person has closed the pane. */
 #define xlDnaPane (0x0D4F | xlSpecial)
 
+/* DNA Calc's own: the add-in's part of the ribbon, in the XML of Office (customUI). An add-in can call it in xlAutoOpen
+ * and in its commands. Excel answers xlretInvXlfn.
+ *   (xml)           Show the ribbon. The onAction of a button names the command of the add-in that it runs.
+ *   (xml, command)  Show the ribbon. After each thing the person does on it, DNA Calc runs the command. XML
+ *                   longer than the longest text goes as an array of texts. The next call replaces the
+ *                   ribbon: that is how a label, or whether a control is enabled, changes.
+ *   ("")            Take the ribbon away.
+ *   ()              The next thing the person did, as JSON text, or "" when there is nothing more:
+ *                   {"id":"go","tag":"","action":"OnGo","event":"click"}. The event is "click", "toggle" with
+ *                   "value":true or false, "select" with "value":the item's id and "index", or "text" with
+ *                   "value":the text. The action is what the control's onAction or onChange says.
+ * An image attribute can be a picture itself, as "data:image/png;base64,...". The XML's callbacks for labels and
+ * states (getLabel and the others) are not called: the add-in writes label, enabled, visible, pressed and
+ * text into the XML. The old menu functions (xlfAddMenu, xlfAddCommand, xlfDeleteMenu and
+ * the others) work for menu bar 1; its menus stand on the Add-ins tab. */
+#define xlDnaRibbon (0x0D50 | xlSpecial)
+
 /*
  * Worksheet and macro-sheet function numbers: every name of MS-XLSB 2.5.98.10 (Ftab, the same
  * numbers the C API takes), as xlf + the name with each dot-separated part capitalised

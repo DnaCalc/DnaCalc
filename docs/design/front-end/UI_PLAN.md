@@ -1371,6 +1371,11 @@ run the callback once, change its label/state and remove it on close. A supporte
 XLL contributes and invokes its UI on Windows. Observe QAT/File placements and one stale
 click refusal. No callbacks run while policy blocks the provider.
 
+*Built 2026-12-25 for native, Excel-DNA, xlOil and Office add-ins on Linux, and for XLLs and Office add-ins in the page:*
+`calc-skin-host/src/addin_ribbon.rs` turns each add-in's XML into one `Contribution`, `dna-kit/src/addin_ribbon.rs` puts it
+among the ribbon's tabs with key tips and search, and a press waits on the `AddinDesk`. An XLL gives its XML
+through `xlDnaRibbon`. Open: ribbons of workbooks and XLAMs, QAT and File, contextual tabs, `startFromScratch`, serve.
+
 ### U3.11 Replace the COM ribbon script
 
 **dc-1vizt** · Needs U3.10
@@ -1418,8 +1423,8 @@ A different origin, closed frame or replaced book cannot reuse the channel.
 *Built 2026-12-23, for the web page:* `calc-skin-host/src/office_panes.rs` opens a pane as a surface and
 answers its batches. The page asks for its files (`WorkbookRequest::PaneContent`, 1.56), and
 `dna-kit/src/office_panes.rs` runs them in `office-frame.html`, a sandboxed frame. Both sides post JSON text
-over the surface (`SurfaceInput::Posted`, `SurfaceMessage::Posted`). Buttons are in the Add-ins window. Not
-built: the add-in's dialogs, its buttons on the ribbon, and moving `dnacalc serve` and the desktop from their
+over the surface (`SurfaceInput::Posted`, `SurfaceMessage::Posted`). Buttons are on the ribbon (U3.10) and in the Add-ins window. Not
+built: the add-in's dialogs, and moving `dnacalc serve` and the desktop from their
 own path (`office_page.rs`, `host.js`) to this one.
 
 ### U3.14 Attach COM custom task panes

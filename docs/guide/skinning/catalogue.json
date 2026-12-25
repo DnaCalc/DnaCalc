@@ -33,6 +33,7 @@
   ],
   "catalogue": "dna.catalogue/1",
   "commands": [
+    {"args":{},"does":"Uses a control that an add-in put on the ribbon. The arguments name the control, and what was chosen or typed.","enabled_when":"mode:ready","id":"add-in.press","label":"Use an add-in's control"},
     {"args":null,"does":"Enters every drafted input of the page into the workbook.","enabled_when":"view:app && writable","id":"app.apply-inputs","label":"Apply inputs"},
     {"args":null,"does":"Closes the report's print preview.","enabled_when":"view:app","id":"app.close-print","label":"Close print options"},
     {"args":{},"does":"Enters the draft of the page input named in the argument into its cell.","enabled_when":"view:app && writable","id":"app.commit-input","label":"Apply this input"},

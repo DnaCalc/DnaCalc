@@ -49,10 +49,12 @@ SAMPLES = [
     ("GetInfoFunctions", "GetInfoFunctions", "GetInfoFunctions.csproj"),
     ("Sample", "Testing", "TestingSample/Sample/Sample.csproj"),
     ("UsingLog4Net", "UsingLog4Net", "UsingLog4Net.csproj"),
-    # DNA Calc's own pane examples (crates/calc-form-pane/dotnet), which need no change.
+    # DNA Calc's own examples of panes, a ribbon and events (crates/calc-form-pane/dotnet), which need no change.
     ("OrderPane", OWN, "OrderPane/OrderPane.csproj"),
     ("HtmlPaneExample", OWN, "HtmlPaneExample/HtmlPaneExample.csproj"),
     ("Data", OWN, "Data/Data.csproj"),
+    ("RibbonExample", OWN, "RibbonExample/RibbonExample.csproj"),
+    ("SaveCheck", OWN, "SaveCheck/SaveCheck.csproj"),
 ]
 REPLACED = {"exceldna.addin", "exceldna.integration"}
 # Excel's own object library is COM. DnaCalc.Excel has the same names (build.sh packs it from `cargo xtask object-library`).

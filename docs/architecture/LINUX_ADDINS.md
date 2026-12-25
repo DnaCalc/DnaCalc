@@ -29,7 +29,7 @@ What an author needs is then in `~/linux-addins/packages`:
 
 - `ExcelDna.AddIn.Linux.0.1.0-linux.nupkg` and `DnaCalc.Excel.0.1.0-linux.nupkg`;
 - `xloil-python-<Python version>-linux-x86_64.tar.gz`, for that version of Python only;
-- `samples/`: 28 add-ins ready to load, most of them [Excel-DNA's own samples](https://github.com/Excel-DNA/samples).
+- `samples/`: 30 add-ins ready to load, most of them [Excel-DNA's own samples](https://github.com/Excel-DNA/samples).
 
 ## 2. Build an add-in
 
@@ -102,12 +102,53 @@ tasks hand over (default 0). A streaming function gives its first value.
 | The calling cell | `xlfCaller` | `XlCall.xlfCaller` | `xlo.Caller()` |
 | Commands that change the workbook | `xlSet`, `xlc...`: [C_API_COMMANDS.md](C_API_COMMANDS.md) | the same, and `Application`, `Workbook`, `Range` ... | `xlo.app()`, `active_workbook()`, `Range` ... |
 | Work handed over by another thread | | `ExcelAsyncUtil.QueueAsMacro` | `xlo.excel_callback` |
-| Events of the sheet | | those in [ADDIN_PANES.md](ADDIN_PANES.md#web-page-panes) | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` |
+| [Events](#events) of the workbook and its sheets | | `Application`, `Workbook` and `Worksheet` events | `xlo.event` |
+| Tabs and buttons on the ribbon | [`xlDnaRibbon`](#the-ribbon), `xlfAddMenu`, `xlfAddCommand` | `ExcelRibbon`, `MenuName`, `MenuText` | `xlo.ExcelGUI` |
 | Panes beside the sheet | `xlDnaPane` | web page or CalcForms: [ADDIN_PANES.md](ADDIN_PANES.md) | no |
 | `ExcelDna.Registration` | | yes | |
 | One file to give away | yes | yes | no, a folder |
 
-Events and panes need the app: `dnacalc` has no person who changes a cell.
+Events, panes and the ribbon need the app: `dnacalc` has no person who changes a cell.
+
+### Events
+
+An add-in hears of what a person, a macro or another add-in does in the workbook:
+
+| | Excel-DNA | xlOil |
+|---|---|---|
+| Cells written, calculated, selected | `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `AfterCalculate` | the same names |
+| A workbook opened or made new | `WorkbookOpen`, `NewWorkbook` | the same names |
+| Asked first, and can be stopped | `WorkbookBeforeSave`, `WorkbookBeforeClose`, `WorkbookBeforePrint`, `SheetBeforeDoubleClick` | the same names |
+| Afterwards | `WorkbookAfterSave`, `WorkbookNewSheet`, `SheetActivate`, `SheetDeactivate`, `WindowActivate`, `WindowDeactivate` | the same names, without the two of windows |
+
+`Workbook` and `Worksheet` have theirs in C#: `BeforeSave`, `NewSheet`, `Activate` and so on. Listen in a macro, which `ExcelAsyncUtil.QueueAsMacro` gives in
+`AutoOpen`, because Excel's objects are not there yet while an add-in opens. Samples:
+[SaveCheck.cs](../../crates/calc-form-pane/dotnet/SaveCheck/SaveCheck.cs) and
+[SaveCheck.py](../../migration/xloil-linux/python/driver/SaveCheck.py) refuse to save a workbook that has no title.
+
+- An event that asks first waits for the handler, and `cancel = true` stops the step, as in Excel. The handler can change the workbook, and can't show a pane.
+- All other handlers run soon after the event, as a command of the add-in. Read the cells then, and don't count events.
+- An add-in hears `WorkbookOpen` only of workbooks opened after it began to listen.
+- `Application.EnableEvents = false` in a macro silences all of them.
+
+### The ribbon
+
+An add-in keeps its ribbon XML and its code. DNA Calc asks an `ExcelRibbon` class or an `ExcelGUI` for its labels, states, lists and
+pictures as Excel does, shows the tab, and calls `onAction` when the person uses a control. `Invalidate` makes it ask again. Samples:
+[RibbonExample](../../crates/calc-form-pane/dotnet/RibbonExample/RibbonExample.cs) in C# and
+[Ribbon.py](../../migration/xloil-linux/python/driver/Ribbon.py) in Python.
+
+What is shown: tabs of the add-in's own and groups in the program's tabs (`idMso="TabHome"`); buttons, toggle buttons, check boxes, menus
+(a `dynamicMenu` is filled once, before it opens), split buttons, lists, combo and edit boxes. A gallery is a list, and a label is a button that does nothing.
+Not shown: the File page, context menus, tabs that belong to a selection, `startFromScratch`. `ActivateTab` does nothing: the
+person chooses the tab.
+
+Pictures are the bytes of a PNG, SVG, GIF, JPEG or ICO file, or one of Office's names (`imageMso`) that DNA Calc has a picture for. In C#
+return a `byte[]` or a `Stream`: `System.Drawing` needs Windows. In Python a PIL image works too.
+
+In C the add-in gives the finished XML and gets each use of a control as JSON text. [xlcall.h](../../crates/calc-xll-abi/include/xlcall.h)
+describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/fixtures/ribbon_addin.c) uses all of it. In Excel the call answers
+`xlretInvXlfn`, so one source can ask and go on without it.
 
 ## 5. What does not work, and what to do
 
@@ -116,12 +157,14 @@ Events and panes need the app: `dnacalc` has no person who changes a cell.
 | The registry | read a settings file beside the add-in, or under `$XDG_CONFIG_HOME` |
 | `[DllImport]` of Windows libraries, `Declare` | .NET's own classes, or a Linux library |
 | COM: `CreateObject`, `to_com()`, `win32com`, COM servers, RTD servers registered in Windows | a class of the add-in itself; `ExcelRtdServer` and `xlo.RtdServer` need no COM here |
-| The ribbon (`CustomUI`, `ExcelRibbon`, `xlo.ExcelGUI`) and command bars | commands: they are in the Add-ins window. `MenuText` is shown there |
+| Command bars through `Application.CommandBars` | the ribbon, or `MenuText` |
+| xlOil: `attach_pane` with a Qt or Tk window | the ribbon and commands |
 | WinForms and WPF, in panes and windows | a web page pane or a CalcForms pane |
 | Excel's objects inside a worksheet function, `Range` as its parameter | take the values as the argument. In Excel this is discouraged too |
 | `GET.CELL` and its like inside a worksheet function, also one marked as a macro function | a command, or an argument |
 | `Application.Run` of an add-in's command, from an add-in | call your own method |
-| Events of opening, saving and closing a workbook | none yet |
+| Events of a right click, of a sheet about to be deleted, of a workbook that is activated or has closed | a button on the ribbon |
+| Events that can be stopped, in the web page and in `dnacalc serve` | the app |
 | xlOil: functions that belong to one workbook, `xlo.linked_workbook`, status bar, pictures in cells | functions of the add-in |
 
 A call that isn't there gives an error in the cell or an exception that names it. None pretends to work. Report the name at

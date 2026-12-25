@@ -162,17 +162,18 @@ A program that stops leaves its reason on the terminal it was started from. Send
 
 ## What works and what does not
 
-As of 24 December 2026. "Works" means tried in the window or from the command line on Ubuntu 24.04, not only compiled.
+As of 25 December 2026. "Works" means tried in the window or from the command line on Ubuntu 24.04, not only compiled.
+What is marked "after 0.1.0" is in the source and comes with the next release.
 
 | | State |
 |---|---|
 | Open, edit, calculate and save `.xlsx`, `.xlsm`, `.xlsb` | works |
 | The same calculation as on Windows, to the last bit | works: the same engine and tests |
-| VBA macros and workbook events | work, apart from the parts of Excel's object model that are missing. Of 168 workbooks with macros taken from public web sites, version 0.1.0 loads the macros of 167, and in 149 the macros that start by themselves ran without a fault (`dnacalc run BOOK --open --macro-level guarded`) |
+| VBA macros and workbook events | work, apart from the parts of Excel's object model that are missing. Of 168 workbooks with macros taken from public web sites, version 0.1.0 loads the macros of 167, and in 149 the macros that start by themselves ran without a fault (`dnacalc run BOOK --open --macro-level guarded`). A sheet that a person inserts or unhides raises its events (`NewSheet`, `SheetActivate`) only after 0.1.0 |
 | UserForms and controls on sheets | work, drawn by CalcForms |
-| VBA add-ins (`.xlam`) | work |
-| Office Add-ins | functions (also streaming ones and ones that answer later), task panes and ribbon buttons work. Their dialogs (`displayDialogAsync`) and signing in do not |
-| Add-ins in C, C#, Python built for Linux | see [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) |
+| VBA add-ins (`.xlam`) | their functions work. Their ribbon buttons do not appear |
+| Office Add-ins | functions (also streaming ones and ones that answer later), task panes and ribbon buttons work. After 0.1.0 the buttons stand on the tab, group and menu that the manifest names, with its pictures. Dialogs (`displayDialogAsync`) and signing in do not work |
+| Add-ins in C, C#, Python built for Linux | functions, commands, cell events and panes work (no panes in Python). After 0.1.0 also ribbon buttons of their own, and the events of opening, saving, closing and printing a workbook. In full: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) |
 | Windows `.xll` files, COM add-ins, `CreateObject` of Windows programs | do not work, and will not |
 | References of VBA to another project, such as Solver | the other macros of the workbook run. One that calls Solver stops with an error |
 | Your own agent in the open workbook | works |

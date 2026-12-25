@@ -9,7 +9,7 @@
 use crate::file_grants::Grant;
 use crate::{Connection, SkinHost, State, issue_incarnation};
 use calc_skin::{
-    Capability, FileKind, GrantedFile, Prompt, PromptValue, Refusal, SURFACES, Service, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceFault, SurfaceId,
+    Capability, Contribution, FileKind, GrantedFile, Prompt, PromptValue, Refusal, SURFACES, Service, SurfaceAnswer, SurfaceBody, SurfaceEnd, SurfaceFault, SurfaceId,
     SurfaceInput, SurfaceMessage, SurfaceOwner, SurfacePatch, SurfaceRequest,
 };
 use std::collections::{BTreeMap, VecDeque};
@@ -86,6 +86,43 @@ impl Surfaces {
         let Some(open) = self.open.get(&id) else { return };
         let (connection, incarnation) = (open.connection, open.request.incarnation);
         self.send(connection, SurfaceMessage::Posted { id, incarnation, text });
+    }
+
+    pub(crate) fn is_open(&self, id: SurfaceId) -> bool {
+        self.open.contains_key(&id)
+    }
+
+    /// What the contribution `id` holds now.
+    pub(crate) fn contribution(&self, id: SurfaceId) -> Option<&Contribution> {
+        match &self.open.get(&id)?.request.body {
+            SurfaceBody::Contribution(contribution) => Some(contribution),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn on_input(&mut self, id: SurfaceId, handle: Input) -> bool {
+        let Some(open) = self.open.get_mut(&id) else { return false };
+        open.input = Some(handle);
+        true
+    }
+
+    /// See [`SkinHost::update_surface`].
+    pub(crate) fn update(&mut self, id: SurfaceId, patch: SurfacePatch) -> Result<u64, Refusal> {
+        let open = self.open.get_mut(&id).ok_or(refused(id, SurfaceFault::Unknown))?;
+        let fits = matches!(
+            (&open.request.body, &patch),
+            (SurfaceBody::Form(_), SurfacePatch::Form { .. })
+                | (SurfaceBody::Pane(_), SurfacePatch::Pane { .. })
+                | (SurfaceBody::Contribution(_), SurfacePatch::Contribution(_) | SurfacePatch::Invalidate { .. })
+        );
+        if !fits {
+            return Err(refused(id, SurfaceFault::WrongType));
+        }
+        open.request.revision += 1;
+        open.request.body.apply(&patch);
+        let (connection, incarnation, revision) = (open.connection, open.request.incarnation, open.request.revision);
+        self.send(connection, SurfaceMessage::Update { id, incarnation, revision, patch });
+        Ok(revision)
     }
 
     /// Whether `connection` shows the surface `id`.
@@ -346,31 +383,12 @@ impl SkinHost {
 
     /// Have `handle` receive the live input of surface `id`.
     pub fn on_surface_input(&self, id: SurfaceId, handle: impl Fn(SurfaceInput) + 'static) -> bool {
-        let mut state = self.state.borrow_mut();
-        let Some(open) = state.surfaces.open.get_mut(&id) else { return false };
-        open.input = Some(Rc::new(handle));
-        true
+        self.state.borrow_mut().surfaces.on_input(id, Rc::new(handle))
     }
 
     /// Change a surface that stays open. Its revision rises: input for the state before it is refused as stale.
     pub fn update_surface(&self, id: SurfaceId, patch: SurfacePatch) -> Result<u64, Refusal> {
-        let mut state = self.state.borrow_mut();
-        let surfaces = &mut state.surfaces;
-        let open = surfaces.open.get_mut(&id).ok_or(refused(id, SurfaceFault::Unknown))?;
-        let fits = matches!(
-            (&open.request.body, &patch),
-            (SurfaceBody::Form(_), SurfacePatch::Form { .. })
-                | (SurfaceBody::Pane(_), SurfacePatch::Pane { .. })
-                | (SurfaceBody::Contribution(_), SurfacePatch::Contribution(_) | SurfacePatch::Invalidate { .. })
-        );
-        if !fits {
-            return Err(refused(id, SurfaceFault::WrongType));
-        }
-        open.request.revision += 1;
-        open.request.body.apply(&patch);
-        let (connection, incarnation, revision) = (open.connection, open.request.incarnation, open.request.revision);
-        surfaces.send(connection, SurfaceMessage::Update { id, incarnation, revision, patch });
-        Ok(revision)
+        self.state.borrow_mut().surfaces.update(id, patch)
     }
 
     /// The owner ends a surface: closes what it showed, or withdraws a question. A caller still waiting is told
