@@ -679,7 +679,7 @@ fn tinted_luminance((r, g, b): (u8, u8, u8), adjust: impl FnOnce(i64, i64) -> i6
     };
     let l = adjust(l, HLSMAX).clamp(0, HLSMAX);
     if s == 0 {
-        let v = (l * RGBMAX / HLSMAX) as u8;
+        let v = ((l * RGBMAX + HLSMAX / 2) / HLSMAX) as u8;
         return (v, v, v);
     }
     let m2 = if l <= HLSMAX / 2 {
@@ -774,6 +774,13 @@ mod tests {
             let tint = f64::from(percent * 32767 / 100) / 32767.0;
             let color = hex(tinted((0x15, 0x60, 0x82), tint));
             assert!(color.trim_start_matches('#').eq_ignore_ascii_case(drawn), "{percent} %: {color}, Excel {drawn}");
+        }
+        // The grays, which Excel rounds (its built-in PivotTable styles, dc-j9amg).
+        for (base, tint, drawn) in [
+            (255, -0.05, 0xF2), (255, -0.15, 0xD9), (255, -0.25, 0xBF), (255, -0.35, 0xA6), (255, -0.45, 0x8C),
+            (255, -0.5, 0x80), (0, 0.25, 0x40), (0, 0.5, 0x80),
+        ] {
+            assert_eq!(hex(tinted((base, base, base), tint)), hex((drawn, drawn, drawn)), "{base} {tint}");
         }
         // Steps whose stored tint falls just short of a whole luminance (captured pivot styles; the 2013 palette).
         assert_eq!(hex(tinted((0x4E, 0xA7, 0x2E), 0.7999816888943144)), hex((0xDA, 0xF2, 0xD0)));

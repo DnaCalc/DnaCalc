@@ -3390,6 +3390,13 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     }
     let held = facts(20, 2).unwrap();
     assert_eq!((held.name.as_str(), held.style.as_deref()), ("Totals", Some("PivotStyleMedium9")));
+    // The gallery: every style with a sample of a header, an item, two within it and the grand total.
+    let gallery = ask(&connection, query::PivotStylesAt { at: top });
+    assert_eq!((gallery.styles.len(), gallery.chosen.as_deref()), (84, Some("PivotStyleMedium9")));
+    let medium = gallery.styles.iter().find(|style| Some(&style.name) == gallery.chosen.as_ref()).unwrap();
+    assert_eq!((medium.label.as_str(), medium.heading.as_str()), ("Pivot Style Medium 9", "Medium"));
+    assert_eq!(medium.samples.iter().map(|row| (row.fill.is_some(), row.bold)).collect::<Vec<_>>(),
+        [(true, true), (true, true), (false, false), (false, false), (false, true)]);
     assert_eq!(held.options.len(), options.len() + 1);
     assert!(held.options.contains(&PivotOption::BandedRows) && options.iter().all(|option| held.options.contains(option)));
 

@@ -26734,6 +26734,38 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=D5]", "20"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-j9amg: every built-in style of a PivotTable, by its picture, in any layout.
+    Case {
+        name: "PivotTable Styles shows the built-in styles, and the colors stay when the grand totals go",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!B2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            Action::Ribbon("pivot-table-design", &["TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery"]),
+            Action::Wait(Check::Js("the pictures of 84 styles, one of them chosen", "(() => { \
+                const menu = document.querySelector('.dna-bar-menu[data-gallery=pivots]'); \
+                if (!menu) return false; \
+                const at = menu.getBoundingClientRect(); \
+                return ['Light', 'Medium', 'Dark'].every(name => menu.innerText.includes(name)) \
+                    && menu.querySelectorAll('[data-picture=table-style]').length === 84 && menu.querySelectorAll('[data-chosen]').length === 1 \
+                    && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
+            Action::Click("[data-node='TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableStyles.PivotTableStylesGallery.style.PivotStyleMedium3']"),
+            Action::Wait(Check::Js("the header is white on the darker accent 2, and the totals are bold", "(() => { \
+                window.pivotLook = at => { const look = getComputedStyle(document.querySelector(`[data-cell=${at}]`)); return [look.backgroundColor, look.color, look.fontWeight].join(' '); }; \
+                return window.pivotLook('C3').startsWith('rgb(190, 80, 20) rgb(255, 255, 255)') && window.pivotLook('B6').endsWith('700'); })()")),
+            Action::Ribbon("pivot-table-design", &["TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableLayout.PivotTableLayoutGrandTotals", "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableLayout.PivotTableLayoutGrandTotals.PivotTableGrandTotalsOffForRowsAndColumns"]),
+            Action::Wait(Check::Text("[data-cell=B6]", "")),
+            Action::Wait(Check::Js("the header has kept its color", "window.pivotLook('C3').startsWith('rgb(190, 80, 20) rgb(255, 255, 255)')")),
+        ],
+        checks: &[
+            Check::Js("the last item is no total", "window.pivotLook('B5').endsWith('400')"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -31372,4 +31404,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("customized-notebook", 691),
     dialog_single_case("processor-option", 692),
     dialog_single_case("classic-pivot-field", 693),
+    dialog_single_case("pivot-styles", 694),
 ];
