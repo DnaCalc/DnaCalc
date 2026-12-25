@@ -1315,6 +1315,8 @@ fn dc_zjsg_4__an_inserted_picture_saves_and_reopens() {
             content_type: "image/png".into(),
             bytes: png.to_vec().into(),
             description: Some("card.png".into()),
+            link: Some("file:///C:\\Pictures\\a & b.png".into()),
+            name: None,
         },
     );
     let reloaded = reopened(&mut book);
@@ -1337,6 +1339,7 @@ fn dc_zjsg_4__an_inserted_picture_saves_and_reopens() {
         ),
         (&png[..], Some("card.png"))
     );
+    assert_eq!(media.link.as_deref(), Some("file:///C:\\Pictures\\a & b.png"));
     assert_eq!(
         reloaded.host().anchor_rectangle(sheet, &picture.anchor),
         (48.0, 15.0, 120.0, 75.0)

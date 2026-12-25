@@ -1,0 +1,101 @@
+# pic_own_size | 72/36/10/20/13
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddPicture(p, msoFalse, msoTrue, 10, 20, -1, -1): r = s.Width & "/" & s.Height & "/" & s.Left & "/" & s.Top & "/" & s.Type
+# pic_name | Picture 2/True/2
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddPicture(p, msoFalse, msoTrue, 10, 20, -1, -1): r = s.Name & "/" & CBool(s.LockAspectRatio) & "/" & s.Placement
+# pic_one_side | 100/36/72/100
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddPicture(p, msoFalse, msoTrue, 10, 20, 100, -1): r = s.Width & "/" & s.Height: Set s = ActiveSheet.Shapes.AddPicture(p, msoFalse, msoTrue, 10, 20, -1, 100): r = r & "/" & s.Width & "/" & s.Height
+# pic_zero_size | 0.1250394/0.1250394
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddPicture(p, msoFalse, msoTrue, 10, 20, 0, 0): r = s.Width & "/" & s.Height
+# pic_linked | 11/Picture 2
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddPicture(p, msoTrue, msoFalse, 10, 20, -1, -1): r = s.Type & "/" & s.Name
+# pic_neither | error 1004 The specified value is out of range.
+On Error GoTo Failed
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddPicture(p, msoFalse, msoFalse, 10, 20, -1, -1): r = s.Type
+Body = r: Exit Function
+Failed: r = "error " & Err.Number & " " & Err.Description
+# pic_missing | error 1004 The specified file wasn't found.
+On Error GoTo Failed
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddPicture("C:\no such file.png", msoFalse, msoTrue, 10, 20, 50, 40): r = s.Name
+Body = r: Exit Function
+Failed: r = "error " & Err.Number & " " & Err.Description
+# insert_place | $B$3/72/36/Picture/11/Picture 2
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+Dim s As Object: Range("B3").Select: Set s = ActiveSheet.Pictures.Insert(p): r = s.TopLeftCell.Address & "/" & s.Width & "/" & s.Height & "/" & TypeName(s) & "/" & ActiveSheet.Shapes(1).Type & "/" & s.Name
+# insert_owner | Worksheet/ShapeRange/Pictures/Worksheet
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+Dim s As Object: Set s = ActiveSheet.Pictures.Insert(p): r = TypeName(s.Parent) & "/" & TypeName(s.ShapeRange) & "/" & TypeName(ActiveSheet.Pictures) & "/" & TypeName(ActiveSheet.Pictures.Parent)
+# pictures_count | 1/2
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+ActiveSheet.Pictures.Insert p: ActiveSheet.Shapes.AddShape 1, 1, 1, 9, 9: r = ActiveSheet.Pictures.Count & "/" & ActiveSheet.Shapes.Count
+# pictures_delete | 0/1
+Dim p: p = CurDir & "\a.gif": Open p For Binary As #1: Put #1, , "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Close #1
+ActiveSheet.Pictures.Insert p: ActiveSheet.Pictures.Insert p: ActiveSheet.Shapes.AddShape 1, 1, 1, 9, 9: ActiveSheet.Pictures.Delete: r = ActiveSheet.Pictures.Count & "/" & ActiveSheet.Shapes.Count
+# label_look | 17/0/0/60/20
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddLabel(msoTextOrientationHorizontal, 10, 10, 60, 20): r = s.Type & "/" & s.Fill.Visible & "/" & s.Line.Visible & "/" & s.Width & "/" & s.Height
+# dialogs_count | 1531/Dialogs/Dialog/Application/Application
+r = Application.Dialogs.Count & "/" & TypeName(Application.Dialogs) & "/" & TypeName(Application.Dialogs(5)) & "/" & TypeName(Application.Dialogs(5).Parent) & "/" & TypeName(Application.Dialogs.Parent)
+# dialogs_out | error 1004 Application-defined or object-defined error
+On Error GoTo Failed
+r = TypeName(Application.Dialogs(5000))
+Body = r: Exit Function
+Failed: r = "error " & Err.Number & " " & Err.Description
+# app_window_bad | error 1004 Method 'WindowState' of object '_Application' failed
+On Error GoTo Failed
+Application.WindowState = 5
+Body = r: Exit Function
+Failed: r = "error " & Err.Number & " " & Err.Description
+# app_window_get | -4143/-4143/Double/Double
+r = Application.WindowState & "/" & ActiveWindow.WindowState & "/" & TypeName(ActiveWindow.UsableHeight) & "/" & TypeName(Application.UsableHeight)
+# formula_local | =SUM(B2:B6)/=R[-1]C*2/=RC[-1]*2/=F2*2
+Call Seed: Range("G2").FormulaLocal = "=SUM(B2:B6)": Range("G3").FormulaR1C1Local = "=R[-1]C*2": r = Range("G2").FormulaLocal & "/" & Range("G3").FormulaR1C1Local: Range("G2").Formula2R1C1 = "=RC[-1]*2": r = r & "/" & Range("G2").Formula2R1C1 & "/" & Range("G2").Formula
+# apply_names_range | =SUM(Qty)
+Call Seed: ActiveWorkbook.Names.Add "Qty", "=Data!$B$2:$B$6": Range("G2").Formula = "=SUM(B2:B6)": Range("G2:G3").ApplyNames Array("Qty"): r = Range("G2").Formula
+# apply_names_one_cell | =SUM(Qty)/=SUM(Qty)
+Call Seed: ActiveWorkbook.Names.Add "Qty", "=Data!$B$2:$B$6": Range("G2").Formula = "=SUM(B2:B6)": Range("H9").Formula = "=SUM(B2:B6)": Range("G2").ApplyNames Array("Qty"): r = Range("G2").Formula & "/" & Range("H9").Formula
+# apply_names_none | error 1004 Microsoft Excel cannot find any references to replace.
+On Error GoTo Failed
+Call Seed: ActiveWorkbook.Names.Add "Qty", "=Data!$B$2:$B$6": Range("G2").Formula = "=SUM(C2:C6)": Range("G2:G3").ApplyNames Array("Qty"): r = Range("G2").Formula
+Body = r: Exit Function
+Failed: r = "error " & Err.Number & " " & Err.Description
+# consolidate_place | 6/8
+Range("A1:A2").Value = 2: Range("C1").Value = 4: Range("C2").Value = 6: Range("F1").Consolidate Sources:=Array("Data!R1C1:R2C1", "Data!R1C3:R2C3"), Function:=xlSum: r = Range("F1").Value & "/" & Range("F2").Value
+# consolidate_labels | Small bolt/3/Long bolt
+Call Seed: Range("L1").Consolidate Array("Data!R2C1:R6C2"), xlSum, False, True: r = Range("L1").Value & "/" & Range("M1").Value & "/" & Range("L2").Value
+# consolidate_default | 8
+Range("A1").Value = 2: Range("C1").Value = 6: Range("F1").Consolidate Array("Data!R1C1", "Data!R1C3"): r = Range("F1").Value
+# pivot_none | error 1004 Unable to get the PivotTable property of the Range class
+On Error GoTo Failed
+Dim t: Set t = Range("A1").PivotTable
+Body = r: Exit Function
+Failed: r = "error " & Err.Number & " " & Err.Description
+# rs_not_one | error 430 Class does not support Automation or does not support expected interface
+On Error GoTo Failed
+Range("H1").CopyFromRecordset Range("A1")
+Body = r: Exit Function
+Failed: r = "error " & Err.Number & " " & Err.Description
+# rs_nothing | error 5 Invalid procedure call or argument
+On Error GoTo Failed
+Dim rs As Object: Range("H1").CopyFromRecordset rs
+Body = r: Exit Function
+Failed: r = "error " & Err.Number & " " & Err.Description
+# only_group_secondary | 1/1
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): c.ChartGroups(1).AxisGroup = 2: r = c.SeriesCollection(1).AxisGroup & "/" & c.SeriesCollection(2).AxisGroup
+# last_primary_secondary | 1/1
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): c.SeriesCollection(1).AxisGroup = 2: c.SeriesCollection(2).AxisGroup = 2: r = c.SeriesCollection(1).AxisGroup & "/" & c.SeriesCollection(2).AxisGroup
+# object_into_cells | 3/6
+Dim v: Call Seed: Set v = Range("B2"): Range("G1").Value = v: Range("G2").Value2 = v: r = Range("G1").Value & "/" & Range("G1").Value + Range("G2").Value
+# object_into_dictionary | error 424 Object required
+On Error GoTo Failed
+Dim d As Object: Call Seed: Set d = CreateObject("Scripting.Dictionary"): d.Item("a") = Range("B2"): d("b") = Range("B2"): r = TypeName(d("a")) & "/" & TypeName(d("b")) & "/" & d("a").Value
+Body = r: Exit Function
+Failed: r = "error " & Err.Number & " " & Err.Description
+# match_into_cell | 12
+Dim re, m: Set re = CreateObject("VBScript.RegExp"): re.Pattern = "\d+": Set m = re.Execute("ab12")(0): Range("G1").Value = m: r = Range("G1").Value
+# object_into_name | Region
+Dim ws As Object: Call Seed: Set ws = ActiveSheet: ws.Name = Range("E1"): r = ActiveSheet.Name

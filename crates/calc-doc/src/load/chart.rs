@@ -1008,6 +1008,9 @@ fn read_chart_xml_within(
                     }
                 } else if let Some(order) = series_orders.last_mut() {
                     *order = value;
+                    if let Some(series) = plot.and_then(|plot| plot.series.last_mut()) {
+                        series.order = value.filter(|order| *order != series.index);
+                    }
                 }
             }
             (Some("ser"), "tx" | "cat" | "val" | "xVal" | "yVal" | "bubbleSize") => {

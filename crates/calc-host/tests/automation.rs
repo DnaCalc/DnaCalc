@@ -12717,7 +12717,6 @@ fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
     .unwrap());
     for (target, interface, member) in [
         (&labels, "DataLabels", "Font"),
-        (&label, "DataLabel", "Text"),
         (&label, "DataLabel", "Caption"),
         (&label, "DataLabel", "Left"),
         (&label, "DataLabel", "Top"),
@@ -13676,10 +13675,9 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
     }
     let r = invoke_kind(&model, &area, "Weight", InvokeKind::Put, vec![]);
     assert!(matches!(r, Err(AutoError::Status(-2147352562))), "{r:?}");
-    // A series that states no outline answers typed-refused until Excel's automatic styles are recorded (dc-oxh8w.60).
+    // A series that states no outline has the automatic one, xlAutomatic (Excel 16.0.20625).
     let series_border = obj(invoke(&model, &series, "Border", vec![]).unwrap());
-    let r = invoke(&model, &series_border, "LineStyle", vec![]);
-    assert!(matches!(r, Err(AutoError::NotModelled { .. })), "{r:?}");
+    assert_eq!(int(invoke(&model, &series_border, "LineStyle", vec![]).unwrap()), -4105);
 
     // A category axis states a tick-label format and unlinks.
     let axis = obj(invoke_kind(
@@ -23504,12 +23502,6 @@ fn dc_p7gpy_refusals_cite_open_beads() {
         vec![AutoValue::I4(1)],
     )
     .unwrap());
-    let border = obj(invoke(&model, &series, "Border", vec![]).unwrap());
-    let unstated = invoke(&model, &border, "LineStyle", vec![]);
-    assert!(
-        matches!(&unstated, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-yship"),
-        "unstated Series.Border.LineStyle must cite dc-yship: {unstated:?}"
-    );
     let axes_all = invoke_kind(&model, &chart, "Axes", InvokeKind::Method, vec![]);
     assert!(
         matches!(&axes_all, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.3"),
@@ -26902,4 +26894,27 @@ fn native_addins_hear_the_calculations_that_excel_tells_them_of() {
     assert_eq!(calculate(&app, "CalculateFull"), ended(0, 1));
     host.session.borrow_mut().cancel_calculation();
     assert_eq!(heard(), ended(0, 0), "nothing was calculating");
+}
+
+/// The records arrive as `GetRows` answers them, fields by records (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn copy_from_recordset_lays_a_record_in_each_row() {
+    let (_, model, _) = blank_report();
+    let values = [["007", "x"].map(AutoValue::text), [AutoValue::Date(46016.0), AutoValue::Null], [AutoValue::R8(2.5), AutoValue::R8(3.5)]];
+    let data = AutoValue::Array(Box::new(AutoArray::matrix(3, 2, (0, 0), values.into_iter().flatten().collect())));
+    put_value(&model, &range(&model, "C4"), AutoValue::text("old")).unwrap();
+    let copy = |at: &str, args: Vec<AutoValue>| match invoke_kind(&model, &range(&model, at), "CopyFromRecordset", InvokeKind::Method, args) {
+        Ok(AutoValue::I4(records)) => records,
+        other => panic!("{other:?}"),
+    };
+    let shown = |at: &str| text(&model, &range(&model, at), "Text");
+    // Every cell of B3:D4 is written, whatever the size of the range that names the place.
+    assert_eq!(copy("B3:B9", vec![data.clone()]), 2);
+    assert_eq!(["B3", "C3", "D3", "B4", "C4", "D4", "B5"].map(shown), ["007", "########", "2.5", "x", "", "3.5", ""]);
+    assert_eq!(text(&model, &range(&model, "B3"), "NumberFormat"), "General");
+    assert_eq!(text(&model, &range(&model, "C3"), "NumberFormat"), "m/d/yyyy");
+    assert_eq!(copy("F1", vec![data, AutoValue::I4(1), AutoValue::I4(2)]), 1);
+    assert_eq!(["F1", "G1", "H1", "F2"].map(shown), ["007", "########", "", ""]);
+    assert_eq!(copy("A1", vec![AutoValue::Empty]), 0);
 }

@@ -62,7 +62,7 @@ pub fn prepare_apply_names(
         });
     }
     if edits.is_empty() {
-        return Err("Cannot find any references to replace.".into());
+        return Err("Microsoft Excel cannot find any references to replace.".into());
     }
     Ok(edits)
 }
