@@ -229,9 +229,11 @@ mod tests {
     #[test]
     fn a_release_is_made_only_of_a_later_build_for_people() {
         let folder = std::env::temp_dir().join(format!("dna-update-package-{}", std::process::id()));
+        // Text that hardly packs, since a patch is listed only where it is smaller than the whole file.
+        let body: String = (0..500).map(|line| calc_verdict::sha256_hex(format!("{line}").as_bytes())).collect();
         let write = |name: &str, build: u64, trial: &str| {
             fs::create_dir_all(folder.join(name)).unwrap();
-            let program = format!("program\ndna-update-identity version=0.3.{build} build={build} trial={trial}\n{}", "code ".repeat(9000));
+            let program = format!("program\ndna-update-identity version=0.3.{build} build={build} trial={trial}\n{body}");
             fs::write(folder.join(name).join(CALC_EXE), program).unwrap();
             fs::write(folder.join(name).join("LICENSE"), "MIT").unwrap();
             folder.join(name)

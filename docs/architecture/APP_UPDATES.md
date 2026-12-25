@@ -129,7 +129,11 @@ list and signature of the release before it back; those who do not have the bad 
   exchange cut off after each step, several programs, a new program that does not start. The same tests ran as a
   Windows program under Wine on 26 December 2026, with one more, where Windows' rule for a running program is what stops the
   exchange.
-- The whole way in the real program on Linux: see the bead.
+- The whole way in the real program on Linux (development builds with a trial key and a local server, 25 Dec 2026), with
+  two DNA Calcs open and one of them with changes: "Restart now", Cancel at the question about saving (nothing was
+  installed and the closed one came back), "Restart now" again with Don't Save (installed within two seconds, both
+  workbooks opened again), "When I close DNA Calc" (it waited for the last window), and a list changed after signing (it
+  was refused, and nothing was offered).
 - **Not yet on Windows itself**, with WebView2, a virus scanner and signed files.
 
 ## Before the first use
