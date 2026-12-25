@@ -107,7 +107,8 @@ fn same(name: &str, file: &str, bytes: &[u8], change: &dyn Fn(&mut HostSession))
     let binary = save(&mut book, SaveFormat::Xlsb).unwrap_or_else(|why| panic!("{name} in {file}: {why}"));
     if let Ok(folder) = std::env::var("BINARY_SAVES") {
         std::fs::write(format!("{folder}/{file}-{name}.xlsb"), &binary).unwrap();
-        std::fs::write(format!("{folder}/{file}-{name}.xlsx"), &xml).unwrap();
+        let kind = if xml.windows(14).any(|name| name == b"vbaProject.bin") { "xlsm" } else { "xlsx" };
+        std::fs::write(format!("{folder}/{file}-{name}.{kind}"), &xml).unwrap();
     }
     let (wanted, written) = (told(&open(&xml)), told(&open(&binary)));
     for (wanted, written) in wanted.iter().zip(&written) {
@@ -248,15 +249,40 @@ fn a_binary_save_writes_filters_and_their_criteria() {
         ("quarter", 5, FilterCriteria::Calendar { period: "Q2".into(), val: None, max_val: None }),
     ];
     for (name, column, criteria) in criteria {
-        same_as_xml(&format!("filter-{name}"), &|book| {
+        let change = |book: &mut HostSession| {
             enter(book);
             let sheet = first(book);
             let area = area(sheet, (30, 8), (37, 14));
             let revision = book.host().revision().get();
             let change = FilterChange::EnableColumn { area, column: 8 + column, criteria: Some(criteria.clone()) };
             command(book, WorkbookCommand::AutoFilter { sheet, revision, change });
-        });
+        };
+        let name = format!("filter-{name}");
+        for (file, bytes) in [("features", FEATURES), ("local", LOCAL), ("oracle", ORACLE)] {
+            let saved = same(&name, file, bytes, &change);
+            // What Excel reads from BrtBeginCustomFilters: 1 for "and", 0 for "or".
+            if let FilterCriteria::Custom { and, .. } = criteria {
+                let begin = [0xAC, 0x01, 4, u8::from(and), 0, 0, 0, 0xAE, 0x01];
+                let part = binary_part(&saved, "xl/worksheets/sheet1.bin");
+                assert!(part.windows(begin.len()).any(|bytes| bytes == begin), "{name} in {file}");
+            }
+        }
     }
+}
+
+/// Excel shows a column whose `<col>` has no width as hidden, so none is written without one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_column_saved_with_a_format_alone_has_its_width() {
+    let mut book = open(FEATURES);
+    let sheet = first(&book);
+    format(&mut book, (1, 3), (1_048_576, 3), FormatPatch { fill: Some("DDEBF7".into()), ..FormatPatch::default() });
+    command(&mut book, WorkbookCommand::AxisFormat { sheet, rows: false, first: 5, count: 1, size_bits: None, hidden: Some(true) });
+    let saved = String::from_utf8(binary_part(&save(&mut book, SaveFormat::Xml).unwrap(), "xl/worksheets/sheet1.xml")).unwrap();
+    let columns: Vec<&str> = saved.split("<col ").skip(1).collect();
+    // The first is the file's own.
+    assert_eq!(columns.len(), 3, "{saved}");
+    assert!(columns[1..].iter().all(|column| column.split('>').next().unwrap().contains("width=\"9.140625\"")), "{columns:?}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
