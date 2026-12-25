@@ -23,30 +23,37 @@ What you have not decided about has the **default** level. The default is Off un
 
 ## Choose the level of a workbook
 
-In the Windows and Linux apps, a workbook with macros shows a bar above the cells. The bar says which level the workbook has, and has a
-button for each level: **Off**, **Guarded** and **Unguarded**. At Guarded and at Unguarded the workbook's macros start at once, and so do its worksheet
-functions written in VBA.
+In the Windows and Linux apps, a workbook whose macros are off, because you have not decided about it, shows one line above the cells.
+**Run Guarded** starts its macros at Guarded, and the line goes away. The workbook's worksheet functions written in VBA start with them.
+The **×** closes the line and leaves the macros off.
+
+**More choices…** opens the **Macro security** window, which has all three levels and says what each one means. You find the same window
+later in three ways:
+
+- The status bar at the bottom says the level of a workbook with macros, such as **Macros: Guarded**. Press it.
+- Press **Alt+Q** and type `macro security`.
+- In the Retro view choose **Tools**, **Macro**, **Security…**.
 
 DNA Calc remembers your choice for that file on your computer. The next time you open the file, it has that level. **Use the
 default** forgets the choice. A file cannot choose or raise its own level.
 
 **When the file changes.** You chose the level for the file as it was. When you save the workbook in DNA Calc, your choice stays. When
-another program changes the file, such as Excel or a colleague's computer, DNA Calc forgets a level above the default, says so in the bar, and
-waits for you to choose again.
+another program changes the file, such as Excel or a colleague's computer, DNA Calc forgets a level above the default, says so above the
+cells, and waits for you to choose again.
 
 **Files from the internet and from a network folder.** Windows marks a file that you downloaded or received by mail. The default never
-starts the macros of such a file, or of a file in a network folder (`\\server\folder`), even when the default is Unguarded. The bar says where the
-file came from, and you can still choose a level for that one file. For Unguarded DNA Calc asks you once more. Linux does not mark
-downloaded files, so there DNA Calc cannot tell them from your own.
+starts the macros of such a file, or of a file in a network folder (`\\server\folder`), even when the default is Unguarded. The line above
+the cells says where the file came from, and you can still choose a level for that one file. Linux does not mark downloaded files, so there DNA Calc cannot tell them from your own.
 
 ## Change the default
 
-1. On the ribbon choose **View**, then **Macros**.
-2. Under **Default**, press **Off**, **Guarded** or **Unguarded**.
+1. Open the **Macro security** window: press **Alt+Q**, type `macro security` and press Enter.
+2. Under **Default for other workbooks and add-ins**, choose **Off**, **Guarded** or **Unguarded**, and press **OK**.
 
 The default holds for every workbook and every add-in you have not decided about. The apps remember it.
 
-You can make Unguarded the default. DNA Calc asks you first, and shows this warning for as long as it is the default:
+You can make Unguarded the default. The window shows this warning as soon as you choose it, and again whenever you open the window while
+it is the default:
 
 > With this default, every workbook and add-in you have not decided about can do anything you can do on this computer, as soon as you
 > open it. Do this only if you trust everyone whose files you open. Files that Windows marks as coming from the internet, and files in
@@ -56,7 +63,7 @@ An add-in counts as opened when you load it. DNA Calc does not load an add-in by
 
 ## Run one macro
 
-In the same panel, type the macro's name, such as `Module1.Report`, and press **Review**. DNA Calc shows the code and what it may reach, and
+On the ribbon choose **View**, then **Macros**. Type the macro's name, such as `Module1.Report`, and press **Review**. DNA Calc shows the code and what it may reach, and
 runs it when you press **Run once**. This needs Guarded or Unguarded.
 
 ### In the browser
@@ -121,8 +128,8 @@ Windows compatibility covers will grow and change.
 
 **It gives a macro no rights.** At Guarded a macro reaches no files either way.
 
-- **In the app** the bar above the cells of a workbook with macros has a check box, **Windows compatibility**. DNA Calc remembers it for that
-  file on your computer, and starts the workbook's macros again. A file cannot turn it on itself. For every workbook of one run, start
+- **In the app** open the workbook with macros and then the **Macro security** window, which has a check box, **Windows compatibility**. DNA Calc
+  remembers it for that file on your computer, and starts the workbook's macros again. A file cannot turn it on itself. For every workbook of one run, start
   the app with `dna-calc --windows-compatibility`.
 - **From a command line**, add `--windows-compatibility`:
 

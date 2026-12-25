@@ -1474,7 +1474,7 @@ pub fn exact_cos(x: &Ext80) -> Option<Exact128> {
 // bit the manuals do not fix and on which Intel and AMD differ. Each vendor module answers them
 // as that vendor's processors do, as far as the x87 atlas has measured; everything not yet
 // measured is the exact value rounded once, the first guess. Each function's comment gives its
-// measured state as rows equal of rows run per host class. None is exact yet.
+// measured state as rows equal of rows run per host class.
 
 /// The control word a vendor model rounds a transcendental result under. The hardware ignores
 /// the precision-control field for these instructions and rounds to 64 bits: measured on
@@ -1486,7 +1486,9 @@ fn transcendental_cw(cw: u16) -> u16 {
 }
 
 /// `FYL2X` as `log2(x)` cut toward zero to its `bits` leading bits, multiplied by `y` exactly,
-/// the product rounded once under `cw`. `bits` is between 65 and 96.
+/// the product rounded once under `cw`. `bits` is between 65 and 96. The first form of
+/// the Intel model: the tests show with it which recorded rows need the hardware's own steps.
+#[cfg(test)]
 fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
     // Special operands, a zero, and an exact power of two (an integer logarithm) have no cut.
@@ -1496,54 +1498,152 @@ fn fyl2x_log2_chopped(y: &Ext80, x: &Ext80, cw: u16, bits: u32) -> Ext80 {
     fyl2x_times_cut(&yu, log2_big(&xu), cw, bits)
 }
 
-/// log2(e) cut toward zero to 67 bits, as the Intel FYL2X near-1 path multiplies by it from
-/// |x - 1| = 2^-32 up.
-const LOG2E_CUT67: u128 = 0xB8AA_3B29_5C17_F0BB_A000_0000_0000_0000;
-/// log2(e) rounded to nearest at 66 to 70 bits (the same value), as the Intel FYL2X near-1 path
-/// multiplies `x - 1` by it below 2^-32.
-const LOG2E_NEAR68: u128 = 0xB8AA_3B29_5C17_F0BB_C000_0000_0000_0000;
+/// log2(e) to 67 bits, nearest: the constant every path of the Intel FYL2X multiplies by.
+const LOG2E_NEAR67: Big = Big { neg: false, e: 0, m: 0xB8AA_3B29_5C17_F0BB_C000_0000_0000_0000 };
 
-/// The Intel FYL2X: `log2(x)` cut toward zero to 67 bits, times `y` exactly, rounded once; from
-/// 7/8 to 9/8 (the near-1 path) the logarithm is `ln x` times log2(e) cut to 67 bits, then cut
-/// to 67 bits. Measured on INTEL-6-60 (docs/x87-atlas/CLAIMS.md, dc-gj1cr.5): in the band,
-/// 345,236 of 400,000 random operands with y = 1 under RN, RD and RU together (log2 x cut to 67
-/// bits: 262,470); the band's own shape is still open.
+/// The Intel FYL2X polynomial from 7/8 to 9/8: with `s = 2 log2(e) z` and `w = s^2`, the terms of
+/// `2 log2(e) atanh(z) = s (1 + c0 w + c1 w^2 + ...)`, fitted on INTEL-6-207 (dc-gj1cr.5).
+const FYL2X_INTEL_NEAR_ONE: [Big; 6] = [
+    Big { neg: false, e: -5, m: 0xA3FE_9FFD_641D_A2E9_2000_0000_0000_0000 },
+    Big { neg: false, e: -9, m: 0xBD19_A0FD_6304_E869_8000_0000_0000_0000 },
+    Big { neg: false, e: -12, m: 0x81CA_80C3_64DB_ADA7_4000_0000_0000_0000 },
+    Big { neg: false, e: -16, m: 0xC201_14D2_C4F7_BBDF_0000_0000_0000_0000 },
+    Big { neg: false, e: -19, m: 0x9883_CD9D_A538_C0DF_C000_0000_0000_0000 },
+    Big { neg: false, e: -23, m: 0xFB5B_A9D6_1BDC_5862_A000_0000_0000_0000 },
+];
+
+/// The same polynomial for the Intel FYL2X table path, where `|z| <= 1/144`.
+const FYL2X_INTEL_TABLE: [Big; 3] = [
+    Big { neg: false, e: -5, m: 0xA3FE_9FFD_6421_0FF1_0000_0000_0000_0000 },
+    Big { neg: false, e: -9, m: 0xBD19_A0F4_CEF6_44FA_2000_0000_0000_0000 },
+    Big { neg: false, e: -12, m: 0x81CD_BC9C_C571_E1C5_2000_0000_0000_0000 },
+];
+
+/// `log2((2j + 65) / 64)`: the Intel FYL2X table, one entry for each 1/32 of `[1, 2)`.
+const FYL2X_INTEL_LOG2: [Big; 32] = [
+    Big { neg: false, e: -6, m: 0xB73C_B42E_1691_4C53_713F_108C_0857_CA30 },
+    Big { neg: false, e: -4, m: 0x8759_C4FD_14FC_D59E_7BA5_D5CC_C90B_8336 },
+    Big { neg: false, e: -4, m: 0xDE42_1205_6D5D_D31D_962D_3728_CBD5_C3CB },
+    Big { neg: false, e: -3, m: 0x9957_4F13_C570_D0FA_8F96_03AD_3A5D_326D },
+    Big { neg: false, e: -3, m: 0xC261_5E81_781D_97EE_9124_773B_1D4A_B87C },
+    Big { neg: false, e: -3, m: 0xEA4F_7261_92CB_7E47_A5AB_2811_D02A_20E0 },
+    Big { neg: false, e: -2, m: 0x8898_3ED6_985B_AE58_4B82_D3CA_D274_FE0D },
+    Big { neg: false, e: -2, m: 0x9B89_2675_266F_66CC_899B_64B0_3F72_30DD },
+    Big { neg: false, e: -2, m: 0xAE00_D1CF_DEB4_3CFD_0058_9050_345D_6E89 },
+    Big { neg: false, e: -2, m: 0xC005_2B18_B0E2_A195_75B0_4FA6_FBD6_446C },
+    Big { neg: false, e: -2, m: 0xD19B_B053_FB02_84EB_E206_BCBC_F62D_8FEE },
+    Big { neg: false, e: -2, m: 0xE2C9_7D69_4ADA_B3F3_F72A_5777_9986_29E0 },
+    Big { neg: false, e: -2, m: 0xF393_550F_3AA6_9062_8CF0_97A3_8899_9ABD },
+    Big { neg: false, e: -1, m: 0x81FE_D45C_BCCB_F99C_A1A3_202B_3D68_F965 },
+    Big { neg: false, e: -1, m: 0x8A06_4FD5_0F2A_1CF0_AD29_518B_0252_C225 },
+    Big { neg: false, e: -1, m: 0x91E2_0EA1_393E_4040_7663_0D4C_409D_D918 },
+    Big { neg: false, e: -1, m: 0x9993_E355_A4E5_3643_5C90_2FD2_1101_093A },
+    Big { neg: false, e: -1, m: 0xA11D_83F4_C355_4B38_3B0E_8A55_626C_3262 },
+    Big { neg: false, e: -1, m: 0xA880_8C38_4547_C6EF_4A49_BC59_1348_F145 },
+    Big { neg: false, e: -1, m: 0xAFBE_7FA0_F04D_75C6_58D6_02E6_6B04_D3B6 },
+    Big { neg: false, e: -1, m: 0xB6D8_CB53_B0CA_4ECB_EF83_F1AB_5130_C34C },
+    Big { neg: false, e: -1, m: 0xBDD0_C7C9_A817_204F_55BB_F90C_E3F6_815B },
+    Big { neg: false, e: -1, m: 0xC4A7_BA58_377C_5A03_7516_3EC8_D562_42F9 },
+    Big { neg: false, e: -1, m: 0xCB5E_D695_65AF_AF7F_6248_A98A_36F8_173B },
+    Big { neg: false, e: -1, m: 0xD1F7_3F9C_70C0_F683_CC68_D510_B4A2_B099 },
+    Big { neg: false, e: -1, m: 0xD872_0935_E643_5EBD_376A_70D8_49AE_77DC },
+    Big { neg: false, e: -1, m: 0xDED0_38E6_33F3_6DA8_B6F0_409B_369A_ACC0 },
+    Big { neg: false, e: -1, m: 0xE512_C6E5_4998_B1AF_F71C_8605_583D_030B },
+    Big { neg: false, e: -1, m: 0xEB3A_9F01_9750_77F1_F5F0_CC82_AAA9_AD7E },
+    Big { neg: false, e: -1, m: 0xF148_A170_700A_00FD_D553_3F1D_E29A_BEDE },
+    Big { neg: false, e: -1, m: 0xF73D_A38D_9D4A_83EB_6E0F_93F7_A43E_479A },
+    Big { neg: false, e: -1, m: 0xFD1A_708B_BE11_9B14_945C_F6BA_73D4_91EA },
+];
+
+/// A value cut toward zero to its 67 leading bits: the width of the Intel transcendentals'
+/// registers.
+fn cut67(b: Big) -> Big {
+    Big {
+        m: b.m & !((1u128 << 61) - 1),
+        ..b
+    }
+}
+
+/// A value rounded to 64 bits, to nearest, ties to even.
+fn near64(b: Big) -> Big {
+    let sig = round_shift(b.m, 64, false, b.neg, Rc::Nearest);
+    if sig >> 64 == 0 {
+        Big { m: sig << 64, ..b }
+    } else {
+        Big {
+            m: 1 << 127,
+            e: b.e + 1,
+            ..b
+        }
+    }
+}
+
+/// `s (c0 w + c1 w^2 + ...)`, `w = s^2`, in the steps the Intel processor takes: the even and
+/// the odd terms apart, each 64-bit operand times a 67-bit one, products cut to 67 bits, sums
+/// rounded to 64.
+fn fyl2x_intel_series(s: Big, c: &[Big]) -> Big {
+    let s64 = Big {
+        m: s.m >> 64 << 64,
+        ..s
+    };
+    let w = near64(s.mul(s64));
+    let w2 = near64(w.mul(w));
+    let horner = |first: usize| {
+        let mut terms = c[first..].iter().step_by(2).rev();
+        let last = *terms.next().expect("each half of the series has a term");
+        terms.fold(last, |sum, &c| near64(cut67(w2.mul(sum)).add(c)))
+    };
+    let (even, odd) = (horner(0), horner(1));
+    let q = near64(cut67(w.mul(even)).add(cut67(w.mul(cut67(w.mul(odd))))));
+    s.mul(q)
+}
+
+/// `log2(x)` as the Intel FYL2X forms it before it multiplies by `y`: 67 bits, `x` positive,
+/// finite and not 1. Found on INTEL-6-207, where the choice of `y` makes every one of those 67
+/// bits visible: 22 of 64,000,000 random `x` differ (dc-gj1cr.5, docs/x87-atlas/CLAIMS.md).
+fn fyl2x_intel_log2(x: &Unpacked) -> Big {
+    let one = Big::from_u64(1);
+    let near_one = (x.exp == -1 && x.sig >= 0xE000_0000_0000_0000)
+        || (x.exp == 0 && x.sig < 0x9000_0000_0000_0000);
+    if near_one {
+        // z = f / (2 + f), and s = 2 log2(e) z comes from f log2(e) (1 - z).
+        let f = Big::from_unpacked(x).sub(one);
+        let a = cut67(f.mul(LOG2E_NEAR67));
+        let z = f.div(f.add(Big::from_u64(2)));
+        let s = cut67(a.sub(a.mul(z)));
+        return cut67(s.add(fyl2x_intel_series(s, &FYL2X_INTEL_NEAR_ONE)));
+    }
+    // x = 2^k m; m against the middle c of its 1/32 of [1, 2): z = (m - c) / (m + c) in 64-bit
+    // steps, log2(m) = log2(c) + 2 log2(e) atanh(z).
+    let m = Big {
+        neg: false,
+        e: 0,
+        m: (x.sig as u128) << 64,
+    };
+    let j = (x.sig >> 58) as usize & 31;
+    let c = Big::from_u64(2 * j as u64 + 65).scale2(-6);
+    let z = near64(m.sub(c).div(near64(m.add(c))));
+    let b = if z.is_zero() {
+        z
+    } else {
+        let s = cut67(z.mul(LOG2E_NEAR67).scale2(1));
+        near64(s.add(cut67(fyl2x_intel_series(s, &FYL2X_INTEL_TABLE))))
+    };
+    let k = Big::from_u64(x.exp.unsigned_abs() as u64);
+    let table = FYL2X_INTEL_LOG2[j].add(if x.exp < 0 { k.neg() } else { k });
+    // The table's part below its 67 bits joins the small term first.
+    let high = cut67(table);
+    cut67(high.add(cut67(table.sub(high).add(b))))
+}
+
+/// The Intel FYL2X: [`fyl2x_intel_log2`] times `y` exactly, rounded once.
 fn fyl2x_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
-    let near_one = (xu.exp == -1 && xu.sig >= 0xE000_0000_0000_0000)
-        || (xu.exp == 0 && xu.sig < 0x9000_0000_0000_0000);
-    // x = 1 (an exact logarithm), special operands and everything outside the band: the cut.
-    if !near_one
-        || yu.class != Class::Finite
-        || xu.class != Class::Finite
-        || xu.neg
-        || xu.sig == 1 << 63
-    {
-        return fyl2x_log2_chopped(y, x, cw, 67);
+    let one = xu.exp == 0 && xu.sig == 1 << 63;
+    if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || one {
+        return ext_fyl2x(y, x, cw);
     }
-    let f = Big::from_unpacked(&xu).sub(Big::from_u64(1)); // x - 1, exact
-    let log2 = if f.e < -32 {
-        // Below 2^-32: f times log2(e) rounded to 68 bits, cut to 67 bits, plus the exact
-        // higher-order part log2(x) - f log2(e).
-        let lead = f.mul(Big {
-            neg: false,
-            e: 0,
-            m: LOG2E_NEAR68,
-        });
-        let lead = Big {
-            m: lead.m & !((1u128 << 61) - 1),
-            ..lead
-        };
-        lead.add(log2_big(&xu).sub(f.mul(Big::from_u64(1).div(Big::ln2()))))
-    } else {
-        let l2e = Big {
-            neg: false,
-            e: 0,
-            m: LOG2E_CUT67,
-        };
-        big_ln(Big::from_unpacked(&xu)).mul(l2e)
-    };
-    fyl2x_times_cut(&yu, log2, cw, 67)
+    fyl2x_times_cut(&yu, fyl2x_intel_log2(&xu), cw, 67)
 }
 
 /// `log2` cut toward zero to its `bits` leading bits, times `y` exactly, rounded once.
@@ -1633,7 +1733,7 @@ fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let linear = z.mul_rn(Fp68 {
         neg: false,
         e: 1,
-        m: LOG2E_NEAR68 >> 60,
+        m: LOG2E_NEAR67.m >> 60,
     });
     let numerator = linear.mul_rn(w).mul_rn(amd_poly(w, &FYL2X_AMD_P));
     let correction = numerator.div_rn(amd_poly(w, &FYL2X_AMD_Q));
@@ -2886,7 +2986,48 @@ mod tests {
             assert_eq!(intel::ext_fyl2x(&one, &x, 0x173f), image(rd), "{x:?}");
             assert_eq!(intel::ext_fyl2x(&one, &x, 0x1b3f), image(ru), "{x:?}");
         }
-        // Exact cases stay exact: a power of two, and y = 0.
+        // Outside that band, y = 1, and a power of two below 1, whose logarithm the hardware
+        // leaves one unit short: (x, RN, RD, RU) read on INTEL-6-207, 2026-12-25 (dc-gj1cr.5).
+        let table: [[u128; 4]; 4] = [
+            [
+                0x3ffe_8000_0000_0000_0000,
+                0xbfff_8000_0000_0000_0000,
+                0xbfff_8000_0000_0000_0000,
+                0xbffe_ffff_ffff_ffff_ffff,
+            ],
+            [
+                0x3ffe_d3ee_66cb_1634_b809,
+                0xbffd_8b8b_5664_cc0c_f18c,
+                0xbffd_8b8b_5664_cc0c_f18c,
+                0xbffd_8b8b_5664_cc0c_f18c,
+            ],
+            [
+                0x3fff_b42b_b0d0_8f6f_5473,
+                0x3ffd_fc87_6045_8d2f_8d51,
+                0x3ffd_fc87_6045_8d2f_8d51,
+                0x3ffd_fc87_6045_8d2f_8d51,
+            ],
+            [
+                0x4000_f17e_8ad0_0a83_0f4f,
+                0x3fff_f53a_6bb8_5ee0_ff32,
+                0x3fff_f53a_6bb8_5ee0_ff32,
+                0x3fff_f53a_6bb8_5ee0_ff33,
+            ],
+        ];
+        for [x, rn, rd, ru] in table {
+            let x = image(x);
+            let one = ext_one();
+            let read = [(0x133f, rn), (0x173f, rd), (0x1b3f, ru)];
+            assert!(
+                read.iter()
+                    .any(|&(cw, r)| fyl2x_log2_chopped(&one, &x, cw, 67) != image(r)),
+                "{x:?}"
+            );
+            for (cw, r) in read {
+                assert_eq!(intel::ext_fyl2x(&one, &x, cw), image(r), "{x:?} {cw:x}");
+            }
+        }
+        // Exact cases stay exact: a power of two above 1, and y = 0.
         let eight = ext_from_f64(8.0);
         assert_eq!(
             intel::ext_fyl2x(&ext_ln2(), &eight, CW_PC64_RN),
@@ -4439,12 +4580,11 @@ mod hardware {
             equal[1][1]
         );
         if vendor == *b"GenuineIntel" {
-            // INTEL-6-60 (dna-koderbot): the chopped-logarithm form leaves about one row in a
-            // thousand; the exact rounding leaves about one in sixteen.
-            // Toward zero as well: 19,996 of 20,000 (exact rounding 18,769).
+            // INTEL-6-207, 2026-12-25: 20,000 of 20,000 under both control words (the chopped
+            // logarithm 19,994 and 19,998 on INTEL-6-60, the exact rounding 18,727 and 18,769).
             for k in 0..2 {
                 assert!(
-                    equal[k][0] >= n * 995 / 1000,
+                    equal[k][0] >= n - 2,
                     "Intel model, control word {k}: {}",
                     equal[k][0]
                 );

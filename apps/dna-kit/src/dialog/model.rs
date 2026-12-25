@@ -312,6 +312,14 @@ impl State {
         }
     }
 
+    /// The choice that the field had when the dialog had read its target.
+    pub fn opened_choice(&self, id: &str) -> Option<&str> {
+        match self.opened.get(id) {
+            Some(Value::Choice(choice)) => choice.as_deref(),
+            _ => None,
+        }
+    }
+
     pub fn text(&self, id: &str) -> &str {
         match self.values.get(id) {
             Some(Value::Text(text)) => text,

@@ -777,6 +777,7 @@
   "inspector.trace.visibility": "With the argument true, shows the contributions trace; with false, closes the Inspector panel when the trace is what it shows.",
   "inspector.watch-topic": "Chooses the RTD topic given in the arguments as the signal that the Live tab watches.",
   "macro.review": "Opens the macro card on a procedure, to be reviewed before it runs. The argument is Module.Procedure, or null to ask for one.",
+  "macro.security": "Opens Macro security: what the macros of the open workbook may do, and what holds for the workbooks and add-ins you have not decided about.",
   "map.add": "Adds the box typed in the line above the map, such as Cost = 4 * 850: a new cell with that name and value or formula. A name or an address that already has a cell changes that cell.",
   "map.back": "Goes one level out in the map, or closes the choice of a formula's reference when that is open.",
   "map.companion": "Shows a Classic worksheet beside the map, or hides it.",

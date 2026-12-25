@@ -2869,6 +2869,7 @@ version = "0.2.0"
 dependencies = [
  "calc-doc",
  "calc-host",
+ "calc-macro-security",
  "calc-skin",
  "calc-skin-host",
  "calc-vba",
