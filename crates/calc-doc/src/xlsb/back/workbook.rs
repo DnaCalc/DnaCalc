@@ -206,6 +206,16 @@ impl<'a> Workbook<'a> {
     /// Lists what a formula names for the first time.
     pub(super) fn add(&mut self, missing: &Missing, shared: &mut Shared) -> Written<()> {
         match missing {
+            Missing::Function(name) => {
+                if name.starts_with('_') && name.contains('.') {
+                    return Err(format!("the function {name}"));
+                }
+                let mut body = Body::default();
+                // fHidden, fFunc, fOB and fProc, without a formula: as Excel lists a macro that formulas call.
+                body.u32(0x0F).u8(0).u32(u32::MAX).wide(name).u32(0).u32(0).nullable(None);
+                self.names.push(Slot { held: None, node: None, own: Some(body.0) });
+                shared.names.push(super::super::formula::NameRef { name: name.clone(), sheet: None });
+            }
             Missing::Name(name) => {
                 let future = calc_catalogue::strip_ascii_prefix(name, "_xlfn.").is_some();
                 if !future && name.starts_with('_') && name.contains('.') {

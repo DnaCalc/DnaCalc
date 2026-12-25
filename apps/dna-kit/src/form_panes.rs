@@ -7,6 +7,9 @@
 //! In place of a form the add-in can give a web page, and then messages for its script (xlcall.h), or web pages for
 //! controls of the form ([`WebPage`]). It can say where the pane is ([`PanePlace`]). The Windows program can fill the pane
 //! with a window of an add-in, and is told where that goes.
+//!
+//! A modal pane is a dialog box over the window. Its form gives it its size, and Enter, Escape and the button that
+//! closes it are the add-in's to answer.
 
 use crate::Session;
 use crate::office_panes::{POINTS, edge};
@@ -14,7 +17,7 @@ use crate::pane_form::{KeyInput, ready, watched};
 use crate::pane_place::{PanePlace, follow_native};
 use crate::pane_web::{Content, WebPage};
 use calc_skin::{Pane, SurfaceBody, SurfaceId, SurfaceInput};
-use dna_forms::{Form, FormView, Handle, Place, wire};
+use dna_forms::{Form, FormView, Handle, Kind, Place, wire};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 use serde_json::{Value, json};
@@ -24,25 +27,26 @@ use std::collections::BTreeMap;
 pub fn mount(session: Session) -> impl IntoView {
     let panes = Memo::new(move |_| {
         let panes = session.surfaces().into_iter().filter_map(|surface| match surface.body {
-            SurfaceBody::Pane(pane) if pane.content.0.starts_with("form:") => Some((surface.id, pane)),
+            SurfaceBody::Pane(pane) if pane.content.0.starts_with("form:") => Some((surface.id, pane, surface.modal)),
             _ => None,
         });
         panes.collect::<Vec<_>>()
     });
     view! {
-        <For each=move || panes.with(|panes| panes.iter().map(|(id, _)| *id).collect::<Vec<_>>()) key=|id| *id
+        <For each=move || panes.with(|panes| panes.iter().map(|(id, ..)| *id).collect::<Vec<_>>()) key=|id| *id
             children=move |id| {
                 let title = Memo::new(move |before: Option<&String>| {
-                    let now = panes.with(|panes| panes.iter().find(|(open, _)| *open == id).map(|(_, pane)| pane.title.clone()));
+                    let now = panes.with(|panes| panes.iter().find(|(open, ..)| *open == id).map(|(_, pane, _)| pane.title.clone()));
                     now.or_else(|| before.cloned()).unwrap_or_default()
                 });
-                let size = untrack(|| panes.with(|panes| panes.iter().find(|(open, _)| *open == id).map(|(_, Pane { size, .. })| *size)));
-                pane(session, id, title, f64::from(size.unwrap_or_default()) / POINTS)
+                let open = |(_, Pane { size, .. }, modal): &(_, _, _)| (*size, *modal);
+                let (size, modal) = untrack(|| panes.with(|panes| panes.iter().find(|(open, ..)| *open == id).map(open))).unwrap_or_default();
+                pane(session, id, title, f64::from(size) / POINTS, modal)
             }/>
     }
 }
 
-fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> impl IntoView {
+fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64, modal: bool) -> AnyView {
     let ready = ready();
     let (width, sizing) = (RwSignal::new(width), RwSignal::new(None));
     let (form, failed) = (RwSignal::new(None::<Form>), RwSignal::new(None::<String>));
@@ -133,7 +137,7 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
     let given = Memo::new(move |_| room.get());
     Effect::new(move |_| {
         let (width, height) = given.get();
-        if shown.get() && width > 0. && height > 0. && sizing.get().is_none() {
+        if !modal && shown.get() && width > 0. && height > 0. && sizing.get().is_none() {
             tell(wire::resized(width, height));
         }
     });
@@ -142,6 +146,10 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
             tell(event);
         }
     });
+    let closed = move || session.surface_input(id, SurfaceInput::Closed, |_| {});
+    if modal {
+        return dialog(title, form, failed, ready, tell, closed);
+    }
     // Escape gives the keys back to the sheet. An open list takes it first.
     let on_key = Callback::new(move |(input, _): (KeyInput, Option<String>)| {
         let leaves = input.key == "Escape";
@@ -151,7 +159,7 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
         leaves
     });
     let close = move |_| if !place.hide() {
-        session.surface_input(id, SurfaceInput::Closed, |_| {});
+        closed();
     };
     let filled = NodeRef::<leptos::html::Div>::new();
     follow_native(filled, native, tell);
@@ -191,6 +199,85 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
             </div>
         </aside>
     }
+    .into_any()
+}
+
+/// A form as a dialog box. The add-in answers "accept" (Enter), "cancel" (Escape) and "closing" (the close button),
+/// or it does not: a second click on the close button closes the box of an add-in that says nothing.
+fn dialog(
+    title: Memo<String>,
+    form: RwSignal<Option<Form>>,
+    failed: RwSignal<Option<String>>,
+    ready: Memo<bool>,
+    tell: impl Fn(Value) + Copy + Send + Sync + 'static,
+    close: impl Fn() + Copy + Send + Sync + 'static,
+) -> AnyView {
+    let element = NodeRef::<leptos::html::Dialog>::new();
+    crate::dialog::show_modal(element);
+    crate::dialog::close_with_owner(element);
+    let asked = StoredValue::new(false);
+    // The box is still there, so the add-in has answered.
+    Effect::new(move |_| {
+        form.track();
+        asked.set_value(false);
+    });
+    // The keys go to the first control, and not to the close button, which the browser would choose.
+    let handle = Handle::default();
+    let shows = Memo::new(move |_| ready.get() && form.with(Option::is_some));
+    Effect::new(move |_| {
+        if shows.get() {
+            handle.focus_beside(None, true);
+        }
+    });
+    let leave = move |_| {
+        if failed.get_untracked().is_some() || asked.get_value() {
+            close();
+        } else {
+            asked.set_value(true);
+            tell(json!({ "event": "closing" }));
+        }
+    };
+    let on_key = Callback::new(move |(input, focused): (KeyInput, Option<String>)| {
+        let taken = match input.key.as_str() {
+            "Escape" => "cancel",
+            // In a text of several lines Enter begins a line, and it presses the button that has the focus.
+            "Enter" if !input.ctrl && !input.alt => {
+                let own = form.with_untracked(|form| {
+                    let focused = form.as_ref()?.controls.iter().find(|control| Some(&control.id) == focused.as_ref())?;
+                    Some(matches!(focused.kind, Kind::Button { .. } | Kind::Text { lines: true, .. }))
+                });
+                if own == Some(true) {
+                    return false;
+                }
+                "accept"
+            }
+            _ => return false,
+        };
+        tell(json!({ "event": taken }));
+        true
+    });
+    let on_event = Callback::new(move |event| {
+        if let Some(event) = wire::event(&event) {
+            tell(event);
+        }
+    });
+    view! {
+        <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn dna-addin-dialog" node_ref=element aria-label=title data-dnacalc="add-in-dialog"
+            on:cancel=move |event: leptos::ev::Event| event.prevent_default()
+            on:keydown=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()
+            on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
+            <header>
+                <h2>{title}</h2>
+                <button type="button" tabindex="-1" aria-label="Close" data-dnacalc="add-in-dialog-close" on:click=leave>"×"</button>
+            </header>
+            {move || failed.get().map(|why| view! { <p role="alert">{why}</p> })}
+            <Show when=move || shows.get()>
+                <FormView form=Signal::derive(move || form.get().unwrap_or_else(empty)) handle=handle
+                    on_event=on_event on_key=on_key/>
+            </Show>
+        </dialog>
+    }
+    .into_any()
 }
 
 /// Give the keys to the sheet.

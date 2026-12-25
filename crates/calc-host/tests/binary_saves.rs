@@ -2,6 +2,7 @@
 //! the .xlsx file of the same change, and an unchanged part keeps its bytes.
 #![allow(non_snake_case)]
 
+use super::round_trip::package_with_part_from;
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
     TableChange, Axis, AxisChange, AxisEdit, NameEdit, NameScope,
@@ -446,6 +447,96 @@ fn a_binary_save_writes_new_changed_and_removed_tables() {
     }
 }
 
+/// Formulas of the kinds that real workbooks hold; `Macro_one` is a function the workbook doesn't know yet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_entered_formulas_of_many_kinds() {
+    const FORMULAS: [&str; 15] = [
+        "=IF( A1>0, YEAR(A2), -1 )",
+        "=IFERROR(VLOOKUP(A1,$A$1:$D$9,2,FALSE),\"\")",
+        "=INDEX(A1:C5, , 2)+MATCH(A1,A1:A5,0)",
+        "=IF(OR(A1=1, ISBLANK(A2)),\n (A1 + 2)*3,\n LEN(B1) )",
+        "=SUMPRODUCT(A1:A3*(B1:B3=C1))",
+        "=SUMIFS(C:C,A:A,\">\"&A1,B:B,B1)/ROUND(MAX(A1:A5),2)",
+        "=RIGHT(B1,2)&CONCATENATE(A1,B2)&CHAR(A3)",
+        "=RANK(A1,$A$1:$A$5)+SMALL(A1:A5,A2)",
+        "=SUMPRODUCT(A1*B1:B3)",
+        "=LEN(A1:A3)",
+        "=IF(A1=1,A2, )",
+        "=SLOPE(A1:A5,B1:B5)",
+        "=Macro_one(A1,B1:B3,2)&\" kg\"",
+        "=1+ Macro_one( )",
+        "=Macro.Two()",
+    ];
+    same_as_xml("formulas", &|book| {
+        let sheet = first(book);
+        for (row, text) in FORMULAS.iter().enumerate() {
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 40 + row as u32, 8).unwrap(), text: (*text).into() });
+        }
+    });
+}
+
+/// The first dynamic array of a workbook brings the metadata it needs, also where the workbook has some of another kind.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_dynamic_arrays() {
+    same_as_xml("dynamic-arrays", &|book| {
+        let sheet = first(book);
+        for (row, text) in ["=A1:A3*2", "=ROUND(A1:A5,1)", "=B1:B3&\"x\""].iter().enumerate() {
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 60 + 10 * row as u32, 8).unwrap(), text: (*text).into() });
+        }
+    });
+}
+
+/// A part of an .xlsb file as it is.
+fn binary_part(package: &[u8], name: &str) -> Vec<u8> {
+    let archive = super::round_trip::existing_wire_support::parse_zip(package);
+    let entry = archive.entries.iter().find(|entry| entry.name == name).expect("the part");
+    match entry.method {
+        0 => entry.payload(&package).to_vec(),
+        _ => miniz_oxide::inflate::decompress_to_vec(entry.payload(&package)).unwrap(),
+    }
+}
+
+/// A binary save keeps a PivotTable the conversion doesn't read, and an .xlsx save, which would lose it, says so.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_keeps_parts_that_are_not_read() {
+    const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    // The first sheet's index and the calculation chain, which a save may leave out, as a PivotTable and its cache.
+    const RELATIONSHIPS: &str = "xl/worksheets/_rels/sheet1.bin.rels";
+    let bytes = package_with_part_from(FEATURES, "[Content_Types].xml", |text| {
+        text.replace("application/vnd.ms-excel.binIndexWs", "application/vnd.ms-excel.pivotTable")
+            .replace("application/vnd.ms-excel.calcChain", "application/vnd.ms-excel.pivotCacheDefinition")
+    });
+    let bytes = package_with_part_from(&bytes, RELATIONSHIPS, |text| {
+        text.replace("http://schemas.microsoft.com/office/2006/relationships/xlBinaryIndex", &format!("{OFFICE}/pivotTable"))
+    });
+    let bytes = package_with_part_from(&bytes, "xl/_rels/workbook.bin.rels", |text| {
+        text.replace(&format!("{OFFICE}/calcChain"), &format!("{OFFICE}/pivotCacheDefinition"))
+    });
+    let mut book = open(&bytes);
+    let sheet = first(&book);
+    act(&mut book, SkinIntent::EnterCell { at: CellKey::new(sheet, 30, 2).unwrap(), text: "12.5".into() });
+    let refused = [
+        SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 5, 2).unwrap()),
+        SkinIntent::Command(WorkbookCommand::Sheet { sheet: Some(sheet), change: SheetChange::Rename { name: "Other".into() } }),
+    ];
+    for intent in refused {
+        let receipt = book.dispatch(intent);
+        assert!(!receipt.accepted() && format!("{:?}", receipt.error).contains("a PivotTable"), "{:?}", receipt.error);
+    }
+    let refusal = save(&mut book, SaveFormat::Xml).unwrap_err();
+    assert_eq!(refusal, "the save was refused: The workbook has a PivotTable that is only kept in an .xlsb file. Save as .xlsb.");
+    let saved = save(&mut book, SaveFormat::Xlsb).unwrap();
+    for part in ["xl/worksheets/binaryIndex1.bin", "xl/calcChain.bin"] {
+        assert_eq!(binary_part(&saved, part), binary_part(&bytes, part), "{part}");
+    }
+    let relationships = String::from_utf8(binary_part(&saved, RELATIONSHIPS)).unwrap();
+    assert!(relationships.contains(&format!("{OFFICE}/pivotTable\"")), "{relationships}");
+    assert!(told(&open(&saved)).iter().any(|line| line.contains("12.5")));
+}
+
 /// Tries changes on the .xlsb files in the folder `XLSB_FILES` and prints what a binary save refuses or writes otherwise
 /// than the .xlsx save: `XLSB_SHARD=1/4` takes every fourth file.
 #[cfg(not(target_arch = "wasm32"))]
@@ -510,8 +601,16 @@ fn changes_in_other_files() {
                     .map_err(|error| format!("not opened: {error:?}"))?;
                 let sheet = book.host().sheets()[0].id();
                 change(&mut book, sheet)?;
-                let xml = save(&mut book, SaveFormat::Xml).map_err(|why| format!("no .xlsx: {why}"))?;
+                let xml = save(&mut book, SaveFormat::Xml);
                 let binary = save(&mut book, SaveFormat::Xlsb)?;
+                let xml = match xml {
+                    Ok(xml) => xml,
+                    Err(why) if why.contains("only kept in an .xlsb file") => {
+                        open(&binary);
+                        return Ok(());
+                    }
+                    Err(why) => return Err(format!("no .xlsx: {why}")),
+                };
                 let (wanted, written) = (told(&open(&xml)), told(&open(&binary)));
                 match wanted.iter().zip(&written).find(|(wanted, written)| wanted != written) {
                     Some((wanted, written)) => {

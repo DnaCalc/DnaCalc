@@ -218,15 +218,20 @@ impl Surfaces {
     }
 
     fn admit(&self, connection: u64, id: SurfaceId, incarnation: u64, revision: u64) -> Result<&Open, Refusal> {
+        let open = self.known(connection, id, incarnation, revision)?;
+        if self.top_modal().is_some_and(|top| !self.within(id, top)) {
+            return Err(refused(id, SurfaceFault::NotTop));
+        }
+        Ok(open)
+    }
+
+    fn known(&self, connection: u64, id: SurfaceId, incarnation: u64, revision: u64) -> Result<&Open, Refusal> {
         let open = self.open.get(&id).ok_or(refused(id, SurfaceFault::Unknown))?;
         if open.connection != connection {
             return Err(refused(id, SurfaceFault::Foreign));
         }
         if open.request.incarnation != incarnation || open.request.revision != revision {
             return Err(refused(id, SurfaceFault::Stale));
-        }
-        if self.top_modal().is_some_and(|top| !self.within(id, top)) {
-            return Err(refused(id, SurfaceFault::NotTop));
         }
         Ok(open)
     }
@@ -292,12 +297,12 @@ impl Surfaces {
         (id, incarnation, revision): (SurfaceId, u64, u64),
         input: &SurfaceInput,
     ) -> Result<(Option<Input>, Settled), Refusal> {
-        // What a pane's page posts does not depend on how the pane is shown.
-        let revision = match (input, self.open.get(&id)) {
-            (SurfaceInput::Posted(_), Some(open)) => open.request.revision,
-            _ => revision,
+        // What a pane's page posts does not depend on how the pane is shown, nor on a question in front of it: a
+        // pane that opens behind one says that it is ready.
+        let open = match (input, self.open.get(&id)) {
+            (SurfaceInput::Posted(_), Some(open)) => self.known(connection, id, incarnation, open.request.revision)?,
+            _ => self.admit(connection, id, incarnation, revision)?,
         };
-        let open = self.admit(connection, id, incarnation, revision)?;
         if !input.fits(&open.request.body) {
             return Err(refused(id, SurfaceFault::WrongType));
         }

@@ -230,6 +230,15 @@ typedef struct xloper12 {
  *                                 changes any of it. dock is "right" or "floating"; left, top and bottom are shown at
  *                                 the right for now, and the event says so. restrict is "none" or "noChange":
  *                                 the person can't make the pane float or dock it.
+ *   (name, title, "dialog:" and a form, command)
+ *                                 Show the form as a dialog box over the window. Enter gives {"event":"accept"},
+ *                                 Escape {"event":"cancel"} and the box's own close button {"event":"closing"}:
+ *                                 the add-in closes the box, or shows it again.
+ *   (name, "", "box:" and JSON, command)
+ *                                 Show a message box: {"text":...,"title":...,"buttons":"YesNoCancel",
+ *                                 "icon":"Question","default":1}. All but the text can be left out; the words are
+ *                                 those of MsgBoxButtons and MsgBoxIcon (crates/calc-skin/src/surface.rs). Its
+ *                                 answer is {"event":"answered","button":6} with the number of MsgBox.
  *   (name, title, "", command)    Close the pane.
  *   (name)                        The next thing the person did in the pane, as JSON text, or "" when
  *                                 there is nothing more. The command asks until it gets "". After
