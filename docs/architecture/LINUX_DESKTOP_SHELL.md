@@ -63,8 +63,8 @@ The rest of this note is the reasoning of November.
 
 - **XLL: recompiled ones only.** A Windows `.xll` file is refused. Since the owner's decision of 2026-11-28
   (PORTABLE_EXECUTION.md 11.5) an add-in's source recompiled against our C header loads as an ELF library;
-  `calc-xll-host` and `calc-addin-host` do this in Linux tests, for C, Excel-DNA and xlOil add-ins. The
-  `dnacalc` program does not offer it yet ([MACOS_POLICY.md](../design/MACOS_POLICY.md) section 4).
+  The app and `dnacalc --addin` load them, in C, C# (Excel-DNA) and Python (xlOil):
+  [LINUX_ADDINS.md](LINUX_ADDINS.md).
 - **COM and RTD: none.** `calc-com-host` is `native-only` and answers `WM_GETOBJECT` on the shell's
   window chain; `calc-addin-host` modules are `cfg(windows)` (`crates/calc-addin-host/src/lib.rs`).
 - **VBA works.** `calc-vba` and `calc-host-vba` are portable or build on Linux; the runner's `run`

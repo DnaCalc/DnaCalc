@@ -196,8 +196,11 @@ pub(crate) fn run_on(
 /// [`Addins::registered_again`].
 #[cfg(not(windows))]
 pub(crate) fn run_queued(native: &AddinHost, macros: &AddinMacros, host: &SkinHost) -> bool {
-    let registered = || native.registrations().into_iter().map(|one| (one.id, one.name)).collect::<Vec<_>>();
-    let before = registered();
+    // They wait while macros are off, as an add-in's commands are refused then.
+    if host.macro_policy().level() == MacroSecurity::Off {
+        return false;
+    }
+    let before = registered(native);
     native.run_queued_macros(|path, run| {
         let ran = macros.run(host, Some(&path.to_string_lossy()), "an add-in's macro", |workbook| {
             let before = native.native().set_macro_workbook(Some(workbook));
@@ -209,7 +212,13 @@ pub(crate) fn run_queued(native: &AddinHost, macros: &AddinMacros, host: &SkinHo
             eprintln!("dna-calc-desktop: a macro of {} failed: {why}", path.display());
         }
     });
-    registered() != before
+    registered(native) != before
+}
+
+/// What the XLLs have registered, to see whether it changed.
+#[cfg(not(windows))]
+fn registered(native: &AddinHost) -> Vec<(u64, String)> {
+    native.registrations().into_iter().map(|one| (one.id, one.name)).collect()
 }
 
 /// What the XLL at `path` gives a workbook, and off Windows its commands too, which the Add-ins window runs there.
@@ -671,7 +680,15 @@ impl AddinProvider for Provider<'_> {
 
     fn run(&mut self, addin: &AddinSummary, command: &str, workbook: WorkbookId) -> Result<(), String> {
         if addin.kind != AddinKind::Office {
-            return self.program.run_command(&addin.id, command, workbook);
+            // A command may register functions and commands of its add-in.
+            #[cfg(not(windows))]
+            let before = registered(&*self.program.native().try_borrow().map_err(|_| BUSY)?);
+            let ran = self.program.run_command(&addin.id, command, workbook);
+            #[cfg(not(windows))]
+            if registered(&*self.program.native().try_borrow().map_err(|_| BUSY)?) != before {
+                self.addins.registered_again(self.program)?;
+            }
+            return ran;
         }
         let pane = self.addins.office.borrow().pane(&addin.id, command).ok_or("The add-in is not loaded.")?;
         let mut opened = Err("DNA Calc is busy. Try again.".to_owned());
