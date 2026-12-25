@@ -127,13 +127,17 @@ impl Book {
         Ok(())
     }
 
-    /// Run a native add-in's command on the workbook, and the macros that it queued.
+    /// Run a native add-in's command on the workbook in front, and the macros that it queued.
     pub(crate) fn run_addin_command(&self, level: MacroSecurity, name: &str) -> Result<(), Failure> {
-        if self.macro_runtime.active_workbook().is_none() {
+        let own = self.session.borrow().host().skin_stamp().workbook.0;
+        if self.macro_runtime.active_workbook().is_none() || self.macro_runtime.session_of(own).is_none() {
             self.macro_runtime.adopt(self.session.clone());
         }
         let run = |name: &str, queued: bool| {
-            let mut session = self.session.borrow_mut();
+            // An earlier command may have brought another workbook to the front.
+            let front = self.macro_runtime.active_workbook().and_then(|front| self.macro_runtime.session_of(front));
+            let front = front.unwrap_or_else(|| self.session.clone());
+            let mut session = front.borrow_mut();
             self.addin_macros.run_unseen(&self.macro_runtime, &mut session, level, name, |workbook| {
                 if queued {
                     self.addins.run_queued_macros(workbook)

@@ -225,6 +225,18 @@ impl HostRuntime {
 }
 
 impl WorkbookAutomation {
+    /// The object model of the open workbook `workbook`, for the caller that this one has. A workbook that no macro has
+    /// reached has none yet.
+    pub(crate) fn model_beside(&self, workbook: u64) -> Option<Rc<Self>> {
+        let runtime = self.runtime();
+        runtime.automation_of(workbook).or_else(|| {
+            let session = runtime.session_of(workbook)?;
+            let model = Self::with_caller(self.host.clone(), &runtime, self.context());
+            model.context_changed(&*session.try_borrow().ok()?);
+            Some(Rc::new(model))
+        })
+    }
+
     /// A date or a time in a text, as VBA reads one, where the program has VBA.
     pub(crate) fn date_from_text(&self, text: &str) -> Option<f64> {
         self.host.date_from_text(text)
