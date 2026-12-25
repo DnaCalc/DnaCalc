@@ -96,6 +96,7 @@ fn prepare_shift(
     let rules = match table {
         Some(_) => shifted_rules(host, area, down, insert, from_after)?,
         None if model.definitions().all_conditional_rules().any(|(_, rules)| !rules.is_empty())
+            || model.definitions().all_validations().any(|(_, rules)| !rules.is_empty())
             || host.loaded().sheets().iter().any(|s| !s.conditional_formats().is_empty() || !s.validations().is_empty()) =>
         {
             return Err(NOT_MODELLED.into());

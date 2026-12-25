@@ -32,6 +32,7 @@ pub use conditional::{
 };
 pub use validation::copied_validation_source;
 mod diff;
+mod custom_xml_parts;
 mod document_properties;
 pub(crate) mod file_form;
 mod filter;
@@ -385,6 +386,8 @@ pub struct SavePolicy {
     pub drop_macros: bool,
     /// The document properties to write; `None` leaves the file's own.
     pub properties: Option<Arc<crate::DocumentProperties>>,
+    /// The custom XML items to write; `None` leaves the file's own.
+    pub custom_xml_parts: Option<Arc<Vec<crate::CustomXmlPart>>>,
 }
 
 impl Default for SavePolicy {
@@ -396,6 +399,7 @@ impl Default for SavePolicy {
             max_package_bytes: u64::from(u32::MAX),
             drop_macros: false,
             properties: None,
+            custom_xml_parts: None,
         }
     }
 }
@@ -1215,6 +1219,8 @@ fn binary_changes(
         CellInput::Formula(_) => None,
     };
     let result = |value: &CachedValue| match value {
+        // A subnormal result is cached as zero, as Excel does (dc-vs2xl.5).
+        CachedValue::Number(number) if number.get().is_subnormal() => Some(CellValue::Number(0.0)),
         CachedValue::Number(number) => Some(CellValue::Number(number.get())),
         CachedValue::Text(text) => Some(CellValue::Text(text.text().utf16_code_units().to_vec())),
         CachedValue::Logical(value) => Some(CellValue::Logical(*value)),
@@ -1511,6 +1517,9 @@ pub fn prepare_save(
         })?;
         document_properties::write(converted, &held, properties, &mut changes)?;
     }
+    if let Some(items) = &policy.custom_xml_parts {
+        custom_xml_parts::write(converted, workbook_part_named(converted)?, items, &mut changes)?;
+    }
     if policy.format != SaveFormat::Xlsb
         && let Some(relocation) = &policy.relocation
     {
@@ -1562,6 +1571,18 @@ pub fn prepare_save(
                 || !changes.removed.is_empty()
                 || !changes.added.is_empty()
             {
+                // Protection and properties have no binary writer: their loss is a refusal, whatever else changed.
+                let held = policy.views.as_ref().is_some_and(|views| {
+                    !views.protections.is_empty() || !views.edit_ranges.is_empty() || views.book_protection.is_some()
+                });
+                let described = match &policy.properties {
+                    Some(properties) => crate::load::document_properties(converted).ok().as_ref() != Some(&**properties),
+                    None => false,
+                };
+                let placed = snapshot.edit.as_ref().is_some_and(|edit| !edit.active_x.places.is_empty());
+                if held || described || placed {
+                    return Err(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" });
+                }
                 let (rewritten, values_written, values_left_to_excel, formulas_removed) = snapshot
                     .edit
                     .as_ref()

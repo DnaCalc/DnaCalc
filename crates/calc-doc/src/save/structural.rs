@@ -211,6 +211,11 @@ fn moved_cell(edit: AxisEdit, (row, column): (u32, u32)) -> Option<(u32, u32)> {
     })
 }
 
+/// The range of a filter or a sort. Some programs write it with `$`.
+fn filter_area(text: &str) -> Option<Area> {
+    address::area(&collapsed(text).replace('$', ""))
+}
+
 fn area_text((top, left, bottom, right): Area) -> String {
     if (top, left) == (bottom, right) {
         a1(top, left)
@@ -805,9 +810,7 @@ impl<'a, 'r> Pass<'a, 'r> {
         element: &crate::xml::XmlElement,
         span: (usize, usize),
     ) -> Result<(), SaveRefusal> {
-        let area = element
-            .attribute("ref")
-            .and_then(|text| address::area(collapsed(text)));
+        let area = element.attribute("ref").and_then(filter_area);
         let Some(area) = area else {
             self.reader.element_end()?;
             return Ok(());
@@ -834,8 +837,10 @@ impl<'a, 'r> Pass<'a, 'r> {
                         let id = child
                             .attribute("colId")
                             .and_then(|id| collapsed(id).parse::<u32>().ok());
-                        if let Some(id) = id {
-                            match moved_position(self.edit, area.1 + id) {
+                        // A number past the filter's range names no column that could move, and stays.
+                        let column = id.and_then(|id| Some((id, area.1.checked_add(id).filter(|column| *column <= area.3)?)));
+                        if let Some((id, column)) = column {
+                            match moved_position(self.edit, column) {
                                 Some(column) if column >= moved.1 => {
                                     let text = (column - moved.1).to_string();
                                     if column - moved.1 != id {
@@ -864,9 +869,7 @@ impl<'a, 'r> Pass<'a, 'r> {
         element: &crate::xml::XmlElement,
         span: (usize, usize),
     ) -> Result<(), SaveRefusal> {
-        let area = element
-            .attribute("ref")
-            .and_then(|text| address::area(collapsed(text)));
+        let area = element.attribute("ref").and_then(filter_area);
         let moved = area.map(|area| moved_area(self.edit, area));
         if let Some(None) = moved {
             let end = self.reader.element_end()?;
@@ -890,7 +893,7 @@ impl<'a, 'r> Pass<'a, 'r> {
             let Some(area) = child
                 .element
                 .attribute("ref")
-                .and_then(|text| address::area(collapsed(text)))
+                .and_then(filter_area)
             else {
                 continue;
             };
@@ -2106,7 +2109,7 @@ fn chart_rewrite(xml: &XmlPart, rewrite: &Rewrite<'_>) -> Result<Option<Vec<u8>>
     Ok(applied(xml.bytes(), pass.edits))
 }
 
-fn find(bytes: &[u8], at: usize, needle: &[u8]) -> Option<usize> {
+pub(super) fn find(bytes: &[u8], at: usize, needle: &[u8]) -> Option<usize> {
     bytes
         .get(at..)?
         .windows(needle.len())
@@ -2127,6 +2130,17 @@ const VML_CONTROLS: [&str; 11] = [
     "Dialog",
 ];
 
+/// The prefix, with its colon, that a VML part declares for `namespace`, or Excel's own.
+fn vml_prefix(bytes: &[u8], namespace: &str, usual: &str) -> String {
+    let own = ['"', '\''].into_iter().find_map(|quote| {
+        let at = find(bytes, 0, format!("={quote}{namespace}{quote}").as_bytes())?;
+        let start = bytes[..at].iter().rposition(|byte| byte.is_ascii_whitespace())? + 1;
+        let name = std::str::from_utf8(&bytes[start..at]).ok()?;
+        if name == "xmlns" { Some(String::new()) } else { Some(format!("{}:", name.strip_prefix("xmlns:")?)) }
+    });
+    own.unwrap_or_else(|| format!("{usual}:"))
+}
+
 /// A VML drawing of the sheet `origin` is on: under an edit of that sheet each note's cell (`x:Row`, `x:Column`,
 /// 0-based) and its box's anchor (`x:Anchor`: column, offset, row, offset of the top-left and then the bottom-right
 /// corner) moved, and the shape of a note whose cell is deleted left out; each form control's and OLE object's
@@ -2137,10 +2151,14 @@ const VML_CONTROLS: [&str; 11] = [
 /// not always well-formed XML: only notes' and controls' shapes are changed.
 fn vml(bytes: &[u8], edit: AxisEdit, rewrite: &Rewrite<'_>, origin: CellKey) -> Option<Vec<u8>> {
     let on_sheet = edit.sheet() == origin.sheet();
+    let (v, x) = (vml_prefix(bytes, "urn:schemas-microsoft-com:vml", "v"), vml_prefix(bytes, "urn:schemas-microsoft-com:office:excel", "x"));
+    let open = |name: &str| format!("<{x}{name}>").into_bytes();
+    let close = |name: &str| format!("</{x}{name}>").into_bytes();
+    let (shape_start, shape_end) = (format!("<{v}shape "), format!("</{v}shape>"));
     let mut edits: Vec<((usize, usize), Vec<u8>)> = Vec::new();
     let mut at = 0;
-    while let Some(start) = find(bytes, at, b"<v:shape ") {
-        let Some(end) = find(bytes, start, b"</v:shape>").map(|end| end + b"</v:shape>".len())
+    while let Some(start) = find(bytes, at, shape_start.as_bytes()) {
+        let Some(end) = find(bytes, start, shape_end.as_bytes()).map(|end| end + shape_end.len())
         else {
             break;
         };
@@ -2153,13 +2171,8 @@ fn vml(bytes: &[u8], edit: AxisEdit, rewrite: &Rewrite<'_>, origin: CellKey) -> 
         // An OLE object's or an ActiveX control's picture (`Pict`).
         let picture = find(shape, 0, b"ObjectType=\"Pict\"").is_some();
         if control || picture {
-            for (open, close) in [
-                (&b"<x:FmlaLink>"[..], &b"</x:FmlaLink>"[..]),
-                (b"<x:FmlaRange>", b"</x:FmlaRange>"),
-                (b"<x:FmlaGroup>", b"</x:FmlaGroup>"),
-                (b"<x:FmlaTxbx>", b"</x:FmlaTxbx>"),
-            ] {
-                if let Some(range) = between(shape, open, close)
+            for name in ["FmlaLink", "FmlaRange", "FmlaGroup", "FmlaTxbx"] {
+                if let Some(range) = between(shape, &open(name), &close(name))
                     && let Ok(text) = std::str::from_utf8(&shape[range.0..range.1])
                     && let Some(moved) = rewrite.relative(text.trim(), origin)
                 {
@@ -2171,15 +2184,15 @@ fn vml(bytes: &[u8], edit: AxisEdit, rewrite: &Rewrite<'_>, origin: CellKey) -> 
             }
             if on_sheet {
                 let kind = match (
-                    find(shape, 0, b"<x:MoveWithCells").is_some(),
-                    find(shape, 0, b"<x:SizeWithCells").is_some(),
+                    find(shape, 0, format!("<{x}MoveWithCells").as_bytes()).is_some(),
+                    find(shape, 0, format!("<{x}SizeWithCells").as_bytes()).is_some(),
                 ) {
                     (false, false) => Some("twoCell"),
                     (false, true) => Some("oneCell"),
                     _ => None,
                 };
                 if let Some(kind) = kind
-                    && let Some(range) = between(shape, b"<x:Anchor>", b"</x:Anchor>")
+                    && let Some(range) = between(shape, &open("Anchor"), &close("Anchor"))
                     && let Some(moved) = vml_anchor_moved(&shape[range.0..range.1], edit, kind)
                 {
                     edits.push(((start + range.0, start + range.1), moved));
@@ -2199,8 +2212,8 @@ fn vml(bytes: &[u8], edit: AxisEdit, rewrite: &Rewrite<'_>, origin: CellKey) -> 
             ))
         };
         let (Some((row, row_range)), Some((column, column_range))) = (
-            number(b"<x:Row>", b"</x:Row>"),
-            number(b"<x:Column>", b"</x:Column>"),
+            number(&open("Row"), &close("Row")),
+            number(&open("Column"), &close("Column")),
         ) else {
             continue;
         };
@@ -2214,7 +2227,7 @@ fn vml(bytes: &[u8], edit: AxisEdit, rewrite: &Rewrite<'_>, origin: CellKey) -> 
         if new_column - 1 != column {
             edits.push((column_range, (new_column - 1).to_string().into_bytes()));
         }
-        if let Some(range) = between(shape, b"<x:Anchor>", b"</x:Anchor>")
+        if let Some(range) = between(shape, &open("Anchor"), &close("Anchor"))
             && let Some(moved) = vml_anchor_moved(&shape[range.0..range.1], edit, "twoCell")
         {
             edits.push(((start + range.0, start + range.1), moved));

@@ -42,7 +42,7 @@ it no log is written.
 Unifying them costs little before the first release and a migration after it. Section 3 proposes one
 function that decides the data root; the portable mode and the macOS seam both need it.
 
-Every product says version 0.1.0 today. RELEASES.md proposes 0.2.0 for the first preview.
+Every product says version 0.2.0 since 25 December 2026.
 
 ## 2. Route (a): the signed Windows installer
 
@@ -173,7 +173,7 @@ winget needs a public HTTPS URL whose bytes never change. That is question 2.
 ## 5. Route (d): Linux
 
 **Today:** two packages, the runner and the app with its own window (below), published as
-[linux-v0.1.0](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.1.0) with an unsigned `SHA256SUMS`. For the runner, `deploy/linux/package.sh` builds an x86-64 executable that needs only glibc 2.31 and
+[linux-v0.2.0](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.2.0) with an unsigned `SHA256SUMS`. For the runner, `deploy/linux/package.sh` builds an x86-64 executable that needs only glibc 2.31 and
 packs it as `dnacalc-<v>-linux-x64.tar.gz` and `dnacalc_<v>_amd64.deb` (`/usr/bin/dnacalc`, licence
 and notices under `/usr/share/doc/dnacalc`). `dnacalc serve` carries the workbook page and opens it
 in the user's browser on 127.0.0.1. Add-ins built for Linux load; Windows ones do not

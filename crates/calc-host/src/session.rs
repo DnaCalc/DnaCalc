@@ -32,7 +32,7 @@
 use crate::command::{CellEdit, CommandError, CommandReceipt, dispatch_slice};
 use crate::entry::{EntryRefusal, interpret_entry_at, interpret_entry_in, read_entry_at};
 use crate::entry_format::TypedEntry;
-use crate::history::{History, Inverse, Irreversible, MacroCheckpoint, Selection, Shown, Step, inverse};
+use crate::history::{History, Inverse, Irreversible, MacroCheckpoint, Selection, Shown, Step, Way, inverse};
 use crate::project::{ProjectedCell, ProjectedValue, ProjectionRequest, project};
 use crate::recalc::{HostProgress, calculate, calculate_full, step};
 use crate::save::SaveFailed;
@@ -498,7 +498,7 @@ struct PivotFit {
 /// The workbook before a paste, which Undo brings back when a table took in rows of it in the same step.
 pub struct BeforePaste {
     model: Arc<calc_doc_model::ModelRoot>,
-    axis_edits: Vec<AxisEdit>,
+    way: Way,
 }
 
 enum SkinHistory {
@@ -544,6 +544,11 @@ pub struct MacroHistory {
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
+    /// The folder of the workbook's file, kept while Save As gives the workbook its new name.
+    file_folder: Option<std::path::PathBuf>,
+    /// The folder that a link's relative address belongs to, for the links that were there before the workbook moved to
+    /// another folder. The model and the file it was opened from keep each address as it was.
+    link_folders: BTreeMap<String, std::path::PathBuf>,
     recalc_budget: WorkBudget,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
@@ -657,6 +662,12 @@ impl HostSession {
     /// Sets the document properties. The next save writes them; Undo does not take them back.
     pub fn set_document_properties(&mut self, properties: calc_doc::DocumentProperties) {
         self.host.document_properties = Some(Arc::new(properties));
+        self.set_saved(false);
+    }
+
+    /// Sets the custom XML items. The next save writes them; Undo does not take them back.
+    pub fn set_custom_xml_parts(&mut self, parts: Vec<calc_doc::CustomXmlPart>) {
+        self.host.custom_xml_parts = Some(Arc::new(parts));
         self.set_saved(false);
     }
 
@@ -807,6 +818,16 @@ impl HostSession {
             folder: (!folder.is_empty()).then(|| folder.to_owned()),
             name: name.to_owned(),
         }));
+        let folder = std::path::Path::new(&full_name).parent().map(std::path::Path::to_owned);
+        if let Some(old) = std::mem::replace(&mut self.file_folder, folder)
+            && self.file_folder.as_ref() != Some(&old)
+        {
+            let authored = self.host.model.definitions().all_review_links()
+                .flat_map(|(_, links)| links).filter_map(|link| link.target.clone());
+            for target in self.host.loaded().hyperlink_targets().into_iter().chain(authored) {
+                self.link_folders.entry(target).or_insert_with(|| old.clone());
+            }
+        }
         self.file_location = Some(full_name);
         self.host.publish_project(self.file_full_name());
         self.notify_workbook_context();
@@ -855,6 +876,12 @@ impl HostSession {
     pub fn file_location(&self) -> Option<&str> {
         self.file_location.as_deref()
     }
+    /// What a save as the file `full_name` does with the links to files, whose addresses are relative to the folder of
+    /// the workbook. `None` when the workbook has no file yet.
+    pub fn relocation_to(&self, full_name: &str) -> Option<calc_doc::SaveRelocation> {
+        let destination = std::path::Path::new(full_name).parent()?;
+        calc_doc::SaveRelocation::with_links(self.file_folder.as_deref()?, destination, &self.link_folders)
+    }
     /// Whether the workbook has no changes that its file does not have (`Workbook.Saved`).
     pub fn is_saved(&self) -> bool {
         self.host.is_saved()
@@ -880,6 +907,8 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
+            file_folder: None,
+            link_folders: BTreeMap::new(),
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
@@ -1023,14 +1052,22 @@ impl HostSession {
     /// change. It isn't the person's Cancel: under automatic calculation what is left to calculate still is.
     fn stop_calculation_for_new_context(&mut self) {
         let cancelled = self.host.calculation_cancelled;
+        let endings = self.host.calculation_endings;
         self.cancel_calculation();
         self.host.calculation_cancelled = cancelled;
+        self.host.calculation_endings = endings;
+    }
+
+    /// The calculations that ended since the last call, for the native add-ins.
+    pub fn take_calculation_endings(&mut self) -> crate::CalculationEndings {
+        std::mem::take(&mut self.host.calculation_endings)
     }
 
     /// Cancels scheduled or retained calculation and revokes its continuation handles.
     pub fn cancel_calculation(&mut self) {
         self.host.revoke_calculation_handles();
         if let Some(mut work) = self.host.work.take() {
+            self.host.calculation_endings.cancelled += 1;
             self.host.record_calc_events(work.take_events());
             let receipt = work.completion(
                 calc_engine::contract::CompletionOutcome::Cancelled,
@@ -1395,7 +1432,7 @@ impl HostSession {
     /// Start the history of a macro that may be paused before it ends ([`Self::with_macro_history`]
     /// in two calls). `None` when a macro of this workbook is running already.
     pub fn begin_macro_history(&mut self) -> Option<MacroHistory> {
-        if !self.history.begin_macro() {
+        if !self.history.begin_macro(self.host.calc_mode() == CalcMode::Manual) {
             return None;
         }
         Some(MacroHistory {
@@ -1404,7 +1441,7 @@ impl HostSession {
             checkpoint: MacroCheckpoint {
                 model: self.host.model.clone(),
                 deleted: Default::default(),
-                axis_edits: self.host.axis_edits.clone(),
+                way: Way::of(&self.host),
                 calc_mode: self.host.options.calc_mode,
                 enable_events: self.workbook_events_enabled(),
                 screen_updating: self.screen_updating(),
@@ -1420,7 +1457,7 @@ impl HostSession {
         // macro does; a COM Application.Run does not, and does not come through here). dc-x13zl.
         self.set_screen_updating(true);
         let mut writes = self.history.end_macro();
-        checkpoint.deleted = writes.take_deleted(&self.host.engine);
+        let shown = writes.take_shown();
         let after = self.host.skin_stamp();
         let kind = match (after.model != stamp.model, after.view != stamp.view) {
             (false, false) => return,
@@ -1434,10 +1471,13 @@ impl HostSession {
         let (cells_touched, targets) = writes.finish();
         let undoes = !forward.is_empty();
         let inverse = if undoes {
-            inverse(&checkpoint.model, &checkpoint.axis_edits, &forward)
+            inverse(&checkpoint.model, &checkpoint.way, &forward)
         } else {
+            checkpoint.deleted = shown.clone().without_shown(&self.host.engine);
             Ok(Inverse::MacroCheckpoint(checkpoint))
         };
+        // The add-in's step is an ordinary one, which shows again what its cells showed before the add-in ran.
+        let taken = if undoes { shown.within(&crate::history::touched(&forward)) } else { Default::default() };
         self.history.record(Step {
             skin: Some(calc_session_types::HistoryEntry {
                 id: calc_session_types::EntryId(0),
@@ -1464,7 +1504,9 @@ impl HostSession {
             inverse,
             before,
             after: self.shown(),
-            taken: Default::default(),
+            lost: taken.cells().collect(),
+            taken,
+            rounded: false,
         });
     }
 
@@ -1927,7 +1969,7 @@ impl HostSession {
     /// Join the last `steps` steps, made for one paste, and the paste into one that goes back to `before`.
     pub fn join_room(&mut self, steps: usize, before: &BeforePaste) {
         for _ in 0..steps {
-            self.history.join_last(before.model.clone(), before.axis_edits.clone());
+            self.history.join_last(before.model.clone(), before.way.clone());
         }
     }
 
@@ -1951,7 +1993,7 @@ impl HostSession {
         let edits = crate::tables::auto_expansion(&self.host, entered, true)?;
         let done = self.follow_entry(edits, Some(entry), typed);
         if done.accepted() {
-            self.history.join_last(before.model, before.axis_edits);
+            self.history.join_last(before.model, before.way);
         }
         Some(done)
     }
@@ -1966,13 +2008,13 @@ impl HostSession {
     /// Make the widths just set for [`Self::pivot_cells_to_fit`] part of the step that laid out the PivotTables.
     pub fn join_pivot_fit(&mut self) {
         if let Some(fit) = self.pivot_fit.take() && fit.step + 1 == self.history.step() {
-            self.history.join_last(fit.before.model, fit.before.axis_edits);
+            self.history.join_last(fit.before.model, fit.before.way);
         }
     }
 
     /// The workbook as it is now, for [`Self::join_pasted_rows`].
     pub fn before_paste(&self) -> BeforePaste {
-        BeforePaste { model: self.host.model.clone(), axis_edits: self.host.axis_edits.clone() }
+        BeforePaste { model: self.host.model.clone(), way: Way::of(&self.host) }
     }
 
     /// Fill the table column of `at` with the formula just entered there, where Excel does. It is a step of its own in
@@ -2520,6 +2562,7 @@ impl HostSession {
             // Excel permanently changes the stored constants. Keep those changes on
             // the authored document and graph, through the ordinary edit transaction.
             self.commit_coordinates(&edits, None, receipt)?;
+            self.history.rounded();
         }
         self.host.revoke_calculation_handles();
         self.host.options.precision_as_displayed = Some(true);
@@ -2669,13 +2712,15 @@ impl HostSession {
                 }];
                 session.history.record(Step {
                     skin: None,
-                    inverse: inverse(&model, &session.host.axis_edits, &forward),
+                    inverse: inverse(&model, &Way::of(&session.host), &forward),
                     forward,
                     coordinates: Vec::new(),
                     imported: None,
                     before: selection.clone().into(),
                     after: selection.into(),
                     taken: Default::default(),
+                    lost: Vec::new(),
+                    rounded: false,
                 });
                 session.deliver_changes(DeltaCause::Committed { revision }, false);
             }
@@ -3256,11 +3301,6 @@ impl HostSession {
                     }
                     (other, _) => other,
                 };
-                if let Err(failure) = self.host.check_entry(at, input.as_ref()) {
-                    if failure.style == crate::validation::ErrorStyle::Stop {
-                        return Err(IntentError::Validation(failure));
-                    }
-                }
                 edits.push(match input {
                     // The formula as entered. The commit and the preview write its file form, where the names
                     // that the same edits define are known (dc-62ywo: `=Rate*A1` beside a new name Rate).
@@ -3269,6 +3309,19 @@ impl HostSession {
                         area: GridArea::cell(at),
                     },
                 });
+            }
+        }
+        let entries: Vec<_> = edits
+            .iter()
+            .filter_map(|edit| match edit {
+                CellEdit::Set { at, input } => Some((*at, Some(input))),
+                CellEdit::Clear { area } => Some((area.first(), None)),
+                _ => None,
+            })
+            .collect();
+        for (_, failure) in self.host.check_entries(&entries, &[]) {
+            if failure.style == crate::validation::ErrorStyle::Stop {
+                return Err(IntentError::Validation(failure));
             }
         }
         Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route })
@@ -3742,9 +3795,11 @@ impl HostSession {
         // Each unit's Undo restores the selection the unit before it left, not the group's first.
         let mut running = self.shown();
         for unit in units {
-            let edits = Self::authored_edits_in(&model, unit.edits);
-            let inverse = inverse(&model, &self.host.axis_edits, &edits)
+            let mut edits = Self::authored_edits_in(&model, unit.edits);
+            crate::command::as_displayed(&self.host, &all, &mut edits);
+            let inverse = inverse(&model, &Way::of(&self.host), &edits)
                 .map_err(IntentError::Irreversible)?;
+            let model_before = model.clone();
             // A new sheet that begins the group is staged as the commit adds it, so the units after it fill it.
             let mut rest = edits.as_slice();
             if let [insert @ CellEdit::Sheet(
@@ -3765,7 +3820,9 @@ impl HostSession {
                     .into_model();
             }
             all.extend(edits.iter().cloned());
-            let taken = crate::history::shown_where(&self.host.engine, &edits);
+            // A formula of a unit before it was never calculated: what the cell shows is an older one's value.
+            let written: Vec<GridArea> = steps.iter().flat_map(Step::written).collect();
+            let taken = crate::history::shown_where(&self.host.engine, &model_before, &edits, &[]).outside(&written);
             steps.push(Step {
                 skin: Some(unit.history),
                 forward: edits,
@@ -3774,7 +3831,9 @@ impl HostSession {
                 inverse: Ok(inverse),
                 before: running.clone(),
                 after: unit.selection.clone().map_or_else(|| running.clone(), Shown::from),
+                lost: taken.cells().collect(),
                 taken,
+                rounded: false,
             });
             moves.extend(unit.coordinates);
             if let Some(chosen) = unit.selection {
@@ -3788,7 +3847,12 @@ impl HostSession {
         if all.is_empty() {
             return Ok(());
         }
+        let blocked = self.spills_entered_into(&all);
         self.commit_moves(&all, &moves, None, receipt)?;
+        if self.host.calc_mode() == CalcMode::Manual {
+            self.unshown.extend(self.formulas_entered(&all));
+            self.replacing.extend(blocked);
+        }
         if let Some(selection) = selection {
             self.select_quietly(selection, receipt);
         }
@@ -3929,7 +3993,8 @@ impl HostSession {
         if coordinates.is_empty() {
             crate::tables::follow_first_rows(&self.host, &mut edits).map_err(IntentError::Workbook)?;
         }
-        let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
+        crate::command::as_displayed(&self.host, &[], &mut edits);
+        let mut inverse = inverse(&self.host.model, &Way::of(&self.host), &edits);
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);
         }
@@ -3940,7 +4005,7 @@ impl HostSession {
                 _ => None,
             }));
         }
-        let taken = crate::history::shown_where(&self.host.engine, &edits);
+        let taken = crate::history::shown_where(&self.host.engine, &self.host.model, &edits, &[]);
         let laid_out = if coordinates.is_empty() { crate::pivot::laid_out(&self.host, &edits) } else { Vec::new() };
         let earlier = (!laid_out.is_empty()).then(|| self.before_paste());
         self.commit_moves(&edits, &coordinates, None, receipt)?;
@@ -3989,7 +4054,9 @@ impl HostSession {
             inverse,
             before,
             after: self.shown(),
+            lost: taken.cells().collect(),
             taken,
+            rounded: false,
         });
         if let Some(before) = earlier {
             let step = self.history.step();
@@ -4047,9 +4114,7 @@ impl HostSession {
                 CellEdit::Tables(_) | CellEdit::Styles(_) | CellEdit::SetFormat { .. }
             )
         });
-        if self.host.calc_mode() == calc_doc::CalcMode::Manual {
-            self.history.keep_shown(&self.host.engine, edits);
-        }
+        self.history.keep_shown(&self.host.engine, edits, self.host.calc_mode() == CalcMode::Manual);
         let filled = self.filled_by_new_rows(edits);
         let base = self.host.revision();
         let committed =
@@ -4063,6 +4128,7 @@ impl HostSession {
         for edit in coordinates {
             self.host.references.apply(edit);
         }
+        self.host.moves.extend_from_slice(coordinates);
         if let Some(scope) = scope {
             self.host.transformed_calculation_scope = Some(scope);
         }
@@ -4172,7 +4238,7 @@ impl HostSession {
                 .map_err(IntentError::Workbook)?;
         let inverse = Ok(Inverse::Restore {
             model: self.host.model.clone(),
-            axis_edits: self.host.axis_edits.clone(),
+            way: Way::of(&self.host),
             source: Some(self.host.loaded.clone()),
             deleted: Default::default(),
         });
@@ -4190,6 +4256,8 @@ impl HostSession {
             before: self.shown(),
             after: self.shown(),
             taken: Default::default(),
+            lost: Vec::new(),
+            rounded: false,
         });
         self.after_commit(receipt, None);
         Ok(())
@@ -4242,7 +4310,8 @@ impl HostSession {
         }
         let mut step = self.history.pop_undo().ok_or(IntentError::NothingToUndo)?;
         self.pivot_fit = None;
-        let taken = crate::history::shown_where(&self.host.engine, &step.forward);
+        let lost: Vec<CellKey> = step.lost.iter().filter_map(|at| step.there(*at)).collect();
+        let taken = crate::history::shown_where(&self.host.engine, &self.host.model, &step.forward, &lost);
         let inverse = match &step.inverse {
             Ok(inverse) => inverse.clone(),
             Err(irreversible) => {
@@ -4261,10 +4330,12 @@ impl HostSession {
             }
             Inverse::Restore {
                 model,
-                axis_edits,
+                way,
                 source,
                 deleted,
-            } => self.restore_history_model(model, axis_edits, source, [&deleted, &step.taken], receipt),
+            } => self
+                .keeping_rounded(&step, model, &way)
+                .and_then(|model| self.restore_history_model(model, way, source, [&deleted, &step.taken], receipt)),
             Inverse::MacroCheckpoint(saved) => {
                 if checkpoint.is_none() {
                     let label = step
@@ -4276,7 +4347,10 @@ impl HostSession {
                     self.history.restore_undo(step);
                     return Err(IntentError::MacroCheckpointRequired(label));
                 }
-                self.restore_history_model(saved.model, saved.axis_edits, None, [&saved.deleted, &step.taken], receipt)
+                self.keeping_rounded(&step, saved.model, &saved.way)
+                    .and_then(|model| {
+                        self.restore_history_model(model, saved.way, None, [&saved.deleted, &step.taken], receipt)
+                    })
                     .map(|()| {
                         self.host.options.calc_mode = saved.calc_mode;
                         self.set_workbook_events_enabled(saved.enable_events);
@@ -4287,6 +4361,9 @@ impl HostSession {
         if let Err(error) = undone {
             self.history.restore_undo(step);
             return Err(error);
+        }
+        if checkpoint.is_none() {
+            self.show_replayed(&step);
         }
         step.taken = taken;
         let shown = step.before.clone();
@@ -4301,7 +4378,7 @@ impl HostSession {
     fn restore_history_model(
         &mut self,
         model: Arc<calc_doc_model::ModelRoot>,
-        axis_edits: Vec<AxisEdit>,
+        way: Way,
         source: Option<calc_doc::LoadedWorkbook>,
         shown: [&calc_engine::DeletedResults; 2],
         receipt: &mut IntentReceipt,
@@ -4313,7 +4390,7 @@ impl HostSession {
         let committed = if let Some(source) = &source {
             crate::command::restore_package_source(&mut self.host, &model, source)
         } else {
-            crate::command::restore(&mut self.host, &model, axis_edits.clone(), shown[0])
+            crate::command::restore(&mut self.host, &model, way.clone(), shown[0])
         }
         .map_err(IntentError::Command)?;
         if self.host.calc_mode() == calc_doc::CalcMode::Manual {
@@ -4323,12 +4400,73 @@ impl HostSession {
             self.host.loaded = source;
             self.host.vba_project = None;
             self.host.active_x = Default::default();
-            self.host.axis_edits = axis_edits;
+            self.host.axis_edits = way.axis_edits;
+            self.host.moves = way.moves;
         }
         let revision = committed.revision();
         receipt.committed = Some(committed);
         receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision }, refreshed);
         Ok(())
+    }
+
+    /// After an undo or a redo of `step` under Manual calculation: has [`Self::show_entered`] calculate the formulas it
+    /// brought that never showed a value of their own, and close the spills that what it brought stands in the way of.
+    fn show_replayed(&mut self, step: &Step) {
+        if self.host.calc_mode() != CalcMode::Manual {
+            return;
+        }
+        let mut held = vec![&step.taken];
+        if let Ok(Inverse::Restore { deleted, .. }) = &step.inverse {
+            held.push(deleted);
+        }
+        self.replacing.extend(step.without_value(&self.host.model, &held));
+        self.moved = true;
+    }
+
+    /// The workbook `earlier` that an undo of `step` brings back, with the constants that displayed precision rounded
+    /// for good since then as they are now. `way` led to it.
+    fn keeping_rounded(
+        &self,
+        step: &Step,
+        earlier: Arc<calc_doc_model::ModelRoot>,
+        way: &Way,
+    ) -> Result<Arc<calc_doc_model::ModelRoot>, IntentError> {
+        use calc_doc_model::CellInput::Number;
+        if !step.rounded {
+            return Ok(earlier);
+        }
+        let moves = crate::command::moves_between(&way.moves, &self.host.moves);
+        let written = step.written();
+        let mut then = self.host.isolated_at(earlier.clone());
+        then.axis_edits = way.axis_edits.clone();
+        let mut operations = Vec::new();
+        for sheet in earlier.sheets() {
+            for (at, input) in earlier.sheet_cells(sheet.id()).into_iter().flatten() {
+                let Number(number) = input else { continue };
+                let rounded = crate::command::displayed_number(then.number_format(at), *number).ok();
+                let now = moves
+                    .iter()
+                    .try_fold(at, |at, change| change.cell(at))
+                    .filter(|at| !written.iter().any(|area| area.contains(*at)))
+                    .and_then(|at| self.host.model.cell(at));
+                let kept = match now {
+                    // A macro's own writes are not known one by one.
+                    Some(Number(now)) if !step.forward.is_empty() || rounded == Some(*now) => *now,
+                    _ if self.host.precision_as_displayed() => rounded.unwrap_or(*number),
+                    _ => *number,
+                };
+                if kept != *number {
+                    operations.push(calc_doc_model::WorkbookOp::SetCell { at, input: Number(kept) });
+                }
+            }
+        }
+        if operations.is_empty() {
+            return Ok(earlier);
+        }
+        let batch = calc_doc_model::OpBatch { base: earlier.revision(), operations };
+        let kept = calc_doc::prepare_edit(&earlier, &batch)
+            .map_err(|error| IntentError::Command(crate::CommandError::Document(error)))?;
+        Ok(kept.into_model())
     }
 
     fn redo(&mut self, receipt: &mut IntentReceipt) -> Result<(), IntentError> {
@@ -4342,7 +4480,7 @@ impl HostSession {
         if let Ok(inverse) = &mut step.inverse {
             inverse.keep_deleted(&self.host.engine, &step.forward);
         }
-        let taken = crate::history::shown_where(&self.host.engine, &step.forward);
+        let taken = crate::history::shown_where(&self.host.engine, &self.host.model, &step.forward, &step.lost);
         let result = if let Some(source) = &step.imported {
             self.restore_template_source(source.clone(), receipt)
         } else if self.host.model.view_part().trail().is_some()
@@ -4361,6 +4499,7 @@ impl HostSession {
             self.history.restore_redo(step);
             return Err(error);
         }
+        self.show_replayed(&step);
         step.taken = taken;
         let shown = step.after.clone();
         self.history.redone(step);

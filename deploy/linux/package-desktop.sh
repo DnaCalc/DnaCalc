@@ -42,6 +42,7 @@ install -D -m 0644 apps/dna-strand/icons/dna-calc.svg "$dir/share/icons/hicolor/
 doc=$dir/share/doc/dna-calc
 install -D -m 0644 LICENSE "$doc/copyright"
 install -D -m 0644 -t "$dir/share/dna-calc/first-addin" docs/guide/linux/first-addin/*
+excel_dna "$dir/share/dna-calc/excel-dna"
 sed "s/@VERSION@/$version/g" "$here/README-desktop.txt" > "$doc/README"
 notices dna-calc-desktop "$target" --features dna-calc-desktop/window > "$doc/THIRD-PARTY-NOTICES.txt"
 printf 'dna-calc %s\ncommit %s\ntarget %s\n' "$version" "$commit" "$target" > "$doc/BUILD"

@@ -1390,7 +1390,7 @@ pub(super) fn plan(
         let parts = manifest::new_parts_for(
             n,
             item.content.clone(),
-            &item.namespace,
+            std::slice::from_ref(&item.namespace),
             &crate::custom_xml::item_id(&item.namespace),
         );
         let defaults = package.content_types().defaults();

@@ -275,6 +275,8 @@ pub struct HostState {
     /// A calculation that was not asked for and calculated no formula did not run for the
     /// workbook's events (`AfterCalculate`).
     pub(crate) calculation_demanded: bool,
+    /// The calculations that ended and that nobody told the native add-ins of yet.
+    pub(crate) calculation_endings: crate::CalculationEndings,
     /// The serial date and time NOW and TODAY read ([`HostState::set_clock`]); `None` refuses
     /// them.
     pub(crate) clock: Option<f64>,
@@ -283,6 +285,9 @@ pub struct HostState {
     /// ([`HostState::sheet_geometry`], [`HostState::number_format`]) and what a save moves the
     /// package's rows and columns by.
     pub(crate) axis_edits: Vec<calc_doc_model::AxisEdit>,
+    /// Those edits together with the cuts and shifts of cells since then, in order: what a range that a program holds
+    /// goes back through when an earlier revision comes back whole.
+    pub(crate) moves: Vec<calc_fml::reference::StructuralEdit>,
     /// The file the workbook was opened from ([`HostState::set_file`]); `None` refuses what
     /// CELL reads of it.
     pub(crate) file: Option<calc_fml::WorkbookFile>,
@@ -309,6 +314,8 @@ pub struct HostState {
     pub(crate) saved: Option<AuthoredRevision>,
     /// The document properties set since opening.
     pub(crate) document_properties: Option<std::sync::Arc<calc_doc::DocumentProperties>>,
+    /// The custom XML items since a macro first changed one; `None` while they are the file's.
+    pub(crate) custom_xml_parts: Option<std::sync::Arc<Vec<calc_doc::CustomXmlPart>>>,
     /// The workbook's VBA project as edited since the file was opened (a module an edit in the
     /// debugger changed, dc-lgrtp), as the `vbaProject.bin` blob CalcVBA wrote: the project
     /// [`HostState::vba_project`] reads and the save writes. It is kept apart from the authored
@@ -832,6 +839,7 @@ impl HostState {
             calculation_interest: Vec::new(),
             full_calculate_requested: false,
             transformed_calculation_scope: None,
+            calculation_endings: Default::default(),
             requested_calculation: None,
             observe_requested_calculation: false,
             calculation_source: None,
@@ -845,6 +853,7 @@ impl HostState {
             calculation_demanded: false,
             clock: None,
             axis_edits: Vec::new(),
+            moves: Vec::new(),
             file: None,
             application: Some(crate::facts::excel_application()),
             sheet_view_overrides: Default::default(),
@@ -857,6 +866,7 @@ impl HostState {
             macro_names_seen: None,
             saved: Some(saved),
             document_properties: None,
+            custom_xml_parts: None,
             vba_project: None,
             active_x: Default::default(),
         };
@@ -877,6 +887,7 @@ impl HostState {
             self.options.clone(),
         );
         host.axis_edits = self.axis_edits.clone();
+        host.moves = self.moves.clone();
         host.file = self.file.clone();
         host.application = self.application.clone();
         host.formula_policy = std::rc::Rc::new(std::cell::RefCell::new(
@@ -889,6 +900,7 @@ impl HostState {
         host.book_protection = self.book_protection.clone();
         host.display_objects = self.display_objects;
         host.document_properties = self.document_properties.clone();
+        host.custom_xml_parts = self.custom_xml_parts.clone();
         host.vba_project = self.vba_project.clone();
         host.active_x = self.active_x.clone();
         host
@@ -1659,13 +1671,21 @@ impl HostState {
     /// with the worksheet's imported defaults. Structural edits move these same dimensions;
     /// `None` for a sheet the file did not hold.
     pub fn sheet_geometry(&self, sheet: SheetId) -> Option<calc_doc::SheetGeometry> {
+        self.geometry_with(sheet, &self.model.definitions().visible_axis_layouts_for(sheet))
+    }
+
+    /// [`Self::sheet_geometry`] without the rows that only a filter hides.
+    pub(crate) fn own_sheet_geometry(&self, sheet: SheetId) -> Option<calc_doc::SheetGeometry> {
+        self.geometry_with(sheet, &self.model.definitions().axis_layouts().outlined_sheet(sheet))
+    }
+
+    fn geometry_with(&self, sheet: SheetId, layouts: &calc_doc_model::AxisLayouts) -> Option<calc_doc::SheetGeometry> {
         self.model.sheet_by_id(sheet)?;
         let loaded = self.loaded.sheet(sheet).map(|s| s.geometry());
-        let layouts = self.model.definitions().visible_axis_layouts_for(sheet);
         Some(
             loaded
                 .unwrap_or(&calc_doc::SheetGeometry::default())
-                .authored(sheet, &layouts),
+                .authored(sheet, layouts),
         )
     }
 
@@ -1968,6 +1988,11 @@ impl HostState {
     /// The document properties: those set since opening, else the file's.
     pub fn document_properties(&self) -> Result<calc_doc::DocumentProperties, calc_doc::PropertiesError> {
         self.document_properties.as_deref().map_or_else(|| self.loaded.document_properties(), |set| Ok(set.clone()))
+    }
+
+    /// The custom XML items: those set since opening, else the file's.
+    pub fn custom_xml_parts(&self) -> Result<Vec<calc_doc::CustomXmlPart>, calc_doc::PartReadError> {
+        self.custom_xml_parts.as_deref().map_or_else(|| self.loaded.custom_xml_parts(), |set| Ok(set.clone()))
     }
 
     /// [`Self::document_properties`] for a worksheet function, which has no session to read them from.

@@ -14,6 +14,7 @@
 use crate::command::CellEdit;
 use calc_doc_model::value::{CellKey, GridArea};
 use calc_doc_model::{AxisEdit, CellInput, ModelRoot};
+use calc_fml::reference::StructuralEdit;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -51,16 +52,30 @@ impl fmt::Display for Irreversible {
     }
 }
 
+/// How the cells got where they are since the workbook was opened: every axis edit, and those edits together with the
+/// cuts and shifts of cells, in order.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Way {
+    pub(crate) axis_edits: Vec<AxisEdit>,
+    pub(crate) moves: Vec<StructuralEdit>,
+}
+
+impl Way {
+    pub(crate) fn of(host: &crate::HostState) -> Self {
+        Self { axis_edits: host.axis_edits.clone(), moves: host.moves.clone() }
+    }
+}
+
 /// What undoes a step.
 #[derive(Clone, Debug)]
 pub(crate) enum Inverse {
     /// The edits that restore every cell the step touched.
     Edits(Vec<CellEdit>),
     /// The revision before the step, brought back whole ([`crate::command::restore`]), with the
-    /// axis edits that led to it.
+    /// moves of cells that led to it.
     Restore {
         model: Arc<ModelRoot>,
-        axis_edits: Vec<AxisEdit>,
+        way: Way,
         source: Option<calc_doc::LoadedWorkbook>,
         /// What the formulas the step deleted showed ([`Inverse::keep_deleted`]).
         deleted: calc_engine::DeletedResults,
@@ -97,7 +112,7 @@ pub(crate) struct MacroCheckpoint {
     pub(crate) model: Arc<ModelRoot>,
     /// What formulas the macro deleted, moved or wrote over showed ([`MacroWrites::keep_shown`]).
     pub(crate) deleted: calc_engine::DeletedResults,
-    pub(crate) axis_edits: Vec<AxisEdit>,
+    pub(crate) way: Way,
     pub(crate) calc_mode: Option<calc_doc::CalcMode>,
     pub(crate) enable_events: bool,
     pub(crate) screen_updating: bool,
@@ -111,6 +126,8 @@ pub(crate) struct MacroWrites {
     structure: bool,
     /// The edits themselves, for the step of an add-in ([`Self::take_cell_edits`]).
     commits: Vec<Vec<CellEdit>>,
+    /// Whether the workbook was under Manual calculation when the macro began, as its checkpoint puts it back.
+    manual: bool,
     /// What every formula showed before the macro's first edit that takes one away.
     shown: Option<calc_engine::DeletedResults>,
 }
@@ -125,6 +142,7 @@ impl MacroWrites {
             CellEdit::Set { at, .. } => meets(GridArea::cell(*at)),
             CellEdit::Clear { area } => meets(*area),
             CellEdit::SetArray { array, .. } => meets(array.area()),
+            CellEdit::Merges { areas, .. } => areas.iter().any(|area| meets(*area)),
             CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { .. }) | CellEdit::Axis(_) => true,
             _ => false,
         };
@@ -133,9 +151,9 @@ impl MacroWrites {
         }
     }
 
-    /// What the workbook shows no more of what [`Self::keep_shown`] kept.
-    pub(crate) fn take_deleted(&mut self, engine: &calc_engine::EngineState) -> calc_engine::DeletedResults {
-        self.shown.take().map(|shown| shown.without_shown(engine)).unwrap_or_default()
+    /// What [`Self::keep_shown`] kept.
+    pub(crate) fn take_shown(&mut self) -> calc_engine::DeletedResults {
+        self.shown.take().unwrap_or_default()
     }
 
     fn record(&mut self, edits: &[CellEdit]) {
@@ -267,11 +285,80 @@ pub(crate) struct Step {
     /// What the formulas in the cells the step writes showed before it was last committed or undone: undoing or
     /// redoing it shows that again under Manual calculation ([`shown_where`], dc-v3ikr.42).
     pub(crate) taken: calc_engine::DeletedResults,
+    /// The formulas whose value the step takes away, by the cells they stood in before it: a spill that it blocks fills
+    /// none of the cells it writes any more.
+    pub(crate) lost: Vec<CellKey>,
+    /// Displayed precision was turned on since the step was made, which rounded constants for good
+    /// ([`History::rounded`]).
+    pub(crate) rounded: bool,
 }
 
-/// What the formulas in the cells `edits` write show in `engine`, and those whose spill reaches one of them.
-pub(crate) fn shown_where(engine: &calc_engine::EngineState, edits: &[CellEdit]) -> calc_engine::DeletedResults {
+impl Step {
+    /// Where the cell `at` went in the step.
+    pub(crate) fn there(&self, at: CellKey) -> Option<CellKey> {
+        let at = axis_edits(&self.forward).try_fold(at, |at, edit| calc_doc_model::moved_cell(edit, at))?;
+        self.coordinates.iter().try_fold(at, |at, change| change.cell(at))
+    }
+
+    /// Where the cell `at` was before the step.
+    pub(crate) fn back(&self, at: CellKey) -> Option<CellKey> {
+        let at = self.coordinates.iter().rev().try_fold(at, |at, change| inverse_coordinates(change).cell(at))?;
+        let axes: Vec<AxisEdit> = axis_edits(&self.forward).collect();
+        axes.iter().rev().try_fold(at, |at, edit| calc_doc_model::moved_cell(inverse_axis(edit), at))
+    }
+
+    /// The formulas the step wrote that `held` says nothing of: they have no value of their own to show.
+    pub(crate) fn without_value(&self, model: &ModelRoot, held: &[&calc_engine::DeletedResults]) -> Vec<CellKey> {
+        if axis_edits(&self.forward).next().is_some() {
+            return Vec::new();
+        }
+        let held: BTreeSet<CellKey> = held.iter().flat_map(|held| held.cells()).collect();
+        let mut found = BTreeSet::new();
+        for area in touched(&self.forward) {
+            let formulas = model.cells(area).into_iter().flatten().filter(|(_, input)| matches!(input, CellInput::Formula(_)));
+            found.extend(formulas.map(|(at, _)| at).filter(|at| !held.contains(at)));
+        }
+        found.into_iter().collect()
+    }
+
+    /// The areas the step wrote.
+    pub(crate) fn written(&self) -> Vec<GridArea> {
+        touched(&self.forward)
+    }
+}
+
+fn axis_edits(edits: &[CellEdit]) -> impl Iterator<Item = AxisEdit> + '_ {
+    edits.iter().filter_map(|edit| match edit {
+        CellEdit::Axis(edit) => Some(*edit),
+        _ => None,
+    })
+}
+
+/// The axis edit that takes `edit` back.
+pub(crate) fn inverse_axis(edit: &AxisEdit) -> AxisEdit {
+    let change = match edit.change() {
+        calc_doc_model::AxisChange::Insert => calc_doc_model::AxisChange::Delete,
+        calc_doc_model::AxisChange::Delete => calc_doc_model::AxisChange::Insert,
+    };
+    AxisEdit::new(edit.sheet(), edit.axis(), change, edit.first(), edit.count()).expect("an inverse of a checked axis edit")
+}
+
+/// What the formulas in the cells `edits` write or merge in `model` show in `engine`, those whose spill reaches one of
+/// them, and those in `lost`.
+pub(crate) fn shown_where(
+    engine: &calc_engine::EngineState,
+    model: &ModelRoot,
+    edits: &[CellEdit],
+    lost: &[CellKey],
+) -> calc_engine::DeletedResults {
     let mut areas = touched(edits);
+    for edit in edits {
+        if let CellEdit::Merges { sheet, areas: merges } = edit {
+            let before = model.definitions().merges(*sheet).unwrap_or_default();
+            areas.extend(merges.iter().filter(|area| !before.contains(area)));
+        }
+    }
+    areas.extend(lost.iter().copied().map(GridArea::cell));
     let spilling: BTreeSet<CellKey> = areas.iter().flat_map(|area| engine.spill_anchors_meeting(*area)).collect();
     areas.extend(spilling.into_iter().map(GridArea::cell));
     engine.results_in(&areas)
@@ -296,14 +383,31 @@ fn only_whole(definitions: &calc_doc_model::Definitions, model: &ModelRoot, edit
             }
         }) || areas.iter().any(|area| definitions.arrays_meeting(*area).next().is_some())
     });
+    let hides_rows = |sheet| definitions.axis_layouts().rows_hidden_by_default(sheet);
     formulas_change
-        || edits.iter().any(|edit| {
-            let CellEdit::SetArray { array, .. } = edit else { return false };
-            let area = array.area();
-            array.kind() == calc_doc_model::ArrayKind::Legacy
-                && area.cell_count() > 1
-                && model.cells(area).into_iter().flatten().next().is_some()
+        || edits.iter().enumerate().any(|(place, edit)| match edit {
+            CellEdit::SetArray { array, .. } => {
+                let area = array.area();
+                // Part of an older dynamic array: the model gives that one its own cell alone.
+                definitions.arrays_meeting(area).any(|old| !area.contains(old.anchor()))
+                    || array.kind() == calc_doc_model::ArrayKind::Legacy
+                        && area.cell_count() > 1
+                        && (model.cells(area).into_iter().flatten().next().is_some() || written_in(&edits[..place], area))
+            }
+            CellEdit::SetDataTable(table) => {
+                table.area().cell_count() > 1 && written_in(&edits[..place], table.area())
+            }
+            // Where rows are hidden by default, what is written in one lists it.
+            CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } => hides_rows(at.sheet()),
+            CellEdit::AxisFormat(edit) => edit.axis() == calc_doc_model::Axis::Rows && hides_rows(edit.sheet()),
+            _ => false,
         })
+}
+
+/// Whether `edits` write a cell of `area` one by one, which nobody can clear by itself once it is part of an array or a
+/// data table.
+fn written_in(edits: &[CellEdit], area: GridArea) -> bool {
+    touched(edits).iter().any(|written| written.intersection(area).is_some())
 }
 
 /// Undo follows the surviving locations back; it never restores a deleted scope.
@@ -328,12 +432,14 @@ pub(crate) fn inverse_coordinates(
             source_name: target_name.clone(),
             target_name: source_name.clone(),
         },
-        _ => unreachable!("axis and sheet transforms use snapshot history"),
+        E::Insert { sheet, axis, first, count } => E::Delete { sheet: *sheet, axis: *axis, first: *first, count: *count },
+        E::Delete { sheet, axis, first, count } => E::Insert { sheet: *sheet, axis: *axis, first: *first, count: *count },
+        _ => unreachable!("sheet transforms use snapshot history"),
     }
 }
 
 /// The areas each edit touches, each once, in order.
-fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
+pub(crate) fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
     let mut areas: Vec<GridArea> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for edit in edits {
@@ -396,7 +502,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
 /// touches an unloaded cell, whose content no edit authors.
 pub(crate) fn inverse(
     model: &Arc<ModelRoot>,
-    axis_edits: &[AxisEdit],
+    way: &Way,
     edits: &[CellEdit],
 ) -> Result<Inverse, Irreversible> {
     // A structural edit drops what it deletes and the references to it: the revision before it
@@ -424,7 +530,7 @@ pub(crate) fn inverse(
     {
         return Ok(Inverse::Restore {
             model: Arc::clone(model),
-            axis_edits: axis_edits.to_vec(),
+            way: way.clone(),
             source: None,
             deleted: Default::default(),
         });
@@ -808,11 +914,12 @@ impl History {
         self.recorded + u64::from(self.macro_writes.is_some())
     }
 
-    pub(crate) fn begin_macro(&mut self) -> bool {
+    /// `manual`: whether the workbook is under Manual calculation now.
+    pub(crate) fn begin_macro(&mut self, manual: bool) -> bool {
         if self.macro_writes.is_some() {
             return false;
         }
-        self.macro_writes = Some(MacroWrites::default());
+        self.macro_writes = Some(MacroWrites { manual, ..Default::default() });
         true
     }
 
@@ -822,9 +929,10 @@ impl History {
             .expect("the macro history scope began")
     }
 
-    /// See [`MacroWrites::keep_shown`]; nothing without a running macro.
-    pub(crate) fn keep_shown(&mut self, engine: &calc_engine::EngineState, edits: &[CellEdit]) {
-        if let Some(writes) = &mut self.macro_writes {
+    /// See [`MacroWrites::keep_shown`]; nothing without a running macro, or when the workbook neither is under `manual`
+    /// calculation nor was as the macro began.
+    pub(crate) fn keep_shown(&mut self, engine: &calc_engine::EngineState, edits: &[CellEdit], manual: bool) {
+        if let Some(writes) = self.macro_writes.as_mut().filter(|writes| manual || writes.manual) {
             writes.keep_shown(engine, edits);
         }
     }
@@ -856,17 +964,29 @@ impl History {
     }
 
     /// Makes the last two steps one, which Undo takes back to `model`, the workbook before both.
-    pub(crate) fn join_last(&mut self, model: Arc<ModelRoot>, axis_edits: Vec<AxisEdit>) {
+    pub(crate) fn join_last(&mut self, model: Arc<ModelRoot>, way: Way) {
         let Some(second) = self.undo.pop() else { return };
         let Some(first) = self.undo.last_mut() else { return self.undo.push(second) };
+        let mut taken = std::mem::take(&mut first.taken);
+        taken.join_later(second.taken, &|at| first.back(at));
+        first.taken = taken;
+        let lost: Vec<CellKey> = second.lost.iter().filter_map(|at| first.back(*at)).collect();
+        first.lost.extend(lost);
         first.inverse = match (std::mem::replace(&mut first.inverse, Ok(Inverse::Edits(Vec::new()))), second.inverse) {
             (Err(irreversible), _) | (_, Err(irreversible)) => Err(irreversible),
             (Ok(first), _) if !matches!(first, Inverse::Edits(_)) => Ok(first),
-            _ => Ok(Inverse::Restore { model, axis_edits, source: None, deleted: Default::default() }),
+            _ => Ok(Inverse::Restore { model, way, source: None, deleted: Default::default() }),
         };
         first.forward.extend(second.forward);
         first.coordinates.extend(second.coordinates);
         first.after = second.after;
+    }
+
+    /// Displayed precision rounded constants for good: an undo or redo of an earlier step leaves them so.
+    pub(crate) fn rounded(&mut self) {
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.rounded = true;
+        }
     }
 
     pub(crate) fn pop_undo(&mut self) -> Option<Step> {

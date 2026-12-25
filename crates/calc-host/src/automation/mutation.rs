@@ -962,6 +962,7 @@ impl WorkbookAutomation {
     /// This workbook's share of an `Application.Calculate*` call.
     pub fn calculate_here(&self, kind: AppCalculate) -> Result<(), AutoError> {
         self.with_write(|session| {
+            let endings = session.host.calculation_endings;
             let intent = match kind {
                 AppCalculate::Dirty => SessionCommand::Recalculate,
                 AppCalculate::Full => SessionCommand::Calculate {
@@ -978,6 +979,9 @@ impl WorkbookAutomation {
                 ));
             }
             Self::settle_as(session, receipt.recalc, "Application.Calculate")?;
+            if matches!(kind, AppCalculate::Dirty) {
+                session.host.calculation_endings = endings;
+            }
             self.context_changed(session);
             Ok(AutoValue::Empty)
         })
@@ -1004,8 +1008,22 @@ impl WorkbookAutomation {
     fn calculate_rebuild(&self, _target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.calculate_all(AppCalculate::Rebuild, call)
     }
+    /// Run a calculation that native add-ins aren't told of ([`crate::CalculationEndings`]).
+    fn untold(&self, calculate: impl FnOnce() -> Reply) -> Reply {
+        let mut endings = Default::default();
+        self.with_write(|session| {
+            endings = session.host.calculation_endings;
+            Ok(AutoValue::Empty)
+        })?;
+        let reply = calculate();
+        self.with_write(|session| {
+            session.host.calculation_endings = endings;
+            Ok(AutoValue::Empty)
+        })?;
+        reply
+    }
     fn calculate_sheet(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.mutate(target, call, |_, _| {
+        self.untold(|| self.mutate(target, call, |_, _| {
             no_args(call)?;
             let ObjectKey::Worksheet { sheet, .. } = target.key else {
                 return Err(geometry::type_mismatch());
@@ -1014,15 +1032,15 @@ impl WorkbookAutomation {
                 scope: crate::CalcScope::Sheet(sheet),
                 selection: crate::EvalSelection::ForceAll,
             })
-        })
+        }))
     }
     pub(super) fn calculate_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.mutate(target, call, |_, range| {
+        self.untold(|| self.mutate(target, call, |_, range| {
             no_args(call)?;
             Ok(SessionCommand::CalculateRange {
                 areas: range.ok_or_else(geometry::type_mismatch)?.areas().to_vec(),
             })
-        })
+        }))
     }
     pub(super) fn mutate(
         &self,

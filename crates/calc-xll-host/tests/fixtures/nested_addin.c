@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int freed = 0, commands = 0;
+static int freed = 0, commands = 0, ended = 0, cancelled = 0;
 
 static void text(XLOPER12 *oper, const wchar_t *chars) {
     size_t length = xlcall_wcslen(chars);
@@ -76,6 +76,10 @@ EXPORT double __stdcall NestedCallsUnreadable(void) { return call(L"NestedUnread
 EXPORT double __stdcall NestedCallsTooLong(void) { return call(L"NestedTooLong", L"D%"); }
 EXPORT double __stdcall NestedFreed(void) { return freed; }
 EXPORT double __stdcall NestedCommands(void) { return commands; }
+/* What xlEventRegister calls. An end counts 1, and 100 when a cancellation came just before it. */
+EXPORT int __stdcall NestedEnded(void) { return ended += cancelled > ended ? 100 : 1, 1; }
+EXPORT int __stdcall NestedCancelled(void) { return cancelled = ended + 1, 1; }
+EXPORT double __stdcall NestedEndings(void) { return ended; }
 EXPORT double __stdcall NestedSafe(double x) { return x * 2; }
 EXPORT int __stdcall NestedCommand(void) { return ++commands, 1; }
 
@@ -99,6 +103,16 @@ EXPORT int __stdcall NestedRegisterFrom(XCHAR *counted) {
     dll.val.str = counted;
     return add(&dll, L"DnaPortableAdd", L"BBB", 1);
 }
+static int listen(const wchar_t *procedure, int event) {
+    XLOPER12 name, number;
+    int status;
+    text(&name, procedure);
+    number.xltype = xltypeInt;
+    number.val.w = event;
+    status = Excel12(xlEventRegister, 0, 2, &name, &number);
+    free(name.val.str);
+    return status == xlretSuccess;
+}
 EXPORT int __stdcall xlAutoOpen(void) {
     XLOPER12 dll;
     int ok;
@@ -107,7 +121,8 @@ EXPORT int __stdcall xlAutoOpen(void) {
          add(&dll, L"NestedCallsTooLong", L"B#", 1) && add(&dll, L"NestedFreed", L"B", 1) &&
          add(&dll, L"NestedCommands", L"B", 1) && add(&dll, L"NestedSafe", L"BB$", 1) &&
          add(&dll, L"NestedCommand", L"J", 2) &&
-         add(&dll, L"NestedRegisterFrom", L"JD%", 2);
+         add(&dll, L"NestedRegisterFrom", L"JD%", 2) && add(&dll, L"NestedEndings", L"B", 1) &&
+         listen(L"NestedEnded", 1) && listen(L"NestedCancelled", 2);
     Excel12(xlFree, 0, 1, &dll);
     return ok;
 }

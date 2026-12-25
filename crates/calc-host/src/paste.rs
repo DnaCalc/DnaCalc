@@ -302,6 +302,8 @@ impl PastePlan {
                 CellEdit::SetFormat { at, .. } => !blanks.iter().any(|area| area.contains(*at)),
                 _ => true,
             });
+            crate::copy_metadata::keep_rules(host, &blanks, &mut self.edits)
+                .map_err(|_| PasteOptionsRefusal::NotModelled("A rule of the skipped cells cannot be kept"))?;
         }
         if let Some(arithmetic) = options.arithmetic {
             apply_paste_arithmetic(host, &mut self.edits, arithmetic)?;
@@ -886,11 +888,17 @@ fn prepare_paste_plan(
     {
         return Err(crate::CopyRefusal::TransposeTable.to_string());
     }
-    for edit in edits.iter().filter(|_| validate_entries) {
-        if let CellEdit::Set { at, input } = edit {
-            if let Err(failure) = host.check_entry(*at, Some(input)) {
-                return Err(failure.to_string());
+    if validate_entries {
+        let (mut entries, mut cleared) = (Vec::new(), Vec::new());
+        for edit in &edits {
+            match edit {
+                CellEdit::Set { at, input } => entries.push((*at, Some(input))),
+                CellEdit::Clear { area } => cleared.push(*area),
+                _ => {}
             }
+        }
+        if let Some((_, failure)) = host.check_entries(&entries, &cleared).into_iter().next() {
+            return Err(failure.to_string());
         }
     }
     let replaces = if flash || !mode.writes_contents() {

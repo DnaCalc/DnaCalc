@@ -45,7 +45,7 @@ pub mod pivot;
 pub(crate) mod places;
 pub(crate) mod iso_date;
 mod properties;
-pub(crate) use properties::document_properties;
+pub(crate) use properties::{custom_properties, document_properties};
 pub use properties::{CustomProperty, DocumentProperties, PropertiesError, PropertiesOfFile, PropertyKind};
 pub(crate) mod review;
 pub use review::{ReviewLink, ReviewNote, SheetReview};
@@ -1027,18 +1027,21 @@ impl LoadedWorkbook {
     pub fn slicer_filters(&self, name: &str) -> bool {
         self.package.parts().iter()
             .filter(|part| ["/slicercaches/", "/timelinecaches/"].iter().any(|folder| part.name().to_ascii_lowercase().contains(folder)))
-            .any(|part| self.package.read_part(part.name()).map_or(true, |bytes| {
-                let text = String::from_utf8_lossy(&bytes);
-                let mut escaped = String::new();
-                for c in name.chars() {
-                    match c {
-                        '&' => escaped.push_str("&amp;"),
-                        '<' => escaped.push_str("&lt;"),
-                        '"' => escaped.push_str("&quot;"),
-                        c => escaped.push(c),
+            .any(|part| self.package.read_xml(part.name()).map_or(true, |xml| {
+                let mut reader = xml.reader();
+                loop {
+                    match reader.next_event() {
+                        Ok(Some(XmlEvent::Start(element))) => {
+                            if element.name.local == "pivotTable" && element.attribute("name") == Some(name) {
+                                return true;
+                            }
+                        }
+                        Ok(Some(_)) => {}
+                        Ok(None) => return false,
+                        // What cannot be read may name it.
+                        Err(_) => return true,
                     }
                 }
-                text.contains(&format!("name=\"{escaped}\""))
             }))
     }
 
@@ -1751,6 +1754,11 @@ impl LoadedWorkbook {
             .collect()
     }
 
+    /// The workbook's custom XML items as `Workbook.CustomXMLParts` lists them, without DNA Calc's own.
+    pub fn custom_xml_parts(&self) -> Result<Vec<crate::CustomXmlPart>, crate::PartReadError> {
+        Ok(crate::custom_xml::held_parts(&self.package)?.into_iter().map(|held| held.part).collect())
+    }
+
     /// Why the model's layout lacks what the package holds: a manifest that was not read, or a
     /// block whose locator did not resolve. Empty when the layout is all the package holds.
     pub fn layout_warnings(&self) -> &[LayoutWarning] {
@@ -2054,7 +2062,7 @@ pub(crate) fn read_xml(package: &Package, part: &str) -> Result<XmlPart, LoadErr
 }
 
 /// The value of the attribute `local` in the relationships namespace (`r:id`).
-fn relationship_attribute<'e>(element: &'e XmlElement, local: &str) -> Option<&'e str> {
+pub(crate) fn relationship_attribute<'e>(element: &'e XmlElement, local: &str) -> Option<&'e str> {
     element
         .attributes
         .iter()

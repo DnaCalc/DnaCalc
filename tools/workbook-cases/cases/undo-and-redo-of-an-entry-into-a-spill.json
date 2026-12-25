@@ -1,0 +1,29 @@
+{
+  "case": "undo-and-redo-of-an-entry-into-a-spill",
+  "description": "Redo under manual calculation shows #SPILL! again (Codex review 8, finding 8)",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "S!A2",
+      9
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "=SEQUENCE(3)"
+        }
+      }
+    ]
+  }
+}

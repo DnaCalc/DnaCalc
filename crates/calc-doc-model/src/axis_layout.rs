@@ -343,7 +343,7 @@ impl AxisLayouts {
     }
 
     /// Project the physical bands and outline hiding of one sheet.
-    pub(crate) fn outlined_sheet(&self, sheet: SheetId) -> Self {
+    pub fn outlined_sheet(&self, sheet: SheetId) -> Self {
         let bands = |axis| {
             self.bands(sheet, axis)
                 .map(|(index, format)| ((sheet, index), format))

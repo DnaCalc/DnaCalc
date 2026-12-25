@@ -43,6 +43,9 @@ pub(crate) struct ApplicationAddins {
     rtd: Option<std::rc::Rc<calc_addin_host::RtdClient>>,
     functions: CallableTable,
     level: MacroSecurity,
+    windows_compatibility: bool,
+    /// What Windows compatibility could not give an add-in, by its file.
+    notes: Vec<(String, String)>,
 }
 
 fn native_path(path: &str) -> bool {
@@ -127,9 +130,16 @@ impl ApplicationAddins {
         Ok(())
     }
 
-    pub(crate) fn load(
+    #[cfg(test)]
+    pub(crate) fn load(paths: &[String], level: MacroSecurity, document: &Document<'_>) -> Result<Self, String> {
+        Self::load_with(paths, level, false, document)
+    }
+
+    /// Load the `--addin` files, those made for Windows too with `windows_compatibility`.
+    pub(crate) fn load_with(
         paths: &[String],
         level: MacroSecurity,
+        windows_compatibility: bool,
         document: &Document<'_>,
     ) -> Result<Self, String> {
         Self::admit(paths, level)?;
@@ -145,6 +155,8 @@ impl ApplicationAddins {
             rtd: None,
             functions,
             level,
+            windows_compatibility,
+            notes: Vec::new(),
         };
         for path in native {
             addins.load_native(Path::new(&path), document)?;
@@ -154,6 +166,11 @@ impl ApplicationAddins {
 
     pub(crate) fn functions(&self) -> &CallableTable {
         &self.functions
+    }
+
+    /// What in the add-ins will not work, by file.
+    pub(crate) fn notes(&self) -> &[(String, String)] {
+        &self.notes
     }
 
     /// The native and Office add-ins: the kind, the file and what it gives a workbook. Two or more Office add-ins
@@ -203,7 +220,12 @@ impl ApplicationAddins {
                     slot.insert(host)
                 }
             };
-            host.load(&real)?;
+            if self.windows_compatibility {
+                let notes = host.load_compatibly(&real)?;
+                self.notes.extend(notes.into_iter().map(|note| (real.to_string_lossy().into_owned(), note)));
+            } else {
+                host.load(&real)?;
+            }
             let mut functions = self.office.functions().clone();
             if let Err(reason) = host
                 .callables_for_policy(self.level)
@@ -331,6 +353,19 @@ impl ApplicationAddins {
         }
         let _ = name;
         Err("no native add-in is loaded".into())
+    }
+
+    /// Tell the native add-ins that asked for it which calculations ended.
+    pub(crate) fn tell_calculations(&self, take: impl FnOnce() -> calc_host::CalculationEndings) {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native
+            && host.native().hears_calculations()
+        {
+            let ended = take();
+            host.native().tell_calculations(ended.cancelled, ended.completed);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = take;
     }
 
     /// What the native add-ins sent back since the last turn: asynchronous returns, and the RTD

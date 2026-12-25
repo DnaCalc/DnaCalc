@@ -199,6 +199,7 @@ mod envelope;
 mod events;
 pub use envelope::{CommandJournal, CommandRefusal, CommandStamp};
 pub use events::{
+    CalculationEndings,
     DocumentEvent, MacroObservation, ObservedProvenance, WorkbookEvent, WorkbookEventFailure,
     WorkbookEventFailures, WorkbookEventHandler, WorkbookEventObserver, WorkbookEventObserverId,
 };

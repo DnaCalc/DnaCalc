@@ -12,6 +12,7 @@ use crate::load::iso_date;
 use crate::opc::Package;
 use crate::save::text::RawTag;
 use crate::xml::{XmlElement, XmlError, XmlEvent, XmlPart};
+use std::collections::BTreeMap;
 
 const STRICT: &str = "http://purl.oclc.org/ooxml/";
 const TRANSITIONAL: &str = "http://schemas.openxmlformats.org/";
@@ -137,27 +138,33 @@ fn percent_value(element: &XmlElement, local: &str, value: &str) -> Option<Strin
 fn rewritten(xml: &XmlPart, date1904: bool) -> Result<Vec<u8>, XmlError> {
     let bytes = xml.bytes();
     let mut edits: Vec<((usize, usize), Vec<u8>)> = Vec::new();
+    // What changes in each start tag, by its span. A tag is rebuilt once: a date cell loses its type, and may declare a
+    // strict namespace too.
+    type TagChanges = Vec<(String, Option<String>)>;
+    let mut tags: BTreeMap<(usize, usize), TagChanges> = BTreeMap::new();
     let mut reader = xml.reader();
-    // The span of an open date cell's start tag, and whether its value is being read.
+    // The span of an open date cell's start tag, and its value: where the text starts, and the text, which references,
+    // comments and CDATA sections may cut into pieces.
     let mut date: Option<(usize, usize)> = None;
-    let mut in_value = false;
+    let mut value: Option<(usize, String)> = None;
     while let Some(event) = reader.next_event()? {
         let span = reader.span();
         let element = match event {
             XmlEvent::Start(element) => element,
             XmlEvent::Text(text) => {
-                if in_value
-                    && let Some(cell) = date.take()
-                    && let Some(serial) = iso_date::serial(&text, date1904)
-                {
-                    let tag = RawTag::parse(&bytes[cell.0..cell.1]);
-                    edits.push((cell, tag.rebuilt(&[("t", None)], tag.is_empty())));
-                    edits.push((span, crate::save::text::number(serial).into_bytes()));
+                if let Some((_, value)) = &mut value {
+                    value.push_str(&text);
                 }
                 continue;
             }
             XmlEvent::End(name) => {
-                in_value = false;
+                if let Some((start, text)) = value.take()
+                    && let Some(cell) = date
+                    && let Some(serial) = iso_date::serial(&text, date1904)
+                {
+                    tags.entry(cell).or_default().push(("t".to_owned(), None));
+                    edits.push(((start, span.0), crate::save::text::number(serial).into_bytes()));
+                }
                 if name.is(STRICT_MAIN, "c") {
                     date = None;
                 }
@@ -167,14 +174,14 @@ fn rewritten(xml: &XmlPart, date1904: bool) -> Result<Vec<u8>, XmlError> {
         if element.name.is(STRICT_MAIN, "c") {
             date = (element.attribute("t") == Some("d")).then_some(span);
         }
-        in_value = element.name.is(STRICT_MAIN, "v");
+        value = (date.is_some() && element.name.is(STRICT_MAIN, "v")).then(|| (span.1, String::new()));
         let raw = &bytes[span.0..span.1];
         let percents = element.attributes.iter().any(|a| a.value.ends_with('%'));
         if !names_strict(raw) && !percents {
             continue;
         }
         let tag = RawTag::parse(raw);
-        let mut changes: Vec<(&str, Option<String>)> = Vec::new();
+        let mut changes: TagChanges = Vec::new();
         for (name, value) in tag.attributes() {
             let (Ok(name), Ok(value)) = (std::str::from_utf8(name), std::str::from_utf8(value)) else {
                 continue;
@@ -183,21 +190,22 @@ fn rewritten(xml: &XmlPart, date1904: bool) -> Result<Vec<u8>, XmlError> {
             // A relationship's type and a graphic's kind are names too.
             let names = declares || matches!(name, "Type" | "uri" | "namespaceuri" | "minVer");
             if let Some(other) = names.then(|| transitional(value)).flatten() {
-                changes.push((name, Some(other)));
+                changes.push((name.to_owned(), Some(other)));
             } else if let Some(other) = percent_value(&element, name, value) {
-                changes.push((name, Some(other)));
+                changes.push((name.to_owned(), Some(other)));
             }
         }
         if element.name.is(STRICT_MAIN, "workbook") && element.attribute("conformance").is_some() {
-            changes.push(("conformance", None));
+            changes.push(("conformance".to_owned(), None));
         }
         if !changes.is_empty() {
-            let changes: Vec<(&str, Option<&str>)> = changes
-                .iter()
-                .map(|(name, value)| (*name, value.as_deref()))
-                .collect();
-            edits.push((span, tag.rebuilt(&changes, tag.is_empty())));
+            tags.entry(span).or_default().extend(changes);
         }
+    }
+    for (span, changes) in &tags {
+        let tag = RawTag::parse(&bytes[span.0..span.1]);
+        let changes: Vec<(&str, Option<&str>)> = changes.iter().map(|(name, value)| (name.as_str(), value.as_deref())).collect();
+        edits.push((*span, tag.rebuilt(&changes, tag.is_empty())));
     }
     edits.sort_by_key(|(span, _)| span.0);
     let mut out = Vec::with_capacity(bytes.len() + 1024);
@@ -254,6 +262,14 @@ mod tests {
         assert_eq!(
             String::from_utf8(rewritten(&sheet, false).unwrap()).unwrap(),
             r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="A1" s="1"><v>40972.5</v></c><c r="B1" t="d"><v>soon</v></c><c r="C1" t="str"><v>2012-03-04</v></c></worksheet>"#
+        );
+        // The value is one, however the part cuts it, and the cell's tag may declare a strict name itself.
+        let cut = part(
+            r#"<x:worksheet xmlns:x="http://purl.oclc.org/ooxml/spreadsheetml/main"><s:c xmlns:s="http://purl.oclc.org/ooxml/spreadsheetml/main" r="A1" t="d"><s:v>2012-03-04<!-- noon -->T12&#58;00:<![CDATA[00]]></s:v></s:c><x:c t="d"><x:v/></x:c></x:worksheet>"#,
+        );
+        assert_eq!(
+            String::from_utf8(rewritten(&cut, false).unwrap()).unwrap(),
+            r#"<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><s:c xmlns:s="http://schemas.openxmlformats.org/spreadsheetml/2006/main" r="A1"><s:v>40972.5</s:v></s:c><x:c t="d"><x:v/></x:c></x:worksheet>"#
         );
         let chart = part(
             r#"<c:x xmlns:c="http://purl.oclc.org/ooxml/drawingml/chart"><c:gapWidth val="150%"/><c:numFmt formatCode="0%"/></c:x>"#,

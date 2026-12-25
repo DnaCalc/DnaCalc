@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::text_file::{TextFormat, write_text_file};
-use crate::{SaveFormat, SavePolicy, SaveRelocation, SpreadsheetFormat};
+use crate::{SaveFormat, SavePolicy, SpreadsheetFormat};
 use InvokeKind::{Get, Method, Put};
 
 /// Where workbooks are written.
@@ -173,11 +173,7 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
         format,
         // Excel asks whether to leave the macros out. With nobody asked it does. A text file has none anyway.
         drop_macros: text.is_some() || !runtime.display_alerts(),
-        relocation: std::path::Path::new(&own)
-            .parent()
-            .zip(std::path::Path::new(&path).parent())
-            .filter(|_| on_disk)
-            .and_then(|(from, to)| SaveRelocation::between(from, to)),
+        relocation: on_disk.then(|| session.relocation_to(&path)).flatten(),
         ..SavePolicy::default()
     };
     let mut bytes = Vec::new();

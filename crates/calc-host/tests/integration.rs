@@ -20,8 +20,12 @@ mod circular;
 mod circular_game;
 #[path = "settles.rs"]
 mod settles;
+#[path = "undo_values.rs"]
+mod undo_values;
 #[path = "uncalculated.rs"]
 mod uncalculated;
+#[path = "kept_in_saves.rs"]
+mod kept_in_saves;
 
 #[path = "conditional.rs"]
 mod conditional;
@@ -92,6 +96,8 @@ mod pivot_answers;
 
 #[path = "pivot_edits.rs"]
 mod pivot_edits;
+#[path = "rules_edits.rs"]
+mod rules_edits;
 
 #[path = "pivot_filters.rs"]
 mod pivot_filters;

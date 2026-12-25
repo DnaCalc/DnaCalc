@@ -5,7 +5,7 @@
   "version": "2.8",
   "lcid": 0,
   "source_file": "C:\\Program Files\\Microsoft Office\\Root\\VFS\\ProgramFilesCommonX64\\Microsoft Shared\\OFFICE16\\MSO.DLL",
-  "file_version": "16.0.20625.20108"
+  "file_version": "16.0.20625.20232"
  },
  "types": [
   {
@@ -7432,263 +7432,6 @@
    ]
   },
   {
-   "name": "ConnectorFormat",
-   "kind": "dispatch",
-   "guid": "{000C0313-0000-0000-C000-000000000046}",
-   "dual": true,
-   "flags": [
-    "hidden",
-    "dual",
-    "nonextensible",
-    "dispatchable"
-   ],
-   "base": "_IMsoDispObj",
-   "vtable_slots": 22,
-   "dispatch_only": false,
-   "members": [
-    {
-     "name": "Parent",
-     "dispid": 1,
-     "invoke": "get",
-     "slot": 9,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "Parent",
-       "type": "IDispatch**",
-       "flags": [
-        "out",
-        "retval"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "BeginConnect",
-     "dispid": 10,
-     "invoke": "method",
-     "slot": 10,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "ConnectedShape",
-       "type": "Shape*",
-       "flags": [
-        "in"
-       ]
-      },
-      {
-       "name": "ConnectionSite",
-       "type": "INT",
-       "flags": [
-        "in"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "BeginDisconnect",
-     "dispid": 11,
-     "invoke": "method",
-     "slot": 11,
-     "hidden": false,
-     "restricted": false,
-     "params": [],
-     "return": "HRESULT"
-    },
-    {
-     "name": "EndConnect",
-     "dispid": 12,
-     "invoke": "method",
-     "slot": 12,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "ConnectedShape",
-       "type": "Shape*",
-       "flags": [
-        "in"
-       ]
-      },
-      {
-       "name": "ConnectionSite",
-       "type": "INT",
-       "flags": [
-        "in"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "EndDisconnect",
-     "dispid": 13,
-     "invoke": "method",
-     "slot": 13,
-     "hidden": false,
-     "restricted": false,
-     "params": [],
-     "return": "HRESULT"
-    },
-    {
-     "name": "BeginConnected",
-     "dispid": 100,
-     "invoke": "get",
-     "slot": 14,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "BeginConnected",
-       "type": "enum:MsoTriState[I4]*",
-       "flags": [
-        "out",
-        "retval"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "BeginConnectedShape",
-     "dispid": 101,
-     "invoke": "get",
-     "slot": 15,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "BeginConnectedShape",
-       "type": "Shape**",
-       "flags": [
-        "out",
-        "retval"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "BeginConnectionSite",
-     "dispid": 102,
-     "invoke": "get",
-     "slot": 16,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "BeginConnectionSite",
-       "type": "INT*",
-       "flags": [
-        "out",
-        "retval"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "EndConnected",
-     "dispid": 103,
-     "invoke": "get",
-     "slot": 17,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "EndConnected",
-       "type": "enum:MsoTriState[I4]*",
-       "flags": [
-        "out",
-        "retval"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "EndConnectedShape",
-     "dispid": 104,
-     "invoke": "get",
-     "slot": 18,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "EndConnectedShape",
-       "type": "Shape**",
-       "flags": [
-        "out",
-        "retval"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "EndConnectionSite",
-     "dispid": 105,
-     "invoke": "get",
-     "slot": 19,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "EndConnectionSite",
-       "type": "INT*",
-       "flags": [
-        "out",
-        "retval"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "Type",
-     "dispid": 106,
-     "invoke": "get",
-     "slot": 20,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "Type",
-       "type": "enum:MsoConnectorType[I4]*",
-       "flags": [
-        "out",
-        "retval"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    },
-    {
-     "name": "Type",
-     "dispid": 106,
-     "invoke": "put",
-     "slot": 21,
-     "hidden": false,
-     "restricted": false,
-     "params": [
-      {
-       "name": "Type",
-       "type": "enum:MsoConnectorType[I4]",
-       "flags": [
-        "in"
-       ]
-      }
-     ],
-     "return": "HRESULT"
-    }
-   ]
-  },
-  {
    "name": "FileDialog",
    "kind": "dispatch",
    "guid": "{000C0362-0000-0000-C000-000000000046}",
@@ -11405,6 +11148,5980 @@
       {
        "name": "WordWrap",
        "type": "enum:MsoTriState[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLParts",
+   "kind": "coclass",
+   "guid": "{000CDB0C-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_CustomXMLParts",
+     "default": true,
+     "source": false
+    },
+    {
+     "name": "_CustomXMLPartsEvents",
+     "default": true,
+     "source": true
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "_CustomXMLParts",
+   "kind": "dispatch",
+   "guid": "{000CDB09-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 16,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plCount",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppPart",
+       "type": "CustomXMLPart**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Add",
+     "dispid": 1610809347,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "XML",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "SchemaCollection",
+       "type": "VARIANT",
+       "flags": [
+        "in",
+        "optional"
+       ]
+      },
+      {
+       "name": "ppPart",
+       "type": "CustomXMLPart**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT",
+     "optional_count": 1
+    },
+    {
+     "name": "SelectByID",
+     "dispid": 1610809348,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Id",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppPart",
+       "type": "CustomXMLPart**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SelectByNamespace",
+     "dispid": 1610809349,
+     "invoke": "method",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "NamespaceURI",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppParts",
+       "type": "CustomXMLParts**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppunkEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_CustomXMLPartsEvents",
+   "kind": "dispatch",
+   "guid": "{000CDB0B-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "PartAfterAdd",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "NewPart",
+       "type": "CustomXMLPart*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "PartBeforeDelete",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "OldPart",
+       "type": "CustomXMLPart*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "PartAfterLoad",
+     "dispid": 3,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Part",
+       "type": "CustomXMLPart*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLPart",
+   "kind": "coclass",
+   "guid": "{000CDB08-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_CustomXMLPart",
+     "default": true,
+     "source": false
+    },
+    {
+     "name": "_CustomXMLPartEvents",
+     "default": true,
+     "source": true
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "_CustomXMLPart",
+   "kind": "dispatch",
+   "guid": "{000CDB05-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "hidden",
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 25,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DocumentElement",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppDocumentElement",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Id",
+     "dispid": 1610809346,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrID",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NamespaceURI",
+     "dispid": 1610809347,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrNamespaceURI",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SchemaCollection",
+     "dispid": 1610809348,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppSchemaCollection",
+       "type": "CustomXMLSchemaCollection**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SchemaCollection",
+     "dispid": 1610809348,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppSchemaCollection",
+       "type": "CustomXMLSchemaCollection*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NamespaceManager",
+     "dispid": 1610809350,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppPrefixMappings",
+       "type": "CustomXMLPrefixMappings**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "XML",
+     "dispid": 1610809351,
+     "invoke": "get",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrXML",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AddNode",
+     "dispid": 1610809352,
+     "invoke": "method",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Parent",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Name",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "NamespaceURI",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "NextSibling",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 0
+      },
+      {
+       "name": "NodeType",
+       "type": "enum:MsoCustomXMLNodeType[I4]",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 1
+      },
+      {
+       "name": "NodeValue",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Delete",
+     "dispid": 1610809353,
+     "invoke": "method",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Load",
+     "dispid": 1610809354,
+     "invoke": "method",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FilePath",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "pfRet",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "LoadXML",
+     "dispid": 1610809355,
+     "invoke": "method",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "XML",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "pfRet",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SelectNodes",
+     "dispid": 1610809356,
+     "invoke": "method",
+     "slot": 21,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "XPath",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppNodes",
+       "type": "CustomXMLNodes**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SelectSingleNode",
+     "dispid": 1610809357,
+     "invoke": "method",
+     "slot": 22,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "XPath",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppNode",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Errors",
+     "dispid": 1610809358,
+     "invoke": "get",
+     "slot": 23,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppErrors",
+       "type": "CustomXMLValidationErrors**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "BuiltIn",
+     "dispid": 1610809359,
+     "invoke": "get",
+     "slot": 24,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pfRet",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_CustomXMLPartEvents",
+   "kind": "dispatch",
+   "guid": "{000CDB07-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "NodeAfterInsert",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "NewNode",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "InUndoRedo",
+       "type": "BOOL",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "NodeAfterDelete",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "OldNode",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "OldParentNode",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "OldNextSibling",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "InUndoRedo",
+       "type": "BOOL",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "NodeAfterReplace",
+     "dispid": 3,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "OldNode",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "NewNode",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "InUndoRedo",
+       "type": "BOOL",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLNode",
+   "kind": "dispatch",
+   "guid": "{000CDB04-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 39,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Attributes",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppAttributes",
+       "type": "CustomXMLNodes**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "BaseName",
+     "dispid": 1610809346,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrBaseName",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ChildNodes",
+     "dispid": 1610809347,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppChildNodes",
+       "type": "CustomXMLNodes**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "FirstChild",
+     "dispid": 1610809348,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppFirstChild",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "LastChild",
+     "dispid": 1610809349,
+     "invoke": "get",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppLastChild",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NamespaceURI",
+     "dispid": 1610809350,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrNamespaceURI",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NextSibling",
+     "dispid": 1610809351,
+     "invoke": "get",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppNextSibling",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NodeType",
+     "dispid": 1610809352,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pNodeType",
+       "type": "enum:MsoCustomXMLNodeType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NodeValue",
+     "dispid": 1610809353,
+     "invoke": "get",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrNodeValue",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NodeValue",
+     "dispid": 1610809353,
+     "invoke": "put",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrNodeValue",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "OwnerDocument",
+     "dispid": 1610809355,
+     "invoke": "get",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispDoc",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "OwnerPart",
+     "dispid": 1610809356,
+     "invoke": "get",
+     "slot": 21,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppOwnerPart",
+       "type": "CustomXMLPart**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "PreviousSibling",
+     "dispid": 1610809357,
+     "invoke": "get",
+     "slot": 22,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppPreviousSibling",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ParentNode",
+     "dispid": 1610809358,
+     "invoke": "get",
+     "slot": 23,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppParentNode",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Text",
+     "dispid": 1610809359,
+     "invoke": "get",
+     "slot": 24,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrText",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Text",
+     "dispid": 1610809359,
+     "invoke": "put",
+     "slot": 25,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrText",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "XPath",
+     "dispid": 1610809361,
+     "invoke": "get",
+     "slot": 26,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrXPath",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "XML",
+     "dispid": 1610809362,
+     "invoke": "get",
+     "slot": 27,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrXML",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AppendChildNode",
+     "dispid": 1610809363,
+     "invoke": "method",
+     "slot": 28,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Name",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "NamespaceURI",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "NodeType",
+       "type": "enum:MsoCustomXMLNodeType[I4]",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 1
+      },
+      {
+       "name": "NodeValue",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AppendChildSubtree",
+     "dispid": 1610809364,
+     "invoke": "method",
+     "slot": 29,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "XML",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Delete",
+     "dispid": 1610809365,
+     "invoke": "method",
+     "slot": 30,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "HasChildNodes",
+     "dispid": 1610809366,
+     "invoke": "method",
+     "slot": 31,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pfHasChildNodes",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "InsertNodeBefore",
+     "dispid": 1610809367,
+     "invoke": "method",
+     "slot": 32,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Name",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "NamespaceURI",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "NodeType",
+       "type": "enum:MsoCustomXMLNodeType[I4]",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 1
+      },
+      {
+       "name": "NodeValue",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "NextSibling",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 0
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "InsertSubtreeBefore",
+     "dispid": 1610809368,
+     "invoke": "method",
+     "slot": 33,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "XML",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "NextSibling",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 0
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "RemoveChild",
+     "dispid": 1610809369,
+     "invoke": "method",
+     "slot": 34,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Child",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ReplaceChildNode",
+     "dispid": 1610809370,
+     "invoke": "method",
+     "slot": 35,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "OldNode",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Name",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "NamespaceURI",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "NodeType",
+       "type": "enum:MsoCustomXMLNodeType[I4]",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 1
+      },
+      {
+       "name": "NodeValue",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ReplaceChildSubtree",
+     "dispid": 1610809371,
+     "invoke": "method",
+     "slot": 36,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "XML",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "OldNode",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SelectNodes",
+     "dispid": 1610809372,
+     "invoke": "method",
+     "slot": 37,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "XPath",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppNodes",
+       "type": "CustomXMLNodes**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "SelectSingleNode",
+     "dispid": 1610809373,
+     "invoke": "method",
+     "slot": 38,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "XPath",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppNode",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLNodes",
+   "kind": "dispatch",
+   "guid": "{000CDB03-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 13,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plCount",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppNode",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppunkEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLPrefixMapping",
+   "kind": "dispatch",
+   "guid": "{000CDB10-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 12,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Prefix",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrPrefix",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NamespaceURI",
+     "dispid": 1610809346,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrNamespaceURI",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLPrefixMappings",
+   "kind": "dispatch",
+   "guid": "{000CDB00-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 16,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plCount",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppPrefixMapping",
+       "type": "CustomXMLPrefixMapping**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AddNamespace",
+     "dispid": 1610809347,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Prefix",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "NamespaceURI",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "LookupNamespace",
+     "dispid": 1610809348,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Prefix",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "pbstrNamespaceURI",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "LookupPrefix",
+     "dispid": 1610809349,
+     "invoke": "method",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "NamespaceURI",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "pbstrPrefix",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppunkEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLSchema",
+   "kind": "dispatch",
+   "guid": "{000CDB01-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 14,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Location",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrLocation",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NamespaceURI",
+     "dispid": 1610809346,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrNamespaceURI",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Delete",
+     "dispid": 1610809347,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Reload",
+     "dispid": 1610809348,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLSchemaCollection",
+   "kind": "coclass",
+   "guid": "{000CDB0D-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "cancreate"
+   ],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_CustomXMLSchemaCollection",
+     "default": true,
+     "source": false
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "_CustomXMLSchemaCollection",
+   "kind": "dispatch",
+   "guid": "{000CDB02-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 17,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plCount",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppSchema",
+       "type": "CustomXMLSchema**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "NamespaceURI",
+     "dispid": 1610809347,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "pbstrNamespaceURI",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Add",
+     "dispid": 1610809348,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "NamespaceURI",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "Alias",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "FileName",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "InstallForAllUsers",
+       "type": "BOOL",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": false
+      },
+      {
+       "name": "ppSchema",
+       "type": "CustomXMLSchema**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "AddCollection",
+     "dispid": 1610809349,
+     "invoke": "method",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "SchemaCollection",
+       "type": "CustomXMLSchemaCollection*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Validate",
+     "dispid": 1610809350,
+     "invoke": "method",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pfResult",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppunkEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLValidationError",
+   "kind": "dispatch",
+   "guid": "{000CDB0E-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 16,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Name",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrName",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Node",
+     "dispid": 1610809346,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppNode",
+       "type": "CustomXMLNode**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Text",
+     "dispid": 1610809347,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrText",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 1610809348,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pErrorType",
+       "type": "enum:MsoCustomXMLValidationErrorType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Delete",
+     "dispid": 1610809349,
+     "invoke": "method",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ErrorCode",
+     "dispid": 1610809350,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plErrorCode",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "CustomXMLValidationErrors",
+   "kind": "dispatch",
+   "guid": "{000CDB0F-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 14,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1610809344,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppdispParent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 1610809345,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "plCount",
+       "type": "I4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "I4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ppError",
+       "type": "CustomXMLValidationError**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Add",
+     "dispid": 1610809347,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Node",
+       "type": "CustomXMLNode*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ErrorName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "ErrorText",
+       "type": "BSTR",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": ""
+      },
+      {
+       "name": "ClearedOnUpdate",
+       "type": "BOOL",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": true
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ppunkEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "CommandBarComboBox",
+   "kind": "coclass",
+   "guid": "{55F88897-7708-11D1-ACEB-006008961DA5}",
+   "dual": false,
+   "flags": [],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_CommandBarComboBox",
+     "default": true,
+     "source": false
+    },
+    {
+     "name": "_CommandBarComboBoxEvents",
+     "default": true,
+     "source": true
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "_CommandBarComboBox",
+   "kind": "dispatch",
+   "guid": "{000C030C-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "CommandBarControl",
+   "vtable_slots": 102,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "AddItem",
+     "dispid": 1610940416,
+     "invoke": "method",
+     "slot": 83,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Text",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Index",
+       "type": "VARIANT",
+       "flags": [
+        "in",
+        "optional"
+       ]
+      }
+     ],
+     "return": "HRESULT",
+     "optional_count": 1
+    },
+    {
+     "name": "Clear",
+     "dispid": 1610940417,
+     "invoke": "method",
+     "slot": 84,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DropDownLines",
+     "dispid": 1610940418,
+     "invoke": "get",
+     "slot": 85,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pcLines",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DropDownLines",
+     "dispid": 1610940418,
+     "invoke": "put",
+     "slot": 86,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pcLines",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DropDownWidth",
+     "dispid": 1610940420,
+     "invoke": "get",
+     "slot": 87,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pdx",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DropDownWidth",
+     "dispid": 1610940420,
+     "invoke": "put",
+     "slot": 88,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pdx",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "List",
+     "dispid": 1610940422,
+     "invoke": "get",
+     "slot": 89,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "pbstrItem",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "List",
+     "dispid": 1610940422,
+     "invoke": "put",
+     "slot": 90,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "pbstrItem",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ListCount",
+     "dispid": 1610940424,
+     "invoke": "get",
+     "slot": 91,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pcItems",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ListHeaderCount",
+     "dispid": 1610940425,
+     "invoke": "get",
+     "slot": 92,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pcItems",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ListHeaderCount",
+     "dispid": 1610940425,
+     "invoke": "put",
+     "slot": 93,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pcItems",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ListIndex",
+     "dispid": 1610940427,
+     "invoke": "get",
+     "slot": 94,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pi",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ListIndex",
+     "dispid": 1610940427,
+     "invoke": "put",
+     "slot": 95,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pi",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "RemoveItem",
+     "dispid": 1610940429,
+     "invoke": "method",
+     "slot": 96,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Style",
+     "dispid": 1610940430,
+     "invoke": "get",
+     "slot": 97,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pstyle",
+       "type": "enum:MsoComboStyle[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Style",
+     "dispid": 1610940430,
+     "invoke": "put",
+     "slot": 98,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pstyle",
+       "type": "enum:MsoComboStyle[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Text",
+     "dispid": 1610940432,
+     "invoke": "get",
+     "slot": 99,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrText",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Text",
+     "dispid": 1610940432,
+     "invoke": "put",
+     "slot": 100,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pbstrText",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "InstanceIdPtr",
+     "dispid": 1610940434,
+     "invoke": "get",
+     "slot": 101,
+     "hidden": true,
+     "restricted": false,
+     "params": [
+      {
+       "name": "pvarPic",
+       "type": "VARIANT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_CommandBarComboBoxEvents",
+   "kind": "dispatch",
+   "guid": "{000C0354-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "Change",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Ctrl",
+       "type": "CommandBarComboBox*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "_CommandBarButtonEvents",
+   "kind": "dispatch",
+   "guid": "{000C0351-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "Click",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Ctrl",
+       "type": "CommandBarButton*",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "CancelDefault",
+       "type": "BOOL*",
+       "flags": [
+        "in",
+        "out"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "_CommandBarsEvents",
+   "kind": "dispatch",
+   "guid": "{000C0352-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "OnUpdate",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "CustomTaskPane",
+   "kind": "coclass",
+   "guid": "{C5771BE5-A188-466B-AB31-00A6A32B1B1C}",
+   "dual": false,
+   "flags": [],
+   "base": null,
+   "vtable_slots": null,
+   "dispatch_only": false,
+   "coclass_interfaces": [
+    {
+     "name": "_CustomTaskPane",
+     "default": true,
+     "source": false
+    },
+    {
+     "name": "_CustomTaskPaneEvents",
+     "default": true,
+     "source": true
+    }
+   ],
+   "members": []
+  },
+  {
+   "name": "_CustomTaskPane",
+   "kind": "dispatch",
+   "guid": "{000C033B-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 22,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Title",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Application",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 8,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Window",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Visible",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "BOOL*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Visible",
+     "dispid": 3,
+     "invoke": "put",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "BOOL",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ContentControl",
+     "dispid": 4,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Height",
+     "dispid": 5,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Height",
+     "dispid": 5,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Width",
+     "dispid": 6,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Width",
+     "dispid": 6,
+     "invoke": "put",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DockPosition",
+     "dispid": 7,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "enum:MsoCTPDockPosition[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DockPosition",
+     "dispid": 7,
+     "invoke": "put",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "enum:MsoCTPDockPosition[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DockPositionRestrict",
+     "dispid": 8,
+     "invoke": "get",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "enum:MsoCTPDockPositionRestrict[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DockPositionRestrict",
+     "dispid": 8,
+     "invoke": "put",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "prop",
+       "type": "enum:MsoCTPDockPositionRestrict[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Delete",
+     "dispid": 9,
+     "invoke": "method",
+     "slot": 21,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "_CustomTaskPaneEvents",
+   "kind": "dispatch",
+   "guid": "{000C033C-0000-0000-C000-000000000046}",
+   "dual": false,
+   "flags": [
+    "hidden",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 7,
+   "dispatch_only": true,
+   "members": [
+    {
+     "name": "VisibleStateChange",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CustomTaskPaneInst",
+       "type": "_CustomTaskPane*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    },
+    {
+     "name": "DockPositionStateChange",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": null,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CustomTaskPaneInst",
+       "type": "_CustomTaskPane*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "VOID"
+    }
+   ]
+  },
+  {
+   "name": "ICTPFactory",
+   "kind": "dispatch",
+   "guid": "{000C033D-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 8,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "CreateCTP",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CTPAxID",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "CTPTitle",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "CTPParentWindow",
+       "type": "VARIANT",
+       "flags": [
+        "in",
+        "optional"
+       ]
+      },
+      {
+       "name": "CTPInst",
+       "type": "_CustomTaskPane**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT",
+     "optional_count": 1
+    }
+   ]
+  },
+  {
+   "name": "ICustomTaskPaneConsumer",
+   "kind": "dispatch",
+   "guid": "{000C033E-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "IDispatch",
+   "vtable_slots": 8,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "CTPFactoryAvailable",
+     "dispid": 1,
+     "invoke": "method",
+     "slot": 7,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "CTPFactoryInst",
+       "type": "ICTPFactory*",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "GlowFormat",
+   "kind": "dispatch",
+   "guid": "{000C03BD-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 14,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Radius",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Radius",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Radius",
+     "dispid": 1,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Radius",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Color",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Color",
+       "type": "ColorFormat**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Transparency",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Transparency",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Transparency",
+     "dispid": 3,
+     "invoke": "put",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Transparency",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "SoftEdgeFormat",
+   "kind": "dispatch",
+   "guid": "{000C03BC-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 13,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Type",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:MsoSoftEdgeType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 1,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:MsoSoftEdgeType[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Radius",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Radius",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Radius",
+     "dispid": 2,
+     "invoke": "put",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Radius",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "ReflectionFormat",
+   "kind": "dispatch",
+   "guid": "{000C03BE-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 19,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Type",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:MsoReflectionType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 1,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:MsoReflectionType[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Transparency",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Transparency",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Transparency",
+     "dispid": 2,
+     "invoke": "put",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Transparency",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Size",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Size",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Size",
+     "dispid": 3,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Size",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Offset",
+     "dispid": 4,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Offset",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Offset",
+     "dispid": 4,
+     "invoke": "put",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Offset",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Blur",
+     "dispid": 5,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Blur",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Blur",
+     "dispid": 5,
+     "invoke": "put",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Blur",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "GradientStop",
+   "kind": "dispatch",
+   "guid": "{000C03BF-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 14,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Color",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Color",
+       "type": "ColorFormat**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Position",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Position",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Position",
+     "dispid": 2,
+     "invoke": "put",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Position",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Transparency",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Transparency",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Transparency",
+     "dispid": 3,
+     "invoke": "put",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Transparency",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "GradientStops",
+   "kind": "dispatch",
+   "guid": "{000C03C0-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 15,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Item",
+       "type": "GradientStop**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Count",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "_NewEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Delete",
+     "dispid": 10,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "INT",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": -1
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Insert",
+     "dispid": 11,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "RGB",
+       "type": "alias:MsoRGBType[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Position",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Transparency",
+       "type": "R4",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 0.0
+      },
+      {
+       "name": "Index",
+       "type": "INT",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": -1
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Insert2",
+     "dispid": 12,
+     "invoke": "method",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "RGB",
+       "type": "alias:MsoRGBType[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Position",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Transparency",
+       "type": "R4",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 0.0
+      },
+      {
+       "name": "Index",
+       "type": "INT",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": -1
+      },
+      {
+       "name": "Brightness",
+       "type": "R4",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": 0.0
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "Crop",
+   "kind": "dispatch",
+   "guid": "{000C03D3-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 25,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "PictureOffsetX",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "PictureOffsetX",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "PictureOffsetX",
+     "dispid": 0,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "PictureOffsetX",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "PictureOffsetY",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "PictureOffsetY",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "PictureOffsetY",
+     "dispid": 1,
+     "invoke": "put",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "PictureOffsetY",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "PictureWidth",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "PictureWidth",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "PictureWidth",
+     "dispid": 2,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "PictureWidth",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "PictureHeight",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "PictureHeight",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "PictureHeight",
+     "dispid": 3,
+     "invoke": "put",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "PictureHeight",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ShapeLeft",
+     "dispid": 5,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ShapeLeft",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ShapeLeft",
+     "dispid": 5,
+     "invoke": "put",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ShapeLeft",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ShapeTop",
+     "dispid": 6,
+     "invoke": "get",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ShapeTop",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ShapeTop",
+     "dispid": 6,
+     "invoke": "put",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ShapeTop",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ShapeWidth",
+     "dispid": 7,
+     "invoke": "get",
+     "slot": 21,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ShapeWidth",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ShapeWidth",
+     "dispid": 7,
+     "invoke": "put",
+     "slot": 22,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ShapeWidth",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ShapeHeight",
+     "dispid": 8,
+     "invoke": "get",
+     "slot": 23,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ShapeHeight",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "ShapeHeight",
+     "dispid": 8,
+     "invoke": "put",
+     "slot": 24,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "ShapeHeight",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "PictureEffect",
+   "kind": "dispatch",
+   "guid": "{000C03D1-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 16,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Type",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "EffectType",
+       "type": "enum:MsoPictureEffectType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Position",
+     "dispid": 1,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Position",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Position",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Position",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Delete",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "EffectParameters",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "EffectParameters",
+       "type": "EffectParameters**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Visible",
+     "dispid": 4,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Visible",
+       "type": "enum:MsoTriState[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Visible",
+     "dispid": 4,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Visible",
+       "type": "enum:MsoTriState[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "PictureEffects",
+   "kind": "dispatch",
+   "guid": "{000C03D2-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 14,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Item",
+       "type": "PictureEffect**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Count",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "_NewEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Insert",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "EffectType",
+       "type": "enum:MsoPictureEffectType[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Position",
+       "type": "INT",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": -1
+      },
+      {
+       "name": "Effect",
+       "type": "PictureEffect**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Delete",
+     "dispid": 3,
+     "invoke": "method",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "INT",
+       "flags": [
+        "in",
+        "optional",
+        "hasdefault"
+       ],
+       "default": -1
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "EffectParameter",
+   "kind": "dispatch",
+   "guid": "{000C03CF-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 12,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Name",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Name",
+       "type": "BSTR*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Value",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Value",
+       "type": "VARIANT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Value",
+     "dispid": 1,
+     "invoke": "put",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Value",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "EffectParameters",
+   "kind": "dispatch",
+   "guid": "{000C03D0-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 12,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "EffectParameter",
+       "type": "EffectParameter**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Count",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "_NewEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "BulletFormat2",
+   "kind": "dispatch",
+   "guid": "{000C03B9-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 29,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Parent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Character",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Character",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Character",
+     "dispid": 2,
+     "invoke": "put",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Character",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Font",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Font",
+       "type": "Font2**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Number",
+     "dispid": 4,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Number",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Picture",
+     "dispid": 5,
+     "invoke": "method",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FileName",
+       "type": "BSTR",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "RelativeSize",
+     "dispid": 6,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Size",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "RelativeSize",
+     "dispid": 6,
+     "invoke": "put",
+     "slot": 16,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Size",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "StartValue",
+     "dispid": 7,
+     "invoke": "get",
+     "slot": 17,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Start",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "StartValue",
+     "dispid": 7,
+     "invoke": "put",
+     "slot": 18,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Start",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Style",
+     "dispid": 8,
+     "invoke": "get",
+     "slot": 19,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Style",
+       "type": "enum:MsoNumberedBulletStyle[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Style",
+     "dispid": 8,
+     "invoke": "put",
+     "slot": 20,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Style",
+       "type": "enum:MsoNumberedBulletStyle[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 9,
+     "invoke": "get",
+     "slot": 21,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:MsoBulletType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 9,
+     "invoke": "put",
+     "slot": 22,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:MsoBulletType[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "UseTextColor",
+     "dispid": 10,
+     "invoke": "get",
+     "slot": 23,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "UseTextColor",
+       "type": "enum:MsoTriState[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "UseTextColor",
+     "dispid": 10,
+     "invoke": "put",
+     "slot": 24,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "UseTextColor",
+       "type": "enum:MsoTriState[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "UseTextFont",
+     "dispid": 11,
+     "invoke": "get",
+     "slot": 25,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "UseTextFont",
+       "type": "enum:MsoTriState[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "UseTextFont",
+     "dispid": 11,
+     "invoke": "put",
+     "slot": 26,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "UseTextFont",
+       "type": "enum:MsoTriState[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Visible",
+     "dispid": 12,
+     "invoke": "get",
+     "slot": 27,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Visible",
+       "type": "enum:MsoTriState[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Visible",
+     "dispid": 12,
+     "invoke": "put",
+     "slot": 28,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Visible",
+       "type": "enum:MsoTriState[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "Ruler2",
+   "kind": "dispatch",
+   "guid": "{000C03C1-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 12,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Parent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Levels",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "RulerLevels",
+       "type": "RulerLevels2**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "TabStops",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "TabStops",
+       "type": "TabStops2**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "RulerLevel2",
+   "kind": "dispatch",
+   "guid": "{000C03C3-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 14,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Parent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "FirstMargin",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FirstMargin",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "FirstMargin",
+     "dispid": 2,
+     "invoke": "put",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "FirstMargin",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "LeftMargin",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "LeftMargin",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "LeftMargin",
+     "dispid": 3,
+     "invoke": "put",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "LeftMargin",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "RulerLevels2",
+   "kind": "dispatch",
+   "guid": "{000C03C2-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 13,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Parent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Count",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "RulerLevel",
+       "type": "RulerLevel2**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "_NewEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "TabStop2",
+   "kind": "dispatch",
+   "guid": "{000C03BB-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 15,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Parent",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Parent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Clear",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Position",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Position",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Position",
+     "dispid": 3,
+     "invoke": "put",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Position",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 4,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:MsoTabStopType[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Type",
+     "dispid": 4,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:MsoTabStopType[I4]",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "TabStops2",
+   "kind": "dispatch",
+   "guid": "{000C03BA-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 16,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Item",
+     "dispid": 0,
+     "invoke": "method",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Index",
+       "type": "VARIANT",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "TabStop",
+       "type": "TabStop2**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Parent",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Parent",
+       "type": "IDispatch**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Add",
+     "dispid": 2,
+     "invoke": "method",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Type",
+       "type": "enum:MsoTabStopType[I4]",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "Position",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      },
+      {
+       "name": "TabStop",
+       "type": "TabStop2**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Count",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Count",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DefaultSpacing",
+     "dispid": 4,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Spacing",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "DefaultSpacing",
+     "dispid": 4,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Spacing",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "_NewEnum",
+     "dispid": -4,
+     "invoke": "get",
+     "slot": 15,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "_NewEnum",
+       "type": "IUnknown**",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    }
+   ]
+  },
+  {
+   "name": "TextColumn2",
+   "kind": "dispatch",
+   "guid": "{000C03B2-0000-0000-C000-000000000046}",
+   "dual": true,
+   "flags": [
+    "dual",
+    "nonextensible",
+    "dispatchable"
+   ],
+   "base": "_IMsoDispObj",
+   "vtable_slots": 15,
+   "dispatch_only": false,
+   "members": [
+    {
+     "name": "Number",
+     "dispid": 1,
+     "invoke": "get",
+     "slot": 9,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Number",
+       "type": "INT*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Number",
+     "dispid": 1,
+     "invoke": "put",
+     "slot": 10,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Number",
+       "type": "INT",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Spacing",
+     "dispid": 2,
+     "invoke": "get",
+     "slot": 11,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Spacing",
+       "type": "R4*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "Spacing",
+     "dispid": 2,
+     "invoke": "put",
+     "slot": 12,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Spacing",
+       "type": "R4",
+       "flags": [
+        "in"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "TextDirection",
+     "dispid": 3,
+     "invoke": "get",
+     "slot": 13,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Direction",
+       "type": "enum:MsoTextDirection[I4]*",
+       "flags": [
+        "out",
+        "retval"
+       ]
+      }
+     ],
+     "return": "HRESULT"
+    },
+    {
+     "name": "TextDirection",
+     "dispid": 3,
+     "invoke": "put",
+     "slot": 14,
+     "hidden": false,
+     "restricted": false,
+     "params": [
+      {
+       "name": "Direction",
+       "type": "enum:MsoTextDirection[I4]",
        "flags": [
         "in"
        ]

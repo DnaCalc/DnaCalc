@@ -85,6 +85,8 @@ struct Child {
     element: XmlElement,
     within: Option<String>,
     text: String,
+    /// The text inside the inner element alone, as the file has it.
+    inner: String,
 }
 
 /// Whether the file says that Excel 2007 wrote it: `Application` is Microsoft Excel and `AppVersion` is at most 12 (12.0000
@@ -163,6 +165,14 @@ impl LoadedWorkbook {
             .is_ok_and(|parts| parts.iter().any(|child| child.element.name.local.as_str() == "customWorkbookViews"))
     }
 
+    /// The addresses of the files and pages that the opened file's hyperlinks lead to, as it has them.
+    pub fn hyperlink_targets(&self) -> Vec<String> {
+        self.package.relationships().iter().flat_map(|links| links.items())
+            .filter(|link| link.mode == crate::opc::TargetMode::External && link.kind.ends_with("/hyperlink"))
+            .map(|link| link.target.clone())
+            .collect()
+    }
+
     /// Whether the opened file has query tables on the sheet, outside its tables.
     pub fn has_query_tables(&self, sheet: calc_doc_model::value::SheetId) -> bool {
         self.sheet(sheet).and_then(|sheet| self.package.relationships_of(Some(sheet.part().name())))
@@ -180,7 +190,7 @@ fn children(package: &Package, part: &str) -> Result<Vec<Child>, PropertiesError
             XmlEvent::Start(element) => {
                 depth += 1;
                 match (depth, children.last_mut()) {
-                    (2, _) => children.push(Child { element, within: None, text: String::new() }),
+                    (2, _) => children.push(Child { element, within: None, text: String::new(), inner: String::new() }),
                     (3, Some(child)) if child.within.is_none() => {
                         child.within = Some(element.name.local.as_str().to_owned());
                     }
@@ -191,12 +201,17 @@ fn children(package: &Package, part: &str) -> Result<Vec<Child>, PropertiesError
             XmlEvent::Text(text) => {
                 if depth >= 2 && let Some(child) = children.last_mut() {
                     child.text.push_str(&text);
+                    if depth >= 3 {
+                        child.inner.push_str(&text);
+                    }
                 }
             }
         }
     }
     for child in &mut children {
-        child.text = String::from_utf16_lossy(&decode(&child.text)).replace("\r\n", "\n");
+        for text in [&mut child.text, &mut child.inner] {
+            *text = String::from_utf16_lossy(&decode(text)).replace("\r\n", "\n");
+        }
     }
     Ok(children)
 }
@@ -227,15 +242,26 @@ impl DocumentProperties {
     }
 
     fn add(&mut self, child: Child) {
-        let Some(name) = child.element.attribute("name") else { return };
-        let kind = match child.within.as_deref() {
-            Some("i1" | "i2" | "i4" | "i8" | "int" | "ui1" | "ui2" | "ui4" | "ui8" | "uint" | "r4" | "r8" | "decimal") => {
-                PropertyKind::Number
-            }
-            Some("filetime" | "date") => PropertyKind::Date,
-            Some("bool") => PropertyKind::YesNo,
-            _ => PropertyKind::Text,
-        };
-        self.custom.push(CustomProperty { name: name.to_owned(), kind, value: child.text.trim().to_owned() });
+        self.custom.extend(custom(child));
     }
+}
+
+/// The custom properties of a part in their order, `None` for an element that is not a named property.
+pub(crate) fn custom_properties(package: &Package, part: &str) -> Result<Vec<Option<CustomProperty>>, PropertiesError> {
+    Ok(children(package, part)?.into_iter().map(custom).collect())
+}
+
+fn custom(child: Child) -> Option<CustomProperty> {
+    let name = child.element.attribute("name")?.to_owned();
+    let kind = match child.within.as_deref() {
+        Some("i1" | "i2" | "i4" | "i8" | "int" | "ui1" | "ui2" | "ui4" | "ui8" | "uint" | "r4" | "r8" | "decimal") => {
+            PropertyKind::Number
+        }
+        Some("filetime" | "date") => PropertyKind::Date,
+        Some("bool") => PropertyKind::YesNo,
+        _ => PropertyKind::Text,
+    };
+    // The spaces around a text are part of it.
+    let value = if kind == PropertyKind::Text { child.inner } else { child.inner.trim().to_owned() };
+    Some(CustomProperty { name, kind, value })
 }

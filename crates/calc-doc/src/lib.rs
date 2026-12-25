@@ -97,7 +97,7 @@
 mod alternate_styles;
 mod blank;
 mod custom_xml;
-pub use custom_xml::CustomXmlItem;
+pub use custom_xml::{CustomXmlItem, CustomXmlPart};
 mod edit;
 mod encryption;
 mod formula_sources;
