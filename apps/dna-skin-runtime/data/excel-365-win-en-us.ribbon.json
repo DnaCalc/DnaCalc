@@ -5167,7 +5167,13 @@
   "XmlDataRefresh": "refresh",
   "ShapeFillColorPicker": "shape-fill",
   "ShapeOutlineColorPicker": "shape-outline",
-  "OutlineColorPicker": "shape-outline"
+  "OutlineColorPicker": "shape-outline",
+  "VisualBasic": "macro-editor",
+  "MacroSecurity": "macro-security",
+  "MacroRelativeReferences": "macro-relative",
+  "ControlsGallery": "control-insert",
+  "DesignMode": "design-mode",
+  "ViewCode": "view-code"
  },
  "backstage": [
   {
