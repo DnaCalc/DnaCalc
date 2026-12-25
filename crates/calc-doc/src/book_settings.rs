@@ -24,6 +24,8 @@ pub struct BookSettings {
     /// The other workbooks, by the numbers formulas give them, whose links were broken. A save leaves out each one that
     /// no formula names any more, and numbers the others anew.
     pub broken_links: BTreeSet<u32>,
+    /// The connections and query tables; `None` leaves the file's own.
+    pub queries: Option<crate::Queries>,
 }
 
 /// The places in the formula `text` that name another workbook, `[2]` of `[2]Sheet1!A1`: the digits' range, and the number.

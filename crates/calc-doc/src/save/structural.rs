@@ -1652,6 +1652,14 @@ impl Pass<'_, '_> {
                     depth += 1;
                     let ours = element.name.namespace.as_deref() == Some(SPREADSHEET_DRAWING);
                     let local = element.name.local.as_str();
+                    // The cell whose text a shape shows is moved as a formula of the sheet is.
+                    if ours && local == "sp"
+                        && let Some(link) = element.attribute("textlink").filter(|link| !link.is_empty())
+                        && let Some(moved) = self.rewrite.text(link, NameScope::Sheet(self.sheet))
+                    {
+                        let tag = RawTag::parse(&self.source[span.0..span.1]);
+                        self.edits.push((span, tag.rebuilt(&[("textlink", Some(&moved))], tag.is_empty())));
+                    }
                     if depth == 2 {
                         alternate = local == "AlternateContent"
                             && element.name.namespace.as_deref() == Some(MARKUP_COMPATIBILITY);
@@ -1702,6 +1710,7 @@ impl Pass<'_, '_> {
                     }
                     if depth + 1 == anchor_depth
                         && let Some((kind, corners)) = anchor.take()
+                        && self.on_sheet
                     {
                         self.anchor(&kind, &corners);
                     }
@@ -2000,13 +2009,14 @@ fn control_properties(
     ))
 }
 
-/// Move newly authored frames through the same anchor pass as imported drawing parts.
+/// Move newly authored frames of `sheet` through the same anchor pass as imported drawing parts.
 pub(super) fn drawing_pass(
     xml: &XmlPart,
+    sheet: SheetId,
     edit: AxisEdit,
     rewrite: &Rewrite<'_>,
 ) -> Result<Option<Vec<u8>>, SaveRefusal> {
-    part_pass(xml, edit, rewrite, PartPass::Drawing)
+    part_pass_of(xml, sheet, edit, rewrite, PartPass::Drawing)
 }
 
 /// A chart part's series formulas (`c:f`) rewritten for `edit`; `None` when none changes.
@@ -2427,8 +2437,8 @@ pub(super) fn moved(
         unshared: vec![BTreeSet::new(); sheets.len()],
         ..Moved::default()
     };
-    // The parts of each edited sheet that the passes move: (part, pass, sheet). A form control's ctrlProp part and a
-    // VML drawing of any sheet also pass, for the formulas they hold (dc-zjsg.8).
+    // The parts of each edited sheet that the passes move: (part, pass, sheet). A form control's ctrlProp part and the
+    // drawings of any sheet also pass, for the formulas they hold (dc-zjsg.8).
     let mut related: Vec<(String, PartPass, SheetId)> = Vec::new();
     for (sheet, moves) in sheets.iter().zip(&out.moves) {
         let part = sheet.part().name();
@@ -2451,6 +2461,7 @@ pub(super) fn moved(
                 let pass = match kind {
                     "ctrlProp" => PartPass::CtrlProp,
                     "vmlDrawing" => PartPass::Vml,
+                    "drawing" => PartPass::Drawing,
                     _ => continue,
                 };
                 if let Some(target) = &relationship.resolved {
@@ -2505,7 +2516,7 @@ pub(super) fn moved(
     for (part, pass, sheet) in related {
         let mut current = read_part(package, &part)?;
         let mut changed = false;
-        let every = matches!(pass, PartPass::CtrlProp | PartPass::Vml);
+        let every = matches!(pass, PartPass::CtrlProp | PartPass::Vml | PartPass::Drawing);
         for &edit in edits.iter().filter(|edit| every || edit.sheet() == sheet) {
             if let Some(next) = part_pass_of(&current, sheet, edit, &rewrite_for(edit), pass)? {
                 current = current.with_bytes(next);

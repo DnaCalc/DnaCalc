@@ -41,6 +41,13 @@ impl Points {
 /// One change to the drawing objects of a sheet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShapeChange {
+    /// The shape shows the text of the cell `link` (`Sheet1!$A$1`); `None` leaves it the text it has.
+    TextLink {
+        /// The shape's identity.
+        id: u32,
+        /// The cell.
+        link: Option<String>,
+    },
     /// A new auto shape (`geometry` is the preset name, e.g. `rect`), text box (`rect`) or
     /// line or connector (`line`, `straightConnector1`), its rectangle in points.
     Add {
@@ -1659,6 +1666,8 @@ pub(crate) fn prepare(
             if !matches!(shapes[index].kind, ShapeKind::Shape | ShapeKind::TextBox) {
                 return Err(refusal("Only a shape or text box holds text"));
             }
+            // A text of its own takes the place of a cell's.
+            shapes[index].text_link = None;
             // Excel (Q8): a carriage return or CR LF starts a paragraph; a bare line feed stays in
             // its paragraph.
             let normalized = text.replace("\r\n", "\r");
@@ -1666,6 +1675,16 @@ pub(crate) fn prepare(
             if text.is_empty() {
                 shapes[index].text = None;
             }
+        }
+        ShapeChange::TextLink { id, link } => {
+            let index = find_editable(&shapes, id, false)?;
+            if !matches!(shapes[index].kind, ShapeKind::Shape | ShapeKind::TextBox) {
+                return Err(refusal("Only a shape or text box shows a cell"));
+            }
+            // What the cell shows now is kept in the file, as a reader without the cells has it.
+            shapes[index].text_link = link;
+            let shown = host.shown_shape(sheet, &shapes[index]).text.clone();
+            shapes[index].text = shown;
         }
         ShapeChange::Macro { id, name } => {
             let index = find_editable(&shapes, id, true)?;

@@ -49,6 +49,9 @@ pub(super) fn write(
         let Some(sheet) = sheets.iter().find(|sheet| sheet.id() == *id) else { continue };
         custom_properties(package, sheet.part().name(), properties, out)?;
     }
+    if let Some(queries) = &settings.queries {
+        super::queries::write(package, workbook, sheets, queries, out)?;
+    }
     if !settings.broken_links.is_empty() {
         leave_links_out(package, workbook, &settings.broken_links, out)?;
     }

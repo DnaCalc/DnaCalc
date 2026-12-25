@@ -1357,14 +1357,14 @@ fn moved_part(
     structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot, &ModelRoot)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     if let Some((edits, before, _)) = structural {
-        for &edit in edits.edits().iter().filter(|e| e.sheet() == source.id()) {
+        for &edit in edits.edits() {
             let xml = crate::xml::XmlPart::new(drawing.to_owned(), bytes, crate::xml::XmlLimits::default());
             let rewrite = super::super::structural::Rewrite {
                 root: before,
                 rewriter: edits.rewriter.as_ref(),
                 change: calc_doc_model::StructuralChange::Axis(edit),
             };
-            bytes = super::super::structural::drawing_pass(&xml, edit, &rewrite)?.unwrap_or_else(|| xml.bytes().to_vec());
+            bytes = super::super::structural::drawing_pass(&xml, source.id(), edit, &rewrite)?.unwrap_or_else(|| xml.bytes().to_vec());
         }
     }
     Ok(bytes)
@@ -1378,7 +1378,7 @@ fn finish_body(
     structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot, &ModelRoot)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     if let Some((edits, _, after)) = structural {
-        for &edit in edits.edits().iter().filter(|e| e.sheet() == source.id()) {
+        for &edit in edits.edits() {
             let xml = crate::xml::XmlPart::new(
                 drawing.to_owned(),
                 [
@@ -1394,7 +1394,7 @@ fn finish_body(
                 rewriter: edits.rewriter.as_ref(),
                 change: calc_doc_model::StructuralChange::Axis(edit),
             };
-            if let Some(bytes) = super::super::structural::drawing_pass(&xml, edit, &rewrite)? {
+            if let Some(bytes) = super::super::structural::drawing_pass(&xml, source.id(), edit, &rewrite)? {
                 let xml = xml.with_bytes(bytes);
                 let mut r = Reader::new(&xml);
                 match r.expect()? {

@@ -461,7 +461,27 @@ fn shifted_objects(
         }
     }
     if changed {
-        edits.push(CellEdit::Shapes { sheet, shapes });
+        edits.push(CellEdit::Shapes { sheet, shapes: shapes.clone() });
+    }
+    for (on, held) in definitions.all_shapes().filter(|(_, held)| held.iter().any(calc_doc_model::Shape::shows_a_cell)) {
+        let mut held = if on == sheet { shapes.clone() } else { held.to_vec() };
+        let mut changed = false;
+        for shape in &mut held {
+            // The stored text of a shape from the file still means the cells before the rows or columns moved.
+            let stored = !shape.made && !host.axis_edits.is_empty();
+            for text in shape.text_links_mut() {
+                if let Some(moved) = shifted(text)? {
+                    if stored {
+                        return refuse("a shape shows them after rows or columns were inserted or deleted; save and reopen first");
+                    }
+                    *text = moved;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            edits.push(CellEdit::Shapes { sheet: on, shapes: held });
+        }
     }
     edits.extend(shifted_charts(host, area, tail, down, insert)?);
     // The rules and sparklines in the worksheets' extension lists, beyond the validation rules the model has.

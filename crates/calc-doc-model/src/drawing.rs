@@ -345,6 +345,19 @@ pub struct DrawingNode {
     pub children: Vec<DrawingNode>,
 }
 
+impl Shape {
+    /// The cells whose texts the object and those in it show.
+    pub fn text_links_mut(&mut self) -> Vec<&mut String> {
+        let children = self.children.iter_mut().flat_map(Shape::text_links_mut);
+        self.text_link.iter_mut().chain(children).collect()
+    }
+
+    /// Whether the object, or one in it, shows the text of a cell.
+    pub fn shows_a_cell(&self) -> bool {
+        self.text_link.is_some() || self.children.iter().any(Self::shows_a_cell)
+    }
+}
+
 impl DrawingNode {
     pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
@@ -414,6 +427,8 @@ pub struct Shape {
     pub shadow: Option<ShapeShadow>,
     /// The text body's paragraphs, each the concatenation of its runs; `None` without a body.
     pub text: Option<Vec<String>>,
+    /// The cell whose text the shape shows in place of its own (`xdr:sp textlink`), as `Sheet1!$A$1`. (dc-3zb90)
+    pub text_link: Option<String>,
     /// The text body's properties (empty without a body).
     pub body: ShapeBody,
     /// A picture's `a:blip r:embed`.
@@ -478,6 +493,7 @@ impl Shape {
             line: ShapeLine::default(),
             shadow: None,
             text: None,
+            text_link: None,
             body: ShapeBody::default(),
             picture: None,
             picture_svg: None,

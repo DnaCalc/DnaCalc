@@ -377,7 +377,13 @@ pub(crate) fn prepare(
         }
         edits.push(CellEdit::Charts { sheet: added, charts });
     }
-    let shapes = crate::shapes::for_sheet_copy(host, source).map_err(refused)?;
+    let mut shapes = crate::shapes::for_sheet_copy(host, source).map_err(refused)?;
+    // A shape with the text of a cell of the sheet shows the copy's cell.
+    for text in shapes.iter_mut().flat_map(calc_doc_model::Shape::text_links_mut) {
+        if let Some(next) = copied(text) {
+            *text = next;
+        }
+    }
     if !shapes.is_empty() {
         edits.push(CellEdit::Shapes { sheet: added, shapes });
     }
