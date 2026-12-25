@@ -708,7 +708,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                 return Err("A trendline cannot be added to this kind of series.".into());
             }
             let points = held.plots[at].series.iter().find(|series| series.index == index)
-                .and_then(|series| series.values.as_ref()).map_or(0, |values| values.cache.len());
+                .and_then(|series| series.values.as_ref())
+                .map_or(0, |values| host.chart_data_values(values, calc_value::CellKey::new(sheet, 1, 1).expect("A1 is a cell"), None).0.len());
             let number = |text: &Option<String>| text.as_ref().is_none_or(|text| text.parse::<f64>().is_ok_and(f64::is_finite));
             let distance = |text: &Option<String>| number(text) && text.as_ref().is_none_or(|text| !text.starts_with('-'));
             match line.kind.as_str() {
@@ -828,6 +829,14 @@ impl HostSession {
         let host = self.host();
         let held = named(host, sheet, name).ok_or("Select one chart.")?;
         design(host, sheet, held, change)
+    }
+
+    /// Plan the chart `chart` in place of the one with its part, checked as the saver writes it.
+    pub(crate) fn prepare_changed_chart(&self, sheet: SheetId, chart: Chart) -> Result<Vec<CellEdit>, String> {
+        let host = self.host();
+        chart::prepare_properties(host, sheet, host.revision().get(), &chart.part, None, false, None)?;
+        let part = chart.part.clone();
+        replaced(host, sheet, &part, chart)
     }
 
     /// Plan a change to selected charts, pictures and shapes, all of them or none.

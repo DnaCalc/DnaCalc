@@ -12700,18 +12700,6 @@ fn dc_oxh8w_3_plot_visible_only_uses_current_source_visibility() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
     let (_, model, series) = labelled_series();
-    let points = invoke_kind(
-        &model,
-        &series,
-        "Points",
-        InvokeKind::Method,
-        vec![AutoValue::I4(1)],
-    );
-    assert_eq!(
-        points.unwrap_err(),
-        AutoError::not_modelled("Series.Points", "dc-oxh8w.58")
-    );
-
     invoke_kind(
         &model,
         &series,
@@ -12741,6 +12729,102 @@ fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
             invoke(&model, target, member, vec![]).unwrap_err(),
             AutoError::not_modelled(format!("{interface}.{member}"), "dc-oxh8w.58"),
         );
+    }
+}
+
+/// The looks a macro gives the marks of a chart are in the saved file, first of a chart it made and then of the chart in
+/// that file, and each record stands where the schema wants it (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90_the_looks_of_a_charts_marks_are_saved() {
+    // `ChartGroups(1).GapWidth` from the chart: the object that has the last member, and that member.
+    fn walk(model: &WorkbookAutomation, chart: &ObjectRef, path: &str) -> (ObjectRef, String) {
+        let mut steps: Vec<&str> = path.split('.').collect();
+        let last = steps.pop().unwrap().to_owned();
+        let object = steps.into_iter().fold(chart.clone(), |object, step| {
+            let (name, args) = match step.strip_suffix(')').and_then(|step| step.split_once('(')) {
+                Some((name, index)) => (name, vec![AutoValue::I4(index.parse().unwrap())]),
+                None => (step, Vec::new()),
+            };
+            let method = Descriptor::get().member(object.interface, name, InvokeKind::Method).is_some();
+            obj(invoke_kind(model, &object, name, if method { InvokeKind::Method } else { InvokeKind::Get }, args).unwrap())
+        });
+        (object, last)
+    }
+    let number = |value: AutoValue| match value {
+        AutoValue::Bool(on) => i32::from(on),
+        AutoValue::I4(value) => value,
+        AutoValue::R4(value) => value as i32,
+        other => panic!("{other:?}"),
+    };
+    let order = |xml: &str, holder: &str, names: &[&str]| {
+        let inner = xml.split_once(&format!("<c:{holder}>")).unwrap().1.split_once(&format!("</c:{holder}>")).unwrap().0;
+        let at: Vec<_> = names.iter().map(|name| inner.find(&format!("<c:{name}")).unwrap_or_else(|| panic!("{name} in {inner}"))).collect();
+        assert!(at.is_sorted(), "{names:?} in {inner}");
+    };
+    // The chart type, what is set in the new chart, what is then set in the file, and the order of the records.
+    type Looks<'a> = (i32, &'a [(&'a str, i32)], &'a [(&'a str, i32)], &'a str, &'a [&'a str], &'a [&'a str]);
+    let cases: [Looks<'_>; 4] = [
+        (
+            51,
+            &[("ChartGroups(1).GapWidth", 50), ("ChartGroups(1).Overlap", -20), ("SeriesCollection(1).Points(2).Interior.Color", 255), ("SeriesCollection(1).InvertIfNegative", 1)],
+            &[("ChartGroups(1).GapWidth", 80), ("ChartGroups(1).Overlap", 30), ("ChartGroups(1).VaryByCategories", 1), ("SeriesCollection(1).Points(2).Interior.Color", 65280),
+              ("SeriesCollection(1).Points(1).Interior.Color", 16_711_680), ("SeriesCollection(1).InvertIfNegative", 0)],
+            "barChart",
+            &["idx", "tx", "invertIfNegative", "dPt", "cat", "val"],
+            &["barDir", "grouping", "varyColors", "ser>", "gapWidth", "overlap", "axId"],
+        ),
+        (
+            4,
+            &[("SeriesCollection(1).MarkerStyle", 8), ("SeriesCollection(1).MarkerSize", 9), ("SeriesCollection(1).Smooth", 1), ("ChartGroups(1).HasDropLines", 1)],
+            &[("SeriesCollection(1).MarkerStyle", 1), ("SeriesCollection(1).MarkerSize", 7), ("SeriesCollection(1).MarkerBackgroundColor", 255),
+              ("SeriesCollection(1).MarkerForegroundColor", 65280), ("SeriesCollection(1).Smooth", 0), ("ChartGroups(1).HasDropLines", 0)],
+            "lineChart",
+            &["idx", "tx", "marker>", "symbol", "size", "cat", "val", "smooth"],
+            &["grouping", "varyColors", "ser>", "axId"],
+        ),
+        (
+            5,
+            &[("SeriesCollection(1).Points(1).Explosion", 20), ("ChartGroups(1).FirstSliceAngle", 90), ("SeriesCollection(1).Points(2).Interior.Color", 255)],
+            &[("SeriesCollection(1).Points(1).Explosion", 5), ("SeriesCollection(1).Points(2).Explosion", 10), ("ChartGroups(1).FirstSliceAngle", 45)],
+            "pieChart",
+            &["idx", "tx", "dPt", "cat", "val"],
+            &["varyColors", "ser>", "firstSliceAng"],
+        ),
+        (
+            -4120,
+            &[("ChartGroups(1).DoughnutHoleSize", 70)],
+            &[("ChartGroups(1).DoughnutHoleSize", 30), ("ChartGroups(1).FirstSliceAngle", 10)],
+            "doughnutChart",
+            &["idx", "tx", "cat", "val"],
+            &["varyColors", "ser>", "firstSliceAng", "holeSize"],
+        ),
+    ];
+    for (kind, made, stored, plot, series_order, plot_order) in cases {
+        let (host, model, mut chart, _) = labelled_chart();
+        let (mut host, mut model) = (host, model);
+        invoke_kind(&model, &chart, "ChartType", InvokeKind::Put, vec![AutoValue::I4(kind)]).unwrap();
+        for looks in [made, stored] {
+            for (path, value) in looks {
+                let (object, member) = walk(&model, &chart, path);
+                invoke_kind(&model, &object, &member, InvokeKind::Put, vec![AutoValue::I4(*value)])
+                    .unwrap_or_else(|error| panic!("{path} = {value}: {error:?}"));
+            }
+            let xml = saved_chart_xml(&host);
+            order(&xml, "ser", series_order);
+            order(&xml, plot, plot_order);
+            let mut sink = Vec::new();
+            host.session.borrow_mut().save(&SavePolicy::default(), &mut sink).unwrap();
+            let reopened = HostSession::open(Arc::new(MemorySource::new(sink)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+            (host, model) = setup_session(reopened);
+            let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+            let frame = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::I4(1)]).unwrap());
+            chart = obj(invoke(&model, &frame, "Chart", vec![]).unwrap());
+            for (path, value) in looks {
+                let (object, member) = walk(&model, &chart, path);
+                assert_eq!(number(invoke(&model, &object, &member, vec![]).unwrap()), *value, "{path} in the file: {xml}");
+            }
+        }
     }
 }
 
