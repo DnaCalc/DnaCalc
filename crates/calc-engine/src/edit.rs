@@ -388,7 +388,7 @@ pub fn prepare_edit<'s, 'r>(
             }
             // An authored array formula: its area cleared, then its anchor set.
             WorkbookOp::SetArray { array, input } => {
-                let area = array.area();
+                let area = inputs.array_entered(array).area();
                 require_sheet(inputs, operation, area.sheet())?;
                 for (at, _) in inputs.cells(area).into_iter().flatten() {
                     after.insert(at, None);
