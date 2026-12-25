@@ -35,6 +35,9 @@ pub(crate) fn capabilities(state: &State) -> Capabilities {
     if matches!(profile.provision(Need::Clipboard), Provision::Native | Provision::Host) {
         supported.push(Capability::ExcelClipboardFormats);
     }
+    if state.shelf.follows() {
+        supported.push(Capability::WorkbooksBeside);
+    }
     Capabilities {
         read_only: state.read_only,
         supported,

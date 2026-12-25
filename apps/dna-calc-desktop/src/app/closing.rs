@@ -66,6 +66,28 @@ impl App {
         true
     }
 
+    /// File, Close with several workbooks open: the one on show closes, after its `Workbook_BeforeClose` and the question
+    /// about its changes, and the one that was active before it comes on show.
+    pub(super) fn close_shown(&self) -> Result<(), String> {
+        if self.before_close_cancelled() == Some(true) {
+            self.post_primary_packets();
+            return Ok(());
+        }
+        let file = self.shown_file().ok_or_else(super::files::busy)?;
+        if !self.keeps_or_drops(&file, || self.save_shown(false)) {
+            return Ok(());
+        }
+        self.with_shown_host(|host| host.close_shown_workbook())
+            .ok_or_else(super::files::busy)?
+            .map_err(|why| match why {
+                calc_skin::Refusal::Invalid { reason } => reason,
+                why => format!("{why:?}"),
+            })?;
+        self.follow_shown_workbook();
+        self.post_primary_packets();
+        Ok(())
+    }
+
     fn confirm_close(&self, ask: bool) -> bool {
         if self.before_close_cancelled() == Some(true) {
             self.post_primary_packets();
@@ -86,8 +108,8 @@ impl App {
         self.keeps_or_drops(&file, || self.save_shown(false)) && self.others_close(true)
     }
 
-    /// Closes the workbooks that macros left open beside the one on show, which nobody sees in this window: each has its
-    /// `Workbook_BeforeClose`, and then (when `ask`) the question about its changes.
+    /// Closes the workbooks that are open beside the one on show: each has its `Workbook_BeforeClose`, and then (when
+    /// `ask`) the question about its changes.
     fn others_close(&self, ask: bool) -> bool {
         let others = self.with_shown_host(|host| host.other_files()).unwrap_or_default();
         others.into_iter().all(|(id, file)| {

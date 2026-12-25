@@ -806,6 +806,111 @@ End Sub
     assert!(page.run(Operation::SwitchWorkbook { to: WorkbookId(987_654) }).is_err());
 }
 
+/// File, Open and File, New put the workbook beside the others, as in Excel. Only the unused empty one that the window
+/// began with gives way to a file. Close closes the one on show and goes back to the one before it.
+#[test]
+fn dc_o1yy3__a_person_opens_and_makes_workbooks_beside_the_others_and_closes_one() {
+    use calc_host_vba::FileOrigin;
+    let blank = |name: Option<&str>| {
+        let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+        match name {
+            Some(name) => HostSession::open_named(source, &OpenPolicy::default(), HostOptions::default(), name).unwrap(),
+            None => HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap(),
+        }
+    };
+    let host = SkinHost::new(blank(None));
+    host.follow_active_workbook();
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let books = || {
+        while page.next_frame().unwrap().is_some() {}
+        let answer = page.ask(WorkbookQuery::OpenWorkbooks, budget).unwrap();
+        let open = query::OpenWorkbooksOf::decode(answer).unwrap().body;
+        assert_eq!(host.runtime().active_workbook(), host.shown_workbook());
+        let mark = |book: &OpenWorkbook| if book.workbook == open.shown { "*" } else { "" };
+        let mut names: Vec<_> = open.workbooks.iter().map(|book| format!("{}{}", mark(book), book.name)).collect();
+        names.sort_by_key(|name| name.trim_start_matches('*').to_owned());
+        names.join(" ")
+    };
+    let seq = std::cell::Cell::new(100);
+    let send = |ask: WorkbookRequest, bytes: Option<Vec<u8>>| {
+        seq.set(seq.get() + 1);
+        page.handle(Packet { envelope: Envelope::new(seq.get(), Message::WorkbookRequest(ask)), bytes })
+    };
+    let open = |name: &str, bytes: Vec<u8>| match send(WorkbookRequest::Open { name: name.into() }, Some(bytes)).envelope.message {
+        Message::Failure(why) => Err(format!("{why:?}")),
+        _ => Ok(()),
+    };
+    let new = || {
+        let made = send(WorkbookRequest::BlankWorkbook, None);
+        let Message::WorkbookReply(WorkbookReply::SaveCopy { name }) = made.envelope.message else { panic!() };
+        open(&name, made.bytes.unwrap()).unwrap();
+        name
+    };
+    let close = || page.run(Operation::CloseWorkbook { workbook: host.file().unwrap().workbook });
+    let type_text = |text: &str| host.with_session(SelectionCause::Open, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+        let input = calc_host::interpret_entry(text).unwrap().unwrap();
+        session.dispatch(calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Set { at, input }] });
+    });
+
+    assert_eq!(books(), "*Book1");
+    assert!(host.close_shown_workbook().is_err(), "the only one closes with the program's window");
+    assert_eq!(new(), "Book2");
+    assert_eq!(books(), "Book1 *Book2", "File, New keeps the empty Book1");
+    close().unwrap();
+    assert_eq!(books(), "*Book1");
+    close().unwrap();
+    assert_eq!(books(), "*Book3", "a page shows an empty one instead");
+    open("A.xlsx", calc_host::blank_package()).unwrap();
+    assert_eq!(books(), "*A.xlsx", "a file takes the place of the unused Book1");
+
+    let counts = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Look()
+    Application.StatusBar = Workbooks.Count & " " & Workbooks("A.xlsx").Name & " " & Workbooks("A.xlsx").Worksheets(1).Range("A1").Value
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    type_text("5");
+    host.stage_desktop_file("B.xlsm".into(), "/one/B.xlsm".into(), counts.clone(), FileOrigin::Local);
+    open("B.xlsm", counts.clone()).unwrap();
+    assert_eq!(books(), "A.xlsx *B.xlsm");
+    assert_eq!(host.file().unwrap().location.as_deref(), Some("/one/B.xlsm"));
+    assert!(host.file_macros_enabled());
+    let Message::WorkbookReply(WorkbookReply::MacroReview(review)) =
+        request(&page, 1000, WorkbookRequest::ReviewMacro { procedure: Some("Module1.Look".into()) }) else { panic!() };
+    page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+    assert_eq!(host.runtime().status_bar().as_deref(), Some("2 A.xlsx 5"), "macros reach a workbook that a person opened");
+
+    // The same name: read again when it is unchanged, refused when it has changes or is another file.
+    let refused = open("a.xlsx", calc_host::blank_package()).unwrap_err();
+    assert!(refused.contains("already open and has changes"), "{refused}");
+    host.stage_desktop_file("B.xlsm".into(), "/one/B.xlsm".into(), counts.clone(), FileOrigin::Local);
+    open("B.xlsm", counts.clone()).unwrap();
+    assert_eq!(books(), "A.xlsx *B.xlsm");
+    host.stage_desktop_file("B.xlsm".into(), "/two/B.xlsm".into(), counts.clone(), FileOrigin::Local);
+    assert!(open("B.xlsm", counts.clone()).unwrap_err().contains("Another workbook with the name B.xlsm"));
+    let (one, two) = (new(), new());
+    assert_eq!(books(), format!("A.xlsx B.xlsm {one} *{two}"));
+
+    // Closing goes back through the workbooks in the order they were last used.
+    close().unwrap();
+    assert_eq!(books(), format!("A.xlsx B.xlsm *{one}"));
+    close().unwrap();
+    assert_eq!(books(), "A.xlsx *B.xlsm");
+    assert!(host.file_macros_enabled());
+    close().unwrap();
+    assert_eq!(books(), "*A.xlsx");
+    open("C.xlsx", calc_host::blank_package()).unwrap();
+    assert_eq!(books(), "A.xlsx *C.xlsx", "only an unused empty workbook gives way");
+}
+
 /// A workbook that a macro opens has the level of its own file, not the level of the workbook that opened it, and its macros
 /// run as it comes on show. A lower default ends the macros of workbooks that are not on show.
 #[test]

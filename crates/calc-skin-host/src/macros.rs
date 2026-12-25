@@ -92,6 +92,11 @@ impl MacroSession {
             .map(|file| (file.path, file.origin))
     }
 
+    /// Where the file is that the program read for this opening, when it did.
+    pub(super) fn file_place(&self, name: &str, bytes: &[u8]) -> Option<&str> {
+        self.pending.as_ref().filter(|file| file.name == name && file.bytes == bytes).map(|file| file.path.as_str())
+    }
+
     pub(super) fn desktop(&self) -> bool {
         self.carrier == Some(MacroCarrier::Desktop)
     }
@@ -308,10 +313,16 @@ impl State {
         }
     }
 
-    /// Give a page's workbook a VBA scope of its own in the runtime, before any project of its file runs, so an
-    /// add-in's macro finds it as `ActiveWorkbook` (dc-5rokn). The scope holds none of the file's code.
+    /// Whether other workbooks' macros reach this one through the runtime: in a page, and in a program whose window
+    /// shows one of several.
+    fn has_scope(&self) -> bool {
+        self.macros.page() || self.macros.desktop() && self.shelf.follows()
+    }
+
+    /// Give the workbook a VBA scope of its own in the runtime, before any project of its file runs, so the macros of an
+    /// add-in or of another workbook find it (dc-5rokn). The scope holds none of the file's code.
     fn open_scope(&mut self) {
-        if !self.macros.page() {
+        if !self.has_scope() {
             return;
         }
         let plain = {
@@ -328,7 +339,7 @@ impl State {
 
     /// The runtime reaches this workbook through `project` from now on.
     fn set_scope(&mut self, project: Rc<WorkbookEvents>) {
-        if self.macros.page() {
+        if self.has_scope() {
             project.adopt_shared(self.session.clone(), false);
             project.wait_for_page();
             self.macros.scope = Some(project);

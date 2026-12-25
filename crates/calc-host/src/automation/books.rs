@@ -414,6 +414,11 @@ impl HostRuntime {
         books.history.insert(0, id);
     }
 
+    /// The workbook that was active last before `id`, of those that `open` admits.
+    pub fn workbook_before(&self, id: u64, open: impl Fn(u64) -> bool) -> Option<u64> {
+        self.books.borrow().history.iter().copied().find(|other| *other != id && open(*other))
+    }
+
     /// The person goes to workbook `id`: it becomes the active one, and it and the one left hear of it as when a macro
     /// activates it.
     pub fn switch_workbook(&self, id: u64) {

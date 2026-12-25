@@ -3,7 +3,8 @@
 //! what their sessions hold themselves (cells, selection, undo), waits on the [`Shelf`] until they come back.
 
 use crate::macros::MacroSession;
-use crate::{SkinHost, State, agent, comparison, invalid, proposal, snapshot, surfaces};
+use crate::workbook_choices::ChoiceForFile;
+use crate::{FileOrigin, SkinHost, State, agent, comparison, invalid, proposal, snapshot, surfaces};
 use calc_host::{HostSession, SpreadsheetFormat};
 use calc_skin::{MacroSecurity, OpenWorkbook, OpenWorkbooks, ProposalId, Refusal, SelectionCause, Stamp, WorkbookId};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
@@ -18,6 +19,26 @@ pub(crate) struct Shelf {
     functions: u64,
     /// The `functions` that the workbook on show has.
     given: u64,
+    /// The empty workbook that stands there because nothing else was open. A file that opens takes its place while
+    /// nobody has used it, as in Excel.
+    starter: Option<u64>,
+}
+
+/// Where a workbook that a person opens goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// In the place of the workbook on show.
+    Shown,
+    /// In the place of this open workbook: the same file, unchanged.
+    Of(u64),
+    Beside,
+}
+
+/// A workbook that a person opened, on its way into the window.
+struct Opened {
+    clock: Option<Rc<calc_host::ModelClock>>,
+    choice: ChoiceForFile,
+    origin: FileOrigin,
 }
 
 /// What the window knows about a workbook that is not on show.
@@ -74,11 +95,20 @@ impl SkinHost {
         let mut state = self.state.borrow_mut();
         state.shelf.follows = true;
         state.runtime.activate_workbook(state.workbook);
+        state.take_as_starter();
     }
 
     /// The runtime's identity of the workbook on show; `None` while a request is being served.
     pub fn shown_workbook(&self) -> Option<u64> {
         Some(self.state.try_borrow().ok()?.workbook)
+    }
+
+    /// Closes the workbook on show without saving it and shows the one that was active before it. The program has asked
+    /// about its changes. Fails for the only open workbook, which closes with its window.
+    pub fn close_shown_workbook(&self) -> Result<(), Refusal> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| invalid("The workbook is busy."))?;
+        let shown = state.stamp().workbook;
+        state.close_workbook(shown)
     }
 
     /// Whether the window has shown workbook `id` and may show it again.
@@ -136,17 +166,108 @@ impl State {
         if self.stamp().workbook == workbook {
             return Ok(());
         }
-        let wanted = self.open_workbooks().into_iter().find(|id| {
-            self.runtime.session_of(*id).is_some_and(|session| {
-                session.try_borrow().is_ok_and(|session| session.host().skin_stamp().workbook == workbook)
-            })
+        self.go_to(self.open_id(workbook)?)
+    }
+
+    /// The runtime's identity of open workbook `workbook`, in a window that shows any of them.
+    fn open_id(&self, workbook: WorkbookId) -> Result<u64, Refusal> {
+        let is = |id: &u64| self.runtime.session_of(*id).is_some_and(|session| {
+            session.try_borrow().is_ok_and(|session| session.host().skin_stamp().workbook == workbook)
         });
-        let id = wanted.filter(|_| self.shelf.follows).ok_or_else(|| invalid("This workbook is no longer open."))?;
+        self.open_workbooks().into_iter().find(is).filter(|_| self.shelf.follows)
+            .ok_or_else(|| invalid("This workbook is no longer open."))
+    }
+
+    pub(crate) fn go_to(&mut self, id: u64) -> Result<(), Refusal> {
+        self.no_macro_waits()?;
+        self.runtime.switch_workbook(id);
+        self.follow_active_workbook();
+        Ok(())
+    }
+
+    fn no_macro_waits(&self) -> Result<(), Refusal> {
         if self.waiting_macro.is_some() || self.runtime.macro_waits() {
             return Err(invalid("A macro is running."));
         }
+        Ok(())
+    }
+
+    /// The workbook on show is the one a file replaces, when it is new, empty and unused.
+    pub(crate) fn take_as_starter(&mut self) {
+        let own = self.own_entry();
+        let new = !own.unsaved && !own.name.contains('.') && self.session().file_location().is_none();
+        self.shelf.starter = new.then_some(self.workbook);
+    }
+
+    /// Where the workbook `name` goes that a person opens. Excel has no two open workbooks with one name.
+    pub(crate) fn place_for(&self, name: &str, bytes: &[u8]) -> Result<Place, Refusal> {
+        if !self.shelf.follows {
+            return Ok(Place::Shown);
+        }
+        self.no_macro_waits()?;
+        let place = self.macros.file_place(name, bytes);
+        for id in self.open_workbooks() {
+            let Some(session) = self.runtime.session_of(id) else { continue };
+            let Ok(session) = session.try_borrow() else { continue };
+            let held = self.shelf.of(id);
+            let entry = match held {
+                Some(held) => entry(&session, held.changed(&session)),
+                None => self.own_entry(),
+            };
+            if !entry.name.eq_ignore_ascii_case(name) {
+                continue;
+            }
+            if place.zip(session.file_location()).is_some_and(|(new, open)| !new.eq_ignore_ascii_case(open)) {
+                return Err(invalid(&format!("Another workbook with the name {name} is open. Close it first.")));
+            }
+            if entry.unsaved {
+                return Err(invalid(&format!("{name} is already open and has changes. Close it first to open the file again.")));
+            }
+            return Ok(if id == self.workbook { Place::Shown } else { Place::Of(id) });
+        }
+        let new = name == format!("Book{}", self.new_books);
+        let gives_way = !new && self.shelf.starter == Some(self.workbook) && !self.own_entry().unsaved;
+        Ok(if gives_way { Place::Shown } else { Place::Beside })
+    }
+
+    /// A workbook that a person opened comes on show beside the others.
+    pub(crate) fn show_opened(
+        &mut self,
+        session: HostSession,
+        clock: Option<Rc<calc_host::ModelClock>>,
+        choice: ChoiceForFile,
+        origin: FileOrigin,
+    ) -> surfaces::Settled {
+        let id = self.runtime.adopt(Rc::new(RefCell::new(session)));
         self.runtime.switch_workbook(id);
-        self.follow_active_workbook();
+        self.show(id, Some(Opened { clock, choice, origin }))
+    }
+
+    /// Whether `workbook` is the only open one.
+    pub(crate) fn closes_last(&self, workbook: WorkbookId) -> bool {
+        self.shelf.follows && self.stamp().workbook == workbook && self.open_workbooks().len() == 1
+    }
+
+    /// Closes an open workbook without saving it, as a person agreed to.
+    pub(crate) fn close_workbook(&mut self, workbook: WorkbookId) -> Result<(), Refusal> {
+        self.no_macro_waits()?;
+        let (closes, open) = (self.open_id(workbook)?, self.open_workbooks());
+        if closes == self.workbook {
+            let next = self.runtime.workbook_before(closes, |id| open.contains(&id))
+                .or_else(|| open.iter().copied().rev().find(|id| *id != closes))
+                .ok_or_else(|| invalid("This is the only open workbook."))?;
+            self.go_to(next)?;
+            if self.workbook != next {
+                return Err(invalid("A macro is using the other open workbook."));
+            }
+        }
+        self.runtime.detach_workbook(closes);
+        drop(self.shelf.held.remove(&closes));
+        if open.len() == 2 {
+            self.take_as_starter();
+        }
+        // The list of open workbooks is another one.
+        self.save_revision += 1;
         Ok(())
     }
 
@@ -168,13 +289,13 @@ impl State {
     /// Shows the application's active workbook, when the window goes along with it.
     pub(crate) fn follow_active_workbook(&mut self) {
         let Some(id) = self.should_show() else { return };
-        let settled = self.show(id);
+        let settled = self.show(id, None);
         // What waited for an answer on the workbook that left is told once the state is free.
         self.surface_settled.extend(settled);
     }
 
     /// Puts open workbook `id` on show and sets aside what the window knows of the one that leaves.
-    fn show(&mut self, id: u64) -> surfaces::Settled {
+    fn show(&mut self, id: u64, opened: Option<Opened>) -> surfaces::Settled {
         let Some(session) = self.runtime.session_of(id) else { return Vec::new() };
         let left = self.workbook;
         let held = self.shelf.held.remove(&id);
@@ -228,7 +349,13 @@ impl State {
         // Those that closed meanwhile.
         let runtime = self.runtime.clone();
         self.shelf.held.retain(|id, _| runtime.session_of(*id).is_some());
-        if first {
+        if let Some(Opened { clock, choice, origin }) = opened {
+            self.clock = clock;
+            // It opened with the program's functions.
+            self.shelf.given = self.shelf.functions;
+            self.take_choice(choice);
+            self.open_file_macros(origin);
+        } else if first {
             self.first_shown(project);
         } else {
             // The default can have changed meanwhile.

@@ -56,6 +56,15 @@ impl Page {
         )
     }
 
+    /// A page whose window shows one of several open workbooks, as the program's own and the browser's are.
+    pub fn following() -> Self {
+        let blank = Arc::new(MemorySource::new(blank_package()));
+        let workbook = HostSession::open(blank, &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let host = SkinHost::new(workbook);
+        host.follow_active_workbook();
+        Self::on(host, |_| {}, dna_kit::arrange::Startup::default())
+    }
+
     pub fn from_workbook(workbook: HostSession) -> Self {
         Self::with_registry(workbook, |registry| {
             dna_view_classic::install(registry);
@@ -94,10 +103,13 @@ impl Page {
         install: impl FnOnce(&mut Registry),
         startup: dna_kit::arrange::Startup,
     ) -> Self {
+        Self::on(SkinHost::new(workbook), install, startup)
+    }
+
+    fn on(host: SkinHost, install: impl FnOnce(&mut Registry), startup: dna_kit::arrange::Startup) -> Self {
         let owner = Owner::new();
         owner.set();
-        let sheet = Sheet::of(workbook.host().sheets()[0].id());
-        let host = SkinHost::new(workbook);
+        let sheet = host.with_session(calc_skin::SelectionCause::Open, |session| Sheet::of(session.host().sheets()[0].id()));
         let port = host.connect(
             Origin::User {
                 view: ViewId(dna_view_classic::ID.into()),
