@@ -266,31 +266,11 @@ pub(crate) fn prepare_with_comment(
             calc_engine::mentions_name(text, &node.definition().name)
                 || calc_engine::mentions_name(text, &edit.name)
         };
-        for sheet in host.loaded().sheets() {
-            let charts = sheet.charts();
-            if charts.unread > 0
-                || charts.charts.iter().any(|chart| {
-                    chart.title_formula.as_deref().is_some_and(mentions)
-                        || chart
-                            .plots
-                            .iter()
-                            .flat_map(|plot| &plot.series)
-                            .flat_map(|series| {
-                                [
-                                    series.name.as_ref(),
-                                    series.categories.as_ref(),
-                                    series.values.as_ref(),
-                                ]
-                            })
-                            .flatten()
-                            .filter_map(|data| data.formula.as_deref())
-                            .any(mentions)
-                })
-            {
-                return Err(
-                    "A chart source cannot be checked for this name change (dc-hsa5.6)".into(),
-                );
-            }
+        if host.loaded().sheets().iter().any(|sheet| sheet.charts().unread > 0)
+            || host.model().definitions().all_charts().flat_map(|(_, charts)| charts).flat_map(|chart| chart.formulas()).any(|text| mentions(text))
+            || crate::chart::unheld_references(host).is_none_or(|texts| texts.iter().any(|text| mentions(text)))
+        {
+            return Err("A chart source cannot be checked for this name change (dc-hsa5.6)".into());
         }
         return host
             .engine

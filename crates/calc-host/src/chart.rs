@@ -668,12 +668,12 @@ impl HostState {
                             .iter()
                             .filter(|series| include_unplotted || !series.filtered)
                             .filter_map(|series| {
-                                let (values, cached) = match self.series_values(
+                                let SourceValues { values, stored: cached, saved } = match self.series_values(
                                     series.values.as_ref(), origin, layouts, blank,
                                 ) {
                                     Some(points) => points,
                                     // Automation uses series positions in the underlying chart.
-                                    None if include_unplotted => (Vec::new(), false),
+                                    None if include_unplotted => SourceValues::default(),
                                     None => return None,
                                 };
                                 let source_linked = if series.show_values.is_some() {
@@ -697,30 +697,26 @@ impl HostState {
                                     } else {
                                         Vec::new()
                                     };
-                                let levels = if plot.kind.starts_with("cx:") { self.category_levels(series, origin, layouts) } else { None };
-                                let (categories, category_cached, outer_levels) = match levels {
-                                    Some((leaves, outer)) => (leaves, false, outer),
-                                    None => {
-                                        let (values, cached) = series
-                                            .categories
-                                            .as_ref()
-                                            .map(|data| self.chart_data_values(data, origin, layouts))
-                                            .unwrap_or_default();
-                                        (values, cached, series.outer_levels.clone())
-                                    }
+                                let levels = if plot.kind.starts_with("cx:") || !series.outer_levels.is_empty() {
+                                    self.category_levels(series, origin, layouts)
+                                } else {
+                                    None
                                 };
-                                let (names, name_cached) = series
-                                    .name
-                                    .as_ref()
-                                    .map(|data| self.data_values(data, origin))
-                                    .unwrap_or_default();
+                                let (categories, outer_levels) = levels.unwrap_or_else(|| {
+                                    let read = series.categories.as_ref().map(|data| self.source_values(data, origin, layouts));
+                                    (read.unwrap_or_default(), series.outer_levels.clone())
+                                });
+                                let mut saved = saved || categories.saved;
+                                let categories = categories.values;
+                                let names = series.name.as_ref().map(|data| self.source_values(data, origin, None)).unwrap_or_default();
+                                saved |= names.saved;
                                 let name = names
+                                    .values
                                     .into_iter()
                                     .flatten()
                                     .next()
-                                    .map(|value| text_of(&value))
-                                    .unwrap_or_else(|| format!("Series{}", series.index + 1));
-                                let cached = cached || category_cached || name_cached;
+                                    .map(|value| self.source_text(series.name.as_ref(), origin, &value))
+                                    .unwrap_or_else(|| format!("Series{}", u64::from(series.index) + 1));
                                 let color = series
                                     .fill
                                     .as_deref()
@@ -739,8 +735,9 @@ impl HostState {
                                     .bubble_sizes
                                     .as_ref()
                                     .and_then(|data| self.series_values(Some(data), origin, layouts, None))
-                                    .map(|(sizes, _)| sizes)
                                     .unwrap_or_default();
+                                saved |= sizes.saved;
+                                let sizes = sizes.values;
                                 let trendlines = series
                                     .trendlines
                                     .iter()
@@ -775,6 +772,15 @@ impl HostState {
                                     })
                                     .map(|mut labels| {
                                         written(&mut labels.text);
+                                        // The cell a point's label shows, as it reads now.
+                                        for (_, point) in &mut labels.points {
+                                            if let Some(source) = &mut point.source {
+                                                let read = self.source_values(source, origin, None);
+                                                saved |= read.saved;
+                                                let shown = read.values.into_iter().flatten().next();
+                                                source.cache = vec![shown.map(|value| self.source_text(Some(source), origin, &value))];
+                                            }
+                                        }
                                         labels
                                     });
                                 let label_values = if chart.data_table.is_some() || labels.as_ref().is_some_and(|l| {
@@ -791,6 +797,28 @@ impl HostState {
                                 } else {
                                     Vec::new()
                                 };
+                                // A custom amount (dc-zjsg.6) as its cells hold it now, in its data's cache.
+                                let error_bars: Vec<_> = series
+                                    .error_bars
+                                    .iter()
+                                    .map(|bars| {
+                                        let mut bars = bars.clone();
+                                        bars.paint.line = resolved(&bars.paint.line);
+                                        for data in [&mut bars.plus, &mut bars.minus].into_iter().flatten() {
+                                            let read = self.source_values(data, origin, layouts);
+                                            saved |= read.saved;
+                                            data.cache = read.values
+                                                .iter()
+                                                .map(|v| match v.as_ref().map(CalcValue::core_ref) {
+                                                    Some(CoreRef::Number(n)) => Some(n.to_string()),
+                                                    _ => None,
+                                                })
+                                                .collect();
+                                            data.formula = None;
+                                        }
+                                        bars
+                                    })
+                                    .collect();
                                 let paint = framed(&series.paint, &series.fill, &series.line);
                                 let marked = match plot.kind.as_str() {
                                     "lineChart" => plot.markers || series.marker.is_some(),
@@ -840,27 +868,7 @@ impl HostState {
                                         .map(|(at, percent)| (at.map(|at| at as usize), f64::from(*percent) / 100.)).collect(),
                                     labels,
                                     label_values,
-                                    // A custom amount (dc-zjsg.6) as its cells hold it now, in its data's cache.
-                                    error_bars: series
-                                        .error_bars
-                                        .iter()
-                                        .map(|bars| {
-                                            let mut bars = bars.clone();
-                                            bars.paint.line = resolved(&bars.paint.line);
-                                            for data in [&mut bars.plus, &mut bars.minus].into_iter().flatten() {
-                                                let (now, _) = self.chart_data_values(data, origin, layouts);
-                                                data.cache = now
-                                                    .iter()
-                                                    .map(|v| match v.as_ref().map(CalcValue::core_ref) {
-                                                        Some(CoreRef::Number(n)) => Some(n.to_string()),
-                                                        _ => None,
-                                                    })
-                                                    .collect();
-                                                data.formula = None;
-                                            }
-                                            bars
-                                        })
-                                        .collect(),
+                                    error_bars,
                                     trendlines,
                                     sizes,
                                     name,
@@ -870,7 +878,7 @@ impl HostState {
                                     value_labels,
                                     color,
                                     explicit_color: series.fill.is_some() || series.paint.fill.is_some(),
-                                    cached,
+                                    cached: saved,
                                 })
                             })
                             .collect(),
@@ -932,6 +940,14 @@ impl HostState {
                     .cloned()
                     .map(|mut axis| {
                         axis.line_color = axis.line_color.take().or_else(|| resolved(&axis.paint.line));
+                        // Names that are numbers show as their cells do, unless the axis has a format of its own.
+                        if matches!(axis.kind.as_str(), "catAx" | "dateAx") && axis.number_format.is_none() {
+                            axis.number_format = chart.plots.iter().filter(|plot| plot.axis_ids.contains(&axis.id))
+                                .flat_map(|plot| &plot.series)
+                                .find_map(|series| series.categories.as_ref()?.formula.as_deref())
+                                .and_then(|formula| self.number_format(self.chart_areas(formula, origin).first()?.first()))
+                                .map(str::to_owned);
+                        }
                         for lines in [&mut axis.major_gridlines, &mut axis.minor_gridlines].into_iter().flatten() {
                             lines.line = resolved(&lines.line);
                         }
@@ -1010,8 +1026,8 @@ impl HostState {
         Some((rows, area))
     }
 
-    /// The cells a worksheet's chart is drawn from: its series' names, categories, values and
-    /// bubble sizes. `None` without a chart of that name.
+    /// The cells a worksheet's chart is drawn from: its title's, and of its series the names, categories, values, bubble
+    /// sizes, the amounts of the error bars and the cells of the labels. `None` without a chart of that name.
     pub fn chart_reads(&self, sheet: SheetId, name: &str) -> Option<Vec<calc_value::GridArea>> {
         if !self.has_named_chart(sheet, name) {
             return None;
@@ -1020,14 +1036,9 @@ impl HostState {
         let charts = self.model().definitions().charts(sheet);
         let chart = self.current_chart(sheet, charts.iter().find(|chart| chart.name == name)?);
         let mut areas = Vec::new();
-        for series in chart.plots.iter().flat_map(|plot| &plot.series) {
-            for data in [&series.name, &series.categories, &series.values, &series.bubble_sizes] {
-                let formula = data.as_ref().and_then(|data| data.formula.as_deref());
-                if let Some(formula) = formula
-                    && let crate::ReferenceTarget::Area(area) =
-                        self.resolve_reference_text(origin, formula.trim_start_matches('='))
-                    && !areas.contains(&area)
-                {
+        for formula in chart.formulas() {
+            for area in self.chart_areas(formula, origin) {
+                if !areas.contains(&area) {
                     areas.push(area);
                 }
             }
@@ -1037,9 +1048,21 @@ impl HostState {
 
     /// The chart's title as it shows: its own, or the automatic one.
     pub fn shown_chart_title(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<String> {
-        chart.title.clone()
+        self.linked_title(sheet, chart)
+            .or_else(|| chart.title.clone())
             .or_else(|| chart.title_series().map(|series| self.series_display_name(sheet, series, series.index as usize)))
             .or_else(|| chart.automatic_title().then(|| "Chart Title".into()))
+    }
+
+    /// The text of the cell a linked title shows as it is now; `None` for another title and a cell that cannot be read.
+    fn linked_title(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<String> {
+        let source = ChartData { formula: Some(chart.title_formula.clone()?), ..ChartData::default() };
+        let origin = CellKey::new(sheet, 1, 1).ok()?;
+        let read = self.source_values(&source, origin, None);
+        (!read.stored).then(|| match read.values.into_iter().flatten().next() {
+            Some(value) => self.source_text(Some(&source), origin, &value),
+            None => String::new(),
+        })
     }
 
     /// The name a series shows: the text of the cell it names, else `Series<n>` (dc-piw0 Q6).
@@ -1055,20 +1078,20 @@ impl HostState {
             .as_ref()
             .map(|data| self.data_values(data, origin).0)
             .and_then(|names| names.into_iter().flatten().next())
-            .map(|value| self.name_cell_text(series, origin, &value))
-            .unwrap_or_else(|| format!("Series{}", place + 1))
+            .map(|value| self.source_text(series.name.as_ref(), origin, &value))
+            .unwrap_or_else(|| format!("Series{}", place as u64 + 1))
     }
 
-    /// The text of the cell a series' name reads: a number under a number format shows as the cell shows it (Q22:
+    /// The text of the cell that a series' name, a label or a title reads: a number under a number format shows as the cell shows it (Q22:
     /// a date label is `2023-03-15`), else its value as text.
-    fn name_cell_text(
+    fn source_text(
         &self,
-        series: &calc_doc_model::ChartSeries,
+        source: Option<&ChartData>,
         origin: CellKey,
         value: &CalcValue,
     ) -> String {
         let shown = (|| {
-            let formula = series.name.as_ref()?.formula.as_deref()?;
+            let formula = source?.formula.as_deref()?;
             let crate::ReferenceTarget::Area(area) =
                 self.resolve_reference_text(origin, formula.trim_start_matches('='))
             else {
@@ -1190,19 +1213,25 @@ impl HostState {
             return std::borrow::Cow::Borrowed(chart);
         }
         let mut chart = chart.clone();
+        // The model's text names the sheets as they are called now, with those added since the file was opened.
         for formula in chart.formulas_mut() {
-            *formula = self.current_reference(formula, sheet);
+            *formula = self.moved_reference(self.model(), formula, sheet);
         }
         std::borrow::Cow::Owned(chart)
     }
 
     /// A reference the file wrote on `sheet`, rewritten through the session's row and column inserts and deletes.
     pub(crate) fn current_reference(&self, formula: &str, sheet: SheetId) -> String {
+        self.moved_reference(self.loaded.model(), formula, sheet)
+    }
+
+    /// [`Self::current_reference`] of a text that names the sheets as they are in `names`.
+    fn moved_reference(&self, names: &calc_doc_model::ModelRoot, formula: &str, sheet: SheetId) -> String {
         use calc_doc_model::{FormulaRewriter, NameScope, StructuralChange};
         let mut current = formula.to_owned();
         for edit in &self.axis_edits {
             if let Some(next) = calc_engine::ReferenceRewriter.name(
-                self.loaded.model(),
+                names,
                 &current,
                 NameScope::Sheet(sheet),
                 &StructuralChange::Axis(*edit),
@@ -1234,10 +1263,13 @@ impl HostState {
         origin: CellKey,
         layouts: Option<&AxisLayouts>,
     ) -> (Vec<Option<CalcValue>>, bool) {
-        if let Some(values) = data.formula.as_deref().and_then(|formula| {
-            self.formula_values(formula, origin, origin, layouts)
-        }) {
-            return (values, false);
+        let read = self.source_values(data, origin, layouts);
+        (read.values, read.stored)
+    }
+
+    fn source_values(&self, data: &ChartData, origin: CellKey, layouts: Option<&AxisLayouts>) -> SourceValues<CalcValue> {
+        if let Some((values, saved)) = data.formula.as_deref().and_then(|formula| self.chart_values(formula, origin, layouts)) {
+            return SourceValues { values, stored: false, saved };
         }
         let cached = data
             .cache
@@ -1256,7 +1288,8 @@ impl HostState {
             })
             .collect();
         // Literal points are the chart source itself; only a failed reference uses a cache.
-        (cached, data.formula.is_some())
+        let stored = data.formula.is_some();
+        SourceValues { values: cached, stored, saved: stored }
     }
 
     /// The names of a hierarchy chart's categories as its cells hold them now, where their reference has several lines:
@@ -1266,7 +1299,7 @@ impl HostState {
         series: &ChartSeries,
         origin: CellKey,
         layouts: Option<&AxisLayouts>,
-    ) -> Option<(Vec<Option<CalcValue>>, Vec<Vec<Option<String>>>)> {
+    ) -> Option<(SourceValues<CalcValue>, Vec<Vec<Option<String>>>)> {
         let area = |data: &Option<ChartData>| {
             let formula = data.as_ref()?.formula.as_deref()?;
             match self.resolve_reference_text(origin, formula.trim_start_matches('=')) {
@@ -1293,14 +1326,15 @@ impl HostState {
                     (CellKey::new(names.sheet(), first.row() + level, first.column()), CellKey::new(names.sheet(), first.row() + level, last.column()))
                 };
                 let text = reference_text(self, calc_value::GridArea::new(first.ok()?, last.ok()?).ok()?)?;
-                self.formula_values(&text, origin, origin, layouts)
+                self.chart_values(&text, origin, layouts)
             })
             .collect::<Option<Vec<_>>>()?;
-        let leaves = levels.pop()?;
+        let saved = levels.iter().any(|(_, saved)| *saved);
+        let leaves = SourceValues { values: levels.pop()?.0, stored: false, saved };
         let outer = levels
             .into_iter()
             .rev()
-            .map(|level| level.into_iter().map(|name| name.map(|name| text_of(&name)).filter(|name| !name.is_empty())).collect())
+            .map(|(level, _)| level.into_iter().map(|name| name.map(|name| text_of(&name)).filter(|name| !name.is_empty())).collect())
             .collect();
         Some((leaves, outer))
     }
@@ -1319,13 +1353,13 @@ impl HostState {
         data: Option<&ChartData>,
         origin: CellKey,
         layouts: Option<&AxisLayouts>,
-    ) -> Option<(Vec<Option<CalcValue>>, bool)> {
+    ) -> Option<SourceValues<CalcValue>> {
         let Some(data) = data else {
-            return Some((Vec::new(), false));
+            return Some(SourceValues::default());
         };
-        let (values, cached) = self.chart_data_values(data, origin, layouts);
-        let hidden = layouts.is_some() && !cached && data.formula.is_some() && values.is_empty();
-        (!hidden).then_some((values, cached))
+        let read = self.source_values(data, origin, layouts);
+        let hidden = layouts.is_some() && !read.stored && data.formula.is_some() && read.values.is_empty();
+        (!hidden).then_some(read)
     }
 
     fn series_values(
@@ -1334,19 +1368,17 @@ impl HostState {
         origin: CellKey,
         layouts: Option<&AxisLayouts>,
         blank: Option<f64>,
-    ) -> Option<(Vec<Option<f64>>, bool)> {
-        let (values, cached) = self.visible_series_points(data, origin, layouts)?;
-        Some((
-            values
-                .iter()
-                .map(|value| match value.as_ref().map(CalcValue::core_ref) {
-                    Some(CoreRef::Number(n)) => Some(n),
-                    None | Some(CoreRef::Empty) => blank,
-                    _ => None,
-                })
-                .collect(),
-            cached,
-        ))
+    ) -> Option<SourceValues<f64>> {
+        let SourceValues { values, stored, saved } = self.visible_series_points(data, origin, layouts)?;
+        let values = values
+            .iter()
+            .map(|value| match value.as_ref().map(CalcValue::core_ref) {
+                Some(CoreRef::Number(n)) => Some(n),
+                None | Some(CoreRef::Empty) => blank,
+                _ => None,
+            })
+            .collect();
+        Some(SourceValues { values, stored, saved })
     }
 
     /// Label live, directly referenced one-dimensional sources with a supported number format.
@@ -1424,6 +1456,95 @@ impl HostState {
     }
 }
 
+/// What a chart reads of one of its sources.
+struct SourceValues<T> {
+    values: Vec<Option<T>>,
+    /// They are the points the chart itself holds, for its reference cannot be read.
+    stored: bool,
+    /// Some of them come from the file and were not calculated here.
+    saved: bool,
+}
+
+impl<T> Default for SourceValues<T> {
+    fn default() -> Self {
+        SourceValues { values: Vec::new(), stored: false, saved: false }
+    }
+}
+
+/// The formulas in the parts of the file's charts that the model does not hold, as the file has them: of a chart that
+/// could not be read, or beside what is read of it. `None` where a part cannot be read.
+pub(crate) fn unheld_references(host: &HostState) -> Option<Vec<String>> {
+    let mut held = std::collections::BTreeMap::<String, usize>::new();
+    for (_, charts) in host.loaded().model().definitions().all_charts() {
+        for formula in charts.iter().flat_map(calc_doc_model::Chart::formulas) {
+            *held.entry(formula.trim().to_owned()).or_default() += 1;
+        }
+    }
+    let mut references = host.loaded().chart_references()?;
+    // Each occurrence is one of the model's or not: the same text can stand in a place that is not read.
+    references.retain(|text| match held.get_mut(text.trim()) {
+        Some(count) if *count > 0 => {
+            *count -= 1;
+            false
+        }
+        _ => true,
+    });
+    Some(references)
+}
+
+/// The charts that show cells a cut moves, with their references where the cells are then, as every formula outside the
+/// cut.
+pub(crate) fn moved_sources(
+    host: &HostState,
+    moving: &calc_fml::reference::StructuralEdit,
+) -> Result<Vec<crate::CellEdit>, String> {
+    let refuse = |why: &str| Err(format!("The cut cannot be pasted here: {why} (dc-zjsg); nothing changed"));
+    let model = host.model();
+    let moved = |sheet: SheetId, text: &str| {
+        let at = CellKey::new(sheet, 1, 1).ok()?;
+        let text = text.trim();
+        let (equals, text) = text.strip_prefix('=').map_or(("", text), |text| ("=", text));
+        let formula = calc_doc_model::FormulaText::new(
+            calc_doc_model::value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()),
+        ).ok()?;
+        let next = calc_engine::move_references(model, &formula, at, moving)?.text().to_string_lossy();
+        (next != text).then(|| format!("{equals}{next}"))
+    };
+    let mut edits = Vec::new();
+    for (sheet, held) in model.definitions().all_charts() {
+        let mut charts = held.to_vec();
+        for chart in &mut charts {
+            let now = host.current_chart(sheet, chart).into_owned();
+            if !now.formulas().any(|formula| moved(sheet, formula).is_some()) {
+                continue;
+            }
+            // The stored text of a chart from the file still means the cells before the rows or columns moved.
+            if !chart.made && !host.axis_edits.is_empty() {
+                return refuse("a chart shows the cells after rows or columns were inserted or deleted; save and reopen first");
+            }
+            for formula in chart.formulas_mut() {
+                if let Some(next) = moved(sheet, formula) {
+                    *formula = next;
+                }
+            }
+            if let Err(error) = host.loaded().check_chart_properties(sheet, chart) {
+                return refuse(&format!("a chart shows the cells and cannot be changed: {error}"));
+            }
+        }
+        if charts != held {
+            edits.push(crate::CellEdit::Charts { sheet, charts });
+        }
+    }
+    let first = model.sheets().first().map(|sheet| sheet.id());
+    let Some(references) = unheld_references(host) else {
+        return refuse("a chart could not be read");
+    };
+    if first.is_some_and(|sheet| references.iter().any(|text| moved(sheet, text).is_some())) {
+        return refuse("a chart that isn't read in full shows the cells");
+    }
+    Ok(edits)
+}
+
 /// A value as a chart's label shows it: a text as it is, a number in its shortest form (the cell's
 /// number format is not applied), a logical as TRUE or FALSE; anything else as nothing. A chart's
 /// labels and a validation list's items show this.
@@ -1461,7 +1582,7 @@ mod value_label_tests {
             .unwrap()
             .clone();
         let origin = CellKey::new(sheet, 1, 1).unwrap();
-        let (values, cached) = host.series_values(Some(&data), origin, None, None).unwrap();
+        let SourceValues { values, stored: cached, .. } = host.series_values(Some(&data), origin, None, None).unwrap();
         assert!(!cached);
         let labels = host.simple_value_labels(Some(&data), &values, cached, false, origin, None);
         assert_eq!(
@@ -1699,10 +1820,14 @@ pub(crate) fn prepare_series(
             };
         }
         if let Some(source) = categories {
-            changed.categories = match source {
+            let next = match source {
                 crate::ChartSeriesSource::Reference(text) if text.trim().is_empty() => None,
                 source => Some(source_data(source, p.kind == "scatterChart")?),
             };
+            if next.as_ref().map(|data| &data.formula) != changed.categories.as_ref().map(|data| &data.formula) {
+                changed.outer_levels = Vec::new();
+            }
+            changed.categories = next;
         }
         if let Some(source) = values {
             changed.values = Some(source_data(source, true)?);
@@ -2130,7 +2255,7 @@ pub fn automatic_colour(accents: &[String], index: usize, count: usize) -> Strin
     let Some(accent) = accents.get(index % accents.len().max(1)) else {
         return "000000".into();
     };
-    let rounds = count.max(index + 1) / accents.len() + 2;
+    let rounds = count.max(index.saturating_add(1)) / accents.len() + 2;
     let step = 1.4 * (index / accents.len() + 1) as f64 / rounds as f64 - 0.7;
     // Whole percents, towards the darker for a shade and the lighter for a tint: 76.67 is a shade of 76 or a tint of 77.
     let share = (1. - step.abs()) * 100.;
@@ -3978,6 +4103,7 @@ pub(crate) fn assemble(
     };
     charts.push(Chart {
         edit_as: None,
+        kept_formulas: Vec::new(),
         looks: calc_doc_model::ChartLooks { titled, ..Default::default() },
         part,
         name,
@@ -4315,13 +4441,18 @@ pub(crate) fn prepare_area_style(
         .iter_mut()
         .find(|c| c.part == part)
         .ok_or("The chart is unavailable")?;
-    let slot = if plot_area {
-        &mut chart.plot_fill
+    let (slot, paint) = if plot_area {
+        (&mut chart.plot_fill, &mut chart.plot_paint)
     } else {
-        &mut chart.area_fill
+        (&mut chart.area_fill, &mut chart.area_paint)
     };
-    if *slot == fill {
+    let painted = paint.fill.is_some() || paint.gradient.is_some() || paint.no_fill;
+    if *slot == fill && (fill.is_some() || !painted) {
         return Ok(Vec::new());
+    }
+    if fill.is_none() {
+        // The fill the file states goes, not only the color that was read of it.
+        (paint.fill, paint.gradient, paint.alpha, paint.no_fill) = (None, None, None, false);
     }
     *slot = fill;
     host.loaded()
@@ -4344,13 +4475,16 @@ pub(crate) fn prepare_area_border(
         .iter_mut()
         .find(|c| c.part == part)
         .ok_or("The chart is unavailable")?;
-    let slot = if plot_area {
-        &mut chart.plot_border
+    let (slot, paint) = if plot_area {
+        (&mut chart.plot_border, &mut chart.plot_paint)
     } else {
-        &mut chart.area_border
+        (&mut chart.area_border, &mut chart.area_paint)
     };
     if *slot == border {
         return Ok(Vec::new());
+    }
+    if border == Default::default() {
+        (paint.line, paint.no_line) = (None, false);
     }
     *slot = border;
     host.loaded()

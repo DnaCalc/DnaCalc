@@ -790,6 +790,7 @@ fn empty(part: String) -> Chart {
         area_border: Default::default(),
         plot_border: Default::default(),
         element_text_complex: Default::default(),
+        kept_formulas: Vec::new(),
         element_text: Default::default(),
     }
 }
