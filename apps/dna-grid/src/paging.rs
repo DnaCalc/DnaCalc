@@ -1,7 +1,7 @@
 //! Worksheet paging uses the visible body of the worksheet, beyond its pinned headings and panes.
 mod wheel;
 
-pub(super) use wheel::{has_the_view, shifted, watch_presses, wheel};
+pub(super) use wheel::{has_the_view, push, shifted, watch_presses, wheel};
 
 use calc_skin::{
     WorkbookId, WorksheetGeometry,
@@ -165,6 +165,42 @@ fn lay(session: Session, grid: &HtmlElement, scroll: Option<(f64, f64)>) {
     if (top - f64::from(grid.scroll_top())).abs() >= 1.0 {
         grid.set_scroll_top(top.round() as i32);
     }
+}
+
+/// Where the cells of `grid` are in the page, frozen ones included and headings not: left and right, top and bottom.
+pub(super) fn cells_box(grid: &HtmlElement) -> Option<((f64, f64), (f64, f64))> {
+    let element = |selector| grid.query_selector(selector).ok().flatten()?.dyn_into::<HtmlElement>().ok();
+    let table = element("table")?.get_bounding_client_rect();
+    let bounds = grid.get_bounding_client_rect();
+    let (left, top) = (bounds.left() + f64::from(grid.client_left()), bounds.top() + f64::from(grid.client_top()));
+    let heading_width = element("tbody th").map_or(0.0, |heading| f64::from(heading.offset_width()));
+    let heading_height = element("thead").map_or(0.0, |heading| f64::from(heading.offset_height()));
+    Some((
+        (left + heading_width, (left + f64::from(grid.client_width())).min(table.right())),
+        (top + heading_height, (top + f64::from(grid.client_height())).min(table.bottom())),
+    ))
+}
+
+/// The cell nearest to a place in the page that need not be over the cells. Before the first cells in view this is the
+/// first one that scrolls, as long as the sheet can still scroll back to others, and then the first of all.
+/// Nothing while another sheet is shown than the active cell's.
+pub(super) fn nearest_cell(session: Session, (x, y): (f64, f64)) -> Option<Key> {
+    let position = Position::read(session)?;
+    let grid = session.mounted::<super::autofit::GridElement>().0.get_untracked()?;
+    let (across, down) = cells_box(&grid)?;
+    let row = band_at(position.rows, y, down, &|row| position.row_start(row), &|at| position.row_at(at));
+    let column = band_at(position.columns, x, across, &|column| position.column_start(column), &|at| position.column_at(at));
+    Some(Key(position.at.0, position.at.1, row, column))
+}
+
+/// The band of one axis nearest to `at`, where the cells take `from..to`.
+fn band_at(span: Span, at: f64, (from, to): (f64, f64), start: &dyn Fn(u32) -> f64, scrolling: &dyn Fn(f64) -> u32) -> u32 {
+    let frozen = -start(1);
+    let inside = if at < from && span.offset >= 1.0 { frozen } else { at.min(to - 1.0).max(from) - from };
+    if inside >= frozen {
+        return scrolling(span.offset + inside - frozen);
+    }
+    (1..span.first_scrolling).rev().find(|&band| start(band) - start(1) <= inside).unwrap_or(1)
 }
 
 /// The window a page shows on this grid.
