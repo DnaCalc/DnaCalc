@@ -205,7 +205,8 @@ to the computer or to what is refused. Not counted as equal are 152 questions to
 | `Marshal.ReleaseComObject` | `if (Marshal.IsComObject(x)) Marshal.ReleaseComObject(x);`, right on Windows too: off Windows nothing is a COM object |
 | Command bars through `Application.CommandBars` | the ribbon, or `MenuText` |
 | xlOil: `attach_pane` with a Qt or Tk window | the ribbon and commands |
-| WinForms and WPF, in panes and windows | a web page pane or a CalcForms pane |
+| WinForms, in panes and dialog boxes | the same form with our controls: [PORTING_FORMS.md](PORTING_FORMS.md) |
+| WPF | a web page pane, or our controls |
 | Excel's objects inside a worksheet function, `Range` as its parameter | take the values as the argument. In Excel this is discouraged too |
 | `Application.Run` of an add-in's command, from an add-in | call your own method |
 | Events of a right click, of a sheet about to be deleted, of a workbook that is activated or has closed | a button on the ribbon |

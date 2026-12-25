@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Controls with the names and namespace of Windows Forms that DNA Calc shows. An add-in's build for Windows
+       keeps Microsoft's own System.Windows.Forms and does not reference this. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>DnaCalc.Forms</AssemblyName>
+    <RootNamespace>System.Windows.Forms</RootNamespace>
+    <Version>0.1.0</Version>
+    <IsTrimmable>false</IsTrimmable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FormText.cs" />
+  </ItemGroup>
+</Project>
