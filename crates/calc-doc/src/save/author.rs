@@ -50,6 +50,13 @@ pub(super) struct Changes {
     pub(super) values_left_to_excel: usize,
 }
 
+impl Changes {
+    /// Whether any part is rewritten, added or left out.
+    pub(super) fn touches_parts(&self) -> bool {
+        !self.rewritten.is_empty() || self.content_types.is_some() || !self.removed.is_empty() || !self.added.is_empty()
+    }
+}
+
 fn load_refusal(part: &str, error: LoadError) -> SaveRefusal {
     SaveRefusal::InvalidPart {
         part: part.to_owned(),
