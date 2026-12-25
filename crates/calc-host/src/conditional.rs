@@ -411,7 +411,8 @@ impl HostState {
         let threshold_formulas = thresholds
             .iter()
             .map(|t| match (t.kind.as_str(), t.value.as_deref()) {
-                ("formula" | "num", Some(text)) if text.trim().parse::<f64>().is_err() => {
+                ("formula", Some(text)) => compile(text.trim_start_matches('=')).ok(),
+                ("num", Some(text)) if text.trim().parse::<f64>().is_err() => {
                     compile(text.trim_start_matches('=')).ok()
                 }
                 _ => None,

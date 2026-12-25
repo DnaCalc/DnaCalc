@@ -96,7 +96,7 @@ for partnerships and gives no rules for others. So:
 
 ## After the first release
 
-Built, for the next version of the package:
+In version 0.2.0 (25 December 2026), which has the same programs as DNA Calc for Linux 0.2.0:
 
 1. Changes of a workbook in Git (dc-oknmw.2). `dnacalc text book.xlsx` prints names, cells and VBA code as saved, one line each, and
    `git diff` compares those lines. Nothing is calculated for it, so a file gives the same lines each time.
@@ -104,5 +104,7 @@ Built, for the next version of the package:
 2. A skill for coding agents (dc-oknmw.3): [deploy/agent-skill/dnacalc](../../deploy/agent-skill/dnacalc/SKILL.md) says how to read,
    change and recalculate workbooks with `dnacalc`. The package puts it in `/usr/share/dna-calc/agent-skill`. It links nothing into a
    person's home; the page gives the command.
+3. Add-ins: Office Add-ins with their panes and ribbon buttons, and add-ins in C, C# and Python built for Linux
+   ([LINUX.md](../guide/LINUX.md#4-add-ins)).
 
 Not started: Vim-style keys, from the work on the terminal version.

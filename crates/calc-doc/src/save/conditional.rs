@@ -216,8 +216,7 @@ pub(crate) fn materialize(source: &ConditionalRuleSource) -> Result<XmlPart, Sav
             XmlEvent::Start(e)
                 if in_rule
                     && e.name.is(MAIN_NAMESPACE, "cfvo")
-                    && e.attribute("type") == Some("formula")
-                    && e.attribute("val").is_some() =>
+                    && holds_formula(&e) =>
             {
                 let value = source
                     .threshold_formulas
@@ -732,13 +731,20 @@ fn rewrite_rules(
     Ok((splice.finish(), bars, ids))
 }
 
+/// Whether the value of a `cfvo` is a formula.
+fn holds_formula(threshold: &crate::xml::XmlElement) -> bool {
+    threshold.attribute("val").is_some_and(|value| {
+        crate::load::conditional::threshold_formula(threshold.attribute("type").unwrap_or(""), value).is_some()
+    })
+}
+
 fn threshold_formulas(xml: &XmlPart) -> Result<Vec<String>, SaveRefusal> {
     let mut reader = Reader::new(xml);
     let mut out = Vec::new();
     while let Some((event, _)) = reader.next()? {
         if let XmlEvent::Start(e) = event
             && e.name.is(MAIN_NAMESPACE, "cfvo")
-            && e.attribute("type") == Some("formula")
+            && holds_formula(&e)
             && let Some(value) = e.attribute("val")
         {
             out.push(String::from_utf16_lossy(&crate::load::strings::decode(

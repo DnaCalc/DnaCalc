@@ -83,6 +83,14 @@ fn style_of(validation: &Validation) -> ErrorStyle {
     }
 }
 
+fn unavailable(reason: &str) -> ValidationFailure {
+    ValidationFailure {
+        style: ErrorStyle::Stop,
+        title: "Validation unavailable (dc-971p)".into(),
+        message: reason.into(),
+    }
+}
+
 /// The items of a list written in the rule: the text between its quotes, split at commas.
 fn literal_items(formula: &str) -> Option<Vec<String>> {
     Some(
@@ -428,30 +436,55 @@ impl HostState {
         at: CellKey,
         input: Option<&CellInput>,
     ) -> Result<(), ValidationFailure> {
-        self.check_entry_rule(at, input, true, None)
+        self.check_entries(&[(at, input)], &[]).into_iter().next().map_or(Ok(()), |(_, failure)| Err(failure))
     }
 
-    fn check_entry_rule(
+    /// [`Self::check_entry`] for cells that are entered together, as by one paste that also empties the areas
+    /// `cleared`: a rule that reads other cells sees all of them changed. The cells whose rule does not allow them.
+    pub fn check_entries(
         &self,
-        at: CellKey,
-        input: Option<&CellInput>,
-        alerts: bool,
-        context: Option<&DetachedEvaluationContext<'_>>,
-    ) -> Result<(), ValidationFailure> {
-        let Some((validation, origin)) = self.validation_of(at) else {
-            return Ok(());
-        };
-        if validation.kind == "none" || (alerts && !validation.show_error) {
-            return Ok(());
-        }
-        // An item of a typed list is allowed in whatever form typing it gives: 50% is a number, 1/2 a date.
-        if let (Some(input), Some(items)) = (input, self.typed_items(at)) {
-            let environment = self.entry_environment();
-            if items.iter().any(|item| {
-                matches!(crate::entry::interpret_entry_at(item, Some(&environment), self.model(), at), Ok(Some(entered)) if entered == *input)
-            }) {
-                return Ok(());
+        entries: &[(CellKey, Option<&CellInput>)],
+        cleared: &[calc_value::GridArea],
+    ) -> Vec<(CellKey, ValidationFailure)> {
+        let mut failures = Vec::new();
+        let mut calculated = Vec::new();
+        for &(at, input) in entries {
+            if let Some((rule, origin)) = self.calculated_rule(at, input) {
+                calculated.push((at, rule, origin));
+            } else if let Err(failure) = self.check_entry_rule(at, input, true, None) {
+                failures.push((at, failure));
             }
+        }
+        if let Some(&(first, ..)) = calculated.first() {
+            match self.candidate(entries, cleared) {
+                Ok((model, engine)) => failures.extend(calculated.into_iter().filter_map(|(at, rule, origin)| {
+                    self.check_candidate(&model, &engine, at, rule, origin).err().map(|failure| (at, failure))
+                })),
+                Err(failure) => failures.push((first, failure)),
+            }
+        }
+        failures
+    }
+
+    /// Whether `input` is an item of the typed list of the cell at `at`, which is allowed in whatever form typing it
+    /// gives: 50% is a number, 1/2 a date.
+    fn is_typed_item(&self, at: CellKey, input: Option<&CellInput>) -> bool {
+        let (Some(input), Some(items)) = (input, self.typed_items(at)) else { return false };
+        let environment = self.entry_environment();
+        items.iter().any(|item| {
+            matches!(crate::entry::interpret_entry_at(item, Some(&environment), self.model(), at), Ok(Some(entered)) if entered == *input)
+        })
+    }
+
+    /// The rule of the cell at `at` and its first cell, when the entry has to be calculated to be checked.
+    fn calculated_rule(&self, at: CellKey, input: Option<&CellInput>) -> Option<(&Validation, CellKey)> {
+        let (validation, origin) = self.validation_of(at)?;
+        if validation.kind == "none"
+            || !validation.show_error
+            || input.is_none() && validation.allow_blank
+            || self.is_typed_item(at, input)
+        {
+            return None;
         }
         let formula_criteria = if validation.kind == "list" {
             validation
@@ -464,12 +497,22 @@ impl HostState {
                 .flatten()
                 .any(|f| f.trim().parse::<f64>().is_err())
         };
-        if alerts
-            && (validation.kind == "custom"
-                || formula_criteria
-                || matches!(input, Some(CellInput::Formula(_))))
-        {
-            return self.check_candidate(at, input, validation, origin);
+        (validation.kind == "custom" || formula_criteria || matches!(input, Some(CellInput::Formula(_))))
+            .then_some((validation, origin))
+    }
+
+    fn check_entry_rule(
+        &self,
+        at: CellKey,
+        input: Option<&CellInput>,
+        alerts: bool,
+        context: Option<&DetachedEvaluationContext<'_>>,
+    ) -> Result<(), ValidationFailure> {
+        let Some((validation, origin)) = self.validation_of(at) else {
+            return Ok(());
+        };
+        if validation.kind == "none" || (alerts && !validation.show_error) || self.is_typed_item(at, input) {
+            return Ok(());
         }
         let fail = || failure_of(validation);
         let Some(input) = input else {
@@ -539,25 +582,15 @@ impl HostState {
         };
         if allowed { Ok(()) } else { Err(fail()) }
     }
-    /// Evaluate the proposed authored input in a disposable engine through the ordinary
+    /// The workbook with the proposed entries, calculated in a disposable engine through the ordinary
     /// calculation path. The live model, results and history are never modified. Dependent
     /// formulas see the candidate too; no file cache supplies a validation value.
-    fn check_candidate(
+    fn candidate(
         &self,
-        at: CellKey,
-        input: Option<&CellInput>,
-        rule: &Validation,
-        origin: CellKey,
-    ) -> Result<(), ValidationFailure> {
+        entries: &[(CellKey, Option<&CellInput>)],
+        cleared: &[calc_value::GridArea],
+    ) -> Result<(std::sync::Arc<calc_doc_model::ModelRoot>, calc_engine::EngineState), ValidationFailure> {
         use calc_doc_model::{ArrayFormula, ArrayKind, FormulaText, OpBatch, WorkbookOp};
-        let unavailable = |reason: &str| ValidationFailure {
-            style: ErrorStyle::Stop,
-            title: "Validation unavailable (dc-971p)".into(),
-            message: reason.into(),
-        };
-        if input.is_none() && rule.allow_blank {
-            return Ok(());
-        }
         // Providers can carry mutable state shared by their Rc. A scratch engine must not call
         // them as a side effect of an entry that may be rejected.
         // The host's own routes (fetch, import, RTD) are registered in every page; only a workbook
@@ -572,7 +605,7 @@ impl HostState {
                 "Candidate validation currently checks workbooks with at most 4,096 formulas.",
             ));
         }
-        let operation = match input {
+        let operation = |(at, input): (CellKey, Option<&CellInput>)| Ok(match input {
             Some(CellInput::Formula(f)) => {
                 let file = calc_doc::file_form(f, self.model.definitions().names())
                     .map_err(|_| unavailable("The candidate formula cannot be read."))?;
@@ -603,13 +636,17 @@ impl HostState {
             None => WorkbookOp::Clear {
                 area: calc_value::GridArea::cell(at),
             },
-        };
+        });
+        let mut operations: Vec<_> = cleared.iter().map(|&area| WorkbookOp::Clear { area }).collect();
+        for &entry in entries {
+            operations.push(operation(entry)?);
+        }
         let batch = OpBatch {
             base: self.model.revision(),
-            operations: vec![operation],
+            operations,
         };
         let model = calc_doc::prepare_edit(&self.model, &batch)
-            .map_err(|_| unavailable("The candidate cannot be applied to this cell."))?
+            .map_err(|_| unavailable("The entry cannot be applied to its cells."))?
             .into_model();
         let mut engine = self.engine.rebuilt(&model);
         engine.set_tables_deferred(false);
@@ -641,9 +678,21 @@ impl HostState {
                 "Candidate validation of circular calculations is unavailable.",
             ));
         }
+        Ok((model, engine))
+    }
+
+    /// Whether `rule` allows what the cell at `at` holds in the calculated candidate.
+    fn check_candidate(
+        &self,
+        model: &calc_doc_model::ModelRoot,
+        engine: &calc_engine::EngineState,
+        at: CellKey,
+        rule: &Validation,
+        origin: CellKey,
+    ) -> Result<(), ValidationFailure> {
         let context = DetachedEvaluationContext::new_with_numeric_mode(
-            &engine,
-            &model,
+            engine,
+            model,
             DetachedReadPolicy::CurrentValues,
             &self.options.numeric,
         )
@@ -656,12 +705,7 @@ impl HostState {
             return Ok(());
         }
         let bound = |f: &Option<String>| -> Option<f64> {
-            match values
-                .formula(f.as_deref()?, origin, at)?
-                .first()?
-                .as_ref()?
-                .core_ref()
-            {
+            match values.single(f.as_deref()?, origin, at)?.core_ref() {
                 CoreRef::Number(n) => Some(n),
                 _ => None,
             }
@@ -688,14 +732,13 @@ impl HostState {
         };
         let allowed = match rule.kind.as_str() {
             "custom" => values
-                .formula(
+                .single(
                     rule.formula1
                         .as_deref()
                         .ok_or_else(|| unavailable("The validation formula is missing."))?,
                     origin,
                     at,
                 )
-                .and_then(|v| v.into_iter().next().flatten())
                 .and_then(|v| match v.core_ref() {
                     CoreRef::Logical(b) => Some(b),
                     CoreRef::Number(n) => Some(n != 0.),
@@ -999,6 +1042,11 @@ struct CandidateValues<'a> {
 impl CandidateValues<'_> {
     fn cell(&self, at: CellKey) -> Option<CalcValue> {
         self.context.read_cell(at).ok()
+    }
+    /// The one value a condition or a limit has in its cell: of a range, the cell in the same row or column.
+    fn single(&self, text: &str, origin: CellKey, at: CellKey) -> Option<CalcValue> {
+        let formula = self.context.compile(text.trim_start_matches('='), origin, calc_fml::FormulaForm::Legacy).ok()?;
+        formula.evaluate_in(&self.context, at).ok()
     }
     fn formula(&self, text: &str, origin: CellKey, at: CellKey) -> Option<Vec<Option<CalcValue>>> {
         let formula = self

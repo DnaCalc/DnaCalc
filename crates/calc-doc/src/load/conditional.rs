@@ -41,6 +41,20 @@ pub struct Threshold {
     pub gte: bool,
 }
 
+impl Threshold {
+    /// The formula that gives the threshold its value, if it is no plain number. Excel also writes one under the
+    /// other kinds, as `$B$1` with the kind `num`.
+    pub(crate) fn formula(&self) -> Option<&str> {
+        threshold_formula(&self.kind, self.value.as_deref()?)
+    }
+}
+
+/// `value`, of a threshold of this kind, when it is a formula.
+pub(crate) fn threshold_formula<'a>(kind: &str, value: &'a str) -> Option<&'a str> {
+    let plain = || value.trim().is_empty() || value.trim().parse::<f64>().is_ok();
+    (kind == "formula" || matches!(kind, "num" | "percent" | "percentile") && !plain()).then_some(value)
+}
+
 /// A colour scale's thresholds and their colours.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorScale {
