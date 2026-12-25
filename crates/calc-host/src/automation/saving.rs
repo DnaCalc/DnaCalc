@@ -232,6 +232,12 @@ static FORMATS: [(i64, &str, SaveFormat); 6] = [
     (55, "xlam", SaveFormat::Spreadsheet(SpreadsheetFormat::Xlam)),
 ];
 
+/// The `XlFileFormat` number of a workbook's file: its extension says it, else what the file holds.
+pub(super) fn format_number(name: &str, host: &crate::HostState) -> Option<i64> {
+    let own = known_extension(name).map_or(SaveFormat::Spreadsheet(host.loaded().spreadsheet_format()), |(.., format)| *format);
+    FORMATS.iter().find(|(.., known)| *known == own).map(|(number, ..)| *number)
+}
+
 /// The format that the extension of `path` stands for.
 fn known_extension(path: &str) -> Option<&'static (i64, &'static str, SaveFormat)> {
     let (_, extension) = book_name(path).rsplit_once('.')?;

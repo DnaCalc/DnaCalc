@@ -169,6 +169,31 @@ In C the add-in gives the finished XML and gets each use of a control as JSON te
 describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/fixtures/ribbon_addin.c) uses all of it. In Excel the call answers
 `xlretInvXlfn`, so one source can ask and go on without it.
 
+### The information functions (`GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT` and the others)
+
+All of them answer, by their C API numbers (`xlfGetCell` and so on): `GET.CELL`, `GET.WORKBOOK`, `GET.DOCUMENT`, `GET.WORKSPACE`,
+`GET.WINDOW`, `GET.OBJECT`, `GET.NAME`, `GET.DEF`, `GET.FORMULA`, `GET.NOTE`, `GET.LINK.INFO`, `GET.CHART.ITEM`, `GET.PIVOT.TABLE`,
+`GET.PIVOT.FIELD`, `GET.PIVOT.ITEM`, `GET.BAR`, `GET.TOOLBAR`, `GET.TOOL`, `GET.MOVIE`, and `DOCUMENTS`, `WINDOWS`, `NAMES`, `LINKS` and
+`TEXTREF`. A command may ask them, and a worksheet function that is a macro type (`#` in its type text, `IsMacroType = true` in
+Excel-DNA). Any other worksheet function gets `xlretInvXlfn`, as in Excel. A formula in a defined name may use them too.
+
+- Excel recalculates a macro-type function with a reference argument each time, and a change of a format alone doesn't start that.
+  This is so here too: press F9 after changing a colour.
+- A sheet that isn't named is the active one, and in a defined name the sheet of the formula.
+- `GET.WORKSPACE(1)` says `Windows (64-bit) NT 10.00` on every system, because existing add-ins read it to know that they are in Excel
+  for Windows. .NET, C and Python have their own ways to tell the real system.
+- Folders are those the workbook's macros see (`Workbook.Path`), with a drive letter and backslashes: `GET.DOCUMENT(2)` of `plan.xlsx`
+  opened by `dnacalc` is `C:\Users\ada\Workbooks\plan`. A macro can open files by such a path. .NET, C and Python on Linux can't, so
+  take the add-in's own folder from `xlGetName`. Without a folder, in the browser for example, the answer is `#N/A`.
+- Refused, with the status `xlretFailed`: folders of Excel's own files, the place of a chart's parts inside the chart, the toolbars
+  of Excel 95 and their tools, how much of a window shows, and the linked cell's place of a control. `GET.WORKSPACE(26)` is the name
+  set in DNA Calc.
+
+Our answers were compared with Excel's on one workbook with 6,442 questions: about 93% are equal, and most of the others belong to the
+computer or to what is refused. The questions and answers are in
+[tests/fixtures/information](../../crates/calc-host/tests/fixtures/information/README.md), and the add-in that asks them is
+[information_addin.c](../../crates/calc-xll-host/tests/fixtures/information_addin.c).
+
 ## 5. What does not work, and what to do
 
 | Not there | Do this |
@@ -181,7 +206,6 @@ describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/f
 | xlOil: `attach_pane` with a Qt or Tk window | the ribbon and commands |
 | WinForms and WPF, in panes and windows | a web page pane or a CalcForms pane |
 | Excel's objects inside a worksheet function, `Range` as its parameter | take the values as the argument. In Excel this is discouraged too |
-| `GET.CELL` and its like inside a worksheet function, also one marked as a macro function; in a command only item 48 | Excel's objects in a command (`Range.NumberFormat`, `Range.Font`), or an argument |
 | `Application.Run` of an add-in's command, from an add-in | call your own method |
 | Events of a right click, of a sheet about to be deleted, of a workbook that is activated or has closed | a button on the ribbon |
 | Events that can be stopped, in the web page and in `dnacalc serve` | the app |

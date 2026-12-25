@@ -161,7 +161,7 @@ impl Styles {
                     indent: 0,
                     used: orientation & 0xFC,
                     border1: left | right << 4 | top << 8 | bottom << 12 | left_color << 16 | right_color << 23,
-                    border2: top_color | bottom_color << 7 | pattern << 25,
+                    border2: top_color | bottom_color << 7 | pattern << 26,
                     fill: ((fill & 0x7F) | (((fill >> 7) & 0x7F) << 7)) as u16,
                 });
             }
@@ -489,7 +489,7 @@ impl Styles {
         let mut borders: Vec<[u32; 3]> = vec![[0, 0, 0]];
         let mut ids: Vec<(usize, usize)> = Vec::with_capacity(self.xfs.len());
         for xf in &self.xfs {
-            let pattern = xf.border2 >> 25;
+            let pattern = xf.border2 >> 26;
             let fore = xf.fill & 0x7F;
             let back = (xf.fill >> 7) & 0x7F;
             let fill = if pattern == 0 {

@@ -328,6 +328,21 @@ pub trait WorkbookFacts: Send + Sync + fmt::Debug {
         None
     }
 
+    /// The answer of one of Excel's macro functions about a workbook (GET.CELL, GET.WORKBOOK and the others), by its
+    /// C API number. `read` gives the value that a cell shows. `Err` has the status that an add-in gets, or `None`
+    /// when the host answers none of them.
+    fn information(
+        &self,
+        function: i32,
+        operands: &[CalcValue],
+        home: Option<SheetId>,
+        view: Option<crate::udf::UserView>,
+        read: &mut dyn FnMut(CellKey) -> Result<CalcValue, String>,
+    ) -> Option<Result<CalcValue, (i32, String)>> {
+        let _ = (function, operands, home, view, read);
+        None
+    }
+
     /// What a CUBE function's connection name reaches.
     fn cube_model(&self, _connection: &str) -> crate::cube::CubeLookup {
         crate::cube::CubeLookup::NoConnection

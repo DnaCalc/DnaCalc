@@ -1760,6 +1760,18 @@ impl<'c> Lowering<'c> {
                     let name_block = self.name_block(name.text(), &definition, name.span())?;
                     self.blocks[block].push(Instruction::Name(name_block));
                 }
+                // A defined name's formula may call the functions of the macro language that a cell's may not.
+                Resolved::Unknown if self.in_name && {
+                    self.watch_callable(Some(crate::callable::MACRO_FUNCTIONS), spelling);
+                    self.functions.is_some_and(|f| f.contains_for(Some(crate::callable::MACRO_FUNCTIONS), spelling))
+                } => {
+                    let source = UserFunctionSource {
+                        book: ExternalBookRef::Number(0),
+                        target: Some(crate::callable::MACRO_FUNCTIONS.to_owned()),
+                    };
+                    self.user_call(spelling, Some(source), arguments, block, tasks);
+                    return Ok(());
+                }
                 // No defined name: Excel's #NAME? when the workbook can hold no function of its
                 // own (Excel 16.0, 2026-10-23: `=FOO(1)` is #NAME? and `=IFERROR(FOO(1),3)` is
                 // 3) or when a known procedure cannot be called from a cell (dc-tey4.5).

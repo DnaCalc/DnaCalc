@@ -83,7 +83,7 @@ const STYLE_FLAGS: [(&str, &str); 5] = [
     ("ShowTableStyleLastColumn", "showLastColumn"),
 ];
 
-fn flag(value: Option<&String>, default: bool) -> bool {
+pub(super) fn flag(value: Option<&String>, default: bool) -> bool {
     value.map_or(default, |value| value != "0" && value != "false")
 }
 
@@ -99,7 +99,7 @@ fn unable(call: &Call<'_>, class: &str) -> AutoError {
     AutoError::excel(1004, format!("Unable to {verb} the {} property of the {class} class", call.member.name))
 }
 
-fn cache_of<'a>(host: &'a HostState, table: &PivotTable) -> Result<&'a PivotCache, AutoError> {
+pub(super) fn cache_of<'a>(host: &'a HostState, table: &PivotTable) -> Result<&'a PivotCache, AutoError> {
     host.model().definitions().pivots().caches.caches.get(&table.cache_id).map(|cache| &**cache).ok_or_else(gone)
 }
 
@@ -109,7 +109,7 @@ fn source_name<'a>(table: &'a PivotTable, cache: &'a PivotCache, field: usize) -
         .map(String::as_str)
 }
 
-fn name_of(table: &PivotTable, cache: &PivotCache, key: PivotFieldKey) -> Option<String> {
+pub(super) fn name_of(table: &PivotTable, cache: &PivotCache, key: PivotFieldKey) -> Option<String> {
     match key {
         PivotFieldKey::Source(field) => source_name(table, cache, field as usize).map(str::to_owned),
         PivotFieldKey::Data(place) => {
@@ -121,7 +121,7 @@ fn name_of(table: &PivotTable, cache: &PivotCache, key: PivotFieldKey) -> Option
 }
 
 /// Where a field stands: the rows, the columns, the report filters or the values, and its place there from zero.
-fn orientation(table: &PivotTable, key: PivotFieldKey) -> (i64, Option<usize>) {
+pub(super) fn orientation(table: &PivotTable, key: PivotFieldKey) -> (i64, Option<usize>) {
     let axis = match key {
         PivotFieldKey::Data(place) => return (DATA, Some(place as usize)),
         PivotFieldKey::Values => -2,
@@ -142,7 +142,7 @@ fn orientation(table: &PivotTable, key: PivotFieldKey) -> (i64, Option<usize>) {
 }
 
 /// The fields of a collection, in its order.
-fn fields_in(table: &PivotTable, set: PivotFieldSet) -> Vec<PivotFieldKey> {
+pub(super) fn fields_in(table: &PivotTable, set: PivotFieldSet) -> Vec<PivotFieldKey> {
     let axis = |fields: &[i32]| -> Vec<PivotFieldKey> {
         fields.iter().map(|&field| u32::try_from(field).map_or(PivotFieldKey::Values, PivotFieldKey::Source)).collect()
     };
@@ -161,7 +161,7 @@ fn fields_in(table: &PivotTable, set: PivotFieldSet) -> Vec<PivotFieldKey> {
 
 /// The field that `index` names among those of `set`: by its number, or by a name that it shows. All fields are found
 /// by the name of their column too.
-fn find_field(table: &PivotTable, cache: &PivotCache, set: PivotFieldSet, index: &AutoValue) -> Option<PivotFieldKey> {
+pub(super) fn find_field(table: &PivotTable, cache: &PivotCache, set: PivotFieldSet, index: &AutoValue) -> Option<PivotFieldKey> {
     let fields = fields_in(table, set);
     let Some(name) = index.as_text() else {
         return fields.get(usize::try_from(geometry::integer(index).ok()?.checked_sub(1)?).ok()?).copied();
@@ -1461,9 +1461,9 @@ fn records(text: &str, sheet: SheetId) -> Result<crate::PivotRecords, AutoError>
 }
 
 /// `SourceData`: the name of a table or range, or the cells as `Data!R1C1:R7C6`.
-fn source_text(meta: &BookView, cache: &PivotCache) -> Reply {
+pub(super) fn source_words(model: &ModelRoot, cache: &PivotCache) -> Result<String, AutoError> {
     if let Some(name) = &cache.source_name {
-        return Ok(AutoValue::text(name));
+        return Ok(name.clone());
     }
     let (Some(sheet), Some(range)) = (&cache.source_sheet, &cache.source_range) else {
         return Err(AutoError::not_modelled("SourceData of a source outside the worksheets", OWNER));
@@ -1472,10 +1472,14 @@ fn source_text(meta: &BookView, cache: &PivotCache) -> Reply {
         let split = cell.find(|c: char| c.is_ascii_digit()).unwrap_or(cell.len());
         format!("${}${}", &cell[..split], &cell[split..])
     }).collect::<Vec<_>>().join(":");
-    let at = meta.model.sheets().first().and_then(|sheet| CellKey::new(sheet.id(), 1, 1).ok()).ok_or_else(gone)?;
-    let plain = formula::convert_text(&meta.model, &absolute, at, false)?;
+    let at = model.sheets().first().and_then(|sheet| CellKey::new(sheet.id(), 1, 1).ok()).ok_or_else(gone)?;
+    let plain = formula::convert_text(model, &absolute, at, false)?;
     let quoted = application::quoted_sheet(sheet);
-    Ok(AutoValue::text(&format!("{quoted}!{}", plain.trim_start_matches('='))))
+    Ok(format!("{quoted}!{}", plain.trim_start_matches('=')))
+}
+
+fn source_text(meta: &BookView, cache: &PivotCache) -> Reply {
+    source_words(&meta.model, cache).map(|own| AutoValue::text(&own))
 }
 
 fn function(number: i64) -> Option<&'static str> {
@@ -1541,7 +1545,7 @@ fn place_of(table: &PivotTable, field: u32, number: u32) -> Option<usize> {
 }
 
 /// The items of a field: place in its list, label, and whether it shows.
-fn items_of(host: &HostState, table: &PivotTable, field: u32) -> Result<Vec<(usize, String, bool)>, AutoError> {
+pub(super) fn items_of(host: &HostState, table: &PivotTable, field: u32) -> Result<Vec<(usize, String, bool)>, AutoError> {
     choices_of(host, table, field).map(|choices| choices.items)
 }
 
@@ -1609,7 +1613,7 @@ fn location(table: &PivotTable, name: &str) -> Option<u32> {
 }
 
 /// The values with their totals.
-fn data_range(table: &PivotTable) -> Option<GridArea> {
+pub(super) fn data_range(table: &PivotTable) -> Option<GridArea> {
     if table.data_fields.is_empty() {
         return None;
     }
@@ -1617,13 +1621,13 @@ fn data_range(table: &PivotTable) -> Option<GridArea> {
 }
 
 /// The row labels with their header.
-fn row_range(table: &PivotTable) -> Option<GridArea> {
+pub(super) fn row_range(table: &PivotTable) -> Option<GridArea> {
     let labels = location(table, "firstDataCol")?.checked_sub(1)?;
     part_of(table, location(table, "firstDataRow")?.saturating_sub(1), 0, None, Some(labels))
 }
 
 /// The column labels with the header above them.
-fn column_range(table: &PivotTable) -> Option<GridArea> {
+pub(super) fn column_range(table: &PivotTable) -> Option<GridArea> {
     if table.column_fields.is_empty() {
         return None;
     }
@@ -1631,7 +1635,7 @@ fn column_range(table: &PivotTable) -> Option<GridArea> {
 }
 
 /// The report filters with their names.
-fn page_range(table: &PivotTable) -> Option<GridArea> {
+pub(super) fn page_range(table: &PivotTable) -> Option<GridArea> {
     let (places, (rows, columns)) = table.page_places(table.page_fields.len() as u32);
     if places.is_empty() {
         return None;
