@@ -232,18 +232,6 @@
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
      "outcome": "no-answer"
-    },
-    {
-     "date": "2026-12-25",
-     "excel": "16.0.20729.20116",
-     "how": "typing it into a plain Excel, in safe mode without add-ins",
-     "machine": {
-      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
-      "system": "Microsoft Windows 11 Pro 10.0.26300"
-     },
-     "outcome": "answered",
-     "value": "error:Num",
-     "note": "#NUM! at once. The same day a program got no answer in 300 s; what made the difference is not known"
     }
    ],
    "status": "repeated",
