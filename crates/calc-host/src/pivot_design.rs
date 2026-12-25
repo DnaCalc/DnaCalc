@@ -310,6 +310,8 @@ pub struct PivotSettings {
     pub field_headers: bool,
     /// Show Details lists the records behind a value.
     pub show_details: bool,
+    /// The labels of items with others under them have a button that hides or shows these.
+    pub buttons: bool,
     /// Every update gives the table's columns the width of their texts.
     pub autofit: bool,
 }
@@ -333,6 +335,7 @@ pub fn pivot_settings(table: &PivotTable) -> PivotSettings {
         custom_lists: on("customListSort", true),
         field_headers: on("showHeaders", true),
         show_details: on("enableDrill", true),
+        buttons: on("showDrill", true),
         autofit: on("useAutoFormatting", false),
     }
 }
@@ -365,6 +368,7 @@ pub fn prepare_pivot_settings(host: &HostState, at: CellKey, wanted: &PivotSetti
             ("customListSort", wanted.custom_lists, held.custom_lists, true),
             ("showHeaders", wanted.field_headers, held.field_headers, true),
             ("enableDrill", wanted.show_details, held.show_details, true),
+            ("showDrill", wanted.buttons, held.buttons, true),
             ("useAutoFormatting", wanted.autofit, held.autofit, false),
         ] {
             if now != was {

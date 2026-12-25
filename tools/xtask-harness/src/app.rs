@@ -1466,9 +1466,11 @@ pub enum Action {
     ContextClick(&'static str, bool),
     /// Reload the actual application, preserving browser personal templates.
     Reload,
-    /// Two real clicks on a trailing row or column header boundary.
     /// Click the filter arrow drawn over the end of a cell.
     ClickArrow(&'static str),
+    /// Click this many pixels from the element's left edge, halfway down.
+    ClickInset(&'static str, u32),
+    /// Two real clicks on a trailing row or column header boundary.
     DoubleClickEdge(&'static str, bool),
     ShiftDoubleClickEdge(&'static str, bool),
     CtrlClick(&'static str),
@@ -2525,10 +2527,14 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             session.post("/actions",json!({"actions":actions}))?;
             Ok(())
         }
-        Action::ClickArrow(name) => {
+        Action::ClickArrow(name) | Action::ClickInset(name, _) => {
             let selector = serde_json::to_string(&select(app, name)).unwrap();
+            let place = match action {
+                Action::ClickInset(_, inset) => format!("[Math.round(r.left+{inset}),Math.round(r.top+r.height/2)]"),
+                _ => "[Math.round(r.right-8),Math.round(r.bottom-8)]".to_owned(),
+            };
             let xy = anew_if_stale(|| session.script(&format!(
-                "var r=document.querySelector({selector}).getBoundingClientRect();return [Math.round(r.right-8),Math.round(r.bottom-8)];"
+                "var r=document.querySelector({selector}).getBoundingClientRect();return {place};"
             )))?;
             session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
                 {"type":"pointerMove","duration":0,"origin":"viewport","x":xy[0],"y":xy[1]},

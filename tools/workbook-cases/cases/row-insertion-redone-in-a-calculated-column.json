@@ -1,0 +1,47 @@
+{
+  "case": "row-insertion-redone-in-a-calculated-column",
+  "description": "redo of a row inserted in a table shows the values of its formulas",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "undo"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "table-column-formula",
+      "Stock",
+      "Total",
+      "COUNTA([@[Qty]:[Price]])"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "insert-rows",
+      "S",
+      2,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "E1": "Qty",
+          "F1": "Price",
+          "G1": "Total"
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -91,7 +91,11 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             self.guard_area(session, *area)?;
             let host = session.host();
-            let whole = crate::copy::check_array_destination(host, *area, |_| false);
+            // Over the first cell of a dynamic array a value may be written: the array goes with its formula.
+            let spill = |array: GridArea| {
+                area.contains(array.first()) && super::range_facts::legacy_arrays(host, array).next().is_none()
+            };
+            let whole = crate::copy::check_array_destination(host, *area, spill);
             crate::check_destination(host, *area, crate::PasteMode::All).and(whole).map_err(|error| {
                 match error {
                     crate::CopyRefusal::PartialSpill { .. } | crate::CopyRefusal::Protected => {
@@ -104,15 +108,15 @@ impl WorkbookAutomation {
                 }
             })?;
             let definitions = host.model().definitions();
-            if definitions.arrays_meeting(*area).next().is_some()
-                || host
-                    .engine
-                    .spills()
-                    .any(|spill| spill.area().intersection(*area).is_some())
-                || definitions
-                    .tables()
-                    .iter()
-                    .any(|table| table.area.intersection(*area).is_some())
+            // An array that the area holds whole goes, as when a value is typed over it: `whole` refused a part of one.
+            // A table's header names its columns, so only its other rows take plain values.
+            let header = |table: &calc_doc_model::Table| {
+                table.header_rows > 0 && area.first().row() < table.area.first().row() + table.header_rows
+            };
+            if definitions
+                .tables()
+                .iter()
+                .any(|table| table.area.intersection(*area).is_some() && header(table))
                 || definitions
                     .pivots()
                     .tables()
@@ -123,12 +127,14 @@ impl WorkbookAutomation {
                     .any(|merged| merged.intersection(*area).is_some())
             {
                 return Err(AutoError::not_modelled(
-                    "xlSet into an array, table or merge",
+                    "xlSet into a table's header, a pivot table or a merge",
                     XL_SET_OWNER,
                 ));
             }
             let empty = CalcValue::empty();
-            let edits = xl_set_edits(*area, source.unwrap_or(&empty))?;
+            let mut edits: Vec<CellEdit> =
+                super::range_facts::legacy_arrays(host, *area).map(|area| CellEdit::Clear { area }).collect();
+            edits.extend(xl_set_edits(*area, source.unwrap_or(&empty))?);
             let receipt = session.execute(SessionCommand::Edit { edits });
             let committed = receipt
                 .committed

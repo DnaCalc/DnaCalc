@@ -81,7 +81,8 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
 - **A cell that DNA Calc cannot calculate** has kind `DNA_EMPTY` and state `DNA_UNSUPPORTED` in C. The wrappers give it a
   value of its own (`Unsupported`, `DnaCalcUnsupported.Value`; `DnaCalc.bas` raises an error), because plain empty would be
   a wrong answer that nobody notices. `dna_why` has the reason, still in the engine's own words.
-- **Packages** (`cargo xtask libraries`, tools/xtask/src/libraries.rs): builds the three libraries for Linux (glibc 2.28 and
+- **Packages** (`cargo xtask libraries`, tools/xtask/src/libraries.rs; the Windows DLLs with link-time optimisation, without
+  which they keep all unused code): builds the three libraries for Linux (glibc 2.28 and
   later), 64-bit and 32-bit Windows and WebAssembly, makes the packages in `target/libraries/packages`, installs each one on Linux as a
   user would, and runs every sample and every example of the guide against its recorded output
   (`examples/expected/`). The nightly build runs it. `cargo xtask check` runs `--quick` when one of the three

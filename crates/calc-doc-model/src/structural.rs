@@ -1242,7 +1242,12 @@ fn edit_table_columns(
             cut(&mut table.columns, a, b);
             cut(&mut table.totals_functions, a, b);
             cut(&mut table.totals_labels, a, b);
+            let calculated = table.column_formulas.iter().any(Option::is_some);
             cut(&mut table.column_formulas, a, b);
+            // The table's last calculated column is gone, and with it what its source was kept for.
+            if calculated && !table.axis_opaque && table.column_formulas.iter().all(Option::is_none) {
+                table.opaque = false;
+            }
             cut(&mut table.column_formats, a, b);
             cut(&mut table.totals_formulas, a, b);
             table.sorted.retain(|(column, _)| !(a as u32..=b as u32).contains(column));

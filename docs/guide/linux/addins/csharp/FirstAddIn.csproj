@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Excel-DNA says of its attributes that they are for Windows. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ExcelDna.AddIn.Linux" Version="0.1.0-linux" />
+    <!-- Excel's objects under their usual names, for commands. Leave it out when there are only functions. -->
+    <PackageReference Include="DnaCalc.Excel" Version="0.1.0-linux" />
+  </ItemGroup>
+</Project>

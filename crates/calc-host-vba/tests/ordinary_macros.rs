@@ -3,7 +3,8 @@
 //! themselves were written here, and the expected results are what Microsoft's documentation of the members says.
 //!
 //! A case in `fixtures/ordinary-macros/*.txt` is a line `# name | result` and the body of a function whose
-//! result is `r`. `Seed` fills A1:E6 of the sheet Data with a small list.
+//! result is `r`. `Seed` fills A1:E6 of the sheet Data with a small list, and `Stated` and `Merged` are worksheet functions that read
+//! the workbook's document properties and a cell's merged area.
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_host_vba::{Outcome, ProcedureResult};
 use calc_host_vba::files::{MemoryBackingStore, VirtualFileSystem};
@@ -21,6 +22,12 @@ Private Sub Seed()
  Range("A6:C6").Value = Array("Lock washer", 2, 0.75): Range("E6").Value = "North"
  Range("D2:D6").Formula = "=B2*C2"
 End Sub
+Public Function Stated(ByVal name As String) As Variant
+ Stated = ThisWorkbook.CustomDocumentProperties(name).Value & "/" & ThisWorkbook.BuiltinDocumentProperties("Title").Value & "/" & ActiveWorkbook.CustomDocumentProperties.Count
+End Function
+Public Function Merged(ByVal cell As Range) As Variant
+ Merged = cell.MergeCells & "/" & cell.MergeArea.Address & "/" & cell.MergeArea.Rows.Count
+End Function
 Private Function Shown(ByVal r As Variant) As String
  If IsNull(r) Then Shown = "Null" Else Shown = CStr(r)
 End Function

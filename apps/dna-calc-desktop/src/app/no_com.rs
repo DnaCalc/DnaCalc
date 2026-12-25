@@ -105,16 +105,10 @@ impl App {
             return;
         }
         self.sync_classic_automation();
-        let ran = self.with_shown_host(|host| {
-            self.com.macros.run(host, None, "an add-in's macro", |workbook| {
-                let before = addins.native().set_macro_workbook(Some(workbook));
-                let ran = addins.native().run_queued_macros();
-                addins.native().set_macro_workbook(before);
-                ran.map(drop)
-            })
-        });
-        if let Some(Err(why)) = ran {
-            eprintln!("dna-calc-desktop: an add-in's macro failed: {why}");
+        let changed = self.with_shown_host(|host| crate::addins::run_queued(&addins, &self.com.macros, host));
+        drop(addins);
+        if changed == Some(true) && let Err(why) = self.addin_list.registered_again(self) {
+            eprintln!("dna-calc-desktop: {why}");
         }
         self.post_primary_packets();
     }

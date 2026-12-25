@@ -1,6 +1,5 @@
-diff -ruN a/CPython.h b/CPython.h
---- a/CPython.h	2026-12-01 18:03:13.362067596 +0200
-+++ b/CPython.h	2026-12-01 17:53:15.691015372 +0200
+--- a/CPython.h
++++ b/CPython.h
 @@ -14,6 +14,7 @@
  #endif
  #undef _DEBUG
@@ -10,9 +9,8 @@ diff -ruN a/CPython.h b/CPython.h
  #  define _DEBUG
  #endif
 \ No newline at end of file
-diff -ruN a/Main.cpp b/Main.cpp
---- a/Main.cpp	2026-12-01 18:03:13.392049919 +0200
-+++ b/Main.cpp	2026-12-01 18:37:57.171786562 +0200
+--- a/Main.cpp
++++ b/Main.cpp
 @@ -103,7 +103,7 @@
  
        auto addinDir(AddinContext& ctx)
@@ -77,7 +75,27 @@ diff -ruN a/Main.cpp b/Main.cpp
  
            XLO_DEBUG("Python importing xloil_core");
            py::module::import(theInjectedModuleName);
-@@ -350,11 +349,11 @@
+@@ -302,7 +301,8 @@
+           XLO_DEBUG("Python importing xloil");
+           py::module::import("xloil");
+ 
+-          theCoreAddinContext->importModule(py::cast("xloil.excelfuncs"));
++          theCoreAddinContext->importModule(
++            py::cast("xloil.excelfuncs"), plugin.settings["UseLoaderThread"].value_or(true));
+ 
+           getAddins().emplace(context->pathName(), theCoreAddinContext);
+ 
+@@ -330,6 +330,9 @@
+             std::wstring_view(),
+             useLoaderThread);
+ 
++          // Known before its modules are loaded, which look for it.
++          getAddins().emplace(context->pathName(), pyContext);
++
+           // Set sys.path to include the attaching addin
+           {
+             py::gil_scoped_acquire gilAcquired;
+@@ -350,11 +353,11 @@
            {
              auto filename = utf8ToUtf16(addinModule);
              // Replace the star with our addin name (minus the extension)
@@ -92,9 +110,29 @@ diff -ruN a/Main.cpp b/Main.cpp
                modsToLoad.push_back(xllPath.stem().string());
            }
  
-diff -ruN a/PyAppCallRun.cpp b/PyAppCallRun.cpp
---- a/PyAppCallRun.cpp	2026-12-01 18:03:12.679059053 +0200
-+++ b/PyAppCallRun.cpp	2026-12-01 18:33:14.341236683 +0200
+@@ -363,7 +366,6 @@
+             pyContext->importModule(py::cast(modsToLoad), useLoaderThread);
+           }
+ 
+-          getAddins().emplace(context->pathName(), pyContext);
+           return 0;
+         }
+ 
+--- a/PyAddin.cpp
++++ b/PyAddin.cpp
+@@ -58,7 +58,9 @@
+ 
+     void PyAddin::unload()
+     {
+-      thread->shutdown();
++      // Add-ins without a thread of their own share the core's, which goes on for the others.
++      if (this == theCoreAddin().get() || thread != theCoreAddin()->thread)
++        thread->shutdown();
+       // TODO: how to synchronise this?
+       _context = 0;
+       thread.reset();
+--- a/PyAppCallRun.cpp
++++ b/PyAppCallRun.cpp
 @@ -36,7 +36,7 @@
          else if (isRangeType(p))
          {
@@ -104,9 +142,8 @@ diff -ruN a/PyAppCallRun.cpp b/PyAppCallRun.cpp
          }
          else
            return FromPyObjOrError()(p);
-diff -ruN a/PyAppObjects.cpp b/PyAppObjects.cpp
---- a/PyAppObjects.cpp	2026-12-01 18:03:13.423869259 +0200
-+++ b/PyAppObjects.cpp	2026-12-01 18:29:38.913258889 +0200
+--- a/PyAppObjects.cpp
++++ b/PyAppObjects.cpp
 @@ -121,7 +121,7 @@
          else
          {
@@ -157,9 +194,18 @@ diff -ruN a/PyAppObjects.cpp b/PyAppObjects.cpp
  
          py::object active()
          {
-diff -ruN a/PyCache.cpp b/PyCache.cpp
---- a/PyCache.cpp	2026-12-01 18:03:13.157296343 +0200
-+++ b/PyCache.cpp	2026-12-01 18:13:42.188655934 +0200
+@@ -1533,7 +1535,8 @@
+           via a macro), most of the methods return `None`.
+         )")
+         .def(py::init(&CallerInfo_Ctor))
+-        .def("__str__", CallerInfo_Address)
++        .def("__str__", 
++          [](const CallerInfo& self) { std::string style = "a1"; return CallerInfo_Address(self, style, false); })
+         .def_property_readonly("sheet_name",
+           [](const CallerInfo& self)
+           {
+--- a/PyCache.cpp
++++ b/PyCache.cpp
 @@ -81,14 +81,14 @@
              throw pybind11::key_error(utf16ToUtf8(str));
            return result;
@@ -177,10 +223,38 @@ diff -ruN a/PyCache.cpp b/PyCache.cpp
          }
          bool remove(const std::wstring& cacheRef)
          {
-diff -ruN a/PyEvents.cpp b/PyEvents.cpp
---- a/PyEvents.cpp	2026-12-01 18:03:13.508794258 +0200
-+++ b/PyEvents.cpp	2026-12-01 18:35:36.629188296 +0200
-@@ -226,7 +226,7 @@
+--- a/PyEvents.cpp
++++ b/PyEvents.cpp
+@@ -26,6 +26,12 @@
+   }
+ }
+ 
++namespace xloil
++{
++  // linux_app.cpp: the host tells the events that a handler is waiting for.
++  void listenToHost(const std::wstring& event, bool on);
++}
++
+ namespace xloil 
+ {
+   namespace Python 
+@@ -109,6 +115,7 @@
+         if (_handlers.empty())
+         {
+           bind();
++          listenToHost(name(), true);
+           callback = py::cpp_function([this](py::object& ref) { this->remove(ref); });
+         }
+         else
+@@ -135,6 +142,7 @@
+         if (_handlers.empty())
+         {
+           unbind();
++          listenToHost(name(), false);
+           XLO_DEBUG(L"No more python handlers for event {}", name());
+         }
+         return *this;
+@@ -226,7 +234,7 @@
            bool subDirs)
          : _coreEventHandler(nullptr)
        {
@@ -189,7 +263,7 @@ diff -ruN a/PyEvents.cpp b/PyEvents.cpp
          if (fs::is_directory(path))
          {
            _directory = path;
-@@ -234,11 +234,11 @@
+@@ -234,11 +242,11 @@
          }
          else
          {
@@ -203,7 +277,7 @@ diff -ruN a/PyEvents.cpp b/PyEvents.cpp
          _action = action;
        }
  
-@@ -254,7 +254,7 @@
+@@ -254,7 +262,7 @@
  
        void bind() override
        {
@@ -212,7 +286,7 @@ diff -ruN a/PyEvents.cpp b/PyEvents.cpp
            [this](const wchar_t* directory, const wchar_t* filename, Event::FileAction action) 
            { 
              this->fire(directory, filename, action);
-@@ -271,7 +271,7 @@
+@@ -271,7 +279,7 @@
          if (action != _action || (!_filename.empty() && _filename != filename))
            return;
  
@@ -221,9 +295,8 @@ diff -ruN a/PyEvents.cpp b/PyEvents.cpp
  
          try
          {
-diff -ruN a/PyFunctionRegister.cpp b/PyFunctionRegister.cpp
---- a/PyFunctionRegister.cpp	2026-12-01 18:03:13.296603702 +0200
-+++ b/PyFunctionRegister.cpp	2026-12-01 18:13:42.188655934 +0200
+--- a/PyFunctionRegister.cpp
++++ b/PyFunctionRegister.cpp
 @@ -345,7 +345,7 @@
          else if (arg.flags.find("range") != string::npos)
            flags |= FuncArg::Range;
@@ -256,9 +329,8 @@ diff -ruN a/PyFunctionRegister.cpp b/PyFunctionRegister.cpp
              .def_readonly("flags", &PyFuncArg::flags)
              .def("__str__", &PyFuncArg::str);
  
-diff -ruN a/PyFunctionRegister.h b/PyFunctionRegister.h
---- a/PyFunctionRegister.h	2026-12-01 18:03:12.970705136 +0200
-+++ b/PyFunctionRegister.h	2026-12-01 17:52:04.441654289 +0200
+--- a/PyFunctionRegister.h
++++ b/PyFunctionRegister.h
 @@ -8,6 +8,7 @@
  #include <string>
  #include <pybind11/pybind11.h>
@@ -294,9 +366,8 @@ diff -ruN a/PyFunctionRegister.h b/PyFunctionRegister.h
  #ifdef _WIN64
              const auto maxArgs = XL_MAX_VBA_FUNCTION_ARGS - _args.size();
  #else
-diff -ruN a/PyFuture.h b/PyFuture.h
---- a/PyFuture.h	2026-12-01 18:03:12.776815945 +0200
-+++ b/PyFuture.h	2026-12-01 17:50:47.982856766 +0200
+--- a/PyFuture.h
++++ b/PyFuture.h
 @@ -22,7 +22,7 @@
        struct CastFutureConverter
        {
@@ -342,9 +413,8 @@ diff -ruN a/PyFuture.h b/PyFuture.h
        }
  
        Iter& await() { return _iter; }
-diff -ruN a/PyHelpers.cpp b/PyHelpers.cpp
---- a/PyHelpers.cpp	2026-12-01 18:03:13.331621718 +0200
-+++ b/PyHelpers.cpp	2026-12-01 18:13:42.188655934 +0200
+--- a/PyHelpers.cpp
++++ b/PyHelpers.cpp
 @@ -11,13 +11,13 @@
    if (!p)
      return wstring();
@@ -361,9 +431,8 @@ diff -ruN a/PyHelpers.cpp b/PyHelpers.cpp
      Py_XDECREF(str);
    }
  
-diff -ruN a/PyHelpers.h b/PyHelpers.h
---- a/PyHelpers.h	2026-12-01 18:03:11.952910357 +0200
-+++ b/PyHelpers.h	2026-12-01 17:58:51.342305423 +0200
+--- a/PyHelpers.h
++++ b/PyHelpers.h
 @@ -8,6 +8,7 @@
  #include <xloil/Throw.h>
  #include <pybind11/pybind11.h>
@@ -410,9 +479,8 @@ diff -ruN a/PyHelpers.h b/PyHelpers.h
        entries[name] = value;
        return *this;
      }
-diff -ruN a/PyLogWriter_linux.cpp b/PyLogWriter_linux.cpp
---- a/PyLogWriter_linux.cpp	1970-01-01 02:00:00.000000000 +0200
-+++ b/PyLogWriter_linux.cpp	2026-12-01 18:25:11.278094727 +0200
+--- a/PyLogWriter_linux.cpp
++++ b/PyLogWriter_linux.cpp
 @@ -0,0 +1,89 @@
 +// dc-vengg Linux port: xlOil's python `_LogWriter` without spdlog. Messages at or above the writer's level go to
 +// stderr; there is no log file or window yet (core logging is a no-op build, XLOIL_NO_SPDLOG).
@@ -503,9 +571,8 @@ diff -ruN a/PyLogWriter_linux.cpp b/PyLogWriter_linux.cpp
 +    }
 +  }
 +}
-diff -ruN a/PyObjectGC.cpp b/PyObjectGC.cpp
---- a/PyObjectGC.cpp	2026-12-01 18:03:13.104767495 +0200
-+++ b/PyObjectGC.cpp	2026-12-01 18:13:42.188655934 +0200
+--- a/PyObjectGC.cpp
++++ b/PyObjectGC.cpp
 @@ -1,7 +1,11 @@
  
 +#include <condition_variable>
@@ -518,9 +585,28 @@ diff -ruN a/PyObjectGC.cpp b/PyObjectGC.cpp
  #include <thread>
  
  namespace py = pybind11;
-diff -ruN a/PyWide.h b/PyWide.h
---- a/PyWide.h	1970-01-01 02:00:00.000000000 +0200
-+++ b/PyWide.h	2026-12-01 17:53:15.662015790 +0200
+--- a/PyRtd.cpp
++++ b/PyRtd.cpp
+@@ -298,7 +298,16 @@
+       py::object peek(const wchar_t* topic)
+       {
+         if (_rtdCache.find(std::wstring(topic)) == _rtdCache.end())
+-          return py::none();
++        {
++          // The cache has what Python published. What a task returned is in the server.
++          const auto value = impl().peek(topic);
++          if (!value)
++            return py::none();
++          // Not None: that would say that nobody publishes the topic.
++          if (value->isNA())
++            return py::cast(CellError::NA);
++          return PySteal(PyFromAny()(*value));
++        }
+         auto value = _rtdCache[topic];
+         if (PyExceptionInstance_Check(value.ptr()))
+         {
+--- a/PyWide.h
++++ b/PyWide.h
 @@ -0,0 +1,36 @@
 +#pragma once
 +// dc-vengg Linux port: xlOil builds with -fshort-wchar (wchar_t = 16 bits = XCHAR) but libpython's
@@ -558,9 +644,8 @@ diff -ruN a/PyWide.h b/PyWide.h
 +    return out;
 +  }
 +}}
-diff -ruN a/TypeConversion/BasicTypes.cpp b/TypeConversion/BasicTypes.cpp
---- a/TypeConversion/BasicTypes.cpp	2026-12-01 18:03:12.037479694 +0200
-+++ b/TypeConversion/BasicTypes.cpp	2026-12-01 18:13:42.188655934 +0200
+--- a/TypeConversion/BasicTypes.cpp
++++ b/TypeConversion/BasicTypes.cpp
 @@ -108,7 +108,7 @@
        {
          auto operator()(const PyObject* obj) const
@@ -570,9 +655,8 @@ diff -ruN a/TypeConversion/BasicTypes.cpp b/TypeConversion/BasicTypes.cpp
            if (excelObj.isType(ExcelType::ArrayValue))
              return std::move(excelObj);
            return makeCached<ExcelObj>(std::move(excelObj));
-diff -ruN a/TypeConversion/BasicTypes.h b/TypeConversion/BasicTypes.h
---- a/TypeConversion/BasicTypes.h	2026-12-01 18:03:12.591460671 +0200
-+++ b/TypeConversion/BasicTypes.h	2026-12-01 17:57:02.815742181 +0200
+--- a/TypeConversion/BasicTypes.h
++++ b/TypeConversion/BasicTypes.h
 @@ -108,7 +108,7 @@
  
          PyObject* operator()(const PStringRef& pstr) const
@@ -609,9 +693,8 @@ diff -ruN a/TypeConversion/BasicTypes.h b/TypeConversion/BasicTypes.h
          }
          else if (PyBool_Check(p)) // Must check this before `long`
          {
-diff -ruN a/TypeConversion/NumpyFromExcel.cpp b/TypeConversion/NumpyFromExcel.cpp
---- a/TypeConversion/NumpyFromExcel.cpp	2026-12-01 18:03:12.395894154 +0200
-+++ b/TypeConversion/NumpyFromExcel.cpp	2026-12-01 18:13:42.188655934 +0200
+--- a/TypeConversion/NumpyFromExcel.cpp
++++ b/TypeConversion/NumpyFromExcel.cpp
 @@ -195,7 +195,7 @@
      template<int TNpType>
      size_t getItemSize(const ExcelArray&)
@@ -621,9 +704,8 @@ diff -ruN a/TypeConversion/NumpyFromExcel.cpp b/TypeConversion/NumpyFromExcel.cp
      }
  
      template<>
-diff -ruN a/TypeConversion/NumpyHelpers.h b/TypeConversion/NumpyHelpers.h
---- a/TypeConversion/NumpyHelpers.h	2026-12-01 18:03:12.174933670 +0200
-+++ b/TypeConversion/NumpyHelpers.h	2026-12-01 17:55:59.769205735 +0200
+--- a/TypeConversion/NumpyHelpers.h
++++ b/TypeConversion/NumpyHelpers.h
 @@ -23,6 +23,8 @@
  {
    namespace Python
@@ -642,9 +724,8 @@ diff -ruN a/TypeConversion/NumpyHelpers.h b/TypeConversion/NumpyHelpers.h
          datetime);
      }
  
-diff -ruN a/TypeConversion/PyCustomType.cpp b/TypeConversion/PyCustomType.cpp
---- a/TypeConversion/PyCustomType.cpp	2026-12-01 18:03:12.275015015 +0200
-+++ b/TypeConversion/PyCustomType.cpp	2026-12-01 18:13:42.188655934 +0200
+--- a/TypeConversion/PyCustomType.cpp
++++ b/TypeConversion/PyCustomType.cpp
 @@ -106,7 +106,7 @@
        }
  
@@ -654,9 +735,8 @@ diff -ruN a/TypeConversion/PyCustomType.cpp b/TypeConversion/PyCustomType.cpp
        {
          PyFromExcel<CustomConverterArrayHandler, TUseCache> typeConverter;
          auto arg = PySteal(typeConverter(xl, defaultVal));
-diff -ruN a/TypeConversion/PyDictType.cpp b/TypeConversion/PyDictType.cpp
---- a/TypeConversion/PyDictType.cpp	2026-12-01 18:03:12.205610320 +0200
-+++ b/TypeConversion/PyDictType.cpp	2026-12-01 18:13:42.188655934 +0200
+--- a/TypeConversion/PyDictType.cpp
++++ b/TypeConversion/PyDictType.cpp
 @@ -19,7 +19,7 @@
          TKeyConv _keyConv;
          TValConv _valConv;

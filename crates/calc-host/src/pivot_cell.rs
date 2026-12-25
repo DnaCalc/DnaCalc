@@ -58,6 +58,25 @@ fn named(table: &PivotTable, axis: &[i32], path: &[u32]) -> Option<Vec<(u32, u32
     }).collect()
 }
 
+/// The column of each row field's labels, from the table's first one. Fields in compact form share theirs with the next.
+pub(crate) fn row_label_columns(table: &PivotTable) -> Vec<u32> {
+    let mut next = 0;
+    table.row_fields.iter().map(|&field| {
+        let place = next;
+        let compact = usize::try_from(field).ok().and_then(|field| table.fields.get(field))
+            .is_none_or(|field| ["compact", "outline"].iter().all(|flag| field.attributes.get(*flag).is_none_or(|value| value != "0" && value != "false")));
+        next += u32::from(!compact);
+        place
+    }).collect()
+}
+
+/// The row field whose label the line shows in this column of the table, by its place on the axis: the innermost one
+/// where several share the column.
+pub(crate) fn row_label_level(table: &PivotTable, line: &PivotAxisItem, column: u32) -> Option<usize> {
+    let shown = line.repeat as usize..line.repeat as usize + line.indexes.len();
+    row_label_columns(table).iter().enumerate().rev().find(|&(level, &place)| place == column && shown.contains(&level)).map(|(level, _)| level)
+}
+
 fn read(table: &PivotTable, at: CellKey) -> Option<(Option<u32>, Option<Order>)> {
     let number = |name: &str| table.location.get(name).and_then(|value| value.parse::<u32>().ok());
     let (row, column) = (at.row() - table.area.first().row(), at.column() - table.area.first().column());
@@ -80,19 +99,8 @@ fn read(table: &PivotTable, at: CellKey) -> Option<(Option<u32>, Option<Order>)>
         }
         (Some(row), None) => {
             let line = table.row_items.get(row as usize)?;
-            // Fields in compact form share a column with the next one; the innermost label of the line shows in it.
-            let compact = |field: i32| usize::try_from(field).ok().and_then(|field| table.fields.get(field))
-                .is_none_or(|field| ["compact", "outline"].iter().all(|flag| field.attributes.get(*flag).is_none_or(|value| value != "0" && value != "false")));
-            let mut place = 0;
-            let mut found = None;
-            for (level, &field) in table.row_fields.iter().enumerate() {
-                let shown = (line.repeat as usize..line.repeat as usize + line.indexes.len()).contains(&level);
-                if labels(line) && shown && place == column {
-                    found = by_label(field);
-                }
-                place += u32::from(!compact(field));
-            }
-            Some((None, found))
+            let level = Some(line).filter(|line| labels(line)).and_then(|line| row_label_level(table, line, column));
+            Some((None, level.and_then(|level| by_label(table.row_fields[level]))))
         }
         (None, Some(column)) => {
             let line = table.col_items.get(column as usize)?;

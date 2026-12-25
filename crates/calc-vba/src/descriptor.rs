@@ -1275,9 +1275,10 @@ fn library_constants(descriptor: &Descriptor, library: &str) -> Vec<TypeLibConst
         return msforms_constants();
     }
     enums.iter()
-        .flat_map(|enumeration| &enumeration.members)
-        .map(|member| TypeLibConstantMetadata {
-            owner: library.into(),
+        .flat_map(|enumeration| enumeration.members.iter().map(move |member| (enumeration, member)))
+        .map(|(enumeration, member)| TypeLibConstantMetadata {
+            // `XlCalculation.xlCalculationManual` and `Excel.XlCalculation.xlCalculationManual` name it too.
+            owner: enumeration.name.clone(),
             name: member.name.clone(),
             value: ComDefaultValue::Int(member.value),
         })
@@ -1320,7 +1321,7 @@ mod tests {
             assert_eq!(DescriptorTypeLibResolver::enum_type_names(&descriptor, library), [enum_name]);
             let constants = library_constants(&descriptor, library);
             assert_eq!(constants.len(), 1);
-            assert_eq!(constants[0].owner, library);
+            assert_eq!(constants[0].owner, enum_name);
             assert_eq!(constants[0].name, name);
             assert!(matches!(constants[0].value, ComDefaultValue::Int(value) if value == expected));
         }

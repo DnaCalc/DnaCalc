@@ -1,4 +1,4 @@
-dnacalc @VERSION@: the DNA Calc runner for Linux (x86-64, static, no dependencies)
+dnacalc @VERSION@: the DNA Calc runner for Linux (x86-64, glibc 2.28 or later)
 
 Open an Excel workbook, recalculate it with the DNA Calc engine, and compare, read, edit or save.
 

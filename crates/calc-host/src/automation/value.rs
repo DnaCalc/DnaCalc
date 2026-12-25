@@ -27,6 +27,11 @@ impl Formats {
             date1904: host.declared_date1904(),
         }
     }
+    /// The merged areas of `sheet`, for a reader without a session.
+    pub(super) fn merged_areas(&self, model: &ModelRoot, sheet: SheetId) -> Vec<GridArea> {
+        let loaded = self.sheets.iter().find(|loaded| loaded.id() == sheet);
+        crate::facts::merged_areas(model, loaded, &self.axis_edits, sheet)
+    }
     fn code<'a>(&'a self, styles: &'a StyleTable, id: u32) -> Option<&'a str> {
         // A file's declared code wins over the session's regional built-in meaning.
         styles
