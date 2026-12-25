@@ -334,6 +334,8 @@ pub struct Chart {
     pub hidden: bool,
     /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the chart.
+    pub locked: bool,
     pub anchor: ChartAnchor,
     /// The shape identity (`xdr:cNvPr id`) a chart this session made is written with: Excel's
     /// default name `Chart N` is its id less one, and the sheet's charts and shapes share one

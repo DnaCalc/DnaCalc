@@ -107,14 +107,14 @@ pub(crate) fn read_charts(
             return read;
         }
     };
-    for Frame { name, description, anchor, id, edit_as, hidden, prints } in frames {
+    for Frame { name, description, anchor, id, edit_as, hidden, prints, locked } in frames {
         let chart = related(package, &drawing, Some(&id), CHART)
             .and_then(|part| read_chart(package, &part, name, anchor, budget).ok())
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
                 chart.description = description;
-                chart.prints = prints;
+                (chart.prints, chart.locked) = (prints, locked);
                 chart
             });
         match chart {
@@ -123,14 +123,14 @@ pub(crate) fn read_charts(
         }
     }
     // Excel 2016's charts, after the others (dc-zjsg.6).
-    for Frame { name, description, anchor, id, edit_as, hidden, prints } in super::chartex::frames(package, &drawing) {
+    for Frame { name, description, anchor, id, edit_as, hidden, prints, locked } in super::chartex::frames(package, &drawing) {
         match related(package, &drawing, Some(&id), super::chartex::CHARTEX)
             .and_then(|part| super::chartex::read(package, &part, name, anchor, budget))
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
                 chart.description = description;
-                chart.prints = prints;
+                (chart.prints, chart.locked) = (prints, locked);
                 chart
             })
         {
@@ -155,6 +155,7 @@ pub(super) struct Frame {
     pub edit_as: Option<String>,
     pub hidden: bool,
     pub prints: bool,
+    pub locked: bool,
 }
 
 /// The anchors of a drawing part that do not print as the grid draws them: a chart frame inside a group, or a
@@ -205,7 +206,7 @@ fn read_drawing(
         let mut path: Vec<String> = Vec::new();
         let mut frame = false;
         let mut unsupported = false;
-        let mut prints = true;
+        let (mut prints, mut locked) = (true, true);
         let mut description = None;
         loop {
             match events.next()? {
@@ -218,9 +219,9 @@ fn read_drawing(
                     }
                     if child.name.namespace.as_deref() == Some(SPREADSHEET_DRAWING)
                         && local == "clientData"
-                        && matches!(child.attribute("fPrintsWithSheet"), Some("0" | "false"))
                     {
-                        prints = false;
+                        let flag = |name| !matches!(child.attribute(name), Some("0" | "false"));
+                        (prints, locked) = (flag("fPrintsWithSheet"), flag("fLocksWithSheet"));
                     }
                     match local.as_str() {
                         "graphicFrame" => frame = true,
@@ -284,7 +285,7 @@ fn read_drawing(
                 height,
             },
         };
-        frames.push(Frame { name, description, anchor, id, edit_as, hidden, prints });
+        frames.push(Frame { name, description, anchor, id, edit_as, hidden, prints, locked });
     }
     Ok((frames, other_objects))
 }
@@ -355,6 +356,7 @@ fn read_chart_xml_within(
         description: None,
         hidden: false,
         prints: true,
+        locked: true,
         anchor,
         drawing_id: None,
         made: false,

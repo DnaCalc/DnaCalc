@@ -55,7 +55,6 @@ fn anchor_frame(anchor: &Node, out: &mut Vec<super::chart::Frame>) {
                 .and_then(|d| d.child("chart"))
                 .and_then(|c| c.attribute("r:id"));
             if let Some(id) = id {
-                let prints = !anchor.child("clientData").is_some_and(|data| matches!(data.attribute("fPrintsWithSheet"), Some("0" | "false")));
                 out.push(super::chart::Frame {
                     name: name.to_owned(),
                     description: cnv.and_then(|c| c.attribute("descr")).map(str::to_owned),
@@ -63,7 +62,8 @@ fn anchor_frame(anchor: &Node, out: &mut Vec<super::chart::Frame>) {
                     id: id.to_owned(),
                     edit_as: anchor.attribute("editAs").map(str::to_owned),
                     hidden,
-                    prints,
+                    prints: super::drawing::client_flag(anchor, "fPrintsWithSheet"),
+                    locked: super::drawing::client_flag(anchor, "fLocksWithSheet"),
                 });
             }
         }
@@ -367,6 +367,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         description: None,
         hidden: false,
         prints: true,
+        locked: true,
         anchor,
         drawing_id: None,
         made: false,

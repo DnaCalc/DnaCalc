@@ -161,6 +161,11 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
     read
 }
 
+/// A setting of an anchor's `clientData`, which is on unless the file turns it off.
+pub(super) fn client_flag(anchor: &Node, name: &str) -> bool {
+    !anchor.child("clientData").is_some_and(|data| matches!(data.attribute(name), Some("0" | "false")))
+}
+
 /// Complete the Forms controls of the worksheet's `controls` from the sheet's legacy drawing: visibility, a caption the
 /// drawing did not give, and the controls that stand only there. Excel 2007 and XlsxWriter write a Forms control only in
 /// the legacy drawing (dc-wgh7b).
@@ -846,7 +851,7 @@ fn anchor_shape(anchor: &Node) -> Anchored {
         }
         shape.source_part = Some(name.to_owned());
         shape.edit_as = anchor.attribute("editAs").map(str::to_owned);
-        shape.prints = !anchor.child("clientData").is_some_and(|c| matches!(c.attribute("fPrintsWithSheet"), Some("0" | "false")));
+        (shape.prints, shape.locked) = (client_flag(anchor, "fPrintsWithSheet"), client_flag(anchor, "fLocksWithSheet"));
         return Anchored::Shape(shape);
     }
     let Some(mut shape) = object_shape(object, position) else {
@@ -882,7 +887,7 @@ fn anchor_shape(anchor: &Node) -> Anchored {
     };
     shape.edit_as = anchor.attribute("editAs").map(str::to_owned);
     shape.kept = kept.map(str::to_owned);
-    shape.prints = !anchor.child("clientData").is_some_and(|c| matches!(c.attribute("fPrintsWithSheet"), Some("0" | "false")));
+    (shape.prints, shape.locked) = (client_flag(anchor, "fPrintsWithSheet"), client_flag(anchor, "fLocksWithSheet"));
     Anchored::Shape(shape)
 }
 

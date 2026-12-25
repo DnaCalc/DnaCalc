@@ -1,0 +1,69 @@
+# a page setup as the recorder writes it | 600 False []
+Application.PrintCommunication = False
+With ActiveSheet.PageSetup
+.LeftHeader = "": .CenterHeader = "Top": .RightHeader = "": .LeftFooter = "": .CenterFooter = "Page &P": .RightFooter = ""
+.PrintHeadings = False: .PrintGridlines = False: .PrintComments = xlPrintNoComments: .PrintQuality = 600
+.CenterHorizontally = False: .CenterVertically = False: .Orientation = xlLandscape: .Draft = False: .PaperSize = xlPaperA4
+.FirstPageNumber = xlAutomatic: .Order = xlDownThenOver: .BlackAndWhite = False: .Zoom = 100: .PrintErrors = xlPrintErrorsDisplayed
+.OddAndEvenPagesHeaderFooter = False: .DifferentFirstPageHeaderFooter = False: .ScaleWithDocHeaderFooter = True: .AlignMarginsHeaderFooter = True
+.EvenPage.LeftHeader.Text = "": .EvenPage.CenterHeader.Text = "": .EvenPage.RightHeader.Text = ""
+.EvenPage.LeftFooter.Text = "": .EvenPage.CenterFooter.Text = "": .EvenPage.RightFooter.Text = ""
+.FirstPage.LeftHeader.Text = "": .FirstPage.CenterHeader.Text = "": .FirstPage.RightHeader.Text = ""
+.FirstPage.LeftFooter.Text = "": .FirstPage.CenterFooter.Text = "": .FirstPage.RightFooter.Text = ""
+r = .PrintQuality(1) & " " & .DifferentFirstPageHeaderFooter & " [" & .FirstPage.LeftHeader.Text & "]"
+End With
+Application.PrintCommunication = True
+
+# texts of the first and the even pages are kept in the file | Cover|Even &P|Odd|300 1200|2
+Dim b, p: p = ThisWorkbook.Path & "\pages.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False
+With b.Sheets(1).PageSetup
+.OddAndEvenPagesHeaderFooter = True: .DifferentFirstPageHeaderFooter = True
+.CenterHeader = "Odd": .FirstPage.CenterHeader.Text = "Cover": .EvenPage.RightFooter.Text = "Even &P"
+.PrintQuality = Array(300, 1200)
+End With
+b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p)
+With b.Sheets(1).PageSetup
+r = .FirstPage.CenterHeader.Text & "|" & .EvenPage.RightFooter.Text & "|" & .CenterHeader & "|" & .PrintQuality(1) & " " & .PrintQuality(2) & "|" & UBound(.PrintQuality)
+End With
+b.Close False
+
+# places in the window | True 150 0 5 3
+Dim w, a: Set w = ActiveWindow: ActiveSheet.ClearArrows: ActiveSheet.ClearCircles
+a = w.PointsToScreenPixelsX(0)
+r = CStr(w.PointsToScreenPixelsX(75) - a = 100)
+Range("C4").Select
+w.SplitColumn = 0: w.SplitRow = 3: w.FreezePanes = True
+r = CStr(w.PointsToScreenPixelsX(75) - a = 100) & " " & CStr(w.SplitVertical / Range("A1").RowHeight * 50) & " " & w.SplitHorizontal
+w.FreezePanes = False
+w.ScrollIntoView Range("C5").Left, Range("C5").Top, 10, 10
+r = r & " " & w.ScrollRow & " " & w.ScrollColumn
+
+# the printer is put back | True True
+Dim p: p = Application.ActivePrinter
+Application.ActivePrinter = "Other on Ne01:"
+r = CStr(Application.ActivePrinter = "Other on Ne01:"): Application.ActivePrinter = p: r = r & " " & CStr(Application.ActivePrinter = p)
+
+# how charts follow their cells, kept in the file | 1 2 1 True|3 False|3 False|2 True
+Dim b, p, o: p = ThisWorkbook.Path & "\places.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False
+b.Sheets(1).Range("A1:B3").Value = 2
+Set o = b.Sheets(1).ChartObjects.Add(10, 60, 200, 100): o.Chart.SetSourceData b.Sheets(1).Range("A1:B3")
+r = o.Placement: o.Placement = xlMove: r = r & " " & o.Placement: o.Placement = xlMoveAndSize
+r = r & " " & b.Sheets(1).Shapes(1).Placement & " " & o.PrintObject
+b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set o = b.Sheets(1).ChartObjects(1)
+o.Placement = xlFreeFloating: o.PrintObject = False: r = r & "|" & o.Placement & " " & o.PrintObject
+b.Save: b.Close False: Set b = Workbooks.Open(p): Set o = b.Sheets(1).ChartObjects(1)
+r = r & "|" & o.Placement & " " & o.PrintObject
+b.Sheets(1).ChartObjects.Placement = xlMove: o.PrintObject = True
+b.Save: b.Close False: Set b = Workbooks.Open(p): Set o = b.Sheets(1).ChartObjects(1)
+r = r & "|" & o.Placement & " " & o.PrintObject: b.Close False
+
+# locked and printed with the sheet, kept in the file | True True True|False False|True False|False
+Dim b, p, s, g: p = ThisWorkbook.Path & "\locks.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False
+Set s = b.Sheets(1).Shapes.AddShape(1, 10, 10, 50, 50): s.Name = "Box": Set g = b.Sheets(1).ChartObjects.Add(100, 10, 200, 100)
+r = CStr(s.Locked) & " " & CStr(g.PrintObject) & " " & CStr(g.Locked)
+s.Locked = msoFalse: s.Select: Selection.PrintObject = False: g.Locked = False
+b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set s = b.Sheets(1).Shapes("Box")
+s.Select: r = r & "|" & CStr(s.Locked) & " " & CStr(Selection.PrintObject)
+s.Locked = msoTrue: b.Save: b.Close False: Set b = Workbooks.Open(p)
+b.Sheets(1).Shapes("Box").Select: r = r & "|" & CStr(b.Sheets(1).Shapes("Box").Locked) & " " & CStr(Selection.PrintObject)
+r = r & "|" & CStr(b.Sheets(1).ChartObjects(1).Locked): b.Close False

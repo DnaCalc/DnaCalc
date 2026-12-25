@@ -392,7 +392,7 @@ pub(crate) fn frame(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels
         Some(element) => out.extend(element),
         None => object(shape, remap, media, stored, &mut out)?,
     }
-    out.extend(b"<xdr:clientData/>");
+    out.extend(super::chart::create::client_data(shape.locked, shape.prints).as_bytes());
     out.extend(format!("</xdr:{edit_as}>").as_bytes());
     Ok(out)
 }

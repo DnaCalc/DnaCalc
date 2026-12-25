@@ -611,6 +611,39 @@ To ask Excel: the angle and stops of each gradient style and variant (variant 2 
 of a new shadow, whether a new `RGB` keeps the transparency, `BackColor` of a solid fill, whether `Shapes("name")` finds a
 shape inside a group, how nested groups count in `GroupItems`, and the error numbers.
 
+## 10m. The box of a note (dc-3zb90)
+
+- `Comment.Shape` is held by the note's cell and a `NotePart` (`automation/note_shapes.rs`), answered before the members of
+  the sheet's own shapes. Its place, size and fill are the note's `NoteFrame`, its font that of the note's text.
+- `TextFrame.AutoSize = True` gives the box one line for each line of the text, and again after each change of the text or
+  its font. The widths are those of the notes on printed pages, so the box is near Excel's and not equal to it. A box that is
+  given a size afterwards keeps that and fits no more.
+- Saving rewrites the anchor, the fill and the fit in the VML of a note that came with the file; the rest of the box stays.
+- The page draws the size, place, colours, size and marks of the text, not the name of its font.
+- Refused: a picture as the fill (`Fill.UserPicture`), another `AutoShapeType`, `Line`, `Shadow`, `Placement`, alignment and
+  `Select`. A note is not counted in `Shapes` yet, which it is in Excel.
+
+To ask Excel: the size a note gets that fits its text, for a few texts and fonts; whether a size given later ends the fit;
+the names and numbers of notes in `Shapes`; the answers of `Placement`, `Line` and `AutoShapeType` of a new note.
+
+## 10n. Formats to find, and what recorded macros write (dc-3zb90)
+
+- `Application.FindFormat` and `ReplaceFormat` (`automation/sought_formats.rs`) hold the members a program set, not a format.
+  A cell has the format when each of them reads the same of the cell, and gets it when each is set there. `Range.Find` and
+  `Range.Replace` take `SearchFormat` and `ReplaceFormat`. Without a text to look for, the search visits the empty cells of
+  the used range too. `FindNext` looks for the text only. Refused: a text put into every cell with a format (`What:=""` with
+  a replacement).
+- `PageSetup.FirstPage` and `EvenPage` are the texts of those pages in the file (`print_members.rs`, named
+  `FirstPage.LeftHeader`); their pictures are refused. `PrintQuality` is the file's `horizontalDpi` and `verticalDpi`.
+- `automation/everyday.rs`: `PointsToScreenPixelsX` and `Y` count from a window at 96 dpi with ordinary headings, wherever the
+  window really stands. `ActivePrinter` is remembered only: DNA Calc prints to a file or the browser's printer.
+- `ChartObject.Placement` is the anchor's `editAs`, `PrintObject` and `Locked` of a chart or shape are `fPrintsWithSheet` and
+  `fLocksWithSheet` of its `clientData`, changed in a stored drawing as well. Of a chart made here that stands by one cell,
+  `Placement` gives the second one. The lock is kept in the file; protection of drawing objects itself is not enforced by it.
+
+To ask Excel: what a cell without a fill or with an automatic colour is when a colour is looked for, whether `FindNext` keeps
+the format, `What:=""` with a replacement, the values a new `CellFormat` reads, and `PrintQuality` without an index.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

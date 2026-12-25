@@ -88,6 +88,9 @@ pub(crate) struct AppState {
     /// The second colour a program gave the fill of a shape that shows one, for the gradient it asks for next, by workbook,
     /// sheet and shape.
     pub fill_backs: RefCell<BTreeMap<(u64, calc_value::SheetId, u32), calc_doc_model::ShapeColour>>,
+    /// What `Application.FindFormat` and `ReplaceFormat` ask for, in the order it was asked: the part, the member and its
+    /// value.
+    pub sought_formats: RefCell<[Vec<(calc_object_model::SoughtPart, String, calc_object_model::AutoValue)>; 2]>,
     /// `Range.ID`, which Excel does not save.
     pub range_ids: RefCell<BTreeMap<(u64, calc_value::CellKey), String>>,
     /// `Application.ReferenceStyle`: the coordinate notation used by the workbook display.
@@ -144,6 +147,7 @@ impl Default for AppState {
             range_ids: RefCell::default(),
             selected_drawing: RefCell::default(),
             fill_backs: RefCell::default(),
+            sought_formats: RefCell::default(),
             reference_style: Cell::new(ReferenceStyle::A1),
             mouse_pointer: Cell::new(MousePointer::Default),
             focus_cell: Cell::new(false),

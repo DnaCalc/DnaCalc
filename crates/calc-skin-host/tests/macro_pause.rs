@@ -1582,6 +1582,7 @@ fn a_click_runs_the_macro_of_an_object() {
         flat: false,
         macro_name: Some(assigned.into()),
         prints: true,
+        locked: true,
     };
     let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone")];
     let edit = calc_host::SkinIntent::Edit { edits: vec![calc_host::CellEdit::Controls { sheet, controls }] };

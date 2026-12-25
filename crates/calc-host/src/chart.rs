@@ -4278,6 +4278,7 @@ pub(crate) fn assemble(
         description: None,
         hidden: false,
         prints: true,
+        locked: true,
         anchor: new.anchor,
         drawing_id: new.drawing_id,
         lang: Some(host.run_language()),

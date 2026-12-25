@@ -142,6 +142,7 @@ fn rewritable(stored: &Shape, now: &Shape) -> bool {
     (same.name, same.description, same.title) = (stored.name.clone(), stored.description.clone(), stored.title.clone());
     (same.macro_name, same.text_link) = (stored.macro_name.clone(), stored.text_link.clone());
     (same.hidden, same.lock_aspect) = (stored.hidden, stored.lock_aspect);
+    (same.prints, same.locked) = (stored.prints, stored.locked);
     // `save/slicers.rs` writes what a slicer shows.
     same.slicer = stored.slicer.clone();
     if let (Some(same), Some(stored)) = (&mut same.media, &stored.media)
@@ -1054,6 +1055,12 @@ pub(crate) fn edit(xml: &XmlPart, edits: &BTreeMap<u32, StoredEdit<'_>>) -> Resu
     edit_with_charts(xml, edits, &BTreeMap::new(), &BTreeSet::new())
 }
 
+/// The attributes of an anchor's `clientData` that change; one that is on is left out, as the file does.
+fn client_flags(locked: Option<bool>, prints: Option<bool>) -> Vec<(&'static str, Option<String>)> {
+    [("fLocksWithSheet", locked), ("fPrintsWithSheet", prints)].into_iter()
+        .filter_map(|(name, on)| Some((name, (!on?).then(|| "0".to_owned())))).collect()
+}
+
 /// What the session changed about a chart frame the file holds: its anchor, its `cNvPr` name, or its `hidden` flag.
 pub(crate) struct FrameEdit {
     pub anchor: Option<ChartAnchor>,
@@ -1061,6 +1068,12 @@ pub(crate) struct FrameEdit {
     pub hidden: Option<bool>,
     /// The alternative text; empty to have none.
     pub description: Option<String>,
+    /// The anchor's `editAs`; none inside for the ordinary one.
+    pub edit_as: Option<Option<String>>,
+    /// Whether the frame prints with the sheet.
+    pub prints: Option<bool>,
+    /// Whether the sheet's protection covers it.
+    pub locked: Option<bool>,
 }
 
 /// Like [`edit`], also rewriting the anchors and names of chart frames whose `c:chart` / `cx:chart` relationship id appears in
@@ -1094,6 +1107,17 @@ pub(crate) fn edit_with_charts(
                             let e = &ix.els[anchor];
                             let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
                             patches.push(((e.start, e.tag_end), with_attributes(&tag, &[("editAs", now.edit_as.clone())]).into_bytes()));
+                        }
+                    }
+                    let flags = client_flags(
+                        (now.locked != stored.locked).then_some(now.locked),
+                        (now.prints != stored.prints).then_some(now.prints),
+                    );
+                    if !flags.is_empty() {
+                        for client in (child..ix.els.len()).take_while(|&i| ix.els[i].start < c.end).filter(|&i| ix.els[i].local == "clientData") {
+                            let e = &ix.els[client];
+                            let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+                            patches.push(((e.start, e.tag_end), with_attributes(&tag, &flags).into_bytes()));
                         }
                     }
                     for object in ix.objects(now.id).into_iter().filter(|&o| inside(o)) {
@@ -1155,6 +1179,18 @@ pub(crate) fn edit_with_charts(
         }
         if !patched_anchor {
             return Err(refuse("A chart anchor to rewrite has no supported anchor element"));
+        }
+        for i in (child..ix.els.len()).take_while(|&i| ix.els[i].start < c.end) {
+            let e = &ix.els[i];
+            let wanted = match (e.local.as_str(), &edit.edit_as) {
+                ("twoCellAnchor", Some(edit_as)) => vec![("editAs", edit_as.clone())],
+                ("clientData", _) => client_flags(edit.locked, edit.prints),
+                _ => continue,
+            };
+            if !wanted.is_empty() {
+                let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]);
+                patches.push(((e.start, e.tag_end), with_attributes(&tag, &wanted).into_bytes()));
+            }
         }
         if edit.name.is_some() || edit.hidden.is_some() || edit.description.is_some() {
             let frame = (child..ix.els.len())
@@ -1415,7 +1451,7 @@ mod tests {
             ),
         ]);
         let frames = |m: BTreeMap<String, ChartAnchor>| -> BTreeMap<String, super::FrameEdit> {
-            m.into_iter().map(|(k, a)| (k, super::FrameEdit { anchor: Some(a), name: None, hidden: None, description: None })).collect()
+            m.into_iter().map(|(k, a)| (k, super::FrameEdit { anchor: Some(a), name: None, hidden: None, description: None, edit_as: None, prints: None, locked: None })).collect()
         };
         let out = String::from_utf8(edit_with_charts(&part, &BTreeMap::new(), &frames(anchors), &BTreeSet::new()).unwrap()).unwrap();
         let expected = xml

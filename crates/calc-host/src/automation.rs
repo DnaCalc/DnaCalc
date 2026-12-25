@@ -71,6 +71,9 @@ pub(crate) mod custom_xml;
 mod more_members;
 mod book_settings;
 mod query_tables;
+mod everyday;
+mod note_shapes;
+mod sought_formats;
 mod shape_looks;
 mod sparkline_groups;
 pub(crate) mod object_clipboard;
@@ -614,6 +617,8 @@ impl WorkbookAutomation {
         Self::register_query_tables(&mut handlers);
         Self::register_sparklines(&mut handlers);
         Self::register_shape_looks(&mut handlers);
+        Self::register_everyday(&mut handlers);
+        Self::register_sought_formats(&mut handlers);
         Self::register_object_clipboard(&mut handlers);
         Self::register_excel4(&mut handlers);
         Self::register_book_facts(&mut handlers);
@@ -2216,6 +2221,12 @@ impl ObjectModel for WorkbookAutomation {
         }
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
+        }
+        if let Some(answer) = self.sought_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.note_member(target, call) {
+            return answer;
         }
         if let Some(answer) = self.chart_element_member(target, call) {
             return answer;

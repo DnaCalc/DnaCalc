@@ -373,3 +373,21 @@ fn shapes_of_cells() {
 fn shape_looks() {
     all_run(include_str!("fixtures/ordinary-macros/shape_looks.txt"));
 }
+
+/// The box of a note as a shape: size, place, fill, font and fit to the text (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn note_shapes() {
+    all_run(include_str!("fixtures/ordinary-macros/note_shapes.txt"));
+}
+
+/// `Application.FindFormat` and `ReplaceFormat` with Find and Replace (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn sought_formats() {
+    all_run(include_str!("fixtures/ordinary-macros/sought_formats.txt"));
+}
+
+/// Members that recorded macros and add-ins use every day (dc-3zb90). Not asked of Excel yet.
+#[test]
+fn everyday() {
+    all_run(include_str!("fixtures/ordinary-macros/everyday.txt"));
+}

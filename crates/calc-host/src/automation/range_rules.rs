@@ -6,7 +6,7 @@ use super::report::{report, text_arg};
 use super::*;
 use crate::{CellEdit, ReviewNote};
 use calc_doc_model::{ReviewLink, Validation};
-use calc_object_model::ReportItem;
+use calc_object_model::{NotePart, ReportItem};
 
 /// In the order of XlDVType, XlFormatConditionOperator (from 1) and XlDVAlertStyle (from 1).
 const KINDS: [&str; 8] = ["none", "whole", "decimal", "list", "date", "time", "textLength", "custom"];
@@ -45,7 +45,7 @@ fn stands_on(rule: &Validation, area: &GridArea) -> Vec<GridArea> {
 }
 
 /// Whether a comment of the object model: a note. Threaded comments are `CommentsThreaded`.
-fn is_note(note: &ReviewNote) -> bool {
+pub(super) fn is_note(note: &ReviewNote) -> bool {
     !note.compatibility && !note.source.as_ref().is_some_and(|source| source.threaded())
 }
 
@@ -140,7 +140,19 @@ impl WorkbookAutomation {
         handlers.on("Comment", "Visible", Get, |m, t, c| m.comment(t, c, |note| AutoValue::Bool(note.shown)));
         handlers.on("Comment", "Visible", Put, |m, t, c| {
             let shown = geometry::boolean(c.arg(0))?;
-            m.change_comment(t, c, |note| note.shown = shown)
+            m.change_comment(t, c, |_, note| {
+                note.shown = shown;
+                Ok(())
+            })
+        });
+        handlers.on("Comment", "Shape", Get, |m, t, c| {
+            no_args(c)?;
+            let workbook = m.workbook_identity()?;
+            m.with_range(t, |access, _, range, _| {
+                let at = range.areas()[0].first();
+                let held = comment_cells(Self::session_of(access, c)?.host(), at.sheet()).contains(&at);
+                if held { Ok(report(workbook, at.sheet(), "Shape", ReportItem::Note(at, NotePart::Box))) } else { Err(refused()) }
+            })
         });
         handlers.on("Comment", "Delete", Method, |m, t, c| {
             no_args(c)?;
@@ -395,7 +407,12 @@ impl WorkbookAutomation {
         })
     }
 
-    fn change_comment(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut ReviewNote)) -> Reply {
+    pub(super) fn change_comment(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        change: impl Fn(&crate::HostState, &mut ReviewNote) -> Result<(), AutoError>,
+    ) -> Reply {
         self.edit_range(target, call, |model, session, range| {
             let at = range.areas()[0].first();
             model.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::Objects, refused)?;
@@ -404,7 +421,10 @@ impl WorkbookAutomation {
             if !note.editable {
                 return Err(AutoError::not_modelled("Changing a note with annotations", RANGES));
             }
-            change(note);
+            change(session.host(), note)?;
+            if note.frame.as_ref().is_some_and(|frame| frame.auto_size) {
+                crate::review::fit_note(session.host(), note);
+            }
             Ok(vec![CellEdit::ReviewNotes { sheet: at.sheet(), notes }])
         })
     }
@@ -453,7 +473,7 @@ impl WorkbookAutomation {
                 value => Some(usize::try_from(geometry::integer(value)?.max(1) - 1).unwrap_or(0)),
             };
             let overwrite = optional_bool(call.arg(2), true)?;
-            self.change_comment(target, call, |note| {
+            self.change_comment(target, call, |_, note| {
                 let next = match start {
                     None => text.clone(),
                     Some(start) => {
@@ -465,6 +485,7 @@ impl WorkbookAutomation {
                     }
                 };
                 note.replace_text(next);
+                Ok(())
             })?;
         }
         self.comment(target, &call.with(Vec::new()), |note| AutoValue::text(&note.text))
@@ -493,7 +514,10 @@ impl WorkbookAutomation {
         let rest: String = characters.iter().skip(start.saturating_add(length)).collect();
         let text = format!("{kept}{text}{rest}");
         if held.is_some() {
-            self.change_comment(target, call, |note| note.replace_text(text.clone()))?;
+            self.change_comment(target, call, |_, note| {
+                note.replace_text(text.clone());
+                Ok(())
+            })?;
         } else {
             self.put_note(target, call, &text)?;
         }

@@ -87,7 +87,10 @@ pub(crate) fn read(package: &Package, part: &str, sheet: SheetId) -> SheetReview
         }
         if let Some(held) = boxes.get(&(note.at.row(), note.at.column())) {
             note.shown = held.shown;
-            note.frame = held.anchor.map(|anchor| calc_doc_model::NoteFrame::of_anchor(note.at, anchor, held.fill.clone()));
+            note.frame = held.anchor.map(|anchor| calc_doc_model::NoteFrame {
+                auto_size: held.auto_size,
+                ..calc_doc_model::NoteFrame::of_anchor(note.at, anchor, held.fill.clone())
+            });
         }
     }
     let parts = review
@@ -238,6 +241,7 @@ struct NoteShape {
     shown: bool,
     anchor: Option<[u32; 8]>,
     fill: Option<String>,
+    auto_size: bool,
 }
 
 /// The note boxes of a worksheet by the row and column of their cells. A drawing that cannot be read holds none.
@@ -251,12 +255,19 @@ fn note_boxes(package: &Package, part: &str) -> std::collections::BTreeMap<(u32,
         .collect()
 }
 
+/// Whether the style of a VML text box makes the shape fit its text.
+fn fits_text(style: &str) -> bool {
+    style.split(';').filter_map(|part| part.split_once(':'))
+        .any(|(name, value)| name.trim() == "mso-fit-shape-to-text" && matches!(value.trim(), "t" | "true"))
+}
+
 fn boxes_of(xml: &crate::xml::XmlPart) -> Result<Vec<((u32, u32), NoteShape)>, LoadError> {
     const EXCEL: &str = "urn:schemas-microsoft-com:office:excel";
     let mut boxes = Vec::new();
     let mut events = Events::new(xml);
     // The fill of the shape the client data belongs to.
     let mut fill = None;
+    let mut auto_size = false;
     while let Some(event) = events.next()? {
         let XmlEvent::Start(client) = event else { continue };
         if client.name.is("urn:schemas-microsoft-com:vml", "shape") {
@@ -265,13 +276,18 @@ fn boxes_of(xml: &crate::xml::XmlPart) -> Result<Vec<((u32, u32), NoteShape)>, L
                 // The color of a new note is not stated apart.
                 _ => client.attribute("fillcolor").and_then(vml_color).filter(|color| color != "FFFFE1"),
             };
+            auto_size = false;
+            continue;
+        }
+        if client.name.is("urn:schemas-microsoft-com:vml", "textbox") {
+            auto_size = fits_text(client.attribute("style").unwrap_or_default());
             continue;
         }
         if !client.name.is(EXCEL, "ClientData") || client.attribute("ObjectType") != Some("Note") {
             continue;
         }
         let (mut row, mut column) = (None, None);
-        let mut held = NoteShape { shown: false, anchor: None, fill: fill.take() };
+        let mut held = NoteShape { shown: false, anchor: None, fill: fill.take(), auto_size };
         loop {
             match events.next()? {
                 Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Visible") => {

@@ -407,6 +407,8 @@ pub struct Shape {
     pub hidden: bool,
     /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.
     pub prints: bool,
+    /// `fLocksWithSheet` beside it (true when absent): the sheet's protection covers the object.
+    pub locked: bool,
     /// `a:prstGeom prst`, e.g. `rect`, `line`, `straightConnector1`; `None` for custom geometry.
     pub geometry: Option<String>,
     /// `a:xfrm`: offset and extent in EMU (inside a group: in the group's child space).
@@ -484,6 +486,7 @@ impl Shape {
             edit_as: None,
             hidden: false,
             prints: true,
+            locked: true,
             geometry: None,
             custom_geometry: None,
             style: None,

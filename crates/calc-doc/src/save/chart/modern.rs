@@ -232,6 +232,7 @@ pub(super) fn check_edit(before: &Chart, after: &Chart) -> Result<(), SaveRefusa
     };
     let mut same = after.clone();
     (same.anchor, same.hidden) = (before.anchor, before.hidden);
+    (same.edit_as, same.prints, same.locked) = (before.edit_as.clone(), before.prints, before.locked);
     same.name.clone_from(&before.name);
     same.description.clone_from(&before.description);
     same.title.clone_from(&before.title);

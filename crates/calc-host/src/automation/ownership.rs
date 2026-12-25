@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, ElementFace, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, NotePart, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -47,12 +47,12 @@ impl WorkbookAutomation {
         }
     }
 
-    fn owned_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn owned_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| self.fallback.application_member(target, call))
     }
 
     /// The creator code of every object of Excel, "XCEL".
-    fn owned_creator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+    pub(super) fn owned_creator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_app_target(target, |_| {
             no_args(call)?;
             Ok(AutoValue::I4(0x5843_454C))
@@ -226,6 +226,18 @@ impl WorkbookAutomation {
             Item::PivotItems(part, field) | Item::PivotItem(part, field, _) | Item::PivotFilters(part, field) | Item::PivotFilter(part, field, _) => {
                 ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Source(*field)))
             }
+
+            Item::HeaderPage(_) => ("PageSetup", Item::PageSetup),
+            Item::HeaderText(first, _) => ("Page", Item::HeaderPage(*first)),
+
+            // The box of a note.
+            Item::Note(cell, part) => match *part {
+                NotePart::Box => return self.sheet_parent(target, sheet),
+                NotePart::Fill | NotePart::Frame => ("Shape", Item::Note(*cell, NotePart::Box)),
+                NotePart::Colour => ("FillFormat", Item::Note(*cell, NotePart::Fill)),
+                NotePart::Characters(..) => ("TextFrame", Item::Note(*cell, NotePart::Frame)),
+                NotePart::Font(from, count) => ("Characters", Item::Note(*cell, NotePart::Characters(from, count))),
+            },
 
             // Sparklines.
             Item::Sparklines(place) => {

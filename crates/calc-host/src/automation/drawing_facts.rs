@@ -445,6 +445,38 @@ impl WorkbookAutomation {
             on(class, "OnAction", Put, Self::drawing_put_macro);
             on(class, "Placement", Get, Self::drawing_placement);
             on(class, "Placement", Put, Self::drawing_put_placement);
+            // A cell's shape has no `PrintObject`; the older classes have.
+            for member in ["Locked", "PrintObject"].into_iter().take(if class == "Shape" { 1 } else { 2 }) {
+                on(class, member, Get, |m, t, c| {
+                    no_args(c)?;
+                    let lock = c.member.name == "Locked";
+                    match Self::drawn(t)? {
+                        Drawn::Shape(id) => m.read_host(t, |session, sheet, _| {
+                            let shape = Self::shape_of(session, sheet, id)?;
+                            Ok(AutoValue::Bool(if lock { shape.locked } else { shape.prints }))
+                        }),
+                        Drawn::Chart(_) => m.real_chart(t, |chart| AutoValue::Bool(if lock { chart.locked } else { chart.prints })),
+                        Drawn::Control(id) if !lock => m.read_host(t, |session, sheet, _| Ok(AutoValue::Bool(Self::control_of(session, sheet, id)?.prints))),
+                        Drawn::Control(_) => Err(AutoError::not_modelled(format!("{} of a Forms control", c.label()), SHAPES)),
+                    }
+                });
+                on(class, member, Put, |m, t, c| {
+                    let on = truth(one(c)?)?;
+                    let lock = c.member.name == "Locked";
+                    match Self::drawn(t)? {
+                        Drawn::Shape(id) => m.shape_command(t, c, ShapeChange::Follows { id, locked: lock.then_some(on), prints: (!lock).then_some(on) }),
+                        Drawn::Chart(_) => m.change_chart(t, c, |chart| {
+                            *(if lock { &mut chart.locked } else { &mut chart.prints }) = on;
+                            Ok(())
+                        }),
+                        Drawn::Control(id) if !lock => m.change_control(t, c, id, |control| {
+                            control.prints = on;
+                            Ok(())
+                        }),
+                        Drawn::Control(_) => Err(AutoError::not_modelled(format!("{} of a Forms control", c.label()), SHAPES)),
+                    }
+                });
+            }
             if class != "ChartObject" {
                 on(class, "Select", Method, Self::drawing_select);
             }
@@ -1180,17 +1212,19 @@ impl WorkbookAutomation {
     /// XlPlacement: move and size with cells 1, move 2, free floating 3.
     fn drawing_placement(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let Drawn::Shape(id) = Self::drawn(target)? else {
-            return Err(AutoError::not_modelled(format!("{} of a chart or a Forms control", call.label()), SHAPES));
-        };
-        self.read_host(target, |session, sheet, _| {
-            let shape = Self::shape_of(session, sheet, id)?;
-            Ok(AutoValue::I4(match (&shape.anchor, shape.edit_as.as_deref()) {
-                (ChartAnchor::Absolute { .. }, _) | (_, Some("absolute")) => 3,
-                (ChartAnchor::OneCell { .. }, _) | (_, Some("oneCell")) => 2,
-                _ => 1,
-            }))
-        })
+        let placement = |anchor: &ChartAnchor, edit_as: Option<&str>| AutoValue::I4(match (anchor, edit_as) {
+            (ChartAnchor::Absolute { .. }, _) | (_, Some("absolute")) => 3,
+            (ChartAnchor::OneCell { .. }, _) | (_, Some("oneCell")) => 2,
+            _ => 1,
+        });
+        match Self::drawn(target)? {
+            Drawn::Shape(id) => self.read_host(target, |session, sheet, _| {
+                let shape = Self::shape_of(session, sheet, id)?;
+                Ok(placement(&shape.anchor, shape.edit_as.as_deref()))
+            }),
+            Drawn::Chart(_) => self.real_chart(target, |chart| placement(&chart.anchor, chart.edit_as.as_deref())),
+            Drawn::Control(_) => Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
+        }
     }
 
     fn drawing_put_placement(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1202,9 +1236,29 @@ impl WorkbookAutomation {
         };
         let id = match Self::drawn(target)? {
             Drawn::Shape(id) => id,
-            _ => return Err(AutoError::not_modelled(format!("{} of a chart or a Forms control", call.label()), SHAPES)),
+            Drawn::Chart(_) => return self.place_chart(target, call, edit_as),
+            Drawn::Control(_) => return Err(AutoError::not_modelled(format!("{} of a Forms control", call.label()), SHAPES)),
         };
         self.shape_command(target, call, ShapeChange::EditAs { id, edit_as })
+    }
+
+    /// How a chart follows its cells. One that stands by its first cell gets its second one, where it is now.
+    fn place_chart(&self, target: &ObjectRef, call: &Call<'_>, edit_as: Option<String>) -> Reply {
+        let (_, sheet, _) = Self::report_key(target)?;
+        let corners = self.read_host(target, |session, _, _| {
+            let part = Self::chart_token(target)?;
+            Ok(session.host().rectangle_anchor(sheet, Self::chart_rectangle(session, sheet, &part)?))
+        })?;
+        self.change_chart(target, call, |chart| {
+            match (&chart.anchor, edit_as.as_deref()) {
+                (ChartAnchor::TwoCell { .. }, _) => {}
+                (ChartAnchor::OneCell { .. }, Some("oneCell")) | (ChartAnchor::Absolute { .. }, Some("absolute")) => return Ok(()),
+                (ChartAnchor::OneCell { .. }, _) if chart.made => chart.anchor = corners,
+                _ => return Err(AutoError::not_modelled(format!("{} of a chart with this anchor", call.label()), SHAPES)),
+            }
+            chart.edit_as.clone_from(&edit_as);
+            Ok(())
+        })
     }
 
     /// The class of the drawing object a shape or control is, as `TypeName(Selection)` gives it.

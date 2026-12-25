@@ -189,6 +189,15 @@ pub enum ShapeChange {
         /// The replacement text formatting.
         body: Box<calc_doc_model::ShapeBody>,
     },
+    /// Whether the sheet's protection covers the object, and whether it prints with the sheet; `None` leaves it.
+    Follows {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// Covered by the protection.
+        locked: Option<bool>,
+        /// Printed.
+        prints: Option<bool>,
+    },
     /// Whether the shape moves and sizes with cells: `None` or `twoCell`, `oneCell` (moves only), `absolute` (neither).
     EditAs {
         /// The drawing object ID on this sheet.
@@ -1847,6 +1856,11 @@ pub(crate) fn prepare(
         }
         ShapeChange::Body { id, body } => {
             anywhere(&mut shapes, id)?.body = *body;
+        }
+        ShapeChange::Follows { id, locked, prints } => {
+            let index = find_editable(&shapes, id, true)?;
+            let shape = &mut shapes[index];
+            (shape.locked, shape.prints) = (locked.unwrap_or(shape.locked), prints.unwrap_or(shape.prints));
         }
         ShapeChange::EditAs { id, edit_as } => {
             let index = find_editable(&shapes, id, true)?;

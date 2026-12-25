@@ -80,6 +80,38 @@ impl SparkPlace {
     }
 }
 
+/// A part of a `CellFormat`. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SoughtPart {
+    /// The `CellFormat`.
+    Itself,
+    /// Its `Font`.
+    Font,
+    /// Its `Interior`.
+    Interior,
+    /// Its `Borders`.
+    Borders,
+    /// One `Border`, by its `XlBordersIndex`.
+    Border(i32),
+}
+
+/// The box of a note (`Comment.Shape`) or a part of it. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NotePart {
+    /// `Shape`.
+    Box,
+    /// `Shape.Fill`.
+    Fill,
+    /// `Shape.Fill.ForeColor`.
+    Colour,
+    /// `Shape.TextFrame`.
+    Frame,
+    /// `TextFrame.Characters`: the first character from zero and how many.
+    Characters(u32, u32),
+    /// Their `Font`.
+    Font(u32, u32),
+}
+
 /// What an object denotes. Workbook objects name session identities; they are resolved again on
 /// every call, so a structural edit or a closed workbook is seen, never a stale copy.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -202,6 +234,8 @@ pub enum ObjectKey {
         /// Which part.
         part: BookPart,
     },
+    /// `Application.FindFormat` (`false`) or `ReplaceFormat` (`true`), or a part of it. (dc-3zb90)
+    SoughtFormat(bool, SoughtPart),
     /// The application's WorksheetFunction object.
     WorksheetFunction,
     /// The application's MultiThreadedCalculation object.
@@ -439,6 +473,8 @@ pub enum SortPlace {
 pub enum ReportItem {
     /// The notes of the sheet. (dc-jiaqa)
     Comments,
+    /// The box of the note in that cell, or a part of it. (dc-3zb90)
+    Note(CellKey, NotePart),
     /// The color of the sheet's tab.
     Tab,
     /// How the sheet's rows and columns are grouped.
@@ -593,6 +629,10 @@ pub enum ReportItem {
     PageSetup,
     /// The `Pages` collection of the worksheet's `PageSetup` (dc-oxh8w.45).
     Pages,
+    /// `PageSetup.FirstPage` (`true`) or `EvenPage` (`false`). (dc-3zb90)
+    HeaderPage(bool),
+    /// One of the six header and footer texts of that page, counted from zero.
+    HeaderText(bool, u8),
     /// One page, identified by its one-based position in the worksheet's print plan.
     Page(u32),
     /// The worksheet's `HPageBreaks` (`true`) or `VPageBreaks` (`false`) collection.

@@ -72,13 +72,13 @@ fn rgb(color: &Option<String>) -> bool {
     color.as_ref().is_none_or(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn color_text(value: &AutoValue) -> Result<String, AutoError> {
+pub(super) fn color_text(value: &AutoValue) -> Result<String, AutoError> {
     let bgr = u32::try_from(geometry::integer(value)?).ok().filter(|bgr| *bgr <= 0xFF_FF_FF).ok_or_else(out_of_range)?;
     Ok(format!("{:02X}{:02X}{:02X}", bgr & 0xFF, (bgr >> 8) & 0xFF, bgr >> 16))
 }
 
 /// A color of the default palette by its number, as `RRGGBB`.
-fn palette_color(index: i64) -> Option<String> {
+pub(super) fn palette_color(index: i64) -> Option<String> {
     let color = calc_func::DEFAULT_PALETTE.get(usize::try_from(index - 1).ok()?)?;
     Some(color.trim_start_matches('#').to_ascii_uppercase())
 }
