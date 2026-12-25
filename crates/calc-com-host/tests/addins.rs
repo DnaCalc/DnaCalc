@@ -270,6 +270,13 @@ fn netoffice_samples_connect_show_their_ribbon_and_answer_its_buttons() {
         if !progid.contains(&only) {
             continue;
         }
+        // build.py's compiler keeps pictures in a form whose reader .NET looks for beside the program, not beside the add-in.
+        for library in std::fs::read_dir(PathBuf::from(file).parent().unwrap()).unwrap().map(|entry| entry.unwrap().path()) {
+            let name = library.file_name().unwrap().to_owned();
+            if name.to_string_lossy().starts_with("System.") {
+                std::fs::copy(&library, std::env::current_exe().unwrap().with_file_name(name)).unwrap();
+            }
+        }
         let _keys = Registered::new(progid, class, name, assembly, file, controls);
         let answers = Answers::new(true);
         let app = App::new();
