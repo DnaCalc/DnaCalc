@@ -24,9 +24,10 @@ public unsafe class DnaCalcEngine : DnaCalcFormulas
 public sealed unsafe class DnaCalcWorkbook
 {
     readonly DnaCalcEngine _engine;
-    internal readonly nint Handle;
+    nint _handle;
+    internal nint Handle => _engine.Own(_handle, "workbook");
 
-    internal DnaCalcWorkbook(DnaCalcEngine engine, nint handle) => (_engine, Handle) = (engine, handle);
+    internal DnaCalcWorkbook(DnaCalcEngine engine, nint handle) => (_engine, _handle) = (engine, handle);
 
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public object this[string address]
@@ -49,7 +50,12 @@ public sealed unsafe class DnaCalcWorkbook
     /// <summary>How the formula in a cell came to its value, part by part.</summary>
     public IReadOnlyList<DnaCalcFormulaStep> Steps(string cell) { string text = Formula(cell); _engine.Check(Native.dna_workbook_steps(Handle, cell, out Table* t)); return DnaCalcFormulas.Steps(text, t); }
     public void Save(string path) => _engine.Check(Native.dna_workbook_save(Handle, path));
-    public void Close() => Native.dna_workbook_close(Handle);
+    /// <summary>Closes the workbook without saving it. Closing the engine closes all of its workbooks.</summary>
+    public void Close()
+    {
+        if (_engine.Handle != 0 && _handle != 0) Native.dna_workbook_close(_handle);
+        _handle = 0;
+    }
 
     /// <summary>A member of Excel's object model by its name; object 0 is Application. The classes of
     /// Microsoft.Office.Interop.Excel in DnaCalc.Excel are made of this call.</summary>
@@ -61,5 +67,5 @@ public sealed unsafe class DnaCalcWorkbook
     }
 
     internal string Class(ulong target) { _engine.Check(Native.dna_class(Handle, target, out Table* t)); return (string)DnaCalcFunctions.Single(t)!; }
-    internal void Release(ulong target) => Native.dna_release(Handle, target);
+    internal void Release(ulong target) { if (_engine.Handle != 0 && _handle != 0) Native.dna_release(_handle, target); }
 }

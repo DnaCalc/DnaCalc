@@ -67,7 +67,15 @@ export class Functions {
             open = false;
         };
         dropped.register(thing, close, thing);
-        return { handle, close: () => (dropped.unregister(thing), close()) };
+        const what = name.startsWith("formula") ? "formula" : "workbook";
+        return {
+            get open() { return open && engine.#open; },
+            get handle() {
+                if (!open) throw new DnaCalcError(`the ${what} is closed`);
+                return handle;
+            },
+            close: () => (dropped.unregister(thing), close()),
+        };
     }
 
     /** Call a worksheet function by its name: `excel.fn("T.DIST", 1, 10, true)`. An argument left out is undefined. */
@@ -276,11 +284,10 @@ export class Workbook {
     }
     /** @internal */
     release(number) {
-        if (this.#own && number) this.engine.call((_, c) => c.dna_release(this.#own.handle, number));
+        if (this.#own.open && number) this.engine.call((_, c) => c.dna_release(this.#own.handle, number));
     }
     close() {
         this.#own.close();
-        this.#own = undefined;
     }
 }
 
