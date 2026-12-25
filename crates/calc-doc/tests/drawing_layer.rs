@@ -1758,6 +1758,7 @@ const LEGACY_CONTROLS: &[u8] = include_bytes!("fixtures/drawing/legacy-controls.
 
 /// Forms controls in the form Excel 2007 gives their legacy drawing: the shape's name in `id` (its identifier in
 /// `o:spid`), a caption broken over lines, and what each kind holds.
+/// Excel refuses a file whose comments part has a comment without its Note shape here.
 const LEGACY_2007: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
  <o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>
  <v:shape id="Run_x0020_it" o:spid="_x0000_s1025" type="#_x0000_t201" style='position:absolute;z-index:1' o:button="t">
@@ -1773,6 +1774,7 @@ const LEGACY_2007: &str = r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns
  <v:shape id="_x0000_s1028" type="#_x0000_t201" style='position:absolute'>
   <x:ClientData ObjectType="Drop"><x:Anchor>2, 0, 10, 0, 4, 0, 11, 0</x:Anchor><x:FmlaRange>$D$2:$D$5</x:FmlaRange><x:Sel>2</x:Sel><x:DropStyle>Combo</x:DropStyle><x:DropLines>8</x:DropLines></x:ClientData></v:shape>
  <v:shape id="_x0000_s1029" type="#_x0000_t75" style='position:absolute'><x:ClientData ObjectType="Pict"><x:Anchor>2, 0, 12, 0, 4, 0, 13, 0</x:Anchor></x:ClientData></v:shape>
+ <v:shape id="_x0000_s1030" type="#_x0000_t202" style='position:absolute;visibility:hidden'><x:ClientData ObjectType="Note"><x:Anchor>1, 15, 0, 2, 3, 15, 3, 16</x:Anchor><x:Row>0</x:Row><x:Column>0</x:Column></x:ClientData></v:shape>
 </xml>"##;
 
 /// dc-wgh7b: Excel 2007 and XlsxWriter state a Forms control only in the legacy drawing; it is read from there, and an
@@ -1831,6 +1833,7 @@ fn dc_wgh7b__controls_only_in_the_legacy_drawing_can_be_changed() {
     controls.push(added);
     let saved = save(&controls);
     assert_eq!(load(&saved).sheets()[0].shapes().controls, controls);
+    // Excel 16.0.20729 opens this file and has these five controls (25 December 2026).
     assert_eq!(stored_text(&saved, "xl/worksheets/sheet1.xml").matches("<control ").count(), 5);
     assert!(stored_text(&saved, "xl/drawings/vmlDrawing1.vml").contains("ObjectType=\"Pict\""));
 
