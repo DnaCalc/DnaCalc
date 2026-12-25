@@ -36,6 +36,7 @@ mod carrier;
 mod desktop_look;
 #[cfg(any(windows, feature = "window", test))]
 mod journal;
+mod macro_editing;
 mod file_import;
 mod origin;
 #[cfg(any(windows, feature = "window"))]
@@ -317,6 +318,7 @@ usage: dna-calc [workbook] [options]
                       What it can do changes from version to version
   --size <w>x<h>      the size of the window
   --debug-vba         let an IDE debug the workbook's macros
+  --edit-macros       write the workbook's macros to a folder for a code editor, and take its edits into the workbook
   --version, --help";
 
 fn main() -> std::process::ExitCode {

@@ -466,6 +466,68 @@ pub fn take_debugger_edit(
     Ok(())
 }
 
+/// Writes the workbook's VBA project as it now stands to a new folder for an editor
+/// ([`calc_vba::OfficeProject::export_folder`]). `None`: the workbook has no project. Nothing is
+/// compiled or run.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn export_file_project(
+    host: &HostState,
+    folder: &std::path::Path,
+) -> Result<Option<std::path::PathBuf>, FileProjectError> {
+    read_file_project(host, calc_vba::read_office_project)?
+        .map(|(project, _)| project.export_folder(folder).map_err(FileProjectError::Project))
+        .transpose()
+}
+
+/// Takes the text an editor gives a module's exported file ([`export_file_project`]) into the
+/// workbook's VBA project, as [`take_debugger_edit`] takes the module's code. The lines above the
+/// code that only the file has (`VERSION`, a form's design) and the `Attribute` lines are left out:
+/// the module keeps its own.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn take_editor_text(
+    session: &mut calc_host::HostSession,
+    name: &str,
+    text: &str,
+) -> Result<(), FileProjectError> {
+    let is = |line: &str, word: &str| line.trim_start().get(..word.len()).is_some_and(|start| start.eq_ignore_ascii_case(word));
+    let code = if is(text, "VERSION ") {
+        let mut at = 0;
+        for line in text.split_inclusive('\n') {
+            if is(line, "Attribute VB_") {
+                break;
+            }
+            at += line.len();
+        }
+        if at == text.len() {
+            return Err(FileProjectError::Project(format!("the file of {name} has no Attribute VB_Name line")));
+        }
+        &text[at..]
+    } else {
+        text
+    };
+    take_debugger_edit(session, name, &calc_vba::debug::module_code(code))
+}
+
+/// Takes the project in a folder that [`export_file_project`] wrote, as its files now are, into the
+/// workbook in place of its own: an editor added, renamed or removed a module. Nothing is compiled
+/// or run.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn take_project_folder(
+    session: &mut calc_host::HostSession,
+    basproj: &std::path::Path,
+) -> Result<(), FileProjectError> {
+    let Some((project, _)) = read_file_project(session.host(), calc_vba::read_office_project)? else {
+        return Err(FileProjectError::Project("the workbook has no VBA project".to_owned()));
+    };
+    let changed = project
+        .read_folder(basproj)
+        .and_then(|changed| changed.to_blob())
+        .map_err(FileProjectError::Project)?;
+    session.set_vba_project(changed);
+    session.keep_controls();
+    Ok(())
+}
+
 /// Read the named VBA module for review without preparing or executing the project.
 pub fn file_module_source(host: &HostState, name: &str) -> Result<Option<String>, FileProjectError> {
     Ok(read_file_project(host, calc_vba::read_office_project)?.and_then(|(project, _)| {

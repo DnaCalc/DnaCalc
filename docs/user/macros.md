@@ -83,6 +83,31 @@ dnacalc run book.xlsm --macro Module1.Report --macro-level guarded
 
 `dna-calc` is the app with a window, on Linux. `dnacalc` is the program for scripts.
 
+## Edit macros in a code editor
+
+DNA Calc has no code editor of its own. It can hand the macros of an open workbook to the editor you like, and take your edits back into the
+workbook while it is open. This is off until you ask for it, when you start the app:
+
+```sh
+dna-calc --edit-macros --open book.xlsm
+```
+
+The app then prints the folder where it wrote the macros: a project file (`.basproj`) and a file for each module. Open that folder in your
+editor.
+
+- **Your edits come into the workbook when you save a file in the editor.** With an editor connected to CalcVBA they come as you type.
+  [VBA in the editor of your choice](https://github.com/DnaCalc/CalcVBA/blob/master/docs/reference/EDITORS.md) says how to connect one. You then
+  also see errors, get completion, and can set breakpoints. The program `calcvba-service` must stand beside `dna-calc`, or the environment
+  variable `CALCVBA_SERVICE` must name it.
+- **The workbook's file changes when you save the workbook**, not before. The folder goes away when you close the workbook. Files you put
+  there yourself go with it.
+- **Editing does not turn macros on.** If the workbook's macros run already, the edited ones take their place, and their variables start
+  empty again, as after a reset in Excel's VBA editor. If they are off, they stay off.
+- **To add, rename or remove a module**, change its file and the project file, and save the project file last.
+- A project locked with a password for viewing is not written out.
+
+Add `--debug-vba` to let the editor stop in the running macros.
+
 ## What a macro can do at Guarded
 
 | A macro tries to | Guarded |

@@ -36,6 +36,8 @@ calc-object-model = { path = "../calc-object-model" }
 calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "234017553dd312421b185315f38c3b2a35aed4df", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The project as a folder of source files, for a code editor (`OfficeProject::export_folder`).
+calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "234017553dd312421b185315f38c3b2a35aed4df", default-features = false, features = ["files"] }
 calcvba-bind = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "234017553dd312421b185315f38c3b2a35aed4df" }
 calcvba-engine = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "234017553dd312421b185315f38c3b2a35aed4df" }
 calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "234017553dd312421b185315f38c3b2a35aed4df", default-features = false, features = ["jit"] }

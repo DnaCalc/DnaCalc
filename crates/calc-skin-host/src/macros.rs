@@ -863,6 +863,52 @@ impl SkinHost {
         Ok(())
     }
 
+    /// Writes the workbook's VBA project as it now stands to the new folder `folder`, for an editor:
+    /// its `.basproj` file, or `None` without a project. It reads the project only, so it needs no
+    /// permission to run macros.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn export_macros(&self, folder: &std::path::Path) -> Result<Option<std::path::PathBuf>, String> {
+        let state = self.state.try_borrow().map_err(|_| "The workbook is busy".to_owned())?;
+        let held = state.session();
+        calc_host_vba::export_file_project(held.host(), folder).map_err(|why| why.to_string())
+    }
+
+    /// Takes the text an editor gives a module's file in the folder [`Self::export_macros`] wrote
+    /// into the workbook's VBA project (`calc_host_vba::take_editor_text`). The workbook has changes
+    /// to save; the running macros are the old ones until [`Self::restart_macros`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn take_macro_text(&self, module: &str, text: &str) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        calc_host_vba::take_editor_text(&mut state.session_mut(), module, text).map_err(|why| why.to_string())?;
+        state.macros.edited = true;
+        Ok(())
+    }
+
+    /// Takes the whole project in that folder, by its `.basproj` file, after an editor changed which
+    /// modules it has (`calc_host_vba::take_project_folder`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn take_macro_folder(&self, basproj: &std::path::Path) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        calc_host_vba::take_project_folder(&mut state.session_mut(), basproj).map_err(|why| why.to_string())?;
+        state.macros.edited = true;
+        Ok(())
+    }
+
+    /// After an editor's edits ([`Self::take_macro_text`]): the project is compiled again and
+    /// installed, when the person let the file's macros run. It gives no permission itself. As after
+    /// the VBE's Reset, module-level and Static variables start empty; no event is raised and
+    /// nothing recalculates. Not while debugging, where the debugger takes edits.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn restart_macros(&self) -> Result<(), String> {
+        let mut state = self.state.try_borrow_mut().map_err(|_| "The workbook is busy".to_owned())?;
+        if state.macros.debugging || !state.macros.installed {
+            return Ok(());
+        }
+        let grant = state.macros.grant.clone().ok_or("the project has no grant")?;
+        let project = state.prepare_file_project(&grant, false)?;
+        state.replace_file_project(project)
+    }
+
     /// The file's project, when one runs: the program asks it where VBA stopped.
     pub fn running_project(&self) -> Option<RunningProject> {
         let state = self.state.try_borrow().ok()?;
