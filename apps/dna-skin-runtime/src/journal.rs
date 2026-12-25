@@ -200,6 +200,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         // These leave the workbook as it is.
         Operation::SetMacroSecurity(_)
         | Operation::SetWindowsCompatibility { .. }
+        | Operation::SwitchWorkbook { .. }
         | Operation::SetProcessor(_)
         | Operation::SetTableTyping(_)
         | Operation::Propose(_)
@@ -415,6 +416,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::SetMacroSecurity(_) => "Macro security",
         Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } => "Enable file macros",
         Operation::SetWindowsCompatibility { .. } => "Windows compatibility",
+        Operation::SwitchWorkbook { .. } => "Switch Windows",
         Operation::RunMacro { .. } => "Macro run",
         Operation::ControlInput { .. } | Operation::UseObject { .. } => "Control",
         Operation::RestoreCheckpoint { .. } => "Restore workbook",

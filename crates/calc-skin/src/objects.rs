@@ -194,7 +194,7 @@ pub enum DrawingKind {
     Picture,
     Connector,
     Group,
-    /// Buttons that filter a table ([`DrawingObject::slicer`]). New in 1.80.
+    /// Buttons that filter a table ([`DrawingObject::slicer`]). New in 1.81.
     Slicer,
 }
 
@@ -284,7 +284,7 @@ pub struct DrawingObject {
     /// An ActiveX control that works: the file's macros are on. New in 1.61.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<Box<LiveControl>>,
-    /// What a slicer shows. New in 1.80.
+    /// What a slicer shows. New in 1.81.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slicer: Option<Box<SlicerObject>>,
 }

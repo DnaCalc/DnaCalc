@@ -4602,6 +4602,15 @@
   "CircularReferences": {
    "kind": "menu"
   },
+  "WindowSwitchWindowsMenuExcel": {
+   "kind": "menu"
+  },
+  "dna:switch-window": {
+   "kind": "button",
+   "label": "This workbook",
+   "command": "shell.switch-window",
+   "args": ""
+  },
   "dna:circular-reference": {
    "kind": "button",
    "label": "No Circular References",
@@ -6779,6 +6788,16 @@
          "key": "w-f-c",
          "ref": "FreezeFirstColumn",
          "keytip": "C"
+        }
+       ]
+      },
+      {
+       "key": "TabView.GroupWindow.WindowSwitchWindowsMenuExcel",
+       "ref": "WindowSwitchWindowsMenuExcel",
+       "children": [
+        {
+         "key": "TabView.GroupWindow.WindowSwitchWindowsMenuExcel.Workbook",
+         "ref": "dna:switch-window"
         }
        ]
       }

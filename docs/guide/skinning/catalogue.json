@@ -948,6 +948,7 @@
     {"args":null,"chords":[{"chord":"Alt+Q","layer":"safety"}],"does":"Opens or closes the search box for commands and cells.","id":"shell.search","idMso":["TellMe"],"label":"Search commands and cells"},
     {"args":null,"does":"Shows or hides the formula bar.","enabled_when":"!editing","id":"shell.show-formula-bar","idMso":["ViewFormulaBar"],"label":"Show or hide the Formula Bar","state_binding":"formula-bar"},
     {"args":null,"chords":[{"chord":"Ctrl+Shift+F1","layer":"view"}],"does":"Hides the title row, the ribbon and the status bar, or shows them again.","id":"shell.small-form","label":"Show or hide the ribbon and the bars"},
+    {"args":{"type":"string"},"does":"Shows another open workbook in the window. The argument is the workbook's identity, which the menu View, Switch Windows gives.","enabled_when":"block:grid && block:grid && mode:ready","id":"shell.switch-window","label":"Switch Windows"},
     {"args":{"type":"string"},"does":"Shows or hides one bar of the view on show: a toolbar by its id, or formula-bar, status-bar or ribbon. A hidden bar is back in a new window.","id":"shell.toggle-bar","label":"Show or hide a bar of this view"},
     {"args":null,"chords":[{"chord":"Ctrl+Shift+U","layer":"shell"}],"does":"Makes the formula bar tall, or one line again.","id":"shell.toggle-formula-bar","label":"Expand or collapse the Formula Bar"},
     {"args":null,"chords":[{"chord":"Ctrl+F1","layer":"shell","when":"!editing"}],"does":"Folds the ribbon to its tabs, or shows it whole again.","enabled_when":"!editing","id":"shell.toggle-ribbon","label":"Collapse or expand the Ribbon"},
@@ -991,7 +992,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.80",
+  "contract": "1.81",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},
