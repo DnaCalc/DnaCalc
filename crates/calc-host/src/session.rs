@@ -3340,6 +3340,7 @@ impl HostSession {
                 cells: count,
             }));
         }
+        let program = matches!(entry, CellEntry::Program { .. });
         let mut edits = Vec::new();
         let mut seen = BTreeSet::new();
         // Ctrl+Enter targets each merged cell once. Exclude covered addresses
@@ -3471,6 +3472,10 @@ impl HostSession {
                 _ => None,
             })
             .collect();
+        // Excel's rules are for what a person enters; a macro writes what it likes.
+        if program {
+            return Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits, route });
+        }
         for (_, failure) in self.host.check_entries(&entries, &[]) {
             if failure.style == crate::validation::ErrorStyle::Stop {
                 return Err(IntentError::Validation(failure));

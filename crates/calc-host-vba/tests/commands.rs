@@ -164,7 +164,23 @@ fn try_placed_sources(
             ("ThisWorkbook", ""),
         ],
     );
-    let mut session = opened(&bytes);
+    attached(placement, &bytes, policy, backend)
+}
+
+/// The module in a new workbook of one empty sheet.
+fn in_a_new_book(module: &str, backend: calc_vba::Backend) -> (HostSession, Rc<calc_host_vba::WorkbookEvents>) {
+    let source = calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: module };
+    let bytes = calc_doc::source_vba_package(&[source]).unwrap();
+    attached(&calc_host_vba::Placement::thread_default(), &bytes, calc_macro_security::VbaPolicy::Guarded, backend).unwrap()
+}
+
+fn attached(
+    placement: &calc_host_vba::Placement,
+    bytes: &[u8],
+    policy: calc_macro_security::VbaPolicy,
+    backend: calc_vba::Backend,
+) -> Result<(HostSession, Rc<calc_host_vba::WorkbookEvents>), String> {
+    let mut session = opened(bytes);
     let grant = calc_host_vba::ProjectGrant::trust_all("test", policy);
     let owner = calc_host_vba::prepare_file_project_with_events(
         placement,
@@ -664,6 +680,106 @@ fn a_sub_mutates_the_workbook_and_a_function_returns() {
         assert_eq!(add.outcome, Outcome::Success(ProcedureResult::Number(42.0)), "{add:?}");
         assert_eq!(add.entry, "Module1.Add2");
         assert_eq!(owner.invocations().len(), 2);
+    }
+}
+
+/// The names that Excel makes itself, such as the print area, are used without the prefix that they have in a file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_finds_the_names_that_excel_makes() {
+    let module = "Public Function Found() As String\n\
+        ActiveSheet.PageSetup.PrintArea = \"$A$1:$B$2,$D$4:$D$5\"\n\
+        Found = Range(\"Print_Area\").Address & \" \" & ActiveSheet.Range(\"Sheet1!print_area\").Areas.Count & \" \" & _\n\
+         ActiveSheet.Names(\"Print_Area\").Name & \" \" & ActiveWorkbook.Names(\"Sheet1!Print_Area\").RefersTo\n\
+        End Function\n";
+    for backend in backends() {
+        let (mut session, owner) = in_a_new_book(module, backend);
+        let found = owner.run_procedure(&mut session, "Found", &[]);
+        let expected = "$A$1:$B$2,$D$4:$D$5 2 Sheet1!Print_Area =Sheet1!$A$1:$B$2,Sheet1!$D$4:$D$5";
+        assert_eq!(found.outcome, Outcome::Success(ProcedureResult::Text(expected.into())), "{found:?}");
+    }
+}
+
+/// A macro deletes and inserts cells beside a validation rule, and a rule that reads the moved cells follows them, as in
+/// Excel (16.0.20729, ExcelQuestions4 DeleteWithRules).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_moves_cells_beside_a_rule() {
+    let module = "Public Function Moves() As String\n\
+        Range(\"A1\").Value = 1: Range(\"A2\").Value = 2: Range(\"A3\").Value = 3\n\
+        Range(\"F1\").Validation.Add 3, 1, 1, \"=$H$1:$H$2\"\n\
+        Range(\"A1:B1\").Delete -4162\n Range(\"A2\").Insert -4121\n\
+        Moves = Range(\"A1\").Value & Range(\"A2\").Value & Range(\"A3\").Value & Range(\"F1\").Validation.Formula1\n\
+        End Function\n\
+        Public Function Follows() As String\n Range(\"F1\").Validation.Delete\n\
+        Range(\"F1\").Validation.Add 3, 1, 1, \"=$A$2:$A$3\"\n Range(\"A1\").Delete -4162\n\
+        Follows = Range(\"F1\").Validation.Formula1\nEnd Function\n";
+    for backend in backends() {
+        let (mut session, owner) = in_a_new_book(module, backend);
+        let moves = owner.run_procedure(&mut session, "Moves", &[]);
+        assert_eq!(moves.outcome, Outcome::Success(ProcedureResult::Text("23=$H$1:$H$2".into())), "{moves:?}");
+        let follows = owner.run_procedure(&mut session, "Follows", &[]);
+        assert_eq!(follows.outcome, Outcome::Success(ProcedureResult::Text("=$A$1:$A$2".into())), "{follows:?}");
+    }
+}
+
+/// `Range(cell, cell.End(xlDown))` reaches the last row where nothing stands under the cell. Copying it works, and one
+/// cell is not taken for a whole column.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_copies_down_to_the_last_row() {
+    let module = "Public Function Down() As String\n\
+        Range(\"A2\").Value = 8: Range(\"D4\").Value = 1: Range(\"E3\").Value = 1\n\
+        Range(Range(\"A2\"), Range(\"A2\").End(-4121)).Copy Range(\"D2\")\n\
+        Range(Range(\"A2\"), Range(\"A2\").End(-4121)).Copy\n Range(\"E2\").PasteSpecial -4163\n\
+        Down = Range(\"D2\").Value & Range(\"D4\").Value & Range(\"E2\").Value & Range(\"E3\").Value\n\
+        On Error Resume Next\n Columns(1).Copy Range(\"F2\")\n Down = Down & \" \" & Err.Number & Range(\"F3\").Value\n\
+        End Function\n\
+        Public Sub Fill()\n Range(\"A2\").Copy Columns(3)\nEnd Sub\n";
+    for backend in backends() {
+        let (mut session, owner) = in_a_new_book(module, backend);
+        let down = owner.run_procedure(&mut session, "Down", &[]);
+        assert_eq!(down.outcome, Outcome::Success(ProcedureResult::Text("88 1004".into())), "{down:?}");
+        assert!(matches!(owner.run_procedure(&mut session, "Fill", &[]).outcome, Outcome::Refused { .. }));
+        assert!(cell(&session, 1, 3).is_none());
+    }
+}
+
+/// A colour given as text, as published workbooks do behind their buttons.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_gives_a_colour_as_text() {
+    let module = "Public Function Paint() As String\n Range(\"A1\").Interior.Color = \"16777215\"\n\
+        Range(\"A1\").Font.Color = \"255\"\n Paint = Range(\"A1\").Interior.Color & \" \" & Range(\"A1\").Font.Color\n\
+        End Function\n";
+    for backend in backends() {
+        let (mut session, owner) = in_a_new_book(module, backend);
+        let paint = owner.run_procedure(&mut session, "Paint", &[]);
+        assert_eq!(paint.outcome, Outcome::Success(ProcedureResult::Text("16777215 255".into())), "{paint:?}");
+    }
+}
+
+/// Data validation is for what a person types: a macro writes past it. `End` stops a macro without a failure.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_writes_past_validation_and_may_end_itself() {
+    let module = "Public Function Two() As Double\n Two = 2\nEnd Function\n\
+        Public Sub Rules()\n Range(\"C1\").Formula = \"=Two()\"\n\
+         Range(\"A1\").Validation.Add 7, 1, , \"=A1<$B$1\"\n Range(\"B1\").Value = 10\nEnd Sub\n\
+        Public Sub Break()\n Range(\"A1\").Value = 99\n Range(\"A1\").Formula = \"=B1*2\"\n Quit\nEnd Sub\n\
+        Private Sub Quit()\n End\nEnd Sub\n";
+    for backend in backends() {
+        let (mut session, owner) = in_a_new_book(module, backend);
+        for macro_name in ["Rules", "Break"] {
+            let record = owner.run_procedure(&mut session, macro_name, &[]);
+            assert_eq!(record.outcome, Outcome::Success(ProcedureResult::Empty), "{macro_name}: {record:?}");
+        }
+        assert!(matches!(cell(&session, 1, 1), Some(calc_host::CellInput::Formula(_))));
+        let sheet = session.host().sheets()[0].id();
+        let at = calc_host::value::CellKey::new(sheet, 1, 1).unwrap();
+        let mut typed = |text: &str| session.dispatch(calc_host::SkinIntent::EnterCell { at, text: text.into() }).accepted();
+        assert!(!typed("99"));
+        assert!(typed("9"));
     }
 }
 
