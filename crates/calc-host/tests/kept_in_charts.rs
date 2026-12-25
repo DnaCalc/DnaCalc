@@ -608,3 +608,39 @@ fn a_line_treats_na_as_an_empty_cell() {
         assert_eq!(points(shown, "0", ""), points(shown, "1", ""));
     }
 }
+
+/// The saved points of a chart are those that show, numbered anew, with the values of now, as Excel 16.0.20625 writes them
+/// (25 December 2026). A chart whose cells did not change stays as it was, byte for byte.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_saved_chart_holds_the_points_that_show() {
+    let mut book = open(CHARTS);
+    let points = |bytes: &[u8]| {
+        let text = part_text(bytes, CHART);
+        ["c:cat>", "c:val>"].map(|name| {
+            let held = text.split(name).nth(1).unwrap();
+            let count = held.split("<c:ptCount val=\"").nth(1).unwrap().split('"').next().unwrap().to_owned();
+            let points = held.split("<c:pt idx=\"").skip(1).map(|point| {
+                let value = point.split("<c:v>").nth(1).unwrap().split('<').next().unwrap();
+                format!("{}={value}", point.split('"').next().unwrap())
+            });
+            format!("{count}: {}", points.collect::<Vec<_>>().join(" "))
+        })
+    };
+    let first = points(CHARTS);
+    enter(&mut book, 20, 20, "1");
+    assert_eq!(part_text(&saved(&mut book), CHART), part_text(CHARTS, CHART));
+    let hide = |book: &mut HostSession, hidden: bool| {
+        let format = calc_doc_model::AxisFormat::default().with_hidden(hidden);
+        let edit = calc_host::AxisFormatEdit::new(sheet(book), Axis::Rows, 3, format).unwrap();
+        act(book, SkinIntent::Edit { edits: vec![calc_host::CellEdit::AxisFormat(edit)] });
+    };
+    hide(&mut book, true);
+    assert_eq!(points(&saved(&mut book)), ["5: 0=Jan 1=Mar 2=Apr 3=May 4=Jun", "5: 0=12 1=9 2=22 3=15 4=27"]);
+    hide(&mut book, false);
+    assert_eq!(points(&saved(&mut book)), first);
+    enter(&mut book, 3, 2, "=NA()");
+    enter(&mut book, 4, 2, "=40+2");
+    insert_row(&mut book, 2);
+    assert_eq!(points(&saved(&mut book)), ["6: 0=Jan 1=Feb 2=Mar 3=Apr 4=May 5=Jun", "6: 0=12 1=#N/A 2=42 3=22 4=15 5=27"]);
+}

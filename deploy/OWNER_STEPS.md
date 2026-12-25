@@ -147,3 +147,56 @@ First time only: `sudo install -d -o koderbot -g koderbot -m 755 /srv/handbook-s
 back up the Caddyfile and `/etc/caddy/dnacalc`, `sudo install -m 644 handbook.caddy
 /etc/caddy/dnacalc/`, validate and reload as in section 1. Rollback: point `current` at `previous`
 the same way; no reload.
+
+## 5. Reports from people who use DNA Calc (dnacalc.com/feedback)
+
+`deploy/feedback` is a small program without dependencies. Caddy passes `POST /feedback` on to it, and it adds each report to
+`/var/lib/dnacalc-feedback/<day>.jsonl`: the text the person saw, and the time. It stores no network address. Until it runs, the
+box in DNA Calc says that the report was not taken and gives the person their words back.
+
+First time, and again when `deploy/feedback` changes, in a fresh clone on dna-koderbot:
+
+```text
+  cargo test --manifest-path deploy/feedback/Cargo.toml
+  cargo build --release --manifest-path deploy/feedback/Cargo.toml
+  sudo install -m 755 deploy/feedback/target/release/dnacalc-feedback /usr/local/bin/
+  sudo install -m 644 deploy/host/dnacalc-feedback.service /etc/systemd/system/
+  sudo systemctl daemon-reload && sudo systemctl enable dnacalc-feedback && sudo systemctl restart dnacalc-feedback
+  # Then the route, as in section 1: back up, install sites.caddy, validate, reload.
+  curl -sS https://dnacalc.com/feedback -H 'Content-Type: text/plain' --data 'A test from the owner'   # says: received
+  sudo sh -c 'cat /var/lib/dnacalc-feedback/*.jsonl'                                                  # the reports
+```
+
+Some reports hold an email address, so the folder is readable by root only; do not copy it into a repository. To stop taking reports: `sudo systemctl disable --now dnacalc-feedback`.
+
+**Before dnacalc.com goes behind Cloudflare's proxy** (needs the owner's yes, together with switching the proxy on): install the
+`sites.caddy` that has the `@cloudflare` lines, as in section 1. Without them the receiver takes everybody who comes through one
+Cloudflare address for one sender, and stops them all after 10 reports in an hour. It does no harm while the proxy is off, and the
+receiver itself does not change.
+
+- First compare the addresses in `sites.caddy` with https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6. If
+  Cloudflare has added some, add them, or its visitors from there count as one again.
+- After switching, send one test report as above. It should say `received`.
+
+**When a person asks to have a report deleted.** The About page promises it, and tells them to ask through the same box with the day and
+a few words of the report, or their email address. So look for such requests whenever you read the reports. On dna-koderbot:
+
+```text
+  sudo grep -rniF -- '<their words or address>' /var/lib/dnacalc-feedback/      # file:line:report, their request too
+  sudo systemctl stop dnacalc-feedback                                         # so that no report comes in meanwhile
+  sudo sed -i '<line>d' /var/lib/dnacalc-feedback/<day>.jsonl                   # last line first, when there are several
+  sudo systemctl start dnacalc-feedback
+  sudo grep -rniF -- '<their words or address>' /var/lib/dnacalc-feedback/      # nothing left
+```
+
+Delete the request as well, and only what clearly fits it: if it could mean several reports and there is an address, ask. Then the copies:
+
+- The receiver makes none, and neither its log nor Caddy's configuration for it holds a report's text.
+- Keep it so: whoever copies a report elsewhere (an issue, a note, a backup, the tracker) copies it without the email address and with the
+  time it was received, so that it can be found by that time. Search those places for the time, and delete the text there too.
+- The hosting company very probably copies the whole disk each evening at about 19:10 SAST (seen in the host's log on 2026-12-25, not
+  confirmed). Those copies expire by themselves; the owner can see in the company's control panel how long they are kept. After a
+  restore from one, delete again what was deleted since.
+- A snapshot of the disk made by hand stays until somebody deletes it. Look for one in the control panel, and delete it when it is no
+  longer needed.
+- If a reply was sent, delete the mail that quotes the report.

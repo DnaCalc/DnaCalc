@@ -23814,7 +23814,9 @@ fn dc_971p_41__chart_parts_and_unrendered_plot_xml_survive_ordinary_edits() {
             "xl/charts/chart6.xml",
             "xl/drawings/drawing1.xml",
         ] {
-            assert_eq!(part_text(&bytes, part), part_text(&saved, part), "{part}");
+            // Only the saved points of the changed cell and of its total differ, as in Excel.
+            let point = |value: &str| format!(r#"<c:pt idx="0"><c:v>{value}</c:v></c:pt>"#);
+            assert_eq!(part_text(&bytes, part).replace(&point("12"), &point("40")).replace(&point("20"), &point("48")), part_text(&saved, part), "{part}");
         }
         let mut reopened = session(&saved);
         assert!(reopened.dispatch(SkinIntent::Recalculate).accepted());

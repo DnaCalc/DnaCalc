@@ -2001,6 +2001,13 @@ pub(super) fn plan(
             &mut out,
         )?;
     }
+    let caches = super::chart::cache::CacheSource { model, values: values.as_deref() };
+    let filled = |at: CellKey| {
+        spills.values().any(|area| area.contains(at))
+            || model.definitions().arrays().any(|array| array.area().contains(at))
+            || model.definitions().data_table_containing(at).is_some()
+    };
+    super::chart::refresh(package, model, &mut out, &caches, &filled)?;
     Ok(out)
 }
 
