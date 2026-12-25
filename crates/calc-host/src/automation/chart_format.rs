@@ -103,6 +103,9 @@ impl WorkbookAutomation {
     /// The `Border` that is the same outline as a `Format.Line`.
     fn line_border(target: &ObjectRef) -> Result<ObjectRef, AutoError> {
         let (part, (workbook, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
+        if Self::element_of(target).is_some() && Self::chart_paint_of(target).is_none() {
+            return Ok(target.clone());
+        }
         let item = match Self::chart_paint_of(target) {
             Some((Paint::Series(key), _)) => ReportItem::SeriesBorder(part, key),
             Some((paint @ (Paint::Area | Paint::Plot), _)) => ReportItem::ChartBorder(part, paint == Paint::Plot),
@@ -129,6 +132,14 @@ impl WorkbookAutomation {
                 (Some(width), _) => Ok(AutoValue::R4((f64::from(width) / 12700.) as f32)),
                 (None, Some(true)) => Ok(AutoValue::R4(3.)),
                 (None, Some(false)) => Ok(AutoValue::R4(i32::MIN as f32)),
+                (None, None) if Self::element_of(target).is_some() && Self::chart_paint_of(target).is_none() => {
+                    // The theme's line, where the part of the chart states none.
+                    let part = Self::chart_token(target)?;
+                    let pixels = self.read_host(target, |session, sheet, _| {
+                        Ok(session.host().chart_view_by_part(sheet, &part, true).map_or(1., |view| view.defaults.grid_width))
+                    })?;
+                    Ok(AutoValue::R4((pixels * 0.75) as f32))
+                }
                 (None, None) => Err(unstated()),
             },
             "RGB" => match border.color.as_deref().and_then(bgr) {
@@ -440,6 +451,7 @@ impl WorkbookAutomation {
     /// The outline a `Border` object of a chart denotes, as the file states it.
     fn border_state(&self, target: &ObjectRef) -> Result<calc_doc_model::ChartBorder, AutoError> {
         match &target.key {
+            ObjectKey::Report { item: ReportItem::ChartElement(..), .. } => self.element_border(target),
             ObjectKey::Report {
                 item: ReportItem::ChartBorder(_, plot),
                 ..
@@ -616,6 +628,9 @@ impl WorkbookAutomation {
 
     /// Gives the outline a `Border` object of a chart denotes this look.
     fn put_border(&self, target: &ObjectRef, call: &Call<'_>, border: calc_doc_model::ChartBorder) -> Reply {
+        if matches!(target.key, ObjectKey::Report { item: ReportItem::ChartElement(..), .. }) {
+            return self.put_element_border(target, call, border);
+        }
         let part = Self::chart_token(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
         if matches!(

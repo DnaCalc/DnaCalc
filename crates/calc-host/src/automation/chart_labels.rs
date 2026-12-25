@@ -122,8 +122,15 @@ impl WorkbookAutomation {
     /// `Series.ApplyDataLabels(Type)`: xlDataLabelsShowNone (-4142), ShowValue (2, the default), ShowPercent (3),
     /// ShowLabel (4: the category name), ShowLabelAndPercent (5). Bubble sizes (6) and any other number are 1004.
     pub(super) fn series_apply_labels(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if call.args.len() > 1 {
+        if call.args.len() > 10 {
             return Err(geometry::bad_count());
+        }
+        let said = |at: usize| if call.arg(at).is_missing() { Ok(None) } else { geometry::boolean(call.arg(at)).map(Some) };
+        // LegendKey and ShowBubbleSize; AutoText and HasLeaderLines change nothing that is held here.
+        for at in [1, 8] {
+            if said(at)? == Some(true) {
+                return Err(AutoError::not_modelled(format!("{} with a legend key or bubble sizes", call.label()), POINTS));
+            }
         }
         let kind = if call.arg(0).is_missing() {
             2
@@ -161,10 +168,18 @@ impl WorkbookAutomation {
                 ));
             }
         }
+        for (at, part) in [(4, &mut next.series), (5, &mut next.category), (6, &mut next.value), (7, &mut next.percent)] {
+            if let Some(shown) = said(at)? {
+                *part = shown;
+            }
+        }
         if let Some(old) = labels.as_ref() {
             next.position = old.position.clone();
             next.separator = old.separator.clone();
             next.text = old.text.clone();
+        }
+        if let Some(separator) = call.arg(9).as_text() {
+            next.separator = Some(separator);
         }
         self.labels_command(target, call, Some(next))
     }

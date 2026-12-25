@@ -482,7 +482,36 @@ Excel 16.0.20729 answered 46 questions on 25 December 2026; its answers are the 
   calculation with nothing left to calculate, so in the other modes our events are as before.
 - Deleting the active sheet raises the events of leaving it first, and `Sheets.Add` with a count puts each new sheet in
   front. A save that a handler cancels raises no error.
-- Not built: `Legend.LegendEntries`. A deleted entry keeps its number when the series move.
+- A deleted legend entry keeps its number when the series move.
+
+## 10h. Titles, axes and legends (dc-3zb90)
+
+A part of a chart is held by `ReportItem::ChartElement`: the part, and its side (itself, fill, line or letters). Its
+`Font`, `Characters`, `Interior`, `Border` and `Format` answer in one place, `chart_element_member` in
+`automation/chart_elements.rs`, before the handlers, because their classes serve cells and shapes too. The members of an
+axis are in `automation/axis_details.rs`.
+
+- Reads answer what is drawn (`ChartView`): a color of the theme is its RGB. A write changes the chart's model; the package
+  writer (`save/chart/details.rs`) writes the elements that changed and leaves the rest of the part as it was.
+- `Crosses` and `CrossesAt` of one axis say where the other one crosses it. The file has them at the other axis, as it has
+  `AxisBetweenCategories`.
+- An axis of the second group has the number of its kind and ten more. `For Each` over `Chart.Axes` goes through the first
+  group and then the second.
+- `ChartTitle.Text = "=Sheet1!R1C1"`, which Excel's recorder writes, links the title to the cell, as `Formula` does. A text
+  that names no cell stays a text.
+- `ChartArea.Font` is the font of every text of the chart: a put replaces what the parts said themselves.
+- Taking a title or a legend away forgets its looks. A deleted legend entry stays deleted until then.
+- `ChartType` can be put before the chart has any cells, for every kind.
+- `Select` of a part selects its chart, and `Selection` answers the part.
+- `Chart.DisplayBlanksAs`, the data table and `ApplyDataLabels` for every series are in `automation/chart_more.rs`. A chart
+  sheet is deleted, moved and counted as the sheet it is; an embedded chart gives an error for those.
+- Refused: the looks of some letters of a title only, an axis title that shows a cell, titles and legends moved by hand
+  (`Left`, `Top`, `Width`, `Height`), the font of one legend entry, `LegendKey`, `xlVertical`, shadows, pictures and
+  gradients behind texts, and `CategoryType` that would make the other kind of axis.
+
+The answers follow Microsoft's documentation and what a chart of Excel's draws (fixture `chart_elements.txt`). Excel has not
+been asked yet. The questions are in `TitleAxisQuestions.bas`. Guesses: the names of the parts, the words of a display
+unit's label, `CrossesAt` of a category axis at its end, and the automatic `TickLabelSpacing`.
 
 ## 11. Open items
 

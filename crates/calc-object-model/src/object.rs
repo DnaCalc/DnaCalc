@@ -213,6 +213,42 @@ pub enum PaintLevel {
     LineColor,
 }
 
+/// A part of a chart that has a text or a look of its own. (dc-3zb90)
+///
+/// Axes are held by `XlAxisType` (1 category, 2 value, 3 series); 10 more is the axis of the secondary group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChartElement {
+    /// The chart area, whose font is that of all texts.
+    Area,
+    /// The title of the chart.
+    Title,
+    /// The legend.
+    Legend,
+    /// The line of an axis.
+    Axis(u8),
+    /// The labels along an axis.
+    TickLabels(u8),
+    /// The title of an axis.
+    AxisTitle(u8),
+    /// The gridlines of an axis, the minor ones where that is so.
+    Gridlines(u8, bool),
+    /// The data labels of a series, by its key.
+    Labels(u32),
+}
+
+/// Which side of a [`ChartElement`] an object is, where its interface does not tell. (dc-3zb90)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ElementFace {
+    /// The element, its `Border`, `Interior`, `Format`, `Font`, `Characters` and `TextFrame2`.
+    Itself,
+    /// `Format.Fill` and its `ForeColor`.
+    Fill,
+    /// `Format.Line` and its `ForeColor`.
+    Line,
+    /// `Font2.Fill` and its `ForeColor`.
+    Text,
+}
+
 /// Which fields of a PivotTable a [`ReportItem::PivotFields`] holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[expect(missing_docs, reason = "the names are Excel's")]
@@ -427,6 +463,10 @@ pub enum ReportItem {
     ChartPaint(String, Paint, PaintLevel),
     /// One axis of a chart: chart part and `XlAxisType` (1 category, 2 value). (dc-oxh8w.11)
     Axis(String, u8),
+    /// A part of a chart (chart part, which one, and the side of it). (dc-3zb90)
+    ChartElement(String, ChartElement, ElementFace),
+    /// One entry of a legend (chart part, the number the file gives it). (dc-3zb90)
+    LegendEntry(String, u32),
     /// The title of one axis (chart part, axis type). (dc-oxh8w.12)
     AxisTitle(String, u8),
     /// The tick labels of one axis (chart part, axis type). (dc-oxh8w.12)

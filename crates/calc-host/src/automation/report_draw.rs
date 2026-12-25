@@ -182,7 +182,9 @@ impl WorkbookAutomation {
                     | ReportItem::SeriesBorder(part, _)
                     | ReportItem::Axis(part, _)
                     | ReportItem::AxisTitle(part, _)
-                    | ReportItem::TickLabels(part, _),
+                    | ReportItem::TickLabels(part, _)
+                    | ReportItem::ChartElement(part, ..)
+                    | ReportItem::LegendEntry(part, _),
                 ..
             } => Ok(part.clone()),
             ObjectKey::Report { item: ReportItem::ChartSheet, .. } => Err(AutoError::not_modelled(
@@ -691,7 +693,7 @@ impl WorkbookAutomation {
         let apart = self.real_chart(target, |c| {
             !matches!(c.plots.as_slice(), [plot] if family(&plot.kind) == family(kind)) || family(kind) == 1 && c.plots[0].series.len() > 1
         })?;
-        if apart && self.real_chart(target, |c| c.plots.iter().any(|plot| !plot.series.is_empty()))? {
+        if apart {
             let kind = if stacked { format!("{kind}-stacked") } else { kind.to_owned() };
             return self.design_chart(target, call, &[crate::ChartDesign::Kind(kind)]);
         }
@@ -710,7 +712,7 @@ impl WorkbookAutomation {
     }
     /// Whether the chart shows a title: one it holds, or the automatic title of a chart with a
     /// single series that has not had its title removed.
-    fn shows_title(c: &calc_doc_model::Chart) -> bool {
+    pub(super) fn shows_title(c: &calc_doc_model::Chart) -> bool {
         c.title.is_some()
             || c.title_formula.is_some()
             || c.automatic_title()
@@ -805,6 +807,10 @@ impl WorkbookAutomation {
         let chart = self.real_chart(target, |c| c.clone())?;
         // An automatic title is a series' name, or "Chart Title".
         let text = match chart.title.clone() {
+            // The cell it shows may say something else by now.
+            Some(title) if chart.title_formula.is_some() => {
+                Some(self.read_host(target, |s, _, _| Ok(s.host().shown_chart_title(sheet, &chart)))?.unwrap_or(title))
+            }
             Some(title) => Some(title),
             None if Self::shows_title(&chart) => {
                 Some(match chart.title_series() {
@@ -828,6 +834,10 @@ impl WorkbookAutomation {
                 -2147467259,
                 "Method 'Text' of object 'ChartTitle' failed",
             ));
+        }
+        // A recorded macro lets a title show a cell with `=Sheet1!R1C1`. A text that names no cell stays a text.
+        if text.starts_with('=') && self.link_title(target, call, &text).is_ok() {
+            return Ok(AutoValue::Empty);
         }
         self.chart_properties(target, call, Some(Some(text)), None)
     }

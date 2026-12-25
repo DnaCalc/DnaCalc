@@ -1026,6 +1026,18 @@ impl ModelObject {
         }
         let count = self.collection_count()?;
         let mut items = Vec::with_capacity(count as usize);
+        // The axes of a chart have no numbers of their own: a kind, and the group of series they belong to.
+        if d.ty(self.object.interface).name == "Axes" {
+            let item = d.member(self.object.interface, "Item", InvokeKind::Method).ok_or_else(|| fault(438, "Axes.Item missing"))?;
+            for (group, kind) in [(1, 1), (1, 2), (1, 3), (2, 1), (2, 2)] {
+                let args = [AutoValue::I4(kind), AutoValue::I4(group)].to_vec();
+                let call = Call { interface: self.object.interface, member: item, args, lcid: 0 };
+                if let Ok(axis) = self.model.invoke(&self.object, &call) {
+                    items.push(auto_to_variant(axis, &self.model).map_err(|err| map_auto_error(&*self.model, err))?);
+                }
+            }
+            return Ok(items);
+        }
         for i in 1..=count {
             items.push(self.collection_item(i)?);
         }

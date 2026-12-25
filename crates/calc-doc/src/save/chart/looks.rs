@@ -19,7 +19,7 @@ fn rgb(color: &Option<String>) -> bool {
 }
 
 /// Whether the change from one paint to the other is of a plain fill and a plain outline.
-fn plain(before: &ChartPaint, after: &ChartPaint) -> bool {
+pub(super) fn plain(before: &ChartPaint, after: &ChartPaint) -> bool {
     let mut kept = after.clone();
     kept.fill.clone_from(&before.fill);
     kept.line.clone_from(&before.line);
@@ -96,7 +96,7 @@ fn flag(name: &str, on: bool) -> Vec<u8> {
     fresh_number(name, if on { "1" } else { "0" })
 }
 
-fn paint_xml(paint: &ChartPaint) -> Vec<u8> {
+pub(super) fn paint_xml(paint: &ChartPaint) -> Vec<u8> {
     colour::fresh_fill(paint.fill.as_deref(), &border(paint))
 }
 
@@ -149,7 +149,7 @@ pub(super) fn fresh_points(kind: &str, series: &ChartSeries) -> Vec<u8> {
 
 /// The children of the element whose start tag was read, each seen by `inner` first, which says where it ends if it read
 /// it; then where the element's end tag starts and stops.
-fn children(
+pub(super) fn children(
     reader: &mut Reader<'_>,
     mut inner: impl FnMut(&mut Reader<'_>, &XmlElement, Span) -> Result<Option<usize>, SaveRefusal>,
 ) -> Result<(Vec<(XmlName, Span)>, Span), SaveRefusal> {
@@ -170,7 +170,7 @@ fn children(
 }
 
 /// Writes `bytes` for the record `name`: in its place, or before the first of `following`.
-fn put(found: &[(XmlName, Span)], close: usize, name: &str, following: &[&str], bytes: Vec<u8>, patches: &mut Vec<Patch>) {
+pub(super) fn put(found: &[(XmlName, Span)], close: usize, name: &str, following: &[&str], bytes: Vec<u8>, patches: &mut Vec<Patch>) {
     let held = found.iter().find(|(n, _)| n.is(C, name)).map(|(_, span)| *span);
     let next = || found.iter().find(|(n, _)| following.iter().any(|next| n.is(C, next))).map_or(close, |(_, span)| span.0);
     let span = held.unwrap_or_else(|| {
@@ -183,7 +183,7 @@ fn put(found: &[(XmlName, Span)], close: usize, name: &str, following: &[&str], 
 }
 
 /// The new `c:spPr` of a marker or a point that has one.
-fn painted(
+pub(super) fn painted(
     xml: &XmlPart, reader: &mut Reader<'_>, span: Span, before: &ChartPaint, after: &ChartPaint, patches: &mut Vec<Patch>,
 ) -> Result<Option<usize>, SaveRefusal> {
     if before == after {
@@ -200,7 +200,7 @@ fn painted(
 }
 
 /// An element without content cannot take any, so it is written anew.
-fn empty(xml: &XmlPart, span: Span) -> bool {
+pub(super) fn empty(xml: &XmlPart, span: Span) -> bool {
     xml.bytes()[span.0..span.1].ends_with(b"/>")
 }
 
