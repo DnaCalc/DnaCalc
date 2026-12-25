@@ -392,7 +392,8 @@ impl WorkbookAutomation {
             };
             Ok(SessionCommand::Command(WorkbookCommand::Paste(plan)))
         };
-        self.mutate(target, call, intent)?;
+        let fills = !matches!(mode, PasteMode::Formats | PasteMode::Validation | PasteMode::Comments);
+        self.mutate_table_pasting(target, call, fills, intent)?;
         if cut {
             // A pasted Cut is spent; a Copy stays for further pastes.
             self.runtime().execute_app(self.actor(), AppCommand::ClearMark)?;

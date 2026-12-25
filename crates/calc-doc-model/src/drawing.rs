@@ -298,6 +298,14 @@ pub struct ShapeConnection {
     pub site: u32,
 }
 
+/// A macro assignment as a file states it: a name alone is a macro of the workbook itself, `[0]!Name`.
+pub fn file_macro(name: &str) -> std::borrow::Cow<'_, str> {
+    match name.is_empty() || name.contains('!') {
+        true => name.into(),
+        false => format!("[0]!{name}").into(),
+    }
+}
+
 /// One drawing object.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Shape {

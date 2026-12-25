@@ -232,12 +232,19 @@ impl WorkbookAutomation {
 
     /// `Application.International(XlApplicationInternational)`.
     fn international(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        use calc_func::locale::{CurrencyPlacement, DateComponentOrder};
+        use calc_func::locale::{CurrencyNegativePattern, CurrencyPlacement, CurrencySpacing, DateComponentOrder};
         let index = geometry::integer(call.arg(0))?;
         self.with_target(target, |_, meta| {
             let profile = profile_of(meta);
             let text = |text: &str| Ok(AutoValue::text(text));
+            let yes = |yes: bool| Ok(AutoValue::Bool(yes));
+            let unknown = || AutoError::not_modelled(format!("Application.International({index}) under {:?}", profile.id), RANGES);
+            let date = profile.short_date_pattern;
+            // Every number under South Africa's settings is as Excel 16.0.20625 answered.
             match index {
+                // The program's language, and that its functions have English names.
+                1 => Ok(AutoValue::I4(1)),
+                34 => yes(false),
                 2 => country_of(profile.id).map(AutoValue::I4).ok_or_else(|| AutoError::not_modelled("Application.International(2)", RANGES)),
                 3 => text(profile.decimal_separator),
                 4 => text(profile.thousands_separator),
@@ -250,7 +257,10 @@ impl WorkbookAutomation {
                 11 => text("]"),
                 12 => text("{"),
                 13 => text("}"),
+                // The array separators change with a decimal comma, in a way not seen yet.
+                14 if profile.decimal_separator == "." => text(","),
                 15 => text(";"),
+                16 => text("@"),
                 17 => text(profile.date_separator),
                 18 => text(profile.time_separator),
                 19 => text("y"),
@@ -266,8 +276,47 @@ impl WorkbookAutomation {
                     DateComponentOrder::Dmy => 1,
                     DateComponentOrder::Ymd => 2,
                 })),
+                // The numbers of Windows' LOCALE_INEGCURR.
+                28 => {
+                    use CurrencyNegativePattern::{LeadingMinus, MinusOnAmount, Parentheses, TrailingMinus};
+                    let spaced = !matches!(profile.currency_spacing, CurrencySpacing::None);
+                    let before = matches!(profile.currency_placement, CurrencyPlacement::Before);
+                    Ok(AutoValue::I4(match (before, spaced, profile.currency_negative_pattern) {
+                        (true, false, Parentheses) => 0,
+                        (true, false, LeadingMinus) => 1,
+                        (true, false, MinusOnAmount) => 2,
+                        (true, false, TrailingMinus) => 3,
+                        (false, false, Parentheses) => 4,
+                        (false, false, LeadingMinus | MinusOnAmount) => 5,
+                        (false, false, TrailingMinus) => 7,
+                        (false, true, LeadingMinus | MinusOnAmount) => 8,
+                        (true, true, LeadingMinus) => 9,
+                        (false, true, TrailingMinus) => 10,
+                        (true, true, TrailingMinus) => 11,
+                        (true, true, MinusOnAmount) => 12,
+                        (true, true, Parentheses) => 14,
+                        (false, true, Parentheses) => 15,
+                    }))
+                }
+                29 => Ok(AutoValue::I4(2)),
+                // Names of months and days have three letters for compatibility, whatever the language.
+                30 | 31 => Ok(AutoValue::I4(3)),
+                33 => yes(!profile.system_time.ok_or_else(unknown)?.contains("AM/PM")),
+                35 => yes(profile.id != calc_func::locale::LocaleId::EnUs),
+                36 => yes(!matches!(profile.currency_spacing, CurrencySpacing::None)),
+                38 => yes(!matches!(profile.currency_negative_pattern, CurrencyNegativePattern::Parentheses)),
+                39 | 40 => yes(true),
+                41 => yes(date.contains("MM")),
+                42 => yes(date.contains("dd")),
+                43 => yes(date.contains("yyyy")),
+                44 => {
+                    let long = profile.system_long_date.ok_or_else(unknown)?;
+                    let day = long.match_indices('d').map(|(at, _)| at).last();
+                    yes(long.contains("mmmm") && long.find('m') < day)
+                }
+                45 => yes(profile.system_time.ok_or_else(unknown)?.starts_with("hh")),
                 37 => Ok(AutoValue::Bool(matches!(profile.currency_placement, CurrencyPlacement::Before))),
-                1..=45 => Err(AutoError::not_modelled(format!("Application.International({index})"), RANGES)),
+                14 => Err(unknown()),
                 _ => Err(cannot_get("Application", "International")),
             }
         })

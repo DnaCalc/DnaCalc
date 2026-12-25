@@ -112,3 +112,5 @@ Range("A1").Value = "a": Range("B1").Value = "b": Range("C1").Value = "c": Colum
 Range("A1").Value = "a": Range("A2").Value = "b": Range("A3").Value = "c": Range("D9").Formula = "=A3": Rows(3).Cut: Rows(1).Insert Shift:=xlDown: r = Range("A1") & "/" & Range("A2") & "/" & Range("A3") & "/" & Range("D9").Formula
 # c_subtotal | 6/4
 Range("A1").Value = 1: Range("A2").Value = 2: Range("A3").Value = 3: r = WorksheetFunction.Subtotal(9, Range("A1:A3")): Rows(2).Hidden = True: r = r & "/" & WorksheetFunction.Subtotal(109, Range("A1:A3"))
+# d_adjustments | 1/0.25/True
+With ActiveSheet.Shapes.AddShape(msoShapeRoundedRectangle, 10, 10, 80, 40): r = .Adjustments.Count: .Adjustments.Item(1) = 0.25: r = r & "/" & .Adjustments(1): r = r & "/" & (ActiveSheet.Shapes.AddShape(msoShapeRightArrow, 1, 1, 9, 9).Adjustments(2) = 0.5): End With

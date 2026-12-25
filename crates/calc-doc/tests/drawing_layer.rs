@@ -1617,7 +1617,7 @@ fn dc_yddnw__editing_stored_controls_rewrites_only_what_changed() {
     let loaded = load(FORM_CONTROLS);
     let sheet = first_sheet(&loaded);
     let mut controls = loaded.model().definitions().controls(sheet).to_vec();
-    controls[0].macro_name = Some("Other_Click".into());
+    controls[0].macro_name = Some("[0]!Other_Click".into());
     controls[0].name = "Run button".into();
     controls[1].caption = Some("Include VAT <20%>".into());
     controls[1].checked = Some("Mixed".into());

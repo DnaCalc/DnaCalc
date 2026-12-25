@@ -465,8 +465,9 @@ impl WorkbookAutomation {
                 String::new(),
                 vec![text_of(call.arg(2))?.ok_or_else(refused)?],
             ),
-            // The kinds with a method of their own start as that method makes them.
-            3 => return self.conditions_add_rule(target, call, "AddColorScale", &[AutoValue::I4(3)]),
+            // The kinds with a method of their own start as that method makes them, a colour scale with two colours
+            // (Excel 16.0.20625).
+            3 => return self.conditions_add_rule(target, call, "AddColorScale", &[AutoValue::I4(2)]),
             4 => return self.conditions_add_rule(target, call, "AddDatabar", &[]),
             5 => return self.conditions_add_rule(target, call, "AddTop10", &[]),
             6 => return self.conditions_add_rule(target, call, "AddIconSetCondition", &[]),
