@@ -113,12 +113,13 @@ fn lookup(draw: &mut Draw) -> String {
 }
 
 /// A SUM of a range that others sum too, beside other functions and in parts not always calculated.
+/// In every third formula one is an AVERAGE.
 fn sum(draw: &mut Draw) -> String {
     let range = draw.of(&[
         "$A$1:$A$40", "$A$1:$B$40", "$B$1:$B$40", "$A$3:$C$35", "$A:$A", "$A$50:$Z$51", "$A$1:$F$30", "$I$1:$O$40",
         "INDIRECT(\"A1:A40\")", "OFFSET($B$1,0,0,40,1)", "$B$20:$B$60",
     ]);
-    match draw.below(12) {
+    let text = match draw.below(12) {
         // The last addition nearly cancels, which SUM makes 0.
         11 => "SUM($S$1:$S$20)".into(),
         9 => format!("COUNT({range})+COUNT($B$1:$B$40)+SUM({range})"),
@@ -129,7 +130,8 @@ fn sum(draw: &mut Draw) -> String {
         6 => format!("IF(H2>1,SUM({range}),H3)"),
         7 => format!("IFERROR(SUM({range}),-1)+SUM({range},1)"),
         _ => format!("SUM(H1:H4,{range})-SUM({range})"),
-    }
+    };
+    if draw.below(3) == 0 { text.replacen("SUM(", "AVERAGE(", 1) } else { text }
 }
 
 struct Book {
@@ -576,4 +578,42 @@ fn the_index_answers_as_the_search_does_in_a_links_cache() {
     let answered = take_spill_work().indexed_searches;
     assert!(answered > 500, "the index answered {answered} searches");
     assert!(live > 100 && mixed > 100, "{live} results not marked, {mixed} marked");
+}
+
+/// SUM on a sheet with Lotus evaluation adds the logicals a range holds, and on any other sheet it does
+/// not, so neither may take the other's total.
+#[test]
+fn a_sum_on_a_sheet_with_lotus_evaluation_is_not_shared() {
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let sheets = [ids.issue().unwrap(), ids.issue().unwrap()];
+    let entries = [("Plain", false), ("Lotus", true)].iter().zip(sheets).zip(1..).map(|(((name, lotus), sheet), key)| {
+        let name = SheetName::new(ExcelText::from_interop_assignment(name)).unwrap();
+        SheetEntry::new(sheet, SheetKey::new(key), name, SheetVisibility::Visible).with_lotus_evaluation(*lotus)
+    });
+    let at = |sheet: usize, row, column| CellKey::new(sheets[sheet], row, column).unwrap();
+    let mut cells = vec![(at(0, 1, 1), number(5.0)), (at(0, 2, 1), CellInput::Logical(true))];
+    // A short range is always read.
+    cells.extend((3..=40).map(|row| (at(0, row, 1), number(0.0))));
+    // Whichever sheet is calculated first, one of these waits for its first cell and comes last.
+    for (sheet, first) in [(0, "Lotus!B1"), (1, "Plain!B1")] {
+        cells.push((at(sheet, 1, 2), formula("SUM(Plain!$A$1:$A$40)")));
+        cells.push((at(sheet, 2, 2), formula(&format!("IF({first}>0,SUM(Plain!$A$1:$A$40))"))));
+    }
+    cells.sort_by_key(|(at, _)| (at.sheet() != sheets[0], at.row(), at.column()));
+    let root = ModelRoot::with_definitions(
+        AuthoredRevision::new(0),
+        entries.collect(),
+        cells,
+        SkinLayout::default(),
+        Definitions::new(vec![], vec![], vec![], []),
+    )
+    .unwrap();
+    let mut state = EngineState::new(&root);
+    calculate(&mut state, &root, WorkBudget::UNLIMITED, &mut Unobserved);
+    for (sheet, sum) in [(0, 5.0), (1, 6.0)] {
+        for row in [1, 2] {
+            let found = state.result(at(sheet, row, 2)).and_then(FormulaResult::calculated).and_then(|(value, _)| value.as_number());
+            assert_eq!(found, Some(sum), "sheet {sheet}, row {row}");
+        }
+    }
 }
