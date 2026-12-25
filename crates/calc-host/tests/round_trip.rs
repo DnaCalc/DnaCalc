@@ -19376,7 +19376,8 @@ fn dc_e5t02_8__a_collapsed_mark_without_a_group_stops_no_row_edit_and_custom_vie
     let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
     for text in [
         r#"topLeftCell="A5""#,
-        r#"activeCell="B7" sqref="B7:C8""#,
+        // Excel leaves a selection where it is when rows are inserted above it.
+        r#"activeCell="B6" sqref="B6:C7""#,
         r#"<brk id="6""#,
         r#"<autoFilter ref="A6:B10"/>"#,
         "<dataConsolidate/>",

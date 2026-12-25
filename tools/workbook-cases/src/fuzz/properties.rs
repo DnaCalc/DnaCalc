@@ -19,7 +19,7 @@ use calc_host::{
     take_schedule,
 };
 use serde_json::{Value, json};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -169,11 +169,16 @@ const SLOW: Duration = Duration::from_millis(400);
 
 thread_local! {
     static PANIC: RefCell<Option<String>> = const { RefCell::new(None) };
+    static GUARDED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Keeps where a panic happened instead of printing it. Called once by a process that checks cases.
+/// Keeps where a panic of a checked case happened instead of printing it. Called once by a process that checks cases.
 pub(crate) fn quiet_panics() {
-    std::panic::set_hook(Box::new(|info| {
+    let others = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !GUARDED.with(Cell::get) {
+            return others(info);
+        }
         let place = info.location().map_or_else(String::new, |at| {
             let file = at.file().replace('\\', "/");
             let file = file
@@ -198,7 +203,10 @@ fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, Failure> {
         kind,
         detail,
     };
-    match catch_unwind(AssertUnwindSafe(work)) {
+    let within = GUARDED.with(|guarded| guarded.replace(true));
+    let done = catch_unwind(AssertUnwindSafe(work));
+    GUARDED.with(|guarded| guarded.set(within));
+    match done {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(why)) => Err(fail(format!("no run: {}", without_numbers(&why)), why)),
         Err(_) => {

@@ -1,0 +1,42 @@
+# x_group_part | 0/1/2/2
+Range("B2:C4").Group: r = "0/" & Rows(3).OutlineLevel & "/" & Columns(2).OutlineLevel: Range("7:8").Group: r = r & "/" & Rows(7).OutlineLevel
+# x_validation_base | =A1>0/=A1>0/=A3>0
+Range("F10").Select: Range("B1:B5").Validation.Add xlValidateCustom, , , "=A1>0": r = Range("B1:B5").Validation.Formula1 & "/" & Range("B1").Validation.Formula1 & "/" & Range("B3").Validation.Formula1
+# x_condition_types | 3=0,ColorScale 4=0,Databar 5=0,Top10 6=0,IconSetCondition 8=0,UniqueValues 9=449,Nothing 11=449,Nothing 12=0,AboveAverage/
+Dim c As Object, t: On Error Resume Next
+For Each t In Array(3, 4, 5, 6, 8, 9, 11, 12): Set c = Nothing: Err.Clear: Set c = Range("A1:A5").FormatConditions.Add(t): r = r & t & "=" & Err.Number & "," & TypeName(c) & " ": Next: r = Trim(r) & "/"
+# x_scale_defaults | 1,0 2,0 1,0 5,50 2,0/
+Dim n, i, c: For n = 2 To 3: Set c = Range("A1:A5").FormatConditions.AddColorScale(n): For i = 1 To n: r = r & c.ColorScaleCriteria(i).Type & "," & c.ColorScaleCriteria(i).Value & " ": Next: Next: r = Trim(r) & "/"
+# x_bar_defaults | C68E63/1/2/1/2/0
+Dim c: Set c = Range("A1:A5").FormatConditions.AddDatabar: r = Hex$(c.BarColor.Color) & "/" & c.MinPoint.Type & "/" & c.MaxPoint.Type & "/" & c.BarFillType & "/" & c.AxisPosition & "/" & c.BarBorder.Type
+# x_onaction | AskAll/True
+With ActiveSheet.Shapes.AddShape(1, 10, 10, 50, 20): .OnAction = "AskAll": r = .OnAction: .OnAction = "Merged": r = r & "/" & (InStr(.OnAction, "!") > 0): End With
+# x_shape_names | Rounded Rectangle 1; Isosceles Triangle 2; Regular Pentagon 3; Can 4; Bevel 5; Right Arrow 6; Up Arrow 7; Chevron 8; 5-Point Star 9; Rounded Rectangular Callout 10; Line Callout 1 11; Elbow Connector 12
+Dim t: For Each t In Array(5, 7, 12, 13, 15, 33, 35, 52, 92, 106, 109): r = r & ActiveSheet.Shapes.AddShape(t, 10, 10, 50, 20).Name & "; ": Next: r = r & ActiveSheet.Shapes.AddConnector(2, 1, 1, 9, 9).Name
+# x_edit_box | 1004/0
+On Error Resume Next: ActiveSheet.Shapes.AddFormControl 3, 10, 10, 50, 20: r = Err.Number & "/" & ActiveSheet.Shapes.Count
+# x_selected_chart | ChartArea/True/Rectangle/True
+ActiveSheet.Shapes.AddChart2(201, xlColumnClustered).Select: r = TypeName(Selection) & "/" & Not (ActiveChart Is Nothing)
+ActiveSheet.Shapes.AddShape(1, 10, 10, 50, 20).Select: r = r & "/" & TypeName(Selection) & "/" & (ActiveChart Is Nothing)
+# x_insert_copied | 1/1/2/1
+Range("A1:B1").Value = Array(1, 2): Range("A1:B1").Copy: Rows(3).Insert: r = Range("A3").Value & "/" & Range("C3").Value & "/" & Range("D3").Value & "/" & Application.CutCopyMode
+# x_csv_sheet_name | My report.csv/My report/6
+Dim wb As Workbook: Set wb = Workbooks.Add(xlWBATWorksheet): wb.Worksheets(1).Range("A1").Value = 1: Application.DisplayAlerts = False: wb.SaveAs ThisWorkbook.Path & "\My report.csv", xlCSV: r = wb.Name & "/" & wb.Worksheets(1).Name & "/" & wb.FileFormat
+# x_csv_blank_edge | 1,,|,,|,,2|"tab	in"|
+Dim wb As Workbook, p, s: p = ThisWorkbook.Path & "\edge.csv": Set wb = Workbooks.Add(xlWBATWorksheet): Range("B2").Value = 1: Range("D4").Value = 2: Application.DisplayAlerts = False: wb.SaveAs p, xlCSV: wb.Close False
+Open p For Input As #1: Do Until EOF(1): Line Input #1, s: r = r & s & "|": Loop: Close #1
+Set wb = Workbooks.Add(xlWBATWorksheet): Range("A1").Value = "tab" & vbTab & "in": wb.SaveAs p, xlCSV: wb.Close False: Open p For Input As #1: Line Input #1, s: r = r & s & "|": Close #1
+# x_csv_day | Date/True/d-mmm
+Dim wb As Workbook, p: p = ThisWorkbook.Path & "\day.csv": Open p For Output As #1: Print #1, "1-2": Close #1: Set wb = Workbooks.Open(p): r = TypeName(Range("A1").Value) & "/" & (Range("A1").Value = DateSerial(Year(Now), 1, 2)) & "/" & Range("A1").NumberFormat
+# x_opentext_types | String:007:@ Date:45296:m/d/yyyy Double:3:General Double:4:General Date:45296:m/d/yyyy Date:45296:m/d/yyyy/
+Dim p, c: p = ThisWorkbook.Path & "\types.txt": Open p For Output As #1: Print #1, "007;5/1/2024;drop;3;;4;2024-01-05;20240501": Close #1
+Workbooks.OpenText p, xlWindows, 1, xlDelimited, xlDoubleQuote, True, Semicolon:=True, FieldInfo:=Array(Array(1, 2), Array(2, 4), Array(3, 9), Array(6, 5), Array(7, 8))
+For Each c In ActiveSheet.UsedRange: r = r & TypeName(c.Value) & ":" & c.Formula & ":" & c.NumberFormat & " ": Next: r = Trim(r) & "/"
+# x_delete_all | 1004/A workbook must contain at least one visible worksheet. /4
+On Error Resume Next: Workbooks.Add: Do While Worksheets.Count < 4: Worksheets.Add: Loop: Application.DisplayAlerts = False: Worksheets.Delete: r = Err.Number & "/" & Split(Err.Description, vbLf)(0) & "/" & Worksheets.Count
+# x_new_names | Sheet1/Sheet2/Book1
+r = Workbooks.Add(xlWBATWorksheet).Name & "/" & Workbooks.Add(xlWBATWorksheet).Name & "/" & Workbooks.Add.Name
+# x_country | 1
+r = Application.International(xlCountrySetting)
+# x_err_after_run | x/5/x/5
+On Error Resume Next: r = Leaves() & "/" & Err.Number: Err.Clear: r = r & "/" & Application.Run("Leaves"): r = r & "/" & Err.Number

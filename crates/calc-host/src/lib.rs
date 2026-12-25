@@ -219,6 +219,7 @@ pub use paste::{
     prepare_numeric_series, prepare_paste, prepare_paste_column_widths, prepare_paste_oriented,
 };
 pub mod conditional;
+mod chart_points;
 mod copy;
 mod entry;
 mod entry_format;
