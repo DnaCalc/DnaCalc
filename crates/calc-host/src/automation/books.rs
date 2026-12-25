@@ -838,7 +838,7 @@ fn opening_runtime() -> Rc<HostRuntime> {
 
 /// Whether `name` ends in a workbook file extension: a saved book does, while an unsaved one from a template
 /// (`my.report1`) may carry a dot without one.
-fn has_file_extension(name: &str) -> bool {
+pub(crate) fn has_file_extension(name: &str) -> bool {
     const EXTENSIONS: [&str; 10] = [
         "xlsx", "xlsm", "xlsb", "xls", "xltx", "xltm", "xlt", "xlam", "xla", "csv",
     ];

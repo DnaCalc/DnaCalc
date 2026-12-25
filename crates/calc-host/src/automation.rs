@@ -36,7 +36,7 @@ mod app_members;
 mod application;
 pub use application::qualified_address;
 pub use scheduled::seconds_until;
-mod books;
+pub(crate) mod books;
 mod registered_macros;
 pub use registered_macros::AddinCommands;
 mod scheduled;

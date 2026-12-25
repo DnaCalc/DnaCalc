@@ -71,3 +71,15 @@ are the measurement authorities. first-owned-process-audit.json also confirms al
 were no longer running. first-saved-caches.json covers all 1551 packages; supervisor-raw.zip includes
 the original runs plus startup evidence. Disabled-sheet first-open and genuine older-version packages remain
 outside this ordinary startup control. Pending-async saves are recorded by P07's separate latch experiment.
+
+## Which workbook sets the calculation mode (25 December 2026, 16.0.20729.20116, dc-r6wjb)
+
+Asked with [new-book-job.ps1](new-book-job.ps1), and by hand for the Book1 that Excel itself starts with.
+
+- Excel's own Book1, untouched and automatic: opening a manual file through `Workbooks.Open` makes the mode manual,
+  and Book1 is gone. With 1 typed into A1 the mode stays automatic, Book1 stays, and the file is calculated.
+- A workbook made by `Workbooks.Add` never gives way, untouched or not: the mode in force stays, in both directions.
+- Beside nothing, the file sets the mode. A new workbook made after everything was closed takes the mode the last one
+  left. With no workbook open, reading `Application.Calculation` gives an error value.
+
+Not asked: a file opened from the File menu or by double-click, and an automatic file beside Excel's own Book1.
