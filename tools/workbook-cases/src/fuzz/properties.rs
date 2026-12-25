@@ -1399,6 +1399,11 @@ impl Checker<'_> {
                 }
                 let function_value = |text: &str| text.contains("_xleta.");
                 let before = stored(&session);
+                let format = |session: &HostSession| {
+                    let host = session.host();
+                    host.number_format(key).map(str::to_owned)
+                };
+                let format_before = format(&session);
                 let mut drive = Drive::default();
                 let step = [json!("formula"), json!(place), json!(formula)];
                 if let Err(why) = take(&mut session, &step, &mut drive) {
@@ -1414,6 +1419,11 @@ impl Checker<'_> {
                 // =Rate is the function RATE where no name Rate is, and the name where one is: once the name is
                 // deleted or defined, the text typed again is another formula.
                 if function_value(&stored(&session)) != function_value(&before) {
+                    self.out.skipped += 1;
+                    return Ok(());
+                }
+                // An entry takes the format of a cell it reads, and with precision as displayed that rounds its value.
+                if last.displayed_precision && format(&session) != format_before {
                     self.out.skipped += 1;
                     return Ok(());
                 }
