@@ -64,7 +64,7 @@ fn valid_point(p: &DrawingPoint) -> bool {
 }
 
 /// The colour element: `a:srgbClr` or `a:schemeClr`, with the modifiers a modified colour carries as its children.
-fn colour(c: &ShapeColour, out: &mut Vec<u8>) -> Result<(), &'static str> {
+pub(super) fn colour(c: &ShapeColour, out: &mut Vec<u8>) -> Result<(), &'static str> {
     let (base, modifiers): (&ShapeColour, &[(String, i64)]) = match c {
         ShapeColour::Modified(base, modifiers) => (base, modifiers),
         other => (other, &[]),
@@ -99,12 +99,19 @@ fn colour(c: &ShapeColour, out: &mut Vec<u8>) -> Result<(), &'static str> {
 
 /// `a:effectLst` with the shape's outer shadow.
 fn effects(shadow: &ShapeShadow, out: &mut Vec<u8>) -> Result<(), &'static str> {
+    out.extend(b"<a:effectLst>");
+    outer_shadow(shadow, out)?;
+    out.extend(b"</a:effectLst>");
+    Ok(())
+}
+
+pub(super) fn outer_shadow(shadow: &ShapeShadow, out: &mut Vec<u8>) -> Result<(), &'static str> {
     if shadow.blur < 0 || shadow.distance < 0 {
         return Err("Use a non-negative shadow blur and distance");
     }
     out.extend(
         format!(
-            "<a:effectLst><a:outerShdw blurRad=\"{}\" dist=\"{}\" dir=\"{}\"",
+            "<a:outerShdw blurRad=\"{}\" dist=\"{}\" dir=\"{}\"",
             shadow.blur, shadow.distance, shadow.direction
         )
         .as_bytes(),
@@ -123,7 +130,7 @@ fn effects(shadow: &ShapeShadow, out: &mut Vec<u8>) -> Result<(), &'static str> 
     }
     out.extend(format!(" rotWithShape=\"{}\">", u8::from(shadow.rotate_with_shape)).as_bytes());
     colour(&shadow.colour, out)?;
-    out.extend(b"</a:outerShdw></a:effectLst>");
+    out.extend(b"</a:outerShdw>");
     Ok(())
 }
 
@@ -453,10 +460,16 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         let stated = identity(shape);
         out.extend(
             format!(
-                "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr>{xfrm}</xdr:grpSpPr>"
+                "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/>{}</xdr:nvGrpSpPr><xdr:grpSpPr>{xfrm}",
+                locks("cNvGrpSpPr", "", "grpSpLocks", shape),
             )
             .as_bytes(),
         );
+        fill(&shape.fill, out).map_err(fail)?;
+        if let Some(shadow) = &shape.shadow {
+            effects(shadow, out).map_err(fail)?;
+        }
+        out.extend(b"</xdr:grpSpPr>");
         for child in &shape.children {
             object(child, remap, media, stored, out)?;
         }
@@ -515,7 +528,8 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         };
         out.extend(
             format!(
-                "<xdr:pic macro={macro_name}><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill>{blip}{crop}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>"
+                "<xdr:pic macro={macro_name}><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/>{}</xdr:nvPicPr><xdr:blipFill>{blip}{crop}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>",
+                locks("cNvPicPr", "", "picLocks", shape),
             )
             .as_bytes(),
         );
@@ -528,6 +542,9 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
             )
             .as_bytes(),
         );
+        if shape.lock_aspect {
+            out.extend(b"<a:cxnSpLocks noChangeAspect=\"1\"/>");
+        }
         for (tag, end) in [("stCxn", &shape.begin), ("endCxn", &shape.end)] {
             if let Some(end) = end {
                 let glued = remap.get(&end.shape).copied().unwrap_or(end.shape);
@@ -541,8 +558,8 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     } else {
         out.extend(
             format!(
-                "<xdr:sp macro={macro_name} textlink={link}><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvSpPr{}/></xdr:nvSpPr>",
-                if text_box { " txBox=\"1\"" } else { "" }
+                "<xdr:sp macro={macro_name} textlink={link}><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/>{}</xdr:nvSpPr>",
+                locks("cNvSpPr", if text_box { " txBox=\"1\"" } else { "" }, "spLocks", shape),
             )
             .as_bytes(),
         );
@@ -706,6 +723,14 @@ fn complete_guides(geometry: &str, own: &[(String, i64)]) -> Vec<(String, i64)> 
     out
 }
 
+/// The element `name` (`cNvSpPr` and its like) with `stated`, holding the object's locks if it has any.
+fn locks(name: &str, stated: &str, element: &str, shape: &Shape) -> String {
+    match shape.lock_aspect {
+        true => format!("<xdr:{name}{stated}><a:{element} noChangeAspect=\"1\"/></xdr:{name}>"),
+        false => format!("<xdr:{name}{stated}/>"),
+    }
+}
+
 /// What an object's `cNvPr` states beside its number and name: its alternative text, and that it is hidden.
 fn identity(shape: &Shape) -> String {
     let mut stated = Vec::new();
@@ -715,6 +740,10 @@ fn identity(shape: &Shape) -> String {
     }
     if shape.hidden {
         stated.extend(b" hidden=\"1\"");
+    }
+    if let Some(text) = &shape.title {
+        stated.extend(b" title=");
+        attribute_value(text, &mut stated);
     }
     String::from_utf8(stated).expect("descriptions are UTF-8")
 }

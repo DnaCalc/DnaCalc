@@ -336,6 +336,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "ChangePivotItems", minor: 83, feature: None },
     Added { family: "PivotItemEdit", variant: "*", minor: 83, feature: None },
     Added { family: "PivotItemMove", variant: "*", minor: 83, feature: None },
+    Added { family: "ReviewChange", variant: "PlaceNote", minor: 84, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

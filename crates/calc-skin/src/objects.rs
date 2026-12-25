@@ -21,6 +21,9 @@ pub struct WorksheetObjects {
     /// The zoom in percent of a chart sheet that is shown at its own size. Without it a chart sheet fits its window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart_zoom: Option<u16>,
+    /// The notes that stand open on the sheet, whatever part of it is shown. New in 1.84.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_notes: Vec<crate::OpenNote>,
 }
 
 /// Worksheet geometry in pixels at 100% zoom.

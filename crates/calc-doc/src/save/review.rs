@@ -876,6 +876,7 @@ pub(super) fn finish(
             .collect::<BTreeSet<_>>();
         let mut shape_moves = BTreeMap::new();
         let mut opened = BTreeMap::new();
+        let mut placed = BTreeMap::new();
         for old in base
             .definitions()
             .review_notes(sheet.id())
@@ -885,6 +886,11 @@ pub(super) fn finish(
             if let Some(new) = notes.iter().find(|n| identity_matches(old, n)) {
                 if new.shown != old.shown {
                     opened.insert((new.at.row(), new.at.column()), new.shown);
+                }
+                if new.frame != old.frame
+                    && let Some(frame) = &new.frame
+                {
+                    placed.insert((new.at.row(), new.at.column()), frame.anchor(new.at));
                 }
                 let (r, c) = (old.at.row(), old.at.column());
                 let origin = if let Some(m) = &moves[index] {
@@ -907,7 +913,7 @@ pub(super) fn finish(
             .into_iter()
             .map(|at| shape_moves.get(&at).copied().unwrap_or(at))
             .collect::<BTreeSet<_>>();
-        if desired_positions != previous_positions || !shape_moves.is_empty() || !opened.is_empty() {
+        if desired_positions != previous_positions || !shape_moves.is_empty() || !opened.is_empty() || !placed.is_empty() {
             let removed = previous_positions
                 .difference(&desired_positions)
                 .copied()
@@ -920,6 +926,7 @@ pub(super) fn finish(
                 &removed,
                 &shape_moves,
                 &opened,
+                &placed,
                 out,
             )?;
         }
@@ -934,6 +941,7 @@ fn finish_vml(
     removed: &BTreeSet<(u32, u32)>,
     moves: &BTreeMap<(u32, u32), (u32, u32)>,
     opened: &BTreeMap<(u32, u32), bool>,
+    placed: &BTreeMap<(u32, u32), [u32; 8]>,
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
     let name = related(package, sheet, "/vmlDrawing")
@@ -946,10 +954,10 @@ fn finish_vml(
         let moved = move_note_shapes(&xml, moves)?;
         xml.with_bytes(moved)
     };
-    let xml = if opened.is_empty() {
+    let xml = if opened.is_empty() && placed.is_empty() {
         xml
     } else {
-        let shown = show_note_shapes(&xml, opened)?;
+        let shown = change_note_shapes(&xml, opened, placed)?;
         xml.with_bytes(shown)
     };
     let mut shape_sources =
@@ -1101,11 +1109,12 @@ fn finish_vml(
     }
     Ok(())
 }
-/// Opens or closes the boxes of the notes at these cells: `x:Visible` in the client data, and `visibility` in the style of
-/// the shape. Every other byte stays.
-fn show_note_shapes(
+/// Opens or closes the boxes of the notes at the cells of `opened`: `x:Visible` in the client data, and `visibility` in
+/// the style of the shape. Those of `placed` get another `x:Anchor` where theirs differs. Every other byte stays.
+fn change_note_shapes(
     xml: &XmlPart,
     opened: &BTreeMap<(u32, u32), bool>,
+    placed: &BTreeMap<(u32, u32), [u32; 8]>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     let source = xml.bytes();
     let mut reader = Reader::new(xml);
@@ -1122,9 +1131,19 @@ fn show_note_shapes(
             continue;
         }
         let (mut row, mut column, mut marks) = (None, None, Vec::new());
+        let mut anchor: Option<((usize, usize), Vec<Option<u32>>)> = None;
         let end = loop {
             match reader.expect()? {
                 (XmlEvent::Start(e), at) if e.name.is(EXCEL, "Visible") => marks.push((at.0, reader.element_end()?)),
+                (XmlEvent::Start(e), _) if e.name.is(EXCEL, "Anchor") => loop {
+                    match reader.expect()? {
+                        (XmlEvent::Text(text), span) => {
+                            anchor = Some((span, text.split(',').map(|number| number.trim().parse().ok()).collect()));
+                        }
+                        (XmlEvent::Start(_), _) => return Err(reader.invalid("A note shape coordinate has nested content")),
+                        (XmlEvent::End(_), _) => break,
+                    }
+                },
                 (XmlEvent::Start(e), _) if e.name.is(EXCEL, "Row") || e.name.is(EXCEL, "Column") => {
                     let to = if e.name.local == "Row" { &mut row } else { &mut column };
                     loop {
@@ -1143,6 +1162,14 @@ fn show_note_shapes(
             }
         };
         let (Some(row), Some(column)) = (row, column) else { continue };
+        if let Some(corners) = placed.get(&(row, column)) {
+            let text = corners.map(|number| number.to_string()).join(", ");
+            match anchor {
+                Some((_, held)) if held == corners.map(Some) => {}
+                Some((span, _)) => replacements.push((span, text.into_bytes())),
+                None => replacements.push(((end, end), format!("<Anchor xmlns=\"{EXCEL}\">{text}</Anchor>").into_bytes())),
+            }
+        }
         let (Some(&shown), Some((tag_span, style))) = (opened.get(&(row, column)), shape.take()) else { continue };
         let tag = RawTag::parse(&source[tag_span.0..tag_span.1]);
         let style: Vec<_> = style
@@ -1156,6 +1183,8 @@ fn show_note_shapes(
             replacements.push(((end, end), format!("<Visible xmlns=\"{EXCEL}\"/>").into_bytes()));
         }
     }
+    // The splice goes through the source once.
+    replacements.sort_by_key(|(range, _)| range.0);
     let mut splice = Splice::new(source);
     for (range, bytes) in replacements {
         splice.replace(range, &bytes);
@@ -1704,9 +1733,9 @@ mod tests {
             text.replace(&format!("<Visible xmlns=\"{EXCEL}\"/>"), "<x:Visible/>").replace('"', "'")
         };
         let expected = |part: XmlPart| text(part.bytes().to_vec());
-        let opened = show_note_shapes(&part(closed, closed), &BTreeMap::from([((2, 1), true)])).unwrap();
+        let opened = change_note_shapes(&part(closed, closed), &BTreeMap::from([((2, 1), true)]), &BTreeMap::new()).unwrap();
         assert_eq!(text(opened), expected(part(open, closed)));
-        let shut = show_note_shapes(&part(open, open), &BTreeMap::from([((3, 1), false)])).unwrap();
+        let shut = change_note_shapes(&part(open, open), &BTreeMap::from([((3, 1), false)]), &BTreeMap::new()).unwrap();
         assert_eq!(text(shut), expected(part(open, closed)));
     }
 }

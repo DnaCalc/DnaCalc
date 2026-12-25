@@ -963,7 +963,7 @@ fn region(
             let rect = note.look.frame().rect(&layout, 1.);
             rect.intersects(&layout, region).then(|| {
                 let (x, y) = (layout.col_start(first.3), layout.row_start(first.2));
-                let place = super::reviews::NotePlace {
+                let place = super::open_notes::NotePlace {
                     rect: calc_skin::ObjectRect { x: rect.x - x, y: rect.y - y, ..rect },
                     corner: (layout.col_start(note.at.3 + 1) - x, layout.row_start(note.at.2) - y),
                     scale: 1.,
@@ -973,7 +973,7 @@ fn region(
                 if monochrome {
                     look.runs.iter_mut().for_each(|run| run.color = None);
                 }
-                super::reviews::open_note(note.at, &note.text, &look, place)
+                super::open_notes::open_note(note.at, &note.text, &look, move || place)
             })
         }).collect_view();
         view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"

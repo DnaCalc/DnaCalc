@@ -2286,10 +2286,18 @@ pub enum ModelChange {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReviewChange {
-    NewNote { author: String, text: String },
+    NewNote {
+        author: String,
+        text: String,
+        /// The note stays open, as under Show All Notes. New in 1.84.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shown: bool,
+    },
     EditNote { text: String },
     /// Leave the note open beside its cell, or close it.
     ShowNote { shown: bool },
+    /// Put the note's box at another place on its worksheet, or give it another size. New in 1.84.
+    PlaceNote { from: NoteCorner, to: NoteCorner },
     Comment { author: String, text: String, timestamp: String, reply: bool },
 }
 

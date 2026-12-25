@@ -589,6 +589,28 @@ puts an object without a destination, and how far `Duplicate` moves a chart.
 To ask Excel: the names of queries and connections made from the same file twice, what `Delete` leaves behind, the settings
 of a new query, what the first refresh does with cells in its way, and the defaults of a new sparkline group.
 
+## 10l. How shapes look (dc-3zb90)
+
+- `automation/shape_looks.rs` holds what a macro reads and sets of a shape's colours, gradients, shadow, crop and group. A
+  child object (`ShadowFormat`, `ColorFormat`, `GradientStop`, …) is held by the shape's number and a `ShapeLook`.
+- A colour is read from the shape, else from its style and the workbook's theme (`shape_colour.rs`, shared with the page).
+  `ObjectThemeColor`, `SchemeColor` and `Brightness` write a theme colour, which follows a change of the theme.
+- `BackColor` is the second colour of a gradient or pattern. Of another fill it is remembered until one is made, and is not
+  saved.
+- `Shapes.Range`, a name and `GroupItems` find the shapes inside groups, at their place on the sheet. A shape in a group is
+  moved and sized there; its group keeps its own rectangle.
+- `LockAspectRatio` counts for `Width`, `Height` and the two scale methods. `ScaleWidth` and `ScaleHeight` relative to the
+  original size are for pictures only.
+- Shapes, pictures and groups that came with the file are saved by changing the named elements only; what is not modelled
+  stays as it was (`save/chart/stored.rs`).
+- Refused: `TintAndShade` other than 0, `OneColorGradient`, `PresetGradient`, gradients from the title, `UserPicture`, glow,
+  soft edges, reflection, compound lines, `Brightness` and `Contrast` of a picture from the file, `AutoSize = True` and
+  `Shape.Locked`.
+
+To ask Excel: the angle and stops of each gradient style and variant (variant 2 as the reverse of 1 is a guess), the values
+of a new shadow, whether a new `RGB` keeps the transparency, `BackColor` of a solid fill, whether `Shapes("name")` finds a
+shape inside a group, how nested groups count in `GroupItems`, and the error numbers.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.
