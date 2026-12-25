@@ -20,6 +20,14 @@ try {
   const theme = localStorage.getItem("dna-theme");
   if (theme) document.documentElement.setAttribute("data-dna-theme", theme);
 } catch {}
+// The desktop program begins its next start with this page's colors, and reads the workbook while the page prepares itself.
+const program = window.chrome?.webview;
+if (program) {
+  const style = getComputedStyle(document.documentElement);
+  const colors = ["--dna-paper", "--dna-ink", "--dna-accent"].map(name => style.getPropertyValue(name).trim());
+  const system = document.documentElement.hasAttribute("data-dna-theme") ? [] : [matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"];
+  program.postMessage(`desktop:look-at-start:${[...colors, ...system].join(" ")}`);
+}
 // A slow first start says what it waits for. A program has its files with it.
 if (!window.__dnacalcNative) {
   setTimeout(() => {
@@ -27,8 +35,10 @@ if (!window.__dnacalcNative) {
     if (loading) loading.textContent = "Loading DNA Calc into your browser. The next start will be faster.";
   }, 2500);
 }
+const file = fetch(new URL("./dna-calc-preview-web_bg.wasm", import.meta.url));
+if (program) file.then(() => program.postMessage("desktop:prepare"), () => {});
 import("./dna-calc-preview-web.js")
-  .then(glue => glue.default({ module_or_path: new URL("./dna-calc-preview-web_bg.wasm", import.meta.url) }))
+  .then(glue => glue.default({ module_or_path: file }))
   .catch(error => {
     window.__dnacalcPreviewFaults.push(String(error));
     const loading = document.getElementById("dna-classic-loading");

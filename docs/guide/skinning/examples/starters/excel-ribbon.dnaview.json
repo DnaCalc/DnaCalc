@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "1018e640f3e6dcd9",
+      "revision": "824ad8700567f398",
       "tabs": [
         {
           "command": "file.page",
@@ -5505,6 +5505,8 @@
                   }
                 },
                 {
+                  "captioned": true,
+                  "icon": "macro-relative",
                   "id": "TabView.GroupMacros.MenuMacros.MacroRelativeReferences",
                   "keytip": "U",
                   "kind": "toggle",
