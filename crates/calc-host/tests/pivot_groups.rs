@@ -140,3 +140,19 @@ fn dc_2y7n7__groups_made_here_are_saved_as_excels() {
         check(name, &file).unwrap();
     }
 }
+
+/// The selection that Group leaves: the new item, and a line under it that shows nothing.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__lines_under_an_item_belong_to_it() {
+    let [(_, before), (_, after)] = files!["items-one", "items-two"];
+    let mut book = open(after);
+    let sheet = book.host().model().definitions().pivots().tables().next().unwrap().area.sheet();
+    let area = |first, last| GridArea::new(CellKey::new(sheet, first, 1).unwrap(), CellKey::new(sheet, last, 1).unwrap()).unwrap();
+    let lines = shown(&book);
+    assert!(lines.iter().any(|line| line.contains("Group1")), "{lines:?}");
+    assert!(calc_host::prepare_pivot_group(book.host(), &[area(9, 9)], &PivotGroupEdit::Items).is_err());
+    let edits = calc_host::prepare_pivot_group(book.host(), &[area(8, 9)], &PivotGroupEdit::Ungroup).unwrap();
+    assert_eq!(book.execute(SessionCommand::Edit { edits }).error, None);
+    assert_eq!(shown(&book), shown(&open(before)));
+}

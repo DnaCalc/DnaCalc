@@ -321,7 +321,8 @@ pub enum PivotItemEdit {
 /// What Sort orders from a cell of a PivotTable. New in 1.64.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotCellSort {
-    /// The field whose items take another order, by its place in [`PivotFacts::fields`].
+    /// The field whose items take another order, by its place in [`PivotFacts::fields`]. From the name of one of several
+    /// value fields it is the field summed up there, and the value fields themselves take the order of their names.
     pub field: u32,
     /// What decides the order: a value field's numbers, or the kind of the field's labels.
     pub content: crate::FilterContent,

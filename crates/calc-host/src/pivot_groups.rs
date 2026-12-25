@@ -772,8 +772,8 @@ pub(crate) fn is_item_cell(host: &HostState, at: CellKey) -> bool {
     table_at(host, at).is_some_and(|table| label_place(table, at).is_some() || row_field(table, at).is_some())
 }
 
-/// The field whose labels are chosen and its chosen items, by their numbers in the cache. Every cell must be the label of
-/// an item, all of one field.
+/// The field whose labels are chosen and its chosen items, by their numbers in the cache. Every cell must belong to an
+/// item, all of one field; a line that shows nothing under its item adds nothing.
 fn chosen_items(table: &PivotTable, areas: &[GridArea]) -> Result<(usize, BTreeSet<u32>), String> {
     let mut field = None;
     let mut found = BTreeSet::new();
@@ -783,11 +783,13 @@ fn chosen_items(table: &PivotTable, areas: &[GridArea]) -> Result<(usize, BTreeS
         }
         for row in area.first().row()..=area.last().row() {
             for column in area.first().column()..=area.last().column() {
-                let label = CellKey::new(area.sheet(), row, column).ok().and_then(|at| label_place(table, at)).ok_or(CANNOT)?;
-                if *field.get_or_insert(label.field) != label.field {
+                let at = CellKey::new(area.sheet(), row, column).map_err(|_| CANNOT)?;
+                let label = label_place(table, at);
+                let own = label.as_ref().map(|label| label.field).or_else(|| row_field(table, at)).ok_or(CANNOT)?;
+                if *field.get_or_insert(own) != own {
                     return Err(CANNOT.into());
                 }
-                found.extend(table.fields[label.field].items[label.position].index);
+                found.extend(label.and_then(|label| table.fields[own].items[label.position].index));
             }
         }
     }
@@ -798,13 +800,11 @@ fn chosen_items(table: &PivotTable, areas: &[GridArea]) -> Result<(usize, BTreeS
 pub fn prepare_pivot_group(host: &HostState, areas: &[GridArea], edit: &PivotGroupEdit) -> Result<Vec<CellEdit>, String> {
     let at = areas.first().ok_or(CANNOT)?.first();
     let table = table_at(host, at).ok_or("Select a cell of a PivotTable first")?;
-    let (field, chosen) = match (areas, edit) {
-        // Ranges and Ungroup need no item, only the field.
-        ([area], PivotGroupEdit::Ranges(_) | PivotGroupEdit::Ungroup) if area.cell_count() == 1 && label_place(table, at).is_none() => {
-            (row_field(table, at).ok_or(CANNOT)?, BTreeSet::new())
-        }
-        _ => chosen_items(table, areas)?,
-    };
+    let (field, chosen) = chosen_items(table, areas)?;
+    // Ranges and Ungroup need no item, only the field.
+    if chosen.is_empty() && *edit == PivotGroupEdit::Items {
+        return Err(CANNOT.into());
+    }
     group_field(host, table, field, &chosen, edit)
 }
 

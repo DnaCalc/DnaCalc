@@ -574,11 +574,31 @@ fn dc_2y7n7__an_item_moves_from_its_label() {
     let east = label(&book, "East").unwrap();
     assert_eq!((east.name.as_str(), east.expanded, east.moves, east.filtered), ("East", None, (true, false), true));
     assert_eq!(label(&book, "Grand Total"), None);
-    // A sorted field keeps its own order.
-    let edits = prepare_pivot_sort_from(book.host(), find(&book, "East"), false).unwrap().unwrap();
+    // Moving ends the sort, which has turned the items round before.
+    let edits = prepare_pivot_sort_from(book.host(), find(&book, "East"), true).unwrap().unwrap();
     commit(&mut book, edits);
-    assert_eq!(label(&book, "East").unwrap().moves, (false, false));
-    assert!(change_items(&mut book, "East", &[], Move(PivotItemMove::End)).is_err());
+    assert_eq!(body(&book), "West|24 / East|3 / Grand Total|27");
+    assert_eq!(label(&book, "East").unwrap().moves, (true, false));
+    assert!(change_items(&mut book, "East", &[], Move(PivotItemMove::Back)).unwrap());
+    assert_eq!(body(&book), "East|3 / West|24 / Grand Total|27");
+    let field = &table(&book).fields[0];
+    assert!(!field.attributes.contains_key("sortType") && field.sort_measure.is_none());
+}
+
+/// Excel's case: Pears moved down in East, where the fields were sorted by a value; then every region has that order.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__moving_an_item_ends_a_sort_by_a_value() {
+    let (mut book, _) = made("Region,Product,Val East,Apples,2 East,Pears,1 East,Plums,3 North,Apples,1 North,Pears,3 North,Plums,2", &[0, 1], &[], &[], &["sum"]);
+    let edits = prepare_pivot_sort_from(book.host(), {
+        let label = find(&book, "Apples");
+        at(label.sheet(), label.row(), table(&book).area.last().column())
+    }, false).unwrap().unwrap();
+    commit(&mut book, edits);
+    assert_eq!(body(&book), "East|6 / Pears|1 / Apples|2 / Plums|3 / North|6 / Apples|1 / Plums|2 / Pears|3 / Grand Total|12");
+    assert_eq!(pivot_item_label(book.host(), find(&book, "Pears")).unwrap().moves, (false, true));
+    assert!(change_items(&mut book, "Pears", &[], PivotItemEdit::Move(PivotItemMove::Forward)).unwrap());
+    assert_eq!(body(&book), "East|6 / Apples|2 / Pears|1 / Plums|3 / North|6 / Apples|1 / Pears|3 / Plums|2 / Grand Total|12");
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -612,18 +632,32 @@ fn dc_2y7n7__a_whole_field_collapses() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn dc_2y7n7__the_name_of_a_value_field_sorts_the_rows() {
+    let (mut book, _) = made(PLACES, &[0], &[], &[], &["sum"]);
+    let name = find(&book, "Sum of Val");
+    let sort = |book: &HostSession, at: CellKey| pivot_cell(book.host(), at).unwrap().sort.map(|sort| (sort.field, sort.content, sort.sorted));
+    assert_eq!(sort(&book, name), Some((0, ColumnContent::Number, None)));
+    let edits = prepare_pivot_sort_from(book.host(), name, true).unwrap().unwrap();
+    commit(&mut book, edits);
+    assert_eq!(body(&book), "West|24 / North|4 / East|3 / Grand Total|31");
+    assert_eq!(sort(&book, name), Some((0, ColumnContent::Number, Some(true))));
+    // With two row fields there is nothing to sort.
+    let (book, _) = made(PLACES, &[0, 1], &[], &[], &["sum"]);
+    assert_eq!(sort(&book, find(&book, "Sum of Val")), None);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__the_name_of_one_of_several_value_fields_puts_these_in_order() {
     let (mut book, _) = made(PLACES, &[0], &[], &[], &["sum", "count"]);
-    let count = find(&book, "Count of Val");
-    let cell = pivot_cell(book.host(), count).unwrap();
-    assert_eq!((cell.value, cell.heading, cell.sort.map(|sort| (sort.field, sort.content, sort.sorted))), (Some(1), true, Some((0, ColumnContent::Number, None))));
-    let edits = prepare_pivot_sort_from(book.host(), find(&book, "Sum of Val"), true).unwrap().unwrap();
+    let sum = find(&book, "Sum of Val");
+    let cell = pivot_cell(book.host(), sum).unwrap();
+    assert_eq!((cell.value, cell.heading, cell.sort.map(|sort| sort.sorted)), (Some(0), true, Some(Some(true))));
+    // They stand from Z to A already.
+    assert_eq!(prepare_pivot_sort_from(book.host(), sum, true).unwrap(), None);
+    let start = "East|3|2 / North|4|1 / West|24|2 / Grand Total|31|5";
+    assert_eq!(body(&book), start);
+    let edits = prepare_pivot_sort_from(book.host(), sum, false).unwrap().unwrap();
     commit(&mut book, edits);
-    assert_eq!(body(&book), "West|24|2 / North|4|1 / East|3|2 / Grand Total|31|5");
-    let edits = prepare_pivot_sort_from(book.host(), count, false).unwrap().unwrap();
-    commit(&mut book, edits);
-    assert_eq!(body(&book), "North|4|1 / East|3|2 / West|24|2 / Grand Total|31|5");
-    assert_eq!(pivot_cell(book.host(), count).unwrap().sort.unwrap().sorted, Some(false));
-    // With two row fields it is not known which one Excel sorts.
-    let (book, _) = made(PLACES, &[0, 1], &[], &[], &["sum", "count"]);
-    assert_eq!(pivot_cell(book.host(), find(&book, "Count of Val")).unwrap().sort, None);
+    holds(&mut book, body, start, "East|2|3 / North|1|4 / West|2|24 / Grand Total|5|31");
+    assert!(!table(&book).fields.iter().any(|field| field.attributes.contains_key("sortType")));
 }
