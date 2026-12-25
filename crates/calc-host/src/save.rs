@@ -492,7 +492,11 @@ pub(crate) fn prepare_image(
                 }
             }
             if dirty {
-                continue;
+                // Under Manual calculation the file gets the cells an array shows, too.
+                if cache_policy != SaveCachePolicy::PreservePermittedCaches || engine.permitted_cache(at).is_none() {
+                    continue;
+                }
+                dirty_caches.insert(at);
             }
             let Some(FormulaResult::Calculated { value, .. }) = engine.result(at) else {
                 continue;

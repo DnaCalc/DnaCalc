@@ -190,7 +190,8 @@ pub(crate) fn areas_read(formula: &str) -> Option<Vec<(Option<String>, At, At)>>
     let mut areas = Vec::new();
     for (place, part) in read.iter().enumerate() {
         match part {
-            Part::Other(text) if text.contains('#') => return None,
+            // A colon outside a reference joins what a function gives.
+            Part::Other(text) if text.contains(['#', ':']) => return None,
             Part::Other(_) => {}
             Part::Word(word) => {
                 let called =
