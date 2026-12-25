@@ -280,7 +280,6 @@ impl Factory {
             .map_err(|why| fail(why.to_string()))?,
             None => None,
         };
-        let has_file_project = project.is_some();
         let events = match project {
             Some(project) => {
                 project.clone().install(&mut session.borrow_mut());
@@ -300,9 +299,10 @@ impl Factory {
         events.adopt_shared_with_saver(session.clone(), true, self.options.saver.clone());
         // VBA opened this book: Excel runs no Auto_Open (Workbook.RunAutoMacros).
         events.opened_by_program.set(true);
-        // The application announces an opened file even when that file has no VBA project.
-        if (has_file_project || opening_file) && calc_host::automation::opener_events_enabled() {
-            session.borrow_mut().notify_workbook_open();
+        // The application announces the workbook even when it has no VBA project.
+        if runtime.opener_events_enabled() {
+            let mut session = session.borrow_mut();
+            if opening_file { session.notify_workbook_open() } else { session.notify_new_workbook() }
         }
         Ok(id)
     }
@@ -336,7 +336,7 @@ impl Factory {
 pub(crate) fn not_found(path: &str) -> AutoError {
     AutoError::excel(
         1004,
-        format!("'{path}' could not be found. Check the spelling of the file name, and verify that the file location is correct."),
+        format!("Sorry, we couldn't find {path}. Is it possible it was moved, renamed or deleted?"),
     )
 }
 
@@ -369,6 +369,10 @@ impl BookFactory for Factory {
     }
     fn add_from(&self, path: &str, read: ReadFile<'_>) -> Result<u64, AutoError> {
         let bytes = self.read(path, read)?;
+        // A text file is no template: Excel opens the file itself.
+        if let Some(format) = TextFormat::of_file(path, &bytes) {
+            return self.create_from_text(path, &bytes, format, &format.into(), false);
+        }
         let stem = template_stem(path);
         // The name is reserved before `create` runs the book's Workbook_Open, which may add another
         // template book itself: the borrow is released first, and a failed create gives the number back.

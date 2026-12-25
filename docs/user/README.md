@@ -6,7 +6,7 @@ has a sentence here and a page of its own where it needs one.
 
 ## Before you open your own workbooks
 
-**Macro security.** DNA Calc does not run a workbook's macros until you allow it. There are three levels: Off, which is where you start;
+**Macro security.** DNA Calc does not run a workbook's macros until you allow it, for that workbook. There are three levels: Off, which is where you start;
 Guarded, where macros work on the workbook but cannot reach your files or other programs; and Unguarded, where they can do anything you
 can, as in Excel. [Macros in DNA Calc](macros.md)
 

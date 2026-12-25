@@ -14,13 +14,29 @@ pub struct FileMacros {
     /// pages.
     #[serde(default)]
     pub windows_compatibility: Option<bool>,
+    /// The levels the person can choose for this workbook ([`crate::Operation::SetWorkbookMacros`]), new in 1.79. Empty
+    /// where the program keeps no choice for one workbook: on pages, and while the level is pinned.
+    #[serde(default)]
+    pub levels: Vec<MacroSecurity>,
+    /// The workbook has no macros. Its level says what its formulas may reach, which matters for a file from the
+    /// internet or the network while the default is Unguarded.
+    #[serde(default)]
+    pub formulas_only: bool,
+    /// What the person had chosen for this file before something other than DNA Calc changed it. The choice does not
+    /// hold any more.
+    #[serde(default)]
+    pub changed: Option<MacroSecurity>,
 }
 
 /// The operator's preflight for one named procedure in the current workbook.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MacroReview {
     pub mode: MacroSecurity,
+    /// The levels the person can choose as the default.
     pub available_modes: Vec<MacroSecurity>,
+    /// Where `mode` comes from, new in 1.79.
+    #[serde(default)]
+    pub policy: MacroPolicy,
     pub procedure: Option<String>,
     pub module_source: Option<String>,
     pub reach: Vec<String>,

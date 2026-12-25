@@ -172,6 +172,9 @@ pub(crate) struct Office {
     next: Cell<u64>,
     addins: Cell<Option<u64>>,
     addin_mode: Cell<AddinMode>,
+    /// In [`AddinMode::Registered`]: whether an add-in may connect that nobody decided about, and the programmatic ids
+    /// for which the answer is the other one.
+    admitted: RefCell<(bool, Vec<String>)>,
     pub ribbon_revision: Cell<u64>,
     bars: CommandBars,
     closing: Cell<bool>,
@@ -261,6 +264,7 @@ impl Office {
             next: Cell::new(1),
             addins: Cell::new(None),
             addin_mode: Cell::new(AddinMode::Xll),
+            admitted: RefCell::new((true, Vec::new())),
             ribbon_revision: Cell::new(0),
             bars: Default::default(),
             closing: Cell::new(false),
@@ -592,6 +596,9 @@ impl Office {
         if self.addin_mode.get() == AddinMode::Xll && !Self::is_xll(&state, &data.server) {
             return failure(E_ACCESSDENIED);
         }
+        if !self.admits(&state, &data) {
+            return failure(E_ACCESSDENIED);
+        }
         let application = state.wrap(&state.application())?;
         let item = state.wrap(&node.target)?;
         let context = match data.server {
@@ -756,6 +763,34 @@ impl Office {
         matches!(server, Server::InProcess(path) if state.host.is_loaded(path))
     }
 
+    /// Whether the person lets this add-in connect. One that a loaded XLL brought is part of that XLL.
+    fn admits(&self, state: &State, data: &Addin) -> bool {
+        let (others, except) = &*self.admitted.borrow();
+        *others != except.iter().any(|progid| progid.eq_ignore_ascii_case(&data.progid)) || Self::is_xll(state, &data.server)
+    }
+
+    /// Let registered add-ins connect: every one except `except`, or with `others` false only those. One that is
+    /// connected and no longer admitted is disconnected.
+    pub fn admit_addins(&self, others: bool, except: Vec<String>) -> Result<()> {
+        let next = (others, except);
+        let same = *self.admitted.borrow() == next;
+        self.admitted.replace(next);
+        if self.addin_mode.replace(AddinMode::Registered) != AddinMode::Registered || !same {
+            self.mark_ribbon_changed();
+        }
+        let Some(key) = self.addins.get() else { return Ok(()) };
+        let state = self.state()?;
+        let collection = self.nodes.borrow()[&key].clone();
+        let mut first = None;
+        for node in self.children(&collection) {
+            let admitted = node.addin.borrow().as_ref().is_none_or(|data| self.admits(&state, data));
+            if !admitted && let Err(error) = self.connect(&node, Connection::UserClosed) {
+                first.get_or_insert(error);
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
+
     pub fn set_addin_mode(&self, mode: AddinMode) -> Result<()> {
         if self.addin_mode.replace(mode) != mode {
             self.mark_ribbon_changed();
@@ -789,11 +824,13 @@ impl Office {
     fn connect_startup(&self, collection: &Node) -> Vec<(String, AutoError)> {
         let snapshot = self.children(collection);
         let mut failures = Vec::new();
+        let Ok(state) = self.state() else { return failures };
         for node in &snapshot {
             let Some(data) = node.addin.borrow().clone() else {
                 continue;
             };
             if data.startup
+                && self.admits(&state, &data)
                 && let Err(error) = self.connect(node, Connection::Startup)
             {
                 failures.push((data.progid.clone(), error));

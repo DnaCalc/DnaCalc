@@ -40,6 +40,7 @@ struct Program {
     host: SkinHost,
     chosen: RefCell<Option<PathBuf>>,
     connected: RefCell<Vec<(String, bool)>>,
+    policy: Cell<MacroPolicy>,
     macros: AddinMacros,
     addins: Option<Addins>,
 }
@@ -60,6 +61,9 @@ impl AddinProgram for Program {
     fn with_page(&self, with: &mut dyn FnMut(&SkinHost)) {
         with(&self.host);
     }
+    fn macro_policy(&self) -> MacroPolicy {
+        self.policy.get()
+    }
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String> {
         self.connected.borrow_mut().push((progid.into(), connect));
         Ok(())
@@ -74,6 +78,10 @@ impl AddinProgram for Program {
 
 impl Program {
     fn start(folder: &Path, level: MacroSecurity) -> Self {
+        Self::start_with(folder, MacroPolicy::stored(level))
+    }
+
+    fn start_with(folder: &Path, policy: MacroPolicy) -> Self {
         let runtime = HostRuntime::new();
         let blank = Arc::new(MemorySource::new(calc_host::blank_package()));
         let session = HostSession::open(blank, &Default::default(), Default::default()).unwrap();
@@ -90,7 +98,6 @@ impl Program {
         let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
         let profile = calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local());
         let host = SkinHost::attach(runtime.clone(), workbook, false, profile).unwrap();
-        let policy = MacroPolicy::stored(level);
         let addins = Addins::new(runtime, &native, VbaAddins::default(), folder, true, policy);
         host.set_rtd_connector(crate::office::beside(&addins.office.borrow(), native_data));
         let (native, macros) = (Rc::new(RefCell::new(native)), AddinMacros::default());
@@ -106,6 +113,7 @@ impl Program {
             host,
             chosen: RefCell::default(),
             connected: RefCell::default(),
+            policy: Cell::new(policy),
             macros,
             addins: Some(addins),
         }
@@ -162,7 +170,8 @@ impl Program {
     }
 
     fn ask(&self, command: AddinCommand, level: MacroSecurity) -> Result<(), String> {
-        self.addins().desk.ask(command, MacroPolicy::stored(level))?;
+        self.policy.set(MacroPolicy::stored(level));
+        self.addins().desk.ask(command, self.policy.get())?;
         self.settle();
         Ok(())
     }
@@ -326,21 +335,90 @@ fn a_marked_file_and_one_that_ended_the_program_wait_for_the_person() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
-/// Native-only: the list of the program's COM add-ins, which only Unguarded admits. The ones that are gone leave
-/// the list, and loading one asks the object model.
+/// Native-only: writes add-ins and the per-user list. Each add-in has the level its person chose for it (dc-15dk), and the
+/// default holds for the others.
+#[test]
+fn an_add_in_keeps_the_macro_security_its_person_chose() {
+    use MacroSecurity::{Guarded, Off, Unguarded};
+    let folder = folder("security");
+    let files = ["One.xlam", "Two.xlam"].map(|name| folder.join(name));
+    for (file, code) in files.iter().zip([BESIDE.to_owned(), BESIDE.replace("Beside", "Below")]) {
+        std::fs::write(file, xlam(&code)).unwrap();
+    }
+    let settings = folder.join("settings");
+    let addin = |program: &Program, at: usize| program.list().addins.into_iter().nth(at).unwrap();
+    let guarded = |addin: &AddinSummary| addin.notes.iter().any(|note| note.contains("guarded"));
+    let set = |program: &Program, at: usize, level, default| {
+        program.ask(AddinCommand::MacroSecurity { id: addin(program, at).id, level }, default)
+    };
+    let load = |program: &Program, at: usize, approved, default| {
+        program.ask(AddinCommand::Load { id: addin(program, at).id, approved }, default).unwrap();
+        addin(program, at)
+    };
+
+    let program = Program::start(&settings, Off);
+    program.browse(&files[0], Off);
+    program.browse(&files[1], Off);
+    let one = addin(&program, 0);
+    assert_eq!(one.security, Some(AddinSecurity { own: None, levels: vec![Off, Guarded, Unguarded] }));
+    assert!(guarded(&one) && guarded(&addin(&program, 1)), "{:?}", program.list());
+    assert!(set(&program, 0, Some(Unguarded), Off).unwrap_err().contains("already loaded"));
+    for at in [0, 1] {
+        program.ask(AddinCommand::Unload { id: addin(&program, at).id }, Off).unwrap();
+    }
+    set(&program, 0, Some(Unguarded), Off).unwrap();
+    set(&program, 1, Some(Off), Off).unwrap();
+    assert!(!guarded(&load(&program, 0, false, Off)));
+    let refused = load(&program, 1, false, Unguarded);
+    assert_eq!(refused.state, AddinState::Failed);
+    assert!(refused.error.unwrap().contains("Macro security is Off for Two"));
+    drop(program);
+
+    // The next start has the choices, and the default doesn't touch them.
+    let program = Program::start(&settings, Guarded);
+    program.settle();
+    let states: Vec<_> = program.list().addins.into_iter().map(|addin| (addin.state, addin.security.unwrap().own)).collect();
+    assert_eq!(states, [(AddinState::Loaded, Some(Unguarded)), (AddinState::NotLoaded, Some(Off))]);
+    assert!(!guarded(&addin(&program, 0)));
+    drop(program);
+
+    // Another file in its place: the person is asked again, and until then nothing of it runs.
+    std::fs::write(&files[0], xlam("Public Function Other() As Long\n Other = 1\nEnd Function\n")).unwrap();
+    let program = Program::start(&settings, Off);
+    program.settle();
+    let held = addin(&program, 0);
+    assert_eq!((held.state, held.security.unwrap().own), (AddinState::Held, None));
+    assert!(held.approval.unwrap().contains("has changed since you chose Unguarded"));
+    let approved = load(&program, 0, true, Off);
+    assert_eq!((approved.state, approved.security.clone().unwrap().own), (AddinState::Loaded, Some(Guarded)));
+    assert!(guarded(&approved));
+    drop(program);
+
+    // A level that the program was started with holds for all of them, and nobody chooses beside it.
+    let policy = MacroPolicy::resolve(Off, false, None, Some(Guarded));
+    let program = Program::start_with(&settings, policy);
+    program.settle();
+    assert!(program.list().addins.iter().all(|addin| addin.security.is_none()));
+    assert!(guarded(&addin(&program, 0)));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Native-only: the list of the program's COM add-ins. Each is a program with all rights, so without Unguarded as the
+/// default each waits for its person. The ones that are gone leave the list, and loading one asks the object model.
 #[cfg(windows)]
 #[test]
-fn com_add_ins_are_listed_only_when_macro_security_admits_them() {
+fn com_add_ins_load_when_their_person_admits_them() {
     let folder = folder("com");
     let program = Program::start(&folder, MacroSecurity::Off);
+    let (off, unguarded) = (MacroPolicy::stored(MacroSecurity::Off), MacroPolicy::stored(MacroSecurity::Unguarded));
     let refused = |program: &Program| {
-        matches!(program.list().way(AddinKind::Com), Some(AddinWay::Refused { reason }) if reason.contains("Unguarded"))
+        matches!(program.list().way(AddinKind::Com), Some(AddinWay::Refused { reason }) if reason.contains("all your rights"))
     };
-    assert!(refused(&program));
+    assert!(!refused(&program));
     let entry = |progid: &str, connected| ComEntry {
         progid: progid.into(), name: String::new(), connected, error: None,
     };
-    program.addins().list_com(Some(vec![entry("Sample.One", true), entry("Sample.Two", false)]));
+    program.addins().list_com(Some(vec![entry("Sample.One", true), entry("Sample.Two", false)]), unguarded);
     let states = |program: &Program| program.list().addins.iter().map(|addin| addin.state).collect::<Vec<_>>();
     assert_eq!(states(&program), [AddinState::Loaded, AddinState::NotLoaded]);
     program.ask(AddinCommand::Load { id: "com:Sample.Two".into(), approved: false }, MacroSecurity::Unguarded).unwrap();
@@ -349,7 +427,19 @@ fn com_add_ins_are_listed_only_when_macro_security_admits_them() {
     assert_eq!(states(&program), [AddinState::NotLoaded, AddinState::Loaded]);
     let one = AddinCommand::Remove { id: "com:Sample.One".into() };
     assert!(program.ask(one, MacroSecurity::Unguarded).unwrap_err().contains("registered"));
-    program.addins().list_com(None);
+    assert_eq!(program.addins().com_admission(off), ComAdmission::Chosen { others: false, except: vec![] });
+
+    // With another default the person approves each, which is kept for it.
+    program.ask(AddinCommand::Unload { id: "com:Sample.Two".into() }, MacroSecurity::Off).unwrap();
+    program.ask(AddinCommand::Load { id: "com:Sample.Two".into(), approved: false }, MacroSecurity::Off).unwrap();
+    assert_eq!(states(&program), [AddinState::NotLoaded, AddinState::Held]);
+    program.addins().list_com(Some(vec![entry("Sample.One", false), entry("Sample.Two", false)]), off);
+    assert_eq!(states(&program), [AddinState::NotLoaded, AddinState::Held]);
+    program.ask(AddinCommand::Load { id: "com:Sample.Two".into(), approved: true }, MacroSecurity::Off).unwrap();
+    let chosen = ComAdmission::Chosen { others: false, except: vec!["Sample.Two".into()] };
+    assert_eq!((states(&program)[1], program.addins().com_admission(off)), (AddinState::Loaded, chosen));
+
+    program.addins().list_com(None, off);
     assert!(refused(&program) && program.list().addins.is_empty());
     std::fs::remove_dir_all(folder).unwrap();
 }
@@ -403,8 +493,8 @@ fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
 
     program.browse(&library, MacroSecurity::Guarded);
     let refused = program.only();
-    assert_eq!(refused.state, AddinState::Failed);
-    assert!(refused.error.unwrap().contains("Unguarded") && lines().is_empty(), "nothing of it ran");
+    assert_eq!((refused.state, refused.security.unwrap().levels), (AddinState::Held, vec![MacroSecurity::Off, MacroSecurity::Unguarded]));
+    assert!(refused.approval.unwrap().contains("all your rights") && lines().is_empty(), "nothing of it ran");
     std::fs::write(folder.join("live_addin.so:Zone.Identifier"), "[ZoneTransfer]\nZoneId=3").unwrap();
     program.ask(AddinCommand::Load { id: refused.id, approved: false }, MacroSecurity::Unguarded).unwrap();
     let held = program.only();
@@ -413,6 +503,7 @@ fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
     program.ask(AddinCommand::Load { id: held.id.clone(), approved: true }, MacroSecurity::Unguarded).unwrap();
     let loaded = program.only();
     assert_eq!(loaded.state, AddinState::Loaded, "{loaded:?}");
+    assert_eq!(loaded.security.unwrap().own, Some(MacroSecurity::Unguarded), "the person's yes is for this add-in");
     assert_eq!(loaded.features.functions, ["DnaLiveSlow", "DnaLiveTicks"]);
 
     program.enter(1, "=DnaLiveTicks()");
@@ -440,8 +531,8 @@ fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
     }
     assert_eq!(program.native.borrow().native().outstanding_native_calls(), 0);
 
-    // Loaded again, the same formulas calculate again.
-    program.ask(AddinCommand::Load { id: held.id, approved: true }, MacroSecurity::Unguarded).unwrap();
+    // Loaded again, the same formulas calculate again. The person's yes still holds, whatever the default is.
+    program.ask(AddinCommand::Load { id: held.id, approved: false }, MacroSecurity::Off).unwrap();
     program.until("it calculates again", |program| program.shown(1) == "7" && program.shown(3) == "400");
     std::fs::remove_dir_all(folder).unwrap();
 }
@@ -457,9 +548,8 @@ fn an_office_add_in_loads_from_its_archive_and_from_its_folder() {
     std::fs::write(&archive, PROBE).unwrap();
     let program = Program::start(&folder, MacroSecurity::Guarded);
     program.enter(1, "=Probe.DOUBLE(21)");
+    // It runs guarded, so choosing it is enough at any default.
     program.browse(&archive, MacroSecurity::Off);
-    assert!(program.only().error.unwrap().contains("Guarded"));
-    program.ask(AddinCommand::Load { id: program.only().id, approved: false }, MacroSecurity::Guarded).unwrap();
     let loaded = program.only();
     assert_eq!((loaded.state, loaded.kind), (AddinState::Loaded, AddinKind::Office), "{loaded:?}");
     assert_eq!(loaded.features.functions, ["Probe.DOUBLE"]);

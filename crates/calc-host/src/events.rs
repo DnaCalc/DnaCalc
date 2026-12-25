@@ -89,6 +89,17 @@ pub enum DocumentEvent {
         window: u32,
         /// True for the incoming window, false for the outgoing window.
         active: bool,
+        /// As in [`DocumentEvent::WorkbookActivation`].
+        told: bool,
+    },
+    /// The workbook was made new and not opened from a file.
+    NewWorkbook,
+    /// The application's active workbook changed: this one was left, or is the active one now.
+    WorkbookActivation {
+        /// True for the incoming workbook, false for the outgoing one.
+        active: bool,
+        /// The workbook's own project was told as it opened, so only the application's listeners are.
+        told: bool,
     },
 }
 
@@ -502,6 +513,16 @@ impl HostSession {
         } else if notify_observers {
             let _ = self.notify_observers(WorkbookEvent::Open, |observer, session| observer.workbook_open(session));
         }
+    }
+
+    /// The workbook was made new, from a template or without one. Its own project hears Open, and the application's
+    /// listeners NewWorkbook.
+    pub fn notify_new_workbook(&mut self) {
+        self.workbook_events.observer_open_delivered = true;
+        if self.workbook_events.owner.is_some() {
+            self.notify_workbook_open();
+        }
+        self.notify_document_event(DocumentEvent::NewWorkbook);
     }
 
     /// Deliver `notice`, or queue it behind one of the same host call that waits.
@@ -1098,8 +1119,19 @@ impl HostSession {
     /// Notify the outgoing window and then the incoming one, after activation is visible.
     pub(crate) fn notify_window_switch(&mut self, previous: u32, current: u32) {
         if previous != current {
-            self.notify_document_event(DocumentEvent::WindowActivation { window: previous, active: false });
-            self.notify_document_event(DocumentEvent::WindowActivation { window: current, active: true });
+            self.notify_document_event(DocumentEvent::WindowActivation { window: previous, active: false, told: false });
+            self.notify_document_event(DocumentEvent::WindowActivation { window: current, active: true, told: false });
+        }
+    }
+    /// This workbook became the application's active one, or was it until now: its window's event and its own.
+    /// `told` as in [`DocumentEvent::WorkbookActivation`].
+    pub(crate) fn notify_workbook_switch(&mut self, window: u32, active: bool, told: bool) {
+        let window = DocumentEvent::WindowActivation { window, active, told };
+        let workbook = DocumentEvent::WorkbookActivation { active, told };
+        // In: the workbook, then its window. Out: the window, then its workbook.
+        let events = if active { [workbook, window] } else { [window, workbook] };
+        for event in events {
+            self.notify_document_event(event);
         }
     }
     /// The application finished a save: raises `AfterSave(Success)`.

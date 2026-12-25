@@ -317,16 +317,27 @@ impl EventSource {
         }) == Some(true)
     }
 
-    /// Deliver the application notification about a workbook that has opened.
-    pub fn workbook_open_object(&self, workbook: ObjectRef, max_steps: u64) -> Result<(), String> {
-        self.sheet_event_object("WorkbookOpen", workbook, max_steps)
-    }
-
-    /// Deliver an application event with its workbook and window arguments.
-    pub fn window_event_objects(&self, name: &str, workbook: ObjectRef, window: ObjectRef, max_steps: u64) -> Result<(), String> {
-        let workbook = projection::wrap_object(self.model.clone(), workbook, None);
-        let window = projection::wrap_object(self.model.clone(), window, None);
-        self.raise(name, &mut [api::Value::Object(Some(workbook)), api::Value::Object(Some(window))], None, max_steps, next_lease())
+    /// Deliver an event of the application. Its arguments come in this order: the `objects` it is about, the already
+    /// acquired range `target`, a `flag` such as SaveAsUI, and Cancel, which the handlers read and set.
+    pub fn application_event(
+        &self,
+        name: &str,
+        objects: Vec<ObjectRef>,
+        target: Option<ObjectRef>,
+        flag: Option<bool>,
+        cancel: Option<&mut bool>,
+        max_steps: u64,
+    ) -> Result<(), String> {
+        let lease = next_lease();
+        let wrap = |object, lease| api::Value::Object(Some(projection::wrap_object(self.model.clone(), object, lease)));
+        let mut args: Vec<_> = objects.into_iter().map(|object| wrap(object, None)).collect();
+        args.extend(target.map(|target| wrap(target, Some(lease))));
+        args.extend(flag.map(api::Value::Boolean));
+        match cancel {
+            Some(cancel) => *cancel = self.cancellable_model(name, args, *cancel, max_steps, lease)?,
+            None => self.raise(name, &mut args, None, max_steps, lease)?,
+        }
+        Ok(())
     }
 
     pub fn worksheet(name: &str) -> Self {

@@ -1,19 +1,20 @@
-//! The macro security level (dc-15dk): the one setting DNA Calc and DNA OneCalc share for whether a
-//! workbook file's own VBA project runs.
+//! The macro security level (dc-15dk), which DNA Calc and DNA OneCalc share: whether a workbook file's own VBA
+//! project runs, and how far it reaches.
 //!
-//! - [`MacroSecurity::Off`] (the default, Excel's): a macro workbook opens with its project held,
-//!   a bar offers Enable macros for this file, and a file with the Mark of the Web or from the
-//!   network offers Unblock and enable behind a short warning.
+//! - [`MacroSecurity::Off`]: a macro workbook opens with its project held.
 //! - [`MacroSecurity::Guarded`]: the project runs on open with dangerous operating-system services
 //!   refused (CalcVBA's `PolicyMode::Safe` until its post-vx1 rename, dc-10un, dc-8ovd).
-//! - [`MacroSecurity::Unguarded`]: the project runs on open with full access, Excel's enable
-//!   macros, no prompt; a file that would have been blocked runs too, with an information notice.
+//! - [`MacroSecurity::Unguarded`]: the project runs on open with full access, Excel's enable macros.
+//!
+//! In DNA Calc each workbook and each add-in has a level of its own, which the person sets (dc-15dk). The
+//! default holds for what they have not decided about, except files of the internet or a network folder
+//! ([`MacroPolicy::for_file`]). It is Off until they change it.
 //!
 //! A script, an agent or the test harness pins the level for one run with `--macros
 //! off|guarded|unguarded` (`safe` is accepted as an alias for `guarded`), or Unguarded with
 //! `--trust-macros` or `DNACALC_TRUST_ALL_MACROS=1`
-//! ([`MacroPolicy::pinned`]); a pinned level is shown, not stored, and the page cannot change it.
-//! The level is stored per user by the native hosts (`calc_platform_desktop::macro_security`).
+//! ([`MacroPolicy::pinned`]); a pinned level holds for everything of that run, whatever was chosen for a file. It is
+//! shown, not stored, and the page cannot change it. The default is stored per user by the native hosts (`calc_platform_desktop::macro_security`).
 
 use serde::{Deserialize, Serialize};
 
@@ -37,7 +38,7 @@ pub enum VbaPolicy {
 }
 
 /// Whether a workbook file's own VBA project may run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum MacroSecurity {
     /// Held on open; the person enables it (a marked or network file: unblocks it) per file.
     #[default]
@@ -73,13 +74,18 @@ impl MacroSecurity {
     /// (docs/user/macros.md) and the site say the same words.
     pub fn meaning(self) -> &'static str {
         match self {
-            Self::Off => "No macro runs until you enable the macros of a file. DNA Calc starts at this level.",
+            Self::Off => "No macros run.",
             Self::Guarded => {
                 "Macros can read and change the workbook, but cannot reach your files, your settings, other programs or the network."
             }
             Self::Unguarded => "Macros can do anything you can do on this computer, as when you enable macros in Excel.",
         }
     }
+
+    /// What the program says before the person makes Unguarded the default, and the help page with it.
+    pub const UNGUARDED_DEFAULT: &str = "With this default, every workbook and add-in you have not decided about can do \
+        anything you can do on this computer, as soon as you open it. Do this only if you trust everyone whose files you \
+        open. Files that Windows marks as coming from the internet, and files in a network folder, still wait for you.";
 
     /// The level a stored or typed key names (case and surrounding space ignored).
     /// The former name `safe` is accepted as an alias for `guarded` (dc-8ovd).
@@ -133,43 +139,41 @@ pub fn env_pins(value: Option<&str>) -> bool {
     value.is_some_and(|value| value.trim() == "1")
 }
 
-/// The level in force: the person's stored level, or a level pinned by the command line or the
-/// environment (`--macros` first, then `--trust-macros`, then the variable).
+/// The level in force for one workbook, and why: the level pinned by the command line or the environment (`--macros`
+/// first, then `--trust-macros`, then the variable), or else the person's own choice for the file, or else the default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MacroPolicy {
+    /// The default, or the pinned level.
     level: MacroSecurity,
     pinned: Option<Pin>,
+    /// What the person chose for this file.
+    #[serde(default)]
+    own: Option<MacroSecurity>,
+    /// The default does not hold for this file, because of where it came from.
+    #[serde(default)]
+    held: bool,
 }
 
 impl MacroPolicy {
     /// A serve startup level pinned for a workbook using add-ins.
     pub fn pinned_for_serve(level: MacroSecurity) -> Self {
-        Self {
-            level,
-            pinned: Some(Pin::Serve),
-        }
+        Self { level, pinned: Some(Pin::Serve), ..Self::default() }
     }
 
-    /// The person's stored level, nothing pinned.
+    /// The person's stored default, nothing pinned.
     pub fn stored(level: MacroSecurity) -> Self {
-        Self {
-            level,
-            pinned: None,
-        }
+        Self { level, ..Self::default() }
     }
 
-    /// The stored level, unless `--macros` (`option`), `--trust-macros` (`flag`) or the variable
-    /// pins another over it.
+    /// The stored default, unless `--macros` (`option`), `--trust-macros` (`flag`) or the variable
+    /// pins another level over it.
     pub fn resolve(
         stored: MacroSecurity,
         flag: bool,
         env: Option<&str>,
         option: Option<MacroSecurity>,
     ) -> Self {
-        let pinned = |level, pin| Self {
-            level,
-            pinned: Some(pin),
-        };
+        let pinned = |level, pin| Self { level, pinned: Some(pin), ..Self::default() };
         if let Some(level) = option {
             pinned(level, Pin::Option)
         } else if flag {
@@ -181,9 +185,40 @@ impl MacroPolicy {
         }
     }
 
+    /// This default, or pin, for a file: `own` is what the person chose for it, and `held` says that the default must
+    /// not start its macros.
+    pub fn for_file(self, own: Option<MacroSecurity>, held: bool) -> Self {
+        Self { own, held, ..self }
+    }
+
+    /// Without what belongs to one file.
+    pub fn for_any_file(self) -> Self {
+        self.for_file(None, false)
+    }
+
     /// The level in force.
     pub fn level(&self) -> MacroSecurity {
+        match (self.pinned, self.own) {
+            (Some(_), _) => self.level,
+            (None, Some(own)) => own,
+            (None, None) if self.held => MacroSecurity::Off,
+            (None, None) => self.level,
+        }
+    }
+
+    /// The level of what the person has not decided about.
+    pub fn default_level(&self) -> MacroSecurity {
         self.level
+    }
+
+    /// What the person chose for this file.
+    pub fn own(&self) -> Option<MacroSecurity> {
+        self.own
+    }
+
+    /// Whether the default leaves this file alone until the person chooses a level for it.
+    pub fn held(&self) -> bool {
+        self.held && self.own.is_none() && self.pinned.is_none()
     }
 
     /// What pinned the level, if anything; the page cannot change a pinned level.
@@ -191,31 +226,42 @@ impl MacroPolicy {
         self.pinned
     }
 
-    /// The person's choice in the page: refused while pinned.
-    pub fn choose(&mut self, level: MacroSecurity) -> Result<(), String> {
+    fn check_pin(&self) -> Result<(), String> {
         match self.pinned {
             Some(pin) => Err(format!(
                 "The macro security level is pinned to {} by {}",
                 self.level.label(),
                 pin.label()
             )),
-            None => {
-                self.level = level;
-                Ok(())
-            }
+            None => Ok(()),
         }
+    }
+
+    /// The person's choice of the default in the page: refused while pinned.
+    pub fn choose(&mut self, level: MacroSecurity) -> Result<(), String> {
+        self.check_pin()?;
+        self.level = level;
+        Ok(())
+    }
+
+    /// The person's choice for this file, or `None` to go back to the default: refused while pinned.
+    pub fn choose_own(&mut self, level: Option<MacroSecurity>) -> Result<(), String> {
+        self.check_pin()?;
+        self.own = level;
+        Ok(())
     }
 
     /// Whether a workbook's project runs as it opens, and with which policy.
     pub fn runs_on_open(&self) -> Option<VbaPolicy> {
-        self.level.vba_policy()
+        self.level().vba_policy()
     }
 
     /// Who trusts a project that runs without the person's click, for the grant's record.
     pub fn trust_source(&self) -> &'static str {
-        match self.pinned {
-            Some(pin) => pin.label(),
-            None => "the macro security level",
+        match (self.pinned, self.own) {
+            (Some(pin), _) => pin.label(),
+            (None, Some(_)) => "the person's choice for this file",
+            (None, None) => "the macro security level",
         }
     }
 
@@ -223,7 +269,7 @@ impl MacroPolicy {
     pub fn summary(&self) -> String {
         match self.pinned {
             Some(pin) => format!("Macro security: {} ({})", self.level.label(), pin.label()),
-            None => format!("Macro security: {}", self.level.label()),
+            None => format!("Macro security: {}", self.level().label()),
         }
     }
 }
@@ -259,6 +305,8 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_help_page_says_what_each_level_means() {
         let page = std::str::from_utf8(include_bytes!("../../../docs/user/macros.md")).unwrap();
+        let words = |text: &str| text.split_whitespace().filter(|word| *word != ">").collect::<Vec<_>>().join(" ");
+        assert!(words(page).contains(MacroSecurity::UNGUARDED_DEFAULT), "docs/user/macros.md needs the warning");
         for level in MacroSecurity::ALL {
             let row = format!("| **{}** | {} |", level.label(), level.meaning());
             assert!(page.contains(&row), "docs/user/macros.md needs this row:\n{row}");
@@ -275,6 +323,36 @@ mod tests {
         // Guarded runs the project on open with the Guarded policy; Unguarded with Full.
         let guarded = MacroPolicy::stored(MacroSecurity::Guarded);
         assert_eq!(guarded.runs_on_open(), Some(VbaPolicy::Guarded));
+    }
+
+    /// A file has the level the person chose for it, or else the default, which a held file does not get. A pin is
+    /// above both.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_files_own_level_stands_above_the_default_and_below_a_pin() {
+        use MacroSecurity::{Guarded, Off, Unguarded};
+        let default = MacroPolicy::stored(Unguarded);
+        for (own, held, level) in [
+            (None, false, Unguarded),
+            (None, true, Off),
+            (Some(Off), false, Off),
+            (Some(Guarded), true, Guarded),
+            (Some(Unguarded), true, Unguarded),
+        ] {
+            let file = default.for_file(own, held);
+            assert_eq!((file.level(), file.default_level()), (level, Unguarded), "{own:?} {held}");
+            assert_eq!(file.held(), own.is_none() && held);
+            assert_eq!(file.for_any_file(), default);
+            let pinned = MacroPolicy::resolve(Off, false, None, Some(Guarded)).for_file(own, held);
+            assert_eq!((pinned.level(), pinned.held()), (Guarded, false));
+        }
+        let mut file = MacroPolicy::stored(Off).for_file(None, true);
+        file.choose(Unguarded).unwrap();
+        assert_eq!(file.level(), Off, "the default does not reach a held file");
+        file.choose_own(Some(Guarded)).unwrap();
+        assert_eq!(file.level(), Guarded);
+        let mut pinned = MacroPolicy::resolve(Off, true, None, None);
+        assert!(pinned.choose_own(Some(Off)).is_err());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -222,11 +222,13 @@ impl WorkbookAutomation {
     fn window_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let window = self.live_window(target)?;
-        self.with_write(|session| {
-            let meta = self.metadata()?;
-            self.validate(target, &meta)?;
-            self.runtime().activate_window_in(window, session);
-            Ok(AutoValue::Empty)
+        self.switching(false, || {
+            self.with_write(|session| {
+                let meta = self.metadata()?;
+                self.validate(target, &meta)?;
+                self.runtime().activate_window_in(window, session);
+                Ok(AutoValue::Empty)
+            })
         })
     }
     /// `Window.Close`: closes one of a workbook's windows. Closing its last window closes the workbook (not modelled here).

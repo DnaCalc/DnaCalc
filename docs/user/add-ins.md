@@ -61,22 +61,42 @@ An **`.xll`** runs with it if it was made with **Excel-DNA**, for .NET Framework
 Functions, live data, commands and most work with cells do. Windows and dialogs of Windows Forms or WPF, the registry and Windows'
 own libraries do not. When you load the add-in, DNA Calc names what it noticed of these. An `.xll` written in C or C++ cannot run this way.
 
-Windows compatibility gives an add-in no extra rights. [Macro security](macros.md) still decides what it may do, and an XLL needs
-**Unguarded**. In the Windows app the setting does not exist, because everything there runs as it was built. In the browser it does
+Windows compatibility gives an add-in no extra rights. Its [macro security](#macro-security-of-an-add-in) still decides what it may do. In the Windows app the setting does not exist, because everything there runs as it was built. In the browser it does
 not exist yet.
 
 ## Load an add-in
 
-1. Check [macro security](macros.md), the setting that decides how much macros and add-ins may do. In the browser every add-in needs
-   **Guarded**, and so does an Office Add-in everywhere. In the Windows and Linux apps, an XLL or COM add-in needs **Unguarded**, because it is a program that runs with all your
-   rights. A VBA add-in loads there at any level: choosing it is your permission, and it runs as at Guarded unless the level is
-   Unguarded.
-2. Choose **File**, **Options**, **Add-ins…**.
-3. Add the add-in's file, or pick a COM add-in from the list. DNA Calc says what the add-in may reach and asks you first when it cannot
-   tell where the file came from.
+1. Choose **File**, **Options**, **Add-ins…**.
+2. Press **Browse…** and choose the add-in's file, or pick a COM add-in from the list and press **Load**.
+3. When the add-in may do more than your default allows, or its file came from the internet or a network folder, DNA Calc says so and
+   waits. Press **Load it** if you trust where it came from. DNA Calc remembers that for this add-in and loads it again the next
+   time it starts.
+
+In the browser, first set [macro security](macros.md) to **Guarded** under **View**, **Macros**. Every add-in there needs it.
 
 The same window lists the add-ins you have, turns them off, and says why one did not load. For a kind that does not load where you are, it
 gives the reason.
+
+## Macro security of an add-in
+
+In the Windows and Linux apps each add-in has a level of its own, as each workbook has: the [three levels](macros.md) are Off, Guarded and
+Unguarded. While the add-in is not loaded, you choose it in the Add-ins window, under **Macro security**.
+
+| Kind | Levels | What happens until you choose |
+|---|---|---|
+| VBA add-in | Off, Guarded, Unguarded | It loads and runs guarded, or Unguarded when that is your default |
+| Office Add-in | Off, Guarded | It loads and runs guarded |
+| XLL and COM add-in | Off, Unguarded | DNA Calc asks you, unless Unguarded is your default |
+
+XLL and COM add-ins have no Guarded level. They are programs that run with all your rights, and DNA Calc cannot hold them back.
+
+**Default** in the list means that you have not chosen. DNA Calc keeps your choice on your computer and never takes it from the add-in's
+file. When the file of an add-in changes, for example because you installed a new version, DNA Calc asks you again before it loads it. It looks
+at the add-in's own file and not at others beside it, except for an Office Add-in, where it looks at all of them. A COM add-in it knows by
+its registered name.
+
+Started with `--macros`, the app uses that level for all add-ins of the run. An add-in named with `--addin` or `--xll` needs no other
+permission.
 
 ## What does not work yet
 

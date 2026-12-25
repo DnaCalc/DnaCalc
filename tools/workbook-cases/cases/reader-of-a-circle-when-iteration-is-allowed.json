@@ -1,0 +1,32 @@
+{
+  "case": "reader-of-a-circle-when-iteration-is-allowed",
+  "description": "a formula above the circle it reads keeps 0 for FALSE when iteration is allowed, until the next calculation, as in Excel",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "iteration",
+      true
+    ],
+    [
+      "calculate"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Q1",
+        "cells": {
+          "C3": "=COUNT(A1:C4)>1",
+          "G1": "=C3",
+          "G9": "=C3"
+        }
+      }
+    ]
+  },
+  "fuzz": {
+    "property": "explained"
+  }
+}

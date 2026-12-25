@@ -138,8 +138,16 @@ impl ApplicationHost for VbaAutomationHost {
     }
 }
 
+/// Excel's words for a file that it can't write; why macros may not write one is said in DNA Calc's.
 fn not_written(path: &str, why: &str) -> AutoError {
-    AutoError::excel(1004, format!("'{path}' could not be written: {why}"))
+    AutoError::excel(1004, match why == calc_vba::files::FILES_AT_GUARDED {
+        true => format!("'{path}' could not be written: {why}"),
+        false => format!(
+            "Microsoft Excel cannot access the file '{path}'. There are several possible reasons:\n\n\u{2022} The file name or \
+             path does not exist.\n\u{2022} The file is being used by another program.\n\u{2022} The workbook you are trying to save \
+             has the same name as a currently open workbook."
+        ),
+    })
 }
 
 /// Workbooks are saved where the project's own file statements write. A project without files leaves them with its
@@ -1363,6 +1371,15 @@ impl WorkbookEvents {
             call()
         })
     }
+    /// Tell this project's `Application` variables of an event of its own workbook, after the workbook's handlers.
+    fn tell_own_application(
+        &self,
+        session: &mut calc_host::HostSession,
+        event: ApplicationEvent<'_>,
+        cancel: &mut bool,
+    ) -> Result<(), String> {
+        if self.events_on(session) { self.tell_application(&self.automation, session, event, cancel) } else { Ok(()) }
+    }
     fn events_on(&self, session: &calc_host::HostSession) -> bool {
         session.workbook_events_enabled() || calc_vba::events::resuming()
     }
@@ -1394,6 +1411,9 @@ impl WorkbookEvents {
         use calc_host::DocumentEvent as E;
         let steps = self.max_steps;
         let mut cancel = false;
+        let tell = |session: &mut calc_host::HostSession, event: ApplicationEvent<'_>, cancel: &mut bool| {
+            self.tell_own_application(session, event, cancel)
+        };
         match *event {
             E::AfterSave { success } => {
                 if let Some(book) = &self.book {
@@ -1401,6 +1421,7 @@ impl WorkbookEvents {
                         book.after_save_model(success, steps)
                     })?;
                 }
+                tell(session, ApplicationEvent::WorkbookAfterSave { success }, &mut cancel)?;
             }
             E::BeforeClose => {
                 if let Some(book) = &self.book {
@@ -1410,6 +1431,7 @@ impl WorkbookEvents {
                             book.before_close_model(steps)
                         })?;
                 }
+                tell(session, ApplicationEvent::WorkbookBeforeClose, &mut cancel)?;
             }
             E::BeforePrint => {
                 if let Some(book) = &self.book {
@@ -1417,6 +1439,7 @@ impl WorkbookEvents {
                         book.before_print_model(steps)
                     })?;
                 }
+                tell(session, ApplicationEvent::WorkbookBeforePrint, &mut cancel)?;
             }
             E::BeforeDoubleClick { at } => {
                 let reference = ReferenceLike::from_areas(vec![calc_value::GridArea::cell(at)])
@@ -1437,6 +1460,8 @@ impl WorkbookEvents {
                         book.before_double_click_object(Some(sheet), target, cancel, steps)
                     })?;
                 }
+                let target = [calc_value::GridArea::cell(at)];
+                tell(session, ApplicationEvent::SheetBeforeDoubleClick { target: &target }, &mut cancel)?;
             }
             E::NewSheet { sheet } => {
                 if let Some(book) = &self.book {
@@ -1447,6 +1472,7 @@ impl WorkbookEvents {
                         book.sheet_event_object("NewSheet", sheet_obj, steps)
                     })?;
                 }
+                tell(session, ApplicationEvent::WorkbookNewSheet { sheet }, &mut cancel)?;
             }
             E::SheetActivate { sheet } | E::SheetDeactivate { sheet } => {
                 let (own, workbook) = if matches!(event, E::SheetActivate { .. }) {
@@ -1469,19 +1495,26 @@ impl WorkbookEvents {
                         book.sheet_event_object(workbook, sheet_obj, steps)
                     })?;
                 }
+                let active = matches!(event, E::SheetActivate { .. });
+                tell(session, ApplicationEvent::SheetActivation { sheet, active }, &mut cancel)?;
             }
-            E::WindowActivation { window, active } => {
-                if let Some(book) = &self.book {
+            E::WorkbookActivation { active, told } => {
+                if !told && let Some(book) = &self.book {
+                    self.lend(session, || book.plain_model(if active { "Activate" } else { "Deactivate" }, steps))?;
+                }
+                tell(session, ApplicationEvent::WorkbookActivation { active }, &mut cancel)?;
+            }
+            // The application's listeners are told as observers.
+            E::NewWorkbook => {}
+            E::WindowActivation { window, active, told } => {
+                if !told && let Some(book) = &self.book {
                     let name = if active { "WindowActivate" } else { "WindowDeactivate" };
                     let window = self.automation.workbook_window_object(window).map_err(|error| error.description())?;
                     self.lend(session, || {
                         book.sheet_event_object(name, window, steps)
                     })?;
                 }
-                if self.events_on(session) {
-                    let event = ApplicationEvent::WindowActivation { window, active };
-                    self.tell_application(&self.automation, session, event)?;
-                }
+                tell(session, ApplicationEvent::WindowActivation { window, active }, &mut cancel)?;
             }
         }
         Ok(cancel)
@@ -1544,7 +1577,7 @@ impl WorkbookEventHandler for WorkbookEvents {
                     book.sheet_change_object(sheet_obj, target_obj, self.max_steps)
                 })?;
             }
-            Ok(())
+            self.tell_own_application(session, ApplicationEvent::SheetChange { sheet, target }, &mut false)
         })
     }
     fn worksheet_calculate(
@@ -1567,7 +1600,7 @@ impl WorkbookEventHandler for WorkbookEvents {
                     book.sheet_calculate_object(sheet_obj, self.max_steps)
                 })?;
             }
-            Ok(())
+            self.tell_own_application(session, ApplicationEvent::SheetCalculate { sheet }, &mut false)
         })
     }
     fn selection_changed(
@@ -1603,11 +1636,7 @@ impl WorkbookEventHandler for WorkbookEvents {
                     book.sheet_selection_change_object(sheet_obj, target_obj, self.max_steps)
                 })?;
             }
-            if self.events_on(session) {
-                let event = ApplicationEvent::SheetSelectionChange { sheet, target };
-                self.tell_application(&self.automation, session, event)?;
-            }
-            Ok(())
+            self.tell_own_application(session, ApplicationEvent::SheetSelectionChange { sheet, target }, &mut false)
         })
     }
     fn document_event(
@@ -1633,13 +1662,15 @@ impl WorkbookEventHandler for WorkbookEvents {
         operation: SaveOperation,
     ) -> Result<BeforeSaveOutcome, String> {
         self.require_automatic_events()?;
-        let cancel = if let Some(source) = &self.book {
+        let save_as_ui = operation == SaveOperation::SaveAsDialog;
+        let mut cancel = if let Some(source) = &self.book {
             self.lend(session, || {
-                source.before_save_model(operation == SaveOperation::SaveAsDialog, self.max_steps)
+                source.before_save_model(save_as_ui, self.max_steps)
             })?
         } else {
             false
         };
+        self.tell_own_application(session, ApplicationEvent::WorkbookBeforeSave { save_as_ui }, &mut cancel)?;
         Ok(BeforeSaveOutcome {
             edits: vec![],
             cancel,

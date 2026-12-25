@@ -186,6 +186,7 @@ pub use names::{inspection_reason, NameDiagnosticEvaluation, NameEdit, NameToget
 pub mod chart;
 mod chart_design;
 mod drawing_edit;
+pub mod picture_size;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject};
@@ -273,7 +274,7 @@ pub use save_calculation::{
     begin_calculated_save,
 };
 pub use session::{
-    BeforePaste, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, HostDelta, HostSession,
+    BeforePaste, CommandIngress, DeltaCause, DeltaGap, DeltaMirror, DeltaSink, FileWritten, HostDelta, HostSession,
     INTENT_LOG_LIMIT, IntentError, IntentReceipt, IntentRecord, Interest, MacroHistory, ReplayOutcome,
     SkinEditUnit, SkinIntent, SkinMove, SubscriptionId, UNDO_LIMIT, replay,
 };

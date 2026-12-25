@@ -471,7 +471,13 @@ impl Projection {
         values::to_calc(&values::from_variant(&self.state, &output).map_err(message)?)
             .map_err(message)
     }
-    /// Set admission for registered COM add-ins in the desktop application.
+    /// Admit registered COM add-ins one by one: every one except `except`, or with `others` false only those.
+    pub fn admit_com_addins(&self, others: bool, except: Vec<String>) -> Result<(), String> {
+        self.state.apartment.check().map_err(message)?;
+        self.state.office.admit_addins(others, except).map_err(message)
+    }
+
+    /// Set admission for all registered COM add-ins of the application at once.
     pub fn set_registered_com_addins(&self, allowed: bool) -> Result<(), String> {
         self.state.apartment.check().map_err(message)?;
         let mode = if allowed {

@@ -662,6 +662,52 @@ pub(crate) struct EvalLocal {
     reference_wait: Cell<ReferenceWait>,
 }
 
+/// Two areas as the one rectangle they make, `below` or to the right of `area` with nothing between.
+fn joined(area: GridArea, below: GridArea) -> Option<GridArea> {
+    let (a, b, c, d) = (area.first(), area.last(), below.first(), below.last());
+    let under = a.column() == c.column() && b.column() == d.column() && b.row() + 1 == c.row();
+    let beside = a.row() == c.row() && b.row() == d.row() && b.column() + 1 == c.column();
+    (a.sheet() == c.sheet() && (under || beside)).then(|| GridArea::new(a, d).expect("one sheet"))
+}
+
+/// Makes one read of reads that follow each other: a spill over its own anchor reads its area cell by cell, up to a
+/// whole column (dc-v3ikr.58). The reads before `from` are left as they are.
+fn join_reads(reads: &mut Vec<(calc_fml::ReadRequest, GridArea)>, from: usize) {
+    let mut kept = from;
+    for at in from..reads.len() {
+        let (request, mut area) = reads[at];
+        while kept > from
+            && reads[kept - 1].0 == request
+            && let Some(both) = joined(reads[kept - 1].1, area)
+        {
+            area = both;
+            kept -= 1;
+        }
+        reads[kept] = (request, area);
+        kept += 1;
+    }
+    reads.truncate(kept);
+}
+
+/// The blanks of the reads, one for wholly blank areas that follow each other.
+fn join_blanks(reads: &[(GridArea, BlankRun)]) -> Vec<(GridArea, BlankRun)> {
+    let whole = |area: GridArea, blank: BlankRun| blank.offset == 0 && blank.len == area.cell_count();
+    let mut kept: Vec<(GridArea, BlankRun)> = Vec::new();
+    for &(mut area, mut blank) in reads {
+        while whole(area, blank)
+            && let Some(&(before, run)) = kept.last()
+            && whole(before, run)
+            && let Some(both) = joined(before, area)
+        {
+            area = both;
+            blank.len = both.cell_count();
+            kept.pop();
+        }
+        kept.push((area, blank));
+    }
+    kept
+}
+
 /// The one sweep in which Excel evaluates, with iteration on, every formula whose calculation
 /// reaches a cycle, in cell order: the formulas on the cycles, and those that read one of the
 /// sweep when they are evaluated, through INDIRECT or a branch of an IF they take included (Excel
@@ -1790,13 +1836,17 @@ fn begin_with_scope(
             }
             // The formulas on a cycle, and with iteration off those that read one, are calculated
             // by every recalculation.
-            roots.extend(
-                state
-                    .cycle_members
-                    .iter()
-                    .copied()
-                    .filter(|node| state.node(*node).is_some()),
-            );
+            // Those of a sheet or a range go on only with iteration on: with iteration off they have the values
+            // they had, and their readers elsewhere stay calculated (dc-v3ikr.61).
+            if iteration.enabled() || matches!(scope, CalcScope::Workbook) {
+                roots.extend(
+                    state
+                        .cycle_members
+                        .iter()
+                        .copied()
+                        .filter(|node| state.node(*node).is_some()),
+                );
+            }
             roots
         }
     };
@@ -8383,6 +8433,7 @@ fn evaluate_with(
     // an old operand against a newer staged value after the activation resumes.
     // Each distinct read is stamped once. A spill over its own anchor reads its area cell by cell,
     // so the reads already stamped are looked up in a set, not walked for each read (dc-mlhgn).
+    join_reads(&mut local.value_reads, local.stamped_reads);
     let new_reads = std::mem::replace(&mut local.stamped_reads, local.value_reads.len());
     for &(request, region) in &local.value_reads[new_reads..] {
         crate::work_count::add(|work| work.stamp_lookups += 1);
@@ -8578,21 +8629,20 @@ fn evaluate_with(
             version: fact_version(state, read, shared.facts_version),
         });
     }
-    for &(region, blank) in local
-        .blank_reads
-        .iter()
-        .filter(|_| matches!(done.result, FormulaResult::Calculated { .. }))
-    {
-        if let Some(proof) = reads
-            .absences
-            .iter_mut()
-            .find(|proof| proof.region == region && proof.kind == AbsenceKind::ReadBlank)
-        {
-            if !proof.blanks.contains(&blank) {
-                proof.blanks.push(blank);
+    let blank_reads = match done.result {
+        FormulaResult::Calculated { .. } => join_blanks(&local.blank_reads),
+        _ => Vec::new(),
+    };
+    // Each blank once, found by its region: a formula can read very many (dc-v3ikr.58).
+    let mut proofs: HashMap<GridArea, (usize, HashSet<BlankRun>)> = HashMap::new();
+    for (region, blank) in blank_reads {
+        if let Some((proof, held)) = proofs.get_mut(&region) {
+            if held.insert(blank) {
+                reads.absences[*proof].blanks.push(blank);
             }
             continue;
         }
+        proofs.insert(region, (reads.absences.len(), HashSet::from([blank])));
         reads.absences.push(AbsenceProof {
             region,
             kind: AbsenceKind::ReadBlank,
@@ -11041,5 +11091,37 @@ mod closure_tests {
             let key = |node| live_anchor(&state, node);
             assert_eq!(order(&grouped, key, key), order_map(&state, &readers_of));
         }
+    }
+}
+
+#[cfg(test)]
+mod joined_read_tests {
+    use super::*;
+    use calc_value::IdAllocator;
+
+    /// Reads of one cell after another, down a column or along rows, are one read; others stay apart.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn cells_read_one_by_one_are_one_read() {
+        let mut sheets: IdAllocator<SheetId> = IdAllocator::new();
+        let s = sheets.issue().unwrap();
+        let area = |top, left, bottom, right| {
+            GridArea::new(CellKey::new(s, top, left).unwrap(), CellKey::new(s, bottom, right).unwrap()).unwrap()
+        };
+        let cell = |row, column| area(row, column, row, column);
+        let blank = |area: GridArea| (area, BlankRun { offset: 0, len: area.cell_count() });
+        let down: Vec<_> = (1..=100_000).map(|row| blank(cell(row, 1))).collect();
+        assert_eq!(join_blanks(&down), [blank(area(1, 1, 100_000, 1))]);
+        let rows: Vec<_> = (1..=50).flat_map(|row| [blank(cell(row, 3)), blank(cell(row, 4))]).collect();
+        assert_eq!(join_blanks(&rows), [blank(area(1, 3, 50, 4))]);
+        let half = (area(1, 1, 2, 1), BlankRun { offset: 1, len: 1 });
+        let apart = [blank(cell(1, 1)), blank(cell(3, 1)), half, blank(cell(3, 1)), blank(cell(4, 2))];
+        assert_eq!(join_blanks(&apart), apart);
+
+        let value = calc_fml::ReadRequest::DEPENDENCY;
+        let mut reads: Vec<_> = (1..=9).map(|row| (value, cell(row, 1))).collect();
+        join_reads(&mut reads, 4);
+        assert_eq!(reads.len(), 5, "the reads before keep their stamps");
+        assert_eq!(reads[4], (value, area(5, 1, 9, 1)));
     }
 }

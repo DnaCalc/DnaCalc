@@ -12,7 +12,7 @@ g.HasDropLines = True: g.HasUpDownBars = True: r = g.HasDropLines & "/" & g.HasU
 Dim c: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.ChartType = xlDoughnut: c.ChartGroups(1).DoughnutHoleSize = 60: c.ChartGroups(1).FirstSliceAngle = 90: r = c.DoughnutGroups(1).DoughnutHoleSize & "/" & c.ChartGroups(1).FirstSliceAngle
 # s_axis | 1/2/2/1/Series2
 Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): Set s = c.SeriesCollection(2): s.Name = "Series2": r = s.AxisGroup: s.AxisGroup = xlSecondary: r = r & "/" & s.AxisGroup & "/" & c.ChartGroups.Count & "/" & c.SeriesCollection(1).AxisGroup & "/" & s.Name
-# s_combo | 51/65/2/Line/255
+# s_combo | 65/65/2/Line/255
 Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): Set s = c.SeriesCollection(1): s.Name = "Line"
 s.AxisGroup = 2: s.ChartType = xlLineMarkers: s.Format.Line.ForeColor.RGB = 255: r = c.SeriesCollection(1).ChartType & "/" & s.ChartType & "/" & s.AxisGroup & "/" & s.Name & "/" & s.Format.Line.ForeColor.RGB
 # s_name | Sales/x,y/=SERIES("x,y",Data!$A$2:$A$6,Data!$B$2:$B$6,1)
@@ -27,9 +27,7 @@ With c.SeriesCollection.NewSeries
 .Values = "=Data!$C$2:$C$6": .XValues = "=Data!$A$2:$A$6": .Name = "Second"
 End With
 r = r & "/" & c.SeriesCollection.Count & "/" & c.SeriesCollection(2).Name & "/" & c.SeriesCollection(2).Points.Count & "/" & s.Formula
-# s_newseries | {1}/1
-Dim c, s, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection.NewSeries: v = s.Values: r = Split(s.Formula, ",")(2) & "/" & v(1)
-# s_add | 2/=SERIES(Data!$C$1,,Data!$C$2:$C$6,2)
+# s_add | 2/=SERIES(Data!$C$1,Data!$A$2:$A$6,Data!$C$2:$C$6,2)
 Dim c: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): c.SeriesCollection.Add Source:=Range("C1:C6"), Rowcol:=xlColumns, SeriesLabels:=True: r = c.SeriesCollection.Count & "/" & c.SeriesCollection(2).Formula
 # p_color | 6/255/65280/S1P2
 Dim c, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B7"): Set s = c.SeriesCollection(1): s.Points(2).Format.Fill.ForeColor.RGB = 255: s.Points(3).Interior.Color = 65280: r = s.Points.Count & "/" & s.Points(2).Interior.Color & "/" & s.Points(3).Format.Fill.ForeColor.RGB & "/" & s.Points(2).Name

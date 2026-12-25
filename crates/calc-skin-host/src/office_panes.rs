@@ -98,7 +98,7 @@ impl State {
         if self.runtime.macro_waits() {
             return Err("A macro is waiting. Try again when it has ended.".into());
         }
-        if self.macros.policy().level() == MacroSecurity::Off {
+        if self.addin_level(Some(&pane.spec.addin)) == MacroSecurity::Off {
             return Err("Macro security is Off.".into());
         }
         let before = self.stamp();
@@ -261,7 +261,7 @@ impl SkinHost {
     pub fn open_office_pane(&self, spec: OfficePane) -> Result<(), String> {
         let shown = spec.command.is_none();
         let mut state = self.state.borrow_mut();
-        let level = state.macros.policy().level();
+        let level = state.addin_level(Some(&spec.addin));
         if level == MacroSecurity::Off {
             return Err("Macro security is Off. Open Macros, choose Guarded, then try again.".into());
         }

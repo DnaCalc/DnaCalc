@@ -1461,6 +1461,19 @@ fn same(a: &Val, b: &Val) -> bool {
     }
 }
 
+/// Whether iteration takes one value for the other: FALSE for 0. The passes end then, and a formula calculated before
+/// the circle it reads shows what the circle had, until the next calculation (Excel 16.0.20625, 25 December 2026,
+/// dc-v3ikr.62).
+fn no_change(a: &Val, b: &Val) -> bool {
+    let number = |value: &Val| match value {
+        Number(number) => Some(*number),
+        Logical(value) => Some(f64::from(u8::from(*value))),
+        Empty => Some(0.0),
+        _ => None,
+    };
+    number(a).is_some_and(|a| number(b) == Some(a))
+}
+
 /// Whether the values of a state can be judged by themselves: nothing waits, turns in a circle, or rounds.
 pub(crate) fn settled(state: &State) -> bool {
     let refused = |cell: &crate::scenario::DnaCell| {
@@ -1566,7 +1579,10 @@ pub(crate) fn unexplained(
                     .and_then(|cell| cell.value.as_deref())
                     .and_then(decoded);
                 match held {
-                    Some(held) if !same(wanted, &held) => {
+                    Some(held)
+                        if !same(wanted, &held)
+                            && !(state.circular && no_change(wanted, &held)) =>
+                    {
                         return (judged, Some(tell(to, &held, wanted)));
                     }
                     _ => {}

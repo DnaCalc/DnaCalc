@@ -4,6 +4,10 @@ Names, 2026-12-24: the setting is called **macro security** and its levels are *
 program shows them. "Held", recommended in section 1, was not taken. The words for people are in
 [docs/user/macros.md](../user/macros.md), and `MacroSecurity::meaning` holds the sentence for each level.
 
+Since 2026-12-25 each workbook and each add-in has a level of its own and there is a default beside them, much as section 3 proposed. What is built
+is in [CODE_EXECUTION_POLICY.md](../architecture/CODE_EXECUTION_POLICY.md), section 1. It differs from section 3 in these points: the choice for a
+file is always remembered, by its path together with its content; the default may be Unguarded, after a warning; and an Office Add-in goes no further than Guarded.
+
 Status: design note for the owner (dc-oxh8w.7, lane sn1, 2026-11-24). No code.
 
 Owner ruling 2026-11-24: no Trust Center and no GPO-based control. The model stays the three levels
