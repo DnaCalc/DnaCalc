@@ -28,6 +28,7 @@ pub const EVENTS: [(&str, &str, &[&str]); 3] = [
             "SheetChange", "SheetCalculate", "SheetSelectionChange", "AfterCalculate", "WindowActivate", "WindowDeactivate",
             "NewWorkbook", "WorkbookOpen", "WorkbookBeforeSave", "WorkbookAfterSave", "WorkbookBeforeClose", "WorkbookBeforePrint",
             "WorkbookNewSheet", "SheetActivate", "SheetDeactivate", "SheetBeforeDoubleClick",
+            "WorkbookActivate", "WorkbookDeactivate",
         ],
     ),
     (
@@ -35,7 +36,8 @@ pub const EVENTS: [(&str, &str, &[&str]); 3] = [
         "WorkbookEvents",
         &[
             "SheetChange", "SheetCalculate", "SheetSelectionChange", "WindowActivate", "WindowDeactivate", "BeforeSave", "AfterSave",
-            "BeforeClose", "BeforePrint", "NewSheet", "SheetActivate", "SheetDeactivate", "SheetBeforeDoubleClick",
+            "BeforeClose", "BeforePrint", "NewSheet", "SheetActivate", "SheetDeactivate", "SheetBeforeDoubleClick", "Activate",
+            "Deactivate",
         ],
     ),
     ("_Worksheet", "DocEvents", &["Change", "Calculate", "SelectionChange", "Activate", "Deactivate", "BeforeDoubleClick"]),

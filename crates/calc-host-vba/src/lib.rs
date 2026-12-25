@@ -1451,6 +1451,14 @@ impl WorkbookEvents {
                     })?;
                 }
             }
+            E::WorkbookActivation { active, told } => {
+                if !told && let Some(book) = &self.book {
+                    self.lend(session, || book.plain_model(if active { "Activate" } else { "Deactivate" }, steps))?;
+                }
+                if self.events_on(session) {
+                    self.tell_application(&self.automation, session, ApplicationEvent::WorkbookActivation { active })?;
+                }
+            }
             E::WindowActivation { window, active } => {
                 if let Some(book) = &self.book {
                     let name = if active { "WindowActivate" } else { "WindowDeactivate" };

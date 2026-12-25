@@ -2300,6 +2300,8 @@ pub enum ApplicationEvent<'a> {
     SheetSelectionChange { sheet: SheetId, target: &'a [GridArea] },
     /// A window of the originating workbook became active or inactive.
     WindowActivation { window: u32, active: bool },
+    /// The originating workbook became the application's active one, or was it until now.
+    WorkbookActivation { active: bool },
 }
 
 /// A workbook project that owns subscriptions to its application's events.
@@ -2365,10 +2367,15 @@ impl WorkbookEventObserver for ApplicationEventSource {
     }
 
     fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, _cancel: &mut bool) -> Result<(), String> {
-        if let crate::DocumentEvent::WindowActivation { window, active } = *event {
-            self.deliver(session, ApplicationEvent::WindowActivation { window, active })?;
+        match *event {
+            crate::DocumentEvent::WindowActivation { window, active } => {
+                self.deliver(session, ApplicationEvent::WindowActivation { window, active })
+            }
+            crate::DocumentEvent::WorkbookActivation { active, .. } => {
+                self.deliver(session, ApplicationEvent::WorkbookActivation { active })
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -2564,6 +2571,10 @@ impl WorkbookEventObserver for AutomationObserver {
         let (window, active) = match *event {
             crate::DocumentEvent::WindowActivation { window, active } => (window, active),
             crate::DocumentEvent::BeforeClose => return self.before_close(session, cancel),
+            crate::DocumentEvent::WorkbookActivation { active, .. } => {
+                let (own, whole) = if active { ("Activate", "WorkbookActivate") } else { ("Deactivate", "WorkbookDeactivate") };
+                return self.book_event(session, own, whole, |_| Ok(Vec::new()), None);
+            }
             crate::DocumentEvent::BeforePrint => {
                 return self.book_event(session, "BeforePrint", "WorkbookBeforePrint", |_| Ok(Vec::new()), Some(cancel));
             }

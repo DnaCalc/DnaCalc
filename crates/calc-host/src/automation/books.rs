@@ -369,6 +369,27 @@ impl HostRuntime {
             .count()
     }
 
+    /// Tell workbook `id` that it became the active one or was left. A workbook that is not open is not told.
+    pub(crate) fn tell_workbook_switch(&self, id: u64, active: bool, told: bool) {
+        let window = self.windows.active(id);
+        let handle = self.with_books_handle(id);
+        let mut tell = |session: &mut crate::HostSession| {
+            session.notify_workbook_switch(window, active, told);
+            Ok(())
+        };
+        let lent = handle.and_then(|handle| handle.with_loaned_session(&mut tell));
+        if lent.is_none()
+            && let Some(session) = self.session_of(id)
+            && let Ok(mut session) = session.try_borrow_mut()
+        {
+            let _ = tell(&mut session);
+        }
+    }
+
+    fn with_books_handle(&self, id: u64) -> Option<Rc<dyn crate::runtime::BookHandle>> {
+        self.books.borrow().entries.iter().find(|entry| entry.id == id)?.automation.upgrade()
+    }
+
     /// Make a visible workbook current for the application's Automation callers.
     pub fn activate_workbook(&self, id: u64) {
         if self.is_addin(id) {
@@ -841,9 +862,9 @@ impl WorkbookAutomation {
         handlers.on("Workbooks", "Count", InvokeKind::Get, Self::books_count);
         handlers.on("Workbooks", "Item", InvokeKind::Get, Self::books_item);
         handlers.on("Workbooks", "_Default", InvokeKind::Get, Self::books_item);
-        handlers.on("Workbooks", "Add", InvokeKind::Method, Self::books_add);
-        handlers.on("Workbooks", "Open", InvokeKind::Method, Self::books_open);
-        handlers.on("Workbooks", "OpenText", InvokeKind::Method, Self::books_open_text);
+        handlers.on("Workbooks", "Add", InvokeKind::Method, |m, t, c| m.switching(true, || m.books_add(t, c)));
+        handlers.on("Workbooks", "Open", InvokeKind::Method, |m, t, c| m.switching(true, || m.books_open(t, c)));
+        handlers.on("Workbooks", "OpenText", InvokeKind::Method, |m, t, c| m.switching(true, || m.books_open_text(t, c)));
         handlers.on(
             "Workbook",
             "Activate",
@@ -1091,6 +1112,23 @@ impl WorkbookAutomation {
     fn make_active(&self, id: u64) {
         self.runtime().activate_workbook(id);
     }
+
+    /// Runs `change`, which may make another workbook the active one, and then tells the one left and the one
+    /// entered. `told`: the workbook it opened has raised its own events already.
+    fn switching(&self, told: bool, change: impl FnOnce() -> Reply) -> Reply {
+        let runtime = self.runtime();
+        let before = runtime.active_workbook();
+        let reply = change()?;
+        let after = runtime.active_workbook();
+        if before != after {
+            for (id, active) in [(before, false), (after, true)] {
+                if let Some(id) = id {
+                    runtime.tell_workbook_switch(id, active, told && active);
+                }
+            }
+        }
+        Ok(reply)
+    }
     /// `Workbook.Close` of the workbook the call comes from: it is the one running, so it stays open.
     fn workbook_close_own(&self, target: &ObjectRef, _call: &Call<'_>) -> Reply {
         self.with_target(target, |_, _| {
@@ -1136,10 +1174,12 @@ impl WorkbookAutomation {
         })
     }
     pub(super) fn workbook_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.with_target(target, |_, meta| {
-            no_args(call)?;
-            self.make_active(meta.workbook);
-            Ok(AutoValue::Empty)
+        self.switching(false, || {
+            self.with_target(target, |_, meta| {
+                no_args(call)?;
+                self.make_active(meta.workbook);
+                Ok(AutoValue::Empty)
+            })
         })
     }
     /// Whether this workbook owns the tracked range `reference`.
@@ -1267,9 +1307,10 @@ impl WorkbookAutomation {
             return Some(runner.invoke(target, call));
         }
         if matches!(target.key, ObjectKey::Workbook(_)) && call.member.name == "Activate" {
-            Some(no_args(call).map(|()| {
+            Some(self.switching(false, || {
+                no_args(call)?;
                 self.make_active(id);
-                AutoValue::Empty
+                Ok(AutoValue::Empty)
             }))
         } else {
             Some(Err(AutoError::not_modelled(
@@ -1350,7 +1391,15 @@ impl WorkbookAutomation {
             entry.insert(binding);
             runtime.note_shortcuts_changed();
         }
-        self.unregister(book.id);
+        if runtime.workbook_is_active(book.id) {
+            runtime.tell_workbook_switch(book.id, false, false);
+            self.unregister(book.id);
+            if let Some(next) = runtime.active_workbook() {
+                runtime.tell_workbook_switch(next, true, false);
+            }
+        } else {
+            self.unregister(book.id);
+        }
         Ok(AutoValue::Empty)
     }
     fn on_key(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

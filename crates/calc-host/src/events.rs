@@ -90,6 +90,13 @@ pub enum DocumentEvent {
         /// True for the incoming window, false for the outgoing window.
         active: bool,
     },
+    /// The application's active workbook changed: this one was left, or is the active one now.
+    WorkbookActivation {
+        /// True for the incoming workbook, false for the outgoing one.
+        active: bool,
+        /// The workbook's own project was told as it opened, so only the application's listeners are.
+        told: bool,
+    },
 }
 
 /// One registered owner. It supplies runtime-wired document sources, not handler names.
@@ -1100,6 +1107,17 @@ impl HostSession {
         if previous != current {
             self.notify_document_event(DocumentEvent::WindowActivation { window: previous, active: false });
             self.notify_document_event(DocumentEvent::WindowActivation { window: current, active: true });
+        }
+    }
+    /// This workbook became the application's active one, or was it until now: its window's event and its own.
+    /// `told` as in [`DocumentEvent::WorkbookActivation`].
+    pub(crate) fn notify_workbook_switch(&mut self, window: u32, active: bool, told: bool) {
+        let window = (!told).then_some(DocumentEvent::WindowActivation { window, active });
+        let workbook = DocumentEvent::WorkbookActivation { active, told };
+        // In: the workbook, then its window. Out: the window, then its workbook.
+        let events = if active { [Some(workbook), window] } else { [window, Some(workbook)] };
+        for event in events.into_iter().flatten() {
+            self.notify_document_event(event);
         }
     }
     /// The application finished a save: raises `AfterSave(Success)`.

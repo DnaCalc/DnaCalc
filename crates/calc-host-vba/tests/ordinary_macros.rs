@@ -11,7 +11,31 @@ use calc_host_vba::files::{MemoryBackingStore, VirtualFileSystem};
 use std::rc::Rc;
 use std::sync::Arc;
 
+/// What the workbook's own module hears of windows and workbooks; `App` hears it of every workbook.
+const BOOK: &str = r#"
+Public WithEvents App As Application
+Private Sub Workbook_Activate()
+ Trail = Trail & "Activate "
+End Sub
+Private Sub Workbook_Deactivate()
+ Trail = Trail & "Deactivate "
+End Sub
+Private Sub Workbook_WindowActivate(ByVal Wn As Window)
+ Trail = Trail & "WindowActivate "
+End Sub
+Private Sub Workbook_WindowDeactivate(ByVal Wn As Window)
+ Trail = Trail & "WindowDeactivate "
+End Sub
+Private Sub App_WorkbookActivate(ByVal Wb As Workbook)
+ Trail = Trail & "+" & Wb.Name & " "
+End Sub
+Private Sub App_WorkbookDeactivate(ByVal Wb As Workbook)
+ Trail = Trail & "-" & Wb.Name & " "
+End Sub
+"#;
+
 const SEED: &str = r#"
+Public Trail As String
 Private Sub Seed()
  Worksheets("Data").Activate
  Range("A1:E1").Value = Array("Part", "Qty", "Rate", "Total", "Region")
@@ -44,7 +68,8 @@ fn run(body: &str, backend: calc_vba::Backend) -> String {
          Public Function Answer() As String\n Answer = Shown(Body())\nEnd Function\n",
     );
     let module = calc_doc::SourceModule { name: "Module1", kind: calc_doc::SourceModuleKind::Standard, source: &module };
-    let bytes = calc_doc::source_vba_package_for_sheets(&["Data", "Results", "Spare"], &[module]).unwrap();
+    let book = calc_doc::SourceModule { name: "ThisWorkbook", kind: calc_doc::SourceModuleKind::Workbook, source: BOOK };
+    let bytes = calc_doc::source_vba_package_for_sheets(&["Data", "Results", "Spare"], &[module, book]).unwrap();
     // The macros' files are in memory, and the workbooks they make, open and save are there too.
     let name = r"C:\Users\Browser\Documents\macros.xlsm";
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();

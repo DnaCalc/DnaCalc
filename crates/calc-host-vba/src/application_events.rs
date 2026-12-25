@@ -40,6 +40,8 @@ impl WorkbookEvents {
             ApplicationEvent::SheetSelectionChange { .. } => "SheetSelectionChange",
             ApplicationEvent::WindowActivation { active: true, .. } => "WindowActivate",
             ApplicationEvent::WindowActivation { active: false, .. } => "WindowDeactivate",
+            ApplicationEvent::WorkbookActivation { active: true } => "WorkbookActivate",
+            ApplicationEvent::WorkbookActivation { active: false } => "WorkbookDeactivate",
         };
         if !source.wants(name) {
             return Ok(());
@@ -53,6 +55,10 @@ impl WorkbookEvents {
                     origin.with_event_session(session, self.file_project, || {
                         source.workbook_open_object(workbook, self.max_steps)
                     })
+                }
+                ApplicationEvent::WorkbookActivation { .. } => {
+                    let workbook = origin.workbook_object().map_err(|error| error.description())?;
+                    origin.with_event_session(session, self.file_project, || source.sheet_event_object(name, workbook, self.max_steps))
                 }
                 ApplicationEvent::SheetSelectionChange { sheet, target } => {
                     let reference = ReferenceLike::from_areas(target.to_vec())

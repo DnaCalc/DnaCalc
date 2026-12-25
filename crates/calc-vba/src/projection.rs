@@ -1108,7 +1108,7 @@ impl HostObjectServices for ModelObject {
         let d = Descriptor::get();
         let iface_name = &d.ty(hub.interface).name;
         if application
-            && !["WorkbookOpen", "SheetSelectionChange", "WindowActivate", "WindowDeactivate"]
+            && !["WorkbookOpen", "SheetSelectionChange", "WindowActivate", "WindowDeactivate", "WorkbookActivate", "WorkbookDeactivate"]
                 .iter()
                 .any(|name| descriptor.name.eq_ignore_ascii_case(name))
         {
