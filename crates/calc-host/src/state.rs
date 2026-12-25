@@ -283,6 +283,9 @@ pub struct HostState {
     /// ([`HostState::sheet_geometry`], [`HostState::number_format`]) and what a save moves the
     /// package's rows and columns by.
     pub(crate) axis_edits: Vec<calc_doc_model::AxisEdit>,
+    /// Those edits together with the cuts and shifts of cells since then, in order: what a range that a program holds
+    /// goes back through when an earlier revision comes back whole.
+    pub(crate) moves: Vec<calc_fml::reference::StructuralEdit>,
     /// The file the workbook was opened from ([`HostState::set_file`]); `None` refuses what
     /// CELL reads of it.
     pub(crate) file: Option<calc_fml::WorkbookFile>,
@@ -828,6 +831,7 @@ impl HostState {
             calculation_demanded: false,
             clock: None,
             axis_edits: Vec::new(),
+            moves: Vec::new(),
             file: None,
             application: Some(crate::facts::excel_application()),
             sheet_view_overrides: Default::default(),
@@ -858,6 +862,7 @@ impl HostState {
             self.options.clone(),
         );
         host.axis_edits = self.axis_edits.clone();
+        host.moves = self.moves.clone();
         host.file = self.file.clone();
         host.application = self.application.clone();
         host.formula_policy = std::rc::Rc::new(std::cell::RefCell::new(

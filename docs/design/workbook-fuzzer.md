@@ -40,9 +40,9 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | slices | A calculation stopped after every cell gives what an unbroken one gives | Suspended and resumed work |
 | loaded | Edits to the workbook opened from its file give what the same edits give where it was built | State that a file does not bring back |
 | order | Entering cells one by one gives what entering them at once gives | Dependencies on cells entered later |
-| save | The saved file opens, and calculates to the same values and formulas | Writer and reader |
+| save | The saved file opens, and calculates to the same values and formulas; under manual calculation it opens with the values the cells showed | Writer and reader |
 | followed | A client sent only changes holds what one that asks for every cell gets | The grid's updates |
-| undo | Undoing every step gives each earlier state, redoing gives each later one, and no cell loses its value on the way | History |
+| undo | Undoing every step gives each earlier state, redoing gives each later one, no cell loses its value on the way, and under manual calculation none shows a value that it showed neither just before nor when it was last so. Looked at before anything is calculated again, which would hide it | History |
 | there-and-back | Inserting and deleting a row, or renaming a sheet and back, changes nothing | Structural edits, formula text |
 | reentry | The formula text a cell shows, entered again, gives the same formula and value; after every step the text read again is stored as the cell holds it, an array formula or an ordinary one | The formula bar, parser and printer |
 | modelled | Each step the recalculation's scheduler takes is one the TLA+ model of the scheduler allows | Scheduling the model rules out |
