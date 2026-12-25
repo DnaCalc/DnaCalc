@@ -1032,8 +1032,46 @@ pub fn prepare_for_debugging(
     )
 }
 
+/// CalcVBA's fast route for event handlers takes most code but not all, and refuses a document whose handlers reach
+/// something it can't, such as `Err` as an object. VM3 runs such handlers as any other macro, which is how it runs a
+/// project under the debugger, so the project is loaded that way instead of being refused.
 #[allow(clippy::too_many_arguments)]
 fn prepare_project(
+    placement: &Placement,
+    host: &HostState,
+    name: &str,
+    modules: &[ModuleSource],
+    form_designs: &FormDesigns,
+    sheet_designs: &[SheetDesign],
+    references: &calc_vba::events::ProjectReferences,
+    max_steps: u64,
+    compile: Compile,
+    grant: Option<ProjectGrant>,
+    automatic_events: bool,
+) -> Result<Rc<WorkbookEvents>, String> {
+    let prepare = |compile| {
+        prepare_project_compiled(
+            placement,
+            host,
+            name,
+            modules,
+            form_designs,
+            sheet_designs,
+            references,
+            max_steps,
+            compile,
+            grant.clone(),
+            automatic_events,
+        )
+    };
+    match (prepare(compile), compile) {
+        (Err(refusal), Compile::Run(_)) if calc_vba::events::is_fast_handler_refusal(&refusal) => prepare(Compile::Debug),
+        (prepared, _) => prepared,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_project_compiled(
     placement: &Placement,
     host: &HostState,
     name: &str,

@@ -19,6 +19,10 @@ cargo run -p dna-calc-desktop --features window -- --app --assets target/page
 - The page's address is `dnacalc://dnacalc.app/`, answered from memory. WebKitGTK treats it as secure.
 - `apps/dna-calc-desktop/src/app/com.rs` holds what needs COM (Windows); `no_com.rs` stands in for it elsewhere. COM add-ins
   are refused with a message.
+- Office Add-ins (since 2026-12-24, in the Windows program too): `src/office.rs` reads the `.zip`, or the folder of a manifest that
+  the person chose, and `calc_skin_host::OfficeAddins`, which the browser's worker uses too, loads it. The functions run in QuickJS,
+  with timers, Promises and streaming (`QuickJs::waiting_for_promises`; the tick asks for what has settled). Panes and buttons run in a
+  frame of the page as in the browser. Not there: the add-in's dialogs, and its network.
 - Settings are in `$XDG_CONFIG_HOME/dnacalc`, the page's own storage in `$XDG_DATA_HOME/dnacalc/webview`.
 - Seen working under X11 (Xvfb, openbox, WebKitGTK 4.1 of Ubuntu 24.04): typing and calculating, opening and saving with the system's
   dialogs, the question on closing, a chart, copy and paste with another program, print preview and the system's print

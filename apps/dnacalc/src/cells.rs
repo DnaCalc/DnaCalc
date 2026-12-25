@@ -321,7 +321,7 @@ pub(crate) fn run_macro(cli: &Cli) -> Result<(Value, u8), Failure> {
         .ok_or_else(|| fail("run needs --open, --macro <Module.Proc> or --all"))?;
     if cli.level == calc_macro_security::MacroSecurity::Off {
         return Err(fail(format!(
-            "the macro level is off, so the file's VBA project does not run and {name} is not called; pass --macro-level guarded or unguarded"
+            "macro security is Off, so the file's VBA project does not run and {name} is not called; pass --macro-level guarded or unguarded"
         )));
     }
     let book = session::open_with_answers(cli, Some(answers))?;
@@ -393,7 +393,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
         return Err(fail("--open takes cell addresses and cannot be combined with --all, --macro, --arg or --fixtures"));
     }
     if cli.level == calc_macro_security::MacroSecurity::Off {
-        return Err(fail("the macro level is off; pass --macro-level guarded or unguarded"));
+        return Err(fail("macro security is Off; pass --macro-level guarded or unguarded"));
     }
     let (opened, dialogs) = answers.capture(|| {
         let book = session::open_with_answers(cli, Some(answers))?;
@@ -517,7 +517,7 @@ fn run_actions(book: &session::Book, actions: &[RunAction]) -> Result<(), Failur
 /// outcome. Entries that take required arguments are listed as `needs-arguments`.
 fn run_all(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> {
     if cli.level == calc_macro_security::MacroSecurity::Off {
-        return Err(fail("the macro level is off, so the file's VBA project does not run; pass --macro-level guarded or unguarded"));
+        return Err(fail("macro security is Off, so the file's VBA project does not run; pass --macro-level guarded or unguarded"));
     }
     let (prepared, first) = session::open_for_entries(cli)?;
     let Some(project) = first.project.as_ref() else {

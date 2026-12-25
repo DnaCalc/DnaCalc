@@ -4907,7 +4907,7 @@ fn check_legacy_chart_document(three_dimensional: bool) {
 
 /// mvr1 finding 5 (dc-u1il1): Excel runs a chart sheet module's `Chart_Activate` when the chart sheet is activated. DNA
 /// Calc must run it too, or refuse the project at admission; it must never admit the handler and skip it. Today it is
-/// refused at admission (an unsupported automatic-event prefix, dc-hsa5.12) on both backends.
+/// refused at admission (an Excel event that is not raised here, dc-hsa5.12) on both backends.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn chart_sheet_activate_handler_runs_or_the_project_is_refused() {
@@ -4941,6 +4941,81 @@ fn chart_sheet_activate_handler_runs_or_the_project_is_refused() {
             mark,
             calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(7.0)),
             "{backend:?}: Chart_Activate was admitted and did not run"
+        );
+    }
+}
+
+/// The fast route for event handlers can't take `Err` as an object, or a method with arguments by name on an object the
+/// compiler doesn't know. Workbooks of the web lost all their macros to one such procedure that a handler calls.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_handler_that_the_fast_route_cannot_take_still_runs() {
+    let bytes = vba_project::replace_sources(
+        LOCAL,
+        &[
+            ("Module1", "Public Seen As Long\nPublic Function Ask() As Long\n Sheets(1).Range(\"D1\").Value = 1\n Ask = Seen\nEnd Function\n"),
+            ("PrivateModule", "Option Private Module\n"),
+            (
+                "Sheet1",
+                "Private Sub Worksheet_Change(ByVal Target As Range)\n Note\nEnd Sub\nPrivate Sub Note()\n Dim e As Object, s As Object\n Set e = Err\n Set s = Sheets(1)\n s.Protect \"x\", UserInterfaceOnly:=True\n s.Unprotect \"x\"\n Seen = Seen + 1 + e.Number\nEnd Sub\n",
+            ),
+            ("ThisWorkbook", ""),
+        ],
+    );
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let file_name = "slow-handlers.xlsm";
+        let mut session = opened(&bytes, file_name);
+        let project = calc_host_vba::open_file_project(
+            &calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new()),
+            &grant,
+            &mut session,
+            file_name,
+            100_000,
+            Some(backend),
+        )
+        .unwrap_or_else(|refusal| panic!("{backend:?}: {refusal}"))
+        .expect("the file has a project");
+        assert_eq!(
+            project.run_procedure(&mut session, "Module1.Ask", &[]).outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(1.0)),
+            "{backend:?}"
+        );
+    }
+}
+
+/// A document module may name a procedure of its own `Worksheet_` or `Workbook_` something: only the names of Excel's
+/// events are handlers. A workbook of the web lost all its macros to a `Worksheet_Change_Handler`.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_document_procedure_that_only_looks_like_an_event_is_an_ordinary_one() {
+    let bytes = vba_project::replace_sources(
+        LOCAL,
+        &[
+            ("Module1", "Public Function Ask() As Long\n Ask = ThisWorkbook.Workbook_Total(3)\nEnd Function\n"),
+            ("PrivateModule", "Option Private Module\n"),
+            ("Sheet1", "Public Sub Worksheet_Change_Handler(ByVal Target As Range)\nEnd Sub\n"),
+            ("ThisWorkbook", "Public Function Workbook_Total(ByVal n As Long) As Long\n Workbook_Total = n * 2\nEnd Function\n"),
+        ],
+    );
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
+    for backend in backends() {
+        let file_name = "looks-like-events.xlsm";
+        let mut session = opened(&bytes, file_name);
+        let project = calc_host_vba::open_file_project(
+            &calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new()),
+            &grant,
+            &mut session,
+            file_name,
+            100_000,
+            Some(backend),
+        )
+        .unwrap_or_else(|refusal| panic!("{backend:?}: {refusal}"))
+        .expect("the file has a project");
+        assert_eq!(
+            project.run_procedure(&mut session, "Module1.Ask", &[]).outcome,
+            calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Number(6.0)),
+            "{backend:?}"
         );
     }
 }

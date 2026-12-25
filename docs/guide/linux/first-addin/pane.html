@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>First add-in</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>body { font: 14px sans-serif; margin: 12px } button { padding: 6px 12px }</style>
+<p>Writes three prices and their sum with tax at the selected cell.</p>
+<button id="fill">Fill</button>
+<p id="says"></p>
+<script>
+  Office.onReady(() => {
+    document.getElementById("fill").onclick = () => Excel.run(async context => {
+      const start = context.workbook.getSelectedRange().getCell(0, 0);
+      start.getResizedRange(2, 0).values = [[10], [20], [30]];
+      const total = start.getOffsetRange(3, 0);
+      total.formulasR1C1 = [["=FIRST.GROSS(SUM(R[-3]C:R[-1]C))"]];
+      total.load("address,values");
+      await context.sync();
+      document.getElementById("says").textContent = `${total.address} is ${total.values[0][0]}`;
+    }).catch(error => { document.getElementById("says").textContent = error.message; });
+  });
+</script>

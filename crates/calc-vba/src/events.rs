@@ -173,6 +173,13 @@ impl LoadedProject {
     }
 }
 
+/// Whether [`LoadedProject::attach_document`] refused a document because CalcVBA's typed route for event handlers can't
+/// run what its handlers reach.
+pub fn is_fast_handler_refusal(refusal: &str) -> bool {
+    refusal.starts_with("automatic document attachment")
+        && ["unsupported signature: typed", "unsupported signature: owning"].iter().any(|kind| refusal.contains(kind))
+}
+
 /// Which document events a project's handlers receive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocumentEvents {
@@ -279,6 +286,7 @@ impl ProjectReferences {
             .iter()
             .filter(|reference| {
                 !reference.is_msforms()
+                    && !reference.is_project()
                     && !matches!(
                         reference.guid().as_deref(),
                         Some(
@@ -293,7 +301,12 @@ impl ProjectReferences {
         Ok(Self {
             compiler,
             libraries,
-            unavailable: Vec::new(),
+            unavailable: project
+                .references()
+                .iter()
+                .filter(|reference| reference.is_project())
+                .map(|reference| reference.name().to_owned())
+                .collect(),
             msforms: project.lists_msforms(),
             worksheet_controls: BTreeMap::new(),
             types_only: std::sync::Arc::new(crate::typelib_table::TypeLibraryTable::new()),
@@ -536,7 +549,6 @@ fn load_project_impl(
 ) -> Result<LoadedProject, String> {
     if modules.is_empty()
         || modules.len() > 1024
-        || modules.iter().any(|m| m.source.len() > 1_048_576)
         || modules.iter().map(|m| m.source.len()).sum::<usize>() > 4 * 1_048_576
     {
         return Err("VBA project exceeds its source/module limits (dc-hsa5.12)".into());

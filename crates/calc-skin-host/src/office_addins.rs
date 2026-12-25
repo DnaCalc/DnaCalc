@@ -1,17 +1,17 @@
-//! Office Add-ins with JavaScript custom functions, from the `.zip` a person chose in the page. The archive
-//! holds the add-in's manifest and the files it names, or one script with its metadata, `Tools.js` and
-//! `Tools.json`, as `dnacalc --addin` takes them from a folder. Its task pane and the commands of its buttons run in
-//! frames of the page (dc-o4g6m).
+//! Office Add-ins with JavaScript custom functions, for the browser's worker and the desktop program: the `.zip` a
+//! person chose, or the files of an add-in's folder. They are the add-in's manifest and the files it names, or one
+//! script with its metadata, `Tools.js` and `Tools.json`, as `dnacalc --addin` takes them. Its task pane and the
+//! commands of its buttons run in frames of the page (dc-o4g6m).
 
 use calc_doc::{PackageLimits, archive_files};
 use calc_host::{CallableTable, value::CalcValue};
 use calc_js_host::{FunctionsMetadata, JsAddin, JsEngine, JsStreams};
 use calc_office_js::manifest::{self, CommandAction};
-use calc_skin_host::OfficePane;
+use crate::{OfficePane, SkinHost};
 use std::{collections::BTreeMap, rc::Rc};
 
 /// Starts an engine for one add-in's script.
-pub type Engine = fn() -> Box<dyn JsEngine>;
+pub type OfficeEngine = fn() -> Box<dyn JsEngine>;
 
 const LIMITS: PackageLimits = PackageLimits {
     max_package_bytes: 32 << 20,
@@ -22,7 +22,8 @@ const LIMITS: PackageLimits = PackageLimits {
     max_expansion_ratio: 200,
 };
 
-pub(crate) struct Loaded {
+/// One loaded add-in, whose scripts end when it is dropped.
+pub struct LoadedOfficeAddin {
     id: String,
     scripts: Vec<JsAddin>,
     pages: Option<Pages>,
@@ -37,22 +38,32 @@ struct Pages {
 }
 
 /// What a load gives the workbooks and the person.
-pub(crate) struct Gives {
+pub struct OfficeGives {
     pub functions: Vec<String>,
     pub commands: Vec<String>,
     pub notes: Vec<String>,
 }
 
-/// The loaded Office Add-ins of one page.
+/// The loaded Office Add-ins of one program.
 #[derive(Default)]
 pub struct OfficeAddins {
-    pub(crate) engine: Option<Engine>,
-    loaded: Vec<Loaded>,
-    pub(crate) streams: Rc<JsStreams>,
+    pub engine: Option<OfficeEngine>,
+    loaded: Vec<LoadedOfficeAddin>,
+    /// The streaming functions that run. Each workbook reads them through its RTD connector.
+    pub streams: Rc<JsStreams>,
 }
 
 impl OfficeAddins {
-    pub(crate) fn add_to(&self, table: &mut CallableTable) {
+    /// The add-ins of a program whose scripts run on `engine`.
+    pub fn on(engine: OfficeEngine) -> Self {
+        Self { engine: Some(engine), ..Self::default() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.loaded.is_empty()
+    }
+
+    pub fn add_to(&self, table: &mut CallableTable) {
         for script in self.loaded.iter().flat_map(|addin| &addin.scripts) {
             table.add_from(script.callables()).expect("a load that clashes is refused");
         }
@@ -60,31 +71,47 @@ impl OfficeAddins {
 
     /// Whether the add-in can reach the whole workbook, from a pane or a command. A file that cannot be read does
     /// not: loading it says why.
-    pub(crate) fn has_pages(bytes: &[u8]) -> bool {
+    pub fn has_pages(bytes: &[u8]) -> bool {
         Package::read(bytes).is_ok_and(|package| package.pages.is_some())
     }
 
     /// Run the add-in's scripts beside the functions of the add-ins already loaded.
-    pub(crate) fn load(&mut self, id: &str, bytes: &[u8], mut functions: CallableTable) -> Result<Gives, String> {
+    pub fn load(&mut self, id: &str, bytes: &[u8], functions: CallableTable) -> Result<OfficeGives, String> {
+        self.load_package(id, Package::read(bytes)?, functions)
+    }
+
+    /// As [`Self::load`], from the files of an add-in's folder by their paths in it, with `/` between folders.
+    pub fn load_files(&mut self, id: &str, files: BTreeMap<String, Vec<u8>>, functions: CallableTable) -> Result<OfficeGives, String> {
+        self.load_package(id, Package::of(files)?, functions)
+    }
+
+    /// The files of an add-in's `.zip`, for [`Self::load_files`].
+    pub fn archive(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+        if !bytes.starts_with(b"PK") {
+            return Err("Choose the add-in's .zip: its manifest together with the files the manifest names.".into());
+        }
+        Ok(archive_files(bytes.to_vec(), &LIMITS)?.into_iter().collect())
+    }
+
+    fn load_package(&mut self, id: &str, package: Package, mut functions: CallableTable) -> Result<OfficeGives, String> {
         let engine = self.engine.ok_or("This page cannot run Office Add-ins.")?;
-        let package = Package::read(bytes)?;
         let mut scripts = Vec::new();
         let mut names = Vec::new();
         for script in &package.scripts {
             let metadata = FunctionsMetadata::parse(&script.namespace, &script.metadata).map_err(|why| why.to_string())?;
             let addin = JsAddin::load_with_streams(engine(), &script.name, &script.source, &metadata, Rc::clone(&self.streams))
                 .map_err(|why| why.to_string())?;
-            crate::provider::join(&mut functions, addin.callables())?;
+            join_functions(&mut functions, addin.callables())?;
             names.extend(metadata.functions.iter().map(|spec| metadata.worksheet_name(spec)));
             scripts.push(addin);
         }
         let commands = package.pages.iter().flat_map(|pages| &pages.open).map(|(label, ..)| label.clone()).collect();
-        self.loaded.push(Loaded { id: id.into(), scripts, pages: package.pages });
-        Ok(Gives { functions: names, commands, notes: package.notes })
+        self.loaded.push(LoadedOfficeAddin { id: id.into(), scripts, pages: package.pages });
+        Ok(OfficeGives { functions: names, commands, notes: package.notes })
     }
 
     /// The pane or the command the person asked for.
-    pub(crate) fn pane(&self, id: &str, label: &str) -> Option<OfficePane> {
+    pub fn pane(&self, id: &str, label: &str) -> Option<OfficePane> {
         let pages = self.loaded.iter().find(|addin| addin.id == id)?.pages.as_ref()?;
         let (_, page, command) = pages.open.iter().find(|(known, ..)| known == label)?;
         Some(OfficePane {
@@ -96,16 +123,65 @@ impl OfficeAddins {
         })
     }
 
+    /// Hand `host` what asynchronous functions have answered since, and `also`, what other add-ins have. Returns
+    /// whether the workbook has something to calculate with it. A result whose formula no longer waits is dropped.
+    /// So is one of several values that a streaming function gave since, but the last.
+    pub fn deliver(&self, host: &SkinHost, also: Vec<(u64, CalcValue)>) -> bool {
+        let mut settled = self.take_settled();
+        settled.extend(also);
+        if settled.is_empty() && !self.streams.has_news() {
+            return false;
+        }
+        let full = host.with_session(calc_skin::SelectionCause::Open, |session| session.host().calculates_everything());
+        let news = self.streams.take_news(full);
+        settled.extend(news.answers);
+        if settled.is_empty() && news.updates.is_empty() {
+            return false;
+        }
+        host.with_session(calc_skin::SelectionCause::Open, |session| {
+            for (request, value) in settled {
+                if let Some(token) = session.host().pending_async().into_iter().find(|token| token.request == request) {
+                    session.complete_async(&token, value);
+                }
+            }
+            for (topic, lease, sequence, value) in news.updates {
+                session.update_rtd(topic, lease, sequence, value);
+            }
+        });
+        host.has_pending_calculation()
+    }
+
+    /// End the streaming functions whose values no formula of `host` reads any more, once nothing calculates.
+    pub fn release_streams(&self, host: &SkinHost) {
+        if self.streams.is_empty() || host.has_pending_calculation() || host.state.borrow().runtime.macro_waits() {
+            return;
+        }
+        host.with_session(calc_skin::SelectionCause::Open, |session| {
+            // A formula may have read a stream and wait for another function before it shows anything.
+            if !session.host().pending_async().is_empty() {
+                return;
+            }
+            for (topic, lease) in self.streams.release(|topic, lease| session.host().reads_rtd_topic(topic, lease)) {
+                session.retire_rtd(topic, lease);
+            }
+        });
+    }
+
     /// The results of the functions that returned a Promise, by the request that waits for each.
-    pub(crate) fn take_settled(&self) -> Vec<(u64, CalcValue)> {
+    fn take_settled(&self) -> Vec<(u64, CalcValue)> {
         self.loaded.iter().flat_map(|addin| &addin.scripts).flat_map(JsAddin::take_settled).collect()
     }
 
     /// Take the add-in out. The page publishes [`Self::add_to`] again and then drops what this returns.
-    pub(crate) fn take(&mut self, id: &str) -> Option<Loaded> {
+    pub fn take(&mut self, id: &str) -> Option<LoadedOfficeAddin> {
         let index = self.loaded.iter().position(|addin| addin.id == id)?;
         Some(self.loaded.remove(index))
     }
+}
+
+/// Add one add-in's functions to `functions`.
+pub fn join_functions(functions: &mut CallableTable, own: &CallableTable) -> Result<(), String> {
+    functions.add_from(own).map_err(|why| format!("Another add-in already has a function of the same name ({why})"))
 }
 
 struct Script {
@@ -124,10 +200,10 @@ struct Package {
 
 impl Package {
     fn read(bytes: &[u8]) -> Result<Self, String> {
-        if !bytes.starts_with(b"PK") {
-            return Err("Choose the add-in's .zip: its manifest together with the files the manifest names.".into());
-        }
-        let mut files: BTreeMap<String, Vec<u8>> = archive_files(bytes.to_vec(), &LIMITS)?.into_iter().collect();
+        Self::of(OfficeAddins::archive(bytes)?)
+    }
+
+    fn of(mut files: BTreeMap<String, Vec<u8>>) -> Result<Self, String> {
         let mut package = Self::scripts(&files)?;
         if let Some(pages) = &mut package.pages {
             for (label, page, _) in &mut pages.open {

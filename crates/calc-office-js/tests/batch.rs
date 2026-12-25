@@ -861,6 +861,13 @@ fn an_add_in_page_builds_formats_and_reads_a_table() {
             same("block", [block.address, block.rowCount, block.columnCount], ["Sheet1!C4:E5", 2, 3]);
             same("cells", [corner.values, wider.address, below.values, last.values], [[[6]], "Sheet1!C4:D5", [[4]], [[3], [6]]]);
 
+            const sum = sheet.getRange("C6:E6");
+            sum.formulasR1C1 = [["=SUM(R[-2]C:R[-1]C)", "=RC[-1]+1", "=R4C3"]];
+            sum.load("values,formulas,formulasR1C1");
+            await ctx.sync();
+            same("R1C1 formulas", [sum.values, sum.formulas, sum.formulasR1C1], [[[5, 6, 1]],
+                [["=SUM(C4:C5)", "=C6+1", "=$C$4"]], [["=SUM(R[-2]C:R[-1]C)", "=RC[-1]+1", "=R4C3"]]]);
+            sum.clear();
             sheet.getRange("A1:C1").values = "Title";
             sheet.getRange("A1:C1").merge();
             block.format.fill.color = "#FFC000";

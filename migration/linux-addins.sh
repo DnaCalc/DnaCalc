@@ -110,6 +110,21 @@ test_xloil() {
 # One workbook with functions of both.
 test_both() { tests -p dnacalc --test cli -- --ignored excel_dna_and_xloil; }
 
+# The first add-ins of docs/architecture/LINUX_ADDINS.md, built and run as it says.
+test_guide() {
+  local at=$WORK/guide first=$REPO/docs/guide/linux/addins abi=$REPO/crates/calc-xll-abi/include
+  rm -rf "$at"
+  mkdir -p "$at/python"
+  cp -r "$first/csharp" "$at/"
+  cc -Wall -Werror -shared -fPIC -fshort-wchar -I"$abi" -o "$at/first.xll" "$first/c/first.c" "$abi/xlcall.c"
+  (cd "$at/csharp" && dotnet build -c Release -v q -nologo -p:RestoreSources="$WORK/packages;https://api.nuget.org/v3/index.json" \
+    -p:RestorePackagesPath="$WORK/exceldna-build/nuget-packages")
+  tar -xzf "$WORK"/packages/xloil-python-*.tar.gz -C "$at/python" --strip-components=1
+  cp "$first/python/Prices.py" "$at/python/"
+  cp "$at/python/xlOil.xll" "$at/python/Prices.xll"
+  LINUX_ADDINS_GUIDE=$at tests -p dnacalc --test cli -- --ignored the_first_addins_of_the_linux_guide
+}
+
 what=${2:-all}
 case "${1:-}-$what" in build-all | build-exceldna | build-xloil | test-all | test-exceldna | test-xloil) ;; *) sed -n '2,12p' "$0"; exit 2 ;; esac
 if [ "$1" = test ]; then . "$WORK/env.sh"; cd "$REPO"; fi
@@ -121,5 +136,6 @@ if [ "$1" = build ]; then
   if [ "$what" = all ]; then pack; fi
 elif [ "$what" = all ]; then
   test_both
+  test_guide
 fi
 exit $failed

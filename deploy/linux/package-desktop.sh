@@ -41,10 +41,11 @@ done
 install -D -m 0644 apps/dna-strand/icons/dna-calc.svg "$dir/share/icons/hicolor/scalable/apps/$id.svg"
 doc=$dir/share/doc/dna-calc
 install -D -m 0644 LICENSE "$doc/copyright"
+install -D -m 0644 -t "$doc/first-addin" docs/guide/linux/first-addin/*
 sed "s/@VERSION@/$version/g" "$here/README-desktop.txt" > "$doc/README"
 notices dna-calc-desktop "$target" --features dna-calc-desktop/window > "$doc/THIRD-PARTY-NOTICES.txt"
 printf 'dna-calc %s\ncommit %s\ntarget %s\n' "$version" "$commit" "$target" > "$doc/BUILD"
-chmod 0644 "$doc"/*
+chmod 0644 "$doc"/{README,THIRD-PARTY-NOTICES.txt,BUILD}
 
 tarball "$stage" "$name" "$out/$name.tar.gz"
 
