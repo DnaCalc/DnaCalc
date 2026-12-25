@@ -2,6 +2,7 @@
 //! planned SpreadsheetML package adds and leaves out.
 
 use super::super::{Kind, Xml, binary_content_type, kind_of, relationships_part, xml_name};
+use super::workbook::Workbook;
 use super::{Node, Parts, Plan, Written};
 use crate::opc::{CONTENT_TYPES_ENTRY, Package, resolve_target};
 use std::collections::BTreeMap;
@@ -73,6 +74,52 @@ impl Names {
             let place = self.places.iter().find(|(held, _)| held.eq_ignore_ascii_case(name))?;
             Some(place.1)
         })
+    }
+
+    /// The part of the converted package that the binary part `name` became.
+    pub(super) fn converted(&self, name: &str) -> Option<&str> {
+        self.places.iter().find(|(_, place)| place.name.eq_ignore_ascii_case(name)).map(|(held, _)| held.as_str())
+    }
+
+    /// The tab that the worksheet part `name` of the planned package has.
+    pub(super) fn tab(&self, name: &str, original: &Package, plan: &Plan<'_>, book: &Workbook<'_>) -> Option<u32> {
+        let place = self.of(name)?;
+        let workbook = super::super::binary_workbook(original)?;
+        if place.new {
+            let source = self.converted(&workbook)?;
+            let items = Node::document(plan.rewritten.get(&relationships_part(source))?).ok()?;
+            let own = items.children.iter().find(|item| {
+                let target = item.get("Target").and_then(|target| resolve_target(Some(source), target));
+                target.is_some_and(|target| target.eq_ignore_ascii_case(name))
+            })?;
+            return book.tab_of(own.get("Id")?);
+        }
+        let items = original.relationships_of(Some(&workbook))?.items();
+        let own = items.iter().filter(|item| item.resolved.as_deref().is_some_and(|part| part.eq_ignore_ascii_case(&place.name)));
+        own.filter_map(|item| book.tab_of(&item.id)).next()
+    }
+
+    /// The worksheet part (by its converted name) that the table part `name` belongs to.
+    pub(super) fn table_sheet(&self, name: &str, original: &Package, plan: &Plan<'_>) -> Option<&str> {
+        let table = &self.of(name)?.name;
+        let sheets = self.places.iter().filter(|(_, place)| place.kind == Kind::Worksheet);
+        for (sheet, place) in sheets {
+            let relationships = relationships_part(sheet);
+            let added = plan.added.iter().find(|(name, _)| *name == relationships).map(|(_, bytes)| bytes);
+            let own = match plan.rewritten.get(&relationships).or(added) {
+                Some(bytes) => Node::document(bytes).ok()?.children.iter().any(|item| {
+                    let target = item.get("Target").and_then(|target| resolve_target(Some(sheet), target));
+                    target.is_some_and(|target| target.eq_ignore_ascii_case(name))
+                }),
+                None => original.relationships_of(Some(&place.name)).is_some_and(|held| {
+                    held.items().iter().any(|item| item.resolved.as_deref().is_some_and(|part| part.eq_ignore_ascii_case(table)))
+                }),
+            };
+            if own {
+                return Some(sheet);
+            }
+        }
+        None
     }
 
     /// The part whose relationships the part `name` holds, in the converted package.

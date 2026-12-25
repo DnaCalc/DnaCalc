@@ -1,7 +1,7 @@
 //! SliceV1 identities and certificates used by the serial engine. A certificate describes the
 //! reads of one actual evaluation. File caches never receive a producing invocation or proof.
 
-use crate::span_memo::{SHARED_CELLS, SHARED_VISITS, SpanSummary, SpanView};
+use crate::span_memo::{PIECE_ROWS, SHARED_CELLS, SHARED_VISITS, SpanSummary, SpanView};
 use calc_doc_model::{AuthoredRevision, ModelRoot};
 use calc_fml::{FactRead, ReadRequest};
 use calc_value::{CellKey, GridArea, NodeId, SheetId};
@@ -835,7 +835,7 @@ pub enum CalcEvent {
 use crate::read::Progress;
 use crate::state::{ArrayRole, Binding};
 use crate::{EngineState, FormulaResult};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Generation-checked persistent node metadata. Requirement pins and formula target
 /// generations share the existing bounded slot pages; a reused slot is a different key.
@@ -1090,6 +1090,7 @@ pub(crate) fn shared_span_versions_at(
         return held.versions;
     }
     let found = grown_span(state, progress, region, cut, reader, view)
+        .or_else(|| pieced_span(state, progress, region, cut, reader, view))
         .unwrap_or_else(|| walk_span(state, progress, region, cut, Some(reader)));
     let visits = found.versions.formulas as usize
         + state.spills.len()
@@ -1135,29 +1136,75 @@ fn grown_span(
         return None;
     }
     let end = walk_span(state, progress, end, cut, Some(reader));
-    let (a, b) = (held.versions, end.versions);
-    let found = SpanSummary {
-        versions: SpanVersions {
-            authored: a.authored.max(b.authored),
-            value: a.value.max(b.value),
-            required: a.required.max(b.required),
-            satisfied: a.satisfied.max(b.satisfied),
-            formulas: a.formulas + b.formulas,
-            pending: a.pending + b.pending,
-            uncertified: a.uncertified + b.uncertified,
-            legacy_tick: a.legacy_tick.max(b.legacy_tick),
-            boundary_cache: a.boundary_cache + b.boundary_cache,
-            imported_cache: a.imported_cache + b.imported_cache,
-            refused: a.refused + b.refused,
-        },
-        observed: held.observed || end.observed,
-    };
+    let found = held.with(end);
     debug_assert_eq!(
         found,
         walk_span(state, progress, region, cut, Some(reader)),
         "the versions of {region:?} are those of its parts"
     );
     Some(found)
+}
+
+/// What a walk of `region`, a stretch of one column, finds, from its pieces of [`PIECE_ROWS`] rows
+/// and walks of its two ends: formulas that read different overlapping stretches of a column share
+/// no area, but they share its pieces (dc-h25d7.8). An array that fills cells of the stretch may
+/// reach several pieces and count more than once, so then there is no answer.
+fn pieced_span(
+    state: &EngineState,
+    progress: &Progress,
+    region: GridArea,
+    cut: Option<&RequirementCut>,
+    reader: NodeId,
+    view: SpanView,
+) -> Option<SpanSummary> {
+    let (first, last) = (region.first(), region.last());
+    // Rows count from 1; a piece is rows 1 to PIECE_ROWS, the next PIECE_ROWS, and so on.
+    let start = (first.row() - 1).next_multiple_of(PIECE_ROWS) + 1;
+    if first.column() != last.column()
+        || start + PIECE_ROWS - 1 > last.row()
+        || !state.spills.meeting(region).is_empty()
+        || !state.cached_arrays.meeting(region).is_empty()
+        || progress.footprints().meeting(region).next().is_some()
+    {
+        return None;
+    }
+    let stretch = |from: u32, to: u32| {
+        let cell = |row| CellKey::new(region.sheet(), row, first.column()).ok();
+        GridArea::new(cell(from)?, cell(to)?).ok()
+    };
+    // A stretch with few formulas is quicker to walk.
+    let pieces = (last.row() + 1 - start) / PIECE_ROWS;
+    let enough = (pieces * (PIECE_ROWS / 8)) as usize;
+    if state.anchor_index.in_columns(region).take(enough).count() < enough {
+        return None;
+    }
+    let walk = |area| walk_span(state, progress, area, cut, Some(reader));
+    let mut found: Option<SpanSummary> = None;
+    let mut add = |part: SpanSummary| found = Some(found.map_or(part, |found| found.with(part)));
+    if first.row() < start {
+        add(walk(stretch(first.row(), start - 1)?));
+    }
+    let mut row = start;
+    while row + PIECE_ROWS - 1 <= last.row() {
+        let piece = stretch(row, row + PIECE_ROWS - 1)?;
+        add(progress.spans.piece(view, piece).unwrap_or_else(|| {
+            let part = walk(piece);
+            if part.versions.pending == 0 {
+                progress.spans.keep_piece(view, piece, part);
+            }
+            part
+        }));
+        row += PIECE_ROWS;
+    }
+    if row <= last.row() {
+        add(walk(stretch(row, last.row())?));
+    }
+    debug_assert_eq!(
+        found,
+        Some(walk(region)),
+        "the versions of {region:?} are those of its pieces"
+    );
+    found
 }
 
 /// Whether `reader` may be among the formulas [`span_nodes_at`] gives for `region`: its anchor

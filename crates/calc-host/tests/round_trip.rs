@@ -640,8 +640,8 @@ fn dc_snz_14__binary_save_replaces_a_plain_formula_and_drops_the_chain() {
 /// cells, over a formula and over a constant (with a space, and a future function): their tokens are those Excel writes for the same text
 /// (calc-doc's encoder, checked against the formulas of Excel's own binary files) and their cached
 /// values are DNA Calc's results. Reopened,
-/// each reads back as entered with DNA Calc's value cached. A formula Excel stores as a dynamic
-/// array, and one the encoder does not write (`_xlfn.XLOOKUP`), still refuse the binary save.
+/// each reads back as entered with DNA Calc's value cached. So does a future function that the workbook names for the
+/// first time (`_xlfn.XLOOKUP`). A formula the encoder does not write still refuses the binary save.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_snz_14__binary_save_writes_entered_formulas() {
@@ -710,9 +710,9 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
     assert!(names.iter().any(|name| name == "xl/workbook.bin"), "{names:?}");
     // New formula cells: the calculation chain no longer holds, as an XML save drops it.
     assert!(!names.iter().any(|name| name == "xl/calcChain.bin"), "{names:?}");
-    for (text, form) in [
-        ("A1:A3*2", calc_host::FormulaForm::Dynamic),
-        ("XLOOKUP(2,A2:A5,A2:A5)", calc_host::FormulaForm::Dynamic),
+    for (text, form, written) in [
+        ("A1:A3*2", calc_host::FormulaForm::Dynamic, false),
+        ("XLOOKUP(2,A2:A5,A2:A5)", calc_host::FormulaForm::Dynamic, true),
     ] {
         let mut host = open(bytes);
         edit(
@@ -733,9 +733,17 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
         calc_host::calculate(&mut host);
         settle(&mut host);
         let mut refused = Vec::new();
+        let saved = save(&host, &policy, &mut refused);
+        if written {
+            saved.unwrap_or_else(|why| panic!("{text}: {why}"));
+            let reopened = open(&refused);
+            assert!(matches!(reopened.model().cell(h1), Some(CellInput::Formula(held))
+                if held.rendered().to_string_lossy() == format!("_xlfn.{text}")), "{text}");
+            continue;
+        }
         assert!(
             matches!(
-                save(&host, &policy, &mut refused),
+                saved,
                 Err(calc_host::SaveFailed::Refused(
                     calc_host::SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14", .. }
                 ))

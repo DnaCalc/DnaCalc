@@ -15,7 +15,7 @@ pub mod dialogs;
 pub mod edits;
 pub mod icons;
 mod circular;
-mod windows;
+pub mod windows;
 mod samples;
 mod style_gallery;
 pub mod dock;

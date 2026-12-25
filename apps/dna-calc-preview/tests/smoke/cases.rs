@@ -26945,6 +26945,40 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Attr("[data-slicer=Quantity] [data-slicer-several]", "aria-pressed", "true")],
     },
+    // dc-o1yy3: Module1.Books makes two workbooks and writes "second" and "third" to their A1.
+    Case {
+        name: "View, Switch Windows shows the workbooks that a macro made, and closing the page asks about them",
+        actions: &[
+            Action::Window(1600, 1000),
+            Action::WriteDownload("MacroBooks.xlsm", include_bytes!("../fixtures/macro-books.xlsm")),
+            Action::UploadDownloadTo("MacroBooks.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroBooks.xlsm")),
+            Action::Wait(Check::Js("one workbook closes without a question", "dispatchEvent(new Event('beforeunload', { cancelable: true }))")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Books"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Books()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book2")),
+            Action::Wait(Check::Text("[data-cell=A1]", "third")),
+            Action::Wait(Check::Js("closing the page asks", "!dispatchEvent(new Event('beforeunload', { cancelable: true }))")),
+            Action::Ribbon("w", &["TabView.GroupWindow.WindowSwitchWindowsMenuExcel"]),
+            Action::Wait(Check::Js("the three workbooks are listed and the one on show is marked", "(() => { \
+                const entries = [...document.querySelectorAll('.dna-bar-menu[data-gallery=windows] [data-node]')]; \
+                if (entries.map(entry => entry.innerText.trim()).join() !== '1 MacroBooks.xlsm,2 Book1,3 Book2') return false; \
+                entries[1].id = 'the-second'; \
+                return entries.map(entry => entry.hasAttribute('data-chosen')).join() === 'false,false,true'; })()")),
+            Action::Click("#the-second"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book1")),
+            Action::Wait(Check::Text("[data-cell=A1]", "second")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "second")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -26957,7 +26991,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 699;
+const DIALOG_CASES: usize = 700;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31588,4 +31622,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("table-headings", 696),
     dialog_single_case("report-box", 697),
     dialog_single_case("slicers", 698),
+    dialog_single_case("switch-windows", 699),
 ];
