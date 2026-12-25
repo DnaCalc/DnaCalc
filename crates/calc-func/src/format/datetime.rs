@@ -404,11 +404,12 @@ pub(super) fn render_with_datetime_tokens(
     if let Some(hour) = open_hour.filter(|_| has_ampm) {
         twelve[hour] = true;
     }
-    // The time is rounded to the places of a sub-second token, when the section has one (Excel
-    // 16.0.20430, dc-uar: TEXT(9000.79348,"mm:ss.00") is 02:36.67).
+    // The time is rounded to the places of the longest sub-second token, when the section has one (Excel
+    // 16.0.20430, dc-uar: TEXT(9000.79348,"mm:ss.00") is 02:36.67), and a shorter one writes the first of
+    // those places (Excel 16.0.20729, 2026-12-25: TEXT(0.123456789,"ss.000 ss.00 ss.0") is 46.667 46.66 46.6).
     let places = parts
         .iter()
-        .find_map(|part| match part {
+        .filter_map(|part| match part {
             DateTimePart::Token {
                 kind: DateTimeTokenKind::SubSecond,
                 width,
@@ -416,6 +417,7 @@ pub(super) fn render_with_datetime_tokens(
             } => Some(*width),
             _ => None,
         })
+        .max()
         .unwrap_or(0);
     // At most three places (Excel 16.0.20625: TEXT(0.004, "Y.0000") is #VALUE!).
     if places > 3 {
@@ -881,7 +883,8 @@ pub(super) fn render_with_datetime_tokens(
                         format_elapsed(elapsed_value, elapsed.elapsed_seconds, width, 86_400.0)?
                     }
                     DateTimeTokenKind::SubSecond => {
-                        format!("{}{:0width$}", profile.decimal_separator, time.subsecond)
+                        let shown = time.subsecond / 10_i64.pow((places - width) as u32);
+                        format!("{}{shown:0width$}", profile.decimal_separator)
                     }
                     DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower => {
                         let am = time.hour < 12;
