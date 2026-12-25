@@ -1,0 +1,4 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20261225T1817-2 0000":{"names":{},"sheets":[{"cells":{},"name":"D"}]},"fuzz-20261225T1817-2 0001":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=TEXTSPLIT(\", \",\",\",\" \",0,0,)","function":"TEXTSPLIT","id":"fuzz-20261225T1817-2 0000","layout":"fuzz-20261225T1817-2 0000","layout_sha":"a5fe0eea359e3faa7e0d17673af5f6a1ae3f36f0d90ad8ef1b72af55c9be88a5"},
+{"at":"D!AC1","formula":"=NUMBERVALUE(0,,#N/A)","function":"NUMBERVALUE","id":"fuzz-20261225T1817-2 0001","layout":"fuzz-20261225T1817-2 0001","layout_sha":"297a7469d4a2400814a53fe3858aab23da420f57783a3333334f217732333663"}
+]}

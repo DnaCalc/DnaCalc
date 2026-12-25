@@ -179,7 +179,10 @@ fn conditions(
             // `=DGET(A1:C3,"",B1:B2)` with #DIV/0! over #CALC! finds no record: #VALUE!). A header
             // that names no field (or is blank) makes the cell a computed criterion; a blank one
             // sets no condition (live Excel, dc-j9k.271-.273).
-            let column = match label(site, 2, &criteria.cells[c])? {
+            // Empty text names no field either, though a label of the database may be empty text too (Excel
+            // 16.0.20729, 2026-12-25: `=DVAR(B1:F3,"",H1:H2)` over the labels B, -18398, "", ... with "" over 3601.3
+            // takes every record).
+            let column = match label(site, 2, &criteria.cells[c])?.filter(|name| !name.is_empty()) {
                 Some(name) => find_label(site, headers, &name)?,
                 None => None,
             };
