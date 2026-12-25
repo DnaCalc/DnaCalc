@@ -20,9 +20,10 @@ for s in $(ls *.cpp TypeConversion/*.cpp | grep -v 'PyCOM\|PyRibbon\|PyLogWriter
 done | xargs -P${JOBS:-5} -I{} sh -c '{}' ; for e in $PO/*.err; do [ -s $e ] && grep -l "error" $e; done
 # 2. the host layer: Interface.cpp (plugin interface), the trampoline pool, the refusals for the COM object model
 python3 $HERE/python/host/gen_stubs.py > $GEN/linux_dynamic_stubs.inc
-for s in $R/src/xlOil/Interface.cpp $HERE/python/host/linux_dynamic.cpp $HERE/python/host/linux_host_stubs.cpp $HERE/python/host/linux_plugins.cpp; do
+for s in $R/src/xlOil/Interface.cpp $HERE/python/host/linux_dynamic.cpp $HERE/python/host/linux_host_stubs.cpp $HERE/python/host/linux_plugins.cpp $HERE/python/host/linux_rtd.cpp $HERE/python/host/linux_app.cpp $HERE/python/host/linux_thread.cpp $HERE/python/host/linux_files.cpp \
+    $R/src/xlOil-COM/RtdAsyncManager.cpp $R/src/xlOil-COM/API/RtdServer.cpp; do
   o=$HO/$(basename $s .cpp).o
-  if [ ! -f $o ] || [ $s -nt $o ] || [ -n "$FORCE" ]; then g++ $COMMON $PYFLAGS -I $GEN -I $HERE/python/host -I $R/src/xlOil-Dynamic/.. -c $s -o $o 2> $o.err || { echo FAIL $s; fail=1; }; fi
+  if [ ! -f $o ] || [ $s -nt $o ] || [ -n "$FORCE" ]; then g++ $COMMON $PYFLAGS -I $GEN -I $HERE/python/host -I $R/src/xlOil-Dynamic/.. -I $R/src/xlOil-COM -c $s -o $o 2> $o.err || { echo FAIL $s; fail=1; }; fi
 done
 [ $fail = 0 ] || exit 1
 # 3. link: the symbols no object defines (the COM-backed object model) become throwing stubs
@@ -53,6 +54,6 @@ g++ $COMMON $LINKFLAGS -s -o $KIT/xlOil.xll $HERE/python/driver/xloil_addin.cpp 
 for lib in core host; do strip --strip-unneeded -o $KIT/lib/libxloil_$lib.so $OUT/libxloil_$lib.so; done
 ln -s libxloil_host.so $KIT/lib/libxloil_python.so
 cp -r $R/libs/xlOil_Python/Package/xloil $KIT/lib/python/
-cp $HERE/python/driver/MyFunctions.py $KIT/; cp $KIT/xlOil.xll $KIT/MyFunctions.xll
+for name in MyFunctions LiveFunctions; do cp $HERE/python/driver/$name.py $KIT/; cp $KIT/xlOil.xll $KIT/$name.xll; done
 cp $R/LICENSE* $KIT/lib/ 2>/dev/null
 echo "Built for Python $PYVER" > $KIT/lib/python-version

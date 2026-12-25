@@ -27,7 +27,7 @@ namespace
     bool hasReturn = false;
     bool used = false;
   };
-  Slot theSlots[33][64];
+  Slot theSlots[33][256];
   std::mutex theSlotLock;
 }
 
