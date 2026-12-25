@@ -372,6 +372,7 @@ fn read_chart_xml_within(
         area_border: Default::default(),
         plot_border: Default::default(),
         element_text_complex: Default::default(),
+        kept_formulas: Vec::new(),
     };
     // The path of local names below chartSpace, and where in a series the reading is.
     let mut path: Vec<String> = Vec::new();
@@ -382,6 +383,8 @@ fn read_chart_xml_within(
     let mut series_orders = Vec::<Option<u32>>::new();
     let mut slot: Option<Slot> = None;
     let mut point: Option<usize> = None;
+    // The level of names that is read, the last one first, where the categories have several.
+    let mut level = 0usize;
     let (mut title_default, mut title_run, mut title_end) = (
         calc_doc_model::ChartTextStyle::default(),
         calc_doc_model::ChartTextStyle::default(),
@@ -640,7 +643,11 @@ fn read_chart_xml_within(
             let series_scope = series_depth == Some(path.len());
             let plot_scope = matches!(names.as_slice(), ["chart", "plotArea", kind] if kind.ends_with("Chart"));
             if series_scope || plot_scope {
-                let (simple, linked, shown) = read_simple_value_labels(&mut events)?;
+                let (simple, linked, mut shown) = read_simple_value_labels(&mut events)?;
+                if plot_scope {
+                    // Labels of single points are a series' own.
+                    shown.points.iter_mut().for_each(|(_, point)| point.source = None);
+                }
                 if let Some(plot) = chart.plots.last_mut() {
                     if series_scope {
                         if let Some(series) = plot.series.last_mut() {
@@ -1111,6 +1118,26 @@ fn read_chart_xml_within(
                     data.numeric = true;
                 }
             }
+            (Some("cat" | "xVal"), "multiLvlStrRef") if slot == Some(Slot::Categories) => level = 0,
+            (Some("multiLvlStrCache"), "lvl") if slot == Some(Slot::Categories) => {
+                level += 1;
+                if level > 1 && let Some(series) = chart.plots.last_mut().and_then(|plot| plot.series.last_mut()) {
+                    series.outer_levels.push(Vec::new());
+                }
+            }
+            // A literal ends where it says, also with an empty point.
+            (Some("numLit" | "strLit"), "ptCount") if slot.is_some() => {
+                let count = val.and_then(|count| count.trim().parse::<usize>().ok()).unwrap_or(0);
+                if let Some(data) = data_of(&mut chart.plots, slot)
+                    && count <= 1_048_576
+                    && data.cache.len() < count
+                {
+                    if !budget.take(count - data.cache.len()) {
+                        return Err(too_many_points(part));
+                    }
+                    data.cache.resize(count, None);
+                }
+            }
             (_, "pt") if slot.is_some() => {
                 point = element
                     .attribute("idx")
@@ -1118,19 +1145,21 @@ fn read_chart_xml_within(
             }
             (Some("pt"), "v") if slot.is_some() => {
                 let text = events.text()?;
-                if let (Some(index), Some(data)) = (point, data_of(&mut chart.plots, slot))
+                let points = if slot == Some(Slot::Categories) && level > 1 && path.iter().any(|name| name == "lvl") {
+                    chart.plots.last_mut().and_then(|plot| plot.series.last_mut()?.outer_levels.last_mut())
+                } else {
+                    data_of(&mut chart.plots, slot).map(|data| &mut data.cache)
+                };
+                if let (Some(index), Some(points)) = (point, points)
                     && index < 1_048_576
                 {
-                    if data.cache.len() <= index {
-                        if !budget.take(index + 1 - data.cache.len()) {
-                            return Err(LoadError::InvalidPart {
-                                part: part.to_owned(),
-                                detail: "the workbook's charts cache more points than are read",
-                            });
+                    if points.len() <= index {
+                        if !budget.take(index + 1 - points.len()) {
+                            return Err(too_many_points(part));
                         }
-                        data.cache.resize(index + 1, None);
+                        points.resize(index + 1, None);
                     }
-                    data.cache[index] = Some(text);
+                    points[index] = Some(text);
                 }
                 continue;
             }
@@ -1170,7 +1199,12 @@ fn read_chart_xml_within(
     chart
         .element_text
         .retain(|_, style| *style != Default::default());
+    chart.kept_formulas = crate::save::chart::formulas::kept(xml, &mut chart);
     Ok(chart)
+}
+
+fn too_many_points(part: &str) -> LoadError {
+    LoadError::InvalidPart { part: part.to_owned(), detail: "the workbook's charts cache more points than are read" }
 }
 
 /// The plot/filter pairs from MS-ODRAWXML 2.2.1.1.
@@ -1214,6 +1248,7 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
         separator: Option<String>,
         deleted: Option<bool>,
         number_format: Option<(String, bool)>,
+        source: Option<ChartData>,
     }
     let mut shown = calc_doc_model::ChartLabels::default();
     let mut in_separator = false;
@@ -1227,6 +1262,8 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
     let mut point: Option<PointOverride> = None;
     let mut overrides: Vec<PointOverride> = Vec::new();
     let mut in_point_separator = false;
+    // The names below a point's `c:tx`: the cell it shows, and the text of it that is read.
+    let mut linked_text: Vec<String> = Vec::new();
     loop {
         match events.next()? {
             Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "txPr") => {
@@ -1252,8 +1289,11 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
                         "delete" => p.deleted = Some(on),
                         "numFmt" => p.number_format = number_format(),
                         "separator" => in_point_separator = true,
+                        "tx" => linked_text.push("tx".into()),
                         _ => {}
                     }
+                } else if depth > 2 && !linked_text.is_empty() {
+                    linked_text.push(element.name.local.as_str().to_owned());
                 }
                 if depth == 1 && element.name.namespace.as_deref() == Some(CHART_NAMESPACE) {
                     let on = matches!(element.attribute("val"), Some("1" | "true") | None);
@@ -1285,6 +1325,7 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
                     overrides.push(p);
                 }
                 depth -= 1;
+                linked_text.pop();
                 in_separator = false;
                 in_point_separator = false;
             }
@@ -1294,6 +1335,14 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
                 }
                 if in_point_separator && depth == 2 && let Some(p) = point.as_mut() {
                     p.separator = Some(text.to_string());
+                }
+                if let Some(p) = point.as_mut() {
+                    let names: Vec<&str> = linked_text.iter().map(String::as_str).collect();
+                    match names[..] {
+                        ["tx", "strRef", "f"] => p.source.get_or_insert_default().formula = Some(text.trim().to_owned()),
+                        ["tx", "strRef", "strCache", "pt", "v"] => p.source.get_or_insert_default().cache = vec![Some(text.to_string())],
+                        _ => {}
+                    }
                 }
                 valid &= text.trim().is_empty();
             }
@@ -1312,6 +1361,7 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
             number_format: p.number_format,
             text: shown.text.clone(),
             points: Vec::new(),
+            source: p.source.filter(|source| source.formula.is_some()),
         };
         shown.points.push((p.idx, resolved));
     }
@@ -1810,13 +1860,14 @@ fn read_paint(
                     _ => calc_doc_model::ChartBlanks::Zero,
                 };
             }
-            (["chart", "plotArea", axis], "majorGridlines" | "minorGridlines" | "minorUnit" | "majorTickMark" | "minorTickMark") if axis.ends_with("Ax") => {
+            (["chart", "plotArea", axis], "majorGridlines" | "minorGridlines" | "minorUnit" | "baseTimeUnit" | "majorTickMark" | "minorTickMark") if axis.ends_with("Ax") => {
                 if let Some(axis) = chart.axes.last_mut() {
                     match local {
                         "majorGridlines" => axis.major_gridlines = Some(Default::default()),
                         "minorGridlines" => axis.minor_gridlines = Some(Default::default()),
                         "majorTickMark" => axis.major_tick = Some(val.unwrap_or("cross").to_owned()),
                         "minorTickMark" => axis.minor_tick = Some(val.unwrap_or("cross").to_owned()),
+                        "baseTimeUnit" => axis.base_unit = val.map(str::to_owned),
                         _ => axis.minor_unit = val.map(str::to_owned),
                     }
                 }

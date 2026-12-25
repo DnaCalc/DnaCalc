@@ -12,7 +12,7 @@ const OWNER: &str = "dc-zjsg.6";
 /// `XlLegendPosition` with the place the file writes.
 const LEGEND_PLACES: [(i32, &str); 5] = [(-4107, "b"), (2, "tr"), (-4131, "l"), (-4152, "r"), (-4160, "t")];
 
-fn one<'a>(call: &'a Call<'_>) -> Result<&'a AutoValue, AutoError> {
+pub(super) fn one<'a>(call: &'a Call<'_>) -> Result<&'a AutoValue, AutoError> {
     match call.args.as_slice() {
         [value] => Ok(value),
         _ => Err(geometry::bad_count()),
@@ -156,6 +156,20 @@ impl WorkbookAutomation {
 
     fn chart_name_of(&self, target: &ObjectRef) -> Result<String, AutoError> {
         self.real_chart(target, |chart| chart.name.clone())
+    }
+
+    /// Changes the chart the object denotes, or belongs to, in one step; a chart left as it was is no edit.
+    pub(super) fn change_chart(
+        &self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut calc_doc_model::Chart) -> Result<(), AutoError>,
+    ) -> Reply {
+        let (part, (_, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
+        self.drawing_edits(call, |session| {
+            let mut chart = session.host().model().definitions().charts(sheet).iter().find(|chart| chart.part == part).cloned()
+                .ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            change(&mut chart)?;
+            session.prepare_changed_chart(sheet, chart)
+                .map_err(|error| AutoError::not_modelled(format!("{}: {error}", call.label()), super::chart_groups::OWNER))
+        })
     }
 
     /// Changes of the Chart Design tab, each on the chart as the one before left it.

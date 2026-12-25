@@ -122,3 +122,5 @@ Range("A1").Value = DateSerial(2020, 2, 3): r = Range("A1").NumberFormat
 Range("A1").NumberFormatLocal = "0.00": r = Range("A1").NumberFormatLocal
 # merge_in_a_cell | True/$G$2:$H$4/3 False/$G$1/1
 Range("G2:H4").Merge: Range("A9").Formula = "=Merged(H3)": Range("A10").Formula = "=Merged(G1)": r = Range("A9").Value & " " & Range("A10").Value
+# valid_error | 1004/1004/7/=1/$A$3
+Dim s: s = ActiveSheet.Name: Range("A3").Value = 0: On Error Resume Next: Range("F1").Validation.Add 7, 1, 1, "=1/$A$3": r = Err.Number: Err.Clear: Range("F1").Validation.Add 7, 1, 1, "=NA()": r = r & "/" & Err.Number: Err.Clear: Range("A3").Value = 1: Range("F1").Validation.Add 7, 1, 1, "=1/$A$3": r = r & "/" & Range("F1").Validation.Type & "/" & Range("F1").Validation.Formula1

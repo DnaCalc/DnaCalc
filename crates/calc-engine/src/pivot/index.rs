@@ -74,6 +74,13 @@ fn axis_position(
     if fields.is_empty() {
         return Ok(Some(0));
     }
+    // Where a field has the number 5 and the text 5, "5" is the text (Excel 16.0.20625, pivot-edges.tsv).
+    let texts: std::collections::BTreeSet<usize> = wanted.iter()
+        .filter(|(field, value)| matches!(value.core_ref(), CoreRef::Text(_)) && cache.fields.get(**field).is_some_and(|field| {
+            field.items.iter().any(|item| matches!(item, PivotItem::Text(_)) && matches_item(item, None, value) == Some(true))
+        }))
+        .map(|(field, _)| *field)
+        .collect();
     let mut prefix = Vec::<u32>::new();
     let mut found = None;
     for (position, axis) in items.iter().enumerate() {
@@ -130,7 +137,8 @@ fn axis_position(
                             matched = false;
                             break;
                         };
-                        if !matches_item(key, date_text(table, field, *index), value).ok_or(())? {
+                        if matches!(key, PivotItem::Number(_)) && texts.contains(&field)
+                            || !matches_item(key, date_text(table, field, *index), value).ok_or(())? {
                             matched = false;
                             break;
                         }

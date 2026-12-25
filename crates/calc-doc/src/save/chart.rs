@@ -19,9 +19,11 @@ mod colour;
 mod copied;
 mod create;
 mod filter;
+pub(crate) mod formulas;
 mod modern;
 mod stored;
 mod font;
+mod looks;
 pub(crate) fn check_frames(
     package: &Package,
     base: &ModelRoot,
@@ -232,11 +234,20 @@ fn source_with_xml(
         owner: "dc-zjsg",
     };
     check_unique_chart_part(base, &before.part)?;
+    let original = read_part(package, &before.part)?;
+    let original = match rewritten {
+        Some(bytes) => original.with_bytes(bytes.to_vec()),
+        None => original,
+    };
+    let (followed, known) = formulas::follow(&original, before, after)?;
+    let (xml, before) = (original.with_bytes(followed), &known);
+    if !content_changed(before, after) {
+        check_one_frame(package, before)?;
+        return Ok(xml.bytes().to_vec());
+    }
     if modern::is_modern(before) {
         modern::check_edit(before, after)?;
         check_one_frame(package, before)?;
-        let original = read_part(package, &before.part)?;
-        let xml = rewritten.map(|bytes| original.with_bytes(bytes.to_vec())).unwrap_or(original);
         return modern::edit(&xml, before, after);
     }
     let mut retained = after.clone();
@@ -258,6 +269,13 @@ fn source_with_xml(
     retained.plot_fill = before.plot_fill.clone();
     retained.area_border = before.area_border.clone();
     retained.plot_border = before.plot_border.clone();
+    // A fill or an outline that goes takes along how it was read.
+    for (paint, held) in [(&mut retained.area_paint, &before.area_paint), (&mut retained.plot_paint, &before.plot_paint)] {
+        paint.fill.clone_from(&held.fill);
+        paint.gradient.clone_from(&held.gradient);
+        paint.line.clone_from(&held.line);
+        (paint.alpha, paint.no_fill, paint.no_line) = (held.alpha, held.no_fill, held.no_line);
+    }
     // A table under the plot comes and goes; one that stays changes its keys alone.
     if let (Some(old), Some(new)) = (&before.data_table, &after.data_table) {
         retained.data_table = Some(calc_doc_model::ChartDataTable { keys: old.keys, ..new.clone() });
@@ -301,11 +319,12 @@ fn source_with_xml(
         if old.kind != "stockChart" && (new.kind == "lineChart" || !new.high_low_lines && !new.up_down_bars && (new.kind == "areaChart" || !new.drop_lines)) {
             (retained.drop_lines, retained.high_low_lines, retained.up_down_bars) = (old.drop_lines, old.high_low_lines, old.up_down_bars);
         }
-        // The gap, the overlap and a doughnut's hole follow a change of type; alone they are not saved.
+        // The gap, the overlap and a doughnut's hole follow a change of type.
         if plot_type_changed(old, new) {
             retained.hole = old.hole;
             (retained.bar_gap, retained.bar_overlap) = (old.bar_gap, old.bar_overlap);
         }
+        looks::retain_plot(old, &mut retained).map_err(invalid)?;
         if retained != *old || !valid_plot_type(old, new) {
             return Err(invalid(
                 "Changing these plot properties is not modelled (dc-zjsg)",
@@ -380,6 +399,8 @@ fn source_with_xml(
                     (keep.smooth, keep.invert) = (original.smooth, original.invert);
                     keep.invert_color.clone_from(&original.invert_color);
                     keep.marker.clone_from(&original.marker);
+                } else {
+                    looks::retain_series(&old.kind, original, &mut keep).map_err(invalid)?;
                 }
                 if keep != *original {
                     return Err(invalid(
@@ -556,10 +577,6 @@ fn source_with_xml(
         ));
     }
     check_one_frame(package, before)?;
-    let original = read_part(package, &before.part)?;
-    let xml = rewritten
-        .map(|bytes| original.with_bytes(bytes.to_vec()))
-        .unwrap_or(original);
     validate_series_orders(&xml, before, after)?;
     let mut reader = Reader::new(&xml);
     let mut patches = Vec::new();
@@ -584,10 +601,10 @@ fn source_with_xml(
                     return Err(invalid("The chart area has duplicate shape records"));
                 }
                 area_seen = true;
-                if before.area_fill != after.area_fill || before.area_border != after.area_border {
+                if fill_changed((&before.area_fill, &before.area_paint), (&after.area_fill, &after.area_paint)) || before.area_border != after.area_border {
                     let edit = colour::AreaEdit {
-                        fill: (before.area_fill != after.area_fill).then_some(after.area_fill.as_deref()),
-                        border: (before.area_border != after.area_border).then_some(&after.area_border),
+                        fill: fill_changed((&before.area_fill, &before.area_paint), (&after.area_fill, &after.area_paint)).then_some(after.area_fill.as_deref()),
+                        border: (before.area_border != after.area_border).then_some((&before.area_border, &after.area_border)),
                     };
                     let (end, bytes) = colour::replace_area(&xml, &mut reader, span, edit)?;
                     patches.push(((span.0, end), bytes));
@@ -923,6 +940,7 @@ pub(super) fn finish(
     out: &mut Changes,
     sheets: &[std::borrow::Cow<'_, crate::load::LoadedSheet>],
     structural: Option<&super::structural::StructuralEdits>,
+    names: Option<&super::structural::SheetNames<'_>>,
     caches: Option<&cache::CacheSource<'_>>,
 ) -> Result<(), SaveRefusal> {
     let moves = moved_charts(before, after);
@@ -961,16 +979,21 @@ pub(super) fn finish(
                 // Author in the source coordinate basis, then use the existing structural
                 // pass for every formula, including newly added series.
                 // What Excel shows until it reads the cells again; without it a stock chart lost its lines (dc-zjsg.6).
-                let filled = caches.map(|values| cache::refilled(old, new, values));
-                let written = source(package, before, old, filled.as_ref().unwrap_or(new));
-                let mut bytes = match written {
-                    // A chart of a kind the writer doesn't make, such as a 3-D pie, still follows its sheet's new name.
-                    Err(refusal) => match only_formulas(old, new) {
-                        Some(formulas) => with_formulas(&read_part(package, &old.part)?, &formulas)?,
-                        None => return Err(refusal),
-                    },
-                    Ok(bytes) => bytes,
+                // The part and the chart with the sheets' names of now, so that what is left is what else changed.
+                let held = read_part(package, &old.part)?;
+                let (held, old) = match names {
+                    Some(names) => (match names.part(&held)? {
+                        Some(bytes) => held.with_bytes(bytes),
+                        None => held,
+                    }, &names.chart(old.clone())),
+                    None => (held, old),
                 };
+                let filled = caches.map(|values| cache::refilled(old, new, values));
+                let new = filled.as_ref().unwrap_or(new);
+                let (mut bytes, known) = formulas::follow(&held, old, new)?;
+                if content_changed(&known, new) {
+                    bytes = source_with_xml(package, before, &known, new, Some(&bytes))?;
+                }
                 if let Some(structural) = structural {
                     let original = read_part(package, &old.part)?;
                     for &edit in structural.edits() {
@@ -991,42 +1014,6 @@ pub(super) fn finish(
     }
     create::finish(package, sheets, before, after, out, structural, caches)?;
     Ok(())
-}
-
-/// The formulas that `new` holds in place of those of `old`, when nothing else of the chart differs.
-fn only_formulas(old: &Chart, new: &Chart) -> Option<std::collections::BTreeMap<String, String>> {
-    let (mut before, mut after) = (old.clone(), new.clone());
-    let mut formulas = std::collections::BTreeMap::new();
-    for (was, now) in before.formulas_mut().zip(after.formulas_mut()) {
-        if formulas.insert(was.clone(), now.clone()).is_some_and(|other| other != *now) {
-            return None;
-        }
-        *was = now.clone();
-    }
-    (!content_changed(&before, new)).then_some(formulas)
-}
-
-/// The chart part with each formula of `formulas` in place of the one it replaces, and every other byte as it is.
-fn with_formulas(
-    xml: &XmlPart,
-    formulas: &std::collections::BTreeMap<String, String>,
-) -> Result<Vec<u8>, SaveRefusal> {
-    let mut reader = Reader::new(xml);
-    let mut splice = super::text::Splice::new(xml.bytes());
-    let mut inside = false;
-    while let Some((event, span)) = reader.next()? {
-        match event {
-            XmlEvent::Start(element) => inside = element.name.is(C, "f"),
-            XmlEvent::Text(text) if inside => {
-                if let Some(now) = formulas.get(text.trim()) {
-                    splice.replace(span, plain_text(now).as_bytes());
-                }
-            }
-            XmlEvent::Text(_) => {}
-            XmlEvent::End(_) => inside = false,
-        }
-    }
-    Ok(splice.finish())
 }
 
 /// Keep literal run and paragraph formatting; a changed title occupies the first run.
@@ -1174,10 +1161,10 @@ fn plot_area(
                     return Err(reader.invalid("The plot area has duplicate shape records (dc-zjsg)"));
                 }
                 area_seen = true;
-                if before.plot_fill != after.plot_fill || before.plot_border != after.plot_border {
+                if fill_changed((&before.plot_fill, &before.plot_paint), (&after.plot_fill, &after.plot_paint)) || before.plot_border != after.plot_border {
                     let edit = colour::AreaEdit {
-                        fill: (before.plot_fill != after.plot_fill).then_some(after.plot_fill.as_deref()),
-                        border: (before.plot_border != after.plot_border).then_some(&after.plot_border),
+                        fill: fill_changed((&before.plot_fill, &before.plot_paint), (&after.plot_fill, &after.plot_paint)).then_some(after.plot_fill.as_deref()),
+                        border: (before.plot_border != after.plot_border).then_some((&before.plot_border, &after.plot_border)),
                     };
                     let (end, bytes) = colour::replace_area(xml, reader, span, edit)?;
                     patches.push(((span.0, end), bytes));
@@ -1357,11 +1344,7 @@ fn plot_series(
                         span,
                         end,
                         "overlap",
-                        Some(if matches!(after.grouping.as_deref(), Some("stacked" | "percentStacked")) {
-                            "100"
-                        } else {
-                            "0"
-                        }),
+                        Some(&after.bar_overlap.to_string()),
                         patches,
                     );
                 } else if converted && e.name.namespace.as_deref() == Some(C) {
@@ -1446,19 +1429,10 @@ fn plot_series(
         })?;
         patches.push(((at, at), added));
     }
+    looks::patch_plot(&others, root.1, close, before, after, patches);
     if set_overlap && !overlap {
         let at = late.unwrap_or(close);
-        patches.push((
-            (at, at),
-            fresh_number(
-                "overlap",
-                if matches!(after.grouping.as_deref(), Some("stacked" | "percentStacked")) {
-                    "100"
-                } else {
-                    "0"
-                },
-            ),
-        ));
+        patches.push(((at, at), fresh_number("overlap", &after.bar_overlap.to_string())));
     }
     analysis::patch_plot(&others, close, before, after, patches);
     if before.kind == "pieChart" && after.kind == "doughnutChart" {
@@ -1467,11 +1441,18 @@ fn plot_series(
     }
     Ok(())
 }
+/// Whether an area's fill, a plain color or as it was read, is to be written.
+fn fill_changed(before: (&Option<String>, &calc_doc_model::ChartPaint), after: (&Option<String>, &calc_doc_model::ChartPaint)) -> bool {
+    let read = |paint: &calc_doc_model::ChartPaint| (paint.fill.clone(), paint.gradient.clone(), paint.alpha, paint.no_fill);
+    before.0 != after.0 || read(before.1) != read(after.1)
+}
 /// The positions `c:dLblPos` allows.
 const LABEL_POSITIONS: [&str; 9] = ["bestFit", "ctr", "inEnd", "inBase", "outEnd", "t", "b", "l", "r"];
-/// The `c:dLbls` children that state what a label shows and where; a rewrite replaces exactly these.
-const LABEL_GROUP: [&str; 8] =
-    ["delete", "dLblPos", "showLegendKey", "showVal", "showCatName", "showSerName", "showPercent", "showBubbleSize"];
+/// The children of `c:dLbls` and `c:dLbl` that deleted labels have none of: the schema gives `c:delete` or these.
+const LABEL_GROUP: [&str; 13] = [
+    "numFmt", "spPr", "txPr", "dLblPos", "showLegendKey", "showVal", "showCatName", "showSerName", "showPercent", "showBubbleSize",
+    "separator", "showLeaderLines", "leaderLines",
+];
 
 fn valid_labels(labels: &calc_doc_model::ChartLabels) -> Result<(), &'static str> {
     if labels.position.as_deref().is_some_and(|p| !LABEL_POSITIONS.contains(&p)) {
@@ -1486,30 +1467,31 @@ fn valid_labels(labels: &calc_doc_model::ChartLabels) -> Result<(), &'static str
     }
     Ok(())
 }
-/// The children of a `c:dLbls` that state what a label shows (in schema order), each carrying the chart namespace.
-fn labels_group(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
+/// The children of a `c:dLbls` that state what a label shows, each carrying the chart namespace; those that go are empty.
+fn label_group(labels: &calc_doc_model::ChartLabels) -> Vec<(&'static str, Vec<u8>)> {
     if labels.deleted {
-        return fresh_number("delete", "1");
+        let gone = LABEL_GROUP.iter().map(|name| (*name, Vec::new()));
+        return std::iter::once(("delete", fresh_number("delete", "1"))).chain(gone).collect();
     }
-    let flag = |on: bool| if on { "1" } else { "0" };
-    let mut bytes = Vec::new();
-    if let Some(position) = labels.position.as_deref() {
-        bytes.extend(fresh_number("dLblPos", position));
-    }
-    for (name, on) in [
-        ("showLegendKey", false),
-        ("showVal", labels.value),
-        ("showCatName", labels.category),
-        ("showSerName", labels.series),
-        ("showPercent", labels.percent),
-        ("showBubbleSize", false),
-    ] {
-        bytes.extend(fresh_number(name, flag(on)));
-    }
-    if let Some(separator) = labels.separator.as_deref() {
-        bytes.extend(format!("<c:separator xmlns:c=\"{C}\">{}</c:separator>", plain_text(separator)).into_bytes());
-    }
-    bytes
+    let shown = |name, on: bool| (name, fresh_number(name, if on { "1" } else { "0" }));
+    let [value, category, series, percent] = label_parts(labels);
+    vec![
+        ("delete", Vec::new()),
+        ("dLblPos", labels.position.as_deref().map(|at| fresh_number("dLblPos", at)).unwrap_or_default()),
+        shown("showLegendKey", false),
+        shown(value.0, value.1),
+        shown(category.0, category.1),
+        shown(series.0, series.1),
+        shown(percent.0, percent.1),
+        shown("showBubbleSize", false),
+        ("separator", labels.separator.as_deref().map(separator_xml).unwrap_or_default()),
+    ]
+}
+fn labels_group(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
+    label_group(labels).into_iter().flat_map(|(_, bytes)| bytes).collect()
+}
+fn separator_xml(separator: &str) -> Vec<u8> {
+    format!("<c:separator xmlns:c=\"{C}\">{}</c:separator>", plain_text(separator)).into_bytes()
 }
 /// A `c:numFmt` of data labels.
 fn label_format_xml(format: &(String, bool)) -> Vec<u8> {
@@ -1521,8 +1503,11 @@ fn label_format_xml(format: &(String, bool)) -> Vec<u8> {
 /// One `c:dLbl`: the label of the point `idx` as `labels` states it (dc-oxh8w.29).
 fn point_xml(idx: u32, labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     let mut bytes = format!("<c:dLbl xmlns:c=\"{C}\"><c:idx val=\"{idx}\"/>").into_bytes();
-    if !labels.deleted && let Some(format) = labels.number_format.as_ref() {
-        bytes.extend(label_format_xml(format));
+    if !labels.deleted {
+        bytes.extend(label_source_xml(labels.source.as_ref()));
+        if let Some(format) = labels.number_format.as_ref() {
+            bytes.extend(label_format_xml(format));
+        }
     }
     bytes.extend(labels_group(labels));
     bytes.extend_from_slice(b"</c:dLbl>");
@@ -1560,71 +1545,47 @@ fn labels_patch(
     after: Option<&calc_doc_model::ChartLabels>,
     patches: &mut Vec<Patch>,
 ) -> Result<usize, SaveRefusal> {
+    type Child = (String, (usize, usize));
     struct StoredPoint {
         index: Option<u32>,
         span: (usize, usize),
-        format: (usize, usize),
+        children: Vec<Child>,
+        close: usize,
     }
-    let mut group = Vec::new();
-    let mut tail = None;
+    let mut children = Vec::<Child>::new();
     let mut stored = Vec::<StoredPoint>::new();
     let (mut first_child, mut last_point) = (None, None);
-    // The `c:numFmt` and the first child after the points (where a new one goes).
-    let (mut format_at, mut after_points): (Option<(usize, usize)>, Option<usize>) = (None, None);
     let (close, end) = loop {
         match reader.expect()? {
-            (XmlEvent::Start(e), s) => {
+            (XmlEvent::Start(e), s) if e.name.is(C, "dLbl") => {
                 first_child.get_or_insert(s.0);
-                let is_point = e.name.is(C, "dLbl");
-                let end = if is_point {
-                    let mut index = None;
-                    let mut format = None;
-                    let mut insert = None;
-                    let mut depth = 1usize;
-                    let (close, end) = loop {
-                        match reader.expect()? {
-                            (XmlEvent::Start(inner), inner_span) => {
-                                if depth == 1 && inner.name.namespace.as_deref() == Some(C) {
-                                    match inner.name.local.as_str() {
-                                        "idx" => index = inner.attribute("val").and_then(|v| v.parse().ok()),
-                                        "numFmt" => {
-                                            format = Some((inner_span.0, reader.element_end()?));
-                                            continue;
-                                        }
-                                        "delete" | "layout" | "tx" => {}
-                                        _ => { insert.get_or_insert(inner_span.0); }
-                                    }
-                                }
-                                depth += 1;
+                let mut point = StoredPoint { index: None, span: s, children: Vec::new(), close: s.1 };
+                loop {
+                    match reader.expect()? {
+                        (XmlEvent::Start(inner), at) => {
+                            if inner.name.is(C, "idx") {
+                                point.index = inner.attribute("val").and_then(|v| v.parse().ok());
                             }
-                            (XmlEvent::End(_), (close, end)) => {
-                                depth -= 1;
-                                if depth == 0 {
-                                    break (close, end);
-                                }
+                            let end = reader.element_end()?;
+                            if inner.name.namespace.as_deref() == Some(C) {
+                                point.children.push((inner.name.local.as_str().to_owned(), (at.0, end)));
                             }
-                            _ => {}
                         }
-                    };
-                    let insert = insert.unwrap_or(close);
-                    stored.push(StoredPoint { index, span: (s.0, end), format: format.unwrap_or((insert, insert)) });
-                    last_point = Some(end);
-                    end
-                } else {
-                    reader.element_end()?
-                };
-                if !is_point && e.name.namespace.as_deref() == Some(C) {
-                    after_points.get_or_insert(s.0);
-                    if e.name.local == "numFmt" {
-                        format_at = Some((s.0, end));
+                        (XmlEvent::End(_), (close, end)) => {
+                            (point.close, point.span.1) = (close, end);
+                            break;
+                        }
+                        _ => {}
                     }
                 }
+                last_point = Some(point.span.1);
+                stored.push(point);
+            }
+            (XmlEvent::Start(e), s) => {
+                first_child.get_or_insert(s.0);
+                let end = reader.element_end()?;
                 if e.name.namespace.as_deref() == Some(C) {
-                    if LABEL_GROUP.contains(&e.name.local.as_str()) || e.name.local == "separator" {
-                        group.push((s.0, end));
-                    } else if matches!(e.name.local.as_str(), "showLeaderLines" | "leaderLines" | "extLst") {
-                        tail.get_or_insert(s.0);
-                    }
+                    children.push((e.name.local.as_str().to_owned(), (s.0, end)));
                 }
             }
             (XmlEvent::End(_), (close, end)) => break (close, end),
@@ -1645,21 +1606,17 @@ fn labels_patch(
     for retained in &stored {
         let Some(index) = retained.index else { continue };
         let before_point = was.iter().find(|(i, _)| *i == index).map(|(_, l)| l);
-        match now.iter().find(|(i, _)| *i == index).map(|(_, l)| l) {
-            None if before_point.is_some() => patches.push((retained.span, Vec::new())),
-            Some(point) if before_point != Some(point) => {
-                // Changing only a point's format leaves its retained layout, text and styling in place.
-                if let Some(before_point) = before_point {
-                    let mut formatted = before_point.clone();
-                    formatted.number_format.clone_from(&point.number_format);
-                    if &formatted == point {
-                        let bytes = point.number_format.as_ref().map(label_format_xml).unwrap_or_default();
-                        patches.push((retained.format, bytes));
-                        continue;
-                    }
+        match (before_point, now.iter().find(|(i, _)| *i == index).map(|(_, l)| l)) {
+            (Some(_), None) => patches.push((retained.span, Vec::new())),
+            // Only what changed is written: the point's text, its place and its looks stay as they are.
+            (Some(before), Some(point)) if !before.deleted && !point.deleted => {
+                let mut changes = label_changes(before, point, &retained.children);
+                if before.source != point.source {
+                    changes.push(("tx", label_source_xml(point.source.as_ref())));
                 }
-                patches.push((retained.span, point_xml(index, point)));
+                put_label_children(&retained.children, retained.close, changes, patches);
             }
+            (before, Some(point)) if before != Some(point) => patches.push((retained.span, point_xml(index, point))),
             _ => {}
         }
     }
@@ -1670,29 +1627,82 @@ fn labels_patch(
         let at = last_point.or(first_child).unwrap_or(close);
         patches.push(((at, at), added.iter().flat_map(|(i, l)| point_xml(*i, l)).collect()));
     }
-    if before.map(|b| &b.number_format) != Some(&after.number_format) {
-        match (format_at, after.number_format.as_ref()) {
-            (Some(at), Some(format)) => patches.push((at, label_format_xml(format))),
-            (Some(at), None) => patches.push((at, Vec::new())),
-            (None, Some(format)) => {
-                let at = after_points.unwrap_or(close);
-                patches.push(((at, at), label_format_xml(format)));
-            }
-            (None, None) => {}
-        }
-    }
-    let fresh = labels_group(after);
-    match group.split_first() {
-        Some((first, rest)) => {
-            patches.push((*first, fresh));
-            patches.extend(rest.iter().map(|s| (*s, Vec::new())));
-        }
+    let known = before.filter(|before| !before.deleted && !after.deleted);
+    let changes = match known {
+        Some(before) => label_changes(before, after, &children),
         None => {
-            let at = tail.unwrap_or(close);
-            patches.push(((at, at), fresh));
+            // Labels that come back or go state all they show.
+            let mut changes = Vec::new();
+            if !after.deleted && before.map(|b| &b.number_format) != Some(&after.number_format) {
+                changes.push(("numFmt", after.number_format.as_ref().map(label_format_xml).unwrap_or_default()));
+            }
+            changes.extend(label_group(after));
+            changes
+        }
+    };
+    put_label_children(&children, close, changes, patches);
+    Ok(end)
+}
+/// The children of `c:dLbls` and of `c:dLbl` in the order of their schema.
+const LABEL_CHILDREN: [&str; 17] = [
+    "delete", "layout", "tx", "numFmt", "spPr", "txPr", "dLblPos", "showLegendKey", "showVal", "showCatName", "showSerName",
+    "showPercent", "showBubbleSize", "separator", "showLeaderLines", "leaderLines", "extLst",
+];
+/// Writes each of `changes` over the child of its name, or where the schema has it; nothing takes the child away.
+fn put_label_children(
+    children: &[(String, (usize, usize))],
+    close: usize,
+    mut changes: Vec<(&'static str, Vec<u8>)>,
+    patches: &mut Vec<Patch>,
+) {
+    let rank = |name: &str| LABEL_CHILDREN.iter().position(|child| *child == name);
+    changes.sort_by_key(|(name, _)| rank(name));
+    for (name, bytes) in changes {
+        let mut held = children.iter().filter(|(child, _)| child == name);
+        if let Some((_, span)) = held.next() {
+            patches.push((*span, bytes));
+            patches.extend(held.map(|(_, span)| (*span, Vec::new())));
+        } else if !bytes.is_empty() {
+            let at = children.iter().find(|(child, _)| rank(child) > rank(name)).map_or(close, |(_, span)| span.0);
+            patches.push(((at, at), bytes));
         }
     }
-    Ok(end)
+}
+/// What differs between two labels that both show, by child. Where a part comes or goes, the parts that `children` leave
+/// out are stated too.
+fn label_changes(
+    before: &calc_doc_model::ChartLabels,
+    after: &calc_doc_model::ChartLabels,
+    children: &[(String, (usize, usize))],
+) -> Vec<(&'static str, Vec<u8>)> {
+    let mut changes = Vec::new();
+    if before.number_format != after.number_format {
+        changes.push(("numFmt", after.number_format.as_ref().map(label_format_xml).unwrap_or_default()));
+    }
+    if before.position != after.position {
+        changes.push(("dLblPos", after.position.as_deref().map(|at| fresh_number("dLblPos", at)).unwrap_or_default()));
+    }
+    let (was, now) = (label_parts(before), label_parts(after));
+    if was != now {
+        let stated = |name: &str| children.iter().any(|(child, _)| child == name);
+        for ((name, now), (_, was)) in now.into_iter().zip(was) {
+            if now != was || !stated(name) {
+                changes.push((name, fresh_number(name, if now { "1" } else { "0" })));
+            }
+        }
+        changes.extend(["showLegendKey", "showBubbleSize"].into_iter().filter(|name| !stated(name)).map(|name| (name, fresh_number(name, "0"))));
+    }
+    if before.separator != after.separator {
+        changes.push(("separator", after.separator.as_deref().map(separator_xml).unwrap_or_default()));
+    }
+    changes
+}
+fn label_parts(labels: &calc_doc_model::ChartLabels) -> [(&'static str, bool); 4] {
+    [("showVal", labels.value), ("showCatName", labels.category), ("showSerName", labels.series), ("showPercent", labels.percent)]
+}
+/// `c:tx` of a point's label that shows a cell.
+fn label_source_xml(source: Option<&ChartData>) -> Vec<u8> {
+    data_xml_with("tx", source.filter(|source| source.formula.is_some()), true)
 }
 fn data_xml(slot: &str, data: Option<&ChartData>) -> Vec<u8> {
     data_xml_with(slot, data, false)
@@ -1757,6 +1767,25 @@ fn data_xml_with(slot: &str, data: Option<&ChartData>, cached: bool) -> Vec<u8> 
     };
     format!("<c:{slot} xmlns:c=\"{C}\">{body}</c:{slot}>").into_bytes()
 }
+/// Categories of several levels: `names` are the last one, `outer` those above it, the nearest first.
+fn levels_xml(slot: &str, names: &ChartData, outer: &[Vec<Option<String>>]) -> Vec<u8> {
+    let mut out = format!(
+        "<c:{slot} xmlns:c=\"{C}\"><c:multiLvlStrRef><c:f>{}</c:f><c:multiLvlStrCache><c:ptCount val=\"{}\"/>",
+        plain_text(names.formula.as_deref().unwrap_or_default()),
+        names.cache.len()
+    );
+    for level in std::iter::once(&names.cache).chain(outer) {
+        out += "<c:lvl>";
+        for (at, point) in level.iter().enumerate() {
+            if let Some(point) = point {
+                out += &format!("<c:pt idx=\"{at}\"><c:v>{}</c:v></c:pt>", plain_text(point));
+            }
+        }
+        out += "</c:lvl>";
+    }
+    out += &format!("</c:multiLvlStrCache></c:multiLvlStrRef></c:{slot}>");
+    out.into_bytes()
+}
 fn series_source(
     xml: &XmlPart,
     reader: &mut Reader<'_>,
@@ -1776,7 +1805,7 @@ fn series_source(
                     let (end, bytes) = if before.line != after.line {
                         let edit = colour::AreaEdit {
                             fill: (before.fill != after.fill).then_some(after.fill.as_deref()),
-                            border: Some(&after.line),
+                            border: Some((&before.line, &after.line)),
                         };
                         colour::replace_area(xml, reader, s, edit)?
                     } else {
@@ -1786,6 +1815,10 @@ fn series_source(
                     end
                 } else if before.labels != after.labels && e.name.is(C, "dLbls") {
                     labels_patch(xml, reader, s, before.labels.as_ref(), after.labels.as_ref(), patches)?
+                } else if kind == next_kind && before.marker != after.marker && e.name.is(C, "marker") && before.marker.is_some() {
+                    looks::patch_marker(xml, reader, s, before.marker.as_ref().expect("a marker"), after.marker.as_ref(), patches)?
+                } else if kind == next_kind && (before.points != after.points || before.exploded != after.exploded) && e.name.is(C, "dPt") {
+                    looks::patch_point(xml, reader, before, after, patches)?
                 } else {
                     reader.element_end()?
                 };
@@ -1889,6 +1922,9 @@ fn series_source(
                 patches.push(((at, at), colour::fresh_series(after.fill.as_deref(), &after.line)));
             }
             look_at = patches.len();
+            if kind == next_kind {
+                looks::patch_series(kind, &children, close, before, after, patches);
+            }
             patches.extend(fresh_labels.take());
             // Another kind takes its own away with the rest that only the old one has.
             if kind == next_kind || series_child(next_kind, "trendline") {
@@ -1905,7 +1941,10 @@ fn series_source(
         if found.len() > 1 {
             return Err(reader.invalid("Duplicate chart series source fields (dc-zjsg)"));
         }
-        let bytes = data_xml_with(slot, new.as_ref(), true);
+        let bytes = match new {
+            Some(names) if names.formula.is_some() && matches!(slot, "cat" | "xVal") && !after.outer_levels.is_empty() => levels_xml(slot, names, &after.outer_levels),
+            new => data_xml_with(slot, new.as_ref(), true),
+        };
         if let Some((_, span)) = found.first() {
             patches.push((*span, bytes));
         } else if !bytes.is_empty() {
@@ -1919,7 +1958,9 @@ fn series_source(
             patches.push(((at, at), bytes));
         }
     }
-    if kind != next_kind {
+    if kind == next_kind {
+        looks::patch_smooth(&children, close, before, after, patches);
+    } else {
         // What only the new kind has is stated, because Excel takes each of these as on where it is left out. Before the
         // series' data, and after it.
         let [look, smooth] = series_looks(next_kind, after);
@@ -2572,7 +2613,7 @@ mod colour_order_tests {
         // Removing the labels drops the element; deleting states `c:delete`.
         assert!(!rewrite_labels(existing, None).contains("dLbls"));
         let deleted = rewrite_labels(existing, Some(calc_doc_model::ChartLabels { deleted: true, ..Default::default() }));
-        assert!(deleted.contains("<c:txPr/><c:delete val=\"1\"/><c:showLeaderLines val=\"1\"/>"), "{deleted}");
+        assert!(deleted.contains("</c:dLbl><c:delete val=\"1\"/></c:dLbls>"), "{deleted}");
         // A series with no `c:dLbls` gains one before its data.
         let fresh = rewrite_labels("", Some(calc_doc_model::ChartLabels { category: true, ..Default::default() }));
         assert!(fresh.contains("<c:order val=\"0\"/><c:dLbls><c:showLegendKey val=\"0\"/><c:showVal val=\"0\"/><c:showCatName val=\"1\"/>"), "{fresh}");
