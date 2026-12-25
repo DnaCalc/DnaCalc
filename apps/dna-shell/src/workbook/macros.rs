@@ -1,7 +1,7 @@
 use calc_skin::{FileMacros, MacroReview, MacroRun, MacroSecurity, Operation, WorkbookId};
 use dna_kit::{Invocation, Session};
 use dna_skin_runtime::client::refusal_text;
-use leptos::{prelude::*, wasm_bindgen::JsCast};
+use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 
 pub(super) use dna_kit::page::REVIEW_MACRO as COMMAND;
 
@@ -36,10 +36,6 @@ impl MacroCard {
             keeps: NodeRef::new(),
             field: NodeRef::new(),
         };
-        // The panel is low: the focus brings the whole warning into view, and Enter then changes nothing.
-        Effect::new(move |_| if let Some(cancel) = card.keeps.get() {
-            let _ = cancel.focus();
-        });
         session.register(
             super::spec(COMMAND, "Run macro…", "!editing")
                 .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": ["null", "string"] }))),
@@ -333,6 +329,10 @@ impl MacroCard {
                                     disabled=move || !available || self.busy.get() || session.mode().editing()
                                     on:click=move |_| if mode == MacroSecurity::Unguarded && default != mode {
                                         self.warns.set(true);
+                                        // The panel is low: bring the whole warning into view, down to its buttons.
+                                        request_animation_frame(move || if let Some(cancel) = self.keeps.get_untracked() {
+                                            cancel.scroll_into_view_with_bool(false);
+                                        });
                                     } else {
                                         self.choose_level(session, mode);
                                     }>{mode.label()}</button>
