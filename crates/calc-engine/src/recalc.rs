@@ -2928,28 +2928,42 @@ mod parallel {
         // group) pairs in position order, the groups each position reads.
         let mut ids: HashMap<ReadGroup, u32, BuildHasherDefault<crate::graph::BlockHasher>> =
             HashMap::default();
+        // For each group the one that follows it, as in [`Closure::larger`].
+        let mut larger: Vec<u32> = Vec::new();
         let mut produced: Vec<(u32, u32)> = Vec::new();
         let mut reads: Vec<(u32, u32)> = Vec::new();
         for (at, node) in order.iter().enumerate() {
             let (_, groups) = cache.get(*node, live_anchor(state, *node))?;
             for group in groups {
-                let id = match ids.get(group) {
-                    Some(id) => *id,
-                    None => {
-                        let id = u32::try_from(ids.len()).expect("fewer than 2^32 groups");
-                        reads.extend(
-                            cache
-                                .group(*group)?
-                                .iter()
-                                .map(|reader| position[reader.slot() as usize])
-                                .filter(|to| *to != NONE)
-                                .map(|to| (to, id)),
-                        );
-                        ids.insert(*group, id);
-                        id
+                // The group and those that follow it, as far as they are new.
+                let mut next = Some(*group);
+                let mut smaller: Option<u32> = None;
+                while let Some(group) = next {
+                    let known = ids.get(&group).copied();
+                    let id = match known {
+                        Some(id) => id,
+                        None => {
+                            let id = u32::try_from(ids.len()).expect("fewer than 2^32 groups");
+                            reads.extend(
+                                cache
+                                    .group(group)?
+                                    .iter()
+                                    .map(|reader| position[reader.slot() as usize])
+                                    .filter(|to| *to != NONE)
+                                    .map(|to| (to, id)),
+                            );
+                            ids.insert(group, id);
+                            larger.push(NO_GROUP);
+                            id
+                        }
+                    };
+                    match smaller {
+                        Some(smaller) => larger[smaller as usize] = id,
+                        None => produced.push((at as u32, id)),
                     }
-                };
-                produced.push((at as u32, id));
+                    smaller = Some(id);
+                    next = if known.is_none() { state.index.larger_group(group) } else { None };
+                }
             }
         }
         reads.sort_unstable();
@@ -2976,8 +2990,13 @@ mod parallel {
                 }
             }
             while made < produced.len() && produced[made].0 as usize == at {
-                let held = &mut through[produced[made].1 as usize];
-                *held = (*held).max(next);
+                // A group is read through each producer of the groups it follows: its level is
+                // never below theirs, so the first that is high enough ends the walk.
+                let mut group = produced[made].1;
+                while group != NO_GROUP && through[group as usize] < next {
+                    through[group as usize] = next;
+                    group = larger[group as usize];
+                }
                 made += 1;
             }
         }
@@ -4253,7 +4272,8 @@ fn readers_into(
 /// [`readers_into`]'s readers of `node` as the reverse index keeps them (dc-1nbp.10): into
 /// `direct`, in ID order and each once, the nodes that read a cell of one of `areas` (not `node`
 /// itself) or the anchor through a cell edge; into `groups`, in order and each once, the shared
-/// reads that cover the anchor (rectangles, whole rows or columns, 3-D spans), whose readers
+/// reads that cover the anchor (rectangles, whole rows or columns, 3-D spans), less those that
+/// follow one given ([`crate::graph::ReverseIndex::larger_group`], [`with_larger`]), whose readers
 /// [`group_readers_into`] gives. A reader may be among the direct ones and a group's, or among
 /// several groups'.
 fn grouped_readers_into(
@@ -4296,6 +4316,19 @@ fn grouped_readers_into(
     groups.dedup();
 }
 
+/// Adds to `groups`, as [`grouped_readers_into`] gives them, the shared reads that follow them.
+fn with_larger(state: &EngineState, groups: &mut Vec<ReadGroup>) {
+    for at in 0..groups.len() {
+        let mut next = state.index.larger_group(groups[at]);
+        while let Some(group) = next {
+            groups.push(group);
+            next = state.index.larger_group(group);
+        }
+    }
+    groups.sort_unstable();
+    groups.dedup();
+}
+
 /// Puts into `out`, in ID order and each once, the nodes that read `group`, without data-table
 /// cells while tables wait ([`readers_into`]).
 fn group_readers_into(
@@ -4323,6 +4356,9 @@ struct MemberEdges {
     groups_count: u32,
 }
 
+/// No group, in [`Closure::larger`].
+const NO_GROUP: u32 = u32::MAX;
+
 /// The dirty closure of a set of roots: its members, and each member's readers, kept by the
 /// member's slot (dc-10d9: in place of a map from node to readers, which ordering a closure of
 /// every formula built anew for every recalculation). A closure built without a reach filter
@@ -4343,6 +4379,10 @@ pub(crate) struct Closure {
     groups: Vec<(u32, u32)>,
     /// The shared read each group is.
     group_keys: Vec<ReadGroup>,
+    /// For each group the one that follows it, [`NO_GROUP`] for none: its shared read covers every
+    /// cell the group's does, and a member is given the first of such groups alone, so a member's
+    /// readers are also those of each group that follows one of its own (dc-h25d7.6).
+    larger: Vec<u32>,
     /// Every group's readers, each group's run in ID order, one after the other; every one a
     /// member.
     group_edges: Vec<NodeId>,
@@ -4371,6 +4411,15 @@ impl Closure {
             [edges.groups_start as usize..(edges.groups_start + edges.groups_count) as usize]
     }
 
+    /// The groups the member `node` is read through with those that follow them, each perhaps more
+    /// than once.
+    fn every_group_of(&self, node: NodeId) -> impl Iterator<Item = u32> + '_ {
+        let following = move |group: &u32| Some(self.larger[*group as usize]).filter(|next| *next != NO_GROUP);
+        self.groups_of(node)
+            .iter()
+            .flat_map(move |group| std::iter::successors(Some(*group), following))
+    }
+
     /// The readers of the group `group`, in ID order.
     fn group_readers(&self, group: u32) -> &[NodeId] {
         let (start, count) = self.groups[group as usize];
@@ -4381,8 +4430,8 @@ impl Closure {
     #[cfg(test)]
     fn all_readers(&self, node: NodeId) -> Vec<NodeId> {
         let mut readers = self.readers(node).to_vec();
-        for group in self.groups_of(node) {
-            readers.extend_from_slice(self.group_readers(*group));
+        for group in self.every_group_of(node) {
+            readers.extend_from_slice(self.group_readers(group));
         }
         if !self.groups_of(node).is_empty() {
             readers.sort_unstable();
@@ -4760,7 +4809,9 @@ fn member_readers(
         {
             let mut expanded = direct.clone();
             let mut readers = Vec::new();
-            for group in groups.iter() {
+            let mut every = groups.clone();
+            with_larger(state, &mut every);
+            for group in every.iter() {
                 match cache.as_deref().and_then(|cache| cache.group(*group)) {
                     Some(held) => expanded.extend_from_slice(held),
                     None => {
@@ -4912,6 +4963,7 @@ fn bounded_closure(
     let mut groups: Vec<(u32, u32)> = Vec::new();
     let mut group_keys: Vec<ReadGroup> = Vec::new();
     let mut group_edges: Vec<NodeId> = Vec::new();
+    let mut larger: Vec<u32> = Vec::new();
     let mut members: Vec<NodeId> = Vec::with_capacity(roots.len());
     for node in roots {
         member.insert(node.slot(), ());
@@ -4934,19 +4986,27 @@ fn bounded_closure(
             &mut found,
             &mut keys,
         );
+        // The filter decides group by group.
+        if reach.is_some() {
+            with_larger(state, &mut keys);
+        }
         let groups_start = member_groups.len();
         // A group whose readers the reach filter may hold back is expanded into this member's
         // readers, which the filter decides one by one; any other group is kept (dc-4au75).
         let mut expanded = false;
         for key in &keys {
-            let slot = match group_index.get(key) {
-                Some(slot) => *slot,
-                None => {
-                    readers_of_group(state, inputs, cache.as_deref_mut(), *key, &mut group_found);
+            // The slot of `key` and, without a filter, of each group that follows it.
+            let mut slot = None;
+            let mut follows: Option<u32> = None;
+            let mut next = Some(*key);
+            while let Some(key) = next {
+                let known = group_index.get(&key).copied();
+                let found_slot = known.unwrap_or_else(|| {
+                    readers_of_group(state, inputs, cache.as_deref_mut(), key, &mut group_found);
                     let slot = if reach.is_none()
                         || group_found
                             .iter()
-                            .all(|reader| always_reached_through(state, *key, *reader))
+                            .all(|reader| always_reached_through(state, key, *reader))
                     {
                         for &reader in &group_found {
                             if member.get(reader.slot()).is_none() {
@@ -4961,7 +5021,8 @@ fn bounded_closure(
                         let count = u32::try_from(group_found.len())
                             .expect("fewer than 2^32 readers of a group");
                         groups.push((start, count));
-                        group_keys.push(*key);
+                        group_keys.push(key);
+                        larger.push(NO_GROUP);
                         group_edges.extend_from_slice(&group_found);
                         GroupSlot::Kept(index)
                     } else {
@@ -4970,10 +5031,21 @@ fn bounded_closure(
                         expanded_groups.push(std::mem::take(&mut group_found));
                         GroupSlot::Expanded(index)
                     };
-                    group_index.insert(*key, slot);
+                    group_index.insert(key, slot);
                     slot
+                });
+                slot.get_or_insert(found_slot);
+                let GroupSlot::Kept(index) = found_slot else { break };
+                if let Some(smaller) = follows {
+                    larger[smaller as usize] = index;
                 }
-            };
+                if known.is_some() || reach.is_some() {
+                    break;
+                }
+                follows = Some(index);
+                next = state.index.larger_group(key);
+            }
+            let slot = slot.expect("the slot of the member's group");
             match slot {
                 GroupSlot::Kept(index) => member_groups.push(index),
                 GroupSlot::Expanded(index) => {
@@ -5054,6 +5126,7 @@ fn bounded_closure(
         member_groups,
         groups,
         group_keys,
+        larger,
         group_edges,
     })
 }
@@ -5242,10 +5315,13 @@ fn placed_closure(
         );
         for &group in closure.groups_of(node) {
             let covered = closure.group_keys[group as usize].placed_covers(anchor);
-            if covered && groups[group as usize].1 > 0 {
+            if covered && (groups[group as usize].1 > 0 || closure.larger[group as usize] != NO_GROUP) {
                 member_groups.push(group);
             }
-            if !filled.is_empty() {
+        }
+        if !filled.is_empty() {
+            for group in closure.every_group_of(node) {
+                let covered = closure.group_keys[group as usize].placed_covers(anchor);
                 let untested = if covered {
                     &left_out[group as usize][..]
                 } else {
@@ -5288,6 +5364,7 @@ fn placed_closure(
         member_groups,
         groups,
         group_keys: closure.group_keys.clone(),
+        larger: closure.larger.clone(),
         group_edges,
     }
 }
@@ -5331,8 +5408,10 @@ impl Vertices {
         }
         for group in 0..closure.groups.len() {
             starts.push(end(&targets));
+            let next = closure.larger[group];
             let group = u32::try_from(group).expect("fewer than 2^32 groups");
             targets.extend(closure.group_readers(group).iter().map(&place));
+            targets.extend((next != NO_GROUP).then(|| first_group + next));
         }
         starts.push(end(&targets));
         Vertices {
@@ -5827,6 +5906,7 @@ fn range_reference_closure(
     for &producer in previous {
         let footprint = published_areas(state, inputs, producer);
         grouped_readers_into(state, inputs, producer, &footprint, &mut found, &mut keys);
+        with_larger(state, &mut keys);
         let groups_start = member_groups.len();
         // A group every reader of which the filter keeps is kept (dc-4au75); any other is
         // expanded into the producer's readers, which the filter decides one by one.
@@ -5895,6 +5975,7 @@ fn range_reference_closure(
         readers,
         edges,
         member_groups,
+        larger: vec![NO_GROUP; groups.len()],
         groups,
         group_keys,
         group_edges,
@@ -5935,6 +6016,10 @@ fn order<K: Ord + Copy>(
     for reader in &closure.group_edges {
         *waiting.get_mut(reader.slot()).expect("a closure reader") += 1;
     }
+    // A group that follows others waits for them as for its own producers: theirs are among its.
+    for next in closure.larger.iter().filter(|next| **next != NO_GROUP) {
+        group_waiting[*next as usize] += 1;
+    }
     let mut ready: BinaryHeap<Reverse<(K, NodeId)>> = closure
         .members()
         .iter()
@@ -5955,12 +6040,17 @@ fn order<K: Ord + Copy>(
             release(reader, &mut ready);
         }
         for &group in closure.groups_of(node) {
-            let count = &mut group_waiting[group as usize];
-            *count -= 1;
-            if *count == 0 {
-                for &reader in closure.group_readers(group) {
+            let mut done = group;
+            while done != NO_GROUP {
+                let count = &mut group_waiting[done as usize];
+                *count -= 1;
+                if *count > 0 {
+                    break;
+                }
+                for &reader in closure.group_readers(done) {
                     release(reader, &mut ready);
                 }
+                done = closure.larger[done as usize];
             }
         }
     }
@@ -6170,6 +6260,7 @@ fn scheduling_precedents(state: &EngineState, inputs: &ModelRoot, order: &[NodeI
     for &node in order {
         let footprint = published_areas(state, inputs, node);
         grouped_readers_into(state, inputs, node, &footprint, &mut direct, &mut keys);
+        with_larger(state, &mut keys);
         for &reader in &direct {
             if members.contains(&reader) {
                 precedents.direct.entry(reader).or_default().push(node);
@@ -10141,6 +10232,22 @@ mod closure_tests {
             operations.push(set(one, row, 3, formula(&format!("B{row}/SUM(B$1:B$30)"))));
             operations.push(set(one, row, 4, formula(&format!("SUMIF(A:A,A{row},B:B)"))));
             operations.push(set(one, row, 5, formula(&format!("SUM($C$1:C{row})"))));
+            // Running totals of running totals, from further down, of two columns, and read twice.
+            if row > 4 {
+                operations.push(set(one, row, 11, formula(&format!("SUM(E$4:E{row})"))));
+                operations.push(set(one, row, 12, formula(&format!("MAX(B$1:C{row})+SUM(B$1:B{row})"))));
+                // Running totals whose second cell waits for more than the ones after it.
+                let waits = if row == 5 { "M30+1".into() } else { format!("A{row}*2") };
+                operations.push(set(one, row, 20, formula(&waits)));
+                operations.push(set(one, row, 21, formula(&format!("SUM(T$4:T{row})"))));
+                // Ranges that grow to the right, within a row and over several.
+                for column in 14..=19u32 {
+                    let end = char::from(b'A' + column as u8 - 2);
+                    let text = format!("SUM($A{row}:{end}{row})+SUM($A{}:{end}{row})", row - 3);
+                    operations.push(set(one, row, column, formula(&text)));
+                }
+                operations.push(set(one, row, 13, formula(&format!("SUM(K$4:L{})-SUM(E$4:E{row})", row - 1))));
+            }
         }
         operations.push(set(one, 1, 6, formula("SUM(2:3)")));
         operations.push(set(one, 5, 7, formula("SUM(Sheet1:Sheet2!A1:B3)+F1")));
@@ -10231,6 +10338,50 @@ mod closure_tests {
                     }
                 }
             }
+        }
+    }
+
+    /// dc-h25d7.6: n running totals, down a column or along a row, hold some entries for each, not one
+    /// for every cell of every total, which is n * n / 2; an edit in the middle reaches those after it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_closure_of_running_totals_grows_with_their_number() {
+        const ROWS: u32 = 400;
+        for down in [true, false] {
+            let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+            let sheet = ids.issue().unwrap();
+            let mut operations = Vec::new();
+            for row in 1..=ROWS {
+                let letters = |column: u32| {
+                    let letter = |at: u32| char::from(b'A' + at as u8);
+                    let last = letter((column - 1) % 26);
+                    if column > 26 { format!("{}{last}", letter((column - 27) / 26)) } else { last.to_string() }
+                };
+                let total = if down { format!("SUM(A$1:A{row})") } else { format!("SUM($A1:{}1)", letters(row)) };
+                for (line, text) in [(1, format!("{row}*2")), (2, total)] {
+                    let (row, column) = if down { (row, line) } else { (line, row) };
+                    operations.push(set(sheet, row, column, formula(&text)));
+                }
+            }
+            let base = AuthoredRevision::new(0);
+            let root = ModelRoot::new(base, vec![sheet_entry(sheet, 1, "Sheet1")])
+                .unwrap()
+                .apply(&OpBatch { base, operations })
+                .unwrap();
+            let mut state = EngineState::new(&root);
+            let mut work = begin_recalc(&mut state, &root, NumericMode::Fast).unwrap();
+            let done = step(&mut state, &root, &mut work, WorkBudget::UNLIMITED, &mut crate::read::Unobserved);
+            assert_eq!(done, RecalcProgress::Complete);
+            finish(&mut state, &root, work).unwrap();
+            let at = |row, column| if down { CellKey::new(sheet, row, column) } else { CellKey::new(sheet, column, row) }.unwrap();
+            assert_eq!(state.result(at(ROWS, 2)).unwrap().calculated().unwrap().0.as_number(), Some(f64::from(ROWS * (ROWS + 1))));
+            let areas = |node| published_areas(&state, &root, node);
+            let closure = |roots: &BTreeSet<NodeId>| bounded_closure(&state, &root, roots, None, &areas, None, None).unwrap();
+            let every = closure(&state.by_anchor.values().copied().collect());
+            // A cell is in at most one group of each height of block, of which these rows take at most five.
+            assert!(every.entry_count() < 7 * ROWS as usize, "{} entries", every.entry_count());
+            let middle = closure(&BTreeSet::from([state.by_anchor[&at(240, 1)]]));
+            assert_eq!(middle.members().len(), 1 + (ROWS - 240 + 1) as usize);
         }
     }
 
@@ -10518,6 +10669,8 @@ mod closure_tests {
         let node_at = |row, column| state.by_anchor[&at(row, column)];
         let mut groups = Vec::new();
         state.index.groups_of_cell(&root, at(1, 2), &mut groups);
+        // The filtered closure asks about each range that grows from the same cells.
+        with_larger(&state, &mut groups);
         let rect = |bottom| {
             ReadGroup::Rect(
                 one,
