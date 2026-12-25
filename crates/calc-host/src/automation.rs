@@ -2295,10 +2295,32 @@ impl WorkbookAutomation {
 /// Application events forwarded from the workbook that produced them.
 #[derive(Clone, Copy)]
 pub enum ApplicationEvent<'a> {
+    /// The originating workbook was made new.
+    NewWorkbook,
     /// An existing workbook opened.
     WorkbookOpen,
     /// The user or a macro selected new areas on a worksheet.
     SheetSelectionChange { sheet: SheetId, target: &'a [GridArea] },
+    /// Entries of a worksheet changed.
+    SheetChange { sheet: SheetId, target: &'a [GridArea] },
+    /// A worksheet calculated.
+    SheetCalculate { sheet: SheetId },
+    /// A sheet became the active one of its workbook, or was it until now.
+    SheetActivation { sheet: SheetId, active: bool },
+    /// A cell was double-clicked; a handler may cancel its default action.
+    SheetBeforeDoubleClick { target: &'a [GridArea] },
+    /// A sheet was added to the originating workbook.
+    WorkbookNewSheet { sheet: SheetId },
+    /// The originating workbook is about to be saved; a handler may cancel it.
+    WorkbookBeforeSave { save_as_ui: bool },
+    /// A save of the originating workbook finished.
+    WorkbookAfterSave { success: bool },
+    /// The originating workbook is about to print; a handler may cancel it.
+    WorkbookBeforePrint,
+    /// The originating workbook is about to close; a handler may cancel it.
+    WorkbookBeforeClose,
+    /// A calculation ended.
+    AfterCalculate,
     /// A window of the originating workbook became active or inactive.
     WindowActivation { window: u32, active: bool },
     /// The originating workbook became the application's active one, or was it until now.
@@ -2313,6 +2335,7 @@ pub trait ApplicationEventObserver {
         origin: &Rc<WorkbookAutomation>,
         session: &mut HostSession,
         event: ApplicationEvent<'_>,
+        cancel: &mut bool,
     ) -> Result<(), String>;
 }
 
@@ -2337,7 +2360,7 @@ struct ApplicationObserverRegistration {
 struct ApplicationEventSource(Rc<WorkbookAutomation>);
 
 impl ApplicationEventSource {
-    fn deliver(&self, session: &mut HostSession, event: ApplicationEvent<'_>) -> Result<(), String> {
+    fn deliver(&self, session: &mut HostSession, event: ApplicationEvent<'_>, cancel: &mut bool) -> Result<(), String> {
         let runtime = self.0.runtime();
         let recipients: Vec<_> = runtime.application_event_observers.borrow().keys().copied().collect();
         let mut failure = None;
@@ -2349,7 +2372,7 @@ impl ApplicationEventSource {
                 .filter(|entry| entry.registration.strong_count() > 0)
                 .and_then(|entry| entry.observer.upgrade());
             if let Some(observer) = observer
-                && let Err(reason) = observer.deliver(&self.0, session, event)
+                && let Err(reason) = observer.deliver(&self.0, session, event, cancel)
             {
                 failure.get_or_insert(reason);
             }
@@ -2360,23 +2383,49 @@ impl ApplicationEventSource {
 
 impl WorkbookEventObserver for ApplicationEventSource {
     fn workbook_open(&self, session: &mut HostSession) -> Result<(), String> {
-        self.deliver(session, ApplicationEvent::WorkbookOpen)
+        self.deliver(session, ApplicationEvent::WorkbookOpen, &mut false)
     }
 
     fn selection_changed(&self, session: &mut HostSession, sheet: SheetId, target: &[GridArea]) -> Result<(), String> {
-        self.deliver(session, ApplicationEvent::SheetSelectionChange { sheet, target })
+        self.deliver(session, ApplicationEvent::SheetSelectionChange { sheet, target }, &mut false)
     }
 
-    fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, _cancel: &mut bool) -> Result<(), String> {
-        match *event {
-            crate::DocumentEvent::WindowActivation { window, active } => {
-                self.deliver(session, ApplicationEvent::WindowActivation { window, active })
+    fn worksheet_change(&self, session: &mut HostSession, sheet: SheetId, target: &[GridArea]) -> Result<(), String> {
+        self.deliver(session, ApplicationEvent::SheetChange { sheet, target }, &mut false)
+    }
+
+    fn worksheet_calculate(&self, session: &mut HostSession, sheet: SheetId) -> Result<(), String> {
+        self.deliver(session, ApplicationEvent::SheetCalculate { sheet }, &mut false)
+    }
+
+    fn after_calculate(&self, session: &mut HostSession) -> Result<(), String> {
+        self.deliver(session, ApplicationEvent::AfterCalculate, &mut false)
+    }
+
+    fn before_save(&self, session: &mut HostSession, operation: crate::SaveOperation, cancel: &mut bool) -> Result<(), String> {
+        let save_as_ui = operation == crate::SaveOperation::SaveAsDialog;
+        self.deliver(session, ApplicationEvent::WorkbookBeforeSave { save_as_ui }, cancel)
+    }
+
+    fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, cancel: &mut bool) -> Result<(), String> {
+        use crate::DocumentEvent as E;
+        let at;
+        let event = match *event {
+            E::NewWorkbook => ApplicationEvent::NewWorkbook,
+            E::AfterSave { success } => ApplicationEvent::WorkbookAfterSave { success },
+            E::BeforeClose => ApplicationEvent::WorkbookBeforeClose,
+            E::BeforePrint => ApplicationEvent::WorkbookBeforePrint,
+            E::BeforeDoubleClick { at: cell } => {
+                at = [GridArea::cell(cell)];
+                ApplicationEvent::SheetBeforeDoubleClick { target: &at }
             }
-            crate::DocumentEvent::WorkbookActivation { active, .. } => {
-                self.deliver(session, ApplicationEvent::WorkbookActivation { active })
-            }
-            _ => Ok(()),
-        }
+            E::NewSheet { sheet } => ApplicationEvent::WorkbookNewSheet { sheet },
+            E::SheetActivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: true },
+            E::SheetDeactivate { sheet } => ApplicationEvent::SheetActivation { sheet, active: false },
+            E::WindowActivation { window, active, .. } => ApplicationEvent::WindowActivation { window, active },
+            E::WorkbookActivation { active, .. } => ApplicationEvent::WorkbookActivation { active },
+        };
+        self.deliver(session, event, cancel)
     }
 }
 
@@ -2570,7 +2619,10 @@ impl WorkbookEventObserver for AutomationObserver {
 
     fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, cancel: &mut bool) -> Result<(), String> {
         let (window, active) = match *event {
-            crate::DocumentEvent::WindowActivation { window, active } => (window, active),
+            crate::DocumentEvent::WindowActivation { window, active, .. } => (window, active),
+            // Whoever makes the workbook tells the program or add-in, which hears of no workbook before it has one
+            // (`announce`, automation/program.rs).
+            crate::DocumentEvent::NewWorkbook => return Ok(()),
             crate::DocumentEvent::BeforeClose => return self.before_close(session, cancel),
             crate::DocumentEvent::WorkbookActivation { active, .. } => {
                 let (own, whole) = if active { ("Activate", "WorkbookActivate") } else { ("Deactivate", "WorkbookDeactivate") };

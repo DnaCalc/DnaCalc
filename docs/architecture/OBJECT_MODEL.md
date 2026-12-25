@@ -439,8 +439,13 @@ calc-host-vba's ordinary macros. A series has its place in the chart by `c:order
 Excel answered 48 questions about these members on 25 December (MemberQuestions.bas); 38 of the answers are the fixture
 `member_answers.txt`. Still different: `Series.PlotOrder` cannot be set, a new series has one point where Excel has none, a
 label does not grow with its text, a file that is no picture is refused where Excel shows a placeholder, and
-`CopyFromRecordset` of an array gives error 13 where Excel gives 424. Of the application's events a VBA project hears only
-opening, activating, deactivating and selecting (dc-p89s2). Excel's order: when a workbook is added, opened or closed,
+`CopyFromRecordset` of an array gives error 13 where Excel gives 424.
+
+A VBA project hears these events of the application (dc-p89s2): making, opening, activating, deactivating, saving, printing
+and closing a workbook, adding, activating and deactivating a sheet, selecting, changing, double-clicking and
+calculating. Another one is refused by name (`APPLICATION_EVENTS` in calc-vba's `projection.rs`). A handler can cancel
+closing, saving, printing and a double-click. In the app, a macro add-in hears of a workbook that a person makes or opens,
+but not yet of a person moving from one workbook's page to another. Excel's order: when a workbook is added, opened or closed,
 `NewWorkbook`, `WorkbookOpen` or `WorkbookBeforeClose` comes first, then `WindowDeactivate`, `WorkbookDeactivate`,
 `WorkbookActivate` and `WindowActivate`.
 

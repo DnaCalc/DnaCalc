@@ -1376,3 +1376,50 @@ fn dc_wfr1q__saved_values_are_stale_when_a_manual_workbook_opens_as_in_excel() {
         }
     }
 }
+
+/// dc-p89s2: a macro add-in hears of the workbooks that a person makes and opens in the page, though they have no
+/// macros, and of what is entered in them.
+#[test]
+fn a_macro_addin_hears_of_new_and_opened_workbooks() {
+    use calc_doc::{SaveFormat, SavePolicy, SourceModule, SourceModuleKind, SpreadsheetFormat};
+    const LISTENER: &str = "Public WithEvents App As Application
+Private Sub App_NewWorkbook(ByVal Wb As Workbook)
+ Wb.Worksheets(1).Range(\"B1\").Value2 = 11
+End Sub
+Private Sub App_WorkbookOpen(ByVal Wb As Workbook)
+ If Not Wb.IsAddin Then Wb.Worksheets(1).Range(\"B1\").Value2 = 22
+End Sub
+Private Sub App_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+ If Target.Column = 1 Then Sh.Range(\"C1\").Value2 = Target.Value2 + 1
+End Sub
+";
+    const BOOK: &str = "Private Watcher As Listener
+Private Sub Workbook_Open()
+ Set Watcher = New Listener
+ Set Watcher.App = Application
+End Sub
+";
+    let bytes = calc_doc::source_vba_package(&[
+        SourceModule { name: "Listener", kind: SourceModuleKind::Class, source: LISTENER },
+        SourceModule { name: "ThisWorkbook", kind: SourceModuleKind::Workbook, source: BOOK },
+    ]).unwrap();
+    let source = calc_doc::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap();
+    let policy = SavePolicy { format: SaveFormat::Spreadsheet(SpreadsheetFormat::Xlam), ..Default::default() };
+    let mut addin = Vec::new();
+    calc_doc::write(calc_doc::prepare_save(&source.snapshot(), &policy).unwrap(), &mut addin).unwrap();
+    let runtime = HostRuntime::new();
+    let grant = calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Full);
+    let placement = calc_host_vba::Placement::new_book_in(&runtime);
+    let addin = calc_host_vba::VbaAddin::prepare(&placement, "Ear.xlam", "Ear.xlam", addin, &grant, 100_000).unwrap();
+    assert_eq!(addin.install(false), Vec::<String>::new());
+
+    let book = PageBook::new(&runtime, MacroPolicy::default());
+    assert_eq!(book.shown(2), 11.0);
+    book.host.with_session(SelectionCause::Open, |session| {
+        let at = calc_host::value::CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+        assert!(session.dispatch(calc_host::SkinIntent::EnterCell { at, text: "5".into() }).accepted());
+    });
+    assert_eq!(book.shown(3), 6.0);
+    book.open(calc_host::blank_package());
+    assert_eq!(book.shown(2), 22.0);
+}

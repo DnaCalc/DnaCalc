@@ -4757,7 +4757,8 @@ impl HostSession {
             || self.active_chart().is_some()
             || self.view.borrow().borrow().embedded_chart.is_some()
         {
-            let left = self.selected_sheet();
+            // A workbook in which nothing was selected yet shows the sheet it was saved with.
+            let left = crate::automation::WorkbookAutomation::session_active_sheet(self);
             self.select_quietly(selection, receipt);
             let entered = self.selected_sheet();
             let switched = matches!((left, entered), (Some(old), Some(new)) if old != new);
