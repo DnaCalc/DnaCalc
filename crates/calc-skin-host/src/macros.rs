@@ -179,6 +179,22 @@ impl State {
                 self.macros.error = Some(why);
             }
         }
+        self.announce_workbook();
+    }
+
+    /// Tell the add-ins of this program that the workbook is open. A file's own project, when it runs, told them
+    /// after its Workbook_Open.
+    fn announce_workbook(&mut self) {
+        if !self.macros.page() || self.macros.project.is_some() {
+            return;
+        }
+        let mut session = self.session_mut();
+        // A new workbook has a name such as Book1, without a folder or an extension.
+        if std::path::Path::new(session.file_full_name()).extension().is_some() {
+            session.notify_workbook_open();
+        } else {
+            session.notify_new_workbook();
+        }
     }
 
     /// Starts the running project anew under the same grant, with the files as the person now chose them.

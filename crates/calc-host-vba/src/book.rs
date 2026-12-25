@@ -280,7 +280,6 @@ impl Factory {
             .map_err(|why| fail(why.to_string()))?,
             None => None,
         };
-        let has_file_project = project.is_some();
         let events = match project {
             Some(project) => {
                 project.clone().install(&mut session.borrow_mut());
@@ -300,9 +299,10 @@ impl Factory {
         events.adopt_shared_with_saver(session.clone(), true, self.options.saver.clone());
         // VBA opened this book: Excel runs no Auto_Open (Workbook.RunAutoMacros).
         events.opened_by_program.set(true);
-        // The application announces an opened file even when that file has no VBA project.
-        if (has_file_project || opening_file) && calc_host::automation::opener_events_enabled() {
-            session.borrow_mut().notify_workbook_open();
+        // The application announces the workbook even when it has no VBA project.
+        if runtime.opener_events_enabled() {
+            let mut session = session.borrow_mut();
+            if opening_file { session.notify_workbook_open() } else { session.notify_new_workbook() }
         }
         Ok(id)
     }

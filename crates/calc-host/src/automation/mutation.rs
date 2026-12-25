@@ -387,6 +387,8 @@ impl WorkbookAutomation {
                 for field in 0..columns as usize {
                     values.push(match &data.values[field * records as usize + record] {
                         AutoValue::Null => AutoValue::Empty,
+                        // Excel keeps the General format of the cell, unlike for a Currency given to `Value`.
+                        AutoValue::Currency(units) => AutoValue::R8(*units as f64 / 10_000.0),
                         value => value.clone(),
                     });
                 }

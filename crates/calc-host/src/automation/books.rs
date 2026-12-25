@@ -1133,7 +1133,7 @@ impl WorkbookAutomation {
 
     /// Runs `change`, which may make another workbook the active one, and then tells the one left and the one
     /// entered. `told`: the workbook it opened has raised its own events already.
-    fn switching(&self, told: bool, change: impl FnOnce() -> Reply) -> Reply {
+    pub(super) fn switching(&self, told: bool, change: impl FnOnce() -> Reply) -> Reply {
         let runtime = self.runtime();
         let before = runtime.active_workbook();
         let reply = change()?;

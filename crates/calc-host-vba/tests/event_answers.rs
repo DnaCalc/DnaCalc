@@ -12,9 +12,6 @@ const ANSWERS: &str = include_str!("fixtures/event-answers/answers.tsv");
 /// The questions DNA Calc does not answer as Excel yet. One that comes to agree fails the test, so that it
 /// leaves this list.
 const NOT_YET: &[&str] = &[
-    // The Application's SheetChange is refused by name (dc-p89s2). The order of `Application` variables is tested
-    // with SheetSelectionChange in calc-skin-host's `macro_pause.rs`.
-    "OrderApplication",
     // CalcForms' controls are VBA objects: a variable set again to the same button hears it last, and Excel's
     // MSForms gives it its old place.
     "VisForms2.AskTwoButtons",
