@@ -1113,12 +1113,12 @@ impl WorkbookAutomation {
             // Template: the default worksheet workbook (xlWBATWorksheet = -4167), or a template file.
             let factory = self.factory()?;
             let id = match call.arg(0) {
-                AutoValue::Missing => with_opener_events(&self.runtime(), || factory.add())?,
+                AutoValue::Missing => self.make_workbook(|| factory.add())?,
                 AutoValue::Text(path) => {
-                    with_opener_events(&self.runtime(), || factory.add_from(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path)))?
+                    self.make_workbook(|| factory.add_from(&self.full_path(&path.to_string_lossy()), &|path| self.read_file(path)))?
                 }
                 other => match template_kind(other) {
-                    Some(-4167) => factory.add_worksheet()?,
+                    Some(-4167) => self.make_workbook(|| factory.add_worksheet())?,
                     Some(-4109 | 3 | 4) => {
                         return Err(AutoError::not_modelled(
                             "Workbooks.Add of a chart or macro-sheet workbook",
@@ -1150,7 +1150,7 @@ impl WorkbookAutomation {
             let (read_only, password) = open_options(call)?;
             let factory = self.factory()?;
             let path = self.full_path(&path.to_string_lossy());
-            let id = with_opener_events(&self.runtime(), || {
+            let id = self.make_workbook(|| {
                 factory.open(&path, &|path| self.read_file(path), read_only, password.as_deref())
             })?;
             self.opened_from(id, path);
@@ -1165,13 +1165,30 @@ impl WorkbookAutomation {
             let layout = text_layout(call)?;
             let factory = self.factory()?;
             let path = self.full_path(&path.to_string_lossy());
-            let id = with_opener_events(&self.runtime(), || {
+            let id = self.make_workbook(|| {
                 factory.open_text(&path, &|path| self.read_file(path), &layout)
             })?;
             self.opened_from(id, path);
             set_book_read_only(id, false);
             Ok(AutoValue::Empty)
         })
+    }
+    /// Makes a workbook. Its formulas reach no further than those of the workbook this macro works in, until the program
+    /// gives it a level of its own.
+    fn make_workbook(&self, make: impl FnOnce() -> Result<u64, AutoError>) -> Result<u64, AutoError> {
+        let reach = self.with_access(|access| match access {
+            Access::Session(session, _) => Ok(session.formula_policy()),
+            Access::Invocation(_) => Err(busy()),
+        });
+        let reach = reach.unwrap_or_else(|_| crate::FormulaPolicy::guarded());
+        let id = with_opener_events(&self.runtime(), make)?;
+        if let Some(session) = self.runtime().session_of(id)
+            && let Ok(mut session) = session.try_borrow_mut()
+            && reach.level() < session.formula_policy().level()
+        {
+            session.set_formula_policy(reach);
+        }
+        Ok(id)
     }
     /// Workbook `id` is the file that this macro names `path`: it is saved there, and has the file's own macro security.
     fn opened_from(&self, id: u64, path: String) {
