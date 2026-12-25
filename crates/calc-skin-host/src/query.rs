@@ -666,7 +666,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
         WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. }
-        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotCell { .. } | WorkbookQuery::PivotValue { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
+        | WorkbookQuery::Pivot { .. } | WorkbookQuery::PivotCell { .. } | WorkbookQuery::PivotValue { .. } | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotColumns | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1610,6 +1610,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::FormulaNames { .. } => Some("Choose fewer formula cells"),
         WorkbookQuery::AutomaticRowContents { .. } | WorkbookQuery::AutoFitContents { .. } => Some("Choose fewer cells to fit"),
         WorkbookQuery::PivotDetail { .. } => Some("Show the details of a value with fewer rows"),
+        WorkbookQuery::PivotColumns => Some("Choose fewer cells to fit"),
         WorkbookQuery::CloseSummary => Some("Review remaining edits before closing"),
         _ => None,
     };
@@ -1775,6 +1776,13 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::PivotDetailAt::encode(&pivot_detail(host, at, &mut meter)?)?
+        }
+        WorkbookQuery::PivotColumns => {
+            let mut columns = Vec::new();
+            for (sheet, keys) in state.session().pivot_cells_to_fit() {
+                columns.extend(pivot_columns(state.session().host(), sheet, keys, &mut meter)?);
+            }
+            query::PivotColumnsToFit::encode(&columns)?
         }
         WorkbookQuery::PivotLabel { at } => {
             let at = cell(*at)?;
@@ -2794,6 +2802,44 @@ fn fit_contents(
     fit_samples(host, sheet, rows, automatic, keys, meter)
 }
 
+/// What decides the widths of a PivotTable's columns: the longest texts of its cells `keys`. A worksheet whose widths
+/// can't be measured keeps them.
+fn pivot_columns(
+    host: &HostState,
+    sheet: calc_host::value::SheetId,
+    keys: Vec<CellKey>,
+    meter: &mut QueryWork,
+) -> Result<Option<calc_skin::PivotColumns>, Refusal> {
+    if geometry(host, sheet).default_digit_px != 7.0 {
+        return Ok(None);
+    }
+    let merges = host.merged_areas(sheet);
+    let keys: Vec<_> = keys.into_iter()
+        .filter(|at| merges.iter().find(|merge| merge.contains(*at)).is_none_or(|merge| calc_host::merge_counts(*merge, *at, false)))
+        .collect();
+    meter.work(keys.len() as u64, 0, 0)?;
+    let mut contents = match fit_samples(host, sheet, false, false, keys, meter) {
+        Ok(contents) => contents,
+        Err(Refusal::NotModelled { .. }) => return Ok(None),
+        Err(refused) => return Err(refused),
+    };
+    // Of the texts drawn alike only the longest can decide.
+    let length = |sample: &AutoFitSample| {
+        sample.text.bytes().map(|ch| calc_skin::normal_label_advance(ch).unwrap_or(8)).sum::<i32>() + sample.arrow.unwrap_or(0) as i32
+    };
+    contents.samples.sort_by_key(|sample| (sample.band, std::cmp::Reverse(length(sample))));
+    let mut kept: Vec<AutoFitSample> = Vec::new();
+    for sample in contents.samples {
+        let alike = kept.iter().rev().take_while(|other| other.band == sample.band)
+            .filter(|other| other.font == sample.font && other.face == sample.face).count();
+        if alike < 8 {
+            kept.push(sample);
+        }
+    }
+    contents.samples = kept;
+    Ok((!contents.samples.is_empty()).then(|| calc_skin::PivotColumns { sheet: Sheet::of(sheet), contents }))
+}
+
 /// The texts of `keys` as their cells show them, for whoever measures them.
 fn fit_samples(
     host: &calc_host::HostState,
@@ -2812,10 +2858,14 @@ fn fit_samples(
     let projection = calc_host::project(host, &ProjectionRequest { cells: keys })
         .map_err(|error| invalid(error.to_string()))?;
     let conditional = host.conditional_formats(sheet);
+    let pivot_arrows: Vec<_> = calc_host::pivot_arrows(host, sheet).into_iter().map(|arrow| arrow.at).collect();
+    let styles = host.table_looks(sheet);
     let mut samples = Vec::new();
     for projected in projection.cells() {
         let at = projected.at();
-        let mut cell = show_cell_with(host, projected, None, None);
+        // A PivotTable's bold labels are wider.
+        let dress = styles.look(host, at).filter(|look| matches!(look, calc_host::StyleLook::Over(_)));
+        let mut cell = show_cell_with(host, projected, dress.as_ref(), None);
         if cell.text.is_empty() {
             continue;
         }
@@ -2832,7 +2882,7 @@ fn fit_samples(
         let aligned = host.cell_alignment(at).is_some_and(|alignment| {
             (!rows && alignment.wrap_text) || alignment.shrink_to_fit
                 || alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0")
-                || alignment.indent.as_deref().is_some_and(|indent| indent != "0")
+                || rows && alignment.indent.as_deref().is_some_and(|indent| indent != "0")
                 || matches!(alignment.horizontal.as_deref(), Some("fill" | "justify" | "distributed"))
         });
         if aligned || (!wrap && cell.text.contains('\n'))
@@ -2850,7 +2900,8 @@ fn fit_samples(
         }
         // Excel 16.0 widens a header with a filter arrow by 12 points, a centred one by 24, and covers the end of one
         // at the right (dc-l3q7i).
-        let arrow = calc_host::filter_header_area(host, at).and_then(|_| {
+        let button = calc_host::filter_header_area(host, at).is_some() || pivot_arrows.contains(&at);
+        let arrow = button.then_some(()).and_then(|()| {
             let horizontal = host.cell_alignment(at).and_then(|alignment| alignment.horizontal.clone());
             match (horizontal.as_deref().unwrap_or("general"), &cell.shown.value) {
                 ("right", _) | ("general", RawValue::Number { .. }) => None,
@@ -2866,7 +2917,11 @@ fn fit_samples(
             borders: cell.borders,
             wrap_width: wrap.then(|| metrics.width(at.column())),
             icon: !rows && look.is_some_and(|look| look.icon.is_some()),
-            arrow: if rows { None } else { arrow },
+            // Excel's step of indent is nine pixels.
+            arrow: if rows { None } else {
+                let indent = host.cell_alignment(at).and_then(|alignment| alignment.indent.as_deref()?.parse::<u32>().ok()).unwrap_or(0);
+                Some(arrow.unwrap_or(0) + 9 * indent).filter(|pixels| *pixels > 0)
+            },
         };
         meter.charge_bytes(&sample)?;
         samples.push(sample);

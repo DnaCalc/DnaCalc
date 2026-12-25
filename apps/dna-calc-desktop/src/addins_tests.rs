@@ -178,11 +178,15 @@ impl Program {
     }
 
     fn shown(&self, row: u32) -> String {
+        self.shown_at(row, 1)
+    }
+
+    fn shown_at(&self, row: u32, column: u32) -> String {
         self.session(|session| {
-            let at = CellKey::new(session.host().sheets()[0].id(), row, 1).unwrap();
+            let at = CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
             let page = calc_host::project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
             match page.cells()[0].value() {
-                ProjectedValue::Calculated { value, .. } => value
+                ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => value
                     .as_number()
                     .map(|number| number.to_string())
                     .or_else(|| value.as_text().map(|text| text.to_string_lossy()))
@@ -588,6 +592,90 @@ fn recompiled_excel_dna_add_ins_show_a_chart_and_a_form() {
     let orders = show("OrderPane", "ORDER.PANE");
     post(&orders, json!({ "ready": true }));
     wait("the form", &says("Save order"));
+}
+
+/// Native-only: a Python file beside a copy of xlOil's .xll, in the program: functions that keep changing, a command
+/// that writes a sheet and hands over work from another thread, an event of the sheet, and unloading and loading again.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the xlOil_Python Linux build: XLOIL_LINUX_BUILD"]
+fn a_python_add_in_follows_the_sheet_and_writes_it() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&folder("python"), level);
+    let origin = calc_host_vba::FileOrigin::Local;
+    program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), origin).unwrap();
+    program.host.offer_addins(program.addins().desk.clone());
+    let until = |row: u32, column: u32, wanted: &str| {
+        let started = Instant::now();
+        loop {
+            program.macros.tell_events(&program.host, &program.addins().desk);
+            let changed = run_queued(&program.native.borrow(), &program.macros, &program.host);
+            if changed {
+                program.addins().registered_again(&program).unwrap();
+            }
+            program.tick();
+            let shown = program.shown_at(row, column);
+            if shown == wanted {
+                return;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "{row},{column}: {shown}, not {wanted}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+
+    // Its own copy of the folder, because the test changes a file of it.
+    let mine = folder("python-kit");
+    for name in ["LiveFunctions.py", "LiveFunctions.xll", "MyFunctions.py", "MyFunctions.xll"] {
+        std::fs::copy(kit.join(name), mine.join(name)).unwrap();
+    }
+    std::os::unix::fs::symlink(kit.join("lib"), mine.join("lib")).unwrap();
+    program.browse(&mine.join("LiveFunctions.xll"), level);
+    program.enter(1, "=TWICE_LATER(21)");
+    program.enter(2, "=COUNT_TO(4)");
+    program.enter(3, "=SHARED_CLOCK(\"clock\")");
+    program.enter(4, "=SHARED_CLOCK(\"clock\")&\"!\"");
+    until(1, 1, "42");
+    until(2, 1, "4");
+    until(3, 1, "clock 3");
+    until(4, 1, "clock 3!");
+
+    let addin = program.only();
+    assert_eq!(addin.features.commands.iter().filter(|name| !name.starts_with('_')).collect::<Vec<_>>(), ["FillSheet"]);
+    program.addins().desk.ask_run(addin.id, "FillSheet".into(), program.host.workbook()).unwrap();
+    // The sheet is a new one before the first.
+    until(4, 2, "6.5");
+    until(6, 1, "from another thread");
+    let price = |column: u32, text: &str| {
+        program.session(|session| {
+            let at = CellKey::new(session.host().sheets()[0].id(), 2, column).unwrap();
+            assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
+        });
+    };
+    price(2, "3");
+    until(2, 3, "changed");
+    until(4, 2, "7");
+
+    // A second Python add-in shares Python with the first, and the first goes on when it is unloaded.
+    program.browse(&mine.join("MyFunctions.xll"), level);
+    program.enter(8, "=GREET(\"DNA\")");
+    until(8, 1, "Hello, DNA!");
+    let second = program.list().addins.into_iter().find(|addin| addin.label == "MyFunctions").unwrap();
+    program.ask(AddinCommand::Unload { id: second.id.clone() }, level).unwrap();
+    let state = |id: &str| program.list().addins.into_iter().find(|addin| addin.id == id).unwrap();
+    assert_eq!(state(&second.id).state, AddinState::NotLoaded, "{:?}", state(&second.id));
+    price(3, "before");
+    price(2, "4");
+    until(2, 3, "changed");
+    program.ask(AddinCommand::Load { id: second.id, approved: false }, level).unwrap();
+    program.enter(9, "=GREET(\"again\")");
+    until(9, 1, "Hello, again!");
+
+    // A file that is saved is loaded again: its new functions are there.
+    let source = std::fs::read_to_string(mine.join("LiveFunctions.py")).unwrap();
+    std::fs::write(mine.join("LiveFunctions.py"), source + "\n@xlo.func\ndef ADDED():\n    return 'new'\n").unwrap();
+    program.enter(10, "=ADDED()");
+    until(10, 1, "new");
 }
 
 /// The help page's table of which add-ins load in this program is what the program offers.

@@ -26207,6 +26207,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::WaitWorkbook(Check::Text("[data-cell=C5]", "20")),
             // PivotTable Options: no grand totals for rows, and a name.
+            Action::Wait(Check::Js("the widths are noted", "!!(window.pivotWidths = ['B5', 'C5', 'D5'].map(cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect().width).join())")),
             Action::ContextClick("[data-cell=C4]", false),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.pivot-options']"),
             Action::Wait(Check::Rendered("[data-dialog='pivot-options'][data-dialog-ready='true']", true)),
@@ -26218,6 +26219,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("dialog")),
             Action::WaitWorkbook(Check::Text("[data-cell=E6]", "")),
+            // Its columns take the width of their texts in the same step: room for a button, and little for small numbers.
+            Action::Wait(Check::Js("a column of small numbers is narrow", "document.querySelector('[data-cell=D5]').getBoundingClientRect().width < 50")),
+            Action::Wait(Check::Js("a column with a button has room for it", "document.querySelector('[data-cell=C5]').getBoundingClientRect().width > 90")),
             Action::ContextClick("[data-cell=C4]", false),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.pivot-options']"),
             Action::Wait(Check::Value("[data-field='pivot-options.name']", "Sales")),
@@ -26225,6 +26229,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("dialog")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::WaitWorkbook(Check::Text("[data-cell=E6]", "62")),
+            Action::Wait(Check::Js("the widths are back", "window.pivotWidths === ['B5', 'C5', 'D5'].map(cell => document.querySelector(`[data-cell=${cell}]`).getBoundingClientRect().width).join()")),
             // Without the last record.
             Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableData.PivotTableEditDataSource"]),
             Action::Wait(Check::Rendered("[data-dialog='pivot-source'][data-dialog-ready='true']", true)),

@@ -11978,7 +11978,7 @@ fn dc_p1ef1_5__a_table_takes_in_the_rows_and_columns_pasted_beside_it() {
     assert_eq!(end(&host), (12, 8));
 }
 
-/// The 41 pastes and fills that Excel 16.0.20625 answered on 25 December 2026 (tests/fixtures/table-paste.tsv): the
+/// The 69 pastes and fills that Excel 16.0.20625 answered on 25 December 2026 (tests/fixtures/table-paste.tsv): the
 /// table and the cells before each, after it, and after one and two undo steps.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -11995,7 +11995,17 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
         filtered|A1:C2|A5|filtered below-values|A1:C2|A5|Values below-formulas|A1:C2|A5|Formulas \
         below-formats|A1:C2|A5|Formats below-transposed|A1:B3|A5|transposed below-cut|A1:C2|A5|cut \
         below-own-rows|own|A5| below-text|=7,8,9;10,11,12|A5| below-text-one|=7|A5| right-text|=New;1;2;3|D1| \
-        fill-down|fill|A4:C6|down fill-right|fill|C1:D4|right below-many-target|A1:C1|A5:A7| calculated|A1:B2|A5|calculated";
+        fill-down|fill|A4:C6|down fill-right|fill|C1:D4|right below-many-target|A1:C1|A5:A7| calculated|A1:B2|A5|calculated \
+        over-filled|A1:C2|A5|a5 over-filled-second-row|A1:C2|A5|a6 beside-filled|A1:B2|A5|c5 \
+        right-beside-filled-alone|A1:A2|D2|d4 right-over-filled|A1:A3|D2|d3 overlap-over-filled|A1:C3|A4|b5 overlap-beside-filled|A1:A3|B4|c5 \
+        overlap-total-one-row|A1:C1|A5|total overlap-data-and-total|A1:C3|A4|total \
+        overlap-total-filled-below|A1:C2|A5|total,a7 overlap-total-narrow|A1:A3|B4|total \
+        fill-down-total|fill|A4:C6|down,total right-noheader|A1:A3|D2|noheader right-total|A20:A24|D1|total \
+        right-total-rows|A20:A23|D1|total from-header-past-end|A1:C6|A1| cut-overlap|A1:C3|A4|cut \
+        cut-corner|A1:C3|C4|cut calculated-over|A1:C2|A5|calculated filtered-overlap|A1:C3|A4|filtered \
+        shape-2x3-on-4x1|A1:C2|F6:F9| shape-2x3-on-3x1|A1:C2|F6:F8| shape-2x3-on-1x6|A1:C2|D6:I6| \
+        shape-2x3-on-1x2|A1:C2|D6:E6| shape-2x3-on-3x3|A1:C2|D6:F8| shape-1x3-on-2x2|A1:C1|D6:E7| \
+        shape-cut-1x3-on-3x1|A1:C1|F6:F8|cut shape-cut-2x3-on-1x3|A1:C2|D6:F6|cut";
     let answers = include_str!("fixtures/table-paste.tsv");
     let mut faults = Vec::new();
     let mut compared = 0;
@@ -12048,30 +12058,37 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
         entries.extend((1..).zip(["A", "B", "C"]).map(|(column, text)| (1, column, text.to_owned())));
         entries.extend((2..=4).flat_map(|row| (1..=3).map(move |column| (row, column, (10 * row + column).to_string()))));
         commit(entries.into_iter().map(|(row, column, text)| put(row, column, text)).collect());
+        // A cell filled after the table is made joins it; one named in small letters is filled before.
+        for filled in special.split(',').filter(|filled| filled.len() == 2 && filled.starts_with(|first: char| first.is_ascii_lowercase())) {
+            let Area(at, _) = range(&filled.to_ascii_uppercase());
+            commit(vec![put(at.2, at.3, "mine".into())]);
+        }
         commit(vec![ModelChange::CreateTable { selected: range("A1:C4"), headers: true, style: None }]);
         let design = |option, on| commit(vec![ModelChange::ChangeTable { at: at(2, 1), change: TableEdit::Set { option, on } }]);
         let mut part = PastePart::All;
-        match special {
-            "total" => design(TableOption::TotalRow, true),
-            "noheader" => design(TableOption::HeaderRow, false),
-            "filtered" => commit(vec![ModelChange::FilterColumn {
-                at: at(1, 1),
-                filter: ColumnFilter::Custom { and: true, conditions: vec![FilterCondition { test: FilterTest::GreaterThan, value: "21".into() }] },
-            }]),
-            "calculated" => commit(vec![put(2, 3, "".into()), put(3, 3, "".into()), put(4, 3, "".into())]),
-            "Values" => part = PastePart::Values,
-            "Formulas" => part = PastePart::Formulas,
-            "Formats" => {
-                // Excel counts a paste that changes nothing as a step to undo, we don't: the source gets a format.
-                part = PastePart::Formats;
-                let format = Box::new(CellFormatting { bold: Some(true), ..Default::default() });
-                commit(vec![ModelChange::FormatCells { areas: vec![source(from)], format }]);
+        for special in special.split(',') {
+            match special {
+                "total" => design(TableOption::TotalRow, true),
+                "noheader" => design(TableOption::HeaderRow, false),
+                "filtered" => commit(vec![ModelChange::FilterColumn {
+                    at: at(1, 1),
+                    filter: ColumnFilter::Custom { and: true, conditions: vec![FilterCondition { test: FilterTest::GreaterThan, value: "21".into() }] },
+                }]),
+                "calculated" => commit(vec![put(2, 3, "".into()), put(3, 3, "".into()), put(4, 3, "".into())]),
+                "Values" => part = PastePart::Values,
+                "Formulas" => part = PastePart::Formulas,
+                "Formats" => {
+                    // Excel counts a paste that changes nothing as a step to undo, we don't: the source gets a format.
+                    part = PastePart::Formats;
+                    let format = Box::new(CellFormatting { bold: Some(true), ..Default::default() });
+                    commit(vec![ModelChange::FormatCells { areas: vec![source(from)], format }]);
+                }
+                _ if special.starts_with(|first: char| first.is_ascii_uppercase()) => {
+                    let Area(at, _) = range(special);
+                    commit(vec![put(at.2, at.3, "mine".into())]);
+                }
+                _ => {}
             }
-            _ if special.starts_with(|first: char| first.is_ascii_uppercase()) => {
-                let Area(at, _) = range(special);
-                commit(vec![put(at.2, at.3, "mine".into())]);
-            }
-            _ => {}
         }
         if special == "calculated" {
             commit(vec![put(2, 3, "=[@A]+[@B]".into())]);
@@ -12084,7 +12101,7 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
                 line.split(',').enumerate().map(move |(column, text)| (row as u32, column as u32, text.to_owned()))
             }).map(|(row, column, text)| ModelChange::PasteText { at: at(target.0.2 + row, target.0.3 + column), text }).collect()
         } else if from == "fill" {
-            let direction = if special == "down" { calc_skin::FillDirection::Down } else { calc_skin::FillDirection::Right };
+            let direction = if special.starts_with("down") { calc_skin::FillDirection::Down } else { calc_skin::FillDirection::Right };
             vec![ModelChange::FillRange { selected: target, direction }]
         } else {
             let from = if from == "own" { range("A2:C3") } else { source(from) };
@@ -12117,6 +12134,78 @@ fn dc_p1ef1_5__pastes_and_fills_beside_a_table_do_what_excel_does() {
         }
     }
     assert!(faults.is_empty(), "{} of {compared} differ:\n{}", faults.len(), faults.join("\n"));
+}
+
+/// Autofit column widths on update: the texts that decide the widths are told after each change that lays a PivotTable
+/// out, and the widths join its step (Excel 16.0.20625, 25 December 2026).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_pivot_tables_columns_take_the_width_of_their_texts() {
+    use calc_skin::{PivotArrangement, PivotEdit, PivotPlace::Field, PivotSettings, PivotSummary, PivotValue};
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let texts = [["Region", "Product", "Amount"], ["West", "Tea", "2"], ["A region with a long name", "Tea", "5"], ["West", "Milk", "7"]];
+    let entries = texts.iter().zip(1..).flat_map(|(texts, row)| texts.iter().zip(1..).map(move |(text, column)| (row, column, *text)));
+    let mut entries: Vec<_> = entries.map(|(row, column, text)| enter(at(row, column), text)).collect();
+    // A long text under the table doesn't count.
+    entries.push(enter(at(40, 6), "A much longer text than any label of the table has"));
+    connection.commit(batch(1, entries)).unwrap();
+    host.with_session(SelectionCause::Open, |session| {
+        let revision = session.host().revision().get();
+        let source = Area(at(1, 1), at(4, 3)).area().unwrap();
+        assert!(session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::PivotCreate {
+            revision, source, destination: "F5".into(), row: 0, value: 2, subtotal: "sum".into(),
+        })).accepted());
+    });
+    while host.advance() {}
+    let told = || ask(&connection, query::PivotColumnsToFit);
+    let samples = |band| {
+        let columns = told();
+        let [columns] = &columns[..] else { panic!("{columns:?}") };
+        assert_eq!(columns.sheet, sheet);
+        columns.contents.samples.iter().filter(|sample| sample.band == band).map(|sample| (sample.text.clone(), sample.arrow)).collect::<Vec<_>>()
+    };
+    let sequence = std::cell::Cell::new(1);
+    let commit = |change| {
+        sequence.set(sequence.get() + 1);
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        connection.commit(revised(sequence.get(), stamp, change)).unwrap();
+        while host.advance() {}
+    };
+    let width = |column| ask(&connection, query::Geometry { sheet }).columns.iter().find(|band| (band.0..=band.1).contains(&column)).and_then(|band| band.2).map(f64::floor);
+    assert!(samples(6).contains(&("A region with a long name".into(), None)), "{:?}", samples(6));
+    assert!(samples(6).contains(&("Row Labels".into(), Some(16))), "{:?}", samples(6));
+    assert!(samples(6).iter().all(|(text, _)| !text.contains("much longer")));
+
+    // The widths belong to the step that made the table, and are asked for once.
+    commit(ModelChange::FitPivotColumns { sheet, sizes: vec![(6, 23.0), (7, 14.0)] });
+    assert_eq!((width(6), width(7)), (Some(23.0), Some(14.0)));
+    assert_eq!(told(), []);
+    let facts = || ask(&connection, query::PivotAt { at: at(5, 6) });
+    let sum = PivotValue { held: Some(0), field: 2, summary: PivotSummary::Sum, caption: "Sum of Amount".into() };
+    let crossed = PivotArrangement { rows: vec![Field(0)], columns: vec![Field(1)], filters: Vec::new(), values: vec![sum] };
+    commit(ModelChange::ArrangePivot { at: at(5, 6), arrangement: crossed.clone() });
+    assert!(samples(7).contains(&("Column Labels".into(), Some(16))), "{:?}", samples(7));
+    commit(ModelChange::FitPivotColumns { sheet, sizes: vec![(7, 16.0), (8, 5.0), (9, 11.0)] });
+    assert_eq!((width(6), width(7), width(8)), (Some(23.0), Some(16.0), Some(5.0)));
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!((width(7), width(8), facts().unwrap().arrangement.columns), (Some(14.0), None, vec![]));
+    assert_eq!(told(), []);
+    connection.run(Operation::Redo).unwrap();
+    assert_eq!((width(7), width(8), facts().unwrap().arrangement.columns), (Some(16.0), Some(5.0), vec![Field(1)]));
+
+    // A change of the style alone asks again. A change elsewhere, and a table that shall keep its widths, don't.
+    commit(ModelChange::ChangePivot { at: at(5, 6), change: PivotEdit::Style(Some("PivotStyleMedium9".into())) });
+    assert_eq!(told().len(), 1);
+    connection.commit(batch(sequence.get() + 1, vec![enter(at(50, 1), "x")])).unwrap();
+    sequence.set(sequence.get() + 1);
+    assert_eq!(told(), []);
+    let facts = facts().unwrap();
+    assert!(facts.settings.autofit);
+    let settings = PivotSettings { autofit: false, ..facts.settings };
+    commit(ModelChange::ChangePivot { at: at(5, 6), change: PivotEdit::Settings { name: facts.name, settings } });
+    assert_eq!(told(), []);
 }
 
 /// What a new row of the jobs list has of its columns' formats, as in Excel 16.0.20625 (24 December 2026): the format

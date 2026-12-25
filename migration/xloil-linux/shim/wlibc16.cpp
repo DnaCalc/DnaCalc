@@ -1,5 +1,7 @@
 // dc-vengg: 16-bit wchar_t versions of the wide libc routines (see wlibc16.h).
+#include <stdarg.h>
 #include <stddef.h>
+#include <stdio.h>
 
 extern "C" {
 size_t xl16_wcslen(const wchar_t* s) { size_t n = 0; while (s[n]) ++n; return n; }
@@ -47,5 +49,18 @@ XL_HIDDEN wchar_t* wcsrchr(const wchar_t* s, wchar_t c) noexcept
 {
   const wchar_t* last = nullptr;
   for (;; ++s) { if (*s == c) last = s; if (!*s) return (wchar_t*)last; }
+}
+// std::to_wstring formats one number through it: the format and the result are ASCII. Other formats are refused.
+int xl16_vswprintf(wchar_t* text, size_t size, const wchar_t* format, va_list values)
+{
+  char narrow[16], result[400];
+  const size_t length = xl16_wcslen(format);
+  if (length >= sizeof(narrow)) return -1;
+  for (size_t i = 0; i <= length; ++i) narrow[i] = (char)format[i];
+  if (xl16_wcschr(format, L's')) return -1;
+  const int written = vsnprintf(result, sizeof(result), narrow, values);
+  if (written < 0 || (size_t)written >= size || (size_t)written >= sizeof(result)) return -1;
+  for (int i = 0; i <= written; ++i) text[i] = (unsigned char)result[i];
+  return written;
 }
 }

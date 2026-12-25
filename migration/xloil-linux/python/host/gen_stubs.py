@@ -6,7 +6,7 @@ import sys
 rows = []
 tab = []
 for n in range(0, 33):
-    slots = 64 if n <= 8 else 16
+    slots = 256 if n <= 8 else 32
     tab.append((n, slots))
     for i in range(slots):
         params = ", ".join(f"const void* a{k}" for k in range(n)) or "void"

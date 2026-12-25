@@ -14,8 +14,6 @@
 #include "PyRtd.h"
 #include "PySource.h"
 #include <stdexcept>
-#include <thread>
-#include <chrono>
 
 #define NOT_HERE(what) XLO_THROW("{0} is not available on Linux", what)
 
@@ -23,6 +21,7 @@ namespace xloil
 {
   namespace Event
   {
+    XLOIL_DEFINE_EVENT(AutoClose);
     XLOIL_DEFINE_EVENT(ComAddinsUpdate);
     XLOIL_DEFINE_EVENT(NewWorkbook);
     XLOIL_DEFINE_EVENT(SheetActivate);
@@ -46,53 +45,16 @@ namespace xloil
     XLOIL_DEFINE_EVENT(WorkbookRename);
     XLOIL_DEFINE_EVENT(XllAdd);
     XLOIL_DEFINE_EVENT(XllRemove);
-
-    // No file watcher off Windows: the event exists and is never fired.
-    std::shared_ptr<DirectoryChangeEvent_t> DirectoryChange(const std::wstring&, const bool)
-    {
-      return std::make_shared<DirectoryChangeEvent_t>(L"DirectoryChange");
-    }
   }
 
   InXllContext::InXllContext() {}
   InXllContext::~InXllContext() {}
 
-  bool isMainThread() { return true; }
+  // xlfCaller answers with an error where there is no calling cell, and harms nothing.
+  bool isCallerInfoSafe() { return true; }
 
   // No status bar off Windows: messages are dropped.
   void statusBarMsg(const std::wstring_view&, size_t) {}
-
-  namespace detail
-  {
-    // No Excel main thread to marshal to: run the function here, retrying as the caller asked.
-    void runExcelThreadImpl(std::function<bool()>&& func, int, unsigned waitBeforeCall, unsigned waitBetweenRetries)
-    {
-      if (waitBeforeCall)
-        std::this_thread::sleep_for(std::chrono::milliseconds(waitBeforeCall));
-      for (int tries = 0; tries < 100 && !func(); ++tries)
-        std::this_thread::sleep_for(std::chrono::milliseconds(waitBetweenRetries ? waitBetweenRetries : 10));
-    }
-  }
-
-  Application& thisApp() { NOT_HERE("The Excel Application object"); }
-  bool Application::setEnableEvents(bool) { return false; }
-  void detail::UnknownObject::init(IUnknown*, bool) { NOT_HERE("COM"); }
-  void detail::UnknownObject::release() {}
-  size_t ExcelRange::nAreas() const { NOT_HERE("ExcelRange"); }
-  std::shared_ptr<ExcelObj> rtdAsync(const std::shared_ptr<IRtdAsyncTask>&) { NOT_HERE("RTD"); }
-
-  // ExcelRange (COM-backed): vtable anchor
-  std::unique_ptr<Range> ExcelRange::range(int, int, int, int) const { NOT_HERE("ExcelRange"); }
-  std::unique_ptr<Range> ExcelRange::trim() const { NOT_HERE("ExcelRange"); }
-  std::tuple<Range::row_t, Range::col_t> ExcelRange::shape() const { NOT_HERE("ExcelRange"); }
-  std::tuple<Range::row_t, Range::col_t, Range::row_t, Range::col_t> ExcelRange::bounds() const { NOT_HERE("ExcelRange"); }
-  std::wstring ExcelRange::address(AddressStyle) const { NOT_HERE("ExcelRange"); }
-  ExcelObj ExcelRange::value() const { NOT_HERE("ExcelRange"); }
-  ExcelObj ExcelRange::value(row_t, col_t) const { NOT_HERE("ExcelRange"); }
-  void ExcelRange::set(const ExcelObj&) { NOT_HERE("ExcelRange"); }
-  ExcelObj ExcelRange::formula() const { NOT_HERE("ExcelRange"); }
-  std::optional<bool> ExcelRange::hasFormula() const { NOT_HERE("ExcelRange"); }
-  void ExcelRange::clear() { NOT_HERE("ExcelRange"); }
 
   void registerLocalFuncs(
     std::map<std::wstring, std::shared_ptr<const LocalWorksheetFunc>>&, const wchar_t*,
@@ -108,16 +70,31 @@ namespace xloil
   }
   namespace Python
   {
-    bool unloadModule(const pybind11::handle&) { return false; }
+    // As in PySource.cpp, which is not built here: the module leaves sys.modules, and so the file runs again when it is
+    // loaded again. Clearing its names ends its event handlers and servers.
+    bool unloadModule(const pybind11::handle& module)
+    {
+      namespace py = pybind11;
+      py::gil_scoped_acquire getGil;
+      auto modules = py::reinterpret_borrow<py::dict>(PyImport_GetModuleDict());
+      py::object name;
+      for (auto [key, loaded] : modules)
+        if (loaded.is(module)) name = py::reinterpret_borrow<py::object>(key);
+      if (!name) return false;
+      module.attr("__dict__").cast<py::dict>().clear();
+      const bool removed = PyDict_DelItem(modules.ptr(), name.ptr()) == 0;
+      module.dec_ref();
+      return removed;
+    }
     std::shared_ptr<const void> createWorkbookOpenHandler(const std::weak_ptr<PyAddin>&)
     { return std::shared_ptr<const void>(); }
   }
 }
 
-// Target of the generated stubs (gen_unavailable.py): the COM-backed Excel object model is not available here.
+// Target of the generated stubs (gen_unavailable.py): what xlOil gives as COM objects is not available here.
 extern "C" [[noreturn]] void xloilNotAvailable(const char* symbol)
 {
-  throw std::runtime_error(std::string("The Excel object model is not available on Linux (") + symbol + ")");
+  throw std::runtime_error(std::string("COM objects are not available on Linux (") + symbol + ")");
 }
 
 // The module named in xlfRegister must export xlAutoFree12 (FuncRegistry checks); results the stubs return are

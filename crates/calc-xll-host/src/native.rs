@@ -409,7 +409,11 @@ impl XllHost {
     /// SyncMacro after a `QueueAsMacro`. Returns how many ran, or the first failure (the rest still run).
     /// A composition calls this between calculations, as Excel runs queued macros when it is idle.
     pub fn run_queued_macros(&self) -> Result<usize, String> {
-        let names = crate::callbacks::take_macro_posts(|name| self.has_name(name));
+        self.run_queued_macros_of(|_| true)
+    }
+    /// [`Self::run_queued_macros`] for the macros whose registrations `which` accepts: one add-in's.
+    pub fn run_queued_macros_of(&self, which: impl Fn(&RegistrationInfo) -> bool) -> Result<usize, String> {
+        let names = crate::callbacks::take_macro_posts(|name| self.named(name).is_some_and(|info| which(&info)));
         let mut first_error = None;
         for name in &names {
             if let Err(why) = self.run(name, &[CalcValue::number(0.0)]) {
@@ -423,10 +427,16 @@ impl XllHost {
     }
     /// Whether [`Self::run_queued_macros`] has something to run.
     pub fn has_queued_macros(&self) -> bool {
-        crate::callbacks::has_macro_post(|name| self.has_name(name))
+        self.has_queued_macros_of(|_| true)
     }
-    fn has_name(&self, name: &str) -> bool {
-        self.state.borrow().names.contains_key(&calc_value::fold_workbook_name(name))
+    /// Whether [`Self::run_queued_macros_of`] has something to run.
+    pub fn has_queued_macros_of(&self, which: impl Fn(&RegistrationInfo) -> bool) -> bool {
+        crate::callbacks::has_macro_post(|name| self.named(name).is_some_and(|info| which(&info)))
+    }
+    fn named(&self, name: &str) -> Option<RegistrationInfo> {
+        let state = self.state.borrow();
+        let id = state.names.get(&calc_value::fold_workbook_name(name))?;
+        state.registrations.get(id).map(|registration| registration.info.clone())
     }
     pub fn registrations(&self) -> Vec<RegistrationInfo> {
         self.state
@@ -650,7 +660,7 @@ impl XllHost {
     /// What the removal of `module` waits for.
     fn removal_waits(&self, module: &Rc<Module>) -> Option<&'static str> {
         let service = self.state.borrow().rtd.clone();
-        if service.is_some_and(|service| service.has_live_servers()) {
+        if service.is_some_and(|service| service.has_live_servers(module.handle as usize)) {
             return Some("dc-snz.23: XLL removal waits for RTD server termination");
         }
         let waits = self.state.borrow().pending_async.values().any(|pending| {
