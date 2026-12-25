@@ -1047,21 +1047,30 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         axis_opaque: false,
     }
 }
-/// The defined name of a query's area takes the area of its table, when that one has changed (MS-OI29500 2.1.826).
+/// The defined name of a query's area takes the area that the query fills in its table, when that one has changed: the
+/// person's own columns at the sides and the total row are none of it, and the name goes with the table (MS-OI29500
+/// 2.1.826, Excel 16.0.20625, 25 December 2026, table-query.tsv).
 fn query_ranges_follow(host: &HostState, tables: &[Table], edits: &mut Vec<CellEdit>) {
     let definitions = host.model().definitions();
-    for table in tables {
-        let Some(calc_doc_model::TableSource::Query { range_name }) = &table.source else { continue };
-        if definitions.tables().iter().any(|held| held.part == table.part && held.area == table.area) {
+    let gone = definitions.tables().iter().filter(|held| !tables.iter().any(|table| table.part == held.part)).map(|held| (held, true));
+    for (table, gone) in tables.iter().map(|table| (table, false)).chain(gone) {
+        let Some(calc_doc_model::TableSource::Query { range_name, bound }) = &table.source else { continue };
+        if !gone && definitions.tables().iter().any(|held| held.part == table.part && held.area == table.area && held.totals_rows == table.totals_rows) {
             continue;
         }
         let scope = calc_doc_model::NameScope::Sheet(table.sheet);
         let Some(name) = definitions.names().iter().find(|name| name.scope == scope && fold_workbook_name(&name.name) == fold_workbook_name(range_name)) else { continue };
         let Some((sheet, _)) = name.formula.rsplit_once('!') else { continue };
         let corner = |at: CellKey| format!("${}${}", calc_fml::reference::column_letters(at.column()), at.row());
-        let formula = format!("{sheet}!{}:{}", corner(table.area.first()), corner(table.area.last()));
+        let filled = |place: &usize| table.column_ids.get(*place).is_none_or(|id| bound.contains(id));
+        let places = 0..table.columns.len();
+        let left = places.clone().find(filled).unwrap_or(0) as u32;
+        let right = places.rev().find(filled).unwrap_or(table.columns.len() - 1) as u32;
+        let cell = |row, place| CellKey::new(table.sheet, row, table.area.first().column() + place).expect("a cell of the table");
+        let (first, last) = (cell(table.area.first().row(), left), cell(table.area.last().row() - table.totals_rows, right));
+        let formula = (!gone).then(|| format!("{sheet}!{}:{}", corner(first), corner(last)));
         edits.retain(|edit| !matches!(edit, CellEdit::SetName { name: other, scope: at, .. } if *other == name.name && *at == scope));
-        edits.push(CellEdit::SetName { name: name.name.clone(), scope, formula: Some(formula) });
+        edits.push(CellEdit::SetName { name: name.name.clone(), scope, formula });
     }
 }
 /// The lowest free name of the series Table1, Table2 and so on.
