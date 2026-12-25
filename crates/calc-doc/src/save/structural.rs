@@ -211,6 +211,11 @@ fn moved_cell(edit: AxisEdit, (row, column): (u32, u32)) -> Option<(u32, u32)> {
     })
 }
 
+/// The range of a filter or a sort. Some programs write it with `$`.
+fn filter_area(text: &str) -> Option<Area> {
+    address::area(&collapsed(text).replace('$', ""))
+}
+
 fn area_text((top, left, bottom, right): Area) -> String {
     if (top, left) == (bottom, right) {
         a1(top, left)
@@ -805,9 +810,7 @@ impl<'a, 'r> Pass<'a, 'r> {
         element: &crate::xml::XmlElement,
         span: (usize, usize),
     ) -> Result<(), SaveRefusal> {
-        let area = element
-            .attribute("ref")
-            .and_then(|text| address::area(collapsed(text)));
+        let area = element.attribute("ref").and_then(filter_area);
         let Some(area) = area else {
             self.reader.element_end()?;
             return Ok(());
@@ -834,8 +837,10 @@ impl<'a, 'r> Pass<'a, 'r> {
                         let id = child
                             .attribute("colId")
                             .and_then(|id| collapsed(id).parse::<u32>().ok());
-                        if let Some(id) = id {
-                            match moved_position(self.edit, area.1 + id) {
+                        // A number past the filter's range names no column that could move, and stays.
+                        let column = id.and_then(|id| Some((id, area.1.checked_add(id).filter(|column| *column <= area.3)?)));
+                        if let Some((id, column)) = column {
+                            match moved_position(self.edit, column) {
                                 Some(column) if column >= moved.1 => {
                                     let text = (column - moved.1).to_string();
                                     if column - moved.1 != id {
@@ -864,9 +869,7 @@ impl<'a, 'r> Pass<'a, 'r> {
         element: &crate::xml::XmlElement,
         span: (usize, usize),
     ) -> Result<(), SaveRefusal> {
-        let area = element
-            .attribute("ref")
-            .and_then(|text| address::area(collapsed(text)));
+        let area = element.attribute("ref").and_then(filter_area);
         let moved = area.map(|area| moved_area(self.edit, area));
         if let Some(None) = moved {
             let end = self.reader.element_end()?;
@@ -890,7 +893,7 @@ impl<'a, 'r> Pass<'a, 'r> {
             let Some(area) = child
                 .element
                 .attribute("ref")
-                .and_then(|text| address::area(collapsed(text)))
+                .and_then(filter_area)
             else {
                 continue;
             };
