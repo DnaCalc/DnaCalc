@@ -258,6 +258,9 @@ pub(crate) fn in_workbook(package: &Package, workbook: &str, names: &[String]) -
     let Ok(xml) = package.read_xml(workbook) else {
         return Some("a part of the file");
     };
+    if let Some(what) = crate::xlsb::unread_part(package, |kind| kind.contains("pivotCache") || kind.contains("slicerCache")) {
+        return Some(what);
+    }
     match element_naming(&xml, names, |name| !matches!(name, "sheets" | "definedNames")) {
         Ok(None) => related(package, workbook, names, false, true, &mut BTreeSet::new()),
         _ => Some("a setting of the workbook"),

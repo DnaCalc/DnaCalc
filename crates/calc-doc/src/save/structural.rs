@@ -115,6 +115,10 @@ pub(crate) fn axis_edit_refusal(package: &Package, part: &str, axis: Axis) -> Op
             continue;
         }
         let kind = relationship.kind.strip_prefix(RELATIONSHIPS).unwrap_or(&relationship.kind);
+        let content = relationship.resolved.as_deref().and_then(|target| package.part(target)?.content_type());
+        if let Some(what) = content.and_then(crate::xlsb::unread) {
+            return Some(not_moved(part, what));
+        }
         if kind == "queryTable" && axis == Axis::Columns {
             return Some(not_moved(part, "a query's columns"));
         }

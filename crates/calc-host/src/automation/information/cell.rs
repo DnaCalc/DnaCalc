@@ -218,22 +218,44 @@ impl Asking<'_> {
 
     /// GET.FORMULA: the same, always in the R1C1 form.
     pub(super) fn get_formula(&mut self, reference: &CalcValue) -> Answer {
-        // `S2` is the second series of the chart that is active; an embedded chart is not active here.
-        if let Some(name) = reference.as_text().map(|own| own.to_string_lossy())
-            && let Some(place) = name.strip_prefix(['S', 's']).and_then(|own| own.parse::<usize>().ok())
-        {
-            let sheet = self.active_sheet()?;
-            let chart = self.host.model().definitions().charts(sheet).first().filter(|_| crate::chart::is_chart_sheet(self.host, sheet));
-            let (chart, place) = chart.zip(place.checked_sub(1)).ok_or(NO_SUCH_ITEM)?;
-            let own = *chart.series_order().get(place).ok_or(NO_SUCH_ITEM)?;
-            let series = chart.plots.iter().flat_map(|plot| &plot.series).nth(own).ok_or(NO_SUCH_ITEM)?;
-            let formula = crate::chart::series_formula(series, place + 1);
-            let first = CellKey::new(sheet, 1, 1).map_err(|_| NO_SUCH_ITEM)?;
-            return self.host.formula_text_r1c1(formula.trim_start_matches('='), first).map(|own| text(&own))
-                .ok_or_else(|| unmodelled("the formula of this chart series in the R1C1 form"));
+        // Microsoft's reference gives `S2` as the second series of the active chart. Excel 16.0.20729 answers an empty text
+        // to it and to any other text while a chart sheet is active.
+        if let Some(name) = reference.as_text().map(|own| own.to_string_lossy()) {
+            if crate::chart::is_chart_sheet(self.host, self.active_sheet()?) {
+                return Ok(text(""));
+            }
+            if name.strip_prefix(['S', 's']).is_some_and(|own| own.parse::<usize>().is_ok()) {
+                return Err(NO_SUCH_ITEM);
+            }
         }
         let at = self.cell_of(Some(reference))?;
         self.formula(at, true)
+    }
+
+    /// FORMULA.CONVERT(formula, from A1, to A1, kind of references 1 to 4, relative to): from Microsoft's reference.
+    pub(super) fn formula_convert(&mut self, operands: &[CalcValue]) -> Answer {
+        use calc_fml::reference::{ReferenceNotation, ReferenceType};
+        let given = self.text_of(operands.first())?.ok_or(NO_SUCH_ITEM)?;
+        let body = given.strip_prefix('=').ok_or(NO_SUCH_ITEM)?;
+        let mut style = |place: usize| -> Result<Option<ReferenceNotation>, Missing> {
+            let Some(operand) = operands.get(place).filter(|own| !own.is_missing()) else { return Ok(None) };
+            let value = self.value_of(operand)?;
+            let on = value.as_logical().or_else(|| value.as_number().map(|own| own != 0.0)).ok_or(NO_SUCH_ITEM)?;
+            Ok(Some(if on { ReferenceNotation::A1 } else { ReferenceNotation::R1C1 }))
+        };
+        let from = style(1)?.ok_or(NO_SUCH_ITEM)?;
+        let to = style(2)?.unwrap_or(from);
+        let kind = match self.count_of(operands.get(3))? {
+            None => None,
+            Some(1) => Some(ReferenceType::Absolute),
+            Some(2) => Some(ReferenceType::AbsoluteRow),
+            Some(3) => Some(ReferenceType::AbsoluteColumn),
+            Some(4) => Some(ReferenceType::Relative),
+            Some(_) => return Err(NO_SUCH_ITEM),
+        };
+        let at = self.cell_of(operands.get(4))?;
+        calc_engine::convert_formula_reference_type(self.host.model(), body, at, from, to, kind)
+            .map(|own| text(&format!("={own}"))).ok_or(NO_SUCH_ITEM)
     }
 
     /// GET.NOTE(cell, first character, number of characters).
