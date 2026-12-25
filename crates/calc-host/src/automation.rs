@@ -62,8 +62,10 @@ mod chart_labels;
 mod chart_sheets;
 pub(crate) mod find;
 pub(crate) mod formula;
+pub(crate) mod custom_xml;
 mod mutation;
 mod navigation;
+mod ownership;
 mod pivot_macros;
 mod pivot_tables;
 mod print;
@@ -576,6 +578,7 @@ impl WorkbookAutomation {
         let _ = Self::register_report(&mut handlers);
         Self::register_pivot_tables(&mut handlers);
         Self::register_pivot_macros(&mut handlers);
+        Self::register_custom_xml(&mut handlers);
         // Printing registers likewise (dc-oxh8w.8).
         let _ = Self::register_print(&mut handlers);
         let _ = Self::register_window(&mut handlers);
@@ -585,9 +588,11 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             Self::put_events,
         );
+        let fallback = ValuesOnly::new(host.clone());
+        Self::register_ownership(&mut handlers, fallback.handlers());
         Self {
             runtime: Rc::downgrade(&HostRuntime::thread_default()),
-            fallback: ValuesOnly::new(host.clone()),
+            fallback,
             policy,
             host,
             handlers,

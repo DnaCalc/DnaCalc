@@ -1,0 +1,213 @@
+//! `Application`, `Creator` and `Parent` of every object this profile gives out (dc-3zb90).
+//!
+//! `Application` and `Creator` answer alike on every object. `Parent` follows the object's place, which is not one rule: a
+//! collection belongs to the object whose property gave it; a member belongs to the collection's owner (`Shape`,
+//! `ListRow`, `PivotField`) or to the collection itself (`SortField`, `TableStyle`, `IconSet`, `Error`, `CustomXMLPart`).
+//! Excel 16.0 build 20625 answered for 317 objects on 25 Dec 2026 (OwnerQuestions.bas and owners.tsv, dc-3zb90).
+//!
+//! Known to differ still: an object that is reached in two ways has two parents in Excel and one here. A conditional
+//! format rule gives the cells it applies to, where Excel gives the range it was asked from; the font of a cell's
+//! `Characters` or `DisplayFormat` gives the range. Refused: `Parent` of a `Series` (its `ChartGroup`) and of a
+//! `DataLabel` (its `Point`), which are not modelled.
+use super::formatting::condition_rule_class;
+use super::report::report;
+use super::*;
+use calc_object_model::{BookPart, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, SortPlace, VisualPart, XmlPlace};
+
+const OWNERSHIP: &str = "dc-3zb90";
+
+/// The class's own name: `_Chart` is `Chart`.
+fn class_name(target: &ObjectRef) -> &'static str {
+    Descriptor::get().ty(target.interface).name.trim_start_matches('_')
+}
+
+impl WorkbookAutomation {
+    /// Registers last: it fills in only the classes that already have a member of their own, and only what they lack.
+    pub(super) fn register_ownership(handlers: &mut Handlers<Self>, inherited: &Handlers<ValuesOnly<Rc<dyn AutomationHost>>>) {
+        let descriptor = Descriptor::get();
+        for (id, class) in descriptor.types() {
+            let library = descriptor.library(id).name.as_str();
+            if !matches!(library, "Excel" | "Office")
+                || !descriptor.members(id).iter().any(|member| handlers.implements(id, member))
+            {
+                continue;
+            }
+            for (name, handler) in [
+                ("Application", Self::owned_application as Handler<Self>),
+                ("Creator", Self::owned_creator),
+                ("Parent", Self::owned_parent),
+            ] {
+                if let Some(member) = descriptor.member(id, name, InvokeKind::Get)
+                    && !handlers.implements(id, member)
+                    && !inherited.implements(id, member)
+                {
+                    handlers.on(&format!("{library}.{}", class.name), name, InvokeKind::Get, handler);
+                }
+            }
+        }
+    }
+
+    fn owned_application(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_app_target(target, |_| self.fallback.application_member(target, call))
+    }
+
+    /// The creator code of every object of Excel, "XCEL".
+    fn owned_creator(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_app_target(target, |_| {
+            no_args(call)?;
+            Ok(AutoValue::I4(0x5843_454C))
+        })
+    }
+
+    fn owned_parent(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        match &target.key {
+            ObjectKey::Report { workbook, sheet, item } => self.report_parent(target, call, *workbook, *sheet, item),
+            ObjectKey::BookPart { workbook, part } if !matches!(part, BookPart::Xml(XmlPlace::Parts(_))) => {
+                let (class, collection) = match part {
+                    BookPart::Xml(XmlPlace::Part(_)) => ("CustomXMLParts", BookPart::Xml(XmlPlace::Parts(None))),
+                    BookPart::Xml(_) => return self.xml_parent(target),
+                    BookPart::TableStyle(_) => ("TableStyles", BookPart::TableStyles),
+                    BookPart::IconSet(_) => ("IconSets", BookPart::IconSets),
+                    _ => return self.book_parent(target, *workbook),
+                };
+                let key = ObjectKey::BookPart { workbook: *workbook, part: collection };
+                self.with_target(target, |_, _| Ok(AutoValue::Object(object(class, key.clone()))))
+            }
+            ObjectKey::Worksheet { workbook, .. }
+            | ObjectKey::PivotCache { workbook, .. }
+            | ObjectKey::Styles(workbook)
+            | ObjectKey::BookPart { workbook, .. } => self.book_parent(target, *workbook),
+            ObjectKey::Windows(workbook) if *workbook != 0 => self.book_parent(target, *workbook),
+            ObjectKey::Style { workbook, .. } => match class_name(target) {
+                "Style" => self.book_parent(target, *workbook),
+                // The font, interior or borders of the style.
+                _ => self.with_target(target, |_, _| Ok(AutoValue::Object(object("Style", target.key.clone())))),
+            },
+            ObjectKey::RangeEdge { reference, .. } if class_name(target) == "Error" => self.with_range(target, |_, _, _, _| {
+                Ok(AutoValue::Object(object("Errors", ObjectKey::RangeEdge { reference: reference.clone(), edge: 0 })))
+            }),
+            ObjectKey::RangeFormat(reference) if class_name(target) == "Hyperlinks" => {
+                self.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "Worksheet", InvokeKind::Get, &[])
+            }
+            // Formats, characters, validation and errors of cells.
+            ObjectKey::RangeFormat(_) | ObjectKey::RangeEdge { .. } | ObjectKey::Characters { .. } => {
+                self.with_range(target, |access, _, range, _| self.acquire(access, range, RangeAxis::Cells))
+            }
+            ObjectKey::Host(_) if class_name(target).starts_with("FileDialog") && class_name(target) != "FileDialog" => {
+                small_objects::picker_owner(target)
+            }
+            ObjectKey::Application | ObjectKey::Windows(_) | ObjectKey::MultiThreadedCalculation | ObjectKey::Host(_) => {
+                self.owned_application(target, call)
+            }
+            _ => Err(AutoError::not_modelled(call.label(), OWNERSHIP)),
+        }
+    }
+
+    fn book_parent(&self, target: &ObjectRef, workbook: u64) -> Reply {
+        self.with_target(target, |_, _| Ok(AutoValue::Object(object("Workbook", ObjectKey::Workbook(workbook)))))
+    }
+
+    /// The owner of an object on a sheet.
+    fn report_parent(&self, target: &ObjectRef, call: &Call<'_>, workbook: u64, sheet: SheetId, item: &ReportItem) -> Reply {
+        use ReportItem as Item;
+        let class = class_name(target);
+        // A deleted object has no parent: its own name fails.
+        if matches!(class, "Shape" | "ChartObject" | "ListObject" | "PivotTable") {
+            self.invoke_named(target, "Name", InvokeKind::Get, &[])?;
+        }
+        let painted = |part: &String, paint: &Paint| match paint {
+            Paint::Area => ("ChartArea", Item::ChartArea(part.clone())),
+            Paint::Plot => ("PlotArea", Item::PlotArea(part.clone())),
+            Paint::Series(place) => ("Series", Item::Series(part.clone(), *place)),
+        };
+        let sorted = |place: &SortPlace| ("Sort", Item::Sort(place.clone()));
+        let (class, owner) = match item {
+            // Charts. A legend is held by its chart's key.
+            Item::Chart(_) | Item::ChartSheet if class == "Chart" => {
+                return self.with_target(target, |_, meta| {
+                    Ok(match item {
+                        Item::Chart(part) if !meta.chart_sheets.contains(&sheet) => {
+                            report(workbook, sheet, "ChartObject", Item::ChartObject(part.clone()))
+                        }
+                        _ => AutoValue::Object(object("Workbook", ObjectKey::Workbook(workbook))),
+                    })
+                });
+            }
+            Item::Chart(part)
+            | Item::ChartTitle(part)
+            | Item::ChartArea(part)
+            | Item::PlotArea(part)
+            | Item::SeriesCollection(part)
+            | Item::FullSeriesCollection(part) => ("Chart", Item::Chart(part.clone())),
+            Item::Axis(part, _) if class == "Axis" => ("Chart", Item::Chart(part.clone())),
+            Item::Axis(part, kind) | Item::AxisTitle(part, kind) | Item::TickLabels(part, kind) => {
+                ("Axis", Item::Axis(part.clone(), *kind))
+            }
+            Item::SeriesInterior(part, place)
+            | Item::SeriesBorder(part, place)
+            | Item::DataLabels(part, place) => ("Series", Item::Series(part.clone(), *place)),
+            Item::ChartBorder(part, plot) => painted(part, if *plot { &Paint::Plot } else { &Paint::Area }),
+            Item::ChartPaint(part, paint, level) => match level {
+                PaintLevel::Interior | PaintLevel::Format => painted(part, paint),
+                PaintLevel::Fill => ("ChartFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Format)),
+                PaintLevel::ForeColor => ("FillFormat", Item::ChartPaint(part.clone(), *paint, PaintLevel::Fill)),
+            },
+
+            // Drawings. A shape's frames and formats are held by the shape's key or its number.
+            Item::Shape(id) | Item::FormControl(id) => match class {
+                "TextFrame" | "TextFrame2" => ("Shape", item.clone()),
+                "Font" if matches!(item, Item::Shape(_)) => ("Characters", item.clone()),
+                "Characters" | "Font" => {
+                    (self.read_host(target, |session, sheet, item| Self::drawing_class(session, sheet, item))?, item.clone())
+                }
+                "Font2" | "ParagraphFormat2" => ("TextRange2", Item::TextRange2(*id)),
+                _ => return self.sheet_parent(target, sheet),
+            },
+            Item::TextFrame2(id) | Item::FillFormat(id) | Item::LineFormat(id) | Item::ConnectorFormat(id) => {
+                ("Shape", Item::Shape(*id))
+            }
+            Item::TextRange2(id) => ("TextFrame2", Item::TextFrame2(*id)),
+            Item::ColorFormat(id, false) => ("FillFormat", Item::FillFormat(*id)),
+            Item::ColorFormat(id, true) => ("LineFormat", Item::LineFormat(*id)),
+            Item::ShapeTextColour(id) => match class {
+                "FillFormat" => ("Font2", Item::Shape(*id)),
+                _ => ("FillFormat", item.clone()),
+            },
+
+            // Tables, filters and sorting.
+            Item::ListColumns(part) | Item::ListColumn(part, _) | Item::ListRows(part) | Item::ListRow(part, _)
+            | Item::AutoFilter(Some(part)) | Item::Sort(SortPlace::Table(part)) => ("ListObject", Item::ListObject(part.clone())),
+            Item::Filters(of) | Item::Filter(of, _) => ("AutoFilter", Item::AutoFilter(of.clone())),
+            Item::Sort(SortPlace::Filter) => ("AutoFilter", Item::AutoFilter(None)),
+            Item::SortFields(place) => sorted(place),
+            Item::SortField(place, _) => ("SortFields", Item::SortFields(place.clone())),
+
+            // PivotTables.
+            Item::PivotFields(part, _) | Item::PivotField(part, _) => ("PivotTable", Item::PivotTable(part.clone())),
+            Item::PivotItems(part, field) | Item::PivotItem(part, field, _) => {
+                ("PivotField", Item::PivotField(part.clone(), PivotFieldKey::Source(*field)))
+            }
+
+            // Conditional formats: the parts of a rule belong to the rule.
+            Item::ConditionVisual(rule, VisualPart::Color(at)) => {
+                ("ColorScaleCriterion", Item::ConditionVisual(*rule, VisualPart::Criterion(*at)))
+            }
+            Item::ConditionInterior(rule) | Item::ConditionFont(rule) | Item::ConditionBorders(rule)
+            | Item::ConditionBorder(rule, _) | Item::ConditionVisual(rule, _) => {
+                let class = self.read_host(target, |session, sheet, _| condition_rule_class(session, sheet, *rule))?;
+                (class, Item::FormatCondition(*rule))
+            }
+            Item::FormatCondition(_) => return self.invoke_named(target, "AppliesTo", InvokeKind::Get, &[]),
+            Item::Series(..) | Item::DataLabel(..) => return Err(AutoError::not_modelled(call.label(), OWNERSHIP)),
+
+            _ => return self.sheet_parent(target, sheet),
+        };
+        self.with_target(target, |_, _| Ok(report(workbook, sheet, class, owner.clone())))
+    }
+
+    /// The worksheet, dialog sheet or chart sheet the object is on.
+    fn sheet_parent(&self, target: &ObjectRef, sheet: SheetId) -> Reply {
+        self.with_target(target, |_, meta| Self::project_sheet(meta, sheet))
+    }
+}

@@ -681,7 +681,11 @@ fn contended(a: &DnaBook, b: &DnaBook) -> bool {
         let mut arrays = 0;
         for sheet in &book.sheets {
             for (at, cell) in &sheet.cells {
-                if cell.holds_formula && cell.value.as_deref() == Some(SPILL) {
+                // An array of #SPILL! errors, read from a cell that shows one, is not blocked itself.
+                if cell.holds_formula
+                    && cell.value.as_deref() == Some(SPILL)
+                    && cell.spill.is_none()
+                {
                     out.push((sheet.name.clone(), *at));
                     arrays += 1;
                 }

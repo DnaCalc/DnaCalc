@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- An add-in as it is made for Excel on Windows, with the public packages: DNA Calc's tests run its .xll files on Linux with
+       Windows compatibility on. `-p:Embed=false` gives one that brings the interop library along. -->
+  <PropertyGroup>
+    <TargetFrameworks>net472;net6.0-windows</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <Embed>true</Embed>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ExcelDna.AddIn" Version="1.9.0" />
+    <PackageReference Include="ExcelDna.Interop" Version="15.0.1" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <Target Name="NoEmbed" AfterTargets="ResolveAssemblyReferences" Condition="'$(Embed)' == 'false'">
+    <ItemGroup>
+      <Interop Include="@(ReferencePath)" Condition="'%(Filename)' == 'Microsoft.Office.Interop.Excel' or '%(Filename)' == 'office' or '%(Filename)' == 'Microsoft.Vbe.Interop'" />
+      <ReferencePath Remove="@(Interop)" />
+      <ReferencePath Include="@(Interop)" EmbedInteropTypes="false" />
+      <ReferenceCopyLocalPaths Include="@(Interop)" />
+    </ItemGroup>
+  </Target>
+</Project>

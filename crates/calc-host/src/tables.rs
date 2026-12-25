@@ -214,19 +214,8 @@ fn header_names(
         }
         names.push(Some(name));
     }
-    let mut taken: Vec<String> = names.iter().flatten().cloned().collect();
-    let mut out = Vec::with_capacity(names.len());
-    for name in names {
-        out.push(match name {
-            Some(name) => name,
-            None => {
-                let blank = calc_doc_model::free_column_name(&taken);
-                taken.push(blank.clone());
-                blank
-            }
-        });
-    }
-    Ok(out)
+    let mut free = calc_doc_model::FreeColumnNames::new(names.iter().flatten());
+    Ok(names.into_iter().map(|name| name.unwrap_or_else(|| free.take())).collect())
 }
 /// What tables do by themselves after an entry: Excel's AutoCorrect Options, AutoFormat As You Type. Both are on until
 /// the person or a program turns them off.
@@ -974,7 +963,19 @@ pub(crate) fn prepare(
                     {
                         return Err(refusal("Clear the table's filters before shifting its rows"));
                     }
-                    if let Some(shifted) = shifted_rows(&old, cells, insert) {
+                    // The row that shows in a table without data is the first of the inserted ones; the others go
+                    // under it.
+                    let filling = insert && host.model().table_is_empty(&old);
+                    let only_filling = filling && cells.row_count() == 1;
+                    let cells = if filling && !only_filling {
+                        let top = old.area.first().row() + old.header_rows;
+                        let cell = |row, column| CellKey::new(old.sheet, row, column).map_err(|_| refusal("There is no room to add a row"));
+                        let under = (cell(top + 1, cells.first().column())?, cell(top + cells.row_count() - 1, cells.last().column())?);
+                        GridArea::new(under.0, under.1).map_err(|_| refusal("Shift data rows across the table's columns"))?
+                    } else {
+                        cells
+                    };
+                    if let Some(shifted) = shifted_rows(&old, cells, insert).filter(|_| !only_filling) {
                         column_formulas_follow(host, &mut tables, index, shifted, true, insert)?;
                     }
                     table.totals_formulas = tables[index].totals_formulas.clone();
@@ -989,10 +990,11 @@ pub(crate) fn prepare(
                     {
                         return Err(refusal("Shift data rows across the table's columns"));
                     }
-                    if insert && host.model().table_is_empty(&old) {
-                        // The empty row that shows becomes the first one.
+                    if filling {
                         table.insert_row = false;
                         edits.extend(empty_row_filled(host, &old, |_| false)?);
+                    }
+                    if only_filling {
                         tables[index] = table;
                         edits.push(CellEdit::Tables(tables));
                         return Ok(edits);
@@ -1181,17 +1183,14 @@ pub(crate) fn prepare(
                     table.columns = if table.header_rows > 0 {
                         header_names(host, area, &replaced(&places, &old.columns, |name| Some(name.clone())))?
                     } else {
-                        let mut taken = replaced(&places, &old.columns, |name| Some(name.clone())).into_iter().flatten().collect::<Vec<_>>();
-                        places.iter().map(|place| place.map_or_else(|| {
-                            let name = calc_doc_model::free_column_name(&taken);
-                            taken.push(name.clone());
-                            name
-                        }, |place| old.columns[place].clone())).collect()
+                        let mut free = calc_doc_model::FreeColumnNames::new(places.iter().flatten().map(|place| &old.columns[*place]));
+                        places.iter().map(|place| place.map_or_else(|| free.take(), |place| old.columns[place].clone())).collect()
                     };
                     table.column_formulas = replaced(&places, &old.column_formulas, Clone::clone);
                     table.column_formats = replaced(&places, &old.column_formats, Clone::clone);
                     table.column_ids = places.iter().map(|place| place.map_or(0, |place| old.column_ids[place])).collect();
-                    table.totals_formulas = replaced(&places, &old.totals_formulas, Clone::clone);
+                    // A total row that shows has the formulas as they read now.
+                    table.totals_formulas = places.iter().map(|place| host.model().totals_formula(&old, (*place)?)).collect();
                     table.totals_functions = replaced(&places, &old.totals_functions, Clone::clone);
                     table.totals_labels = replaced(&places, &old.totals_labels, Clone::clone);
                     table.sorted = old.sorted.iter().filter_map(|(column, down)| {
@@ -1221,7 +1220,8 @@ pub(crate) fn prepare(
                         }
                     }
                     if old.totals_rows > 0 && old.area.last().row() != area.last().row() {
-                        for col in old.area.first().column()..=old.area.last().column() {
+                        // A column that leaves the table keeps its cells.
+                        for col in old.area.first().column().max(area.first().column())..=old.area.last().column().min(area.last().column()) {
                             edits.push(CellEdit::Clear {
                                 area: GridArea::cell(
                                     CellKey::new(old.sheet, old.area.last().row(), col).unwrap(),
@@ -1814,7 +1814,9 @@ pub(crate) fn room_under(host: &HostState, entered: GridArea) -> Option<Vec<Tabl
             TableChange::ShiftRow { part: part(), cells: shifted, insert: true },
         ]);
     }
-    let cells = rows(next - table.totals_rows, entered.last().row())?;
+    // The row that shows in a table without data is the first of the rows that a table is given.
+    let empty = u32::from(host.model().table_is_empty(table));
+    let cells = rows(next - table.totals_rows - empty, entered.last().row())?;
     Some(vec![TableChange::ShiftRow { part: part(), cells, insert: true }])
 }
 

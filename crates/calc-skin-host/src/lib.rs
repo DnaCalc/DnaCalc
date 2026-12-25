@@ -1024,6 +1024,11 @@ impl SkinHost {
         query::print_sheet(&self.state.borrow(), sheet)
     }
 
+    /// The calculations that ended since the last call, for the program's native add-ins.
+    pub fn take_calculation_endings(&self) -> calc_host::CalculationEndings {
+        self.state.borrow_mut().session_mut().take_calculation_endings()
+    }
+
     /// Lets the native application perform its existing file or automation operation on this session.
     pub fn with_session<R>(
         &self,
@@ -1672,7 +1677,8 @@ impl WorkbookPort for Connection {
                 let before_paste = state.session().before_paste();
                 let mut room = 0;
                 if let Some(area) = prepared.pasted {
-                    room = state.session_mut().make_room_under_table(area, &entry);
+                    room = state.session_mut().make_room_under_table(area, &entry)
+                        .map_err(|reason| Refusal::Excel { reason })?;
                 }
                 if room > 0 {
                     scope_changed = true;

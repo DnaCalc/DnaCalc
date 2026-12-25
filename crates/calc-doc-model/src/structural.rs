@@ -406,8 +406,11 @@ impl ModelRoot {
             let text = moved.clone().unwrap_or(text);
             let rewritten = rewriter.formula(self, &text, kept, &change);
             let text = rewritten.clone().unwrap_or(text);
-            let now = moved_cell(edit, kept)?;
-            let home = anchor.and_then(|row| cell(row, now.column())).and_then(|to| relocated(&text, now, to));
+            // A hidden total stays as it reads, also where the row it is kept for is deleted.
+            let home = anchor.and_then(|row| {
+                let now = moved_cell(edit, kept)?;
+                relocated(&text, now, cell(row, now.column())?)
+            });
             if moved.is_none() && rewritten.is_none() && home.is_none() {
                 return None;
             }
@@ -834,10 +837,12 @@ impl ModelRoot {
                         return None;
                     }
                     for formula in rule.formulas.iter_mut().chain(&mut rule.threshold_formulas) {
-                        let text = FormulaText::new(ExcelText::from_utf16_code_units(
+                        // A file can hold an empty formula, which stays as it is.
+                        let Ok(text) = FormulaText::new(ExcelText::from_utf16_code_units(
                             formula.encode_utf16().collect(),
-                        ))
-                        .expect("a loaded conditional formula");
+                        )) else {
+                            continue;
+                        };
                         if let Some(next) = rewriter.formula(self, &text, old, &change) {
                             *formula = next
                                 .text()
@@ -1401,7 +1406,9 @@ impl ModelRoot {
                 if table.area.sheet() != edit.sheet() {
                     continue;
                 }
-                let (first, last) = (table.area.first(), table.area.last());
+                // The report filters keep their distance to the table, so the edit may not come between them either.
+                let extent = table.extent();
+                let (first, last) = (extent.first(), extent.last());
                 let (lo, hi) = match edit.axis() {
                     Axis::Rows => (first.row(), last.row()),
                     Axis::Columns => (first.column(), last.column()),

@@ -19,9 +19,10 @@ dotnet build "$SRC/Source/ExcelDna.ManagedHost/ExcelDna.ManagedHost.csproj" -f n
 
 # Native side: the ELF host, built against the portable xlcall.h. -fshort-wchar because that header demands a 16-bit XCHAR;
 # the host itself uses no wide-character routine. -z nodelete: CoreCLR cannot unload, so neither does the host.
-g++ -std=c++20 -O2 -fPIC -shared -fshort-wchar -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wall -Wno-unused-function \
+gcc -std=c99 -O2 -fPIC -c "$HERE/older_libc.c" -o "$OUT/older_libc.o"
+g++ ${EXTRA:-} -std=c++20 -O2 -fPIC -shared -fshort-wchar -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wall -Wno-unused-function \
   -I "$X" -I "$SRC/Source/ExcelDna.Host.Linux" "$SRC/Source/ExcelDna.Host.Linux/host_linux.cpp" \
-  "$SRC/Source/ExcelDna.Host.Linux/exports.S" -Wl,-z,nodelete -Wl,-z,now -ldl -o "$OUT/ExcelDnaTest.xll"
+  "$SRC/Source/ExcelDna.Host.Linux/exports.S" "$OUT/older_libc.o" -Wl,-z,nodelete -Wl,-z,now -ldl -o "$OUT/ExcelDnaTest.xll"
 
 # The add-in project packs itself (ExcelDna.AddIn.Linux.targets, after Build): packed/ExcelDnaTestAddIn.xll is the one-file add-in.
 # The packing step is an MSBuild task (PackExcelAddInLinux, ExcelDna.AddIn.Tasks.Linux), built here as the NuGet package would carry it.
@@ -43,7 +44,9 @@ cp -r "$HERE/package-addin" "$OUT/package-addin-src"; cp "$HERE/addin/Functions.
 # Excel's objects and events under their own names (Microsoft.Office.Interop.Excel), for add-ins that use the object model.
 OBJECTS=$OUT/objects; [ -d "$OBJECTS" ] && rm -r "$OBJECTS"
 (cd "$REPO" && cargo xtask object-library --out "$OBJECTS")
-dotnet pack "$OBJECTS/DnaCalc.Excel.csproj" -c Release -p:Version=0.1.0-linux -o "$OUT/nupkg" -v q
+dotnet pack "$OBJECTS/DnaCalc.Excel.csproj" -c Release -p:PackageId=DnaCalc.Excel.AddIn -p:Version=0.1.0-linux -p:Authors="DNA Kode" -p:PackageLicenseExpression=MIT \
+  -p:PackageProjectUrl=https://github.com/DnaCalc/DnaCalc -p:PackageDescription="DNA Calc's workbook objects and events under the names of Excel's object library%2C for .NET add-ins without COM." \
+  -o "$OUT/nupkg" -v q
 dotnet build "$OUT/package-addin-src/PackageAddIn.csproj" -c Release -o "$OUT/package-addin" -v q \
   -p:RestoreSources="$OUT/nupkg%3Bhttps://api.nuget.org/v3/index.json" -p:RestorePackagesPath="$OUT/nuget-packages"
 rm -r "$OUT/package-addin-src"
@@ -51,4 +54,18 @@ cp "$OUT/managed/ExcelDna.ManagedHost.dll" "$OUT/managed/ExcelDna.Loader.dll" "$
 [ -f "$OUT/managed/ExcelDna.ManagedHost.deps.json" ] || true
 cp "$OUT/addin/ExcelDnaTestAddIn.dll" "$OUT/"
 cp "$HERE/addin/ExcelDnaTest.dna" "$OUT/"
+# The folder that DNA Calc needs to run Windows add-ins as they are (docs/architecture/WINDOWS_COMPATIBILITY.md). In it Excel's
+# objects have the add-in's own COM interfaces too.
+[ -d "$OUT/objects-com" ] && rm -r "$OUT/objects-com"
+mkdir -p "$OUT/objects-com" "$OUT/excel-dna"
+cp "$OBJECTS"/*.cs "$OBJECTS"/*.csproj "$OUT/objects-com/"
+dotnet build "$OUT/objects-com/DnaCalc.Excel.csproj" -c Release -p:DefineConstants=WINDOWS_COMPATIBILITY -o "$OUT/objects-com/out" -v q
+cp "$OUT/objects-com/out/DnaCalc.Excel.dll" "$OUT/ExcelDna.Host.Linux.so" "$OUT/ExcelDna.ManagedHost.dll" "$OUT/ExcelDna.Loader.dll" \
+  "$OUT/ExcelDna.Integration.dll" "$SRC/LICENSE.txt" "$OUT/excel-dna/"
+# An add-in as Windows has it, for the tests of that: its projects are built elsewhere, so that nothing stays here.
+for embed in true false; do
+  at=$OUT/windows-addin/embed-$embed
+  mkdir -p "$at"; cp "$HERE"/windows-addin/* "$at/"
+  dotnet build "$at/WindowsAddIn.csproj" -c Release -v q -p:Embed=$embed
+done
 echo "built: $OUT"

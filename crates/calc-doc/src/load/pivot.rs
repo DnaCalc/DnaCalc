@@ -24,8 +24,17 @@ fn attrs(e: &XmlElement) -> BTreeMap<String, String> {
     e.attributes
         .iter()
         .filter(|a| a.name.namespace.is_none())
-        .map(|a| (a.name.local.to_string(), a.value.clone()))
+        .map(|a| {
+            let name = a.name.local.to_string();
+            let text = is_text(&name).then(|| String::from_utf16(&super::strings::decode(&a.value)).ok()).flatten();
+            (name, text.unwrap_or_else(|| a.value.clone()))
+        })
         .collect()
+}
+/// The attributes of a PivotTable and its cache that hold a text (ST_Xstring), in which `_x0041_` stands for a character.
+pub(crate) fn is_text(attribute: &str) -> bool {
+    matches!(attribute, "name" | "caption" | "formula" | "tag" | "subtotalCaption" | "dataCaption" | "grandTotalCaption" | "errorCaption"
+        | "missingCaption" | "rowHeaderCaption" | "colHeaderCaption" | "pageStyle" | "pivotTableStyle" | "vacatedStyle" | "propertyName")
 }
 fn rid(e: &XmlElement) -> Option<&str> {
     e.attributes
@@ -267,9 +276,9 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                                     .filter(|id| *id != 0);
                         }
                         (["cacheSource"], "worksheetSource") => {
-                            cache.source_sheet = e.attribute("sheet").map(str::to_owned);
+                            cache.source_sheet = e.attribute("sheet").map(|text| decoded(text, &events)).transpose()?;
                             cache.source_range = e.attribute("ref").map(str::to_owned);
-                            cache.source_name = e.attribute("name").map(str::to_owned);
+                            cache.source_name = e.attribute("name").map(|text| decoded(text, &events)).transpose()?;
                             cache.source_part = rid(&e).map(|id| {
                                 let target = package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items())
                                     .find(|rel| rel.id == id).map(|rel| rel.target.clone());
@@ -1002,7 +1011,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                             items: Vec::new(),
                             sort_measure: None,
                             sort_at: Vec::new(),
-                            date_texts: BTreeMap::new(),
+                            date_texts: Default::default(),
                         }),
                         (["pivotFields", "pivotField", "items"], "item") => {
                             if e.attribute("f")
@@ -1023,7 +1032,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                                     missing: matches!(e.attribute("m"), Some("1" | "true")),
                                     calculated: matches!(e.attribute("f"), Some("1" | "true")),
                                     collapsed: matches!(e.attribute("sd"), Some("0" | "false")),
-                                    caption: e.attribute("n").map(String::from),
+                                    caption: e.attribute("n").map(|text| decoded(text, &events)).transpose()?,
                                 });
                             }
                         }
@@ -1300,9 +1309,10 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
     let area = location.ok_or_else(|| events.invalid("The pivot has no saved location"))?;
     // A pivot with fields whose location is one cell is the file Excel writes for a pivot that took its top-left
     // cell for lack of room (m7-names col-*): its output cell holds an error.
-    // With report filters alone it is one cell too, but an empty one (dc-2y7n7).
-    let collapsed = area.cell_count() == 1
-        && !(row_fields.is_empty() && column_fields.is_empty() && data_fields.is_empty());
+    // With report filters alone it is one cell too, but an empty one, and it states the size of their block (dc-2y7n7).
+    let filters_alone = row_fields.is_empty() && column_fields.is_empty() && data_fields.is_empty()
+        && !page_fields.is_empty() && location_attrs.contains_key("rowPageCount");
+    let collapsed = area.cell_count() == 1 && !filters_alone;
     Ok(PivotTable {
         name,
         part: part.into(),

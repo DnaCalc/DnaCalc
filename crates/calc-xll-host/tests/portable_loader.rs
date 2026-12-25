@@ -237,16 +237,16 @@ fn a_traced_call_records_its_arguments_callbacks_return_and_refusals() {
     host.close().unwrap();
 }
 
-fn build_caller_addin() -> PathBuf {
+fn build_fixture(name: &str) -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let include = manifest.join("../calc-xll-abi/include");
-    let dir = std::env::temp_dir().join(format!("caller_addin-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let library = dir.join("caller_addin.so");
+    let library = dir.join(format!("{name}.so"));
     let build = Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()))
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-fshort-wchar", "-I"])
         .arg(&include)
-        .arg(manifest.join("tests/fixtures/caller_addin.c"))
+        .arg(manifest.join(format!("tests/fixtures/{name}.c")))
         .arg(include.join("xlcall.c"))
         .arg("-o")
         .arg(&library)
@@ -262,7 +262,7 @@ fn build_caller_addin() -> PathBuf {
 /// ROW() gets there, and the formula has no value. Nothing the callback allocated is left.
 #[test]
 fn xlf_caller_gives_the_calling_cell_and_a_values_only_host_refuses_it() {
-    let library = build_caller_addin();
+    let library = build_fixture("caller_addin");
     let host = XllHost::new(0);
     host.load(&library).unwrap();
     let mut session = book();
@@ -301,5 +301,133 @@ fn an_argument_after_one_the_function_cannot_take_is_not_read() {
     enter(&mut session, 1, 2, "4");
     enter(&mut session, 3, 1, "=DnaPortableAdd(B1,B1)");
     assert_eq!(number(&session, 3, 1), Some(8.0));
+    host.close().unwrap();
+}
+
+fn mapped(library: &std::path::Path) -> bool {
+    let full = std::fs::canonicalize(library).unwrap().to_string_lossy().into_owned();
+    std::fs::read_to_string("/proc/self/maps").unwrap().contains(&full)
+}
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// An add-in that runs an export through xlfCall is called while the host answers it: the
+/// export's own callbacks are answered, and the caller's again after it. A result goes back to
+/// xlAutoFree12 once, also one that can't be read; a counted text of an impossible length is
+/// not read at all.
+#[test]
+fn an_export_run_through_xlf_call_may_call_back_and_gets_its_memory_again() {
+    let library = build_fixture("nested_addin");
+    let host = XllHost::new(0);
+    host.load(&library).unwrap();
+    let run = |name: &str| host.run(name, &[]).map(|value| value.as_number().unwrap());
+    assert_eq!(run("NestedOuter"), Ok(42.0));
+    assert_eq!(run("NestedFreed"), Ok(1.0));
+    assert!(host.diagnostics().is_empty(), "{:?}", host.diagnostics());
+    let refused = |name: &str, because: &str| {
+        let before = host.diagnostics().len();
+        let _ = run(name);
+        let said = host.diagnostics()[before..].join("; ");
+        assert!(said.contains(because), "{name}: {said}");
+    };
+    refused("NestedCallsUnreadable", "99");
+    assert_eq!(run("NestedFreed"), Ok(2.0), "the unreadable result went back too");
+    refused("NestedCallsTooLong", "40000");
+    assert_eq!(run("NestedOuter"), Ok(42.0));
+    assert_eq!(host.live_callback_allocations(), 0);
+    host.close().unwrap();
+}
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// A thread-safe function runs on the host's workers and has no asynchronous handle, so its
+/// add-in leaves memory when it is unloaded and a rebuilt file can be loaded.
+#[test]
+#[cfg(target_os = "linux")]
+fn an_addin_with_thread_safe_functions_leaves_memory_when_it_is_unloaded() {
+    let library = build_addin("unloaded_addin");
+    let nested = build_fixture("nested_addin").with_file_name("nested_thread_safe.so");
+    std::fs::copy(build_fixture("nested_addin"), &nested).unwrap();
+    let host = XllHost::new(0);
+    host.load(&library).unwrap();
+    host.load(&nested).unwrap();
+    let mut session = book();
+    session.set_user_functions(host.functions().unwrap());
+    enter(&mut session, 1, 1, "=NestedSafe(4)");
+    assert_eq!(number(&session, 1, 1), Some(8.0));
+    drop(session);
+    assert!(mapped(&nested));
+    host.unload(&nested).unwrap();
+    assert!(!mapped(&nested));
+    host.close().unwrap();
+}
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// A macro without arguments runs from the queue, and one that still waits when its add-in is
+/// unloaded does not run in the add-in that is loaded next.
+#[test]
+fn queued_macros_take_no_argument_and_go_with_their_addin() {
+    let library = build_fixture("nested_addin").with_file_name("nested_queue.so");
+    std::fs::copy(build_fixture("nested_addin"), &library).unwrap();
+    let name: Vec<u16> = "NestedCommand\0".encode_utf16().collect();
+    // SAFETY: the name is NUL-terminated and lives across the calls.
+    let post = || unsafe { calc_xll_host::post_macro12(name.as_ptr()) };
+    let host = XllHost::new(0);
+    host.load(&library).unwrap();
+    post();
+    assert_eq!(host.run_queued_macros(), Ok(1));
+    assert_eq!(host.run("NestedCommands", &[]).unwrap().as_number(), Some(1.0));
+    post();
+    host.unload(&library).unwrap();
+    host.load(&library).unwrap();
+    assert_eq!(host.run_queued_macros(), Ok(0));
+    host.close().unwrap();
+}
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// A function that one add-in registers from another belongs to the first, and can't be called
+/// once the second is closed.
+#[test]
+fn a_registration_of_another_addins_export_ends_with_that_addin() {
+    let portable = build_addin("lent_addin");
+    let nested = build_fixture("nested_addin").with_file_name("nested_lent.so");
+    std::fs::copy(build_fixture("nested_addin"), &nested).unwrap();
+    let host = XllHost::new(0);
+    host.load(&portable).unwrap();
+    host.load(&nested).unwrap();
+    let path = calc_host::value::ExcelText::from_interop_assignment(&portable.to_string_lossy());
+    host.run("NestedRegisterFrom", &[calc_host::value::CalcValue::text(path)]).unwrap();
+    let lent = |host: &XllHost| {
+        host.registrations().iter().filter(|r| r.module == portable && r.origin == nested && r.use_count > 0).count()
+    };
+    assert_eq!(lent(&host), 1);
+    host.unload(&portable).unwrap();
+    assert_eq!(lent(&host), 0);
+    assert!(host.run("DnaPortableAdd", &[]).is_err());
+    host.close().unwrap();
+}
+
+/// Native-only: runs the system C compiler and dlopens the result.
+/// xlEventRegister: an edit's automatic calculation tells the add-in that it ended; a cancelled
+/// one that it was cancelled, and then that it ended.
+#[test]
+fn an_addin_hears_that_a_calculation_ended_or_was_cancelled() {
+    let library = build_fixture("nested_addin").with_file_name("nested_events.so");
+    std::fs::copy(build_fixture("nested_addin"), &library).unwrap();
+    let host = XllHost::new(0);
+    host.load(&library).unwrap();
+    assert!(host.hears_calculations());
+    let heard = |session: &mut HostSession| {
+        let ended = session.take_calculation_endings();
+        host.tell_calculations(ended.cancelled, ended.completed);
+        host.run("NestedEndings", &[]).unwrap().as_number().unwrap()
+    };
+    let mut session = book();
+    let _ = session.take_calculation_endings();
+    enter(&mut session, 1, 1, "=1+1");
+    assert_eq!(heard(&mut session), 1.0);
+    assert_eq!(heard(&mut session), 1.0, "told once");
+    host.tell_calculations(1, 0);
+    assert_eq!(host.run("NestedEndings", &[]).unwrap().as_number(), Some(101.0));
+    host.unload(&library).unwrap();
+    assert!(!host.hears_calculations());
     host.close().unwrap();
 }

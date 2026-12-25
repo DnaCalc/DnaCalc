@@ -49,6 +49,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut directory = None;
     let mut deployment = None;
     let mut addins = Vec::new();
+    let mut windows_compatibility = false;
     let mut locale = None;
     // Without the option the level is Off and the person may choose Guarded in the page.
     let mut policy = MacroPolicy::default();
@@ -66,6 +67,8 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             "--deployment" => deployment = Some(args.next().ok_or("--deployment needs a file")?),
             "--locale" => locale = Some(args.next().ok_or("--locale needs a culture such as en-US")?),
             "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
+            crate::WINDOWS_COMPATIBILITY if cfg!(windows) => return Err(crate::NOT_ON_WINDOWS.into()),
+            crate::WINDOWS_COMPATIBILITY => windows_compatibility = true,
             SERVE_MACRO_LEVEL_FLAG => {
                 let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
                 let level = MacroSecurity::parse(value)
@@ -89,7 +92,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         }
     };
     let deployment = calc_platform_desktop::deployment::read(deployment.map(Path::new))?;
-    let mut runner = Runner::bind_with_addins(page, port, addins, policy, regional)?;
+    let mut runner = Runner::bind_with_addins(page, port, addins, windows_compatibility, policy, regional)?;
     if let Some(source) = deployment {
         runner.deploy(&source)?;
     }
@@ -145,7 +148,7 @@ struct Policy {
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
-        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?)
+        Self::bind_with_addins(page, port, Vec::new(), false, MacroPolicy::default(), regional_options(None)?)
     }
 
     /// Every window this server starts follows the deployment.
@@ -160,6 +163,7 @@ impl Runner {
         page: Assets,
         port: u16,
         paths: Vec<String>,
+        windows_compatibility: bool,
         policy: MacroPolicy,
         regional: calc_host::HostOptions,
     ) -> Result<Self, String> {
@@ -188,7 +192,7 @@ impl Runner {
                     // The add-ins load before the first workbook.
                     runtime.set_regional_options(&regional);
                     runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
-                    let addins = ApplicationAddins::load(&paths, level, &NO_DOCUMENT)?;
+                    let addins = ApplicationAddins::load_with(&paths, level, windows_compatibility, &NO_DOCUMENT)?;
                     let mut vba = VbaAddins::default();
                     for path in paths.iter().filter(|path| vba_path(path)) {
                         load_vba(&mut vba, path, &calc_host_vba::Placement::new_book_in(&runtime), level, addins.functions(), crate::session::MAX_VBA_STEPS)?;
@@ -619,7 +623,8 @@ fn startup_desk(vba: &VbaAddins, addins: &ApplicationAddins) -> Rc<AddinDesk> {
         desk.set(startup_addin(calc_skin::AddinKind::Vba, addin.key(), calc_skin_host::vba_addin_features(addin)));
     }
     for (kind, path, features) in addins.others() {
-        desk.set(startup_addin(kind, &path, features));
+        let notes = addins.notes().iter().filter(|(file, _)| *file == path).map(|(_, note)| note.clone()).collect();
+        desk.set(calc_skin::AddinSummary { notes, ..startup_addin(kind, &path, features) });
     }
     desk
 }
@@ -637,6 +642,7 @@ fn startup_addin(kind: calc_skin::AddinKind, path: &str, features: calc_skin::Ad
         approval: None,
         error: None,
         notes: Vec::new(),
+        windows_compatibility: None,
     }
 }
 
@@ -971,6 +977,17 @@ impl Owner {
     /// process: each takes the returns it is waiting for and the topics it reads (a workbook
     /// that does not hold a topic's lease ignores it), then calculates on its own tick.
     fn deliver_addin_results(&mut self) {
+        self.addins.tell_calculations(|| {
+            let mut all = calc_host::CalculationEndings::default();
+            for entry in self.conns.values().flat_map(|conn| conn.channels.values()) {
+                if let Entry::Skin(skin, _) = entry {
+                    let ended = skin.host().take_calculation_endings();
+                    all.cancelled += ended.cancelled;
+                    all.completed += ended.completed;
+                }
+            }
+            all
+        });
         let evaluating = self.conns.values().flat_map(|conn| conn.channels.values()).any(|entry| match entry {
             Entry::Skin(skin, _) => skin.host().has_pending_calculation(),
             Entry::Office(_) => false,
@@ -2083,6 +2100,7 @@ End Sub
             Assets::parse(assets::pack(&[("index.html".into(), b"<title>test</title>".to_vec())])).unwrap(),
             0,
             vec![addin.display().to_string()],
+            false,
             MacroPolicy::pinned_for_serve(MacroSecurity::Guarded),
             american(),
         ).unwrap();
@@ -2326,7 +2344,7 @@ End Sub
             b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
         )])).unwrap();
         let runner = Runner::bind_with_addins(
-            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded), american(),
+            page, 0, vec![manifest.display().to_string()], false, MacroPolicy::pinned_for_serve(MacroSecurity::Guarded), american(),
         ).unwrap();
         let policy = &runner.policy;
         let response = http(&runner, &format!("{}office-addins.json", policy.prefix), &policy.authority, "");

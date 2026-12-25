@@ -1,0 +1,465 @@
+//! Changes around a PivotTable that lost cells or showed wrong numbers (review of 25 December 2026, dc-2y7n7). Each case
+//! is a small table made here; the numbers follow from its records.
+
+// Case names are fixed identities of the form `<bead>__<case>`.
+#![allow(non_snake_case)]
+
+use super::pivot_filters::{cell, open};
+use super::pivot_m5::{commit, refresh, saved, set_layout_full};
+use calc_doc_model::{NameScope, SheetEdit, SheetName};
+use calc_doc_model::pivot::{PivotCache, PivotTable};
+use calc_host::value::{CellKey, CoreRef, ExcelText, GridArea, SheetId};
+use calc_host::*;
+
+const ABC: &str = "Key,Val A,10 B,20 C,50";
+const PAGE: &str = "Group,Key,Val X,A,10 Y,B,20 X,C,50";
+
+fn table(book: &HostSession) -> PivotTable {
+    book.host().model().definitions().pivots().tables().next().unwrap().clone()
+}
+fn cache(book: &HostSession) -> &PivotCache {
+    &book.host().model().definitions().pivots().caches.caches[&table(book).cache_id]
+}
+fn at(sheet: SheetId, row: u32, column: u32) -> CellKey {
+    CellKey::new(sheet, row, column).unwrap()
+}
+fn shown(book: &HostSession, at: CellKey) -> String {
+    let page = project(book.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+    match page.cells()[0].value() {
+        ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => match value.core_ref() {
+            CoreRef::Error(error) => error.excel_spelling().into(),
+            _ => cell(book, at),
+        },
+        ProjectedValue::Empty => String::new(),
+        other => format!("{other:?}"),
+    }
+}
+/// The cells of an area by rows, as `A|10 / B|20`.
+fn cells(book: &HostSession, area: GridArea) -> String {
+    (area.first().row()..=area.last().row()).map(|row| {
+        (area.first().column()..=area.last().column()).map(|column| shown(book, at(area.sheet(), row, column))).collect::<Vec<_>>().join("|")
+    }).collect::<Vec<_>>().join(" / ")
+}
+/// The rows of the first PivotTable under its first line.
+fn body(book: &HostSession) -> String {
+    cells(book, table(book).area).split_once(" / ").map_or_else(String::new, |(_, body)| body.into())
+}
+fn run(book: &mut HostSession, intent: SkinIntent) {
+    let done = book.dispatch(intent);
+    assert!(done.accepted(), "{done:?}");
+    while book.has_unfinished_calculation() {
+        book.advance_calculation();
+    }
+}
+fn enter(book: &mut HostSession, at: CellKey, text: &str) {
+    run(book, SkinIntent::EnterCell { at, text: text.into() });
+}
+fn again(book: &mut HostSession) -> HostSession {
+    let mut book = open(&saved(book));
+    run(&mut book, SkinIntent::Recalculate);
+    book
+}
+/// What the last change made, with undo, redo, saving and opening, and a refresh.
+fn holds(book: &mut HostSession, look: impl Fn(&HostSession) -> String, before: &str, after: &str) {
+    assert_eq!(look(book), after);
+    run(book, SkinIntent::Undo);
+    assert_eq!(look(book), before, "undone");
+    run(book, SkinIntent::Redo);
+    assert_eq!(look(book), after, "done again");
+    let mut book = again(book);
+    assert_eq!(look(&book), after, "opened again");
+    refresh(&mut book).unwrap();
+    assert_eq!(look(&book), after, "refreshed");
+}
+/// Records from A60 of the first worksheet, a line for each record.
+fn records(book: &mut HostSession, sheet: SheetId, lines: &str) -> GridArea {
+    let first = at(sheet, 60, 1);
+    let mut last = first;
+    for (row, line) in lines.split(' ').enumerate() {
+        for (column, text) in line.split(',').enumerate() {
+            last = at(sheet, 60 + row as u32, 1 + column as u32);
+            if !text.is_empty() {
+                enter(book, last, text);
+            }
+        }
+    }
+    GridArea::new(first, last).unwrap()
+}
+/// A PivotTable at A3 of a new worksheet that sums up the last column in these ways, and the worksheet of its records.
+fn made(lines: &str, rows: &[u32], columns: &[u32], pages: &[u32], ways: &[&str]) -> (HostSession, SheetId) {
+    let mut book = open(include_bytes!("fixtures/pivot/filters/plain.xlsx"));
+    let area = table(&book).area;
+    run(&mut book, SkinIntent::Edit { edits: vec![CellEdit::Clear { area }] });
+    let source = records(&mut book, area.sheet(), lines);
+    let fields = PivotFields {
+        rows: rows.to_vec(),
+        columns: columns.to_vec(),
+        values: ways.iter().map(|way| (source.last().column() - 1, (*way).into())).collect(),
+        pages: pages.to_vec(),
+    };
+    let edits = book.prepare_pivot_on_new_sheet(source, area.sheet(), &fields).unwrap().edits;
+    commit(&mut book, edits);
+    (book, area.sheet())
+}
+fn arrow(book: &HostSession, field: usize) -> CellKey {
+    pivot_arrows(book.host(), table(book).area.sheet()).into_iter().find(|arrow| arrow.fields.contains(&field)).unwrap().at
+}
+fn tick(book: &mut HostSession, field: usize, items: &[usize]) {
+    let edits = prepare_pivot_filter(book.host(), arrow(book, field), field, items).unwrap().unwrap();
+    commit(book, edits);
+}
+fn rule(book: &mut HostSession, field: usize, rule: PivotRule) {
+    let edits = prepare_pivot_rule(book.host(), arrow(book, field), field, Some(rule)).unwrap().unwrap();
+    commit(book, edits);
+}
+fn top(items: &str) -> PivotRule {
+    PivotRule::Top { measure: 0, by: PivotTop::Items, smallest: false, amount: items.into() }
+}
+fn equals(text: &str) -> PivotRule {
+    PivotRule::Label(PivotCondition { test: PivotTest::Equal, operand: text.into(), upper: None, whole_days: false })
+}
+fn show(book: &mut HostSession, measure: u32, kind: PivotShowAs, item: Option<u32>) {
+    let change = PivotValueChange { show: Some((kind, Some(0), item.map(PivotBaseItem::Item))), ..Default::default() };
+    let edits = prepare_pivot_value(book.host(), table(book).area.first(), measure, &change).unwrap();
+    commit(book, edits);
+}
+fn edit_axis(book: &mut HostSession, sheet: SheetId, axis: Axis, change: AxisChange, first: u32, count: u32) -> bool {
+    book.dispatch(SkinIntent::EditAxis(AxisEdit::new(sheet, axis, change, first, count).unwrap())).accepted()
+}
+fn move_to(book: &mut HostSession, destination: &str) -> bool {
+    let table = table(book);
+    book.dispatch(SkinIntent::Command(WorkbookCommand::PivotMove {
+        sheet: table.area.sheet(), revision: book.host().revision().get(), part: table.part, destination: destination.into(),
+    })).accepted()
+}
+
+/// The left table loses both fields; the frame that stands for it would take in a cell of the person's.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_refresh_that_empties_a_table_leaves_the_cells_beside_it() {
+    let mut book = open(include_bytes!("fixtures/pivot/ww11-shared-cache/before.xlsx"));
+    let source = book.host().sheets().iter().find(|sheet| sheet.name().text().to_string_lossy() == "Source").unwrap().id();
+    let own = at(table(&book).area.sheet(), 15, 3);
+    enter(&mut book, own, "mine");
+    for column in [4, 1] {
+        assert!(edit_axis(&mut book, source, Axis::Columns, AxisChange::Delete, column, 1));
+    }
+    refresh(&mut book).unwrap();
+    let look = |book: &HostSession| format!("{} {} {}", shown(book, own), shown(book, table(book).area.first()), table(book).collapsed);
+    assert_eq!(look(&book), "mine #SPILL! true");
+    let mut opened = again(&mut book);
+    assert_eq!(look(&opened), "mine #SPILL! true");
+    // The empty frame appears when there is room.
+    enter(&mut opened, own, "");
+    assert_eq!((table(&opened).collapsed, table(&opened).area.row_count()), (false, 18));
+    run(&mut book, SkinIntent::Undo);
+    assert_eq!(shown(&book, own), "mine");
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__no_row_comes_between_a_table_and_its_report_filters() {
+    let (mut book, _) = made(PAGE, &[1], &[], &[0], &["sum"]);
+    let sheet = table(&book).area.sheet();
+    enter(&mut book, at(sheet, 2, 2), "mine");
+    let look = |book: &HostSession| cells(book, GridArea::new(at(sheet, 1, 1), at(sheet, 5, 2)).unwrap());
+    let before = look(&book);
+    for row in [2, 3, 4] {
+        assert!(!edit_axis(&mut book, sheet, Axis::Rows, AxisChange::Insert, row, 1), "{row}");
+        assert_eq!(look(&book), before);
+    }
+    // The table alone can't go, the table with its filters can.
+    assert!(!edit_axis(&mut book, sheet, Axis::Rows, AxisChange::Delete, 3, 5));
+    assert!(edit_axis(&mut book, sheet, Axis::Rows, AxisChange::Insert, 1, 1));
+    assert_eq!(arrow(&book, 0), at(sheet, 2, 2));
+    assert_eq!(shown(&book, at(sheet, 2, 2)), "(All)");
+    assert!(edit_axis(&mut book, sheet, Axis::Rows, AxisChange::Delete, 2, 8));
+    assert_eq!(book.host().model().definitions().pivots().tables().count(), 0);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__the_numbers_of_a_table_move_with_its_rows() {
+    let (mut book, _) = made(ABC, &[0], &[], &[], &["sum"]);
+    let sheet = table(&book).area.sheet();
+    enter(&mut book, at(sheet, 1, 5), "=B7+1");
+    let look = |book: &HostSession| cells(book, GridArea::new(at(sheet, 3, 1), at(sheet, 8, 2)).unwrap());
+    let before = "Row Labels|Sum of Val / A|10 / B|20 / C|50 / Grand Total|80 / |";
+    let after = "| / Row Labels|Sum of Val / A|10 / B|20 / C|50 / Grand Total|80";
+    assert!(edit_axis(&mut book, sheet, Axis::Rows, AxisChange::Insert, 2, 1));
+    assert_eq!(shown(&book, at(sheet, 1, 5)), "81");
+    let look_at = |book: &HostSession| {
+        let sheet = table(book).area.sheet();
+        cells(book, GridArea::new(at(sheet, 3, 1), at(sheet, 8, 2)).unwrap())
+    };
+    assert_eq!(look(&book), after);
+    holds(&mut book, look_at, before, after);
+    // A formula reads the cells where they stand now.
+    enter(&mut book, at(sheet, 1, 6), "=B8+B3");
+    assert_eq!(shown(&book, at(sheet, 1, 6)), "80");
+    assert!(edit_axis(&mut book, sheet, Axis::Columns, AxisChange::Insert, 1, 2));
+    assert_eq!(shown(&book, at(sheet, 8, 4)), "80");
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__nothing_of_a_deleted_table_stays() {
+    let (mut book, _) = made(ABC, &[0], &[], &[], &["sum"]);
+    let sheet = table(&book).area.sheet();
+    assert!(edit_axis(&mut book, sheet, Axis::Rows, AxisChange::Delete, 3, 5));
+    let look = |book: &HostSession| cells(book, GridArea::new(at(sheet, 3, 1), at(sheet, 7, 2)).unwrap());
+    assert_eq!(look(&book), "| / | / | / | / |");
+    enter(&mut book, at(sheet, 4, 2), "123");
+    enter(&mut book, at(sheet, 1, 6), "=B4+1");
+    assert_eq!((shown(&book, at(sheet, 4, 2)), shown(&book, at(sheet, 1, 6))), ("123".into(), "124".into()));
+    for _ in 0..3 {
+        run(&mut book, SkinIntent::Undo);
+    }
+    assert_eq!(look(&book), "Row Labels|Sum of Val / A|10 / B|20 / C|50 / Grand Total|80");
+}
+
+/// The first cell of a table without room holds #SPILL!, so a value there would be lost with it.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_table_does_not_move_onto_a_filled_cell() {
+    let (mut book, _) = made(ABC, &[0], &[], &[], &["sum"]);
+    let sheet = table(&book).area.sheet();
+    enter(&mut book, at(sheet, 10, 4), "mine");
+    assert!(!move_to(&mut book, "D10"));
+    assert_eq!((shown(&book, at(sheet, 10, 4)), table(&book).area.first()), ("mine".into(), at(sheet, 3, 1)));
+    // Beside the first cell it stays, and the table has no room.
+    assert!(move_to(&mut book, "D9"));
+    assert_eq!((shown(&book, at(sheet, 10, 4)), shown(&book, at(sheet, 9, 4))), ("mine".into(), "#SPILL!".into()));
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__each_value_column_has_its_own_calculation() {
+    for (kind, second) in [
+        (PivotShowAs::RankDescending, ["3", "2", "1", ""]),
+        (PivotShowAs::PercentOfRunningTotal, ["0.125", "0.375", "1", ""]),
+        (PivotShowAs::PercentOfParentRow, ["0.125", "0.25", "0.625", "1"]),
+        (PivotShowAs::RunningTotal, ["10", "30", "80", ""]),
+        (PivotShowAs::PercentOfTotal, ["0.125", "0.25", "0.625", "1"]),
+    ] {
+        let (mut book, _) = made(ABC, &[0], &[], &[], &["sum", "sum"]);
+        let rows = |second: [&str; 4]| {
+            ["A|10", "B|20", "C|50", "Grand Total|80"].iter().zip(second).map(|(first, second)| format!("{first}|{second}"))
+                .collect::<Vec<_>>().join(" / ")
+        };
+        show(&mut book, 1, kind, None);
+        holds(&mut book, body, &rows(["10", "20", "50", "80"]), &rows(second));
+        // The calculation of the first column stays there too.
+        let (mut book, _) = made(ABC, &[0], &[], &[], &["sum", "sum"]);
+        show(&mut book, 0, kind, None);
+        let first = ["A", "B", "C", "Grand Total"].iter().zip(second).zip(["10", "20", "50", "80"])
+            .map(|((label, first), second)| format!("{label}|{first}|{second}")).collect::<Vec<_>>().join(" / ");
+        assert_eq!(body(&book), first);
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_running_total_follows_its_field_when_the_source_changes() {
+    let (mut book, source) = made("RowKey,ColKey,Val A,X,10 A,Y,20 B,X,50 B,Y,70", &[0], &[1], &[], &["sum"]);
+    show(&mut book, 0, PivotShowAs::RunningTotal, None);
+    let look = |book: &HostSession| body(book).split_once(" / ").unwrap().1.to_owned();
+    let expected = "A|10|20|30 / B|60|90|150 / Grand Total|||";
+    assert_eq!(look(&book), expected);
+    records(&mut book, source, "ColKey,RowKey,Val X,A,10 Y,A,20 X,B,50 Y,B,70");
+    refresh(&mut book).unwrap();
+    holds(&mut book, look, expected, expected);
+    // Without the column of the base field the refresh says so, and nothing changes.
+    enter(&mut book, at(source, 60, 2), "Other");
+    assert!(refresh(&mut book).unwrap_err().contains("compared"));
+    assert_eq!(look(&book), expected);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_value_stays_compared_with_its_item() {
+    let (mut book, _) = made(ABC, &[0], &[], &[], &["sum"]);
+    show(&mut book, 0, PivotShowAs::Difference, Some(0));
+    let sorted = PivotSort::Sorted { descending: true, by: None };
+    let edits = prepare_pivot_sort(book.host(), arrow(&book, 0), 0, sorted).unwrap().unwrap();
+    commit(&mut book, edits);
+    holds(&mut book, body, "A| / B|10 / C|40 / Grand Total|", "C|40 / B|10 / A| / Grand Total|");
+
+    let (mut book, source) = made(ABC, &[0], &[], &[], &["sum"]);
+    show(&mut book, 0, PivotShowAs::Difference, Some(1));
+    enter(&mut book, at(source, 61, 1), "Z");
+    refresh(&mut book).unwrap();
+    holds(&mut book, body, "A|-10 / B| / C|30 / Grand Total|", "B| / C|30 / Z|-10 / Grand Total|");
+
+    let (mut book, _) = made(ABC, &[0], &[], &[], &["sum"]);
+    show(&mut book, 0, PivotShowAs::Difference, Some(1));
+    rule(&mut book, 0, top("2"));
+    holds(&mut book, body, "A|-10 / B| / C|30 / Grand Total|", "B| / C|30 / Grand Total|");
+    // Without the filter the item is still the same one.
+    let edits = prepare_pivot_rule(book.host(), arrow(&book, 0), 0, None).unwrap().unwrap();
+    commit(&mut book, edits);
+    assert_eq!(body(&book), "A|-10 / B| / C|30 / Grand Total|");
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_filter_counts_two_spellings_as_the_one_item_they_are() {
+    let (mut book, _) = made("Key,Val abc,30 ABC,30 DEF,40", &[0], &[], &[], &["sum"]);
+    rule(&mut book, 0, top("1"));
+    holds(&mut book, body, "abc|60 / DEF|40 / Grand Total|100", "abc|60 / Grand Total|60");
+    let value = at(table(&book).area.sheet(), 4, 2);
+    assert_eq!(pivot_detail(book.host(), value).unwrap().rows.len(), 2);
+
+    let (mut book, _) = made("Key,Val abc,10 ABC,90 DEF,40", &[0], &[], &[], &["sum"]);
+    rule(&mut book, 0, equals("DEF"));
+    holds(&mut book, body, "abc|100 / DEF|40 / Grand Total|140", "DEF|40 / Grand Total|40");
+
+    // Under another field, where each spelling has records of its own.
+    let (mut book, _) = made("Group,Key,Val X,abc,10 Y,ABC,90 Y,DEF,40", &[0, 1], &[], &[], &["sum"]);
+    rule(&mut book, 1, equals("abc"));
+    holds(&mut book, body, "X|10 / abc|10 / Y|130 / abc|90 / DEF|40 / Grand Total|140", "X|10 / abc|10 / Y|90 / abc|90 / Grand Total|100");
+
+    // A number and the same number as text are two items.
+    let (mut book, _) = made("Key,Val 5,10 '5,20 7,50", &[0], &[], &[], &["sum"]);
+    rule(&mut book, 0, top("2"));
+    assert_eq!(body(&book), "7|50 / 5|20 / Grand Total|70");
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_named_source_keeps_its_own_name() {
+    let named = |book: &mut HostSession, scope: NameScope, text: String| {
+        commit(book, vec![CellEdit::SetName { name: "Records".into(), scope, formula: Some(text) }]);
+    };
+    let name_of = |book: &HostSession, sheet: SheetId| book.host().model().sheet_by_id(sheet).unwrap().name().text().to_string_lossy();
+    // A name of the output's worksheet for cells of another one.
+    let (mut book, source) = made(ABC, &[0], &[], &[], &["sum"]);
+    let output = table(&book).area.sheet();
+    let (records, own) = (name_of(&book, source), name_of(&book, output));
+    named(&mut book, NameScope::Sheet(output), format!("'{records}'!$A$60:$B$61"));
+    let wanted = PivotRecords::Named { text: format!("'{own}'!Records"), at: at(source, 60, 1) };
+    let edits = prepare_pivot_source(book.host(), table(&book).area.first(), wanted).unwrap();
+    commit(&mut book, edits);
+    assert_eq!((cache(&book).source_sheet.clone(), cache(&book).source_name.clone()), (Some(own), Some("Records".into())));
+    named(&mut book, NameScope::Sheet(output), format!("'{records}'!$A$60:$B$63"));
+    refresh(&mut book).unwrap();
+    holds(&mut book, body, "A|10 / Grand Total|10", "A|10 / B|20 / C|50 / Grand Total|80");
+
+    // The workbook's name, when the output's worksheet later gets one like it.
+    let (mut book, source) = made(ABC, &[0], &[], &[], &["sum"]);
+    let output = table(&book).area.sheet();
+    named(&mut book, NameScope::Workbook, format!("'{records}'!$A$60:$B$63"));
+    let wanted = PivotRecords::Named { text: "Records".into(), at: at(source, 60, 1) };
+    let edits = prepare_pivot_source(book.host(), table(&book).area.first(), wanted).unwrap();
+    commit(&mut book, edits);
+    named(&mut book, NameScope::Sheet(output), format!("'{records}'!$A$60:$B$61"));
+    enter(&mut book, at(source, 61, 2), "15");
+    refresh(&mut book).unwrap();
+    holds(&mut book, body, "A|10 / B|20 / C|50 / Grand Total|80", "A|15 / B|20 / C|50 / Grand Total|85");
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__an_error_stands_in_the_same_totals_without_headers() {
+    let (mut book, _) = made("Key,Val A,10 A,=NA() B,20", &[0], &[], &[], &["sum", "count", "countNums"]);
+    let expected = "A|#N/A|2|1 / B|20|1|1 / Grand Total|#N/A|#N/A|#N/A";
+    let mut settings = pivot_settings(&table(&book));
+    settings.field_headers = false;
+    let edits = prepare_pivot_settings(book.host(), table(&book).area.first(), &settings).unwrap();
+    commit(&mut book, edits);
+    holds(&mut book, body, expected, expected);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__getpivotdata_reads_a_date_after_opening() {
+    let mut book = open(include_bytes!("fixtures/pivot/filters/mixed-dates-rows.xlsx"));
+    refresh(&mut book).unwrap();
+    let place = at(table(&book).area.sheet(), 60, 12);
+    enter(&mut book, place, "=GETPIVOTDATA(\"Sum of N\",$A$3,\"When\",\"12/18/2026\")");
+    assert_eq!(shown(&book, place), "33");
+    assert_eq!(shown(&again(&mut book), place), "33");
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_text_like_an_escape_survives_saving() {
+    let (mut book, _) = made(ABC, &[0], &[], &[], &["sum"]);
+    let label = at(table(&book).area.sheet(), 4, 1);
+    enter(&mut book, label, "_x0041_");
+    rule(&mut book, 0, equals("_x0041_"));
+    let look = |book: &HostSession| format!("{} {}", body(book), table(book).fields[0].items[0].caption.as_deref().unwrap_or_default());
+    holds(&mut book, look, "_x0041_|10 / B|20 / C|50 / Grand Total|80 _x0041_", "_x0041_|10 / Grand Total|10 _x0041_");
+
+    let (mut book, source) = made(ABC, &[0], &[], &[], &["sum"]);
+    let name = SheetName::new(ExcelText::from_interop_assignment("_x0041_")).unwrap();
+    run(&mut book, SkinIntent::Edit { edits: vec![CellEdit::Sheet(SheetEdit::Rename { sheet: source, name })] });
+    enter(&mut book, at(source, 61, 2), "100");
+    let mut opened = again(&mut book);
+    refresh(&mut opened).unwrap();
+    assert_eq!(body(&opened), "A|100 / B|20 / C|50 / Grand Total|170");
+
+    // The captions of the options window.
+    let mut settings = pivot_settings(&table(&book));
+    settings.empty = Some("_x0042_".into());
+    let edits = prepare_pivot_settings(book.host(), table(&book).area.first(), &settings).unwrap();
+    commit(&mut book, edits);
+    assert_eq!(pivot_settings(&table(&again(&mut book))).empty.as_deref(), Some("_x0042_"));
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__a_report_filter_leaves_nothing_above_a_table_without_room() {
+    let (mut book, _) = made(PAGE, &[1], &[], &[0], &["sum"]);
+    tick(&mut book, 0, &[1]);
+    let look = |book: &HostSession| {
+        let sheet = table(book).area.sheet();
+        cells(book, GridArea::new(at(sheet, 1, 1), at(sheet, 7, 2)).unwrap())
+    };
+    let below = at(table(&book).area.sheet(), 6, 1);
+    enter(&mut book, below, "mine");
+    let chosen = look(&book);
+    assert!(chosen.starts_with("Group|Y / | / Row Labels|Sum of Val / B|20 / Grand Total|20 / mine|"), "{chosen}");
+    tick(&mut book, 0, &[0, 1]);
+    let blocked = "| / | / #SPILL!| / | / | / mine| / |";
+    assert_eq!(look(&book), blocked);
+    run(&mut book, SkinIntent::Undo);
+    assert_eq!(look(&book), chosen);
+    run(&mut book, SkinIntent::Redo);
+    assert_eq!(look(&book), blocked);
+    let mut opened = again(&mut book);
+    assert_eq!(look(&opened), blocked);
+    for book in [&mut book, &mut opened] {
+        let below = at(table(book).area.sheet(), 6, 1);
+        enter(book, below, "");
+        assert_eq!(look(book), "Group|(All) / | / Row Labels|Sum of Val / A|10 / B|20 / C|50 / Grand Total|80");
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__an_empty_frame_without_room_comes_back_after_opening() {
+    let (mut book, _) = made(ABC, &[0], &[], &[], &["sum"]);
+    let below = at(table(&book).area.sheet(), 12, 1);
+    enter(&mut book, below, "mine");
+    set_layout_full(&mut book, vec![], vec![], vec![], Some(vec![])).unwrap();
+    let mut opened = again(&mut book);
+    for book in [&mut book, &mut opened] {
+        let first = table(book).area.first();
+        assert_eq!((shown(book, first), table(book).collapsed), ("#SPILL!".into(), true));
+        enter(book, at(first.sheet(), 12, 1), "");
+        assert_eq!((shown(book, first), table(book).collapsed), (String::new(), false));
+        assert_eq!(table(book).area, GridArea::new(first, at(first.sheet(), 20, 3)).unwrap());
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_2y7n7__numbers_with_a_blank_are_numbers() {
+    let (mut book, _) = made("Key,Val A,10 B, C,20", &[0], &[], &[], &["sum"]);
+    assert!(pivot_field_is_numeric(cache(&book), 1));
+    let opened = again(&mut book);
+    assert!(pivot_field_is_numeric(cache(&opened), 1));
+    let (book, _) = made("Key,Val A,10 B,x C,20", &[0], &[], &[], &["sum"]);
+    assert!(!pivot_field_is_numeric(cache(&book), 1));
+}

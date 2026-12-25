@@ -302,9 +302,32 @@ fn criterion_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue
     })
 }
 
-/// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter.
+/// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter. A table sorts the rows that
+/// stay visible once more, as it was sorted last.
 pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
-    prepare_filter_at(host, at, FilterChange::Reapply, "reapply")
+    let mut edits = prepare_filter_at(host, at, FilterChange::Reapply, "reapply")?;
+    let tables = host.model().definitions().tables();
+    let Some((table, filter)) = tables
+        .iter()
+        .filter(|table| table.area.contains(at))
+        .find_map(|table| Some((table, table.filter.as_ref()?)))
+    else {
+        return Ok(edits);
+    };
+    let filtered = edits
+        .iter()
+        .find_map(|edit| match edit {
+            CellEdit::Tables(tables) => tables.iter().find(|own| own.part == table.part)?.filter.as_ref(),
+            _ => None,
+        })
+        .unwrap_or(filter)
+        .filtered_rows
+        .clone();
+    let mut sorted = crate::actions::prepare_sort_again(host, table, &filtered)?;
+    // The sort leaves the tables' definitions as they are, but for a sort it remembers, which stays the same here.
+    sorted.retain(|edit| !matches!(edit, CellEdit::Tables(_)));
+    edits.extend(sorted);
+    Ok(edits)
 }
 
 /// Prepares Clear for the table that holds `at`, or else for the worksheet's AutoFilter: the criteria go, the
@@ -671,6 +694,31 @@ pub(crate) fn prepare_for(
         edits.insert(0, CellEdit::Styles(std::sync::Arc::new(styles)));
     }
     Ok(edits)
+}
+
+/// The filters that lose a condition with the columns that `edits` delete from a sheet: the sheet, the part of the
+/// table that has the filter, and the rows that the other conditions hide.
+pub(crate) fn without_deleted_columns(host: &HostState, edits: &[CellEdit]) -> Result<Vec<(SheetId, Option<String>, BTreeSet<u32>)>, String> {
+    let mut axes = edits.iter().filter_map(|edit| match edit {
+        CellEdit::Axis(edit) => Some(*edit),
+        _ => None,
+    });
+    let (Some(edit), None) = (axes.next(), axes.next()) else { return Ok(Vec::new()) };
+    if edit.axis() != calc_doc_model::Axis::Columns || edit.change() != calc_doc_model::AxisChange::Delete {
+        return Ok(Vec::new());
+    }
+    let gone = edit.first()..=edit.last();
+    let definitions = host.model().definitions();
+    let tables = definitions.tables().iter().filter(|table| table.sheet == edit.sheet())
+        .filter_map(|table| Some((Some(table.part.clone()), table.filter.as_ref()?)));
+    tables.chain(definitions.auto_filter(edit.sheet()).map(|filter| (None, filter)))
+        .filter(|(_, filter)| !filter.unsupported && filter.columns.keys().any(|column| gone.contains(column)))
+        .map(|(part, filter)| {
+            let mut left = filter.clone();
+            left.columns.retain(|column, _| !gone.contains(column));
+            Ok((edit.sheet(), part, apply(host, &left, host.styles(), DetachedReadPolicy::DisplayedValues)?))
+        })
+        .collect()
 }
 
 pub(crate) fn apply(
@@ -1220,6 +1268,13 @@ fn collect_filter_values(
         }
     }
     let mut values: Vec<_> = values.into_iter().collect();
+    // A cell can hold as its text what stands for a date here; the date then gets a text that no other entry has.
+    let typed: BTreeSet<String> = values.iter().filter(|(_, (_, value))| value.date.is_empty()).map(|((_, text), _)| text.clone()).collect();
+    for (_, (_, value)) in values.iter_mut().filter(|(_, (_, value))| !value.date.is_empty()) {
+        while typed.contains(&value.text.to_lowercase()) {
+            value.text.push(' ');
+        }
+    }
     // A day without times is listed whole.
     for (_, (_, value)) in &mut values {
         if value.date.get(..3).is_some_and(|day| !timed.iter().any(|timed| timed == day)) {

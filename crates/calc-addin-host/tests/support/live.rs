@@ -48,7 +48,7 @@ impl Live {
         };
         let mut addins = AddinHost::new(&document).unwrap();
         addins
-            .load(library)
+            .load_compatibly(library)
             .unwrap_or_else(|e| panic!("{e}: {:?}", addins.native().diagnostics()));
         let rtd = addins.enable_rtd().unwrap();
         let sets = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

@@ -587,12 +587,6 @@ pub fn replace_edits(
         }
         // `+A1` stays text here, unlike when it is typed, and a Text cell takes numbers.
         let (input, format) = crate::entry::program_entry(&text, &environment).map_err(|e| e.to_string())?;
-        if let Err(failure) = host.check_entry(at, input.as_ref()) {
-            return Err(format!(
-                "{}: {failure}. Enter this cell individually to choose a validation decision; nothing changed",
-                label
-            ));
-        }
         let edit = match input {
             Some(input) => CellEdit::Set { at, input },
             None => CellEdit::Clear {
@@ -605,6 +599,21 @@ pub fn replace_edits(
             edits: vec![edit],
             route: crate::entry_format::EntryRoute::Replaced,
         });
+    }
+    let entries: Vec<_> = typed
+        .iter()
+        .flat_map(|entry| &entry.edits)
+        .filter_map(|edit| match edit {
+            CellEdit::Set { at, input } => Some((*at, Some(input))),
+            CellEdit::Clear { area } => Some((area.first(), None)),
+            _ => None,
+        })
+        .collect();
+    if let Some((at, failure)) = host.check_entries(&entries, &[]).into_iter().next() {
+        return Err(format!(
+            "{}: {failure}. Enter this cell individually to choose a validation decision; nothing changed",
+            cell_label(host, at)
+        ));
     }
     let formats = crate::entry_format::prepare(host, &typed)?;
     Ok(typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect())

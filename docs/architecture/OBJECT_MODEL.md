@@ -377,6 +377,34 @@ reuses them); the default column width and row height follow the workbook's own 
 workbook anchors differently from the Aptos Narrow one Excel recorded (72 pixel columns, 14.25 pt
 rows); `a:rPr lang` is `en-US` where the recorded machine wrote `en-ZA`.
 
+## 10b. Who owns an object (dc-3zb90)
+
+`calc_host::automation::ownership` answers `Application`, `Creator` and `Parent` for every Excel and Office class that has
+a member of its own in the workbook profile and had none of these. It registers last, so a class that a later change
+starts to model gets them without a line of its own; a new kind of object needs its place in `report_parent` or
+`owned_parent`, and refuses until it has one.
+
+Excel 16.0 build 20625 answered for 317 objects on 25 Dec 2026 (dc-3zb90). `Creator` is always 1480803660 and `Application`
+always Excel's. `Parent` has no single rule: most members of a collection belong to the collection's owner, but `SortField`,
+`TableStyle`, `IconSet`, `Error` and `CustomXMLPart` belong to the collection, a `Series` to its `ChartGroup`, a `DataLabel`
+to its `Point`, and a cell's `Hyperlinks` to the worksheet. So ask Excel for each new kind of object. Two differences are
+known: Excel gives the object that something was reached from, so a conditional format rule asked from one cell gives that
+cell (here, the cells the rule applies to), and the font of `Characters` or `DisplayFormat` gives that object (here, the
+range). `Parent` of `Series` and `DataLabel` is refused until `ChartGroup` and `Point` exist.
+
+`Shape.ConnectorFormat` is Excel's own interface since 25 Dec 2026 ({0002443E-0000-0000-C000-000000000046}, `BeginConnect`
+1750). Before that the descriptor had only Office's of the same name, which has other DISPIDs.
+
+## 10c. Custom XML parts (dc-3zb90)
+
+`calc_host::automation::custom_xml` answers `Workbook.CustomXMLParts`: the parts, their nodes and their prefixes. A part is
+known by its ID (`itemProps`), a node by its number in the part's `calc_xml::XmlTree`. A change is written at once to
+`HostState::custom_xml_parts`, marks the workbook unsaved and is not undone by Undo; the save writes only the parts that
+differ (`calc_doc::save::custom_xml_parts`). DNA Calc's own items (`urn:dnacalc:`) are not listed. Refused: schemas and
+validation (`SchemaCollection`, `Errors`), `Load` from a file, changing the three built-in parts, and the
+events. Compared with Excel's 54 answers of
+25 Dec 2026; a part that is added without XML and never loaded is not saved, which is a guess.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

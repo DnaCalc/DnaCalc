@@ -31,7 +31,7 @@
 //! ```
 //!
 //! `vt` is the VARIANT type the value would have crossing COM, and the value rule is the COM
-//! transport's: empty, null, the integer and floating kinds, text, logicals and the eight worksheet
+//! transport's: empty, null, the integer and floating kinds, dates as their serial number, text, logicals and the eight worksheet
 //! errors are values; an array is `#N/A`; any other kind is a type mismatch. A sink's `status` is
 //! non-zero for a RefreshData column whose topic ID is not a 32-bit integer.
 use crate::{RtdConnection, RtdConnector, RtdLease, RtdProvider, RtdService, TopicKey};
@@ -162,6 +162,8 @@ struct Server {
     retired: BTreeSet<i32>,
     refresh: Option<u64>,
     heartbeat: u64,
+    /// It will answer no more, and that was reported.
+    ended: bool,
     stop_attempted: bool,
     stop_error: Option<i32>,
 }
@@ -174,15 +176,75 @@ impl Server {
             retired: BTreeSet::new(),
             refresh: None,
             heartbeat: now(),
+            ended: false,
             stop_attempted: false,
             stop_error: None,
         }
+    }
+    fn poll(
+        &mut self,
+        now: u64,
+        throttle: u64,
+        publish: &mut impl FnMut(i32, &CalcValue) -> Result<(), i32>,
+    ) -> Result<(), i32> {
+        if !self.notices.is_alive() {
+            self.ended = true;
+            return Err(CO_E_OBJNOTCONNECTED);
+        }
+        let heartbeat = self.notices.heartbeat_interval();
+        let last = self
+            .notices
+            .notified
+            .load(Ordering::Acquire)
+            .max(self.heartbeat);
+        if heartbeat > 0 && now.saturating_sub(last) >= heartbeat as u64 {
+            self.heartbeat = now;
+            if self.object.heartbeat()? <= 0 {
+                self.ended = true;
+                return Err(CO_E_OBJNOTCONNECTED);
+            }
+        }
+        if self
+            .refresh
+            .is_some_and(|at| now.saturating_sub(at) < throttle)
+            || !self.notices.take_dirty()
+        {
+            return Ok(());
+        }
+        let result = self.object.refresh_data();
+        self.refresh = Some(now);
+        let columns = match result {
+            Ok(columns) => columns,
+            // Excel (rtd1 D, 2026-12-10): a RefreshData that fails turns every cell of that
+            // server to #N/A, whichever topic failed; the topics stay connected (no
+            // DisconnectData, no ServerTerminate) and the next UpdateNotify refreshes again,
+            // giving values back only to the topics it returns. Other servers are untouched.
+            Err(_) => {
+                let na = CalcValue::error(calc_value::WorksheetErrorCode::NA);
+                for &topic in &self.topics {
+                    publish(topic, &na)?;
+                }
+                return Ok(());
+            }
+        };
+        for column in columns {
+            let (topic, value) = column?;
+            if !self.topics.contains(&topic) {
+                if self.retired.contains(&topic) {
+                    continue;
+                }
+                return Err(E_INVALIDARG);
+            }
+            publish(topic, &value?)?;
+        }
+        Ok(())
     }
     fn stop(&mut self) -> Result<(), i32> {
         if self.stop_attempted {
             return self.stop_error.map_or(Ok(()), Err);
         }
         self.stop_attempted = true;
+        self.ended = true;
         self.notices.disconnect();
         let mut first = None;
         for topic in &self.topics {
@@ -240,7 +302,12 @@ impl RtdServers {
         Ok(())
     }
     fn server(&mut self, progid: &str) -> Result<&mut Server, i32> {
-        if !self.servers.contains_key(progid) {
+        if let Some(server) = self.servers.get(progid) {
+            // It is here only because it did not stop: it is not started a second time.
+            if server.stop_attempted {
+                return Err(server.stop_error.unwrap_or(CO_E_OBJNOTCONNECTED));
+            }
+        } else {
             if progid.is_empty() || progid.contains(['\\', '/']) {
                 return Err(E_INVALIDARG);
             }
@@ -249,9 +316,8 @@ impl RtdServers {
             let result = server.object.server_start(&notices);
             if !matches!(result, Ok(started) if started > 0) {
                 let failure = result.err().unwrap_or(E_FAIL);
-                if let Err(error) = server.stop() {
-                    self.close_error = Some(error);
-                    self.closed = true;
+                if server.stop().is_err() {
+                    // Kept, so that its add-in stays loaded. `close` reports the error.
                     self.servers.insert(progid.into(), server);
                 }
                 return Err(failure);
@@ -275,97 +341,64 @@ impl RtdServers {
             return Err(E_INVALIDARG);
         }
         let server = self.server(progid)?;
-        let initial = server.object.connect_data(topic, strings)?;
-        server.topics.insert(topic);
-        match initial {
-            Ok(value) => {
+        let error = match server.object.connect_data(topic, strings) {
+            Ok(Ok(value)) => {
+                server.topics.insert(topic);
                 self.topics.insert(topic, progid.into());
-                Ok(value)
+                return Ok(value);
             }
-            Err(error) => {
+            Ok(Err(error)) => {
                 let _ = server.object.disconnect_data(topic);
-                server.topics.remove(&topic);
                 server.retired.insert(topic);
-                Err(error)
+                error
             }
+            Err(error) => error,
+        };
+        // No topic will ever end this server when its first one failed.
+        if server.topics.is_empty() && server.stop().is_ok() {
+            self.servers.remove(progid);
         }
+        Err(error)
     }
+    /// Read what changed at every server. A server that fails is reported after the others
+    /// were read, and one that ended (`Disconnect`, or a missed heartbeat) only once: its
+    /// topics keep their last values.
     pub fn poll(
         &mut self,
         mut publish: impl FnMut(i32, &CalcValue) -> Result<(), i32>,
     ) -> Result<(), i32> {
         self.check()?;
         let now = now();
+        let mut first = None;
         for server in self.servers.values_mut() {
-            if !server.notices.is_alive() {
-                return Err(CO_E_OBJNOTCONNECTED);
-            }
-            let heartbeat = server.notices.heartbeat_interval();
-            let last = server
-                .notices
-                .notified
-                .load(Ordering::Acquire)
-                .max(server.heartbeat);
-            if heartbeat > 0 && now.saturating_sub(last) >= heartbeat as u64 {
-                let alive = server.object.heartbeat()?;
-                server.heartbeat = now;
-                if alive <= 0 {
-                    return Err(CO_E_OBJNOTCONNECTED);
-                }
-            }
-            if server
-                .refresh
-                .is_some_and(|at| now.saturating_sub(at) < self.throttle)
-                || !server.notices.take_dirty()
+            if !server.ended
+                && let Err(error) = server.poll(now, self.throttle, &mut publish)
             {
-                continue;
-            }
-            let result = server.object.refresh_data();
-            server.refresh = Some(now);
-            let columns = match result {
-                Ok(columns) => columns,
-                // Excel (rtd1 D, 2026-12-10): a RefreshData that fails turns every cell of that
-                // server to #N/A, whichever topic failed; the topics stay connected (no
-                // DisconnectData, no ServerTerminate) and the next UpdateNotify refreshes again,
-                // giving values back only to the topics it returns. Other servers are untouched.
-                Err(_) => {
-                    let na = CalcValue::error(calc_value::WorksheetErrorCode::NA);
-                    for &topic in &server.topics {
-                        publish(topic, &na)?;
-                    }
-                    continue;
-                }
-            };
-            for column in columns {
-                let (topic, value) = column?;
-                if !server.topics.contains(&topic) {
-                    if server.retired.contains(&topic) {
-                        continue;
-                    }
-                    return Err(E_INVALIDARG);
-                }
-                publish(topic, &value?)?;
+                first.get_or_insert(error);
             }
         }
-        Ok(())
+        first.map_or(Ok(()), Err)
     }
+    /// Disconnect a topic, and stop its server when it was the last one. The topic is gone also
+    /// when the server fails at that; the error says so once, and the other servers go on.
     pub fn disconnect(&mut self, topic: i32) -> Result<(), i32> {
         self.check()?;
-        let key = self.topics.get(&topic).cloned().ok_or(E_INVALIDARG)?;
+        let key = self.topics.remove(&topic).ok_or(E_INVALIDARG)?;
         let server = self.servers.get_mut(&key).unwrap();
-        server.object.disconnect_data(topic)?;
+        let mut first = server.object.disconnect_data(topic).err();
         server.topics.remove(&topic);
         server.retired.insert(topic);
-        self.topics.remove(&topic);
         if server.topics.is_empty() {
-            if let Err(error) = server.stop() {
-                self.closed = true;
-                self.close_error = Some(error);
-                return Err(error);
+            match server.stop() {
+                Ok(()) => {
+                    self.servers.remove(&key);
+                }
+                Err(error) => {
+                    first.get_or_insert(error);
+                }
             }
-            self.servers.remove(&key);
         }
-        Ok(())
+        first.map_or(Ok(()), Err)
     }
     pub fn close(&mut self) -> Result<(), i32> {
         if std::thread::current().id() != self.owner {
@@ -381,9 +414,9 @@ impl RtdServers {
                 first.get_or_insert(error);
             }
         }
+        self.servers.retain(|_, server| server.stop_error.is_some());
         if first.is_none() {
             self.topics.clear();
-            self.servers.clear();
         }
         self.close_error = first;
         first.map_or(Ok(()), Err)
@@ -560,13 +593,17 @@ impl RtdClient {
         // Retire unused native transports at the next owner turn. An immediate
         // formula replacement can first connect its next topic. An idle owner
         // still disconnects completed generators before polling their servers.
-        if retire_unused {
-            Self::disconnect_inactive(&mut state, &mut servers)?;
-        }
+        let retired = if retire_unused {
+            Self::disconnect_inactive(&mut state, &mut servers)
+        } else {
+            Ok(())
+        };
         let result = servers.poll(|id, value| match publish(&mut state, id, value) {
             0 => Ok(()),
             code => Err(code),
         });
+        // The values that did arrive stay queued for the next poll.
+        retired?;
         checked(result.err().unwrap_or(0), "refresh")?;
         if let Some(why) = state.failure.take() {
             return Err(why);
@@ -598,15 +635,14 @@ impl RtdClient {
             .servers
             .try_borrow_mut()
             .map_err(|_| "dc-snz.23: reentrant RTD replacement completion")?;
+        let mut first = Ok(());
         let mut index = 0;
         while index < state.pending_disconnects.len() {
             let pending = &state.pending_disconnects[index];
             if pending.caller == caller {
                 let transport = pending.topic.transport;
-                checked(
-                    servers.disconnect(transport).err().unwrap_or(0),
-                    "replacement disconnect",
-                )?;
+                let ended = servers.disconnect(transport).err().unwrap_or(0);
+                first = first.and(checked(ended, "replacement disconnect"));
                 state.pending_disconnects.remove(index);
             } else {
                 index += 1;
@@ -621,7 +657,7 @@ impl RtdClient {
             .flat_map(|call| call.inputs.iter().copied())
             .collect();
         state.renewed_inputs.retain(|old, _| retained.contains(old));
-        Ok(())
+        first
     }
     /// Retire logical inputs after the edit commits. Finish the replacement after its
     /// evaluation attempt ends, so a new native topic can connect before the old one leaves.
@@ -753,20 +789,16 @@ impl RtdClient {
                     .then_some(id)
             })
             .collect();
+        let mut first = Ok(());
         for id in ids {
-            checked(
-                servers
-                    .disconnect(state.topics[&id].transport)
-                    .err()
-                    .unwrap_or(0),
-                "disconnect",
-            )?;
+            let ended = servers.disconnect(state.topics[&id].transport).err().unwrap_or(0);
+            first = first.and(checked(ended, "disconnect"));
             let topic = state.topics.get_mut(&id).unwrap();
             topic.connected = false;
             let transport = topic.transport;
             state.transports.remove(&transport);
         }
-        Ok(())
+        first
     }
 }
 impl std::fmt::Debug for RtdClient {
@@ -820,7 +852,7 @@ impl RtdService for RtdClient {
     fn has_live_servers(&self, module: usize) -> bool {
         let its = |server: &Server| server.object.module().is_none_or(|own| own == module);
         self.state.borrow().close_failure.is_some()
-            || self.servers.try_borrow().is_ok_and(|servers| servers.servers.values().any(its))
+            || self.servers.try_borrow().map_or(true, |servers| servers.servers.values().any(its))
     }
     fn end_calls(&self, providers: &BTreeSet<RtdProvider>) -> Result<(), String> {
         let mut state =
@@ -1149,6 +1181,8 @@ pub unsafe fn rtd_value(value: &RtdValue) -> Result<CalcValue, i32> {
         11 => Ok(CalcValue::logical(value.number != 0.0)),
         // I2, I4, R4, R8, I1, UI1, UI2, UI4, INT, UINT
         2 | 3 | 4 | 5 | 16 | 17 | 18 | 19 | 22 | 23 => number(value.number),
+        // DATE: the worksheet's own serial number. Published add-ins answer with .NET's DateTime.
+        7 => number(value.number),
         8 => {
             let length = usize::try_from(value.length).map_err(|_| E_INVALIDARG)?;
             let units = if length == 0 {
@@ -1230,9 +1264,9 @@ struct XllServer {
     module: std::rc::Rc<crate::native::Module>,
     handle: i64,
     entries: Entries,
-    /// The events table the add-in keeps from ServerStart, and the notices behind it. Both are
-    /// leaked on purpose: an add-in thread may still ring after ServerTerminate.
-    events: Option<&'static Events>,
+    /// Another add-in answers from the same export, of a library they share. Which of them the
+    /// server belongs to can't be seen, so all of them stay while it runs.
+    shared: bool,
 }
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -1242,13 +1276,13 @@ impl RtdServerSource for XllServers {
         let state = self.state.upgrade().ok_or(CO_E_OBJNOTCONNECTED)?;
         let modules = state.borrow().modules.clone();
         let name = wide(progid);
-        for module in modules {
-            let Ok(create) = module.address("DnaCalcRtdCreate") else {
+        for module in &modules {
+            let Ok(address) = module.address("DnaCalcRtdCreate") else {
                 continue;
             };
             // ubs:ignore -- the module doc's fixed ABI; the export comes from the leased module.
             let create: unsafe extern "C" fn(*const u16) -> i64 =
-                unsafe { std::mem::transmute(create) };
+                unsafe { std::mem::transmute(address) };
             let handle = unsafe { create(name.as_ptr()) };
             if handle == 0 {
                 continue;
@@ -1265,11 +1299,16 @@ impl RtdServerSource for XllServers {
                     terminate: std::mem::transmute::<usize, _>(entry("DnaCalcRtdServerTerminate")?),
                 }
             };
+            let shared = modules
+                .iter()
+                .filter(|other| other.address("DnaCalcRtdCreate") == Ok(address))
+                .count()
+                > 1;
             return Ok(Box::new(XllServer {
-                module,
+                module: module.clone(),
                 handle,
                 entries,
-                events: None,
+                shared,
             }));
         }
         Err(REGDB_E_CLASSNOTREG)
@@ -1298,9 +1337,12 @@ fn hresult(code: i32) -> Result<(), i32> {
 }
 impl RtdServerObject for XllServer {
     fn module(&self) -> Option<usize> {
-        Some(self.module.handle as usize)
+        (!self.shared).then_some(self.module.handle as usize)
     }
     fn server_start(&mut self, notices: &Arc<RtdNotices>) -> Result<i32, i32> {
+        // An add-in thread may still ring after ServerTerminate. So the table and the notices are
+        // leaked on purpose, and the module with that thread's code stays until the process ends.
+        self.module.async_issued.set(true);
         let events: &'static Events = Box::leak(Box::new(Events {
             context: Arc::into_raw(notices.clone()),
             update_notify: events_update_notify,
@@ -1308,7 +1350,6 @@ impl RtdServerObject for XllServer {
             set_heartbeat_interval: events_set_heartbeat_interval,
             disconnect: events_disconnect,
         }));
-        self.events = Some(events);
         let mut started = 0;
         hresult(unsafe { (self.entries.start)(self.handle, events, &mut started) })?;
         Ok(started)

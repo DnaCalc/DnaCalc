@@ -4002,7 +4002,7 @@ fn format_cells_sizes_calculated_numbers_together_with_the_format() {
         while host.advance() {}
     };
     operator.commit(batch(1, vec![
-        enter(key(1), "=1234.5"), enter(key(2), "=45322"), enter(key(3), "=\"123456789012\""),
+        enter(key(1), "=1234.5"), enter(key(2), "=45322+J1"), enter(key(3), "=\"123456789012\""),
     ])).unwrap();
     while host.advance() {}
     let original = widths();
@@ -4036,9 +4036,13 @@ fn format_cells_sizes_calculated_numbers_together_with_the_format() {
     host.with_session(SelectionCause::Open, |session| {
         assert!(session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
     });
-    operator.commit(batch(8, vec![enter(key(2), "=1")])).unwrap();
+    operator.commit(batch(8, vec![enter(key(10), "1")])).unwrap();
     format(9, 2, "0.000000000000000");
     assert_eq!(widths(), before_manual, "a stale formula result must not drive resizing");
+    // Excel calculates a formula as it is entered, under manual calculation too, so its result is not stale.
+    operator.commit(batch(10, vec![enter(key(2), "=1")])).unwrap();
+    format(11, 2, "0.0000000000000000");
+    assert_ne!(widths(), before_manual, "a formula just entered has its result");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -12034,6 +12038,93 @@ fn dc_p1ef1_5__a_table_takes_in_the_rows_and_columns_pasted_beside_it() {
     send(&host, 1, vec![pasted(20, 3, "mine"), pasted(14, 5, "mine")]);
     send(&host, 2, vec![pasted(13, 1, "a"), pasted(14, 1, "b")]);
     assert_eq!(end(&host), (12, 8));
+}
+
+/// A paste that starts in a table and passes its last row never writes over the cells below it: they go down, or the
+/// paste is refused with nothing changed. A paste of formats alone moves and takes in nothing, and one over the total
+/// row leaves the table alone when tables don't grow by themselves.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1__a_paste_past_the_end_of_a_table_loses_no_cell() {
+    use calc_skin::{TableEdit, TableOption};
+    // What is special, where the three copied cells go, and the table's end and column A from row 2 after it.
+    for (special, to, expected) in [
+        ("", 3, Some((5, "x 100 200 300 mine"))),
+        ("edge", 3, None),
+        ("filtered", 3, None),
+        ("empty", 2, Some((4, "100 200 300 mine "))),
+        ("formats", 3, Some((3, "x y mine  "))),
+        ("formats", 4, Some((3, "x y mine  "))),
+        ("total", 4, Some((4, "x y 100 200 300"))),
+    ] {
+        let (host, sheet) = workbook();
+        let operator = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let area = |top, left, bottom, right| Area(at(top, left), at(bottom, right));
+        let sequence = std::cell::Cell::new(0);
+        let send = |changes: Vec<Change>| {
+            sequence.set(sequence.get() + 1);
+            let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+            let mut request = batch(sequence.get(), changes);
+            (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+            let done = operator.commit(request);
+            while host.advance() {}
+            done
+        };
+        let put = |row, column, text: &str| enter(at(row, column), text);
+        let below = if special == "empty" { 3 } else { 4 };
+        send(vec![put(1, 1, "Item"), put(1, 2, "Amount"), put(2, 1, "x"), put(2, 2, "5"), put(3, 1, "y"), put(3, 2, "9"),
+            put(1, 5, "100"), put(2, 5, "200"), put(3, 5, "300")]).unwrap();
+        send(vec![Change::Model(ModelChange::CreateTable { selected: area(1, 1, 3, 2), headers: true, style: None })]).unwrap();
+        let mut part = PastePart::All;
+        match special {
+            "edge" => { send(vec![put(1_048_576, 2, "limit")]).unwrap(); }
+            "empty" => { send(vec![Change::Model(ModelChange::ShiftTable { selected: area(2, 1, 3, 1), shift: calc_skin::TableShift::DeleteRows })]).unwrap(); }
+            "formats" => {
+                part = PastePart::Formats;
+                let format = Box::new(CellFormatting { bold: Some(true), ..Default::default() });
+                send(vec![Change::Model(ModelChange::FormatCells { areas: vec![area(1, 5, 3, 5)], format })]).unwrap();
+            }
+            "total" => {
+                send(vec![Change::Model(ModelChange::ChangeTable { at: at(2, 1), change: TableEdit::Set { option: TableOption::TotalRow, on: true } })]).unwrap();
+            }
+            _ => {}
+        }
+        operator.run(Operation::SetTableTyping(calc_skin::TableTyping { grow: false, fill: true })).unwrap();
+        if special != "total" {
+            // Typed under the table without joining it.
+            send(vec![put(below, 1, "mine")]).unwrap();
+            operator.run(Operation::SetTableTyping(calc_skin::TableTyping { grow: true, fill: true })).unwrap();
+        }
+        if special == "filtered" {
+            send(vec![Change::Model(ModelChange::FilterColumn {
+                at: at(1, 1),
+                filter: ColumnFilter::Custom { and: true, conditions: vec![FilterCondition { test: FilterTest::Equal, value: "y".into() }] },
+            })]).unwrap();
+        }
+        let state = || host.with_session(SelectionCause::Open, |session| {
+            let model = session.host().model();
+            let id = session.host().sheets()[0].id();
+            let texts: Vec<String> = (2..=6).map(|row| {
+                calc_host::search::entry_text(model.cell(calc_host::value::CellKey::new(id, row, 1).unwrap()))
+            }).collect();
+            (model.definitions().tables()[0].area.last().row(), texts.join(" "))
+        });
+        let before = state();
+        let workbook = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+        operator.run(Operation::CopyCells { workbook, copy: 1, from: area(1, 5, 3, 5) }).unwrap();
+        let contents = PasteContents::Special { part, transpose: false, skip_blanks: false, arithmetic: None };
+        let pasted = send(vec![Change::Model(ModelChange::PasteCopied { copy: 1, to: area(to, 1, to + 2, 1), contents })]);
+        match expected {
+            Some((end, texts)) => {
+                pasted.unwrap_or_else(|refusal| panic!("{special}: {refusal:?}"));
+                assert_eq!(state(), (end, texts.to_owned()), "{special} at {to}");
+                operator.run(Operation::Undo).unwrap();
+            }
+            None => assert!(matches!(&pasted, Err(Refusal::Excel { reason }) if reason.contains("can't make room")), "{special}: {pasted:?}"),
+        }
+        assert_eq!(state(), before, "{special} at {to}, as it was");
+    }
 }
 
 /// The 69 pastes and fills that Excel 16.0.20625 answered on 25 December 2026 (tests/fixtures/table-paste.tsv): the

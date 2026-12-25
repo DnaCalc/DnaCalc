@@ -96,6 +96,7 @@ fn prepare_shift(
     let rules = match table {
         Some(_) => shifted_rules(host, area, down, insert, from_after)?,
         None if model.definitions().all_conditional_rules().any(|(_, rules)| !rules.is_empty())
+            || model.definitions().all_validations().any(|(_, rules)| !rules.is_empty())
             || host.loaded().sheets().iter().any(|s| !s.conditional_formats().is_empty() || !s.validations().is_empty()) =>
         {
             return Err(NOT_MODELLED.into());
@@ -482,6 +483,15 @@ fn shifted_objects(
         let mut changed = false;
         for chart in &mut charts {
             let made = chart.made;
+            // The stored text of a chart from the file still means the cells before the rows or columns moved.
+            let stored = !made && !host.axis_edits.is_empty();
+            if stored {
+                for formula in host.current_chart(on, chart).into_owned().formulas_mut() {
+                    if shifted(formula)?.is_some() {
+                        return refuse("a chart shows them after rows or columns were inserted or deleted; save and reopen first");
+                    }
+                }
+            }
             if on == sheet {
                 let edit_as = chart.edit_as.clone();
                 let anchor = if made {
@@ -497,11 +507,7 @@ fn shifted_objects(
             }
             for formula in chart.formulas_mut() {
                 known.insert(formula.clone());
-                if let Some(text) = shifted(formula)? {
-                    // The stored text of a chart from the file still means the cells before the rows or columns moved.
-                    if !made && !host.axis_edits.is_empty() {
-                        return refuse("a chart shows them after rows or columns were inserted or deleted; save and reopen first");
-                    }
+                if let Some(text) = if stored { None } else { shifted(formula)? } {
                     *formula = text;
                     changed = true;
                 }
@@ -535,6 +541,12 @@ fn shifted_objects(
     let review = host.sheet_review(sheet);
     if !review.unsupported.is_empty() && review.links.iter().map(|link| link.area).chain(review.notes.iter().map(|note| GridArea::cell(note.at))).any(|at| intersects(at, tail)) {
         return refuse("links or notes among them can't be read in full");
+    }
+    // A note or a link stands on its cell also where that is empty.
+    if insert && review.links.iter().map(|link| link.area.last()).chain(review.notes.iter().map(|note| note.at))
+        .any(|at| tail.contains(at) && edit.cell(at).is_none())
+    {
+        return Err("The insertion would push a note or a link past the worksheet edge".into());
     }
     if review.links.iter().any(|link| intersects(link.area, tail)) {
         let mut links = Vec::with_capacity(review.links.len());
@@ -651,6 +663,74 @@ fn shifted_area(source: GridArea, area: GridArea, down: bool, insert: bool, from
     pieces
 }
 
+/// Whether a rule's `texts` at `from` say what `own` say at `to`.
+fn agree(texts: &[String], from: CellKey, own: &[String], to: CellKey, relocated: &impl Fn(&str, CellKey, CellKey) -> Result<String, String>) -> Result<bool, String> {
+    for (text, own) in texts.iter().zip(own) {
+        if relocated(text, from, to)? != *own {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Where the cell that stands at `at` after the shift of `area` stood before it, and where that one stands now. A new
+/// cell is like the one before it, or after it with `from_after`.
+fn stood_at(at: CellKey, area: GridArea, down: bool, insert: bool, from_after: bool) -> (CellKey, CellKey) {
+    let (line, across) = if down { (at.row(), at.column()) } else { (at.column(), at.row()) };
+    let (edge, end, sides) = if down {
+        (area.first().row(), area.last().row(), area.first().column()..=area.last().column())
+    } else {
+        (area.first().column(), area.last().column(), area.first().row()..=area.last().row())
+    };
+    if at.sheet() != area.sheet() || line < edge || !sides.contains(&across) {
+        return (at, at);
+    }
+    let count = end - edge + 1;
+    let key = |line: u32| if down { CellKey::new(at.sheet(), line, across) } else { CellKey::new(at.sheet(), across, line) }.unwrap_or(at);
+    match insert {
+        true if line > end => (key(line - count), at),
+        true if from_after || edge == 1 => (key(edge), key(end + 1)),
+        true => (key(edge - 1), key(edge - 1)),
+        false => (key(line + count), at),
+    }
+}
+
+/// `piece`, an area after the shift of `area`, in parts of which every cell goes the same way and has its references on
+/// the same side of the shift: `ends` says how far these are from the cell, in rows and in columns. In order of rows.
+fn parts_of_piece(piece: GridArea, area: GridArea, down: bool, insert: bool, ends: &(BTreeSet<i64>, BTreeSet<i64>)) -> Vec<GridArea> {
+    let (along, across) = if down { (&ends.0, &ends.1) } else { (&ends.1, &ends.0) };
+    let line = |at: CellKey| i64::from(if down { at.row() } else { at.column() });
+    let side = |at: CellKey| i64::from(if down { at.column() } else { at.row() });
+    let (edge, end) = (line(area.first()), line(area.last()));
+    let count = end - edge + 1;
+    let own_sheet = piece.sheet() == area.sheet();
+    // Lines before the shift at which a cell, or one of its references, comes to the edge or past the deleted ones.
+    let mut lines: BTreeSet<i64> = along.iter().flat_map(|far| [edge - far, end + 1 - far]).collect();
+    let mut sides: BTreeSet<i64> = across.iter().flat_map(|far| [side(area.first()) - far, side(area.last()) + 1 - far]).collect();
+    if own_sheet {
+        // A line stands in one place for the cells that move and in another for those beside them.
+        let moved: Vec<i64> = lines.iter().filter(|&&at| at >= edge).map(|at| if insert { at + count } else { (at - count).max(edge) }).collect();
+        lines.extend(moved);
+        lines.extend([edge, end + 1]);
+        sides.extend([side(area.first()), side(area.last()) + 1]);
+    }
+    let cuts = |cuts: BTreeSet<i64>, from: i64, to: i64| -> Vec<(u32, u32)> {
+        let mut starts = vec![from];
+        starts.extend(cuts.into_iter().filter(|at| *at > from && *at <= to));
+        starts.iter().enumerate()
+            .map(|(index, start)| (*start as u32, starts.get(index + 1).map_or(to, |next| next - 1) as u32))
+            .collect()
+    };
+    let lines = cuts(lines, line(piece.first()), line(piece.last()));
+    let sides = cuts(sides, side(piece.first()), side(piece.last()));
+    let (rows, columns) = if down { (lines, sides) } else { (sides, lines) };
+    let cell = |row, column| CellKey::new(piece.sheet(), row, column).expect("a cell of the piece");
+    rows.iter()
+        .flat_map(|&(top, bottom)| columns.iter().map(move |&(left, right)| (top, left, bottom, right)))
+        .map(|(top, left, bottom, right)| GridArea::new(cell(top, left), cell(bottom, right)).expect("a part of the piece"))
+        .collect()
+}
+
 /// The data validation and conditional formats of every worksheet after the shift. A rule whose cells no longer agree
 /// on one text becomes several, so that each cell keeps its condition.
 fn shifted_rules(host: &HostState, area: GridArea, down: bool, insert: bool, from_after: bool) -> Result<Vec<CellEdit>, String> {
@@ -673,25 +753,75 @@ fn shifted_rules(host: &HostState, area: GridArea, down: bool, insert: bool, fro
         } else {
             areas.iter().map(|&area| Piece { was: area.first(), now: area.first(), area }).collect()
         };
-        let mut out: Vec<(Vec<GridArea>, Vec<String>)> = Vec::new();
+        // The texts of the cell that stands at `was` before the shift and at `now` after it, as they read at `at`.
+        let texts_at = |was: CellKey, now: CellKey, at: CellKey| texts.iter().map(|text| {
+            let text = relocated(text, origin, was)?;
+            let rewritten = calc_engine::shift_formula(model, &text, was, area, down, insert, false).map_err(str::to_owned)?;
+            let text = rewritten.map_or(text, |text| text.trim_start_matches('=').to_owned());
+            relocated(&text, now, at)
+        }).collect::<Result<Vec<String>, String>>();
+        let mut ends = (BTreeSet::new(), BTreeSet::new());
+        for text in texts {
+            let (rows, columns) = calc_engine::relative_ends(model, text, origin, area.sheet());
+            ends.0.extend(rows);
+            ends.1.extend(columns);
+        }
+        let mut split: Vec<(GridArea, Vec<String>)> = Vec::new();
         for piece in pieces {
-            let own = texts.iter().map(|text| {
-                let text = relocated(text, origin, piece.was)?;
-                let rewritten = calc_engine::shift_formula(model, &text, piece.was, area, down, insert, false).map_err(str::to_owned)?;
-                let text = rewritten.map_or(text, |text| text.trim_start_matches('=').to_owned());
-                relocated(&text, piece.now, piece.area.first())
-            }).collect::<Result<Vec<String>, String>>()?;
+            let parts = if ends.0.is_empty() && ends.1.is_empty() { vec![piece.area] } else { parts_of_piece(piece.area, area, down, insert, &ends) };
+            if let [whole] = &parts[..] {
+                split.push((*whole, texts_at(piece.was, piece.now, whole.first())?));
+                continue;
+            }
+            // The parts in one row that keep one text are one again, and so are rows of parts that match.
+            let mut rows: Vec<Vec<(GridArea, Vec<String>)>> = Vec::new();
+            for part in parts {
+                let at = part.first();
+                let (was, now) = stood_at(at, area, down, insert, from_after && sheet == area.sheet());
+                let own = texts_at(was, now, at)?;
+                match rows.last_mut().filter(|row| row[0].0.first().row() == at.row()) {
+                    Some(row) => {
+                        let (left, held) = row.last_mut().expect("a part");
+                        if agree(held, left.first(), &own, at, &relocated)? {
+                            *left = GridArea::new(left.first(), part.last()).expect("one row of parts");
+                        } else {
+                            row.push((part, own));
+                        }
+                    }
+                    None => rows.push(vec![(part, own)]),
+                }
+            }
+            let mut merged: Vec<Vec<(GridArea, Vec<String>)>> = Vec::new();
+            for row in rows {
+                let above = merged.last_mut().filter(|above| above.len() == row.len());
+                let mut same = above.is_some();
+                if let Some(above) = &above {
+                    for ((over, held), (under, own)) in above.iter().zip(&row) {
+                        same = same && over.first().column() == under.first().column() && over.last().column() == under.last().column()
+                            && agree(held, over.first(), own, under.first(), &relocated)?;
+                    }
+                }
+                match above.filter(|_| same) {
+                    Some(above) => for ((over, _), (under, _)) in above.iter_mut().zip(&row) {
+                        *over = GridArea::new(over.first(), under.last()).expect("one column of parts");
+                    },
+                    None => merged.push(row),
+                }
+            }
+            split.extend(merged.into_iter().flatten());
+        }
+        let mut out: Vec<(Vec<GridArea>, Vec<String>)> = Vec::new();
+        for (part, own) in split {
             let mut same = None;
             for (index, (areas, texts)) in out.iter().enumerate() {
-                let here = texts.iter().map(|text| relocated(text, areas[0].first(), piece.area.first())).collect::<Result<Vec<_>, _>>()?;
-                if here == own {
+                if agree(texts, areas[0].first(), &own, part.first(), &relocated)? {
                     same = Some(index);
                     break;
                 }
             }
             match same {
-                Some(index) => out[index].0.push(piece.area),
-                None => out.push((vec![piece.area], own)),
+                Some(index) => out[index].0.push(part),
+                None => out.push((vec![part], own)),
             }
         }
         Ok(out)

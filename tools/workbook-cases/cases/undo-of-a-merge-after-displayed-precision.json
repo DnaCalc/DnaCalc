@@ -1,0 +1,33 @@
+{
+  "case": "undo-of-a-merge-after-displayed-precision",
+  "description": "The rounding of displayed precision is for good, whatever is undone (finding 3)",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "number-format",
+      "S!A1",
+      "0"
+    ],
+    [
+      "merge",
+      "S!C1:D1"
+    ],
+    [
+      "displayed-precision"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": 1.7,
+          "B1": "=A1*10"
+        }
+      }
+    ]
+  }
+}

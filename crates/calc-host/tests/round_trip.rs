@@ -830,6 +830,9 @@ fn at_(sheet: SheetId, address: &str) -> CellKey {
     at(sheet, address)
 }
 
+#[path = "table_edits.rs"]
+mod table_edits;
+
 fn at(sheet: SheetId, address: &str) -> CellKey {
     let split = address.find(|c: char| c.is_ascii_digit()).unwrap();
     let (letters, digits) = address.split_at(split);
@@ -895,7 +898,7 @@ fn formula(text: &str) -> CellInput {
     )
 }
 
-fn part_text(package: &[u8], name: &str) -> String {
+pub(super) fn part_text(package: &[u8], name: &str) -> String {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package.to_vec()));
     let document = calc_doc::open(source, &OpenPolicy::default()).expect("the saved package opens");
     String::from_utf8(document.package().read_part(name).expect("the part")).unwrap()
@@ -6997,7 +7000,7 @@ pub(super) fn package_with_part_from(blank: &[u8], name: &str, rewrite: impl Fn(
     package_with_parts_from(blank, name, rewrite, &[])
 }
 // The same retained-source fixture adapter also appends parts for relationship admission cases.
-fn package_with_parts_from(
+pub(super) fn package_with_parts_from(
     blank: &[u8],
     name: &str,
     rewrite: impl Fn(&str) -> String,
@@ -13075,7 +13078,7 @@ fn names_rename_and_scope_history_retain_imported_duplicate_origins_and_attribut
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn names_rename_rewrites_conditional_sources_and_refuses_unowned_validation_sources() {
+fn names_rename_rewrites_conditional_and_validation_sources() {
     use calc_doc_model::NameScope;
     for validation in [false, true] {
         let named = package_with_names(r#"<definedName name="Rate">2</definedName>"#);
@@ -13103,35 +13106,15 @@ fn names_rename_rewrites_conditional_sources_and_refuses_unowned_validation_sour
             name: "YieldRate".into(),
             formula: Some(node.definition().formula.clone()),
         };
-        let revision = book.host().revision();
         let result = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Name(edit)));
-        if validation {
-            assert!(!result.accepted());
-            assert_eq!(book.host().revision(), revision);
-            assert!(
-                result
-                    .error
-                    .unwrap()
-                    .to_string()
-                    .contains("data-validation")
-            );
-        } else {
-            assert!(result.accepted(), "{:?}", result.error);
-            assert_eq!(
-                book.host().model().definitions().conditional_rules(sheet)[0].formulas,
-                vec!["YieldRate>1"]
-            );
-            let mut saved = Vec::new();
-            book.save(&SavePolicy::default(), &mut saved).unwrap();
-            assert_eq!(
-                session(&saved)
-                    .host()
-                    .model()
-                    .definitions()
-                    .conditional_rules(sheet)[0]
-                    .formulas,
-                vec!["YieldRate>1"]
-            );
+        assert!(result.accepted(), "{:?}", result.error);
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        for book in [book, session(&saved)] {
+            let definitions = book.host().model().definitions();
+            assert_eq!(definitions.conditional_rules(sheet)[0].formulas, vec!["YieldRate>1"]);
+            let list = definitions.validations(sheet).first().map(|rule| rule.formula1.as_deref());
+            assert_eq!(list, validation.then_some(Some("YieldRate")));
         }
     }
 }
@@ -24013,12 +23996,8 @@ fn dc_971p_41__imported_custom_totals_and_linked_tables_keep_their_source() {
         }
     }
 }
-/// A table that a query fills takes rows and columns as any other, and the query's part and its hidden name follow:
-/// an added column is a field without data, a removed one a deleted field (ECMA-376 18.12.2 to 18.12.6).
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
-    use calc_host::TableChange as T;
+/// A workbook whose table of two columns and rows is filled by a query, with the table's part and its column names.
+fn query_table_package() -> (Vec<u8>, String, Vec<String>) {
     let mut book = session(&calc_host::blank_package());
     let (_, part) = create_test_table(&mut book);
     let mut saved = Vec::new();
@@ -24047,6 +24026,15 @@ fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
         |xml| xml.replace("</sheets>", &format!("</sheets><definedNames><definedName name=\"External_Data_1\" localSheetId=\"0\" hidden=\"1\">{sheet}!$A$1:$B$3</definedName></definedNames>")),
         &[(rels.as_str(), related.as_bytes()), ("xl/queryTables/queryTable1.xml", query.as_bytes())],
     );
+    (bytes, part, names)
+}
+/// A table that a query fills takes rows and columns as any other, and the query's part and its hidden name follow:
+/// an added column is a field without data, a removed one a deleted field (ECMA-376 18.12.2 to 18.12.6).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
+    use calc_host::TableChange as T;
+    let (bytes, part, names) = query_table_package();
     let mut book = session(&bytes);
     let s = book.host().sheets()[0].id();
     let range = |book: &HostSession| {
@@ -34840,6 +34828,52 @@ fn skin_anchor_edits_share_history_and_move_with_workbook_rows() {
     assert!(session.host().model().view_part().anchor(id).is_none());
     assert!(session.dispatch(SkinIntent::Redo).accepted());
     assert_eq!(location(&session).unwrap().first(), cell(4, 2));
+}
+
+/// Items an add-in keeps are saved, changed and deleted beside DNA Calc's own (dc-3zb90).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn custom_xml_parts_are_added_changed_and_deleted_in_the_file() {
+    const NS: &str = "urn:dnacalc:views:v1";
+    let ours = format!(r#"<d:dnaViews xmlns:d="{NS}" version="1"/>"#).into_bytes();
+    let blank = open(&calc_host::blank_package());
+    let snapshot = blank
+        .loaded()
+        .snapshot(&blank.model().pin())
+        .with_custom_xml(vec![calc_doc::CustomXmlItem {
+            namespace: NS.to_owned(),
+            content: ours.clone(),
+        }]);
+    let mut bytes = Vec::new();
+    calc_doc::write(
+        calc_doc::prepare_save(&snapshot, &SavePolicy::default()).unwrap(),
+        &mut bytes,
+    )
+    .unwrap();
+    let part = |id: u8, content: &str| calc_doc::CustomXmlPart {
+        id: format!("{{00000000-0000-4000-8000-0000000000{id:02}}}"),
+        content: content.as_bytes().to_vec(),
+        schemas: vec![format!("urn:addin:{id}")],
+    };
+    let saved = |bytes: &[u8], parts: Vec<calc_doc::CustomXmlPart>| {
+        let mut workbook = session(bytes);
+        workbook.set_custom_xml_parts(parts.clone());
+        let mut saved = Vec::new();
+        workbook.save(&SavePolicy::default(), &mut saved).unwrap();
+        let reopened = open(&saved);
+        assert_eq!(reopened.loaded().custom_xml_parts().unwrap(), parts);
+        assert_eq!(reopened.loaded().custom_xml(NS).unwrap()[0].1, ours);
+        saved
+    };
+    let two = saved(&bytes, vec![part(1, "<a  k='1'/>"), part(2, "<b/>")]);
+    let changed = saved(&two, vec![part(1, "<a  k='1'/>"), part(2, "<b>new</b>")]);
+    let one = saved(&changed, vec![part(2, "<b>new</b>")]);
+    let other = saved(&one, vec![part(3, "<c/>"), part(2, "<b>new</b>")].into_iter().rev().collect());
+    let none = saved(&other, Vec::new());
+    let package = open(&none);
+    let left = package.loaded().custom_xml_parts().unwrap();
+    assert!(left.is_empty());
+    assert_eq!(none.len(), saved(&bytes, Vec::new()).len());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

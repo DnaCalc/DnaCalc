@@ -9121,7 +9121,11 @@ fn evaluate_unstamped(
         let named = instance
             .areas()
             .iter()
-            .any(|area| area.is_ok_and(|area| area.contains(cell)));
+            .any(|area| area.is_ok_and(|area| area.contains(cell)))
+            && state
+                .node(node)
+                .and_then(|record| record.prerequisites())
+                .is_some_and(|placed| placed_holds(instance, placed, GridArea::cell(cell)));
         let formula_cell = matches!(inputs.cell(cell), Some(CellInput::Formula(_)));
         if named
             && formula_cell
@@ -9507,6 +9511,23 @@ impl Footprint {
     }
 }
 
+/// Whether the graph's edges from the placed references of a formula, its prerequisites `placed`, bring it every
+/// change in `area`.
+///
+/// A reference the formula takes only its own row of (`Sales[@Qty]`) has that row alone as its edge
+/// ([`prerequisites`]), so its whole column says nothing: `SUM(B2:Sales[@Qty])` reads the cells in between too.
+fn placed_holds(instance: &FormulaInstance, placed: &[Prerequisite], area: GridArea) -> bool {
+    if placed.iter().any(|prerequisite| prerequisite.contains_area(area)) {
+        return true;
+    }
+    let mut held = instance.areas().iter().enumerate().filter(|(_, placed)| {
+        placed.is_ok_and(|placed| placed.contains(area.first()) && placed.contains(area.last()))
+    });
+    let Some((first, _)) = held.next() else { return false };
+    let own_row = instance.plan().own_row_references();
+    !own_row.contains(&first) || held.any(|(index, _)| !own_row.contains(&index))
+}
+
 /// The areas an evaluation read that none of the formula's placed references holds, each once,
 /// as prerequisites.
 fn dynamic_prerequisites(
@@ -9522,18 +9543,8 @@ fn dynamic_prerequisites(
     let mut out: Vec<Prerequisite> = Vec::new();
     let mut found: HashSet<Prerequisite> = HashSet::new();
     for &area in footprint {
-        // Most reads are of a placed reference's own area, found first (dc-dxm).
-        let held = instance.areas().iter().any(|placed| *placed == Ok(area))
-            || placed
-                .iter()
-                .any(|prerequisite| prerequisite.contains_area(area))
-            || instance.areas().iter().any(|placed| {
-                placed.is_ok_and(|placed| {
-                    placed.contains(area.first()) && placed.contains(area.last())
-                })
-            });
         let prerequisite = area_prerequisite(area);
-        if !held && found.insert(prerequisite) {
+        if !placed_holds(instance, placed, area) && found.insert(prerequisite) {
             out.push(prerequisite);
         }
     }

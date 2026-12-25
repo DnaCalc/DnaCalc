@@ -40,6 +40,8 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     if !cache.calculated_items.is_empty() {
         return Err(bad("Filtering a PivotTable with calculated items is not modelled"));
     }
+    let folded = one_spelling(table, cache);
+    let cache = folded.as_ref().unwrap_or(cache);
     let full = render::layout(&plain, cache)?;
     let snapshot = cache.snapshot.as_ref().ok_or_else(|| bad("No explicit source refresh has run"))?;
     // A field that has just come onto its axis has its items from this layout.
@@ -68,6 +70,45 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     Ok(empty)
 }
 
+/// The cache with one spelling of each text on the axes of `table`, that of the first record, as the table shows them: "abc"
+/// and "ABC" are one item. `None` when it has no text in two spellings.
+pub(super) fn one_spelling(table: &PivotTable, cache: &PivotCache) -> Option<PivotCache> {
+    let snapshot = cache.snapshot.as_deref()?;
+    let mut spellings = BTreeMap::<usize, BTreeMap<u32, u32>>::new();
+    for field in axis_fields(&table.row_fields).chain(axis_fields(&table.column_fields)) {
+        let Some(source) = cache.fields.get(field).filter(|source| source.group.is_none()) else { continue };
+        let mut texts: Vec<_> = (0..).zip(&source.items).filter(|(_, item)| matches!(item, PivotItem::Text(_))).collect();
+        texts.sort_by(|a, b| records::compare(a.1, b.1).unwrap_or(Ordering::Equal));
+        let same = texts.chunk_by(|a, b| records::compare(a.1, b.1) == Some(Ordering::Equal)).filter(|same| same.len() > 1);
+        // The spellings by their group, until the records say which one is first.
+        let groups: BTreeMap<u32, usize> = same.enumerate().flat_map(|(group, same)| same.iter().map(move |(item, _)| (*item, group))).collect();
+        if groups.is_empty() {
+            continue;
+        }
+        let mut first = BTreeMap::new();
+        for record in &snapshot.records {
+            if let Some(PivotItem::Index(item)) = record.get(field)
+                && let Some(group) = groups.get(item)
+            {
+                first.entry(*group).or_insert(*item);
+            }
+        }
+        spellings.insert(field, groups.iter().filter_map(|(item, group)| Some((*item, *first.get(group)?))).collect());
+    }
+    if spellings.is_empty() {
+        return None;
+    }
+    let mut snapshot = snapshot.clone();
+    for record in &mut snapshot.records {
+        for (field, spellings) in &spellings {
+            if let PivotItem::Index(item) = &mut record[*field] {
+                *item = spellings.get(item).copied().unwrap_or(*item);
+            }
+        }
+    }
+    Some(PivotCache { snapshot: Some(Arc::new(snapshot)), ..cache.clone() })
+}
+
 /// The layout of the records with a mark. `plain` is the table without its filters and `full` its layout.
 fn left(
     table: &PivotTable,
@@ -91,6 +132,9 @@ fn left(
         });
         kept.fields[field].unused_items.clear();
     }
+    // The item that a value is compared with has another place among those that are left.
+    plain.data_fields.clone_from(&full.table.data_fields);
+    render::keep_bases(&full.table, &mut plain);
     kept.snapshot = Some(Arc::new(left));
     let mut filtered = render::layout(&plain, &kept)?;
 
@@ -117,6 +161,7 @@ fn left(
     filtered.table.row_items = rows;
     filtered.table.col_items = columns;
     filtered.table.fields = full.table.fields.clone();
+    filtered.table.data_fields = full.table.data_fields.clone();
     filtered.table.filters = table.filters.clone();
     Ok(filtered)
 }

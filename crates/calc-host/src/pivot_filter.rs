@@ -353,33 +353,69 @@ pub(crate) fn field_choices(host: &HostState, table: &PivotTable, field: usize, 
 
 /// Writes the date labels of the fields in use as text, for the captions of their subtotals and for GETPIVOTDATA.
 pub(crate) fn write_date_texts(host: &HostState, table: &mut PivotTable, cache: &PivotCache) {
+    date_texts(&DateLook { styles: host.styles(), locale: host.entry_environment().profile, date1904: host.declared_date1904() }, table, cache);
+}
+
+/// What the text of a date depends on.
+struct DateLook<'a> {
+    styles: &'a calc_doc_model::StyleTable,
+    locale: Option<calc_func::locale::FormatProfile>,
+    date1904: bool,
+}
+
+/// The model of an opened workbook with the date labels of its PivotTables, which GETPIVOTDATA reads before any layout.
+pub(crate) fn with_date_texts(model: std::sync::Arc<calc_doc_model::ModelRoot>, locale: Option<calc_func::locale::FormatProfile>, date1904: bool) -> std::sync::Arc<calc_doc_model::ModelRoot> {
+    let pivots = model.definitions().pivots();
+    let dated = |cache: &PivotCache| cache.fields.iter().any(|field| field.items.iter().any(|item| matches!(item, PivotItem::Date(_))));
+    if !pivots.caches.caches.values().any(|cache| dated(cache)) {
+        return model;
+    }
+    let mut state = (**pivots).clone();
+    let look = DateLook { styles: model.definitions().styles(), locale, date1904 };
+    for table in state.sheets.values_mut().flat_map(|sheet| &mut sheet.tables) {
+        if let Some(cache) = pivots.caches.caches.get(&table.cache_id) {
+            date_texts(&look, table, cache);
+        }
+    }
+    model.with_initial_pivots(state)
+}
+
+fn date_texts(look: &DateLook<'_>, table: &mut PivotTable, cache: &PivotCache) {
     let axes: Vec<_> = table.row_fields.iter().chain(&table.column_fields).filter_map(|&field| usize::try_from(field).ok())
         .chain(table.page_fields.iter().map(|page| page.field as usize))
         .filter(|&field| field < table.fields.len() && field < cache.fields.len())
         .collect();
     for field in &mut table.fields {
-        field.date_texts.clear();
+        field.date_texts.0.clear();
     }
     for field in axes {
-        table.fields[field].date_texts = (0..cache.fields[field].items.len() as u32)
-            .filter_map(|item| Some((item, item_date_text(host, table, cache, field, item)?)))
+        table.fields[field].date_texts.0 = (0..cache.fields[field].items.len() as u32)
+            .filter_map(|item| Some((item, item_date_text(look, table, cache, field, item)?)))
             .collect();
     }
 }
 
 /// The text of a date item without a caption of its own, in the number format of its labels.
 fn date_text(host: &HostState, table: &PivotTable, cache: &PivotCache, field: usize, item: &calc_doc_model::pivot::PivotFieldItem) -> Option<String> {
-    item_date_text(host, table, cache, field, item.index.filter(|_| item.caption.is_none())?)
+    let look = DateLook { styles: host.styles(), locale: host.entry_environment().profile, date1904: host.declared_date1904() };
+    item_date_text(&look, table, cache, field, item.index.filter(|_| item.caption.is_none())?)
 }
 
-fn item_date_text(host: &HostState, table: &PivotTable, cache: &PivotCache, field: usize, item: u32) -> Option<String> {
+fn item_date_text(look: &DateLook<'_>, table: &PivotTable, cache: &PivotCache, field: usize, item: u32) -> Option<String> {
     let source = cache.fields.get(field).filter(|source| source.group.is_none())?;
     let serial = source.items.get(item as usize)?.date_serial()?;
     let id = calc_engine::pivot::item_format(table, cache, field, item)?;
-    let code = host.styles().number_formats.iter().find(|format| format.id == id).map(|format| format.code.as_str())
+    let code = look.styles.number_formats.iter().find(|format| format.id == id).map(|format| format.code.as_str())
         .or_else(|| calc_doc_model::builtin_number_format(id))?;
     let value = calc_value::CalcValue::number(serial);
-    crate::automation::WorkbookAutomation::value_in_format(host, &value, Some(code), None).ok()
+    // A session without a regional profile shows numbers as en-US does.
+    let fallback = calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs);
+    let profile = look.locale.as_ref().unwrap_or(&fallback);
+    let system = if look.date1904 { calc_func::locale::DateSystem::System1904 } else { calc_func::locale::DateSystem::System1900 };
+    if code.eq_ignore_ascii_case("general") {
+        return Some(calc_func::general_format(profile, serial));
+    }
+    Some(calc_func::cell_text(profile, system, &value, code).unwrap_or_else(|_| calc_func::general_format(profile, serial)))
 }
 
 /// Numbers or dates where every item is one, apart from a blank.
@@ -607,8 +643,12 @@ pub(crate) fn show_items(
         }
         Ok(())
     })?;
-    // The cell of the report filter, where its arrow is.
-    let arrow = table_arrows(table).into_iter().find(|arrow| page.is_some() && arrow.fields == [field]);
+    // The cell of the report filter, where its arrow is afterwards: a table without room shows no filters.
+    let now = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Pivots(after) => after.tables().find(|now| now.part == table.part),
+        _ => None,
+    });
+    let arrow = now.map(table_arrows).unwrap_or_default().into_iter().find(|arrow| page.is_some() && arrow.fields == [field]);
     if let Some(PivotArrow { at, .. }) = arrow {
         let text = match single {
             Some(only) => choices.items.iter().find(|item| item.0 == only).map(|item| item.1.as_str()).unwrap_or_default(),

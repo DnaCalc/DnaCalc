@@ -63,6 +63,10 @@ public unsafe partial class DnaCalcFunctions : IDisposable
         return Rows(answer).Select(r => new DnaCalcParameterInfo((string)r[0]!, (bool)r[1]!, (bool)r[2]!, (bool)r[3]!)).ToList();
     }
 
+    /// <summary>The handle of a thing of this engine, unless it or the engine is closed.</summary>
+    internal nint Own(nint handle, string what) =>
+        Handle == 0 ? throw new DnaCalcException("the engine is closed") : handle == 0 ? throw new DnaCalcException($"the {what} is closed") : handle;
+
     internal void Check(int status)
     {
         if (status == 4) throw new DnaCalcException("an engine works only on the thread that made it");

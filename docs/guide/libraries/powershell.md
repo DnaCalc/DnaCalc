@@ -155,4 +155,14 @@ Set-DnaCell $book E2 '=STOCKHISTORY("MSFT", 46000)'
 unsupported True True
 ```
 
+So is a call on a workbook that is closed.
+
+```powershell
+try { Get-DnaCell $again A1 } catch { "refused: $($_.Exception.InnerException.Message)" }
+```
+
+```text
+refused: the workbook is closed
+```
+
 `Get-Help Invoke-DnaFunction -Examples` and the like show more for each command.

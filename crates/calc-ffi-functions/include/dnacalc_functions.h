@@ -106,7 +106,7 @@ enum {
 
 uint32_t DNA_API dna_version(void); /* 1 */
 int32_t DNA_API dna_engine_new(const dna_settings *settings, dna_engine **engine);
-void DNA_API dna_engine_free(dna_engine *engine);
+void DNA_API dna_engine_free(dna_engine *engine); /* and all that belongs to it; do not use a pointer to any of it again */
 uint32_t DNA_API dna_processor(const dna_engine *engine); /* which one is in use: THIS, INTEL or AMD */
 const dna_char *DNA_API dna_last_error(const dna_engine *engine); /* valid until the next call on the engine */
 void DNA_API dna_free(const dna_table *answer);

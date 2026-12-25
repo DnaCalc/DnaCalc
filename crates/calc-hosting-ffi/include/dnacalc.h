@@ -35,6 +35,8 @@ int32_t DNA_API dna_workbook_open(dna_engine *engine, const dna_char *path, dna_
 int32_t DNA_API dna_workbook_open_bytes(dna_engine *engine, const dna_char *name, const void *bytes, size_t length, dna_workbook **book);
 int32_t DNA_API dna_workbook_save(dna_workbook *book, const dna_char *path);
 int32_t DNA_API dna_workbook_save_bytes(dna_workbook *book, const uint8_t **bytes, size_t *length); /* until the next save */
+/* Without saving. The pointer must not be used again. dna_engine_free also closes the workbooks that are left. A function of
+   your own that this workbook's calculation calls cannot close it: the workbook stays open. */
 void DNA_API dna_workbook_close(dna_workbook *book);
 
 /* Cells. An address is what a formula could say: "B2", "Sheet1!A1:C100", "'My sheet'!A:C". */

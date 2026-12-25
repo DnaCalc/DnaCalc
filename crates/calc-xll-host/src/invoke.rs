@@ -268,7 +268,7 @@ impl XllFunction {
         let mut slots = Vec::with_capacity(signature.arguments.len().max(4));
         let mut pending = signature
             .asynchronous
-            .then(|| callbacks::owned_pending(&self.state, r))
+            .then(|| callbacks::owned_pending(&self.state, r, callbacks::AnswerBy::AsyncReturn))
             .transpose()?;
         let mut argument = 0;
         let sheet = current_sheet(&context);
@@ -413,7 +413,7 @@ impl XllFunction {
         scrub_stack();
         unsafe {
             if let Some(pending) = &mut pending {
-                pending.entered = true;
+                pending.enter(r);
             }
             cif.call_return_into(CodePtr(r.info.address as *mut _), &ffi_arguments, output);
         }

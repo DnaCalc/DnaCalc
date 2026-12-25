@@ -534,11 +534,7 @@ fn threshold_formulas(rule: &ConditionalRule) -> Vec<String> {
     let mut out = Vec::new();
     let mut take = |thresholds: &[Threshold]| {
         for t in thresholds {
-            if t.kind == "formula" {
-                if let Some(v) = &t.value {
-                    out.push(v.clone());
-                }
-            }
+            out.extend(t.formula().map(str::to_owned));
         }
     };
     if let Some(s) = &rule.color_scale {

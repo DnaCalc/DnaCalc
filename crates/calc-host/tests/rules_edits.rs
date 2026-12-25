@@ -1,0 +1,506 @@
+//! Conditional formats, data validation, filters and sorting where a change lost a rule, moved it to the wrong cells
+//! or stopped the program (review of 25 December 2026, dc-971p.40). Each case is a small sheet made here.
+
+// Case names are fixed identities of the form `<bead>__<case>`.
+#![allow(non_snake_case)]
+
+use super::round_trip::package_with_part_from;
+use calc_doc_model::{Axis, AxisChange, AxisEdit, DifferentialFormat, Font, NameScope, StyleColor, Validation};
+use calc_host::value::{CellKey, CoreRef, GridArea, SheetId};
+use calc_host::{FilterChange as F, FilterCriteria as C, WorkbookCommand as W, *};
+use std::sync::Arc;
+
+const SHEET: &str = "xl/worksheets/sheet1.xml";
+
+fn opened(bytes: &[u8]) -> HostSession {
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
+    HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).expect("it opens")
+}
+/// A workbook whose worksheet ends with `extra`.
+fn book(extra: &str) -> HostSession {
+    opened(&package_with_part_from(&blank_package(), SHEET, |xml| xml.replace("</worksheet>", &format!("{extra}</worksheet>"))))
+}
+fn named(extra: &str) -> HostSession {
+    let names = package_with_part_from(&blank_package(), "xl/workbook.xml", |xml| {
+        xml.replace("</sheets>", r#"</sheets><definedNames><definedName name="Rate">Sheet1!$C$1:$C$2</definedName><definedName name="FloorVal">4</definedName></definedNames>"#)
+    });
+    opened(&package_with_part_from(&names, SHEET, |xml| xml.replace("</worksheet>", &format!("{extra}</worksheet>"))))
+}
+fn sheet(book: &HostSession) -> SheetId {
+    book.host().sheets()[0].id()
+}
+fn at(book: &HostSession, address: &str) -> CellKey {
+    let row = address[1..].parse().unwrap();
+    CellKey::new(sheet(book), row, u32::from(address.as_bytes()[0] - b'A' + 1)).unwrap()
+}
+fn area(book: &HostSession, first: &str, last: &str) -> GridArea {
+    GridArea::new(at(book, first), at(book, last)).unwrap()
+}
+fn go(book: &mut HostSession, intent: SkinIntent) {
+    let done = book.dispatch(intent);
+    assert!(done.accepted(), "{:?}", done.error);
+}
+fn command(book: &mut HostSession, command: W) {
+    go(book, SkinIntent::Command(command));
+}
+fn put(book: &mut HostSession, cells: &[(&str, &str)]) {
+    for (address, text) in cells {
+        let at = at(book, address);
+        go(book, SkinIntent::EnterCell { at, text: (*text).into() });
+    }
+}
+/// The values of these cells, parted by blanks.
+fn shown(book: &HostSession, cells: &str) -> String {
+    let cells = cells.split(' ').map(|cell| at(book, cell)).collect();
+    let page = project(book.host(), &ProjectionRequest { cells }).unwrap();
+    page.cells().iter().map(|cell| match cell.value().shown().as_ref().map(|value| value.core_ref()) {
+        Some(CoreRef::Number(number)) => number.to_string(),
+        Some(CoreRef::Text(text)) => text.to_string_lossy(),
+        None => "-".into(),
+        other => format!("{other:?}"),
+    }).collect::<Vec<_>>().join(" ")
+}
+fn saved(book: &mut HostSession) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    bytes
+}
+fn again(book: &mut HostSession) -> HostSession {
+    let mut book = opened(&saved(book));
+    go(&mut book, SkinIntent::Recalculate);
+    book
+}
+/// What the last change made, with undo, redo, saving and opening.
+fn holds(book: &mut HostSession, look: impl Fn(&HostSession) -> String, before: &str, after: &str) {
+    assert_eq!(look(book), after);
+    go(book, SkinIntent::Undo);
+    assert_eq!(look(book), before, "undone");
+    go(book, SkinIntent::Redo);
+    assert_eq!(look(book), after, "done again");
+    assert_eq!(look(&again(book)), after, "opened again");
+}
+/// Two conditional formats and a validation on `areas`: `formula` stops the second format, which bars every cell else.
+fn pair(areas: &str, formula: &str) -> String {
+    format!(
+        r#"<conditionalFormatting sqref="{areas}"><cfRule type="expression" priority="1" stopIfTrue="1"><formula>{formula}</formula></cfRule><cfRule type="expression" priority="2"><formula>1</formula></cfRule></conditionalFormatting><dataValidations count="1"><dataValidation type="custom" sqref="{areas}"><formula1>{formula}</formula1></dataValidation></dataValidations>"#
+    )
+}
+/// For each cell, whether the condition of [`pair`] stops the second format there (`s`) or not (`c`), or `-` without
+/// formats, and whether its entry is allowed.
+fn rules(book: &HostSession, cells: &str) -> String {
+    let host = book.host();
+    cells.split(' ').map(|cell| {
+        let at = at(book, cell);
+        let held = host.conditional_formats(at.sheet()).explain(host, at);
+        let any = |start: &str| held.iter().any(|(_, said)| said.starts_with(start));
+        let held = if any("Skipped") { "s" } else if any("Condition true") { "c" } else { "-" };
+        let allowed = match host.validation_status(at) {
+            None => "free",
+            Some(ValidationStatus::Valid) => "yes",
+            Some(ValidationStatus::Invalid(_)) => "no",
+            Some(ValidationStatus::Unavailable { .. }) => "unknown",
+        };
+        format!("{held}{allowed}")
+    }).collect::<Vec<_>>().join(" ")
+}
+fn axis(book: &HostSession, axis: Axis, change: AxisChange, first: u32) -> CellEdit {
+    CellEdit::Axis(AxisEdit::new(sheet(book), axis, change, first, 1).unwrap())
+}
+fn edit(book: &mut HostSession, edits: Vec<CellEdit>) {
+    go(book, SkinIntent::Edit { edits });
+}
+fn filter(book: &mut HostSession, change: F) {
+    let change = W::AutoFilter { sheet: sheet(book), revision: book.host().revision().get(), change };
+    command(book, change);
+}
+fn sort(book: &HostSession, first: &str, last: &str, column: u32, descending: bool) -> W {
+    W::SortRowsWithOptions {
+        area: area(book, first, last),
+        keys: vec![SortKey { column, descending }],
+        header: false,
+        revision: book.host().revision().get(),
+        options: SortOptions::default(),
+    }
+}
+fn cut(book: &mut HostSession, from: &str, to: &str) {
+    let snapshot = CopySnapshot::capture(book.host(), area(book, from, from)).unwrap();
+    let source = PasteSource::Snapshot { snapshot: &snapshot, cut: true };
+    let plan = prepare_paste(book.host(), source, area(book, to, to), PasteMode::All).unwrap();
+    command(book, W::Paste(plan));
+}
+fn list(book: &mut HostSession, formula: &str, areas: Vec<(u32, u32, u32, u32)>) {
+    let rule = Validation {
+        authored_copy: false,
+        source: None,
+        areas,
+        kind: "list".into(),
+        operator: "between".into(),
+        allow_blank: false,
+        show_input: false,
+        show_error: true,
+        in_cell_dropdown: true,
+        error_style: "stop".into(),
+        error_title: None,
+        error: None,
+        prompt_title: None,
+        prompt: None,
+        formula1: Some(formula.into()),
+        formula2: None,
+    };
+    let sheet = sheet(book);
+    edit(book, vec![CellEdit::Validations { sheet, rules: vec![rule] }]);
+}
+/// The items the list of a cell offers, or `-` without a list.
+fn items(book: &HostSession, cell: &str) -> String {
+    let Some(items) = book.host().validation_list(at(book, cell)) else { return "-".into() };
+    items.iter().map(|item| match item.core_ref() {
+        CoreRef::Number(number) => number.to_string(),
+        other => format!("{other:?}"),
+    }).collect::<Vec<_>>().join(" ")
+}
+fn bar(book: &HostSession, cell: &str) -> Option<f64> {
+    let host = book.host();
+    host.conditional_formats(sheet(book)).look(host, at(book, cell)).and_then(|look| look.bar.map(|bar| bar.fraction))
+}
+fn bars(kind: &str, low: &str) -> String {
+    format!(r#"<conditionalFormatting sqref="A1:A2"><cfRule type="dataBar" priority="1"><dataBar><cfvo type="{kind}" val="{low}"/><cfvo type="num" val="10"/><color rgb="FFABCDEF"/></dataBar></cfRule></conditionalFormatting>"#)
+}
+fn rename(book: &mut HostSession, old: &str, new: &str) {
+    let node = book.host().model().definitions().name_table().lookup(NameScope::Workbook, old).unwrap();
+    let edit = NameEdit {
+        id: Some(node.id()),
+        version: Some(node.binding_version()),
+        scope: NameScope::Workbook,
+        name: new.into(),
+        formula: Some(node.definition().formula.clone()),
+    };
+    command(book, W::Name(edit));
+}
+fn font(rgb: &str) -> Box<DifferentialFormat> {
+    let color = Some(StyleColor { rgb: Some(format!("FF{rgb}")), ..Default::default() });
+    Box::new(DifferentialFormat { font: Some(Font { color, ..Default::default() }), ..Default::default() })
+}
+fn conditional(book: &mut HostSession, index: Option<u32>, change: ConditionalChange) {
+    let change = W::Conditional { sheet: sheet(book), revision: book.host().revision().get(), index, change };
+    command(book, change);
+}
+
+/// A filter by color keeps its color when the conditional format that has the same one changes.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_changed_rule_leaves_the_color_of_a_filter() {
+    let mut book = book("");
+    put(&mut book, &[("A1", "Qty"), ("A2", "10"), ("A3", "20"), ("B1", "=SUBTOTAL(9,A2:A3)"), ("D1", "42")]);
+    for (cell, color) in [("A2", "#ff0000"), ("A3", "#0000ff")] {
+        let areas = vec![area(&book, cell, cell)];
+        command(&mut book, W::FormatCells { areas, patch: FormatPatch { font_color: Some(color.into()), ..Default::default() } });
+    }
+    conditional(&mut book, None, ConditionalChange::Condition {
+        kind: "expression".into(),
+        applies: "D1".into(),
+        color: String::new(),
+        formulas: vec!["1".into()],
+        operator: String::new(),
+        rank: 1,
+        percent: false,
+        stop: false,
+        format: font("FF0000"),
+    });
+    let range = area(&book, "A1", "A3");
+    filter(&mut book, F::Enable { area: range });
+    filter(&mut book, F::Color { column: 1, cell_color: false, color: "#ff0000".into() });
+    assert_eq!(shown(&book, "B1"), "10");
+    conditional(&mut book, Some(0), ConditionalChange::Format { dxf: font("0000FF") });
+    filter(&mut book, F::Reapply);
+    assert_eq!(shown(&book, "B1"), "10");
+    let book = again(&mut book);
+    assert_eq!(filter_menu(book.host(), at(&book, "A1")).unwrap().color.as_deref(), Some("#ff0000"));
+    let look = book.host().conditional_formats(sheet(&book)).look(book.host(), at(&book, "D1")).unwrap();
+    assert!(format!("{:?}", look.font_color).to_lowercase().contains("0000ff"), "{look:?}");
+}
+
+/// A sort that would take a validation where its reference names no cell is refused, and changes no list.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_sort_does_not_lose_the_reference_of_a_validation() {
+    let mut book = book("");
+    put(&mut book, &[("A1", "2"), ("A2", "1"), ("B2", "7"), ("C1", "7"), ("D1", "8"), ("C3", "9"), ("D3", "10"), ("B4", "9")]);
+    list(&mut book, "$C1:$D1", vec![(2, 2, 2, 2), (4, 2, 4, 2)]);
+    assert_eq!(items(&book, "B4"), "9 10");
+    let intent = SkinIntent::Command(sort(&book, "A1", "B2", 1, false));
+    let done = book.dispatch(intent);
+    assert!(done.error.is_some_and(|error| format!("{error:?}").contains("lost by sorting")));
+    assert_eq!((items(&book, "B4"), shown(&book, "A1 A2")), ("9 10".into(), "2 1".into()));
+    // One that stays on the sheet follows its row.
+    list(&mut book, "$C2:$D2", vec![(2, 2, 2, 2), (4, 2, 4, 2)]);
+    put(&mut book, &[("C2", "3"), ("D2", "4"), ("C4", "5"), ("D4", "6")]);
+    let change = sort(&book, "A1", "B2", 1, false);
+    command(&mut book, change);
+    holds(&mut book, |book| format!("{}, {}", items(book, "B1"), items(book, "B4")), "-, 5 6", "7 8, 5 6");
+}
+
+/// The cells that a paste skips as blank keep their rules.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__skipped_blanks_keep_their_rules() {
+    let mut book = book(&pair("B2:B3", "B2=7"));
+    put(&mut book, &[("A2", "3"), ("B2", "7"), ("B3", "7")]);
+    let look = |book: &HostSession| format!("{} {}", shown(book, "B2 B3"), rules(book, "B2 B3"));
+    let before = look(&book);
+    assert_eq!(before, "7 7 syes syes");
+    let snapshot = CopySnapshot::capture(book.host(), area(&book, "A2", "A3")).unwrap();
+    let source = PasteSource::Snapshot { snapshot: &snapshot, cut: false };
+    let plan = prepare_paste(book.host(), source, area(&book, "B2", "B2"), PasteMode::All)
+        .unwrap()
+        .with_cell_options(book.host(), PasteCellOptions { skip_blanks: true, arithmetic: None })
+        .unwrap();
+    command(&mut book, W::Paste(plan));
+    holds(&mut book, look, &before, "3 7 -free syes");
+    let priorities: Vec<_> = book.host().model().definitions().conditional_rules(sheet(&book)).iter().map(|rule| rule.priority).collect();
+    assert_eq!(priorities, [1, 2]);
+}
+
+/// Inserting cells is refused beside a validation made in this session as beside one of the file.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_new_validation_counts_when_cells_are_inserted() {
+    let mut book = book("");
+    put(&mut book, &[("A2", "7"), ("A3", "8"), ("B1", "8")]);
+    list(&mut book, "$A$2:$A$3", vec![(1, 2, 1, 2)]);
+    assert!(shift_cell_edits(book.host(), area(&book, "A2", "A2"), true, true).is_err());
+    let book = again(&mut book);
+    assert!(shift_cell_edits(book.host(), area(&book, "A2", "A2"), true, true).is_err());
+}
+
+/// A filter whose range the file writes with `$` moves with its columns.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_filter_with_dollar_signs_moves_with_its_columns() {
+    let mut book = book(r#"<autoFilter ref="$A$1:$B$3"><filterColumn colId="1"><filters><filter val="9"/></filters></filterColumn><sortState ref="$A$2:$B$3"><sortCondition ref="$B$2:$B$3"/></sortState></autoFilter>"#);
+    put(&mut book, &[("A1", "Item"), ("B1", "Qty"), ("A2", "x"), ("B2", "5"), ("A3", "y"), ("B3", "9")]);
+    let insert = axis(&book, Axis::Columns, AxisChange::Insert, 1);
+    edit(&mut book, vec![insert]);
+    let look = |book: &HostSession| {
+        let filter = book.host().model().definitions().auto_filter(sheet(book)).unwrap();
+        format!("{}-{} {:?}", filter.area.first().column(), filter.area.last().column(), filter.columns.keys().collect::<Vec<_>>())
+    };
+    holds(&mut book, look, "1-2 [2]", "2-3 [3]");
+    let bytes = saved(&mut book);
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes));
+    let xml = calc_doc::open(source, &OpenPolicy::default()).unwrap().package().read_part(SHEET).unwrap().to_vec();
+    let xml = String::from_utf8(xml).unwrap();
+    assert!(xml.contains(r#"<sortCondition ref="C2:C3""#), "{xml}");
+}
+
+/// Renaming a name reaches the lists and the thresholds that use it.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_renamed_name_stays_in_its_rules() {
+    let mut book = named("");
+    put(&mut book, &[("C1", "7"), ("C2", "8"), ("A2", "7")]);
+    list(&mut book, "Rate", vec![(2, 1, 3, 1)]);
+    rename(&mut book, "Rate", "YieldRate");
+    let formula = |book: &HostSession| book.host().model().definitions().validations(sheet(book))[0].formula1.clone().unwrap();
+    holds(&mut book, |book| format!("{} {}", formula(book), items(book, "A2")), "Rate 7 8", "YieldRate 7 8");
+    // The file's own validation follows as well.
+    let mut book = again(&mut book);
+    rename(&mut book, "YieldRate", "Rate");
+    holds(&mut book, |book| format!("{} {}", formula(book), items(book, "A2")), "YieldRate 7 8", "Rate 7 8");
+
+    let mut book = named(&bars("formula", "FloorVal"));
+    put(&mut book, &[("A1", "7"), ("A2", "10")]);
+    assert_eq!(bar(&book, "A1"), Some(0.5));
+    rename(&mut book, "FloorVal", "BoundVal");
+    holds(&mut book, |book| format!("{:?}", bar(book, "A1")), "Some(0.5)", "Some(0.5)");
+    let rule = &book.host().model().definitions().conditional_rules(sheet(&book))[0];
+    assert_eq!(rule.threshold_formulas, ["BoundVal"]);
+}
+
+/// Rows hidden by the sheet's default stay where they are in a sort.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_sort_leaves_the_rows_that_a_sheet_hides_by_default() {
+    let mut book = opened(&package_with_part_from(&blank_package(), SHEET, |xml| {
+        let start = xml.find("<sheetData").unwrap();
+        format!(
+            r#"{}<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/><sheetData><row r="1"><c r="A1"><v>2</v></c></row><row r="3"><c r="A3"><v>1</v></c></row></sheetData></worksheet>"#,
+            &xml[..start]
+        )
+    }));
+    assert!(book.host().sheet_geometry(sheet(&book)).unwrap().row_hidden(2));
+    let change = sort(&book, "A1", "A3", 1, false);
+    command(&mut book, change);
+    holds(&mut book, |book| shown(book, "A1 A2 A3"), "2 - 1", "1 - 2");
+}
+
+/// The first cell of a rule is lost when an earlier change of the same step moved it under a deleted row.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__two_changes_of_rows_do_not_lose_the_first_cell_of_a_rule() {
+    let mut book = book(&pair("B2 D5", "$A2=7"));
+    put(&mut book, &[("A5", "7"), ("D5", "1")]);
+    let edits = [(AxisChange::Insert, 1), (AxisChange::Delete, 3)].map(|(change, row)| axis(&book, Axis::Rows, change, row)).to_vec();
+    assert!(!book.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(rules(&book, "D5"), "syes");
+    // The row that the first cell has left can go.
+    let edits = [(AxisChange::Insert, 1), (AxisChange::Delete, 2)].map(|(change, row)| axis(&book, Axis::Rows, change, row)).to_vec();
+    edit(&mut book, edits);
+    holds(&mut book, |book| rules(book, "D5"), "syes", "syes");
+}
+
+/// The references of a rule to a cut cell follow it, and those of the rule's other cells stay.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_cut_changes_a_rule_only_for_the_cells_that_read_it() {
+    // B2 reads A2, which goes to D2; B3 goes on reading A3.
+    let mut book = book(&pair("B2:B3", "$A2=7"));
+    put(&mut book, &[("A2", "9"), ("A3", "7"), ("B3", "1")]);
+    assert_eq!(rules(&book, "B2 B3"), "cno syes");
+    cut(&mut book, "A2", "D2");
+    holds(&mut book, |book| rules(book, "B2 B3"), "cno syes", "cno syes");
+    put(&mut book, &[("D2", "7"), ("A2", "5")]);
+    assert_eq!(rules(&book, "B2 B3"), "syes syes");
+
+    let mut book = self::book(&pair("B2:B3", "$A2=7"));
+    put(&mut book, &[("A3", "7"), ("B3", "1")]);
+    cut(&mut book, "A3", "D4");
+    holds(&mut book, |book| rules(book, "B2 B3"), "cno syes", "cno syes");
+    put(&mut book, &[("D4", "8")]);
+    assert_eq!(rules(&book, "B2 B3"), "cno cno");
+
+    // The rule of the cut cells themselves: B2 reads B3, which goes along, and B3 reads B4, which stays.
+    let mut book = self::book(&pair("B2:B3", "B3=7"));
+    put(&mut book, &[("B2", "1"), ("B3", "7"), ("B4", "7")]);
+    let snapshot = CopySnapshot::capture(book.host(), area(&book, "B2", "B3")).unwrap();
+    let source = PasteSource::Snapshot { snapshot: &snapshot, cut: true };
+    let plan = prepare_paste(book.host(), source, area(&book, "D2", "D2"), PasteMode::All).unwrap();
+    command(&mut book, W::Paste(plan));
+    holds(&mut book, |book| rules(book, "B2 D2 D3"), "syes -free -free", "-free syes syes");
+    put(&mut book, &[("B4", "8")]);
+    assert_eq!(rules(&book, "D2 D3"), "syes cno");
+}
+
+/// A rule that reads another cell of the same paste sees what the paste puts there.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_paste_is_checked_as_a_whole() {
+    let rule = r#"<dataValidations count="1"><dataValidation type="custom" showErrorMessage="1" sqref="B1"><formula1>B1&lt;A1</formula1></dataValidation></dataValidations>"#;
+    for (start, new, allowed) in [("1", "10", true), ("10", "1", false)] {
+        let mut book = book(rule);
+        put(&mut book, &[("A1", start)]);
+        let source = PasteSource::External(vec![vec![new.into(), "5".into()]]);
+        let plan = prepare_paste(book.host(), source, area(&book, "A1", "A1"), PasteMode::Values);
+        assert_eq!(plan.is_ok(), allowed, "{new} over {start}");
+    }
+    // Values that one entry puts in several cells, too: B1 and A1 are equal then.
+    let mut book = book(&rule.replace("&lt;", "="));
+    put(&mut book, &[("A1", "1")]);
+    let areas = vec![area(&book, "A1", "B1")];
+    let origin = at(&book, "A1");
+    let typed = book.prepare_typed(origin, "4", &areas).unwrap();
+    edit(&mut book, typed.edits);
+    assert_eq!(shown(&book, "A1 B1"), "4 4");
+}
+
+/// A condition over a range is the value in the row of the cell, at entry as in the audit.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__an_entry_and_the_audit_judge_a_range_alike() {
+    for (formula, allowed) in [("$A$2:$A$3&gt;0", false), ("$A$2:$A$3", false), ("$A$3&gt;0", false), ("$A$2:$A$3=0", true)] {
+        let mut book = book(&format!(r#"<dataValidations count="1"><dataValidation type="custom" showErrorMessage="1" sqref="B3"><formula1>{formula}</formula1></dataValidation></dataValidations>"#));
+        put(&mut book, &[("A2", "1"), ("A3", "0")]);
+        let at = at(&book, "B3");
+        assert_eq!(book.dispatch(SkinIntent::EnterCell { at, text: "5".into() }).accepted(), allowed, "{formula}");
+    }
+}
+
+/// Reapply filters a table again and sorts what it shows as it was sorted last, in one step.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__reapply_repeats_the_sort_of_a_table() {
+    let mut book = book("");
+    put(&mut book, &[("A1", "Item"), ("B1", "Amount"), ("A2", "x"), ("B2", "5"), ("A3", "y"), ("B3", "9"), ("A4", "z"), ("B4", "2")]);
+    let change = TableChange::Create { area: area(&book, "A1", "B4"), name: "Sales".into() };
+    let revision = book.host().revision().get();
+    command(&mut book, W::Table { revision, change });
+    let change = sort(&book, "A2", "B4", 2, true);
+    command(&mut book, change);
+    let header = at(&book, "B1");
+    let criteria = C::Values { values: vec!["9".into(), "5".into(), "10".into()], blank: false };
+    let edits = prepare_filter_criteria(book.host(), header, Some(criteria)).unwrap();
+    edit(&mut book, edits);
+    put(&mut book, &[("B3", "10"), ("B4", "5")]);
+    let look = |book: &HostSession| {
+        let filter = book.host().model().definitions().tables()[0].filter.clone().unwrap();
+        format!("{} {:?}", shown(book, "A2 B2 A3 B3 A4 B4"), filter.filtered_rows)
+    };
+    assert_eq!(look(&book), "y 9 x 10 z 5 {4}");
+    let edits = prepare_filter_reapply(book.host(), header).unwrap();
+    edit(&mut book, edits);
+    holds(&mut book, look, "y 9 x 10 z 5 {4}", "x 10 y 9 z 5 {}");
+    // A row that the filter hides now stays where it is.
+    put(&mut book, &[("B2", "3"), ("B3", "5"), ("B4", "9")]);
+    let edits = prepare_filter_reapply(book.host(), header).unwrap();
+    edit(&mut book, edits);
+    assert_eq!(look(&book), "x 3 z 9 y 5 {2}");
+}
+
+/// A text that reads like the inner form of a listed date is an entry of its own.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_text_like_a_date_is_chosen_on_its_own() {
+    let mut book = book("");
+    put(&mut book, &[("A1", "Date"), ("A2", "45292"), ("A3", "'2024-01-01 00:00:00"), ("A4", "other")]);
+    let areas = vec![area(&book, "A2", "A2")];
+    command(&mut book, W::FormatCells { areas, patch: FormatPatch { number_format: Some("mm/dd/yyyy".into()), ..Default::default() } });
+    let range = area(&book, "A1", "A4");
+    filter(&mut book, F::Enable { area: range });
+    let header = at(&book, "A1");
+    let listed: Vec<_> = filter_menu(book.host(), header).unwrap().values.into_iter().map(|value| value.text).collect();
+    for (chosen, hidden) in [(&listed[..2], "{4}"), (&listed[..1], "{3, 4}"), (&listed[1..2], "{2, 4}")] {
+        let edits = prepare_filter_header(book.host(), header, chosen.to_vec(), false, false).unwrap();
+        edit(&mut book, edits);
+        let filter = book.host().model().definitions().auto_filter(sheet(&book)).unwrap();
+        assert_eq!(format!("{:?}", filter.filtered_rows), hidden, "{chosen:?}");
+    }
+}
+
+/// A threshold that the file gives as a formula is one also when it is a constant, or when its kind is a number.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__every_threshold_formula_counts_and_moves() {
+    for (kind, low) in [("formula", "0"), ("formula", "0+0"), ("num", "0"), ("num", "0+0")] {
+        let mut book = book(&bars(kind, low));
+        put(&mut book, &[("A1", "5"), ("A2", "10")]);
+        assert_eq!(bar(&book, "A1"), Some(0.5), "{kind} {low}");
+    }
+    let mut book = book(&bars("num", "$B$1"));
+    put(&mut book, &[("A1", "7"), ("A2", "10"), ("B1", "4")]);
+    assert_eq!(bar(&book, "A1"), Some(0.5));
+    let insert = axis(&book, Axis::Rows, AxisChange::Insert, 1);
+    edit(&mut book, vec![insert]);
+    holds(&mut book, |book| format!("{:?} {:?}", bar(book, "A1"), bar(book, "A2")), "Some(0.5) Some(0.9)", "None Some(0.5)");
+}
+
+/// Three files that stopped the program: an empty condition, a color scale without points, a filter column off the sheet.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__broken_rules_of_a_file_do_not_stop_the_program() {
+    let mut book = book(r#"<conditionalFormatting sqref="B2"><cfRule type="expression" priority="1"><formula/></cfRule></conditionalFormatting>"#);
+    put(&mut book, &[("B2", "1")]);
+    let insert = axis(&book, Axis::Rows, AxisChange::Insert, 1);
+    edit(&mut book, vec![insert]);
+    assert_eq!(shown(&again(&mut book), "B2 B3"), "- 1");
+
+    let mut book = self::book(r#"<conditionalFormatting sqref="A1"><cfRule type="colorScale" priority="1"><colorScale/></cfRule></conditionalFormatting>"#);
+    put(&mut book, &[("A1", "5")]);
+    let look = book.host().conditional_formats(sheet(&book)).look(book.host(), at(&book, "A1"));
+    assert!(look.is_none_or(|look| look.fill.is_none()));
+
+    let mut book = self::book(r#"<autoFilter ref="A1:B3"><filterColumn colId="4294967295"/></autoFilter>"#);
+    let insert = axis(&book, Axis::Columns, AxisChange::Insert, 1);
+    edit(&mut book, vec![insert]);
+    let filter = again(&mut book);
+    let filter = filter.host().model().definitions().auto_filter(sheet(&filter)).unwrap().area;
+    assert_eq!((filter.first().column(), filter.last().column()), (2, 3));
+}
