@@ -25,6 +25,8 @@ fn start(arrangement: Option<Arrangement>, locked: bool) -> Page {
         book,
         |registry| {
             dna_view_classic::install(registry);
+            dna_view_explorer::install_docked(registry);
+            dna_view_inspector::install(registry);
             dna_view_map::install(registry);
             dna_view_app::install(registry);
             dna_view_custom::install(registry);

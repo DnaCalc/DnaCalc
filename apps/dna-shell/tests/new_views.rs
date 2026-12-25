@@ -106,14 +106,16 @@ fn dc_x7czy__a_view_takes_the_new_excel_ribbon_only_when_asked() {
     arrange::install_view(session, older.clone()).unwrap();
     session.show(ViewId("custom.older".into()));
     page.settle();
-    let menu = || dna_shell::workbook::probe(session)["view_menu"].to_string();
-    assert!(menu().contains("Take the new Excel ribbon"), "{}", menu());
+    session.command("customize.open").unwrap();
+    let offered = || dna_shell::workbook::probe(session)["customize"].to_string();
+    assert!(offered().contains("Take the new Excel ribbon"), "{}", offered());
     assert_eq!(document(session, "custom.older"), older);
     all(&page, &[("studio.renew-ribbon", Value::Null)]);
     assert_eq!(document(session, "custom.older"), older, "nothing changes before it is tried on");
     all(&page, &[("studio.try-on", Value::Null), (KEEP, Value::Null)]);
     assert_eq!(document(session, "custom.older").chrome.ribbon, Some(RibbonProfile::excel().snapshot()));
-    assert!(!menu().contains("Take the new Excel ribbon"));
+    session.command("customize.open").unwrap();
+    assert!(!offered().contains("Take the new Excel ribbon"));
     assert!(run(&page, "studio.renew-ribbon", Value::Null).is_err());
 }
 
