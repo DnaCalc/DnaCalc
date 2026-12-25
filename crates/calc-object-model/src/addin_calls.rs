@@ -14,7 +14,7 @@
 //!
 //! The type of an argument is a letter of [`letter`]'s table. `a1,1` is an array with its lower bounds, `r0` one
 //! of one dimension; `a1,1:v2d` gives the letters of its elements, each with how often it repeats, when some are
-//! not `v`.
+//! not `v`. `k` is the `IRibbonControl` of a callback that the add-in passes on: its id and its tag, with a line break between.
 //!
 //! The answer is an array. Its first cell has the type, with an object's class after it as in `o:Range`. One
 //! value is in the cell to the right, and an array has its rows below. A call that fails answers `x`, with the
@@ -22,7 +22,7 @@
 
 use crate::addin_events::let_go;
 use crate::profile::worksheet_function::{from_calc, to_calc};
-use crate::{AutoArray, AutoArrayShape, AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef};
+use crate::{AutoArray, AutoArrayShape, AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectKey, ObjectModel, ObjectRef};
 use calc_value::{ArrayShape, CalcArray, CalcValue, ExcelText};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -165,6 +165,12 @@ impl AddinObjects {
         let (form, letters) = kind.split_once(':').unwrap_or((kind, ""));
         if form == "o" {
             return self.object(value.as_number().ok_or_else(mismatch)?).map(AutoValue::Object);
+        }
+        if form == "k" {
+            let control = value.as_text().ok_or_else(mismatch)?.to_string_lossy();
+            let (id, tag) = control.split_once('\n').ok_or_else(mismatch)?;
+            let interface = Descriptor::get().id("IRibbonControl").expect("Office's IRibbonControl is described");
+            return Ok(AutoValue::Object(ObjectRef::new(interface, ObjectKey::RibbonControl { id: id.into(), tag: tag.into() })));
         }
         let cells = |value: &CalcValue| {
             let mut letters = unpacked(letters).ok_or_else(mismatch)?.into_iter().chain(std::iter::repeat(b'v'));

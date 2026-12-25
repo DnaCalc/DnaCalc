@@ -83,6 +83,13 @@ namespace ReportComAddIn
             _ribbon.InvalidateControl("btnReport");
         }
 
+        public void OnAsk(IRibbonControl control)
+        {
+            var sheet = (Excel.Worksheet)_excel.ActiveSheet;
+            sheet.Range["F1"].Value2 = _excel.Run("WhoAsked", control);
+            sheet.Range["F2"].Value2 = System.Configuration.ConfigurationManager.AppSettings.Count + " settings";
+        }
+
         public void OnWatch(IRibbonControl control, bool pressed)
         {
             _watching = pressed;
