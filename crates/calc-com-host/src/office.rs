@@ -1249,8 +1249,9 @@ mod tests {
     }
     impl IServiceProvider_Impl for Runtime_Impl {
         fn QueryService(&self, service: *const GUID, iid: *const GUID, object: *mut *mut std::ffi::c_void) -> windows::core::Result<()> {
-            if unsafe { *service } != IRibbonExtensibility::IID {
-                return Err(E_FAIL.into());
+            // As Microsoft's: only the empty id is known.
+            if unsafe { *service } != GUID::zeroed() {
+                return Err(E_UNEXPECTED.into());
             }
             unsafe { self.ribbon.query(iid, object) }.ok()
         }

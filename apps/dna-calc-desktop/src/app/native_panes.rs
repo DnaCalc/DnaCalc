@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 const DOCKS: [&str; 5] = ["left", "top", "right", "bottom", "floating"];
 
 struct Shown {
+    /// The outermost window that it is in: the one that was active when the add-in made it, as in Excel.
+    root: usize,
     window: TaskPane,
     title: String,
     place: PanePlace,
@@ -20,11 +22,11 @@ struct Shown {
 }
 
 pub(super) struct NativePanes {
-    /// The program's outermost window.
+    /// The program's first window.
     root: usize,
     open: RefCell<BTreeMap<u64, Shown>>,
     /// Deleted by their add-ins, for the page to forget.
-    gone: RefCell<Vec<u64>>,
+    gone: RefCell<Vec<(usize, u64)>>,
 }
 
 impl NativePanes {
@@ -32,15 +34,19 @@ impl NativePanes {
         Self { root, open: RefCell::default(), gone: RefCell::default() }
     }
 
-    /// Bring the frames in the page and the windows together. Whether the page has something to hear.
-    fn follow(&self, host: &SkinHost, projection: &Projection) -> bool {
+    /// Bring the frames in the page of `host`, in the outermost window `root`, and the windows together. Whether the page
+    /// has something to hear.
+    fn follow(&self, host: &SkinHost, root: usize, projection: &Projection) -> bool {
         let mut told = false;
-        for pane in self.gone.take() {
-            host.hide_native_pane(&pane.to_string());
-            told = true;
-        }
+        self.gone.borrow_mut().retain(|(of, pane)| {
+            if *of == root {
+                host.hide_native_pane(&pane.to_string());
+                told = true;
+            }
+            *of != root
+        });
         let mut moved = Vec::new();
-        for (key, pane) in self.open.borrow_mut().iter_mut() {
+        for (key, pane) in self.open.borrow_mut().iter_mut().filter(|(_, pane)| pane.root == root) {
             let name = key.to_string();
             while let Some(event) = host.native_pane_event(&name) {
                 let event: Value = serde_json::from_str(&event).unwrap_or_default();
@@ -90,9 +96,13 @@ fn read(event: &Value, place: &mut PanePlace) {
 
 impl TaskPanes for NativePanes {
     fn create(&self, pane: u64, control: &str, title: &str, place: PanePlace) -> Result<IUnknown, i32> {
-        let window = TaskPane::new(self.root, control)?;
+        let root = match crate::automation::ACTIVE_WINDOW.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => self.root,
+            active => active,
+        };
+        let window = TaskPane::new(root, control)?;
         let control = window.control();
-        self.open.borrow_mut().insert(pane, Shown { window, title: title.into(), place, moved: true });
+        self.open.borrow_mut().insert(pane, Shown { root, window, title: title.into(), place, moved: true });
         Ok(control)
     }
 
@@ -108,8 +118,8 @@ impl TaskPanes for NativePanes {
 
     fn delete(&self, pane: u64) {
         let ended = self.open.borrow_mut().remove(&pane);
-        if ended.is_some() {
-            self.gone.borrow_mut().push(pane);
+        if let Some(ended) = ended {
+            self.gone.borrow_mut().push((ended.root, pane));
         }
     }
 }
@@ -121,7 +131,8 @@ impl App {
         if panes.open.borrow().is_empty() && panes.gone.borrow().is_empty() {
             return;
         }
-        if self.with_shown_host(|host| !host.busy() && panes.follow(host, &projection)) == Some(true) {
+        let root = self.window().shell.hwnd();
+        if self.with_shown_host(|host| !host.busy() && panes.follow(host, root, &projection)) == Some(true) {
             self.post_primary_packets();
         }
     }

@@ -261,6 +261,9 @@ impl WorkbookAutomation {
         });
         for member in ["Color", "TintAndShade"] {
             handlers.on("FormatColor", member, Get, |m, t, c| {
+                if matches!(Self::report_key(t)?.2, ReportItem::Sparklines(_)) {
+                    return m.spark_paint(t, c);
+                }
                 format_arity(c, 0)?;
                 if c.member.name == "TintAndShade" {
                     return Ok(AutoValue::R8(0.0));
@@ -273,6 +276,9 @@ impl WorkbookAutomation {
                 Ok(AutoValue::I4(i32::from(red) | i32::from(green) << 8 | i32::from(blue) << 16))
             });
             handlers.on("FormatColor", member, Put, |m, t, c| {
+                if matches!(Self::report_key(t)?.2, ReportItem::Sparklines(_)) {
+                    return m.spark_paint(t, c);
+                }
                 format_arity(c, 1)?;
                 if c.member.name == "TintAndShade" {
                     return if super::super::report_draw::number(c.arg(0))? == 0.0 { Ok(AutoValue::Empty) } else {

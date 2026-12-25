@@ -302,6 +302,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "AddinCommand", variant: "MacroSecurity", minor: 79, feature: None },
     Added { family: "Operation", variant: "SwitchWorkbook", minor: 80, feature: None },
     Added { family: "WorkbookQuery", variant: "OpenWorkbooks", minor: 80, feature: None },
+    Added { family: "Operation", variant: "CloseWorkbook", minor: 84, feature: None },
+    Added { family: "Capability", variant: "WorkbooksBeside", minor: 84, feature: None },
     Added { family: "ObjectUse", variant: "*", minor: 63, feature: None },
     Added { family: "WorkbookQuery", variant: "PivotCell", minor: 64, feature: None },
     Added { family: "WorkbookQuery", variant: "PivotValue", minor: 64, feature: None },

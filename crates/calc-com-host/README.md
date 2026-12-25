@@ -56,9 +56,19 @@ do show, so on a computer that someone is using run it on a private desktop (`to
 
 **VSTO** add-ins have a `Manifest` value in their key and no class of their own. `office/vsto.rs` does what Microsoft documents for a host
 ("IManagedAddin interface" in the unmanaged API reference): it makes Microsoft's loader and gives it the manifest and our Application.
-The loader has to be installed (Microsoft's "Visual Studio 2010 Tools for Office Runtime"; Office brings it), and it decides itself whether it trusts the add-in. The
-documentation doesn't say how the host then gets the add-in's ribbon and task panes. We ask the loader for the documented
-interfaces, first with `QueryInterface` and then as an `IServiceProvider`.
+The loader has to be installed (Microsoft's
+"Visual Studio 2010 Tools for Office Runtime"; Office brings it), and it decides itself whether it trusts the add-in. Once it has loaded the
+add-in it offers `IDTExtensibility2`, which we call as for any COM add-in. The documentation doesn't say how the host gets the ribbon and task panes.
+The loader answers for both through `IServiceProvider` with an empty service id. To try an installed one (only a button named in
+`VSTO_PRESS` is pressed):
+
+```powershell
+$env:VSTO_ADDIN = "ExcelVstoAddIn1"     # its key under Software\Microsoft\Office\Excel\Addins
+cargo test -p calc-com-host --test addins vsto -- --ignored --nocapture
+```
+
+On 25 December 2026 all seven samples passed on Windows, and two VSTO add-ins started there, with their buttons and labels. Not yet seen: a VSTO
+button that does something, and any of this in the app's own window. A menu that an add-in fills while it is open (`dynamicMenu`) doesn't show.
 
 Off Windows neither runs: [why, and what it would take](../../docs/architecture/WINDOWS_COMPATIBILITY.md#netoffice-and-vsto-on-windows-only-until-someone-asks).
 

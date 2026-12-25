@@ -135,12 +135,13 @@ pub fn limit(session: Session, command: &str) -> Option<String> {
 pub fn detail(session: Session, command: &str) -> Option<&'static str> {
     match command {
         SAVE_AS if !in_program(session) => Some("Downloads a copy. The file you opened stays as it was."),
+        CLOSE if !in_program(session) && session.opens_beside() => Some("The last one leaves an empty workbook."),
         CLOSE if !in_program(session) => Some("An empty workbook takes its place."),
         _ => None,
     }
 }
 
-/// Opens an empty workbook in place of the one on show, with the same question about unsaved changes as Open.
+/// Opens an empty workbook as Open does a file.
 fn blank(session: Session, next: Next) {
     session.blank_workbook(move |result| match result {
         Ok((name, bytes)) => workbook_open::replace(session, next, name, bytes),
@@ -170,6 +171,7 @@ fn run(session: Session, command: &'static str) -> Result<(), String> {
         PRINT => return session.command(PRINT_SHEET).map_err(|error| session.command_error(&error)),
         CLOSE => match ask(session, CLOSE_WINDOW) {
             Some(asked) => return asked,
+            None if session.opens_beside() => workbook_open::close(session),
             None => blank(session, Next::Closed),
         },
         _ => return download(session),

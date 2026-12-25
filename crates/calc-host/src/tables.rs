@@ -982,7 +982,7 @@ fn bounds_under(
     Ok(())
 }
 /// Whether `table` already has `name` as its Name or DisplayName (any case).
-fn table_has_name(table: &Table, name: &str) -> bool {
+pub(crate) fn table_has_name(table: &Table, name: &str) -> bool {
     fold_workbook_name(&table.name) == fold_workbook_name(name)
         || fold_workbook_name(&table.display_name) == fold_workbook_name(name)
 }

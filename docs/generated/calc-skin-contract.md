@@ -335,6 +335,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `RunMacro` | `approval: u64` | 1.0 |  |  |
 | `PressMacroKey` | `key: String` | 1.82 |  | The person pressed one of [`WorkbookSummary::macro_keys`]: run its macro when the workbook is ready. |
 | `SwitchWorkbook` | `to: WorkbookId` | 1.80 |  | Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. |
+| `CloseWorkbook` | `workbook: WorkbookId` | 1.84 |  | Close an open workbook without saving it. |
 | `ControlInput` | `workbook: WorkbookId`, `sheet: Sheet`, `control: String`, `input: ControlInput` | 1.61 |  | Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. |
 | `UseObject` | `workbook: WorkbookId`, `sheet: Sheet`, `object: u32`, `how: ObjectUse` | 1.63 |  | Use the Forms control or the drawing with the id `object`: change its value, then run its macro. |
 | `RestoreCheckpoint` | `workbook: WorkbookId`, `entry: EntryId` | 1.0 |  |  |
@@ -419,6 +420,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `NativeFileDialogs` |  | 1.0 |  |  |
 | `ExcelClipboardFormats` |  | 1.0 |  |  |
 | `Printing` |  | 1.0 |  |  |
+| `WorkbooksBeside` |  | 1.84 |  | A workbook opens beside the others that are open, and [`Operation::CloseWorkbook`] closes one. |
 
 ## Formula requests
 

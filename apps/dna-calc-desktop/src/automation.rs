@@ -48,6 +48,9 @@ pub(crate) static USER_CONTROL: std::sync::atomic::AtomicBool = std::sync::atomi
 /// a `-Embedding` start of a build with no page, which has nothing to show (dc-j5c2s).
 pub(crate) static PAGE_IN_WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// The outermost window of the active workbook, once a window beside the first has been active.
+pub(crate) static ACTIVE_WINDOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Whether the program reads as under the person's control: see [`USER_CONTROL`].
 pub(crate) fn user_control(window: usize) -> bool {
     USER_CONTROL.load(std::sync::atomic::Ordering::SeqCst) || calc_platform_desktop::window_visible(window)
@@ -61,8 +64,12 @@ struct DesktopAutomationHost {
     events: RefCell<Rc<Cell<bool>>>,
 }
 impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
+    /// The window the person works in, as Excel gives it; the program's first until another is active.
     fn hwnd(&self) -> isize {
-        self.application.hwnd()
+        match ACTIVE_WINDOW.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => self.application.hwnd(),
+            window => window as isize,
+        }
     }
     fn run(
         &self,
@@ -91,7 +98,7 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
     /// Application.Visible: whether the program's window shows. A `-Embedding` start is hidden
     /// until a client sets it True (dc-4ov5z).
     fn visible(&self) -> Result<bool, calc_object_model::AutoError> {
-        Ok(calc_platform_desktop::window_visible(self.application.hwnd() as usize))
+        Ok(calc_platform_desktop::window_visible(self.hwnd() as usize))
     }
     fn set_visible(&self, visible: bool) -> Result<(), calc_object_model::AutoError> {
         if visible && !PAGE_IN_WINDOW.load(std::sync::atomic::Ordering::SeqCst) {
@@ -100,11 +107,11 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
                 "dc-j5c2s",
             ));
         }
-        calc_platform_desktop::show_window(self.application.hwnd() as usize, visible);
+        calc_platform_desktop::show_window(self.hwnd() as usize, visible);
         Ok(())
     }
     fn user_control(&self) -> Result<bool, calc_object_model::AutoError> {
-        Ok(user_control(self.application.hwnd() as usize))
+        Ok(user_control(self.hwnd() as usize))
     }
     fn set_user_control(&self, user: bool) -> Result<(), calc_object_model::AutoError> {
         USER_CONTROL.store(user, std::sync::atomic::Ordering::SeqCst);

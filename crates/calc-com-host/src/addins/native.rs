@@ -144,10 +144,8 @@ pub(crate) fn registry_string(root: HKEY, key: &str, name: Option<&str>) -> Opti
         return None;
     }
     let buffer = &buffer[..bytes as usize / 2];
+    // Windows counts a REG_EXPAND_SZ before it fills in the variables, so there can be anything after the end.
     let end = buffer.iter().position(|c| *c == 0)?;
-    if buffer[end..].iter().any(|c| *c != 0) {
-        return None;
-    }
     String::from_utf16(&buffer[..end]).ok()
 }
 

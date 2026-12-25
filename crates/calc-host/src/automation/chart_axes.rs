@@ -546,7 +546,11 @@ impl WorkbookAutomation {
     }
     pub(super) fn axis_title_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        match self.axis_read(target, "Text", |a| a.title.clone())? {
+        let (_, sheet, _) = Self::report_key(target)?;
+        let axis = self.axis_read(target, "Text", Clone::clone)?;
+        // The cell it shows may say something else by now.
+        let shown = self.read_host(target, |s, _, _| Ok(s.host().shown_axis_title(sheet, &axis)))?;
+        match shown {
             Some(t) => Ok(AutoValue::text(&t)),
             None => Err(AutoError::excel(-2147024809, "This object has no title.")),
         }
@@ -561,6 +565,13 @@ impl WorkbookAutomation {
                 -2147467259,
                 "Method 'Text' of object 'AxisTitle' failed",
             ));
+        }
+        // As for the title of the chart.
+        if text.starts_with('=') {
+            if self.link_title(target, call, &text).is_ok() {
+                return Ok(AutoValue::Empty);
+            }
+            return self.axis_labels(target, call, Some(Some(String::new())), None);
         }
         self.axis_labels(target, call, Some(Some(text)), None)
     }

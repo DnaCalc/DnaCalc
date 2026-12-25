@@ -105,13 +105,23 @@ pub struct TextLayout {
     pub date_columns: Vec<(usize, [char; 3])>,
     /// The columns, from 1, left out.
     pub skipped_columns: Vec<usize>,
+    /// Where the second column of a file of fixed widths and those after it begin, in characters; empty for a file with
+    /// delimiters. `fields` then gives each row as one field.
+    pub starts: Vec<usize>,
+    /// `12-` is a number.
+    pub trailing_minus: bool,
+    /// The decimal and the thousands separator, where they are not those of US English.
+    pub separators: Option<(char, char)>,
 }
 
 impl From<TextFormat> for TextLayout {
     fn from(format: TextFormat) -> Self {
         let fields =
             calc_func::TextFields { delimiters: vec![format.delimiter()], consecutive: false, qualifier: Some('"') };
-        Self { fields, page: None, start_row: 1, text_columns: Vec::new(), date_columns: Vec::new(), skipped_columns: Vec::new() }
+        Self {
+            fields, page: None, start_row: 1, text_columns: Vec::new(), date_columns: Vec::new(), skipped_columns: Vec::new(),
+            starts: Vec::new(), trailing_minus: false, separators: None,
+        }
     }
 }
 
@@ -119,13 +129,98 @@ impl From<TextFormat> for TextLayout {
 /// entry in US English, which is how a macro's `Workbooks.Open` and `OpenText` read one.
 /// `now` is the date and time that gives `1-2` its year.
 pub fn text_file_package(path: &str, bytes: &[u8], layout: &TextLayout, now: Option<f64>) -> Result<Vec<u8>, String> {
-    let rows = calc_func::text_file_rows(bytes, &layout.fields, layout.page)
+    let mut package = Vec::new();
+    let (mut session, ..) = text_file_session(&sheet_name(path), bytes, layout, now)?;
+    session.save_copy(&SavePolicy::default(), &mut package).map_err(|why| why.to_string())?;
+    Ok(package)
+}
+
+/// What a field of a text file puts in its cell.
+#[derive(Clone, Debug)]
+pub(crate) enum FieldInput {
+    Value(CellInput),
+    /// A formula's text.
+    Formula(String),
+}
+
+/// A field that is not empty, by its row and column from zero, with the number format it gives its cell.
+#[derive(Clone, Debug)]
+pub(crate) struct TextField {
+    pub(crate) row: u32,
+    pub(crate) column: u32,
+    pub(crate) input: FieldInput,
+    pub(crate) format: Option<String>,
+}
+
+/// The fields of a text file, and how many rows and columns it has.
+#[derive(Clone, Debug)]
+pub(crate) struct TextFields {
+    pub(crate) rows: u32,
+    pub(crate) columns: u32,
+    pub(crate) fields: Vec<TextField>,
+}
+
+/// The fields of a text file, read as `text_file_package` reads them.
+pub(crate) fn read_fields(bytes: &[u8], layout: &TextLayout, now: Option<f64>) -> Result<TextFields, String> {
+    let (session, rows, columns) = text_file_session("Sheet1", bytes, layout, now)?;
+    let host = session.host();
+    let sheet = host.sheets()[0].id();
+    let mut fields = Vec::new();
+    for (at, input) in host.model().sheet_cells(sheet).into_iter().flatten() {
+        let input = match input {
+            CellInput::Formula(formula) => FieldInput::Formula(formula.text().to_string_lossy()),
+            input => FieldInput::Value(input.clone()),
+        };
+        let format = host.number_format(at).filter(|format| !format.eq_ignore_ascii_case("General")).map(str::to_owned);
+        fields.push(TextField { row: at.row() - 1, column: at.column() - 1, input, format });
+    }
+    Ok(TextFields { rows, columns, fields })
+}
+
+/// One row of a file of fixed widths: its columns, without the spaces around them.
+fn cut(line: &str, starts: &[usize]) -> Vec<String> {
+    let characters: Vec<char> = line.chars().collect();
+    let ends = starts.iter().copied().chain([usize::MAX]);
+    let mut from = 0;
+    ends.map(|end| {
+        let end = end.min(characters.len());
+        let field: String = characters.get(from.min(end)..end).unwrap_or_default().iter().collect();
+        from = end;
+        field.trim().to_owned()
+    }).collect()
+}
+
+/// A number with other separators, or with its minus sign behind it, as US English writes it; `None` for other texts.
+fn in_us_english(field: &str, layout: &TextLayout) -> Option<String> {
+    let (decimal, thousands) = layout.separators.unwrap_or(('.', ','));
+    let text = field.trim();
+    let minus = layout.trailing_minus && text.len() > 1 && text.ends_with('-') && !text.starts_with('-');
+    if layout.separators.is_none() && !minus {
+        return None;
+    }
+    let text = if minus { text[..text.len() - 1].trim_end() } else { text };
+    let number = text.chars().any(|c| c.is_ascii_digit())
+        && text.chars().all(|c| c.is_ascii_digit() || c == decimal || c == thousands || "+-$%()eE ".contains(c));
+    if !number {
+        return None;
+    }
+    let mut out = String::from(if minus { "-" } else { "" });
+    out.extend(text.chars().filter_map(|c| if c == decimal { Some('.') } else if c == thousands { Some(',') } else { Some(c) }));
+    Some(out)
+}
+
+/// A workbook of one sheet with the fields of the file, and how many rows and columns the file has.
+fn text_file_session(name: &str, bytes: &[u8], layout: &TextLayout, now: Option<f64>) -> Result<(HostSession, u32, u32), String> {
+    let mut rows = calc_func::text_file_rows(bytes, &layout.fields, layout.page)
         .ok_or("this build does not read the file's code page")?;
+    if !layout.starts.is_empty() {
+        rows = rows.iter().map(|fields| cut(fields.first().map_or("", |line| line.as_str()), &layout.starts)).collect();
+    }
     let options = HostOptions {
         locale: Some(calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs)),
         ..HostOptions::default()
     };
-    let package = calc_doc::blank_package_named(&sheet_name(path));
+    let package = calc_doc::blank_package_named(name);
     let mut session = HostSession::open(
         Arc::new(MemorySource::new(package)),
         &OpenPolicy::default(),
@@ -138,8 +233,11 @@ pub fn text_file_package(path: &str, bytes: &[u8], layout: &TextLayout, now: Opt
     // itself can say so, and one bad field refuses a whole edit, so formulas go in after the values.
     let (mut values, mut formulas) = (Vec::new(), Vec::new());
     let mut entries = Vec::new();
+    let (mut height, mut width) = (0, 0);
     for (row, fields) in rows.iter().skip(layout.start_row.max(1) - 1).enumerate() {
         let kept = fields.iter().enumerate().filter(|(at, _)| !layout.skipped_columns.contains(&(at + 1)));
+        height = row + 1;
+        width = width.max(kept.clone().count());
         for (column, (source, field)) in kept.enumerate().filter(|(_, (_, field))| !field.is_empty()) {
             let at = u32::try_from(row).ok().zip(u32::try_from(column).ok())
                 .and_then(|(row, column)| CellKey::new(sheet, row.checked_add(1)?, column.checked_add(1)?).ok())
@@ -162,7 +260,8 @@ pub fn text_file_package(path: &str, bytes: &[u8], layout: &TextLayout, now: Opt
         let quoted = format!("'{field}");
         let dated = layout.date_columns.iter().find(|(column, _)| *column == source)
             .and_then(|(_, order)| in_month_order(field, *order));
-        let field = dated.as_deref().unwrap_or(field);
+        let number = if layout.text_columns.contains(&source) { None } else { in_us_english(field, layout) };
+        let field = dated.as_deref().or(number.as_deref()).unwrap_or(field);
         let typed = session.prepare_text_field(at, if field.starts_with('\'') { &quoted } else { field })
             .or_else(|_| session.prepare_text_field(at, &quoted)).map_err(|why| why.to_string())?;
         let formula = typed.edits.iter()
@@ -179,9 +278,7 @@ pub fn text_file_package(path: &str, bytes: &[u8], layout: &TextLayout, now: Opt
             }
         }
     }
-    let mut package = Vec::new();
-    session.save_copy(&SavePolicy::default(), &mut package).map_err(|why| why.to_string())?;
-    Ok(package)
+    Ok((session, height as u32, width as u32))
 }
 
 /// A date with its parts in `order` as US English writes it; None where the text is not three numbers.
