@@ -263,7 +263,7 @@ pub(crate) fn media_extension(content_type: &str) -> Option<&'static str> {
 }
 
 /// The relationship ids of an authored picture's image and SVG parts, by the shape's written id.
-pub(crate) type MediaRels = BTreeMap<u32, (String, Option<String>)>;
+pub(crate) type MediaRels = BTreeMap<u32, (String, Option<String>, Option<String>)>;
 
 /// What every object, a group's children too, must state to be written.
 fn check(shape: &Shape) -> Result<(), SaveRefusal> {
@@ -471,9 +471,12 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     attribute_value(&shape.name, &mut name);
     let name = String::from_utf8(name).expect("names are UTF-8");
     if shape.kind == ShapeKind::Picture {
-        let (image, svg) = media.get(&id).ok_or_else(|| fail("The picture's image part was not written"))?;
+        let (image, svg, link) = media.get(&id).ok_or_else(|| fail("The picture's image part was not written"))?;
         let r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         let mut blip = format!("<a:blip xmlns:r=\"{r}\" r:embed=\"{image}\"");
+        if let Some(link) = link {
+            blip.push_str(&format!(" r:link=\"{link}\""));
+        }
         match svg {
             Some(svg) => blip.push_str(&format!("><a:extLst><a:ext uri=\"{{96DAC541-7B7A-43D3-8B79-37D633B846F1}}\"><asvg:svgBlip xmlns:asvg=\"http://schemas.microsoft.com/office/drawing/2016/SVG/main\" r:embed=\"{svg}\"/></a:ext></a:extLst></a:blip>")),
             None => blip.push_str("/>"),

@@ -558,6 +558,11 @@ Public Sub Books()
     Err.Clear
     book.Close False
     Err.Clear
+    Set book = Workbooks.Add(at & "data.csv")
+    said = said & book.Name & "/" & book.Worksheets(1).Name & "/" & book.FileFormat & " "
+    Note "template"
+    book.Close False
+    Err.Clear
     Set book = Workbooks.Open(at & "none.xlsx")
     Note "missing"
     said = said & Dir(at & "data.csv")
@@ -600,15 +605,67 @@ End Sub
     };
     let before = std::collections::BTreeSet::from(["Book.xlsm", "data.csv", "kept.xlsx"].map(str::to_owned));
     let (said, files) = run(MacroSecurity::Guarded);
-    assert_eq!(said, "copy 1004; save 1004; close 1004; self 1004; relative 1004; open 1004; missing 1004; dir 70; write 70; ");
+    assert_eq!(said, "copy 1004; save 1004; close 1004; self 1004; relative 1004; open 1004; template 91; missing 1004; dir 70; write 70; ");
     assert_eq!(files, before);
     assert_eq!(std::fs::read(folder.join("kept.xlsx")).unwrap(), b"mine");
     let (said, files) = run(MacroSecurity::Unguarded);
     // A name alone starts at the current directory, which is not the workbook's folder.
-    assert_eq!(said, "copy 0; save 0; close 0; self 0; relative 1004; open 0; 8; missing 1004; data.csvdir 0; write 0; ");
+    assert_eq!(said, "copy 0; save 0; close 0; self 0; relative 1004; open 0; 8; data.csv/data/6 template 0; missing 1004; data.csvdir 0; write 0; ");
     let all = ["closed.xlsx", "new.xlsx", "out.txt", "self.xlsm"].map(str::to_owned);
     assert_eq!(files, before.iter().cloned().chain(all).collect());
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Native-only: the program asks about every changed workbook as it closes, also those that a macro left open and nobody
+/// sees, and saves them under the name the person gives.
+#[test]
+fn dc_o1yy3__workbooks_that_a_macro_left_open_are_saved_as_the_program_closes() {
+    use calc_host::ProjectedValue;
+    use calc_host_vba::FileOrigin;
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", r#"Public Sub Books()
+    Dim book As Workbook
+    Workbooks.Add
+    Set book = Workbooks.Add
+    book.Worksheets(1).Range("A1").Value = 5
+End Sub
+"#),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", ""),
+    ]));
+    let host = SkinHost::new(HostSession::open_named(
+        Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(), "Book.xlsm",
+    ).unwrap());
+    let policy = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, policy, FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    assert!(host.other_files().is_empty());
+    let ask = WorkbookRequest::ReviewMacro { procedure: Some("Module1.Books".into()) };
+    let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = request(&page, 2, ask) else { panic!() };
+    page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+    let left = host.other_files();
+    let said: Vec<_> = left.iter().map(|(_, file)| (file.name.as_str(), file.location.is_some(), file.unsaved)).collect();
+    assert_eq!(said, [("Book1", false, false), ("Book2", false, true)]);
+    let id = left[1].0;
+    assert!(!host.before_other_closes(id));
+    let xlsx = calc_host::SpreadsheetFormat::Xlsx;
+    let failed = host.save_other_as(id, "/books/Five.xlsx", xlsx, |_| Err("the disk is full".into()));
+    assert_eq!(failed, Err("the disk is full".into()));
+    assert!(host.other_files()[1].1.unsaved, "a failed write leaves the workbook changed");
+    let mut saved = Vec::new();
+    let wrote = host.save_other_as(id, "/books/Five.xlsx", xlsx, |bytes| {
+        saved = bytes.to_vec();
+        Ok(())
+    });
+    assert_eq!(wrote, Ok(true));
+    let file = &host.other_files()[1].1;
+    assert_eq!((file.name.as_str(), file.location.as_deref(), file.unsaved), ("Five.xlsx", Some("/books/Five.xlsx"), false));
+    let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let at = calc_host::value::CellKey::new(again.host().sheets()[0].id(), 1, 1).unwrap();
+    let shown = calc_host::project(again.host(), &calc_host::ProjectionRequest { cells: vec![at] }).unwrap();
+    assert!(matches!(shown.cells()[0].value(), ProjectedValue::Literal(value) if value.as_number() == Some(5.)));
 }
 
 /// Native-only: macros of the program on Linux and macOS read and write this computer's files, by its own paths or, where

@@ -228,6 +228,21 @@ impl WorkbookAutomation {
         })
     }
 
+    /// `DataLabel.Text` of a label that shows the point's value alone, as its cell shows it.
+    pub(super) fn label_text(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let labels = no_args_result(self.labels_shown(target)?)?;
+        let point = Self::label_point(target).ok_or_else(geometry::type_mismatch)? as usize;
+        let (part, (place, _)) = (Self::chart_token(target)?, self.series_at(target)?);
+        let text = self.read_host(target, |s, sheet, _| {
+            let view = s.host().chart_view_by_part(sheet, &part, true).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            Ok(view.plots.into_iter().flat_map(|plot| plot.series).nth(place).and_then(|series| series.label_values.into_iter().nth(point)?))
+        })?;
+        text.filter(|_| labels == ChartLabels { value: true, points: labels.points.clone(), position: labels.position.clone(), ..Default::default() })
+            .map(|text| AutoValue::text(&text))
+            .ok_or_else(|| AutoError::not_modelled("DataLabel.Text of this label", "dc-oxh8w.58"))
+    }
+
     /// `DataLabels.Count`: the labels of a series are one per point.
     pub(super) fn labels_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;

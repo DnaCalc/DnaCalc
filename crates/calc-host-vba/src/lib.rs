@@ -138,8 +138,16 @@ impl ApplicationHost for VbaAutomationHost {
     }
 }
 
+/// Excel's words for a file that it can't write; why macros may not write one is said in DNA Calc's.
 fn not_written(path: &str, why: &str) -> AutoError {
-    AutoError::excel(1004, format!("'{path}' could not be written: {why}"))
+    AutoError::excel(1004, match why == calc_vba::files::FILES_AT_GUARDED {
+        true => format!("'{path}' could not be written: {why}"),
+        false => format!(
+            "Microsoft Excel cannot access the file '{path}'. There are several possible reasons:\n\n\u{2022} The file name or \
+             path does not exist.\n\u{2022} The file is being used by another program.\n\u{2022} The workbook you are trying to save \
+             has the same name as a currently open workbook."
+        ),
+    })
 }
 
 /// Workbooks are saved where the project's own file statements write. A project without files leaves them with its
@@ -1468,6 +1476,14 @@ impl WorkbookEvents {
                     self.lend(session, || {
                         book.sheet_event_object(workbook, sheet_obj, steps)
                     })?;
+                }
+            }
+            E::WorkbookActivation { active, told } => {
+                if !told && let Some(book) = &self.book {
+                    self.lend(session, || book.plain_model(if active { "Activate" } else { "Deactivate" }, steps))?;
+                }
+                if self.events_on(session) {
+                    self.tell_application(&self.automation, session, ApplicationEvent::WorkbookActivation { active })?;
                 }
             }
             E::WindowActivation { window, active } => {

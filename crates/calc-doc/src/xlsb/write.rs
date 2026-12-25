@@ -225,14 +225,14 @@ pub(crate) fn error_code(spelling: &str) -> Option<u8> {
 }
 
 /// One record of a part: its type, where its header starts, where its body starts and ends.
-struct Span {
-    kind: u16,
-    start: usize,
-    body: usize,
-    end: usize,
+pub(super) struct Span {
+    pub(super) kind: u16,
+    pub(super) start: usize,
+    pub(super) body: usize,
+    pub(super) end: usize,
 }
 
-fn spans(data: &[u8]) -> Result<Vec<Span>, String> {
+pub(super) fn spans(data: &[u8]) -> Result<Vec<Span>, String> {
     let mut out = Vec::new();
     let mut at = 0usize;
     let cut = |at: usize| format!("a record header cut off at byte {at}");
@@ -272,7 +272,7 @@ fn spans(data: &[u8]) -> Result<Vec<Span>, String> {
 }
 
 /// A record's header: its type and size, each seven bits a byte, low bits first.
-fn header(kind: u16, size: usize) -> Vec<u8> {
+pub(super) fn header(kind: u16, size: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(6);
     let mut kind = u32::from(kind);
     loop {
