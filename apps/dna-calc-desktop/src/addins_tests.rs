@@ -553,7 +553,6 @@ fn recompiled_excel_dna_add_ins_show_a_chart_and_a_form() {
             if serde_json::from_str::<Value>(posted).unwrap()["form"].as_str().is_some_and(|form| form.contains(&text)))
     };
     let show = |sample: &str, command: &str| {
-        program.browse(&samples.join(format!("{sample}/bin/packed/{sample}.xll")), level);
         let addin = program.list().addins.into_iter().find(|addin| addin.label.contains(sample)).unwrap();
         assert!(addin.features.commands.iter().any(|known| known == command), "{addin:?}");
         program.addins().desk.ask_run(addin.id, command.into(), program.host.workbook()).unwrap();
@@ -576,6 +575,10 @@ fn recompiled_excel_dna_add_ins_show_a_chart_and_a_form() {
     program.enter(1, "Nuts");
     amount("12");
     program.settle();
+    // Beside another add-in made with Excel-DNA, loaded later: each has its own events.
+    for sample in ["HtmlPaneExample", "OrderPane"] {
+        program.browse(&samples.join(format!("{sample}/bin/packed/{sample}.xll")), level);
+    }
     let chart = show("HtmlPaneExample", "CHART.PANE");
     post(&chart, json!({ "ready": true }));
     wait("the page", &says("html:"));
@@ -589,9 +592,15 @@ fn recompiled_excel_dna_add_ins_show_a_chart_and_a_form() {
     program.settle();
     assert_eq!(program.shown(2), "90");
 
+    // It goes on following them after its own change, and beside another Excel-DNA add-in's pane.
+    amount("31");
+    wait("the bar after both changed the cell", &says("\"value\":31"));
+
     let orders = show("OrderPane", "ORDER.PANE");
     post(&orders, json!({ "ready": true }));
     wait("the form", &says("Save order"));
+    amount("32");
+    wait("the bar beside the form", &says("\"value\":32"));
 }
 
 /// Native-only: a Python file beside a copy of xlOil's .xll, in the program: functions that keep changing, a command

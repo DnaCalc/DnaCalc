@@ -7,7 +7,8 @@ hostfxr and runs the unchanged managed loader, so an add-in written with plain `
 For who writes an add-in: [LINUX_ADDINS.md](../../docs/architecture/LINUX_ADDINS.md). This page is for who changes the port.
 
 The source is the branch [`linux`](https://github.com/Excel-DNA/ExcelDna/tree/linux) of the Excel-DNA repository, public since
-24 December 2026 and not merged (owner's decision). This directory holds the build glue and the test add-in.
+24 December 2026 and not merged (owner's decision). `after-93f1228.patch` holds what we changed since; it goes to the branch
+when the owner pushes next. This directory holds the build glue and the test add-in.
 
 ## Build and test
 
