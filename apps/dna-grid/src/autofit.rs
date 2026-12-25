@@ -413,10 +413,16 @@ mod tests {
             ("iiii", 17.25),
             ("Hello World", 59.25),
             ("TRUE", 28.5),
+            // Numbers and errors, as their formats show them.
+            ("12345.68", 45.0),
+            ("12,346", 34.5),
+            ("2024-01-01", 54.75),
+            ("1.23E+04", 45.0),
+            ("#DIV/0!", 39.0),
         ] {
             assert_eq!(label_width(text, 7.), Some(points / 0.75), "{text}");
         }
-        for other in ["", "漢字", "a longer sentence", "1.5", "a\nb"] {
+        for other in ["", "漢字", "a longer sentence", "a\nb"] {
             assert_eq!(label_width(other, 7.), None);
         }
         assert_eq!(label_width("Hello World", 8.), None);
