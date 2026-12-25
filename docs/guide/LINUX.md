@@ -69,8 +69,8 @@ none runs until you choose how much it may do. That setting is **macro security*
 | **Guarded** | Read and change the workbook, show forms and messages. They don't reach your files, other programs, settings or the network |
 | **Unguarded** | All that you may do on this computer, as macros in Excel |
 
-Start with Guarded: most macros need no more. In the app the bar above the cells has a button for each level, and the app remembers your choice for that
-file. **View**, **Macros** has the default, for workbooks and add-ins you have not decided about. For one run only, name a level on the command line, as `--macros guarded` above:
+Start with Guarded: most macros need no more. In the app a line above the cells offers **Run Guarded**, and the app remembers your choice for that
+file. The **Macro security** window (Alt+Q, type `macro security`) has all levels, and the default for workbooks and add-ins you have not decided about. For one run only, name a level on the command line, as `--macros guarded` above:
 it then holds for everything in that run. Linux does not mark files from the internet, so the app cannot tell them from your own.
 [Macros in DNA Calc](../user/macros.md) says in full what each level allows.
 
@@ -86,7 +86,7 @@ VBA that needs Windows itself does not run: `CreateObject` of a program such as 
 of a form.
 
 A macro on Linux finds files under their own paths, such as `/home/ann/book.xlsm`. Many macros were written for Windows and expect
-`C:\` or call a function of Windows. For those, turn on **Windows compatibility**: a check box in the bar above the cells, or
+`C:\` or call a function of Windows. For those, turn on **Windows compatibility**: a check box in the **Macro security** window, or
 `--windows-compatibility` on the command line. DNA Calc then shows the macro Windows paths and stands in for about 60 functions of Windows.
 It gives the macro no extra rights. [Windows compatibility](../user/macros.md#windows-compatibility) says what differs, and when to leave it off.
 
