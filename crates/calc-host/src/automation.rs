@@ -36,7 +36,7 @@ mod app_members;
 mod application;
 pub use application::qualified_address;
 pub use scheduled::seconds_until;
-mod books;
+pub(crate) mod books;
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
