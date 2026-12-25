@@ -1013,6 +1013,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-page-export"
+version = "0.2.0"
+dependencies = [
+ "calc-func",
+ "calc-grid-draw",
+ "calc-host",
+ "calc-skin",
+ "calc-skin-host",
+]
+
+[[package]]
 name = "calc-platform-desktop"
 version = "0.2.0"
 dependencies = [
@@ -2648,6 +2659,7 @@ dependencies = [
  "calc-js-host",
  "calc-macro-security",
  "calc-object-model",
+ "calc-page-export",
  "calc-platform-desktop",
  "calc-skin",
  "calc-skin-host",
@@ -3026,6 +3038,7 @@ dependencies = [
  "calc-macro-security",
  "calc-object-model",
  "calc-office-js",
+ "calc-page-export",
  "calc-platform-desktop",
  "calc-skin",
  "calc-skin-host",

@@ -16,4 +16,4 @@ pub use runtime::{SCROLL_BAR, TREE_ROW, Board, gallery_size, menu_row_top, menu_
 #[cfg(feature = "page")]
 pub use runtime::{ready, warm_soon};
 #[cfg(feature = "page")]
-pub use view::{FormView, Handle, KeyFilter};
+pub use view::{FormView, Handle, KeyFilter, LOOK_CHANGED, look_changed};

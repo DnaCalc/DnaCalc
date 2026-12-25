@@ -14,6 +14,7 @@ members = [
     "crates/calc-skin-host",
     "crates/calc-glyphs",
     "crates/calc-grid-draw",
+    "crates/calc-page-export",
     "crates/calc-form-drawing",
     "crates/calc-form-pane",
     "crates/calc-formula-kernel",
