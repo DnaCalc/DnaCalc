@@ -26142,6 +26142,19 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-sort-descending']"),
             Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
             Action::Wait(Check::Text("[data-cell=C4]", "20")),
+            // Sort By Value from the same number, from left to right: West has 20 in Q1 and 22 in Q2.
+            Action::ContextClick("[data-cell=C4]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-more-sort-options']"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-sort-by-value'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Text("[data-dnacalc=pivot-sort-summary]", "Sort Region by Sum of Amount in descending order using values in this column:\nQ1")),
+            Action::Click("[data-field='pivot-value-sort.direction'] [value=across]"),
+            Action::Wait(Check::Text("[data-dnacalc=pivot-sort-summary]", "Sort Quarter by Sum of Amount in descending order using values in this row:\nWest")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=C4]", "22")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C4]", "20")),
             // A label is sorted by its own text.
             Action::ContextClick("[data-cell=B5]", false),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-sort']"),
@@ -27314,6 +27327,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
         ],
     },
+    Case {
+        name: "A drag past the edge of the cells scrolls the sheet and takes the selection along, for headings and formulas too",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::DragHeld("[data-cell=B2]", "[aria-label='Worksheets'] button:nth-child(1)",
+                Check::Js("the sheet scrolls down while the pointer rests below it",
+                    "document.querySelector('[data-dnacalc=grid]').scrollTop > 1000")),
+            Action::Wait(Check::Js("the selection reaches the rows that came into view",
+                "[...document.querySelectorAll('td[aria-selected=true]')].some(cell => cell.parentElement.ariaRowIndex > 50)")),
+            Action::Keys("grid", "\u{e009}\u{e011}"),
+            Action::Wait(Check::Js("back at the start", "document.querySelector('[data-dnacalc=grid]').scrollTop === 0")),
+            Action::ScrollGrid(0, 1000),
+            Action::Wait(Check::Rendered("[data-cell=B60]", true)),
+            Action::DragHeld("[data-cell=B60]", "[data-dnacalc=formula-bar]",
+                Check::Js("the sheet scrolls back up to its start", "document.querySelector('[data-dnacalc=grid]').scrollTop === 0")),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Click("[data-cell=D4]"),
+            Action::Into("formula-bar", "=SUM("),
+            Action::DragHeld("[data-cell=C3]", "[aria-label='Worksheets'] button:nth-child(1)",
+                Check::Js("the reference grows with the sheet",
+                    "Number(/^=SUM\\([A-Z]+3:[A-Z]+(\\d+)$/.exec(document.querySelector('[data-dnacalc=formula-bar]').value)?.[1]) > 50")),
+            Action::Keys("formula-bar", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Text("mode", "Ready"),
+            Check::Js("nothing is edited", "__dnaProbe().stamp.model === 0"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27326,7 +27368,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 705;
+const DIALOG_CASES: usize = 706;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31963,4 +32005,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("pivot-group", 702),
     dialog_single_case("customize-size", 703),
     dialog_single_case("customize", 704),
+    dialog_single_case("drag-past-the-edge", 705),
 ];

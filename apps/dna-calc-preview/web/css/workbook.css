@@ -1,12 +1,12 @@
 :root, body, #dna-classic { margin: 0; min-height: 100%; }
-/* Before the program is there. */
-.dna-loading {
-    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    font: 14px "Segoe UI", system-ui, sans-serif; color: var(--dna-ink, #17323a); background: var(--dna-paper, white);
-}
-.dna-loading p { margin: 0; text-align: center; padding-inline: 16px; }
-.dna-loading .dna-loading-name { font-size: 28px; font-weight: 600; }
-.dna-loading .dna-loading-bar { width: 220px; height: 4px; padding: 0; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, currentColor 15%, transparent); }
+/* Before the program is there. The Windows app's window paints the same picture at the same place before it has a
+   page (platform/calc-platform-desktop/src/start_look.rs, whose test compares the numbers). */
+.dna-loading { position: fixed; inset: 0; font: 14px "Segoe UI", system-ui, sans-serif; color: var(--dna-ink, #17282e); background: var(--dna-paper, white); }
+.dna-loading p { position: absolute; left: 0; right: 0; margin: 0 auto; text-align: center; }
+.dna-loading .dna-loading-mark { top: calc(50% + -98px); width: 72px; height: 72px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' rx='24' fill='%23193F49'/%3E%3Crect x='32' y='32' width='64' height='32' rx='12' fill='%23FFB301'/%3E%3Crect x='112' y='80' width='112' height='64' rx='12' fill='%23318995'/%3E%3Cpath d='M44 160H84A12 12 0 0 1 96 172V212A12 12 0 0 1 84 224H44A12 12 0 0 1 32 212V172A12 12 0 0 1 44 160ZM124 160H212A12 12 0 0 1 224 172V212A12 12 0 0 1 212 224H124A12 12 0 0 1 112 212V172A12 12 0 0 1 124 160Z' fill='%233DB6CF'/%3E%3C/svg%3E") center / contain no-repeat; }
+.dna-loading .dna-loading-name { top: calc(50% + -10px); font-size: 28px; line-height: 38px; font-weight: 600; }
+.dna-loading .dna-loading-bar { top: calc(50% + 42px); width: 220px; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, currentColor 15%, transparent); }
+.dna-loading #dna-classic-loading { top: calc(50% + 62px); padding-inline: 16px; }
 .dna-loading-bar::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px; background: var(--dna-accent, #1f7a8c); animation: dna-loading 1.4s ease-in-out infinite alternate; }
 @keyframes dna-loading { from { transform: translateX(-10%); } to { transform: translateX(160%); } }
 @media (prefers-reduced-motion: reduce) { .dna-loading-bar::after { animation: none; width: 100%; opacity: .5; } }
