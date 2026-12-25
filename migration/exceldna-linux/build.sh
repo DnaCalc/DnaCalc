@@ -44,7 +44,7 @@ cp -r "$HERE/package-addin" "$OUT/package-addin-src"; cp "$HERE/addin/Functions.
 # Excel's objects and events under their own names (Microsoft.Office.Interop.Excel), for add-ins that use the object model.
 OBJECTS=$OUT/objects; [ -d "$OBJECTS" ] && rm -r "$OBJECTS"
 (cd "$REPO" && cargo xtask object-library --out "$OBJECTS")
-dotnet pack "$OBJECTS/DnaCalc.Excel.csproj" -c Release -p:Version=0.1.0-linux -p:Authors="DNA Kode" -p:PackageLicenseExpression=MIT \
+dotnet pack "$OBJECTS/DnaCalc.Excel.csproj" -c Release -p:PackageId=DnaCalc.Excel.AddIn -p:Version=0.1.0-linux -p:Authors="DNA Kode" -p:PackageLicenseExpression=MIT \
   -p:PackageProjectUrl=https://github.com/DnaCalc/DnaCalc -p:PackageDescription="DNA Calc's workbook objects and events under the names of Excel's object library%2C for .NET add-ins without COM." \
   -o "$OUT/nupkg" -v q
 dotnet build "$OUT/package-addin-src/PackageAddIn.csproj" -c Release -o "$OUT/package-addin" -v q \

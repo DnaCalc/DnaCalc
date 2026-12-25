@@ -110,7 +110,10 @@ pack() {
   cp "$WORK"/exceldna-build/nupkg/*.nupkg "$to/"
   cp "$WORK"/python-packages/*.tar.gz "$to/"
   python3 "$HERE/linux-licences.py" samples "$WORK" > "$to/samples/LICENCES.txt"
-  awk -F'\t' '$2 == "built" { print $3 }' "$WORK/exceldna-build/samples/build.tsv" | while read -r xll; do cp "$xll" "$to/samples/"; done
+  awk -F'\t' '$2 == "built" { print $3 }' "$WORK/exceldna-build/samples/build.tsv" | while read -r xll; do
+    # RtdPerformance registers no function: there is nothing to try in it.
+    case "$(basename "$xll")" in RtdPerformance-*) ;; *) cp "$xll" "$to/samples/" ;; esac
+  done
 }
 
 # Each of these starts .NET or Python in its own process, and both live until the process ends: one test file at a time.

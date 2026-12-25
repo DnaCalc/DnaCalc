@@ -13,23 +13,40 @@ Nothing here needs Windows, Excel or Wine.
 An add-in in JavaScript, or one that must run in the web page too, is another way: [LINUX.md](../guide/LINUX.md#4-add-ins)
 and [ADDIN_PANES.md](ADDIN_PANES.md).
 
-State on 25 December 2026: 64-bit Intel and AMD only. The Linux versions of Excel-DNA and xlOil are ours, made from their public sources, and
-are **not in NuGet or PyPI yet**, so the first step is to build them.
+State on 25 December 2026: 64-bit Intel and AMD only. The Linux versions of Excel-DNA and xlOil are ours, made from their public sources. They are
+**experimental**: downloads on DNA Calc's own GitHub page, not releases of the two projects, and not in NuGet or PyPI.
 
-## 1. Build the libraries once
+## 1. Get the libraries
 
-In a clone of this repository, on Ubuntu 24.04 with Rust and `sudo apt install g++ python3-dev python3-numpy`:
+From the release [linux-addins-v0.1.0](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-addins-v0.1.0), into one folder:
+
+```sh
+mkdir -p ~/linux-addins/packages && cd ~/linux-addins/packages
+at=https://github.com/DnaCalc/DnaCalc/releases/download/linux-addins-v0.1.0
+curl -fLO $at/ExcelDna.AddIn.Linux.0.1.0-linux.nupkg -O $at/DnaCalc.Excel.AddIn.0.1.0-linux.nupkg     # C#, Visual Basic, F#
+curl -fLO $at/xloil-python-3.12-linux-x86_64.tar.gz                                                   # Python 3.12; also 3.11, 3.13
+curl -fLO $at/linux-addin-samples-0.1.0.tar.gz                                                        # 28 add-ins ready to load
+```
+
+| | Needs |
+|---|---|
+| All of it | DNA Calc or `dnacalc` ([LINUX.md](../guide/LINUX.md)), glibc 2.34: Ubuntu 22.04, Debian 12, Fedora 36, or later |
+| Excel-DNA | the .NET SDK 10 to build an add-in, the .NET runtime 10 to use one |
+| xlOil | exactly the Python that is in the file's name, with numpy. `libpython3.12.so` must be found: on Ubuntu and Debian `sudo apt install python3-numpy libpython3.12` |
+| Buttons on the ribbon, events of the workbook | DNA Calc 0.2.0. In 0.1.0 the functions and commands of the same add-in work |
+
+`SHA256SUMS` beside the files checks the downloads. `DnaCalc.Excel.AddIn` is for add-ins. `DnaCalc.Excel`, among
+[the libraries](../guide/libraries/README.md), is for programs of your own that open workbooks.
+
+For another Python version, or to change the libraries, build them. In a clone of this repository, on Ubuntu 24.04 with Rust and
+`sudo apt install g++-11 python3-dev python3-numpy`:
 
 ```sh
 LINUX_ADDINS=~/linux-addins migration/linux-addins.sh build            # both; or: build exceldna, build xloil
 ```
 
-It takes about five minutes, fetches exactly known commits, and gets .NET into that folder when the computer has none.
-What an author needs is then in `~/linux-addins/packages`:
-
-- `ExcelDna.AddIn.Linux.0.1.0-linux.nupkg` and `DnaCalc.Excel.0.1.0-linux.nupkg`;
-- `xloil-python-<Python version>-linux-x86_64.tar.gz`, for that version of Python only;
-- `samples/`: 30 add-ins ready to load, most of them [Excel-DNA's own samples](https://github.com/Excel-DNA/samples).
+It takes about five minutes, fetches exactly known commits, gets .NET into that folder when the computer has none, and fills
+`~/linux-addins/packages` with the same files.
 
 ## 2. Build an add-in
 
@@ -59,7 +76,7 @@ ls bin/Release/net10.0/packed/FirstAddIn.xll       # one file with everything bu
   Excel-DNA writes the `.dna` file itself; here you supply it.
 - To keep one project for both systems, give it two targets and a condition on the references, as
   [HtmlPaneExample.csproj](../../crates/calc-form-pane/dotnet/HtmlPaneExample/HtmlPaneExample.csproj) does.
-- `DnaCalc.Excel` holds `Microsoft.Office.Interop.Excel` for DNA Calc. With it `(Application)ExcelDnaUtil.Application` works in
+- `DnaCalc.Excel.AddIn` holds `Microsoft.Office.Interop.Excel` for DNA Calc. With it `(Application)ExcelDnaUtil.Application` works in
   commands and panes. A member that DNA Calc doesn't have isn't in it, so the compiler tells you, not the user.
 - Native libraries of a NuGet package (SQLite, for one) must lie beside the add-in; [Data](../../crates/calc-form-pane/dotnet/Data) shows it.
 - Who uses the add-in needs the .NET runtime 10, not the SDK.
@@ -178,6 +195,7 @@ A call that isn't there gives an error in the cell or an exception that names it
 | `#NAME?` | it isn't loaded, or the function wasn't registered: Excel-DNA and xlOil write why on the terminal |
 | `#VALUE!` from C# | an exception. `EXCELDNA_DIAGNOSTICS_SOURCE_LEVEL=Verbose` in the environment writes more to the terminal |
 | anything in Python | `XLOIL_LOG=1` writes more; the exception's text is in the cell |
+| `libpython3.12.so.1.0: cannot open shared object file` | the Python that is in the file's name is not installed, or is without its library: see section 1 |
 | `You must install or update .NET` | the .NET runtime 10 is not there, or `DOTNET_ROOT` doesn't name its folder |
 | broken text in C | `-fshort-wchar`, see above |
 | `#N/A` that stays, from a script | the function hadn't answered: a longer `--wait` |
@@ -189,7 +207,7 @@ changes the workbook happens in a command.
 
 `migration/linux-addins.sh test` loads all of this in the program and compares the results: Excel-DNA's test add-in and 28 samples, xlOil's functions, live
 data, commands and events, and the first add-ins of this page. It is step 7 of
-DNA Calc's nightly build (`tools/xtask/src/nightly.rs`), waiting for the owner's yes to run on that machine. All three kinds were also tried together in the app's own window. In a
+DNA Calc's nightly build (`tools/xtask/src/nightly.rs`), from the night of 25 December 2026. All three kinds were also tried together in the app's own window. In a
 comparison of 26 cells of one Excel-DNA library with Excel for Windows on 23 December 2026, 21 were equal to the last bit; the others need the registry, a Windows library,
 COM, or are functions that answer later.
 

@@ -70,7 +70,7 @@ def samples(work):
           "Most are Excel-DNA's own samples (https://github.com/Excel-DNA/samples), built for .NET 10 with changed project files.\n")
     part("Excel-DNA, with changes for Linux and DNA Calc", read(os.path.join(work, "ExcelDna", "LICENSE.txt")))
     part("Excel-DNA's samples (MIT)", read(os.path.join(work, "samples", "LICENSE.txt")))
-    part("DnaCalc.Excel, DataPane, HtmlPaneExample, OrderPane, RibbonExample and SaveCheck: DNA Calc (MIT)", read(OURS))
+    part("DnaCalc.Excel.AddIn, DataPane, HtmlPaneExample, OrderPane, RibbonExample and SaveCheck: DNA Calc (MIT)", read(OURS))
     # What a sample packs beside itself comes from NuGet.
     build = os.path.join(work, "exceldna-build")
     packed = {os.path.basename(path)[:-4].lower() for path in glob.glob(os.path.join(build, "samples", "*", "bin", "*.dll"))}
