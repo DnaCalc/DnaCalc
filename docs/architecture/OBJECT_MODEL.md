@@ -467,6 +467,23 @@ The answers follow Microsoft's documentation (fixture `more_members.txt`). Excel
 `BeforePrint` runs before an export, `.pdf` is added to every other extension, and `PageBreak` of cells that are no whole
 columns is the break above them.
 
+## 10g. Plot order, add-in lists and the order of events (dc-3zb90, dc-m990x, dc-p89s2)
+
+Excel 16.0.20729 answered 46 questions on 25 December 2026; its answers are the fixtures `plot_orders.txt`, `addins.txt`
+(`ai_*`) and `application_events.txt`.
+
+- `Series.PlotOrder` counts the visible series of its own chart group and refuses a number outside it. The number in
+  `Series.Formula` counts the series of every group; one past the last is the last. A series takes its colour along,
+  because `c:idx` stays and only `c:order` changes. It is refused in a chart from a file that has filtered series.
+- `AddIns` holds what the Add-ins window lists and what `AddIns.Add` added until the program ends; `AddIns2` holds the open
+  add-in workbooks too. An add-in is found by its title or its number, not by its file's name. `Installed` opens and closes
+  an add-in workbook that a macro added; for the ones of the Add-ins window it is refused.
+- `Worksheet.Calculate` raises no event and `Range.Calculate` only `AfterCalculate`. Excel was asked in automatic
+  calculation with nothing left to calculate, so in the other modes our events are as before.
+- Deleting the active sheet raises the events of leaving it first, and `Sheets.Add` with a count puts each new sheet in
+  front. A save that a handler cancels raises no error.
+- Not built: `Legend.LegendEntries`. A deleted entry keeps its number when the series move.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

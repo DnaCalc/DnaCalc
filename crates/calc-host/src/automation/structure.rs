@@ -323,7 +323,7 @@ impl WorkbookAutomation {
                 && !session.host().structure_protected()
                 && let Some(next) = session.adjacent_visible_sheet(sheet).map(|tab| tab.id())
             {
-                self.activate_sheet(session, meta.workbook, next)?;
+                self.put_in_front(session, meta.workbook, next)?;
             }
             let progress = Self::sheet_command(session, Some(sheet), change.clone())?;
             Self::settle(session, progress, call)?;
@@ -333,7 +333,7 @@ impl WorkbookAutomation {
     }
 
     /// Puts another sheet in front, with the events of it.
-    fn activate_sheet(&self, session: &mut HostSession, workbook: u64, sheet: SheetId) -> Result<(), AutoError> {
+    fn put_in_front(&self, session: &mut HostSession, workbook: u64, sheet: SheetId) -> Result<(), AutoError> {
         // `session` holds the first window's view, whichever window is active.
         let activate = ViewCommand::Activate { workbook, window: 1, sheet };
         HostRuntime::apply_view(self.actor(), session, &activate)
@@ -426,7 +426,7 @@ impl WorkbookAutomation {
                 Self::sheet_command(session, Some(sheet), SheetChange::SetVisibility(visibility))?;
             Self::settle(session, progress, call)?;
             if was_active && let Some(next_sheet) = replacement {
-                self.activate_sheet(session, meta.workbook, next_sheet)?;
+                self.put_in_front(session, meta.workbook, next_sheet)?;
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)
