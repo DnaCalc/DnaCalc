@@ -4,6 +4,7 @@
 //! (2.1.7.56), external links (2.1.7.22), comments (2.1.7.8) and cell and value metadata
 //! (2.1.7.34), each written as the SpreadsheetML part of the same content.
 
+use super::filter;
 use super::formula::{self, Context, NameRef, Origin, SupBook, TableRef};
 use super::records::{Cursor, Malformed, Read, records, text};
 use super::styles::{Font, fonts, write_font};
@@ -421,7 +422,7 @@ fn begin_list_col(body: &[u8]) -> Read<ListCol> {
 
 /// ListTotalRowFunction (2.5.90) as SpreadsheetML names it; a table's totals row SUM (6) measured
 /// in the dc-5sr fixture.
-const TOTAL_FUNCTIONS: [&str; 10] = [
+pub(super) const TOTAL_FUNCTIONS: [&str; 10] = [
     "none",
     "average",
     "count",
@@ -434,21 +435,22 @@ const TOTAL_FUNCTIONS: [&str; 10] = [
     "custom",
 ];
 
-/// A table part. Its autoFilter is carried as its area; filter columns and a sort state are not.
+/// A table part. A sort state is not carried.
 pub(crate) fn table(part: &str, data: &[u8], shared: &Shared) -> Result<Vec<u8>, OpenError> {
     (|| -> Read<Vec<u8>> {
         let records = records(data)?;
         let mut x = Xml::new();
         let mut list: Option<List> = None;
         let mut list_uid = None;
-        let mut filter = None;
+        let mut filtered = None;
         // Each column: its record, its uid, its calculated formula and its totals formula.
         let mut columns: Vec<(ListCol, Option<String>, Option<String>, Option<String>)> =
             Vec::new();
         let mut style = None;
         let mut guid_pending: Option<String> = None;
         let context = shared.context(None);
-        for record in &records {
+        let mut criteria = Vec::new();
+        for (at, record) in records.iter().enumerate() {
             match record.kind {
                 BRT_FRT_GUID => guid_pending = guid(record.body),
                 BRT_BEGIN_LIST => {
@@ -456,7 +458,8 @@ pub(crate) fn table(part: &str, data: &[u8], shared: &Shared) -> Result<Vec<u8>,
                     list_uid = guid_pending.take();
                 }
                 BRT_BEGIN_AFILTER => {
-                    filter = Some((
+                    criteria = filter::criteria(&records, at)?.0;
+                    filtered = Some((
                         Cursor::new(record.body).rfx("BrtBeginAFilter")?,
                         guid_pending.take(),
                     ));
@@ -525,10 +528,10 @@ pub(crate) fn table(part: &str, data: &[u8], shared: &Shared) -> Result<Vec<u8>,
         if list.header_rows != 1 {
             attributes.push(("headerRowCount", list.header_rows.to_string()));
         }
-        if list.flags & 0x08 != 0 {
+        if list.flags & 0x04 != 0 {
             attributes.push(("insertRow", "1".to_owned()));
         }
-        if list.flags & 0x04 != 0 {
+        if list.flags & 0x08 != 0 {
             attributes.push(("insertRowShift", "1".to_owned()));
         }
         if list.totals_rows != 0 {
@@ -565,12 +568,18 @@ pub(crate) fn table(part: &str, data: &[u8], shared: &Shared) -> Result<Vec<u8>,
             attributes.push(("connectionId", list.connection.to_string()));
         }
         x.open("table", &attributes);
-        if let Some((area, uid)) = &filter {
+        if let Some((area, uid)) = &filtered {
             let mut attributes = vec![("ref", area_text(area))];
             if let Some(uid) = uid {
                 attributes.push(("xr:uid", uid.clone()));
             }
-            x.empty("autoFilter", &attributes);
+            if criteria.is_empty() {
+                x.empty("autoFilter", &attributes);
+            } else {
+                x.open("autoFilter", &attributes);
+                x.out.extend_from_slice(&criteria);
+                x.close("autoFilter");
+            }
         }
         x.open("tableColumns", &[("count", columns.len().to_string())]);
         for (column, uid, calculated, totals) in &columns {

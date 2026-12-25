@@ -211,7 +211,7 @@ pub(crate) fn fonts(data: &[u8]) -> Read<Vec<Font>> {
         .collect()
 }
 
-const PATTERNS: [&str; 19] = [
+pub(super) const PATTERNS: [&str; 19] = [
     "none",
     "solid",
     "mediumGray",
@@ -233,7 +233,7 @@ const PATTERNS: [&str; 19] = [
     "gray0625",
 ];
 
-const BORDER_STYLES: [&str; 14] = [
+pub(super) const BORDER_STYLES: [&str; 14] = [
     "none",
     "thin",
     "medium",
@@ -367,7 +367,7 @@ fn border(x: &mut Xml, body: &[u8]) -> Read<()> {
     Ok(())
 }
 
-const HORIZONTAL: [&str; 8] = [
+pub(super) const HORIZONTAL: [&str; 8] = [
     "general",
     "left",
     "center",
@@ -377,7 +377,7 @@ const HORIZONTAL: [&str; 8] = [
     "centerContinuous",
     "distributed",
 ];
-const VERTICAL: [&str; 5] = ["top", "center", "bottom", "justify", "distributed"];
+pub(super) const VERTICAL: [&str; 5] = ["top", "center", "bottom", "justify", "distributed"];
 
 fn xf(x: &mut Xml, body: &[u8], style: bool) -> Read<()> {
     let mut c = Cursor::new(body);
@@ -523,6 +523,7 @@ fn dxf(x: &mut Xml, body: &[u8]) -> Read<()> {
     let mut fore = None;
     let mut back = None;
     let mut borders: Vec<(&str, u16, Vec<(&'static str, String)>)> = Vec::new();
+    let mut diagonals: Vec<(&str, String)> = Vec::new();
     let mut alignment = Vec::new();
     let mut protection = Vec::new();
     for _ in 0..count {
@@ -535,14 +536,8 @@ fn dxf(x: &mut Xml, body: &[u8]) -> Read<()> {
             0x01 => fore = Some(prop_color(&mut d)?),
             0x02 => back = Some(prop_color(&mut d)?),
             0x05 => font.push(("color".to_owned(), prop_color(&mut d)?)),
-            0x06..=0x0A => {
-                let side = match kind {
-                    0x06 => "top",
-                    0x07 => "bottom",
-                    0x08 => "left",
-                    0x09 => "right",
-                    _ => "diagonal",
-                };
+            0x06..=0x0C => {
+                let side = ["top", "bottom", "left", "right", "diagonal", "vertical", "horizontal"][usize::from(kind) - 6];
                 let color = prop_color(&mut d)?;
                 let style = d.u16("XFPropBorder")?;
                 borders.push((side, style, color));
@@ -563,9 +558,21 @@ fn dxf(x: &mut Xml, body: &[u8]) -> Read<()> {
                     .unwrap_or("bottom")
                     .to_owned(),
             )),
-            0x14 => {
-                if d.u8("wrap")? != 0 {
-                    alignment.push(("wrapText", "1".to_owned()));
+            0x0D | 0x0E => {
+                let name = if kind == 0x0D { "diagonalUp" } else { "diagonalDown" };
+                diagonals.push((name, d.u8("a diagonal")?.to_string()));
+            }
+            0x11 => alignment.push(("textRotation", d.u8("XFPropTextRotation")?.to_string())),
+            0x12 => alignment.push(("indent", d.u16("an indentation")?.to_string())),
+            0x13 => alignment.push(("readingOrder", d.u8("ReadingOrder")?.to_string())),
+            0x14..=0x16 => {
+                let name = ["wrapText", "justifyLastLine", "shrinkToFit"][usize::from(kind) - 0x14];
+                alignment.push((name, d.u8("an alignment")?.min(1).to_string()));
+            }
+            0x2A => {
+                let steps = d.u16("a relative indentation")? as i16;
+                if steps != 255 {
+                    alignment.push(("relativeIndent", steps.to_string()));
                 }
             }
             0x18 => {
@@ -609,27 +616,14 @@ fn dxf(x: &mut Xml, body: &[u8]) -> Read<()> {
                 2 => font.push(("scheme".to_owned(), vec![("val", "minor".to_owned())])),
                 _ => font.push(("scheme".to_owned(), vec![("val", "none".to_owned())])),
             },
-            0x1C => {
-                let on = d.u8("italic")? != 0;
-                font.push((
-                    "i".to_owned(),
-                    if on {
-                        Vec::new()
-                    } else {
-                        vec![("val", "0".to_owned())]
-                    },
-                ));
+            0x1C..=0x21 => {
+                let name = ["i", "strike", "outline", "shadow", "condense", "extend"][usize::from(kind) - 0x1C];
+                let off = d.u8("a font's switch")? == 0;
+                font.push((name.to_owned(), if off { vec![("val", "0".to_owned())] } else { Vec::new() }));
             }
-            0x1D => {
-                let on = d.u8("strike")? != 0;
-                font.push((
-                    "strike".to_owned(),
-                    if on {
-                        Vec::new()
-                    } else {
-                        vec![("val", "0".to_owned())]
-                    },
-                ));
+            0x22 | 0x23 => {
+                let name = if kind == 0x22 { "charset" } else { "family" };
+                font.push((name.to_owned(), vec![("val", d.u8("a font")?.to_string())]));
             }
             0x24 => {
                 let twips = d.u32("size")?;
@@ -660,6 +654,12 @@ fn dxf(x: &mut Xml, body: &[u8]) -> Read<()> {
     }
     x.open("dxf", &[]);
     if !font.is_empty() {
+        // In the schema's order, which Excel wants.
+        const ORDER: [&str; 15] = [
+            "b", "i", "strike", "condense", "extend", "outline", "shadow", "u", "vertAlign", "sz", "color", "name", "family",
+            "charset", "scheme",
+        ];
+        font.sort_by_key(|(name, _)| ORDER.iter().position(|held| held == name));
         x.open("font", &[]);
         for (name, attributes) in &font {
             x.empty(name, attributes);
@@ -701,9 +701,9 @@ fn dxf(x: &mut Xml, body: &[u8]) -> Read<()> {
     if !alignment.is_empty() {
         x.empty("alignment", &alignment);
     }
-    if !borders.is_empty() {
-        x.open("border", &[]);
-        for side in ["left", "right", "top", "bottom", "diagonal"] {
+    if !borders.is_empty() || !diagonals.is_empty() {
+        x.open("border", &diagonals);
+        for side in ["left", "right", "top", "bottom", "diagonal", "vertical", "horizontal"] {
             if let Some((_, style, color)) = borders.iter().find(|b| b.0 == side) {
                 let name = BORDER_STYLES
                     .get(usize::from(*style))

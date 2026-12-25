@@ -2610,7 +2610,7 @@ impl Connection {
                 | SaveRefusal::OutlineNotModelled { owner, .. }
                 | SaveRefusal::WindowView { owner, .. }
                 | SaveRefusal::StyleExpansionNotModelled { owner, .. }
-                | SaveRefusal::BinaryChangesNotModelled { owner },
+                | SaveRefusal::BinaryChangesNotModelled { owner, .. },
             ) | SaveFailed::Operation { owner, .. } => unavailable(owner, &error.to_string()),
             _ => Refusal::Excel { reason: error.to_string() },
         })?;

@@ -176,7 +176,7 @@ pub(super) fn range_attributes(c: &mut Cursor<'_>, before: Option<PasswordHash>)
     Ok(out)
 }
 
-fn record(kind: u16, body: &[u8]) -> Vec<u8> {
+pub(super) fn record(kind: u16, body: &[u8]) -> Vec<u8> {
     let mut out = header(kind, body.len());
     out.extend_from_slice(body);
     out
