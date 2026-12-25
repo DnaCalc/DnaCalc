@@ -23,15 +23,48 @@
             <Namespace resid="namespace"/>
           </ExtensionPoint>
         </AllFormFactors>
+        <DesktopFormFactor>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="first.group">
+                <Label resid="name"/>
+                <Icon>
+                  <bt:Image size="16" resid="icon"/>
+                  <bt:Image size="32" resid="icon"/>
+                  <bt:Image size="80" resid="icon"/>
+                </Icon>
+                <Control xsi:type="Button" id="first.pane">
+                  <Label resid="button"/>
+                  <Supertip><Title resid="button"/><Description resid="tip"/></Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="icon"/>
+                    <bt:Image size="32" resid="icon"/>
+                    <bt:Image size="80" resid="icon"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>first.taskpane</TaskpaneId>
+                    <SourceLocation resid="page"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
       </Host>
     </Hosts>
     <Resources>
+      <bt:Images><bt:Image id="icon" DefaultValue="icon.png"/></bt:Images>
       <bt:Urls>
         <bt:Url id="script" DefaultValue="functions.js"/>
         <bt:Url id="metadata" DefaultValue="functions.json"/>
         <bt:Url id="page" DefaultValue="pane.html"/>
       </bt:Urls>
-      <bt:ShortStrings><bt:String id="namespace" DefaultValue="FIRST"/></bt:ShortStrings>
+      <bt:ShortStrings>
+        <bt:String id="namespace" DefaultValue="FIRST"/>
+        <bt:String id="name" DefaultValue="First add-in"/>
+        <bt:String id="button" DefaultValue="Prices"/>
+      </bt:ShortStrings>
+      <bt:LongStrings><bt:String id="tip" DefaultValue="Open the pane that writes three prices"/></bt:LongStrings>
     </Resources>
   </VersionOverrides>
 </OfficeApp>
