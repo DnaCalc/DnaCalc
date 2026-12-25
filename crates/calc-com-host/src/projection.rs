@@ -526,6 +526,17 @@ impl Projection {
         self.state.office.ribbon_revision.get()
     }
 
+    /// Who shows the custom task panes of add-ins. Without it an add-in gets no factory for them.
+    pub fn set_task_panes(&self, panes: Rc<dyn crate::TaskPanes>) {
+        self.state.office.set_task_panes(panes);
+    }
+
+    /// The person changed where the pane `pane` is, and the add-in's handlers hear it.
+    pub fn task_pane_moved(&self, pane: u64, change: impl FnOnce(&mut crate::PanePlace)) -> Result<(), String> {
+        self.state.apartment.check().map_err(message)?;
+        self.state.office.pane_moved(pane, change).map_err(message)
+    }
+
     /// The custom ribbon buttons currently available in the desktop shell.
     pub fn ribbon_buttons(&self) -> Result<Vec<crate::RibbonButton>, String> {
         self.state.apartment.check().map_err(message)?;

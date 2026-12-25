@@ -1,0 +1,5 @@
+<DnaLibrary Name="WebViewPane" RuntimeVersion="v6.0">
+  <ExternalLibrary Path="WebViewPane.dll" LoadFromBytes="true" Pack="true" />
+  <Reference Path="DnaCalc.WebView2.dll" Pack="true" />
+  <Reference Path="DnaCalc.Forms.dll" Pack="true" />
+</DnaLibrary>

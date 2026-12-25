@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- One source for each place:
+        - net472 is the add-in for Excel on Windows, with Microsoft's Windows Forms and WebView2;
+        - net10.0 is packed/WebViewPane.xll for DNA Calc on Linux, from the packages that migration/exceldna-linux/build.sh makes;
+        - net10.0 with ExcelDna and ExcelObjects, as in ../HtmlPaneExample, is WebViewPane-browser.zip for DNA Calc's page.
+       In place of Microsoft's two libraries the last two have DnaCalc.Forms and DnaCalc.WebView2, under the same names. -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net472</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <ExcelDnaBrowserTrim>true</ExcelDnaBrowserTrim>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''">
+    <ExcelDnaBrowserManaged>$(ExcelDna)/ExcelDna.Loader/bin/Release/net10.0</ExcelDnaBrowserManaged>
+  </PropertyGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
+  <ItemGroup>
+    <EmbeddedResource Include="cells.html" LogicalName="cells.html" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <Reference Include="System.Windows.Forms" />
+    <PackageReference Include="ExcelDna.AddIn" Version="1.9.0" />
+    <PackageReference Include="ExcelDna.Interop" Version="15.0.1" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3240.44" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <ProjectReference Include="../WebView2/DnaCalc.WebView2.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''">
+    <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaBrowserManaged)/ExcelDna.Integration.dll" />
+    <ProjectReference Include="$(ExcelObjects)/DnaCalc.Excel.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' == ''">
+    <PackageReference Include="ExcelDna.AddIn.Linux" Version="0.1.0-linux" />
+    <PackageReference Include="DnaCalc.Excel.AddIn" Version="0.1.0-linux" />
+  </ItemGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.targets" Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''" />
+</Project>

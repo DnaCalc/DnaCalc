@@ -31,7 +31,7 @@
 	@addin path */browser_worker.js
 	header @addin Content-Security-Policy "default-src 'none'; script-src 'unsafe-eval' blob:"
 	@pane path */office-frame.html
-	header @pane Content-Security-Policy "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; frame-ancestors 'self'"
+	header @pane Content-Security-Policy "sandbox allow-scripts allow-forms; default-src 'none'; form-action 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; frame-ancestors 'self'"
 	# Outside /assets/ a browser and a proxy ask again each time, and a proxy passes the bytes on unchanged.
 	@pages not path /assets/*
 	header @pages Cache-Control "no-cache, no-transform"

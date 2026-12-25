@@ -10,7 +10,8 @@ Current documents (start with the summary):
 - `EXCEL_CALC_PROBES.md`: Excel calculation experiments that decide open points of the contract.
 - `XLL_COM_HOSTING.md`: hosting .xll add-ins and the COM object model.
 - `LINUX_ADDINS.md`: for add-in authors: C, Excel-DNA and Python (xlOil) add-ins built for Linux, what works and what doesn't.
-- `ADDIN_PANES.md`: for add-in authors: the three ways to build a pane for Excel and DNA Calc.
+- `ADDIN_PANES.md`: for add-in authors: the ways to build a pane for Excel and DNA Calc.
+- `CUSTOM_TASK_PANES.md`: custom task panes with WebView2 in Excel, the Windows app, Linux and the browser, and which of Office's faults in them we copy.
 - `PORTING_FORMS.md`: for add-in authors: Windows Forms panes and dialog boxes in DNA Calc, with their Designer files unchanged.
 - `ADDIN_SURROGATE.md`: the process boundary for native add-ins (one surrogate per session, commit point, failure and unload rules).
 - `CODE_EXECUTION_POLICY.md`: the macro security levels (Off, Guarded, Unguarded) across VBA, native

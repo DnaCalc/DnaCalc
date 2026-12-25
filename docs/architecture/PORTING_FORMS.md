@@ -99,6 +99,7 @@ command of the add-in. In Excel the C API does not work in a handler of a form: 
 | `PropertyGrid` | the names and values, to look at |
 | `PictureBox`, `ImageList` | compile and keep their room; nothing is shown |
 | `MenuStrip`, `ToolStrip`, `StatusStrip`, `ContextMenuStrip` | not there. Use the ribbon, buttons, a label |
+| `WebView2` of `Microsoft.Web.WebView2.WinForms` | the same class, in the project `DnaCalc.WebView2`, for the add-in's own pages and without a network, in a pane and not in a dialog box: [CUSTOM_TASK_PANES.md](CUSTOM_TASK_PANES.md) |
 | `RichTextBox`, `WebBrowser`, `MaskedTextBox`, `MonthCalendar`, `TrackBar`, `Timer` | not there |
 | `OpenFileDialog`, `SaveFileDialog`, `ColorDialog`, `FontDialog` | not there. `Application.GetOpenFilename` asks for a file |
 
