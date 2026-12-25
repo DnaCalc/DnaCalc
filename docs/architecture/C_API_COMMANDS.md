@@ -1,7 +1,7 @@
 # Excel C API command inventory
 
 The Microsoft Excel 2013 XLL SDK header defines 403 `xlc*` commands. An add-in's macro can run
-these 27 in DNA Calc (dc-17spk.17), and gets status 2 (`xlretInvXlfn`) for the others:
+these 32 in DNA Calc (dc-17spk.17):
 
 - cells: `xlcFormula`, `xlcFormulaArray`, `xlcClear`, `xlcInsert`, `xlcEditDelete`, `xlcCopy`, `xlcCut`, `xlcPaste`,
   `xlcPasteSpecial`, `xlcCancelCopy`;
@@ -9,10 +9,26 @@ these 27 in DNA Calc (dc-17spk.17), and gets status 2 (`xlretInvXlfn`) for the o
 - sheets and names: `xlcWorkbookInsert` (a worksheet), `xlcWorkbookName`, `xlcDefineName`, `xlcDeleteName`;
 - format: `xlcFormatNumber`, `xlcColumnWidth`, `xlcRowHeight`;
 - calculation: `xlcCalculateNow`, `xlcCalculateDocument`, `xlcOptionsCalculation` (its first four operands);
+- workbooks: `xlcNew` (1, a workbook of one worksheet; 5, a workbook; a text, a template file) and `xlcFileClose`;
+- macros: `xlcOnKey`, `xlcOnTime`, `xlcOnRecalc`;
 - program: `xlcEcho`, `xlcMessage` (not in a page).
 
-`xlcAlert` works where the program can show a message box: the desktop app on Linux. It is refused in the app on
-Windows, the command line and a page. `xlcSave`, `xlcRun`, `xlcFormulaFill` and `xlcSetPrintArea` are written and closed
+For the others the add-in gets status 32 (`xlretFailed`) and `#VALUE!`, what Excel gives for a command that failed. DNA Calc
+names each such command once: in the Add-ins window with the add-in's notes, or in `excel_commands_missing` of
+`dnacalc run`. A form of a command above that DNA Calc does not have is named the same way.
+
+`xlcOnKey`, `xlcOnTime` and `xlcOnRecalc` are the same registrations as VBA's `Application.OnKey`, `OnTime` and
+`OnCalculate` (`crates/calc-host/src/automation/registered_macros.rs`). The name is looked up when the macro is to run, first
+in the workbook that registered it, then among the add-ins' commands. `xlAutoOpen` and `xlAutoClose` can call these three;
+those of `xlAutoOpen` wait until the program is ready. The macro of `xlcOnRecalc` does not run for a calculation that a
+macro caused, so that one that writes cells does not run without end.
+
+After `xlcNew` the same command goes on in the new workbook: `xlSheetId`, `xlSet`, `xlCoerce` and the information functions
+mean that one until it closes. On Windows `xlSet` is refused in the rest of that command, and the next command
+works in the new workbook. `xlcFileClose` without an operand is refused when the workbook has changes, as Excel would ask.
+
+`xlcAlert` works where the program can show a message box, which is the desktop app. It is refused on the command line and in
+a page. `xlcSave`, `xlcRun`, `xlcFormulaFill` and `xlcSetPrintArea` are written and closed
 until Excel's answers are known. The answers behind the others are in `crates/calc-host/tests/fixtures/information`.
 
 The inventory below was made before these commands were there: its column of outcomes covers calls outside a macro, where

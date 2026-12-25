@@ -374,6 +374,7 @@ fn run_addin_command(cli: &Cli, book: &session::Book, command: &str) -> Result<(
     if !cli.macro_args.is_empty() {
         return Err(fail(format!("{command} is an add-in's command, which takes no --arg")));
     }
+    book.session.borrow_mut().select_default();
     book.run_addin_command(cli.level, command)?;
     book.recalculate(&mut book.session.borrow_mut())?;
     let saved = match &cli.out {
@@ -382,6 +383,7 @@ fn run_addin_command(cli: &Cli, book: &session::Book, command: &str) -> Result<(
     };
     let (mut report, code) = summary(book, cli, saved);
     report["macro"] = json!(command);
+    book.name_missing_commands(&mut report);
     let session = book.session.borrow();
     let at = cli.positional.iter().map(|cell| session::parse_cell(&session, cell)).collect::<Result<_, _>>()?;
     report["cells"] = session::project(&session, at).iter().map(|cell| cell_json(&session, cell)).collect();
@@ -397,19 +399,19 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     }
     let (opened, dialogs) = answers.capture(|| {
         let book = session::open_with_answers(cli, Some(answers))?;
-        if book.project.is_none() && book.vba_addins.is_empty() {
+        if book.project.is_none() && book.vba_addins.is_empty() && !book.addins.native_loaded() {
             let reason = book.macros["reason"].as_str().unwrap_or("the file has no VBA project");
             return Err(fail(format!("the project was not admitted on open: {reason}")));
         }
         let calculation = session::drain(&mut book.session.borrow_mut());
-        let calculation = calculation.and_then(|()| book.run_due_vba_macro());
+        let calculation = calculation.and_then(|()| book.run_due_vba_macro()).and_then(|()| book.run_asked_commands(cli.level));
         let session = book.session.borrow();
         let at_open = session.workbook_event_failures();
         let last_open_failure = at_open.failures.last().map_or(0, |failure| failure.sequence);
         let open_revision = session.host().revision().get();
         drop(session);
         let actions = if calculation.is_ok() {
-            run_actions(&book, &cli.run_actions)
+            run_actions(&book, cli.level, &cli.run_actions)
         } else {
             Ok(())
         };
@@ -466,6 +468,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     if !addins.is_empty() {
         report["addins"] = json!(addins);
     }
+    book.name_missing_commands(&mut report);
     if let Err(failure) = calculation {
         report["calculation_error"] = json!(failure.message);
     }
@@ -481,7 +484,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
     Ok((report, code))
 }
 
-fn run_actions(book: &session::Book, actions: &[RunAction]) -> Result<(), Failure> {
+fn run_actions(book: &session::Book, level: calc_macro_security::MacroSecurity, actions: &[RunAction]) -> Result<(), Failure> {
     for action in actions {
         let intent = match action {
             RunAction::Select(cell) => {
@@ -508,6 +511,7 @@ fn run_actions(book: &session::Book, actions: &[RunAction]) -> Result<(), Failur
         session::drain(&mut session)?;
         drop(session);
         book.run_due_vba_macro()?;
+        book.run_asked_commands(level)?;
     }
     Ok(())
 }

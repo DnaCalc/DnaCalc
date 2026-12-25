@@ -137,12 +137,7 @@ impl App {
         }));
         let app = std::rc::Rc::downgrade(self);
         self.com.macros.shows_messages(std::rc::Rc::new(move |text, title, buttons| {
-            let app = app.upgrade()?;
-            let (held, asked) = (super::HOLDING.replace(true), super::ASKING.replace(true));
-            let answer = message_box(app.frame, text, title, buttons);
-            super::HOLDING.set(held);
-            super::ASKING.set(asked);
-            answer
+            super::ask_for_addin(app.upgrade()?.frame, text, title, buttons)
         }));
     }
 
@@ -188,25 +183,4 @@ impl App {
     pub(super) fn nobody_left(&self) -> bool {
         false
     }
-}
-
-/// A message box with the buttons that `MsgBox` has for `buttons`, and its answer.
-fn message_box(frame: *mut std::ffi::c_void, text: &str, title: &str, buttons: i32) -> Option<i32> {
-    use calc_platform_desktop::dialogs::{self, Buttons, Pressed};
-    let (choices, ok) = match buttons & 7 {
-        0 => (Buttons::Ok, 1),
-        1 => (Buttons::OkCancel, 1),
-        3 => (Buttons::YesNoCancel, 1),
-        4 => (Buttons::YesNo, 1),
-        // Retry and Cancel. The box says OK for Retry.
-        5 => (Buttons::OkCancel, 4),
-        _ => return None,
-    };
-    let stop = buttons & 0x70 == 0x10;
-    Some(match dialogs::message(frame, title, text, choices, stop) {
-        Pressed::Ok => ok,
-        Pressed::Cancel => 2,
-        Pressed::Yes => 6,
-        Pressed::No => 7,
-    })
 }

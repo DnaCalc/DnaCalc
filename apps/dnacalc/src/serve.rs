@@ -193,6 +193,7 @@ impl Runner {
                     runtime.set_regional_options(&regional);
                     runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
                     let addins = ApplicationAddins::load_with(&paths, level, windows_compatibility, &NO_DOCUMENT)?;
+                    addins.serve_opening(&runtime);
                     let mut vba = VbaAddins::default();
                     for path in paths.iter().filter(|path| vba_path(path)) {
                         load_vba(&mut vba, path, &calc_host_vba::Placement::new_book_in(&runtime), level, addins.functions(), crate::session::MAX_VBA_STEPS)?;

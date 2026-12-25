@@ -124,6 +124,16 @@ impl HostRuntime {
         domain.workbook_ids().filter(|other| *other != own).filter_map(|other| domain.shared(other)).collect()
     }
 
+    /// The open workbooks in the order in which they opened, also those that no macro has reached yet, which
+    /// [`Self::open_workbook_ids`] leaves out.
+    pub(crate) fn held_workbook_ids(&self) -> Vec<u64> {
+        let mut ids: Vec<u64> = self.domain.borrow().workbook_ids().map(crate::DomainWorkbookId::get).collect();
+        ids.extend(self.open_workbook_ids());
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
     /// The sessions of all open workbooks.
     pub(crate) fn sessions(&self) -> Vec<Rc<RefCell<crate::HostSession>>> {
         let domain = self.domain.borrow();

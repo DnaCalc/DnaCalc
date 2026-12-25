@@ -71,6 +71,9 @@ impl AddinMacros {
         });
         self.hear(&mut state, &model);
         state.record_macro_changes(before, name);
+        if let Some(desk) = &state.addins {
+            desk.tell_missing(addin, state.runtime.take_missing_commands());
+        }
         drop(state);
         if let Some((addin, panes)) = addin.zip(panes) {
             host.show_form_panes(addin, &panes);
@@ -98,6 +101,8 @@ impl AddinMacros {
     /// Ask `desk` to run the commands that wait to hear of an event in the workbook of `host`. The program calls
     /// this between its other work, before [`AddinDesk::serve`].
     pub fn tell_events(&self, host: &SkinHost, desk: &AddinDesk) {
+        // Those of an add-in that opened.
+        desk.tell_missing(None, host.state.borrow().runtime.take_missing_commands());
         if !self.objects.listens() {
             return;
         }
@@ -215,6 +220,10 @@ impl AutomationHost for Application {
         _: &mut dyn FnMut(&mut dyn calc_func::UserFunctionContext) -> Result<AutoValue, AutoError>,
     ) -> Option<Result<AutoValue, AutoError>> {
         None
+    }
+
+    fn date_from_text(&self, text: &str) -> Option<f64> {
+        calc_vba::files::date_from_text(text)
     }
 
     fn with_session(
