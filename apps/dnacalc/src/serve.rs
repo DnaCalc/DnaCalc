@@ -260,10 +260,12 @@ fn response(
     let csp = format!(
         concat!(
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; ",
-            "img-src 'self' data:; connect-src 'self' ws://{}/; worker-src 'self'; ",
+            "img-src 'self' data:; connect-src 'self' ws://{}/ {}; worker-src 'self'; ",
             "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         ),
-        policy.authority
+        policy.authority,
+        // Where the person's own report goes when they press Submit.
+        calc_skin::site::REPORTS
     );
     write_response(stream, status, kind, body, &csp, "same-origin")
 }
@@ -1326,7 +1328,7 @@ mod tests {
         let response = http(&runner, &p.prefix, &p.authority, "");
         assert!(response.starts_with("HTTP/1.1 200"));
         assert!(response.contains("data-dnacalc-socket=\"socket\""));
-        assert!(response.contains(&format!("connect-src 'self' ws://{}/", p.authority)));
+        assert!(response.contains(&format!("connect-src 'self' ws://{}/ https://dnacalc.com/feedback;", p.authority)));
         assert!(response.contains("Referrer-Policy: no-referrer"));
         assert!(
             !response

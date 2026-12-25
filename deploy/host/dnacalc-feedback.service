@@ -1,0 +1,36 @@
+# Takes reports for https://dnacalc.com/feedback (deploy/feedback). Installed as
+# /etc/systemd/system/dnacalc-feedback.service; deploy/OWNER_STEPS.md, section 5.
+# The reports are in /var/lib/dnacalc-feedback, one file a day, readable by root only: some hold an email address.
+[Unit]
+Description=Reports from people who use DNA Calc
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/dnacalc-feedback /var/lib/dnacalc-feedback 127.0.0.1:8791
+DynamicUser=yes
+StateDirectory=dnacalc-feedback
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+MemoryMax=64M
+TasksMax=64
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

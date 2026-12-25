@@ -11,6 +11,19 @@ dnacalc.com {
 	root * /srv/dnacalc-site/content/current
 	import dnacalc_headers
 
+	# Reports from people who use DNA Calc (deploy/feedback, dc-z3zg5). `handle` comes before the 405 below. No log is
+	# kept here of who sent one.
+	@report {
+		method POST
+		path /feedback
+	}
+	handle @report {
+		request_body {
+			max_size 32KB
+		}
+		reverse_proxy 127.0.0.1:8791
+	}
+
 	@bad_methods not method GET HEAD
 	respond @bad_methods 405
 

@@ -26862,6 +26862,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-z3zg5: what the box shows is what goes, only on Submit, with nothing beside it. A stand-in takes the report.
+    Case {
+        name: "Tell us what's missing sends exactly the text it shows, and only on Submit",
+        actions: &[
+            Action::Wait(Check::Js("a stand-in takes reports", r#"(() => {
+                localStorage.removeItem('dnacalc.report-email');
+                window.sentReports = [];
+                window.fetch = (url, options) => {
+                    window.sentReports.push({ url, body: options.body, credentials: options.credentials });
+                    return window.sentReports.length === 1 ? Promise.reject(new TypeError('offline')) : Promise.resolve(new Response('received'));
+                };
+                return true;
+            })()"#)),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}ft"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='report.open']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='report.open']"),
+            Action::Wait(Check::Rendered("[data-dialog='report'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='report.note']", "Sorting is odd."),
+            Action::Into("[data-field='report.email']", "reader@example.com"),
+            Action::Wait(Check::Js("the box shows the note and the address, and nothing went yet", r#"(() => {
+                window.shownReport = document.querySelector('[data-dnacalc=report-text]').value;
+                return window.shownReport.includes('Email for a reply: reader@example.com') && window.shownReport.endsWith('Sorting is odd.')
+                    && window.sentReports.length === 0;
+            })()"#)),
+            Action::Click("dialog-ok"),
+            // The first try does not arrive: the box is back with the person's words.
+            Action::Wait(Check::TextContains("[data-dialog='report'] [data-dnacalc=dialog-message]", "your report may not have arrived.")),
+            Action::Wait(Check::Value("[data-field='report.note']", "Sorting is odd.")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='report']")),
+            Action::Wait(Check::Js("the text that was shown went to dnacalc.com, without cookies, and no address was kept", r#"(sent =>
+                sent.length === 2 && sent.every(one => one.url === 'https://dnacalc.com/feedback' && one.body === window.shownReport
+                    && one.credentials === 'omit') && localStorage.getItem('dnacalc.report-email') === null
+            )(window.sentReports)"#)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -26874,7 +26912,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 697;
+const DIALOG_CASES: usize = 698;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31503,4 +31541,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("pivot-styles", 694),
     dialog_single_case("autocorrect-options", 695),
     dialog_single_case("table-headings", 696),
+    dialog_single_case("report-box", 697),
 ];

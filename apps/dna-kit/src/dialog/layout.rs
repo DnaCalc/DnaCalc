@@ -494,7 +494,12 @@ pub fn layout(spec: &Spec, shown: &dyn Fn(FieldId) -> bool, sizes: Sizes<'_>) ->
         captions.push((Part::Accept, spec.accept));
     }
     if !acknowledged {
-        captions.push((Part::Cancel, if spec.accept.is_empty() { "Close" } else { "Cancel" }));
+        captions.push((Part::Cancel, match spec.accept {
+            "" => "Close",
+            // The other answer to whether a report goes.
+            "Submit" => "Don't send",
+            _ => "Cancel",
+        }));
     }
     let wide = |text: &str| BUTTON.0.max((sizes.text)(&caption(text).0) + 2. * INSET);
     let footer = captions.iter().map(|(_, text)| wide(text) + GAP.0).sum::<f32>() - GAP.0;

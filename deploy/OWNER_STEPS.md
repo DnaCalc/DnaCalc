@@ -147,3 +147,25 @@ First time only: `sudo install -d -o koderbot -g koderbot -m 755 /srv/handbook-s
 back up the Caddyfile and `/etc/caddy/dnacalc`, `sudo install -m 644 handbook.caddy
 /etc/caddy/dnacalc/`, validate and reload as in section 1. Rollback: point `current` at `previous`
 the same way; no reload.
+
+## 5. Reports from people who use DNA Calc (dnacalc.com/feedback)
+
+`deploy/feedback` is a small program without dependencies. Caddy passes `POST /feedback` on to it, and it adds each report to
+`/var/lib/dnacalc-feedback/<day>.jsonl`: the text the person saw, and the time. It stores no network address. Until it runs, the
+box in DNA Calc says that the report was not taken and gives the person their words back.
+
+First time, and again when `deploy/feedback` changes, in a fresh clone on dna-koderbot:
+
+```text
+  cargo test --manifest-path deploy/feedback/Cargo.toml
+  cargo build --release --manifest-path deploy/feedback/Cargo.toml
+  sudo install -m 755 deploy/feedback/target/release/dnacalc-feedback /usr/local/bin/
+  sudo install -m 644 deploy/host/dnacalc-feedback.service /etc/systemd/system/
+  sudo systemctl daemon-reload && sudo systemctl enable dnacalc-feedback && sudo systemctl restart dnacalc-feedback
+  # Then the route, as in section 1: back up, install sites.caddy, validate, reload.
+  curl -sS https://dnacalc.com/feedback -H 'Content-Type: text/plain' --data 'A test from the owner'   # says: received
+  sudo sh -c 'cat /var/lib/dnacalc-feedback/*.jsonl'                                                  # the reports
+```
+
+Some reports hold an email address, so the folder is readable by root only; do not copy it into a repository. To delete a report,
+remove its line. To stop taking reports: `sudo systemctl disable --now dnacalc-feedback`.

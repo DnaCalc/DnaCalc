@@ -39,6 +39,10 @@ pub struct MacroRun {
     pub procedure: String,
     pub denials: Vec<MacroDenial>,
     pub error: Option<Refusal>,
+    /// Every Excel member the macro asked for that DNA Calc does not have, each once, also when VBA caught the
+    /// error and the macro went on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
     /// The last request about an outside object (COM) that failed, also when VBA caught its error:
     /// where it stands, what was asked, who decided and what the COM server answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]

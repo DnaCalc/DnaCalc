@@ -90,6 +90,11 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         "The add-ins whose functions your workbooks can use",
     ));
     found.push((
+        dna_kit::dialogs::report::OPEN,
+        "Tell us what's missing…",
+        "Send us a short report. You see all of it before it goes",
+    ));
+    found.push((
         "shell.help",
         "Keyboard shortcuts",
         "The keys of the view on show",

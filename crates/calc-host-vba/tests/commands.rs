@@ -739,6 +739,36 @@ End Function
     }
 }
 
+/// dc-z3zg5: a report to us names every member a run missed, also those whose error the macro hid.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_run_lists_every_missing_member_once_and_the_next_run_starts_afresh() {
+    let source = r#"
+Public Sub HidesTwo()
+    Dim n As Long, i As Long
+    On Error Resume Next
+    For i = 1 To 3
+        n = ActiveWorkbook.SlicerCaches.Count
+        n = ActiveWorkbook.Queries.Count
+    Next
+End Sub
+
+Public Sub NotInExcel()
+    Dim o As Object
+    On Error Resume Next
+    Set o = ActiveWorkbook
+    o.NoSuchThing = 1
+End Sub
+"#;
+    for backend in backends() {
+        let (mut session, owner) = project_with(source, calc_macro_security::VbaPolicy::Guarded, backend);
+        let run = owner.run_procedure(&mut session, "HidesTwo", &[]);
+        assert_eq!(run.missing, ["_Workbook.SlicerCaches", "_Workbook.Queries"], "{backend:?}: {run:?}");
+        let run = owner.run_procedure(&mut session, "NotInExcel", &[]);
+        assert!(run.missing.is_empty(), "{backend:?}: {run:?}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn application_run_runs_another_procedure_nested_and_raises_excels_error_for_a_missing_macro() {

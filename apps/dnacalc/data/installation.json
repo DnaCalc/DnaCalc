@@ -931,6 +931,7 @@
     {"id":"recovery.dismiss","args":null,"label":"Dismiss the recovery notice"},
     {"id":"recovery.inspect","args":null,"label":"Inspect recovered edits"},
     {"id":"recovery.restore","args":null,"label":"Restore recovered edits"},
+    {"id":"report.open","args":null,"label":"Tell us what's missing","enabled_when":"block:grid && mode:ready"},
     {"id":"ribbon.arrange","args":{},"label":"Arrange the Ribbon"},
     {"id":"ribbon.export","args":null,"label":"Export all customizations"},
     {"id":"ribbon.import","args":{},"label":"Import customization file"},

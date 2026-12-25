@@ -932,6 +932,7 @@
     {"args":null,"does":"Closes the notice that says how the recovery went.","id":"recovery.dismiss","label":"Dismiss the recovery notice"},
     {"args":null,"does":"Shows or hides the list of recovered edits.","id":"recovery.inspect","label":"Inspect recovered edits"},
     {"args":null,"does":"Applies the recovered edits to the workbook.","id":"recovery.restore","label":"Restore recovered edits"},
+    {"args":null,"does":"Opens the box in which a person tells us what is missing. Nothing is sent until they press Submit.","enabled_when":"block:grid && mode:ready","id":"report.open","label":"Tell us what's missing"},
     {"args":{},"does":"Keeps a person's changes of the ribbon, or puts the ribbon back as it came with null.","id":"ribbon.arrange","label":"Arrange the Ribbon"},
     {"args":null,"does":"Gives you a file with your ribbon and Quick Access Toolbar customizations, which Excel can import too.","id":"ribbon.export","label":"Export all customizations"},
     {"args":{},"does":"Reads a customization file of Excel or DNA Calc and, after a question, puts it in place of your own customizations.","id":"ribbon.import","label":"Import customization file"},

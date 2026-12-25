@@ -49,6 +49,9 @@ thread_local! {
     /// Object-model members the execution policy denied since the last run of a procedure,
     /// whether or not the VBA caller caught the error.
     static OBJECT_DENIALS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+    /// What the running procedure asked for that is not modelled, each once and in the order asked,
+    /// whether or not the VBA caller caught the error.
+    static MISSING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 thread_local! {
@@ -69,7 +72,22 @@ pub(crate) fn lease_is_active(expected: u64) -> bool {
         && EVENT_SCOPE.with(|(_, current, _)| current == expected)
 }
 
+/// Everything not modelled that the last [`LoadedProject::run_procedure_recorded`] asked for. Inside another
+/// run it is empty: the outermost run tells it all.
+pub fn take_missing() -> Vec<String> {
+    if RUN_DEPTH.with(std::cell::Cell::get) == 0 { MISSING.with(RefCell::take) } else { Vec::new() }
+}
+
 pub(crate) fn record_event_refusal(reason: String) {
+    if RUN_DEPTH.with(std::cell::Cell::get) > 0 {
+        MISSING.with(|missing| {
+            let mut missing = missing.borrow_mut();
+            // A loop may ask for names without end.
+            if missing.len() < 100 && !missing.contains(&reason) {
+                missing.push(reason.clone());
+            }
+        });
+    }
     record_refusal(EventRefusal::NotModelled(reason));
 }
 
@@ -1098,6 +1116,7 @@ impl super::LoadedProject {
                 return RunProgress::Finished(FinishedRun {
                     result: Err(error),
                     denials: Vec::new(),
+                    missing: Vec::new(),
                     dialogs: Vec::new(),
                 });
             }
@@ -1111,6 +1130,7 @@ impl super::LoadedProject {
             refused: RefCell::default(),
             host_refused: None,
             denials: Vec::new(),
+            missing: Vec::new(),
             exchange: RefCell::new(Exchange { project: self.identity(), ..Exchange::default() }),
             waiting: false,
         };
@@ -1183,6 +1203,7 @@ impl super::LoadedProject {
         let depth = RUN_DEPTH.with(|d| d.replace(d.get() + 1));
         let start = if depth == 0 {
             OBJECT_DENIALS.with(|d| d.borrow_mut().clear());
+            MISSING.with(|missing| missing.borrow_mut().clear());
             0
         } else {
             OBJECT_DENIALS.with(|d| d.borrow().len())
@@ -1415,6 +1436,8 @@ pub struct FinishedRun {
     pub result: Result<ProcedureResult, ProcedureError>,
     /// Object-model members the policy denied, as `run_procedure_recorded` returns them.
     pub denials: Vec<(String, String)>,
+    /// Everything not modelled that the run asked for ([`take_missing`]).
+    pub missing: Vec<String>,
     /// Every dialog the run reached.
     pub dialogs: Vec<DialogCall>,
 }
@@ -1439,6 +1462,7 @@ pub struct PausedRun {
     /// The first refusal the spreadsheet context recorded, which decides the outcome.
     host_refused: Option<crate::runtime::Error>,
     denials: Vec<(String, String)>,
+    missing: Vec<String>,
     exchange: RefCell<Exchange>,
     waiting: bool,
 }
@@ -1457,6 +1481,7 @@ impl PausedRun {
     ) -> RunProgress {
         let depth = RUN_DEPTH.with(|d| d.replace(d.get() + 1));
         let outer = OBJECT_DENIALS.with(|d| d.replace(std::mem::take(&mut self.denials)));
+        let outer_missing = MISSING.with(|missing| missing.replace(std::mem::take(&mut self.missing)));
         let mut progress = None;
         self.callbacks.remaining_blocks = self.max_steps;
         let context = Exchange::slice(&self.exchange, self.max_steps, || {
@@ -1486,10 +1511,12 @@ impl PausedRun {
         });
         RUN_DEPTH.with(|d| d.set(depth));
         self.denials = OBJECT_DENIALS.with(|d| d.replace(outer));
+        self.missing = MISSING.with(|missing| missing.replace(outer_missing));
         match result {
             Some(result) => RunProgress::Finished(FinishedRun {
                 result,
                 denials: std::mem::take(&mut self.denials),
+                missing: std::mem::take(&mut self.missing),
                 dialogs: std::mem::take(&mut self.exchange.get_mut().calls),
             }),
             None => {

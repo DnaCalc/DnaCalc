@@ -575,6 +575,7 @@ impl State {
                 })
                 .collect(),
             error,
+            missing: result.missing,
             explanation: result.outside_failure.map(|call| call.to_string()),
         }
     }

@@ -240,10 +240,31 @@ impl MacroCard {
                         let denials = report.denials.into_iter().map(|denial| view! {
                             <li>{format!("Blocked {} · {}", denial.capability, denial.subject)}</li>
                         }).collect_view();
+                        let missing = dna_kit::report::says(&report.missing).map(|says| {
+                            let about = dna_kit::report::About {
+                                missing: report.missing.clone(),
+                                met_in: "a macro",
+                                level: session.summary().and_then(|summary| summary.file_macros).map(|file| file.policy.level().label()),
+                            };
+                            view! {
+                                <p data-dnacalc="macro-missing">{says}" "
+                                    <button type="button" data-dnacalc="macro-report" on:click=move |_| {
+                                        if let Err(why) = dna_kit::dialogs::report::open(session, about.clone()) {
+                                            session.say(why);
+                                        }
+                                    }>"Tell us about this…"</button>
+                                </p>
+                            }
+                        });
+                        // The sentence about what is missing says more than the refusal does.
+                        let ended = match report.error {
+                            Some(calc_skin::Refusal::NotModelled { .. }) if missing.is_some() => format!("Ran {}", report.procedure),
+                            Some(error) => refusal_text(error),
+                            None => format!("Finished {}", report.procedure),
+                        };
                         view! {
-                            <p role="status">{report.error.map_or_else(
-                                || format!("Finished {}", report.procedure), refusal_text,
-                            )}</p>
+                            <p role="status">{ended}</p>
+                            {missing}
                             {report.explanation.map(|why| view! {
                                 <p data-dnacalc="macro-explanation">{format!("Last failed outside object · {why}")}</p>
                             })}
