@@ -75,8 +75,9 @@ impl WorkbookAutomation {
                     OWNER,
                 ));
             }
-            let from = super::clipboard::copied_part(session, range.areas()[0]);
-            let to = super::clipboard::pasted_part(from, to.areas()[0]);
+            let named = range.areas()[0];
+            let from = super::clipboard::copied_part(session, named);
+            let to = super::clipboard::pasted_part("Copy", named, from, to.areas()[0])?;
             self.guard_area(session, Self::written_area(from, to, false))?;
             if cut {
                 self.guard_locked(session, &range)?;
@@ -278,6 +279,11 @@ impl WorkbookAutomation {
                 insert,
                 from_after,
             }))
+        }).map_err(|why| match why {
+            AutoError::Excel { description, .. } if description == crate::tables::says::TEARS_A_MERGE => {
+                AutoError::excel(1004, format!("{} method of Range class failed", if insert { "Insert" } else { "Delete" }))
+            }
+            why => why,
         })?;
         if let (Some(clip), Some(room)) = (clip, room.get()) {
             self.fill_room(target, call, clip, room)?;
@@ -346,8 +352,7 @@ impl WorkbookAutomation {
             return Err(AutoError::not_modelled(format!("{} of cells copied from several areas", call.label()), OWNER));
         };
         // The rows of whole columns that hold nothing are not among the copied cells.
-        let corner = |row, column| CellKey::new(marked.sheet, row, column).expect("a marked cell");
-        let area = GridArea::new(corner(marked.top, marked.left), corner(marked.bottom, marked.right)).expect("one sheet");
+        let area = marked.area();
         let cut = clip.is_cut();
         if cut && (marked.workbook != self.metadata()?.workbook || !(whole_rows(area) || whole_columns(area))) {
             return Err(AutoError::not_modelled(
@@ -364,7 +369,7 @@ impl WorkbookAutomation {
                 self.guard_area(session, room)?;
                 crate::prepare_paste_oriented(
                     session.host(), crate::PasteSource::Snapshot { snapshot: &clip.snapshots[0], cut: false },
-                    super::clipboard::pasted_part(clip.snapshots[0].area(), room), crate::PasteMode::All, false,
+                    super::clipboard::pasted_part("Insert", clip.area, clip.snapshots[0].area(), room)?, crate::PasteMode::All, false,
                 )
                 .map(|plan| SessionCommand::Command(WorkbookCommand::Paste(plan)))
                 .map_err(|why| AutoError::excel(1004, format!("{} failed: {why}", call.label())))

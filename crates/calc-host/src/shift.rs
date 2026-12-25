@@ -63,8 +63,9 @@ fn prepare_shift(
     {
         return Err("Cell shifts on protected worksheets are unavailable (dc-971p)".into());
     }
-    if table.is_none() && area.cell_count() > 10000 {
-        return Err("Shift at most 10000 selected cells at once".into());
+    // Each new cell gets a format; a delete goes by the occupied cells, counted below.
+    if table.is_none() && insert && area.cell_count() > 10000 {
+        return Err("Insert at most 10000 cells at once".into());
     }
     let end = CellKey::new(
         area.sheet(),
@@ -92,43 +93,18 @@ fn prepare_shift(
             area.first().column() == table.area.first().column()
         }
     });
-    // Only a table's command takes rules along: what Excel does with those of other shifted cells is not measured.
-    let rules = match table {
-        Some(_) => shifted_rules(host, area, down, insert, from_after)?,
-        None if model.definitions().all_conditional_rules().any(|(_, rules)| !rules.is_empty())
-            || model.definitions().all_validations().any(|(_, rules)| !rules.is_empty())
-            || host.loaded().sheets().iter().any(|s| !s.conditional_formats().is_empty() || !s.validations().is_empty()) =>
-        {
-            return Err(NOT_MODELLED.into());
-        }
-        None => Vec::new(),
-    };
-    // Whole merged areas and other tables under a table go down or up with its rows; its command moves their tables.
+    // Rules, merged areas, objects, links and notes go with the cells, whether a table's command moves them or
+    // Range.Insert and Range.Delete (Excel 16.0.20729, ExcelQuestions4 of 25 December 2026).
+    let rules = shifted_rules(host, area, down, insert, from_after)?;
+    let merges = shifted_merges(&host.merged_areas(area.sheet()), area, tail, down, insert)?;
+    // Whole tables under a table go down or up with its rows; its command moves their tables.
     let follows = |other: GridArea| table.is_some() && down && tail.contains(other.first()) && tail.contains(other.last());
-    let charts = match table {
-        Some(_) => shifted_objects(host, area, tail, down, insert, pivots_checked)?,
-        None => shifted_charts(host, area, tail, down, insert)?,
-    };
-    if table.is_none() && host.loaded().sheets().iter().any(|s| s.charts().unread != 0 || s.is_macro_sheet())
-        || model
+    let objects = shifted_objects(host, area, tail, down, insert, pivots_checked)?;
+    if model
             .layout()
             .blocks()
             .iter()
             .any(|b| b.anchor().is_some_and(|a| intersects(a, tail)))
-        || table.is_none() && !(if pivots_checked {
-            host.loaded()
-                .sheet_reference_metadata_supported_beside_pivots()
-        } else {
-            host.loaded().sheet_reference_metadata_supported()
-        })
-        || table.is_none() && host.loaded().sheets().iter().any(|s| {
-            // A table that the shifted cells do not meet stays as the file has it (dc-v3ikr.53).
-            !host.loaded().cell_shift_metadata_supported(s.id(), pivots_checked)
-        })
-        || host
-            .merged_areas(area.sheet())
-            .iter()
-            .any(|a| intersects(*a, tail) && !follows(*a))
         || model
             .definitions()
             .tables()
@@ -143,10 +119,9 @@ fn prepare_shift(
             .hidden_rows(area.sheet(), tail.first().row(), tail.last().row())
             .any(|(row, why)| {
                 // A row that was hidden by hand stays hidden where it is: only its cells move.
-                (why != calc_doc_model::RowHidden::Filtered && table.is_none())
-                    || why == calc_doc_model::RowHidden::Filtered && !table
-                        .and_then(|table| table.filter.as_ref())
-                        .is_some_and(|filter| filter.filtered_rows.contains(&row))
+                why == calc_doc_model::RowHidden::Filtered && !table
+                    .and_then(|table| table.filter.as_ref())
+                    .is_some_and(|filter| filter.filtered_rows.contains(&row))
             })
     {
         return Err(NOT_MODELLED.into());
@@ -247,12 +222,8 @@ fn prepare_shift(
         CellEdit::Clear { area: tail },
     ];
     edits.extend(rules);
-    edits.extend(charts);
-    let merged = host.merged_areas(area.sheet());
-    if merged.iter().any(|merge| intersects(*merge, tail)) {
-        let areas = merged.iter().map(|merge| if intersects(*merge, tail) { moved_rows(*merge, area, insert) } else { Ok(*merge) });
-        edits.push(CellEdit::Merges { sheet: area.sheet(), areas: areas.collect::<Result<_, _>>()? });
-    }
+    edits.extend(objects);
+    edits.extend(merges.map(|areas| CellEdit::Merges { sheet: area.sheet(), areas }));
     let mut styles: BTreeMap<CellKey, Option<u32>> = BTreeMap::new();
     for at in positions {
         styles.insert(at, None);
@@ -366,7 +337,30 @@ fn prepare_shift(
     Ok(edits)
 }
 
-/// What a table's command does to the charts, links and notes of the workbook, or why it can't: an object, a setting or
+/// The merged areas of the sheet after the shift, where one changes. One that stands whole on deleted cells goes; one
+/// that the shift would tear stops it.
+fn shifted_merges(merged: &[GridArea], area: GridArea, tail: GridArea, down: bool, insert: bool) -> Result<Option<Vec<GridArea>>, String> {
+    if !merged.iter().any(|merge| intersects(*merge, tail)) {
+        return Ok(None);
+    }
+    let edit = calc_fml::reference::StructuralEdit::ShiftCells { area, down, insert };
+    let mut kept = Vec::with_capacity(merged.len());
+    for &merge in merged {
+        if !intersects(merge, tail) {
+            kept.push(merge);
+        } else if !insert && area.contains(merge.first()) && area.contains(merge.last()) {
+        } else if !tail.contains(merge.first()) || !tail.contains(merge.last()) || !insert && intersects(merge, area) {
+            return Err(crate::tables::says::TEARS_A_MERGE.into());
+        } else {
+            let moved = edit.cell(merge.first()).zip(edit.cell(merge.last()));
+            let (first, last) = moved.ok_or(crate::tables::says::OFF_THE_SHEET)?;
+            kept.push(GridArea::new(first, last).map_err(|_| NOT_MODELLED)?);
+        }
+    }
+    Ok(Some(kept))
+}
+
+/// What a shift does to the charts, links and notes of the workbook, or why it can't: an object, a setting or
 /// a reference that would have to follow the cells, in content the model does not hold.
 fn shifted_objects(
     host: &HostState,
@@ -378,7 +372,7 @@ fn shifted_objects(
 ) -> Result<Vec<CellEdit>, String> {
     let (model, loaded) = (host.model(), host.loaded());
     let sheet = area.sheet();
-    let refuse = |what: &str| Err(format!("Shifting a table's cells: {what} (dc-p1ef1.16); nothing changed"));
+    let refuse = |what: &str| Err(format!("Shifting these cells: {what} (dc-p1ef1.16); nothing changed"));
     if loaded.sheets().iter().any(|s| s.is_macro_sheet()) {
         return refuse("the formulas of a macro sheet may refer to them");
     }
@@ -453,7 +447,7 @@ fn shifted_objects(
             carried(&shape.anchor, edit_as.as_deref())
         } else {
             crate::shapes::carried_anchor(host, sheet, &shape.anchor, edit_as.as_deref(), |now| carried(now, edit_as.as_deref()))
-                .map_err(|why| format!("Shifting a table's cells: {why} (dc-p1ef1.16); nothing changed"))?
+                .map_err(|why| format!("Shifting these cells: {why} (dc-p1ef1.16); nothing changed"))?
         };
         if let Some(anchor) = anchor {
             shape.anchor = anchor;
@@ -603,7 +597,7 @@ fn shifted_charts(host: &HostState, area: GridArea, tail: GridArea, down: bool, 
                     carried(&chart.anchor, edit_as.as_deref())
                 } else {
                     crate::shapes::carried_anchor(host, sheet, &chart.anchor, edit_as.as_deref(), |now| carried(now, edit_as.as_deref()))
-                        .map_err(|why| format!("Shifting a table's cells: {why} (dc-p1ef1.16); nothing changed"))?
+                        .map_err(|why| format!("Shifting these cells: {why} (dc-p1ef1.16); nothing changed"))?
                 };
                 if let Some(anchor) = anchor {
                     chart.anchor = anchor;
