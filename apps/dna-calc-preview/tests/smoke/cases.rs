@@ -26243,7 +26243,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.cell-menu-move']"),
             Action::Wait(Check::Text("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-move-field-across']", "Move \u{201c}Region\u{201d} to Columns")),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.pivot-move-field-across']"),
-            Action::WaitWorkbook(Check::Text("[data-cell=B5]", "")),
+            Action::WaitWorkbook(Check::Text("[data-cell=C4]", "East")),
+            Action::Wait(Check::Text("[data-cell=B5]", "Sum of Amount")),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::WaitWorkbook(Check::Text("[data-cell=B5]", "West")),
             // The number format of the whole value field, in every cell of it.
