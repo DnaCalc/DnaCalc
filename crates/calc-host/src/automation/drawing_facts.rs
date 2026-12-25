@@ -330,10 +330,19 @@ fn stored_macro(name: &str, book: &str) -> Option<String> {
     if name.is_empty() {
         return None;
     }
-    match name.rsplit_once('!') {
-        None => Some(name.to_owned()),
-        Some((home, own)) if home.trim_matches('\'').replace("''", "'").eq_ignore_ascii_case(book) => Some(format!("[0]!{own}")),
-        Some(_) => Some(name.to_owned()),
+    let Some((home, own)) = name.rsplit_once('!') else { return Some(name.to_owned()) };
+    let home = home.strip_prefix('\'').and_then(|home| home.strip_suffix('\'')).map_or_else(|| home.to_owned(), |home| home.replace("''", "'"));
+    Some(match home.eq_ignore_ascii_case(book) {
+        true => format!("[0]!{own}"),
+        false => qualified_macro(&home, own),
+    })
+}
+
+/// `Book1!Name`, or `'Sales 2026.xlsm'!Name` where the workbook's name needs the quotes.
+fn qualified_macro(book: &str, name: &str) -> String {
+    match book.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '[' | ']')) {
+        true => format!("{book}!{name}"),
+        false => format!("'{}'!{name}", book.replace('\'', "''")),
     }
 }
 
@@ -341,11 +350,7 @@ fn stored_macro(name: &str, book: &str) -> Option<String> {
 pub(super) fn shown_macro(stored: Option<&str>, book: &str) -> String {
     match stored {
         None => String::new(),
-        Some(name) => match name.strip_prefix("[0]!") {
-            Some(own) if book.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_')) => format!("{book}!{own}"),
-            Some(own) => format!("'{}'!{own}", book.replace('\'', "''")),
-            None => name.to_owned(),
-        },
+        Some(name) => name.strip_prefix("[0]!").map_or_else(|| name.to_owned(), |own| qualified_macro(book, own)),
     }
 }
 

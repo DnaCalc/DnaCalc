@@ -444,6 +444,11 @@ Public Sub Books()
     Err.Clear
     book.Close False
     Err.Clear
+    Set book = Workbooks.Add(at & "data.csv")
+    said = said & book.Name & "/" & book.Worksheets(1).Name & "/" & book.FileFormat & " "
+    Note "template"
+    book.Close False
+    Err.Clear
     Set book = Workbooks.Open(at & "none.xlsx")
     Note "missing"
     said = said & Dir(at & "data.csv")
@@ -486,12 +491,12 @@ End Sub
     };
     let before = std::collections::BTreeSet::from(["Book.xlsm", "data.csv", "kept.xlsx"].map(str::to_owned));
     let (said, files) = run(MacroSecurity::Guarded);
-    assert_eq!(said, "copy 1004; save 1004; close 1004; self 1004; relative 1004; open 1004; missing 1004; dir 70; write 70; ");
+    assert_eq!(said, "copy 1004; save 1004; close 1004; self 1004; relative 1004; open 1004; template 91; missing 1004; dir 70; write 70; ");
     assert_eq!(files, before);
     assert_eq!(std::fs::read(folder.join("kept.xlsx")).unwrap(), b"mine");
     let (said, files) = run(MacroSecurity::Unguarded);
     // A name alone starts at the current directory, which is not the workbook's folder.
-    assert_eq!(said, "copy 0; save 0; close 0; self 0; relative 1004; open 0; 8; missing 1004; data.csvdir 0; write 0; ");
+    assert_eq!(said, "copy 0; save 0; close 0; self 0; relative 1004; open 0; 8; data.csv/data/6 template 0; missing 1004; data.csvdir 0; write 0; ");
     let all = ["closed.xlsx", "new.xlsx", "out.txt", "self.xlsm"].map(str::to_owned);
     assert_eq!(files, before.iter().cloned().chain(all).collect());
     std::fs::remove_dir_all(&folder).unwrap();

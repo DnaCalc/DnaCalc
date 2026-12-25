@@ -2006,7 +2006,8 @@ fn dc_1yqlq__toolpak_arguments_refuse_ranges_and_t_reads_the_first_cell() {
 /// dc-mlhgn: a reference whose spill holds its own anchor (`=AC1:AC100000` in AC1, the R1C1
 /// reading of `=LET(B2,5,C)` there) is placed by work that grows in proportion to the spill. Its
 /// placement check reads the area cell by cell; each read was looked up against every read stamped
-/// before it, so the time grew with the square of the spill (100,000 rows took 240 s). Every count
+/// before it, so the time grew with the square of the spill (100,000 rows took 240 s). Reads
+/// that follow each other are now stamped as one (dc-v3ikr.58). Every count
 /// of the entry and of the recalculation after it, at twice the spill, is at most twice the count,
 /// with the spill's values unchanged: Excel's 0 in each cell (16.0.20625 through the cell-context
 /// service, 2026-12-20, money-r15-rh `=AC1:AC5`).
@@ -2049,7 +2050,7 @@ fn dc_mlhgn__a_spill_over_its_own_anchor_takes_work_in_proportion_to_its_size() 
         for formula in formulas {
             let (once, twice) = (work(mode, formula, 2000), work(mode, formula, 4000));
             let text = formula(2000);
-            assert!(once[0].cell_reads >= 1999 && once[0].stamp_lookups >= 1999, "{text} {mode:?}: {once:?}");
+            assert!(once[0].cell_reads >= 1999 && once[0].stamp_lookups <= 8, "{text} {mode:?}: {once:?}");
             let counts = |w: calc_host::SpillWork| {
                 [
                     w.evaluations,

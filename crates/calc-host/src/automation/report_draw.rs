@@ -45,6 +45,12 @@ fn drawing_visible_argument(call: &Call<'_>) -> Result<bool, AutoError> {
     }
 }
 
+/// What a value of `Shape.Adjustments` counts.
+enum AdjustUnit {
+    Share,
+    Degrees,
+}
+
 /// Which side of a rectangle a Left/Top/Width/Height member is.
 #[derive(Clone, Copy)]
 pub(super) enum Side {
@@ -1949,34 +1955,51 @@ impl WorkbookAutomation {
         no_args(call)?;
         Ok(AutoValue::I4(self.adjustments(target)?.1.len() as i32))
     }
-    /// The place of the asked adjust value among all of the shape. One share is 100000 in the file; an angle has
-    /// another unit.
-    fn adjustment(&self, target: &ObjectRef, call: &Call<'_>) -> Result<(usize, Vec<(String, i64)>), AutoError> {
-        const WITH_ANGLES: [&str; 8] = [
-            "arc", "blockArc", "pie", "chord", "circularArrow", "leftCircularArrow", "leftRightCircularArrow", "mathNotEqual",
-        ];
+    /// The place of the asked adjust value among all of the shape, and its unit: one share is 100000 in the file, one
+    /// degree 60000 (Excel 16.0.20625, a shape of each preset with angles).
+    fn adjustment(&self, target: &ObjectRef, call: &Call<'_>) -> Result<(usize, Vec<(String, i64)>, AdjustUnit), AutoError> {
         let (geometry, values) = self.adjustments(target)?;
         let index = geometry::integer(call.arg(0))?;
-        let at = usize::try_from(index).ok().and_then(|index| index.checked_sub(1)).filter(|at| *at < values.len())
-            .ok_or_else(|| AutoError::excel(-2_147_024_809, "The specified value is out of range."))?;
-        if WITH_ANGLES.contains(&geometry.as_str()) {
-            return Err(AutoError::not_modelled(format!("Adjustments.Item of the preset {geometry}"), SHAPES));
+        let at = usize::try_from(index).ok().and_then(|index| index.checked_sub(1))
+            .ok_or_else(|| AutoError::excel(-2_147_024_809, "The index into the specified collection is out of bounds."))?;
+        if at >= values.len() {
+            return Err(AutoError::excel(5, "Invalid procedure call or argument"));
         }
-        Ok((at, values))
+        let angles: &[usize] = match geometry.as_str() {
+            "arc" | "blockArc" | "pie" | "chord" => &[0, 1],
+            "circularArrow" | "leftCircularArrow" | "leftRightCircularArrow" => &[1, 2, 3],
+            "mathNotEqual" => &[1],
+            _ => &[],
+        };
+        let unit = if angles.contains(&at) { AdjustUnit::Degrees } else { AdjustUnit::Share };
+        Ok((at, values, unit))
     }
     pub(super) fn adjustment_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
         }
-        let (at, values) = self.adjustment(target, call)?;
-        Ok(AutoValue::R4((values[at].1 as f64 / 100_000.0) as f32))
+        let (at, values, unit) = self.adjustment(target, call)?;
+        let value = values[at].1 as f64;
+        Ok(AutoValue::R4(match unit {
+            AdjustUnit::Share => value / 100_000.0,
+            // From -180, which it never gives, to 180.
+            AdjustUnit::Degrees => match (value / 60_000.0).rem_euclid(360.0) {
+                angle if angle > 180.0 => angle - 360.0,
+                angle => angle,
+            },
+        } as f32))
     }
     pub(super) fn adjustment_put_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 2 {
             return Err(geometry::bad_count());
         }
-        let (at, mut adjust) = self.adjustment(target, call)?;
-        adjust[at].1 = (number(call.arg(1))? * 100_000.0).round() as i64;
+        let (at, mut adjust, unit) = self.adjustment(target, call)?;
+        let value = number(call.arg(1))?;
+        adjust[at].1 = match unit {
+            AdjustUnit::Share => value * 100_000.0,
+            AdjustUnit::Degrees => value.rem_euclid(360.0) * 60_000.0,
+        }
+        .round() as i64;
         let id = Self::shape_id_of(target)?;
         self.shape_command(target, call, ShapeChange::Adjust { id, adjust })
     }
