@@ -313,7 +313,10 @@ mod office {
     fn told(page: &Page) -> Vec<SurfaceMessage> {
         let packets = page.port.next_packets().unwrap();
         packets.into_iter().filter_map(|packet| match packet.envelope.message {
-            Message::Surface(SurfaceMessage::Open(SurfaceRequest { id, body: SurfaceBody::Contribution(_), .. })) => {
+            Message::Surface(SurfaceMessage::Open(SurfaceRequest { id, body: SurfaceBody::Contribution(ribbon), .. })) => {
+                // Its group has no label in the manifest, and is shown all the same: only the tab is the program's own.
+                let [tab] = &ribbon.controls[..] else { panic!("{ribbon:?}") };
+                assert!(tab.props.contains_key("idMso") && !tab.children[0].props.contains_key("idMso"), "{tab:?}");
                 RIBBON.with_borrow_mut(|ribbon| ribbon.push(id));
                 None
             }
