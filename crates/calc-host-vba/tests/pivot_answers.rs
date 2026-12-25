@@ -695,3 +695,30 @@ Year['2024'] / B4:C4,B6:C9 / B4:C4 / B6:C9
 Data['Sum of Amount'] / An item name cannot be found.  / An item name cannot be found.  / An item name cannot be found. ";
     compare(&excel.lines().collect::<Vec<_>>(), &run_at(None, "", VALUE_NAMES, calc_vba::Backend::Jit));
 }
+
+/// VisibleItems and HiddenItems (dc-2y7n7.1): the lists, an item by its name, and a list that a macro goes through.
+const ITEM_LISTS: &str = r#" Dim f, i, text
+ Set book = Application.Workbooks.Add(): Set data = book.Worksheets(1): data.Name = "Data"
+ data.Range("A1:B1").Value = Array("Region", "Amount")
+ For i = 1 To 4
+  data.Cells(i + 1, 1).Value = Array("East", "North", "South", "West")(i - 1): data.Cells(i + 1, 2).Value = i
+ Next
+ Call NewSheet("Out")
+ Set pt = book.PivotCaches().Create(1, "Data!R1C1:R5C2", 8).CreatePivotTable("Out!R5C1", "P", , 8)
+ Set f = pt.PivotFields("Region"): f.Orientation = 1
+ said = f.VisibleItems.Count & " " & f.HiddenItems.Count
+ f.PivotItems("North").Visible = False: f.PivotItems("West").Visible = False
+ For Each i In f.VisibleItems: text = text & " " & i.Name: Next
+ text = text & " /"
+ For Each i In f.HiddenItems: text = text & " " & i.Name: Next
+ said = said & text & " / " & f.HiddenItems(2).Name & " " & f.HiddenItems("north").Name & " " & f.VisibleItems(2).Position & " " & f.HiddenItems.Parent.Name
+ On Error Resume Next
+ text = f.HiddenItems("East").Name
+ r = said & " / " & Err.Description"#;
+
+/// Native-only: the macros run in the native backend.
+#[test]
+fn dc_2y7n7_1__a_field_lists_the_items_that_show_and_those_that_do_not() {
+    let expected = "4 0 East South / North West / West North 3 Region / Unable to get the HiddenItems property of the PivotField class";
+    assert_eq!(run_at(None, PARTS, ITEM_LISTS, calc_vba::Backend::Jit), expected);
+}
