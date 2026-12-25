@@ -38,6 +38,11 @@ impl AddinMacros {
         self.now.replace(Some(run));
     }
 
+    /// Give the way to show an add-in's message box. `show` waits for the person, while the workbook is held.
+    pub fn shows_messages(&self, show: calc_object_model::addin_calls::ShowMessage) {
+        self.objects.shows_messages(show);
+    }
+
     /// Run `command`, which `name` calls, on the workbook of `host`: `run` enters the add-in's code with it. All
     /// it changes is one step of the workbook's history, as a VBA macro's changes are. `addin` is the add-in's
     /// number in the program's list, whose panes the command may show.
