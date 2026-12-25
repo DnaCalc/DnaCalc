@@ -12,6 +12,7 @@
 //! record types.
 
 use super::formula::{self, Expanded, Origin};
+use super::protection;
 use super::parts::{Shared, area_text, guid, rich_text, write_rich};
 use super::records::{Area0, Cursor, Malformed, Read, Record, records, text};
 use super::styles::color;
@@ -75,7 +76,6 @@ const BRT_PAGE_SETUP: u16 = 478;
 const BRT_BEGIN_HEADER_FOOTER: u16 = 479;
 const BRT_WS_FMT_INFO: u16 = 485;
 const BRT_HLINK: u16 = 494;
-const BRT_SHEET_PROTECTION: u16 = 535;
 const BRT_PHONETIC_INFO: u16 = 537;
 const BRT_DRAWING: u16 = 550;
 const BRT_LEGACY_DRAWING: u16 = 551;
@@ -123,6 +123,8 @@ fn write_chart(data: &[u8]) -> Read<Vec<u8>> {
         ],
     );
     let mut custom_views = false;
+    // The password of an "Iso" record, for the plain record after it.
+    let mut password = None;
     for record in records(data)? {
         if record.kind == BRT_END_USER_CS_VIEWS {
             custom_views = false;
@@ -161,18 +163,15 @@ fn write_chart(data: &[u8]) -> Read<Vec<u8>> {
                 }
                 x.empty("sheetView", &attributes);
             }
+            BRT_CS_PROTECTION_ISO => password = Some(protection::password_after(&mut c, 8)?),
             BRT_CS_PROTECTION => {
-                let verifier = c.u16("BrtCsProtection")?;
+                let verifier = protection::legacy(c.u16("BrtCsProtection")?);
                 let content = c.u32("BrtCsProtection")? != 0;
                 let objects = c.u32("BrtCsProtection")? != 0;
-                let mut attributes = vec![("content", flag(content)), ("objects", flag(objects))];
-                if verifier != 0 {
-                    attributes.push(("password", format!("{verifier:04X}")));
-                }
+                let held = password.take().unwrap_or(crate::PasswordHash { legacy: verifier, ..Default::default() });
+                let mut attributes = protection::password_attributes(&held, "password");
+                attributes.extend([("content", flag(content)), ("objects", flag(objects))]);
                 x.empty("sheetProtection", &attributes);
-            }
-            BRT_CS_PROTECTION_ISO => {
-                return Err(Malformed("ISO chart sheet protection".to_owned()));
             }
             BRT_BEGIN_USER_CS_VIEWS => custom_views = true,
             BRT_MARGINS => x.out.extend(margins(&mut c)?),
@@ -245,6 +244,7 @@ struct Sections {
     columns: Vec<u8>,
     data: Vec<u8>,
     protection: Vec<u8>,
+    edit_ranges: Vec<u8>,
     filter: Vec<u8>,
     merges: Vec<String>,
     phonetic: Vec<u8>,
@@ -278,7 +278,7 @@ fn flag(set: bool) -> String {
     if set { "1" } else { "0" }.to_owned()
 }
 
-fn sqref(c: &mut Cursor<'_>, what: &str) -> Read<(Vec<Area0>, String)> {
+pub(super) fn sqref(c: &mut Cursor<'_>, what: &str) -> Read<(Vec<Area0>, String)> {
     let count = c.u32(what)?;
     let mut areas = Vec::new();
     for _ in 0..count {
@@ -362,6 +362,8 @@ fn write(data: &[u8], sheet: Option<u32>, shared: &Shared, macro_sheet: bool) ->
     let mut view: Option<(Vec<(&'static str, String)>, Xml)> = None;
     // An open conditional format and rule.
     let mut format_open = false;
+    // The password of an "Iso" record, for the plain record after it.
+    let mut password = None;
     let mut rule: Option<Rule> = None;
     let mut breaks_open = false;
     let mut i = 0;
@@ -426,7 +428,20 @@ fn write(data: &[u8], sheet: Option<u32>, shared: &Shared, macro_sheet: bool) ->
             BRT_SHR_FMLA | BRT_ARR_FMLA | BRT_TABLE => {
                 // Read with the cell they follow.
             }
-            BRT_SHEET_PROTECTION => s.protection = protection(&mut c)?,
+            protection::SHEET_ISO => password = Some(protection::password_after(&mut c, 64)?),
+            protection::RANGE_ISO => password = Some(protection::range_password(&mut c)?),
+            protection::SHEET => {
+                if let Some(attributes) = protection::sheet_attributes(&mut c, password.take())? {
+                    let mut x = fragment();
+                    x.empty("sheetProtection", &attributes);
+                    s.protection = x.out;
+                }
+            }
+            protection::RANGE => {
+                let mut x = fragment();
+                x.empty("protectedRange", &protection::range_attributes(&mut c, password.take())?);
+                s.edit_ranges.extend_from_slice(&x.out);
+            }
             BRT_BEGIN_AFILTER => {
                 let area = c.rfx("BrtBeginAFilter")?;
                 let mut x = fragment();
@@ -655,6 +670,11 @@ fn write(data: &[u8], sheet: Option<u32>, shared: &Shared, macro_sheet: bool) ->
         x.close("sheetData");
     }
     x.out.extend_from_slice(&s.protection);
+    if !s.edit_ranges.is_empty() {
+        x.open("protectedRanges", &[]);
+        x.out.extend_from_slice(&s.edit_ranges);
+        x.close("protectedRanges");
+    }
     x.out.extend_from_slice(&s.filter);
     if !s.merges.is_empty() {
         x.open("mergeCells", &[("count", s.merges.len().to_string())]);
@@ -1393,46 +1413,6 @@ fn column_info(c: &mut Cursor<'_>, out: &mut Vec<u8>) -> Read<()> {
     x.empty("col", &attributes);
     out.extend_from_slice(&x.out);
     Ok(())
-}
-
-/// `<sheetProtection>` from BrtSheetProtection (2.4.800), nothing when the sheet is not
-/// protected.
-fn protection(c: &mut Cursor<'_>) -> Read<Vec<u8>> {
-    let password = c.u16("BrtSheetProtection")?;
-    let locked = c.u32("BrtSheetProtection")? != 0;
-    let mut x = fragment();
-    if !locked {
-        return Ok(x.out);
-    }
-    let mut attributes = Vec::new();
-    if password != 0 {
-        attributes.push(("password", format!("{password:04X}")));
-    }
-    attributes.push(("sheet", "1".to_owned()));
-    for (name, default) in [
-        ("objects", false),
-        ("scenarios", false),
-        ("formatCells", true),
-        ("formatColumns", true),
-        ("formatRows", true),
-        ("insertColumns", true),
-        ("insertRows", true),
-        ("insertHyperlinks", true),
-        ("deleteColumns", true),
-        ("deleteRows", true),
-        ("selectLockedCells", false),
-        ("sort", true),
-        ("autoFilter", true),
-        ("pivotTables", true),
-        ("selectUnlockedCells", false),
-    ] {
-        let value = c.u32("BrtSheetProtection")? != 0;
-        if value != default {
-            attributes.push((name, flag(value)));
-        }
-    }
-    x.empty("sheetProtection", &attributes);
-    Ok(x.out)
 }
 
 /// A `<hyperlink>` from BrtHLink (2.4.693).
