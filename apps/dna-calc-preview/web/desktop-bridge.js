@@ -268,9 +268,11 @@
       // Asks the program to run one of its file commands (`file.open`, `file.save`, `file.save-as`).
       command: function (name) { host.postMessage(DESKTOP_MARK + name); }
     };
+    // `desktop:opened:NAME`, U+0001 and the bytes: the file whose workbook this window began with, for the journal.
     // The workbook the person chose in the program's Open dialog: `desktop:open:NAME`, U+0001 and its
     // bytes. The page opens it as it opens a file it read itself.
     var OPEN_MARK = DESKTOP_MARK + "open:";
+    var OPENED_MARK = DESKTOP_MARK + "opened:";
     var CLOSE_MARK = DESKTOP_MARK + "close:";
     var LOOK_MARK = DESKTOP_MARK + "look:";
     host.addEventListener("message", function (event) {
@@ -285,11 +287,12 @@
         hostDesktop.wear();
         return;
       }
-      if (!data.startsWith(OPEN_MARK)) { return; }
+      var mark = [OPEN_MARK, OPENED_MARK].find(function (mark) { return data.startsWith(mark); });
+      if (!mark) { return; }
       var split = data.indexOf(SEPARATOR);
       if (split < 0) { return; }
-      window.dispatchEvent(new CustomEvent("dnacalc-desktop-open", {
-        detail: { name: data.slice(OPEN_MARK.length, split), bytes: decode(data.slice(split + 1)) }
+      window.dispatchEvent(new CustomEvent(mark === OPEN_MARK ? "dnacalc-desktop-open" : "dnacalc-desktop-opened", {
+        detail: { name: data.slice(mark.length, split), bytes: decode(data.slice(split + 1)) }
       }));
     });
   }

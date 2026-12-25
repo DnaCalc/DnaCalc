@@ -45,7 +45,9 @@ impl Shell {
              names one)"
                 .to_owned()
         })?;
-        gtk::glib::set_application_name(title);
+        if gtk::glib::application_name().as_deref() != Some(title) {
+            gtk::glib::set_application_name(title);
+        }
         gtk::Window::set_default_icon_name(APPLICATION);
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
         window.set_title(title);
@@ -110,6 +112,11 @@ impl Shell {
     }
 }
 
+impl Shell {
+    /// Puts this window a little below and beside `other`. The desktop places the windows here.
+    pub fn step_from(&self, _other: usize) {}
+}
+
 impl Drop for Shell {
     fn drop(&mut self) {
         self.set_close_handler(None);
@@ -131,6 +138,14 @@ pub fn set_window_title(hwnd: usize, title: &str) {
 /// Whether the window with this number shows.
 pub fn window_visible(hwnd: usize) -> bool {
     window_of(hwnd).is_some_and(|window| window.is_visible())
+}
+
+/// Whether the window takes the mouse and the keyboard. A dialog holds all of the program's windows here by itself.
+pub fn enable_window(_hwnd: usize, _enabled: bool) {}
+
+/// Whether the person works in the window with this number: it has the keyboard.
+pub fn window_active(hwnd: usize) -> bool {
+    window_of(hwnd).is_some_and(|window| window.is_active())
 }
 
 /// Shows (and brings forward) or hides the window with this number.

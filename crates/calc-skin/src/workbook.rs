@@ -113,6 +113,9 @@ pub enum Capability {
     NativeFileDialogs,
     ExcelClipboardFormats,
     Printing,
+    /// A workbook opens beside the others that are open, and [`Operation::CloseWorkbook`] closes one. Without it the
+    /// workbook that opens takes the place of the one on show. New in 1.84.
+    WorkbooksBeside,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3114,6 +3117,9 @@ pub enum Operation {
     PressMacroKey { key: String },
     /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.80.
     SwitchWorkbook { to: WorkbookId },
+    /// Close an open workbook without saving it. When it is the one on show, the one that was active before it comes on
+    /// show, or an empty new one when no other is open. The page has asked about its changes. New in 1.84.
+    CloseWorkbook { workbook: WorkbookId },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
     /// Use the Forms control or the drawing with the id `object`: change its value, then run its macro. New in 1.63.

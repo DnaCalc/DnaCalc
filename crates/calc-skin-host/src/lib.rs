@@ -30,6 +30,7 @@ mod issues;
 mod macros;
 mod names;
 mod omml;
+mod own_windows;
 mod page_setup;
 mod pace;
 mod palette;
@@ -75,6 +76,7 @@ pub use addins::{
 };
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
+pub use own_windows::OwnWindows;
 pub use pace::Pace;
 pub use query::{autofit_contents, print_pages};
 pub use macros::{MacroCarrier, RunningProject};
@@ -1800,6 +1802,19 @@ impl WorkbookPort for Connection {
                 state.switch_to(to)?;
                 return Ok(state.stamp());
             }
+            Operation::CloseWorkbook { workbook } => {
+                if !matches!(self.origin, Origin::User { .. }) || !matches!(self.policy, WritePolicy::Commit) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                if state.closes_last(workbook) {
+                    drop(state);
+                    // A page has no window without a workbook.
+                    let (name, bytes) = self.blank_workbook()?;
+                    return self.open_at(name, bytes, shown_workbook::Place::Shown);
+                }
+                state.close_workbook(workbook)?;
+                return Ok(state.stamp());
+            }
             Operation::SetWindowsCompatibility { workbook, on } => {
                 self.choose_windows_compatibility(&mut state, workbook, on)?;
                 return Ok(state.stamp());
@@ -2612,17 +2627,7 @@ impl Connection {
             return Err(Refusal::PolicyRefused);
         }
         let mut state = self.host.borrow_mut();
-        let shown = {
-            let session = state.session();
-            let name = session.host().model().definitions().workbook_name().unwrap_or("Book1");
-            let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-            stem.strip_prefix("Book").and_then(|number| number.parse::<u32>().ok()).unwrap_or(0)
-        };
-        state.new_books = state.new_books.max(shown).saturating_add(1);
-        while state.runtime.has_workbook_named(&format!("Book{}", state.new_books)) {
-            state.new_books += 1;
-        }
-        Ok((format!("Book{}", state.new_books), calc_host::blank_package()))
+        Ok((state.next_book_name(), calc_host::blank_package()))
     }
 
     fn save_copy(&self, workbook: WorkbookId) -> Result<(String, Vec<u8>), Refusal> {
@@ -2809,6 +2814,18 @@ impl Connection {
         {
             return Err(Refusal::PolicyRefused);
         }
+        let place = self.host.borrow().place_for(&name, &bytes)?;
+        if let shown_workbook::Place::Of(id) = place
+            && self.host.borrow().shelf.siblings().is_some()
+        {
+            let mut state = self.host.borrow_mut();
+            state.go_to(id)?;
+            return Ok(state.stamp());
+        }
+        self.open_at(name, bytes, place)
+    }
+
+    fn open_at(&self, name: String, bytes: Vec<u8>, place: shown_workbook::Place) -> Result<Stamp, Refusal> {
         let (options, use_clock, wall_clock, external_functions, rtd_connector) = {
             let state = self.host.borrow();
             (
@@ -2866,6 +2883,22 @@ impl Connection {
         session.select_default();
         let stamp = session.host().skin_stamp();
         let mut state = self.host.borrow_mut();
+        match place {
+            shown_workbook::Place::Shown => {}
+            // Unchanged, and read again: it takes its own place.
+            shown_workbook::Place::Of(id) => state.go_to(id)?,
+            shown_workbook::Place::Beside => {
+                let settled = state.show_opened(session, clock, choice, origin, (name, bytes));
+                let mut local = self.local.borrow_mut();
+                local.macro_views.clear();
+                local.macro_ended = false;
+                drop(local);
+                let stamp = state.stamp();
+                drop(state);
+                surfaces::run(settled);
+                return Ok(stamp);
+            }
+        }
         // The runtime keeps the workbook's handle and identity, so a COM client or a macro of this
         // workbook goes on reaching the file just opened (dc-7e5b6).
         if !state.runtime.replace_session(state.workbook, session) {
@@ -2903,6 +2936,7 @@ impl Connection {
         drop(local);
         state.take_choice(choice);
         state.open_file_macros(origin);
+        state.take_as_starter();
         // Nothing shown for the workbook that was here stands for the one that is.
         let settled = state.surfaces.replace_workbook();
         let stamp = state.stamp();

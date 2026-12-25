@@ -290,9 +290,9 @@ pub(crate) trait AddinProgram {
     fn choose_file(&self) -> Result<Option<PathBuf>, String>;
     /// Give the open workbooks, and those opened from now on, this table.
     fn publish(&self, functions: CallableTable) -> Result<(), String>;
-    /// Call `with` with the open workbook, when nothing else holds it.
+    /// Call `with` with each workbook that has a window, when nothing else holds it.
     fn with_workbook(&self, with: &mut dyn FnMut(&mut HostSession));
-    /// Call `with` with what serves the open workbook's page, when nothing else holds it.
+    /// Call `with` with what serves each window's page, the one the person works in last, when nothing else holds it.
     fn with_page(&self, with: &mut dyn FnMut(&SkinHost));
     /// The default macro security, or the level the program was started with.
     fn macro_policy(&self) -> MacroPolicy;
