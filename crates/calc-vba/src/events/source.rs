@@ -731,7 +731,11 @@ impl EventSource {
         // Nested handlers leave the fatal fault on the shared context so the
         // triggering VBA call cannot catch it and continue. Only the outer event
         // boundary drains it before a later top-level event receives a new budget.
-        let fault = api::take_unhandled_event_fault(budget);
+        let (fault, compile) = match api::take_unhandled_event_failure(budget) {
+            Some(api::UnhandledEventFailure::Runtime(fault)) => (Some(fault), None),
+            Some(api::UnhandledEventFailure::Compile(message)) => (None, Some(message)),
+            None => (None, None),
+        };
         // CalcVBA supplies the VBA source for runtime faults. Budget exhaustion
         // and backend failures have no VBA source. Nested faults still abort
         // the triggering call and the outer handler owns the decision.
@@ -748,8 +752,14 @@ impl EventSource {
                     .unwrap_or_default(),
             )
         });
-        if nested && let Some(fault) = fault {
-            api::publish_unhandled_event_fault(budget, fault);
+        // A procedure compiles when it is first called: its handler's failure is the compiler's message.
+        let fault_reason = fault_reason.or_else(|| {
+            compile.as_ref().map(|message| format!("VBA {name} event does not compile: {message} (dc-hsa5.12)"))
+        });
+        if nested && let Some(failure) = fault.map(api::UnhandledEventFailure::Runtime)
+            .or_else(|| compile.map(api::UnhandledEventFailure::Compile))
+        {
+            api::publish_unhandled_event_failure(budget, failure);
         }
         match (refused.into_inner(), fault_reason) {
             (Some(EventRefusal::NotModelled(reason)), _) => Err(format!("{reason} (dc-hsa5.12)")),

@@ -269,3 +269,7 @@ FormatColor
 ScrollBars
 Spinners
 GroupBoxes
+
+# Application.ProtectedViewWindows (dc-jiaqa).
+ProtectedViewWindow
+ProtectedViewWindows
