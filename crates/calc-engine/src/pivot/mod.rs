@@ -77,6 +77,11 @@ pub struct PivotResults {
     /// Issues recorded while computing the pivot results.
     pub issues: Vec<PivotIssue>,
 }
+/// Whether [`calculate`] gives any output: from records, or for a pivot without room for its own.
+pub(crate) fn has_output(state: &PivotState) -> bool {
+    state.caches.caches.values().any(|cache| cache.snapshot.is_some())
+        || state.tables().any(|table| table.collapsed)
+}
 /// Rebuild only derived output; snapshot records remain the actual source readings.
 pub(crate) fn calculate(state: &PivotState, tick: CalcTick) -> PivotResults {
     let mut out = PivotResults::default();

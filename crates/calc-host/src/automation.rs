@@ -2890,6 +2890,7 @@ impl calc_func::CellReader for SessionCells<'_> {
                 crate::RowHidden::Filtered => left_out.filtered_rows.push(row),
             }
         }
+        left_out.hidden_rows.extend(host.engine.rows_hidden_by_default(host.model(), area));
         Some(left_out)
     }
 }

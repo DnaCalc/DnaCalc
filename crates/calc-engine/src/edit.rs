@@ -188,7 +188,10 @@ pub struct PreparedEngineChange<'s, 'r> {
     /// Formula bindings which embedded an edited definition or watched its scoped spelling.
     names_rebind: Vec<NodeId>,
     names_changed: bool,
-    relinked_books: Vec<u32>,
+    /// The links given another file, with the file.
+    relinked_books: Vec<(u32, crate::state::LinkTarget)>,
+    /// The batch gives a cell or a style another number format.
+    formats_changed: bool,
     /// The batch gives a table another name, place, header, totals row or column.
     tables_changed: bool,
     /// The batch changes the iteration settings (dc-y2o.2): the formulas on a circular reference
@@ -305,6 +308,7 @@ pub fn prepare_edit<'s, 'r>(
             names_rebind: Vec::new(),
             names_changed: false,
             relinked_books: Vec::new(),
+            formats_changed: false,
             tables_changed: false,
             iteration_changed: false,
             dimensions_pending: None,
@@ -672,11 +676,15 @@ pub fn prepare_edit<'s, 'r>(
                     | WorkbookOp::SetDefaultColumnWidth { .. }
                     | WorkbookOp::SetAutoFilter { .. }
                     | WorkbookOp::SetDataModel(_)
-            )
+            ) || matches!(op, WorkbookOp::SetTables(next) if table_rows_change(inputs, next))
         })
         .then(|| state.nodes().map(|node| node.id()).collect());
     let relinked_books: Vec<_> = change.operations.iter().filter_map(|op| match op {
-        WorkbookOp::RetargetExternalBook { number, .. } => Some(*number),
+        WorkbookOp::RetargetExternalBook { number, target } => {
+            let mut book = inputs.definitions().external_book(*number)?.clone();
+            book.retarget(target.clone());
+            Some((*number, crate::state::link_target(&book)))
+        }
         _ => None,
     }).collect();
     // What a table's name, `[...]` or a formula inside the table reads is bound to the table's
@@ -853,6 +861,10 @@ pub fn prepare_edit<'s, 'r>(
             )
         }),
         relinked_books,
+        formats_changed: change
+            .operations
+            .iter()
+            .any(|op| matches!(op, WorkbookOp::SetFormat { .. } | WorkbookOp::SetStyles(_))),
         tables_changed,
         dimensions_pending,
         rounded_again,
@@ -862,6 +874,20 @@ pub fn prepare_edit<'s, 'r>(
                 if *settings != inputs.definitions().iteration())
         }),
     })
+}
+
+/// Whether the tables' own filters leave out other rows in `next` than now.
+fn table_rows_change(inputs: &ModelRoot, next: &[calc_doc_model::Table]) -> bool {
+    let rows = |tables: &[calc_doc_model::Table]| -> BTreeSet<(calc_value::SheetId, u32)> {
+        tables
+            .iter()
+            .flat_map(|table| {
+                let filtered = table.filter.iter().flat_map(|filter| filter.filtered_rows.iter());
+                filtered.map(|row| (table.sheet, *row))
+            })
+            .collect()
+    };
+    rows(inputs.definitions().tables()) != rows(next)
 }
 
 /// The formulas a batch gives another number format, when the published results are rounded to
@@ -1176,17 +1202,20 @@ pub fn commit_edit(mut change: PreparedEngineChange<'_, '_>) -> CommitReceipt {
 
     // Physical widths and hidden rows affect CELL, SUBTOTAL and AGGREGATE.
     if let Some(pending) = change.dimensions_pending.take() {
+        state.contract.invalidate(pending.iter().copied());
         state.pending = pending;
     }
     state.pending.extend(std::mem::take(&mut change.rounded_again));
+    state.format_edits += u64::from(change.formats_changed);
     for node in std::mem::take(&mut change.names_rebind) {
         state.rebind_names(node);
     }
     if change.tables_changed || !change.relinked_books.is_empty() {
         state.templates.clear();
         state.plans.evict_expired();
-        for number in std::mem::take(&mut change.relinked_books) {
+        for (number, target) in std::mem::take(&mut change.relinked_books) {
             state.set_linked_workbook(number, None);
+            state.link_targets.insert(number, target);
         }
     }
     // New iteration settings (dc-y2o.2): the formulas the last recalculation found on a circular

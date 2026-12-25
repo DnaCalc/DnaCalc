@@ -17,8 +17,13 @@ pub struct ReferenceTracker {
     closed: Cell<bool>,
     entries: RefCell<BTreeMap<u64, ReferenceLike>>,
     leases: RefCell<BTreeMap<u64, usize>>,
-    index: RefCell<HashMap<ReferenceLike, u64>>,
+    /// The slot of each reference by its areas and whether it is a cell ([`ReferenceLike::is_cell`]), which
+    /// equality leaves out: `E2` and the area `E2:E2` are two references to a function that tells them apart.
+    index: RefCell<HashMap<(ReferenceLike, bool), u64>>,
     refused: RefCell<BTreeSet<u64>>,
+}
+fn key(reference: &ReferenceLike) -> (ReferenceLike, bool) {
+    (reference.clone(), reference.is_cell())
 }
 impl ReferenceTracker {
     /// Creates an empty tracker with a new workbook owner identity.
@@ -79,7 +84,7 @@ impl ReferenceTracker {
         index.extend(
             entries
                 .iter()
-                .map(|(slot, reference)| (reference.clone(), *slot)),
+                .map(|(slot, reference)| (key(reference), *slot)),
         );
         self.epoch.set(
             self.epoch
@@ -92,7 +97,7 @@ impl ReferenceTracker {
         if self.closed.get() {
             return Err(Error::ClosedWorkbook);
         }
-        if let Some(slot) = self.index.borrow().get(reference).copied() {
+        if let Some(slot) = self.index.borrow().get(&key(reference)).copied() {
             *self.leases.borrow_mut().entry(slot).or_default() += 1;
             return Ok(StoredReference::Tracked {
                 owner: self.owner,
@@ -106,7 +111,7 @@ impl ReferenceTracker {
         );
         self.entries.borrow_mut().insert(slot, reference.clone());
         self.leases.borrow_mut().insert(slot, 1);
-        self.index.borrow_mut().insert(reference.clone(), slot);
+        self.index.borrow_mut().insert(key(reference), slot);
         Ok(StoredReference::Tracked {
             owner: self.owner,
             slot,
@@ -140,8 +145,9 @@ impl ReferenceHandles for ReferenceView {
         leases.remove(slot);
         if let Some(reference) = self.owner.entries.borrow_mut().remove(slot) {
             let mut index = self.owner.index.borrow_mut();
-            if index.get(&reference) == Some(slot) {
-                index.remove(&reference);
+            let key = key(&reference);
+            if index.get(&key) == Some(slot) {
+                index.remove(&key);
             }
         }
         self.owner.refused.borrow_mut().remove(slot);
@@ -190,6 +196,10 @@ fn transformed(
     // A Range cannot span sheets. Refuse that partial-cross-sheet shape rather than widen it.
     if areas.is_empty() {
         Ok(None)
+    } else if let ([area], true) = (areas.as_slice(), reference.is_cell())
+        && area.cell_count() == 1
+    {
+        Ok(Some(ReferenceLike::cell(area.first())))
     } else {
         ReferenceLike::from_areas(areas)
             .map(Some)

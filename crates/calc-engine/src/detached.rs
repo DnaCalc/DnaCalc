@@ -258,6 +258,35 @@ pub struct DetachedFormula {
     compiled_inputs: Arc<ModelRoot>,
     caller_sheet: calc_value::SheetId,
     selected_name: Option<calc_fml::reference::BoundName>,
+    tables: TablesUsed,
+}
+
+/// The tables a detached formula was bound to: its plan holds their cells, not their names.
+#[derive(Clone, Default)]
+pub(crate) struct TablesUsed {
+    any: bool,
+    /// The table around the caller, which `[Qty]` reads ([`crate::recalc::own_table_key`]).
+    own: Option<String>,
+}
+
+impl TablesUsed {
+    pub(crate) fn of(catalog: &SnapshotCatalog<'_>, inputs: &ModelRoot, at: CellKey) -> Self {
+        let used = catalog.tables_used();
+        Self {
+            any: used.named || used.own,
+            own: used.own.then(|| crate::recalc::own_table_key(inputs, at)),
+        }
+    }
+
+    /// Whether a formula at `at` over `inputs` would be bound to the same cells.
+    fn stand(&self, compiled: &ModelRoot, inputs: &ModelRoot, at: CellKey) -> bool {
+        (!self.any
+            || crate::read::same_table_bindings(
+                compiled.definitions().tables(),
+                inputs.definitions().tables(),
+            ))
+            && self.own.as_ref().is_none_or(|own| *own == crate::recalc::own_table_key(inputs, at))
+    }
 }
 
 impl std::fmt::Debug for DetachedFormula {
@@ -359,6 +388,7 @@ impl DetachedFormula {
             compiled_inputs: inputs.pin(),
             caller_sheet: origin.sheet(),
             selected_name: None,
+            tables: TablesUsed::of(&catalog, inputs, origin),
         })
     }
 
@@ -474,6 +504,8 @@ impl DetachedFormula {
             compiled_inputs: inputs.pin(),
             caller_sheet: at.sheet(),
             selected_name: None,
+            // Compiled by the state for this cell and this revision.
+            tables: TablesUsed::default(),
         };
         let context = DetachedEvaluationContext::new_with_numeric_mode(
             state,
@@ -484,7 +516,11 @@ impl DetachedFormula {
         formula.evaluate_recording(
             &context,
             at,
-            Services { conditional: Some(observer), ..Services::default() },
+            Services {
+                conditional: Some(observer),
+                lotus: inputs.sheet_by_id(at.sheet()).is_some_and(|sheet| sheet.lotus_evaluation()),
+                ..Services::default()
+            },
         )
     }
 
@@ -522,9 +558,10 @@ impl DetachedFormula {
                         .iter()
                         .any(|proof| !state.callables.validates(proof))))
             || !crate::contract::name_bindings_valid(inputs, self.plan.name_bindings())
+            || !self.tables.stand(&self.compiled_inputs, inputs, at)
         {
             return Err(NotModeled::Evaluation(EvalFault::NotModelled {
-                construct: "a detached formula with expired model, caller, name or callable bindings",
+                construct: "a detached formula with expired model, caller, name, table or callable bindings",
                 owner: "dc-hsa5.6",
             }));
         }
