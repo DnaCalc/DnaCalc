@@ -24321,6 +24321,18 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-dnacalc=column-entry-list]")),
             Action::DoubleClick("[data-cell=B3]"),
             Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
+            // dc-2y7n7: a click on the button before a label does the same, and one on its text only selects.
+            Action::ClickInset("[data-cell=B3]", 7),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "Q1")),
+            Action::ClickInset("[data-cell=B3]", 30),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Wait(Check::Text("[data-cell=B4]", "Q1")),
+            Action::ClickInset("[data-cell=B3]", 7),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
+            Action::ClickInset("[data-cell=B4]", 7),
+            Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Q1")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Grand Total")),
         ],
         checks: &[
             Check::Text("[data-cell=B5]", "Grand Total"),

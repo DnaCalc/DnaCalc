@@ -121,10 +121,11 @@ pub(super) fn beside_icon(
     }
 }
 
-/// What a conditional format's icon takes of the width of a cell that also shows its value.
+/// What a conditional format's icon and a PivotTable's button take of the width of a cell that also shows its value.
 pub(super) fn icon_room(cell: Option<&WorkbookCell>, normal: Option<&CellFace>, scale: f64) -> f64 {
-    cell.filter(|cell| cell.draws_text() && cell.mark.as_ref().is_some_and(|mark| mark.icon.is_some()))
-        .map_or(0., |cell| crate::cell_icons::room(points(cell, normal), scale))
+    let Some((cell, mark)) = cell.filter(|cell| cell.draws_text()).and_then(|cell| Some((cell, cell.mark.as_ref()?))) else { return 0. };
+    mark.icon.as_ref().map_or(0., |_| crate::cell_icons::room(points(cell, normal), scale))
+        + mark.expander.map_or(0., |_| (f64::from(calc_skin::PivotExpander::room(cell.alignment.indent.into())) * scale).round())
 }
 
 /// The width a number cannot use because an icon stands there. Text at the left starts after it already.

@@ -1081,6 +1081,9 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 if sparkline.is_some() {
                     cell.mark.get_or_insert_default().sparkline = sparkline;
                 }
+                if includes_pivot && let Some(expander) = expander(host, at) {
+                    cell.mark.get_or_insert_default().expander = Some(expander);
+                }
                 cell.pivot_reference = pivot_reference;
                 cell.row_face = low_rows.get(&(at.sheet(), at.row())).filter(|face| {
                     cell.alignment.vertical == calc_skin::VerticalAlignment::Bottom
@@ -1480,6 +1483,7 @@ fn show_cell_with(
                 icon,
                 sparkline: None,
                 checkbox: None,
+                expander: None,
             })
         })
     });
@@ -2840,6 +2844,15 @@ fn pivot_columns(
     Ok((!contents.samples.is_empty()).then(|| calc_skin::PivotColumns { sheet: Sheet::of(sheet), contents }))
 }
 
+/// What stands before the text of a PivotTable's label at `at`.
+fn expander(host: &HostState, at: CellKey) -> Option<calc_skin::PivotExpander> {
+    Some(match calc_host::pivot_button(host, at)? {
+        calc_host::PivotButton::Expanded => calc_skin::PivotExpander::Expanded,
+        calc_host::PivotButton::Collapsed => calc_skin::PivotExpander::Collapsed,
+        calc_host::PivotButton::Room => calc_skin::PivotExpander::Room,
+    })
+}
+
 /// The texts of `keys` as their cells show them, for whoever measures them.
 fn fit_samples(
     host: &calc_host::HostState,
@@ -2920,7 +2933,8 @@ fn fit_samples(
             // Excel's step of indent is nine pixels.
             arrow: if rows { None } else {
                 let indent = host.cell_alignment(at).and_then(|alignment| alignment.indent.as_deref()?.parse::<u32>().ok()).unwrap_or(0);
-                Some(arrow.unwrap_or(0) + 9 * indent).filter(|pixels| *pixels > 0)
+                let button = expander(host, at).map_or(0, |_| calc_skin::PivotExpander::room(indent));
+                Some(arrow.unwrap_or(0) + 9 * indent + button).filter(|pixels| *pixels > 0)
             },
         };
         meter.charge_bytes(&sample)?;
