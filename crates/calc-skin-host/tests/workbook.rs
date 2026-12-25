@@ -4002,7 +4002,7 @@ fn format_cells_sizes_calculated_numbers_together_with_the_format() {
         while host.advance() {}
     };
     operator.commit(batch(1, vec![
-        enter(key(1), "=1234.5"), enter(key(2), "=45322"), enter(key(3), "=\"123456789012\""),
+        enter(key(1), "=1234.5"), enter(key(2), "=45322+J1"), enter(key(3), "=\"123456789012\""),
     ])).unwrap();
     while host.advance() {}
     let original = widths();
@@ -4036,9 +4036,13 @@ fn format_cells_sizes_calculated_numbers_together_with_the_format() {
     host.with_session(SelectionCause::Open, |session| {
         assert!(session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
     });
-    operator.commit(batch(8, vec![enter(key(2), "=1")])).unwrap();
+    operator.commit(batch(8, vec![enter(key(10), "1")])).unwrap();
     format(9, 2, "0.000000000000000");
     assert_eq!(widths(), before_manual, "a stale formula result must not drive resizing");
+    // Excel calculates a formula as it is entered, under manual calculation too, so its result is not stale.
+    operator.commit(batch(10, vec![enter(key(2), "=1")])).unwrap();
+    format(11, 2, "0.0000000000000000");
+    assert_ne!(widths(), before_manual, "a formula just entered has its result");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
