@@ -744,6 +744,9 @@ End Sub
         let reviewed = request(&page, seq.get(), ask);
         let Message::WorkbookReply(WorkbookReply::MacroReview(review)) = reviewed else { panic!("{reviewed:?}") };
         page.run(Operation::RunMacro { approval: review.approval.unwrap() }).unwrap();
+        // Before a new workbook comes on show, its formulas reach no further than those of the macro's own workbook.
+        let active = host.runtime().session_of(host.runtime().active_workbook().unwrap()).unwrap();
+        assert_eq!(active.borrow().formula_policy().level(), MacroSecurity::Guarded, "{name}");
         frames();
     };
     let book = |name: &str, unsaved: bool| (name.to_owned(), unsaved);

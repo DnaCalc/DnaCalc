@@ -474,8 +474,7 @@ impl WorkbookAutomation {
             invalid if invalid < 1 => {
                 return Err(AutoError::excel(1004, "Sort method of Range class failed"));
             }
-            list @ 2..=5 => custom = super::sort_object::BUILT_IN_ORDERS[list as usize - 2].split(',').map(str::to_owned).collect(),
-            _ => return refuse("custom order"),
+            list => custom = self.custom_lists().get(list as usize - 2).cloned().ok_or_else(|| AutoError::excel(1004, "Sort method of Range class failed"))?,
         }
         let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
         // xlGuess 0, xlYes 1, xlNo 2; xlPinYin 1, xlStroke 2; DataOption 0 or 1.

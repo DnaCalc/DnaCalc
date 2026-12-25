@@ -314,8 +314,12 @@ pub(crate) fn kept_look(host: &HostState, table: &Table) -> Result<Vec<CellEdit>
 
 /// `look` as a differential format.
 fn as_format(look: &CellLook) -> DifferentialFormat {
+    // A look names a color as the page does (`#ffffff`), a file by its alpha and digits.
     let color = |color: &LookColor| match color {
-        LookColor::Rgb(rgb) => StyleColor { rgb: Some(if rgb.len() == 6 { format!("FF{rgb}") } else { rgb.clone() }), ..Default::default() },
+        LookColor::Rgb(rgb) => {
+            let digits = rgb.trim_start_matches('#').to_ascii_uppercase();
+            StyleColor { rgb: Some(if digits.len() == 6 { format!("FF{digits}") } else { digits }), ..Default::default() }
+        }
         LookColor::Indexed(index) => StyleColor { indexed: Some(index.to_string()), ..Default::default() },
     };
     let font = Font {

@@ -2,6 +2,7 @@
 //! planned SpreadsheetML package adds and leaves out.
 
 use super::super::{Kind, Xml, binary_content_type, kind_of, relationships_part, xml_name};
+use super::workbook::Workbook;
 use super::{Node, Parts, Plan, Written};
 use crate::opc::{CONTENT_TYPES_ENTRY, Package, resolve_target};
 use std::collections::BTreeMap;
@@ -37,8 +38,8 @@ impl Names {
     pub(super) fn new(original: &Package, plan: &Plan<'_>) -> Written<Names> {
         let mut out = Names { places: BTreeMap::new(), types: BTreeMap::new() };
         for part in original.parts().iter().filter(|part| !part.name().ends_with(".rels")) {
-            let kind = part.content_type().map_or(Ok(Kind::Kept), kind_of).map_err(str::to_owned)?;
-            let name = if matches!(kind, Kind::Kept) { part.name().to_owned() } else { xml_name(part.name()) };
+            let kind = part.content_type().map_or(Kind::Kept, kind_of);
+            let name = if matches!(kind, Kind::Kept | Kind::Unread) { part.name().to_owned() } else { xml_name(part.name()) };
             if matches!(kind, Kind::Dropped) {
                 continue;
             }
@@ -73,6 +74,52 @@ impl Names {
             let place = self.places.iter().find(|(held, _)| held.eq_ignore_ascii_case(name))?;
             Some(place.1)
         })
+    }
+
+    /// The part of the converted package that the binary part `name` became.
+    pub(super) fn converted(&self, name: &str) -> Option<&str> {
+        self.places.iter().find(|(_, place)| place.name.eq_ignore_ascii_case(name)).map(|(held, _)| held.as_str())
+    }
+
+    /// The tab that the worksheet part `name` of the planned package has.
+    pub(super) fn tab(&self, name: &str, original: &Package, plan: &Plan<'_>, book: &Workbook<'_>) -> Option<u32> {
+        let place = self.of(name)?;
+        let workbook = super::super::binary_workbook(original)?;
+        if place.new {
+            let source = self.converted(&workbook)?;
+            let items = Node::document(plan.rewritten.get(&relationships_part(source))?).ok()?;
+            let own = items.children.iter().find(|item| {
+                let target = item.get("Target").and_then(|target| resolve_target(Some(source), target));
+                target.is_some_and(|target| target.eq_ignore_ascii_case(name))
+            })?;
+            return book.tab_of(own.get("Id")?);
+        }
+        let items = original.relationships_of(Some(&workbook))?.items();
+        let own = items.iter().filter(|item| item.resolved.as_deref().is_some_and(|part| part.eq_ignore_ascii_case(&place.name)));
+        own.filter_map(|item| book.tab_of(&item.id)).next()
+    }
+
+    /// The worksheet part (by its converted name) that the table part `name` belongs to.
+    pub(super) fn table_sheet(&self, name: &str, original: &Package, plan: &Plan<'_>) -> Option<&str> {
+        let table = &self.of(name)?.name;
+        let sheets = self.places.iter().filter(|(_, place)| place.kind == Kind::Worksheet);
+        for (sheet, place) in sheets {
+            let relationships = relationships_part(sheet);
+            let added = plan.added.iter().find(|(name, _)| *name == relationships).map(|(_, bytes)| bytes);
+            let own = match plan.rewritten.get(&relationships).or(added) {
+                Some(bytes) => Node::document(bytes).ok()?.children.iter().any(|item| {
+                    let target = item.get("Target").and_then(|target| resolve_target(Some(sheet), target));
+                    target.is_some_and(|target| target.eq_ignore_ascii_case(name))
+                }),
+                None => original.relationships_of(Some(&place.name)).is_some_and(|held| {
+                    held.items().iter().any(|item| item.resolved.as_deref().is_some_and(|part| part.eq_ignore_ascii_case(table)))
+                }),
+            };
+            if own {
+                return Some(sheet);
+            }
+        }
+        None
     }
 
     /// The part whose relationships the part `name` holds, in the converted package.
@@ -132,7 +179,7 @@ impl Names {
                 let target = item.get("Target").unwrap_or_default().to_owned();
                 let part = Some(source.as_str()).filter(|source| !source.is_empty());
                 let place = resolve_target(part, &target).and_then(|part| self.of(&part));
-                if let Some(place) = place.filter(|place| !matches!(place.kind, Kind::Kept)) {
+                if let Some(place) = place.filter(|place| !matches!(place.kind, Kind::Kept | Kind::Unread)) {
                     let file = place.name.rsplit('/').next().unwrap_or(&place.name);
                     let folder = target.rsplit_once('/').map_or(String::new(), |(folder, _)| format!("{folder}/"));
                     item.attributes.insert("Target".to_owned(), format!("{folder}{file}"));
@@ -170,7 +217,7 @@ impl Names {
                 for item in place.iter().filter_map(|place| original.relationships_of(Some(&place.name))).flat_map(|r| r.items()) {
                     let target = item.resolved.as_deref().and_then(|target| original.part(target));
                     if let Some(target) = target
-                        && target.content_type().is_some_and(|held| kind_of(held) == Ok(Kind::Dropped))
+                        && target.content_type().is_some_and(|held| kind_of(held) == Kind::Dropped)
                     {
                         out.removed.push(target.name().to_owned());
                     }

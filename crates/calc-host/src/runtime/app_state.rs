@@ -64,6 +64,11 @@ pub(crate) struct AppState {
     pub table_typing: Rc<Cell<crate::TableTyping>>,
     /// `Application.UserName`: the author of new notes.
     pub user_name: RefCell<String>,
+    /// The custom lists programs added (`Application.AddCustomList`), after Excel's own four.
+    pub custom_lists: RefCell<Vec<Vec<String>>>,
+    /// The add-ins that the program lists, and those that macros added to them.
+    pub addin_source: RefCell<Option<crate::automation::AddinSource>>,
+    pub added_addins: RefCell<Vec<crate::automation::KnownAddin>>,
     /// Application properties that only a window would show, as a program set them: they read back and do nothing else.
     pub kept: RefCell<BTreeMap<crate::automation::kept::KeptKey, calc_object_model::AutoValue>>,
     /// The `Sort` objects a program has filled in.
@@ -117,6 +122,9 @@ impl Default for AppState {
             caption: RefCell::default(),
             table_typing: Rc::default(),
             user_name: RefCell::new("User".into()),
+            custom_lists: RefCell::default(),
+            addin_source: RefCell::default(),
+            added_addins: RefCell::default(),
             kept: RefCell::default(),
             sorts: RefCell::default(),
             asked_splits: RefCell::default(),

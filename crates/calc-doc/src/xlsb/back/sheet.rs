@@ -205,6 +205,7 @@ pub(super) fn rewrite(
     new: &[u8],
     shared: &Shared,
     tab: Option<u32>,
+    moves: Option<super::Moves<'_>>,
     source: &Source<'_>,
 ) -> Written<(Vec<u8>, bool)> {
     let spans = spans(part)?;
@@ -238,7 +239,8 @@ pub(super) fn rewrite(
             continue;
         }
         let unchanged = old.raw(name) == new.raw(name);
-        if unchanged {
+        // The conversion carries only some of the extension's records: they move below.
+        if unchanged || name == "extLst" && moves.is_some() {
             own.iter().for_each(|block| out.extend_from_slice(&part[block.start..block.end]));
             continue;
         }
@@ -246,6 +248,9 @@ pub(super) fn rewrite(
         sections::write(&mut out, name, &old.nodes(name)?, &new.nodes(name)?, &context, &formulas)?;
     }
     out.extend_from_slice(&part[tail..]);
+    if let Some(moves) = moves {
+        out = super::moved_records(out, moves, tab, shared)?;
+    }
     verify(&out, &new, shared, tab)?;
     Ok((out, uncalculated))
 }
@@ -339,6 +344,17 @@ fn tidy(mut node: Node) -> Node {
         }
         "f" => {
             node.attributes.remove("ca");
+        }
+        // Text that an array gives is one record, which the conversion reads as text of the cell's own.
+        "c" if node.get("t") == Some("inlineStr") => {
+            if let [text] = node.children.as_mut_slice()
+                && text.name == "is"
+                && let [plain] = text.children.as_mut_slice()
+                && plain.name == "t"
+            {
+                *text = Node { name: "v".to_owned(), attributes: Default::default(), children: Vec::new(), text: std::mem::take(&mut plain.text) };
+                node.attributes.insert("t".to_owned(), "str".to_owned());
+            }
         }
         "v" => {
             if let Ok(number) = node.text.trim().parse::<f64>() {
@@ -790,11 +806,17 @@ impl Cells<'_> {
                 return Ok(Some((names(1, at), flags(false), body.record(ARRAY))));
             }
             Some("dataTable") => {
-                let (from, span) = held.and_then(|(from, held)| Some((from, self.after(held, TABLE)?))).ok_or("a new data table")?;
-                if from != at {
-                    return Err("a data table in another place".to_owned());
+                let mut body = Body::default();
+                area(f.get("ref").unwrap_or_default())?.put(&mut body);
+                let input = |name: &str| f.get(name).map_or(Ok((0, 0)), corner_of);
+                for (row, column) in [input("r1")?, input("r2")?] {
+                    body.u32(row).u32(column);
                 }
-                let after = super::super::protection::record(TABLE, self.bytes(span));
+                let mut bits = 0;
+                for (bit, name) in ["dtr", "dt2D", "del1", "del2"].into_iter().enumerate() {
+                    bits |= u8::from(f.flag(name, false)) << bit;
+                }
+                let after = body.u8(bits).record(TABLE);
                 return Ok(Some((names(2, at), flags(false), after)));
             }
             Some("normal") | None => {}
@@ -804,21 +826,41 @@ impl Cells<'_> {
             Some("shared") if f.text.is_empty() => (self.source.formula)(at).ok_or("the formula of a cell that shared one")?,
             _ => f.text.clone(),
         };
-        let was = own.as_ref().filter(|(_, tokens)| !matches!(tokens.0.first(), Some(1 | 2)));
         // The cells of a shared formula had its tokens.
-        let was = was.map(|(from, tokens)| (tokens, origin(*from)));
+        let own = own.and_then(|(from, tokens)| match tokens.0.first() {
+            Some(1) => Some((from, self.shared(&tokens, origin(from))?)),
+            Some(2) => None,
+            _ => Some((from, tokens)),
+        });
+        let was = own.as_ref().map(|(from, tokens)| (tokens, origin(*from)));
         let tokens = self.formulas.tokens(&text, origin(at), was, Place::Cell)?;
         let volatile = tokens.0.starts_with(&[0x19, 0x01]);
         Ok(Some((tokens, flags(volatile), Vec::new())))
     }
 
+    /// The tokens of the shared formula that `tokens` name, as the cell `origin` would have them.
+    fn shared(&self, tokens: &Tokens, origin: Origin) -> Option<Tokens> {
+        let first = (u32_at(&tokens.0, 1).ok()?, u32_at(&tokens.1, 0).ok()?);
+        let held = self.records.get(&first.0)?.cell(first.1)?;
+        let record = self.after(held, SHARED)?;
+        self.formulas.of_cell(&parsed(self.bytes(record).get(16..)?).ok()?, origin)
+    }
+
     /// The formula record of a cell in an array or a data table that starts elsewhere.
     fn member(&self, at: (u32, u32), from: (u32, u32), held: &CellRecords) -> Written<(Tokens, u16, Vec<u8>)> {
         let (tokens, flags) = self.own_formula(held).ok_or("a cell of an array")?;
-        if at != from {
-            return Err("a cell of an array in another place".to_owned());
+        if at == from {
+            return Ok((tokens, flags, Vec::new()));
         }
-        Ok((tokens, flags, Vec::new()))
+        // The first cell moved as this one did.
+        let wrong = || "a cell of an array in another place".to_owned();
+        let first = (u32_at(&tokens.0, 1)?, u32_at(&tokens.1, 0)?);
+        let to = |first: u32, from: u32, at: u32| (first + at).checked_sub(from);
+        let now = to(first.0, from.0, at.0).zip(to(first.1, from.1, at.1)).ok_or_else(wrong)?;
+        if (self.source.back)(now) != Some(first) {
+            return Err(wrong());
+        }
+        Ok((names(tokens.0[0], now), flags, Vec::new()))
     }
 }
 

@@ -545,6 +545,8 @@ pub enum SaveRefusal {
         /// Work package responsible for binary workbook authoring.
         owner: &'static str,
     },
+    /// The workbook was opened from an .xlsb file and has this, which only a binary save keeps.
+    OnlyInBinary(&'static str),
     /// The snapshot's model is not a revision of the loaded workbook: it is not of the lineage of
     /// the model the load made (a model another load made, of the same file or with the same
     /// sheet IDs, included), or its sheets differ from the loaded ones.
@@ -738,6 +740,7 @@ impl fmt::Display for SaveRefusal {
                 f,
                 "This change can't be saved in an .xlsb file yet: {detail} ({owner}). Save as .xlsx or .xlsm to keep it."
             ),
+            Self::OnlyInBinary(what) => write!(f, "The workbook has {what} that is only kept in an .xlsb file. Save as .xlsb."),
             Self::ForeignModel => f.write_str("the model is not a revision of the loaded workbook"),
             Self::Part { part, error } => write!(f, "the part {part:?} could not be read: {error}"),
             Self::InvalidPart { part, detail } => {
@@ -1448,17 +1451,30 @@ fn binary_parts(
     edit: &Edited,
     changes: &author::Changes,
 ) -> Result<crate::xlsb::back::Parts, String> {
-    if edit.structural.as_ref().is_some_and(|structural| !structural.edits.is_empty()) {
-        return Err("inserted or deleted rows or columns".to_owned());
-    }
+    let edits = edit.structural.as_ref().map_or(&[][..], |structural| &structural.edits);
+    let of = |sheet: &str| {
+        let sheet = edit.model.sheets().iter().find(|held| held.name().text().to_string_lossy() == sheet);
+        sheet.and_then(|sheet| structural::SheetMoves::of(edits, sheet.id()))
+    };
+    let any = |sheet: &str| of(sheet).is_some();
+    let area = |sheet: &str, area: crate::xlsb::back::Area| {
+        let Some(moves) = of(sheet) else { return Some(area) };
+        let (rows, columns) = (area.rows, area.columns);
+        let to = moves.area((rows.0 + 1, columns.0 + 1, rows.1 + 1, columns.1 + 1))?;
+        Some(crate::xlsb::back::Area { rows: (to.0 - 1, to.2 - 1), columns: (to.1 - 1, to.3 - 1) })
+    };
     let plan = crate::xlsb::back::Plan {
         rewritten: &changes.rewritten,
         added: &changes.added,
         removed: &changes.removed,
         content_types: changes.content_types.as_deref(),
+        moves: (!edits.is_empty()).then_some(crate::xlsb::back::Moves { area: &area, any: &any }),
     };
     crate::xlsb::back::rewrite(original, converted, &plan, &|part, write| {
-        let Some(sheet) = edit.sheets.iter().find(|sheet| sheet.part().name() == part) else { return };
+        let Some(sheet) = edit.sheets.iter().find(|sheet| sheet.part().name() == part) else {
+            // A new sheet: every cell is new.
+            return write(&crate::xlsb::back::Source { back: &|_| None, moved: false, formula: &|_| None });
+        };
         let formula = |(row, column): (u32, u32)| {
             let at = CellKey::new(sheet.id(), row + 1, column + 1).ok()?;
             let Some(CellInput::Formula(formula)) = edit.model.cell(at) else { return None };
@@ -1466,7 +1482,12 @@ fn binary_parts(
             let form = file_form::held_file_form(formula, definitions.names(), &definitions.external_file_names()).ok()?;
             String::from_utf16(&form.text).ok()
         };
-        write(&crate::xlsb::back::Source { back: &Some, moved: false, formula: &formula });
+        let moves = structural::SheetMoves::of(edits, sheet.id());
+        let back = |at: (u32, u32)| match &moves {
+            Some(moves) => moves.back((at.0 + 1, at.1 + 1)).map(|from| (from.0 - 1, from.1 - 1)),
+            None => Some(at),
+        };
+        write(&crate::xlsb::back::Source { back: &back, moved: moves.is_some(), formula: &formula });
     })
 }
 
@@ -1647,6 +1668,11 @@ pub fn prepare_save(
         && let Some(relocation) = &policy.relocation
     {
         relocate::links(converted, &mut changes, relocation)?;
+    }
+    if policy.format != SaveFormat::Xlsb
+        && let Some(what) = crate::xlsb::unread_part(converted, |_| true)
+    {
+        return Err(SaveRefusal::OnlyInBinary(what));
     }
     if let SaveFormat::Spreadsheet(format) = policy.format {
         let relationship = workbook_part_named(converted)?;

@@ -132,10 +132,10 @@ index 5506485..83ca598 100644
                  app.GetType().InvokeMember("Run", BindingFlags.InvokeMethod, null, app, new object[] { control.Tag }, new CultureInfo(1033));
 diff --git a/Source/ExcelDna.Integration/CustomUI/HostRibbon.cs b/Source/ExcelDna.Integration/CustomUI/HostRibbon.cs
 new file mode 100644
-index 0000000..cacc72d
+index 0000000..7c74786
 --- /dev/null
 +++ b/Source/ExcelDna.Integration/CustomUI/HostRibbon.cs
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,404 @@
 +//  Copyright (c) Govert van Drimmelen. All rights reserved.
 +//  Excel-DNA is licensed under the zlib license. See LICENSE.txt for details.
 +
@@ -524,6 +524,8 @@ index 0000000..cacc72d
 +                string method = name.Substring(name.LastIndexOf('.') + 1);
 +                try
 +                {
++                    // A class that stands for another one answers for it.
++                    if (_ribbon is IReflect stands) return stands.InvokeMember(method, BindingFlags.InvokeMethod, null, _ribbon, arguments, null, CultureInfo.InvariantCulture, null);
 +                    return _ribbon.GetType().InvokeMember(method, BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase | BindingFlags.OptionalParamBinding,
 +                        null, _ribbon, arguments, CultureInfo.InvariantCulture);
 +                }

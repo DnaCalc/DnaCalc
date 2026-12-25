@@ -22,6 +22,8 @@ pub(crate) struct ProgramView {
     pub(crate) advanced_filter: BTreeSet<SheetId>,
     pub(crate) selected_sheets: Vec<SheetId>,
     pub(crate) circular: Vec<CellKey>,
+    /// The one of them that Excel names.
+    pub(crate) circular_named: Option<CellKey>,
     /// The open workbooks' names, and whether each is an add-in.
     pub(crate) books: Vec<(String, bool)>,
     /// The windows, the active one first.
@@ -57,6 +59,7 @@ impl Default for ProgramView {
             advanced_filter: BTreeSet::new(),
             selected_sheets: Vec::new(),
             circular: Vec::new(),
+            circular_named: None,
             books: Vec::new(),
             windows: Vec::new(),
             kept: BTreeMap::new(),
@@ -149,15 +152,25 @@ impl Asking<'_> {
             6 => program.setting("DisplayStatusBar"),
             7 => program.setting("DisplayFormulaBar"),
             8 => logical(!program.kept_flag("IgnoreRemoteRequests", false)),
-            9 => Ok(text("/")),
+            9 => match program.setting("TransitionMenuKey")? {
+                none if none.as_text().is_none_or(|own| own.to_string_lossy().is_empty()) => Err(NOT_AVAILABLE),
+                own => Ok(own),
+            },
             10 => Ok(number(program.mark)),
             11 => program.setting("Left"),
             12 => program.setting("Top"),
             13 => program.setting("UsableWidth"),
             14 => program.setting("UsableHeight"),
-            15 => Err(unmodelled("whether the program's own window is maximized")),
+            15 => Ok(number(match program.setting("WindowState")?.as_number() {
+                Some(-4137.0) => 3,
+                Some(-4140.0) => 2,
+                _ => 1,
+            })),
             // The alternate startup folder, unless the program was given one, and the places Go To went to.
-            24 if !program.kept.contains_key("AltStartupPath") => Err(NOT_AVAILABLE),
+            24 => match program.setting("AltStartupPath")? {
+                none if none.as_text().is_none_or(|own| own.to_string_lossy().is_empty()) => Err(NOT_AVAILABLE),
+                own => Ok(own),
+            },
             41 => Err(NOT_AVAILABLE),
             34 => across([(); 5].map(|()| CalcValue::error(WorksheetErrorCode::NA))),
             16 | 17 | 39 | 49 | 53 | 62 => Err(NOT_AVAILABLE),
@@ -167,11 +180,14 @@ impl Asking<'_> {
                 [] | [_] => Err(NOT_AVAILABLE),
                 sheets => across(sheets.iter().map(|sheet| self.sheet_in_book(*sheet)).collect::<Result<Vec<_>, _>>()?.iter().map(|own| text(own))),
             },
-            23 | 24 | 32 | 48 => Err(unmodelled("the folders Excel is installed in and starts from")),
-            25 | 29 | 31 | 35 | 45 | 51 | 52 | 59 | 60 | 71 => logical(false),
+            23 | 32 | 48 => Err(unmodelled("the folders Excel is installed in and starts from")),
+            25 => program.setting("RecordRelative"),
+            29 => program.setting("TransitionNavigKeys"),
+            31 | 35 | 45 | 51 | 52 | 59 | 60 | 71 => logical(false),
             26 => self.user(),
             27 => Ok(text("")),
-            28 | 38 => Ok(number(1)),
+            28 => program.setting("TransitionMenuKeyAction"),
+            38 => Ok(number(1)),
             // What the macro function LINE.PRINT starts with: setup, margins, lines on a page, and how it ends lines.
             30 => across([text(""), number(4), number(76), number(2), number(2), number(66), CalcValue::logical(false), CalcValue::logical(false), number(1)]),
             33 => across(["Worksheet", "Chart", "MS Excel 4.0 Macro", "International Macro Sheet", "MS Excel 5.0 Dialog"].map(text)),
@@ -255,7 +271,8 @@ impl Asking<'_> {
             9 => logical(view.show_grid_lines != Some(false)),
             10 => logical(view.show_row_col_headers != Some(false)),
             11 => logical(view.show_zeros != Some(false)),
-            12 => Ok(number(0)),
+            // The first eight indexes are the palette's own first colours a second time.
+            12 => Ok(number(view.grid_color.map_or(0, |own| if own < 8 { own + 1 } else { own - 7 }))),
             13 | 14 => {
                 let (top, left) = view.top_left.unwrap_or((1, 1));
                 let (pane_top, pane_left) = view.pane_top_left.unwrap_or_else(|| {

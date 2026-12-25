@@ -89,7 +89,7 @@ pub(crate) struct Asking<'a> {
 pub(crate) fn answer(asking: &mut Asking<'_>, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
     let most = match function {
         xlf::XLF_GET_WORKSPACE | xlf::XLF_GET_FORMULA => 1,
-        xlf::XLF_GET_OBJECT => 5,
+        xlf::XLF_GET_OBJECT | xlf::XLF_FORMULA_CONVERT => 5,
         xlf::XLF_GET_LINK_INFO | xlf::XLF_GET_BAR => 4,
         xlf::XLF_GET_NOTE | xlf::XLF_GET_DEF | xlf::XLF_NAMES | xlf::XLF_GET_CHART_ITEM | xlf::XLF_GET_PIVOT_FIELD | xlf::XLF_GET_TOOL => 3,
         xlf::XLF_GET_PIVOT_ITEM => 4,
@@ -97,6 +97,7 @@ pub(crate) fn answer(asking: &mut Asking<'_>, function: i32, operands: &[CalcVal
     };
     let least = match function {
         xlf::XLF_GET_NOTE | xlf::XLF_NAMES | xlf::XLF_DOCUMENTS | xlf::XLF_WINDOWS | xlf::XLF_LINKS | xlf::XLF_GET_BAR => 0,
+        xlf::XLF_FORMULA_CONVERT => 2,
         _ => 1,
     };
     if !(least..=most).contains(&operands.len()) {
@@ -134,6 +135,7 @@ pub(crate) fn answer(asking: &mut Asking<'_>, function: i32, operands: &[CalcVal
         match function {
             xlf::XLF_TEXTREF => asking.text_ref(operands),
             xlf::XLF_GET_FORMULA => asking.get_formula(&operands[0]),
+            xlf::XLF_FORMULA_CONVERT => asking.formula_convert(operands),
             xlf::XLF_GET_NOTE => asking.get_note(operands),
             xlf::XLF_GET_NAME => asking.get_name(operands),
             xlf::XLF_GET_DEF => asking.get_def(operands),

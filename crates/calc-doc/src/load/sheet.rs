@@ -42,8 +42,7 @@ pub(super) struct SheetLoad {
     pub(super) lotus_evaluation: bool,
     /// `sheetPr transitionEntry`: formulas are entered as in Lotus 1-2-3.
     pub(super) lotus_entry: bool,
-    /// Whether the sheet keeps a consolidation.
-    pub(super) consolidates: bool,
+    pub(super) consolidation: Option<super::Consolidation>,
     /// The `codeName` of the part's first `sheetPr` when that comes before `sheetData`, as the
     /// worksheet reader read it; `None` for a sheet whose part it did not read (dc-pun36).
     pub(super) code_name: Option<Option<String>>,
@@ -1179,7 +1178,7 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
         protected: false,
         lotus_evaluation: false,
             lotus_entry: false,
-            consolidates: false,
+            consolidation: None,
         code_name: None,
         protection: None,
         merged_areas: Vec::new(),
@@ -1260,7 +1259,7 @@ pub(super) fn load_sheet(
             protected: false,
             lotus_evaluation: false,
             lotus_entry: false,
-            consolidates: false,
+            consolidation: None,
             code_name: Some(None),
             protection: None,
             merged_areas: Vec::new(),
@@ -1424,17 +1423,31 @@ pub(super) fn load_sheet(
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "dataConsolidate") => {
                 // Excel writes the element, with nothing in it, for some sheets that were never consolidated.
                 let set = ["function", "startLabels", "leftLabels", "topLabels", "link"];
-                sheet.load.consolidates = set.iter().any(|name| element.attribute(name).is_some());
+                let on = |name: &str| element.attribute(name).is_some_and(|own| matches!(collapsed(own), "1" | "true"));
+                let mut own = super::Consolidation {
+                    function: element.attribute("function").unwrap_or("sum").to_owned(),
+                    top_labels: on("topLabels"),
+                    left_labels: on("leftLabels"),
+                    start_labels: on("startLabels"),
+                    links: on("link"),
+                    areas: Vec::new(),
+                };
+                let mut kept = set.iter().any(|name| element.attribute(name).is_some());
                 while let Some(event) = events.next()? {
                     match event {
-                        XmlEvent::Start(_) => {
-                            sheet.load.consolidates = true;
+                        XmlEvent::Start(list) if list.name.is(MAIN_NAMESPACE, "dataRefs") => kept = true,
+                        XmlEvent::Start(area) => {
+                            kept = true;
+                            let given = |name: &str| area.attribute(name).map(str::to_owned);
+                            let outside = area.attributes.iter().any(|own| !matches!(own.name.local.as_str(), "ref" | "sheet"));
+                            own.areas.push(given("sheet").zip(given("ref")).filter(|_| !outside));
                             events.skip()?;
                         }
-                        XmlEvent::End(_) => break,
+                        XmlEvent::End(name) if name.is(MAIN_NAMESPACE, "dataConsolidate") => break,
                         _ => {}
                     }
                 }
+                sheet.load.consolidation = kept.then_some(own);
             }
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "pivotParts") => {
                 super::pivot::read_parts(package, part, id, &mut events, &mut sheet.load.pivots)?;
@@ -1691,6 +1704,8 @@ fn read_view(events: &mut Events<'_>) -> Result<super::geometry::SheetView, Load
                 view.show_formulas = xml_bool("showFormulas");
                 view.show_zeros = xml_bool("showZeros");
                 view.show_outline_symbols = xml_bool("showOutlineSymbols");
+                view.grid_color = element.attribute("colorId").and_then(|own| own.trim().parse::<u8>().ok())
+                    .filter(|own| *own < 64 && xml_bool("defaultGridColor") == Some(false));
                 view.zoom_to_fit = xml_bool("zoomToFit") == Some(true);
                 let mut active_pane = "topLeft".to_owned();
                 let mut selections: Vec<SelectionRecord> = Vec::new();

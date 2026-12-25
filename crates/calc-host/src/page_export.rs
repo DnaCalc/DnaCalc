@@ -1,0 +1,44 @@
+//! Sheets as pages of a file, for `ExportAsFixedFormat` (dc-3zb90). Drawing a page needs the fonts of the computer and
+//! the painter, which are built on calc-host, so the application installs them ([`set_page_exporter`]);
+//! calc-page-export's `install` is the one implementation.
+use crate::HostSession;
+use calc_value::{GridArea, SheetId};
+
+/// What of a sheet is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PagePart {
+    /// What the sheet prints: its print area, or else all of it.
+    Sheet,
+    /// All of the sheet, whatever its print area is.
+    IgnoreArea,
+    /// These cells.
+    Areas(Vec<GridArea>),
+}
+
+/// The pages of one file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageExport {
+    /// The title of the document.
+    pub title: String,
+    /// The sheets in their order.
+    pub sheets: Vec<(SheetId, PagePart)>,
+    /// The first page to write, counted from 1 over all sheets.
+    pub first: Option<u32>,
+    /// The last page to write.
+    pub last: Option<u32>,
+}
+
+/// Lays out the pages of an open workbook and gives the bytes of a PDF file.
+pub type PageExporter = fn(&HostSession, &PageExport) -> Result<Vec<u8>, String>;
+
+static EXPORTER: std::sync::OnceLock<PageExporter> = std::sync::OnceLock::new();
+
+/// Install the painter; the first installation stays.
+pub fn set_page_exporter(exporter: PageExporter) {
+    let _ = EXPORTER.set(exporter);
+}
+
+/// The installed painter, if any.
+pub fn page_exporter() -> Option<PageExporter> {
+    EXPORTER.get().copied()
+}

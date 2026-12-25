@@ -2,8 +2,10 @@
 //! the .xlsx file of the same change, and an unchanged part keeps its bytes.
 #![allow(non_snake_case)]
 
+use super::round_trip::package_with_part_from;
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
+    TableChange, Axis, AxisChange, AxisEdit, NameEdit, NameScope,
     BorderPatch, CellInput, ConditionalChange, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, FormatPatch, HostOptions, HostSession, MemorySource, OpenPolicy, SaveFormat,
     PageSetupChange, SavePolicy, SheetChange, SkinIntent, StyleColor, WorkbookCommand,
 };
@@ -43,7 +45,12 @@ fn area(sheet: SheetId, from: (u32, u32), to: (u32, u32)) -> GridArea {
 
 /// A literal name spelled `_xludf.X` is `_xludf._xludf.X` in a binary file's model, and Excel's XML files drop one prefix.
 fn spelled(formula: &str) -> String {
-    formula.replace("_xludf._xludf.", "_xludf.")
+    // A reference to a deleted sheet is an error alone in a binary file.
+    let mut parts = formula.replace("_xludf._xludf.", "_xludf.").split("#REF!").map(str::to_owned).collect::<Vec<_>>();
+    for part in parts.iter_mut().skip(1) {
+        *part = part.trim_start_matches(|c: char| c == '$' || c == ':' || c.is_ascii_alphanumeric()).to_owned();
+    }
+    parts.join("#REF!")
 }
 
 /// What a workbook holds, one line each.
@@ -52,7 +59,11 @@ fn told(book: &HostSession) -> Vec<String> {
     let (model, definitions) = (host.model(), host.model().definitions());
     let mut out = vec![
         format!("sheets {:?}", model.sheets()),
-        format!("names {:?}", definitions.names()),
+        format!("names {:?}", {
+            let mut names: Vec<_> = definitions.names().iter().map(|name| spelled(&format!("{name:?}"))).collect();
+            names.sort();
+            names
+        }),
         format!("tables {:?}", definitions.tables()),
         format!("data tables {:?}", definitions.data_tables()),
     ];
@@ -84,19 +95,25 @@ fn told(book: &HostSession) -> Vec<String> {
 /// Makes `change` in each workbook, saves it both ways and compares what opens again.
 fn same_as_xml(name: &str, change: &dyn Fn(&mut HostSession)) {
     for (file, bytes) in [("features", FEATURES), ("local", LOCAL), ("oracle", ORACLE)] {
-        let mut book = open(bytes);
-        change(&mut book);
-        let xml = open(&save(&mut book, SaveFormat::Xml).unwrap());
-        let binary = save(&mut book, SaveFormat::Xlsb).unwrap_or_else(|why| panic!("{name} in {file}: {why}"));
-        if let Ok(folder) = std::env::var("BINARY_SAVES") {
-            std::fs::write(format!("{folder}/{file}-{name}.xlsb"), &binary).unwrap();
-        }
-        let (wanted, written) = (told(&xml), told(&open(&binary)));
-        for (wanted, written) in wanted.iter().zip(&written) {
-            assert_eq!(written, wanted, "{name} in {file}");
-        }
-        assert_eq!(written.len(), wanted.len(), "{name} in {file}");
+        same(name, file, bytes, change);
     }
+}
+
+/// The binary save of `change` in the workbook `bytes`, which opens to the same workbook as its .xlsx save.
+fn same(name: &str, file: &str, bytes: &[u8], change: &dyn Fn(&mut HostSession)) -> Vec<u8> {
+    let mut book = open(bytes);
+    change(&mut book);
+    let xml = open(&save(&mut book, SaveFormat::Xml).unwrap());
+    let binary = save(&mut book, SaveFormat::Xlsb).unwrap_or_else(|why| panic!("{name} in {file}: {why}"));
+    if let Ok(folder) = std::env::var("BINARY_SAVES") {
+        std::fs::write(format!("{folder}/{file}-{name}.xlsb"), &binary).unwrap();
+    }
+    let (wanted, written) = (told(&xml), told(&open(&binary)));
+    for (wanted, written) in wanted.iter().zip(&written) {
+        assert_eq!(written, wanted, "{name} in {file}");
+    }
+    assert_eq!(written.len(), wanted.len(), "{name} in {file}");
+    binary
 }
 
 fn format(book: &mut HostSession, from: (u32, u32), to: (u32, u32), patch: FormatPatch) {
@@ -263,4 +280,354 @@ fn a_binary_save_writes_page_settings_and_the_tabs_color() {
         let change = SheetChange::SetTabColor(Some(StyleColor { rgb: Some("FF7030A0".into()), ..StyleColor::default() }));
         command(book, WorkbookCommand::Sheet { sheet: Some(sheet), change });
     });
+}
+
+fn shift(book: &mut HostSession, sheet: SheetId, axis: Axis, change: AxisChange, first: u32, count: u32) {
+    act(book, SkinIntent::EditAxis(AxisEdit::new(sheet, axis, change, first, count).unwrap()));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_inserted_and_deleted_rows_and_columns() {
+    use Axis::{Columns, Rows};
+    use AxisChange::{Delete, Insert};
+    same_as_xml("rows-inserted", &|book| shift(book, first(book), Rows, Insert, 3, 2));
+    same_as_xml("row-first", &|book| shift(book, first(book), Rows, Insert, 1, 1));
+    same_as_xml("columns-inserted", &|book| shift(book, first(book), Columns, Insert, 2, 1));
+    same_as_xml("moved-and-entered", &|book| {
+        let sheet = first(book);
+        shift(book, sheet, Rows, Insert, 5, 3);
+        act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 6, 1).unwrap(), text: "=SUM(B1:B4)".into() });
+        shift(book, sheet, Columns, Insert, 1, 1);
+        format(book, (6, 1), (7, 3), FormatPatch { bold: Some(true), ..FormatPatch::default() });
+        shift(book, sheet, Rows, Delete, 40, 1);
+    });
+}
+
+fn name(book: &mut HostSession, id: Option<&str>, scope: NameScope, to: &str, formula: Option<&str>) {
+    let held = id.map(|id| {
+        let names = book.host().model().definitions().name_table();
+        let held = names.lookup(scope, id).expect("the name");
+        (held.id(), held.binding_version())
+    });
+    command(book, WorkbookCommand::Name(NameEdit {
+        id: held.map(|held| held.0),
+        version: held.map(|held| held.1),
+        scope,
+        name: to.into(),
+        formula: formula.map(str::to_owned),
+    }));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_names() {
+    same_as_xml("names", &|book| {
+        let sheet = first(book);
+        let tab = book.host().sheets()[0].name().text().to_string_lossy();
+        name(book, None, NameScope::Workbook, "Kept_Zone", Some(&format!("='{tab}'!$B$2:$C$5")));
+        name(book, None, NameScope::Sheet(sheet), "Kept_Apart", Some(&format!("='{tab}'!$A$1")));
+        name(book, None, NameScope::Workbook, "Kept_Rate", Some("=0.15"));
+        for (row, text) in [(40, "=SUM(Kept_Zone)"), (41, "=Kept_Rate*2"), (42, "=Kept_Apart")] {
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, row, 1).unwrap(), text: text.into() });
+        }
+    });
+    for (file, bytes) in [("local", LOCAL), ("oracle", ORACLE)] {
+        let own = |book: &HostSession| format!("='{}'!", book.host().sheets()[0].name().text().to_string_lossy());
+        let named = same("names-before", file, bytes, &|book| {
+            let (sheet, own) = (first(book), own(book));
+            name(book, None, NameScope::Workbook, "Kept_Zone", Some(&format!("{own}$B$2:$C$5")));
+            name(book, None, NameScope::Workbook, "Kept_Other", Some(&format!("{own}$B$2")));
+            name(book, None, NameScope::Workbook, "Kept_Last", Some("=\"text\""));
+            for (row, text) in [(40, "=SUM(Kept_Zone)"), (41, "=Kept_Other"), (42, "=Kept_Last")] {
+                act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, row, 1).unwrap(), text: text.into() });
+            }
+        });
+        let changed = same("names-changed", file, &named, &|book| {
+            let (sheet, own) = (first(book), own(book));
+            name(book, Some("Kept_Zone"), NameScope::Workbook, "Kept_Zone", Some(&format!("{own}$B$2:$C$6")));
+            name(book, Some("Kept_Other"), NameScope::Workbook, "Kept_Other", None);
+            let held = book.host().model().definitions().name_table().lookup(NameScope::Workbook, "Kept_Last").unwrap();
+            let formula = format!("={}", held.definition().formula);
+            name(book, Some("Kept_Last"), NameScope::Workbook, "A_first", Some(&formula));
+            shift(book, sheet, Axis::Rows, AxisChange::Insert, 3, 1);
+        });
+        // The name that formulas still use is defined again.
+        same("names-again", file, &changed, &|book| {
+            let own = own(book);
+            name(book, None, NameScope::Workbook, "Kept_Other", Some(&format!("{own}$C$2")));
+        });
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_added_renamed_moved_and_removed_sheets() {
+    let sheet = |book: &mut HostSession, sheet: Option<SheetId>, change: SheetChange| {
+        command(book, WorkbookCommand::Sheet { sheet, change });
+    };
+    same_as_xml("sheet-added", &|book| {
+        let own = first(book);
+        sheet(book, None, SheetChange::Add { name: "Extra data".into() });
+        let extra = book.host().sheets().last().unwrap().id();
+        for (row, text) in [(1, "Total"), (2, "12"), (3, "=A2*2")] {
+            act(book, SkinIntent::EnterCell { at: CellKey::new(extra, row, 1).unwrap(), text: text.into() });
+        }
+        act(book, SkinIntent::EnterCell { at: CellKey::new(own, 50, 1).unwrap(), text: "=SUM('Extra data'!A1:A3)".into() });
+    });
+    same_as_xml("sheet-renamed", &|book| {
+        let own = first(book);
+        sheet(book, Some(own), SheetChange::Rename { name: "Jan & Feb".into() });
+    });
+    same_as_xml("sheet-moved", &|book| {
+        let own = first(book);
+        sheet(book, None, SheetChange::Add { name: "Extra".into() });
+        sheet(book, Some(own), SheetChange::Move { position: 2 });
+    });
+    same_as_xml("sheet-removed", &|book| {
+        let own = first(book);
+        let tab = book.host().sheets()[0].name().text().to_string_lossy();
+        sheet(book, None, SheetChange::Add { name: "Kept".into() });
+        let kept = book.host().sheets().last().unwrap().id();
+        act(book, SkinIntent::EnterCell { at: CellKey::new(kept, 1, 1).unwrap(), text: format!("='{tab}'!A1") });
+        sheet(book, Some(own), SheetChange::Remove);
+    });
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_new_changed_and_removed_tables() {
+    let sales = |book: &HostSession| {
+        let tables = book.host().model().definitions().tables();
+        tables.iter().find(|table| table.name == "Kept_sales" || table.name == "Kept_orders").expect("the table").part.clone()
+    };
+    let table = |book: &mut HostSession, change: TableChange| {
+        let revision = book.host().revision().get();
+        command(book, WorkbookCommand::Table { revision, change });
+    };
+    for (file, bytes) in [("features", FEATURES), ("local", LOCAL), ("oracle", ORACLE)] {
+        let made = same("table", file, bytes, &|book| {
+            let sheet = first(book);
+            for (row, texts) in [["Item", "Price", "Count"], ["Tea", "2.5", "4"], ["Milk", "1.25", "2"], ["Rice", "3", "1"]].iter().enumerate() {
+                for (column, text) in texts.iter().enumerate() {
+                    let at = CellKey::new(sheet, 260 + row as u32, 1 + column as u32).unwrap();
+                    act(book, SkinIntent::EnterCell { at, text: (*text).into() });
+                }
+            }
+            table(book, TableChange::Create { area: area(sheet, (260, 1), (263, 3)), name: "Kept_sales".into() });
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 270, 1).unwrap(), text: "=SUM(Kept_sales[Price])".into() });
+        });
+        let changed = same("table-changed", file, &made, &|book| {
+            let sheet = first(book);
+            let part = sales(book);
+            table(book, TableChange::Options {
+                part: part.clone(),
+                headers: true,
+                totals: true,
+                style: "TableStyleMedium9".into(),
+                row_stripes: false,
+                column_stripes: true,
+                first_column: true,
+                last_column: false,
+            });
+            table(book, TableChange::Total { part: part.clone(), column: 2, function: "average".into() });
+            table(book, TableChange::RenameColumn { part: part.clone(), column: 1, name: "Unit price".into() });
+            table(book, TableChange::Rename { part, name: "Kept_orders".into() });
+            shift(book, sheet, Axis::Rows, AxisChange::Insert, 258, 2);
+        });
+        same("table-removed", file, &changed, &|book| {
+            let part = sales(book);
+            table(book, TableChange::Convert { part });
+        });
+        same("table-on-removed-sheet", file, &changed, &|book| {
+            let own = first(book);
+            command(book, WorkbookCommand::Sheet { sheet: None, change: SheetChange::Add { name: "Kept".into() } });
+            command(book, WorkbookCommand::Sheet { sheet: Some(own), change: SheetChange::Remove });
+        });
+    }
+}
+
+/// Formulas of the kinds that real workbooks hold; `Macro_one` is a function the workbook doesn't know yet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_entered_formulas_of_many_kinds() {
+    const FORMULAS: [&str; 15] = [
+        "=IF( A1>0, YEAR(A2), -1 )",
+        "=IFERROR(VLOOKUP(A1,$A$1:$D$9,2,FALSE),\"\")",
+        "=INDEX(A1:C5, , 2)+MATCH(A1,A1:A5,0)",
+        "=IF(OR(A1=1, ISBLANK(A2)),\n (A1 + 2)*3,\n LEN(B1) )",
+        "=SUMPRODUCT(A1:A3*(B1:B3=C1))",
+        "=SUMIFS(C:C,A:A,\">\"&A1,B:B,B1)/ROUND(MAX(A1:A5),2)",
+        "=RIGHT(B1,2)&CONCATENATE(A1,B2)&CHAR(A3)",
+        "=RANK(A1,$A$1:$A$5)+SMALL(A1:A5,A2)",
+        "=SUMPRODUCT(A1*B1:B3)",
+        "=LEN(A1:A3)",
+        "=IF(A1=1,A2, )",
+        "=SLOPE(A1:A5,B1:B5)",
+        "=Macro_one(A1,B1:B3,2)&\" kg\"",
+        "=1+ Macro_one( )",
+        "=Macro.Two()",
+    ];
+    same_as_xml("formulas", &|book| {
+        let sheet = first(book);
+        for (row, text) in FORMULAS.iter().enumerate() {
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 40 + row as u32, 8).unwrap(), text: (*text).into() });
+        }
+    });
+}
+
+/// The first dynamic array of a workbook brings the metadata it needs, also where the workbook has some of another kind.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_writes_dynamic_arrays() {
+    same_as_xml("dynamic-arrays", &|book| {
+        let sheet = first(book);
+        for (row, text) in ["=A1:A3*2", "=ROUND(A1:A5,1)", "=B1:B3&\"x\""].iter().enumerate() {
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 60 + 10 * row as u32, 8).unwrap(), text: (*text).into() });
+        }
+    });
+}
+
+/// A part of an .xlsb file as it is.
+fn binary_part(package: &[u8], name: &str) -> Vec<u8> {
+    let archive = super::round_trip::existing_wire_support::parse_zip(package);
+    let entry = archive.entries.iter().find(|entry| entry.name == name).expect("the part");
+    match entry.method {
+        0 => entry.payload(&package).to_vec(),
+        _ => miniz_oxide::inflate::decompress_to_vec(entry.payload(&package)).unwrap(),
+    }
+}
+
+/// A binary save keeps a PivotTable the conversion doesn't read, and an .xlsx save, which would lose it, says so.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_binary_save_keeps_parts_that_are_not_read() {
+    const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    // The first sheet's index and the calculation chain, which a save may leave out, as a PivotTable and its cache.
+    const RELATIONSHIPS: &str = "xl/worksheets/_rels/sheet1.bin.rels";
+    let bytes = package_with_part_from(FEATURES, "[Content_Types].xml", |text| {
+        text.replace("application/vnd.ms-excel.binIndexWs", "application/vnd.ms-excel.pivotTable")
+            .replace("application/vnd.ms-excel.calcChain", "application/vnd.ms-excel.pivotCacheDefinition")
+    });
+    let bytes = package_with_part_from(&bytes, RELATIONSHIPS, |text| {
+        text.replace("http://schemas.microsoft.com/office/2006/relationships/xlBinaryIndex", &format!("{OFFICE}/pivotTable"))
+    });
+    let bytes = package_with_part_from(&bytes, "xl/_rels/workbook.bin.rels", |text| {
+        text.replace(&format!("{OFFICE}/calcChain"), &format!("{OFFICE}/pivotCacheDefinition"))
+    });
+    let mut book = open(&bytes);
+    let sheet = first(&book);
+    act(&mut book, SkinIntent::EnterCell { at: CellKey::new(sheet, 30, 2).unwrap(), text: "12.5".into() });
+    let refused = [
+        SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 5, 2).unwrap()),
+        SkinIntent::Command(WorkbookCommand::Sheet { sheet: Some(sheet), change: SheetChange::Rename { name: "Other".into() } }),
+    ];
+    for intent in refused {
+        let receipt = book.dispatch(intent);
+        assert!(!receipt.accepted() && format!("{:?}", receipt.error).contains("a PivotTable"), "{:?}", receipt.error);
+    }
+    let refusal = save(&mut book, SaveFormat::Xml).unwrap_err();
+    assert_eq!(refusal, "the save was refused: The workbook has a PivotTable that is only kept in an .xlsb file. Save as .xlsb.");
+    let saved = save(&mut book, SaveFormat::Xlsb).unwrap();
+    for part in ["xl/worksheets/binaryIndex1.bin", "xl/calcChain.bin"] {
+        assert_eq!(binary_part(&saved, part), binary_part(&bytes, part), "{part}");
+    }
+    let relationships = String::from_utf8(binary_part(&saved, RELATIONSHIPS)).unwrap();
+    assert!(relationships.contains(&format!("{OFFICE}/pivotTable\"")), "{relationships}");
+    assert!(told(&open(&saved)).iter().any(|line| line.contains("12.5")));
+}
+
+/// Tries changes on the .xlsb files in the folder `XLSB_FILES` and prints what a binary save refuses or writes otherwise
+/// than the .xlsx save: `XLSB_SHARD=1/4` takes every fourth file.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn changes_in_other_files() {
+    let Ok(folder) = std::env::var("XLSB_FILES") else { return };
+    let shard = std::env::var("XLSB_SHARD").unwrap_or_else(|_| "0/1".into());
+    let (own, of) = shard.split_once('/').map(|(own, of)| (own.parse().unwrap(), of.parse().unwrap())).unwrap();
+    let mut paths: Vec<_> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()).collect();
+    paths.sort_by_key(|path| (std::fs::metadata(path).unwrap().len(), path.clone()));
+    let try_act = |book: &mut HostSession, intent: SkinIntent| -> Result<(), String> {
+        let receipt = book.dispatch(intent);
+        if receipt.accepted() { Ok(()) } else { Err(format!("not accepted: {:?}", receipt.error)) }
+    };
+    type Change<'a> = &'a dyn Fn(&mut HostSession, SheetId) -> Result<(), String>;
+    let changes: [(&str, Change<'_>); 8] = [
+        ("entry", &|book, sheet| {
+            try_act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 3, 2).unwrap(), text: "12.5".into() })?;
+            let look = FormatPatch { bold: Some(true), number_format: Some("0.000".into()), ..FormatPatch::default() };
+            try_act(book, SkinIntent::Command(WorkbookCommand::FormatCells { areas: vec![area(sheet, (2, 1), (6, 3))], patch: look }))
+        }),
+        ("insert-rows", &|book, sheet| {
+            try_act(book, SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Insert, 5, 2).unwrap()))
+        }),
+        ("delete-rows", &|book, sheet| {
+            try_act(book, SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Delete, 4, 3).unwrap()))
+        }),
+        ("insert-columns", &|book, sheet| {
+            try_act(book, SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Columns, AxisChange::Insert, 3, 1).unwrap()))
+        }),
+        ("rename-sheet", &|book, sheet| {
+            let change = SheetChange::Rename { name: "Renamed one".into() };
+            try_act(book, SkinIntent::Command(WorkbookCommand::Sheet { sheet: Some(sheet), change }))
+        }),
+        ("add-sheet", &|book, _| {
+            let change = SheetChange::Add { name: "Added one".into() };
+            try_act(book, SkinIntent::Command(WorkbookCommand::Sheet { sheet: None, change }))?;
+            let added = book.host().sheets().last().unwrap().id();
+            try_act(book, SkinIntent::EnterCell { at: CellKey::new(added, 1, 1).unwrap(), text: "=1+1".into() })
+        }),
+        ("remove-sheet", &|book, sheet| {
+            try_act(book, SkinIntent::Command(WorkbookCommand::Sheet { sheet: Some(sheet), change: SheetChange::Remove }))
+        }),
+        ("name", &|book, sheet| {
+            let tab = book.host().sheets().iter().find(|held| held.id() == sheet).unwrap().name().text().to_string_lossy().replace('\'', "''");
+            try_act(book, SkinIntent::Command(WorkbookCommand::Name(NameEdit {
+                id: None,
+                version: None,
+                scope: NameScope::Workbook,
+                name: "Added_name".into(),
+                formula: Some(format!("='{tab}'!$A$1:$B$3")),
+            })))
+        }),
+    ];
+    for path in paths.iter().skip(own).step_by(of) {
+        let bytes = std::fs::read(path).unwrap();
+        let file: String = path.file_name().unwrap().to_string_lossy().chars().take(8).collect();
+        for (name, change) in &changes {
+            let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
+                let source = Arc::new(MemorySource::new(bytes.clone()));
+                let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default())
+                    .map_err(|error| format!("not opened: {error:?}"))?;
+                let sheet = book.host().sheets()[0].id();
+                change(&mut book, sheet)?;
+                let xml = save(&mut book, SaveFormat::Xml);
+                let binary = save(&mut book, SaveFormat::Xlsb)?;
+                let xml = match xml {
+                    Ok(xml) => xml,
+                    Err(why) if why.contains("only kept in an .xlsb file") => {
+                        open(&binary);
+                        return Ok(());
+                    }
+                    Err(why) => return Err(format!("no .xlsx: {why}")),
+                };
+                let (wanted, written) = (told(&open(&xml)), told(&open(&binary)));
+                match wanted.iter().zip(&written).find(|(wanted, written)| wanted != written) {
+                    Some((wanted, written)) => {
+                        let at = wanted.bytes().zip(written.bytes()).position(|(one, other)| one != other).unwrap_or(0);
+                        let part = |text: &str| String::from_utf8_lossy(&text.as_bytes()[at.saturating_sub(120).min(text.len())..(at + 120).min(text.len())]).into_owned();
+                        Err(format!("OTHER {} FOR {}", part(written), part(wanted)))
+                    }
+                    None if wanted.len() != written.len() => Err("OTHER length".to_owned()),
+                    None => Ok(()),
+                }
+            }));
+            let told = match tried {
+                Ok(Ok(())) => "ok".to_owned(),
+                Ok(Err(why)) => why,
+                Err(_) => "PANIC".to_owned(),
+            };
+            println!("{file}\t{name}\t{}", told.replace(['\n', '\t'], " "));
+        }
+    }
 }

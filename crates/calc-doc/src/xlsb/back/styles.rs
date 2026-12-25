@@ -113,7 +113,15 @@ fn tidy(mut node: Node) -> Node {
         "cellStyleXfs" | "cellXfs" => {
             let absent = if node.name == "cellXfs" { "0" } else { "1" };
             for xf in &mut node.children {
-                xf.attributes.retain(|name, value| !(name.starts_with("apply") && value == absent));
+                xf.attributes.retain(|name, value| {
+                    !(name.starts_with("apply") && value == absent || matches!(name.as_str(), "quotePrefix" | "pivotButton") && value == "0")
+                });
+            }
+        }
+        // A cell's border has every side; one of a differential format says only what it changes.
+        "borders" => {
+            for border in &mut node.children {
+                border.children.retain(|side| !(side.children.is_empty() && side.get("style").is_none_or(|style| style == "none")));
             }
         }
         _ => {}

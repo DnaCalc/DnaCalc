@@ -154,6 +154,7 @@ pub fn build(language: Option<&str>) -> Result<Hosted, String> {
     let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
     let host = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local()))
         .ok_or("the runtime did not hold the new workbook")?;
+    host.follow_active_workbook();
     // The browser hands over a file's name and bytes and nothing on where it came from.
     host.start_file_macros(MacroCarrier::Page, MacroPolicy::default(), FileOrigin::Unknown)
         .map_err(|why| format!("macro policy: {why:?}"))?;
@@ -305,6 +306,46 @@ mod tests {
                 other => format!("{other:?}"),
             }
         })
+    }
+
+    /// A page's macros make workbooks, the page shows the active one, and View, Switch Windows leads back.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_o1yy3__a_page_shows_every_workbook_that_its_macros_make() {
+        use calc_skin::{Budget, OpenWorkbooks, WorkbookPort, WorkbookQuery, query::{OpenWorkbooksOf, Query}};
+        let (hosted, page, _) = with_forms(
+            "Public Sub Books()\r\n Range(\"A1\").Value = \"first\"\r\n Workbooks.Add\r\n \
+             Range(\"A1\").Value = \"second\"\r\n Workbooks.Add\r\nEnd Sub\r\n\
+             Public Sub CloseOne()\r\n Workbooks(\"Book1\").Close False\r\nEnd Sub\r\n",
+            None,
+        );
+        let frames = || while page.next_frame().unwrap().is_some() {};
+        let open = || -> OpenWorkbooks {
+            frames();
+            let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+            OpenWorkbooksOf::decode(page.ask(WorkbookQuery::OpenWorkbooks, budget).unwrap()).unwrap().body
+        };
+        let names = |open: &OpenWorkbooks| open.workbooks.iter().map(|book| (book.name.clone(), book.unsaved)).collect::<Vec<_>>();
+        let shown = |open: &OpenWorkbooks| open.workbooks.iter().find(|book| book.workbook == open.shown).unwrap().name.clone();
+        let switch = |name: &str| {
+            let to = open().workbooks.into_iter().find(|book| book.name == name).unwrap().workbook;
+            let done = ask(&page, R::Run(Operation::SwitchWorkbook { to }), None);
+            assert!(matches!(done, Some(Message::WorkbookReply(WorkbookReply::Stamp(_)))), "{done:?}");
+            assert_eq!(shown(&open()), name);
+        };
+        assert_eq!(names(&open()).len(), 1);
+        let ran = run_macro(&page, "Steps.Books");
+        assert!(matches!(ran, Some(Message::WorkbookReply(_))), "{ran:?}");
+        let all = open();
+        assert_eq!(names(&all), [("Orders.xlsm".into(), true), ("Book1".into(), true), ("Book2".into(), false)]);
+        assert_eq!(shown(&all), "Book2");
+        switch("Book1");
+        assert_eq!(cell(&hosted, 1), "second");
+        switch("Orders.xlsm");
+        assert_eq!(cell(&hosted, 1), "first");
+        run_macro(&page, "Steps.CloseOne");
+        let left = open();
+        assert_eq!((names(&left).len(), shown(&left)), (2, "Orders.xlsm".into()));
     }
 
     /// The macro waits at `Show` between two inputs, and goes on when the person has closed the form.

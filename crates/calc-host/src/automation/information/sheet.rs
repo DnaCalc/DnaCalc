@@ -3,6 +3,10 @@ use super::*;
 use crate::print_members::PrintValue;
 use calc_doc_model::{Axis, SheetKind};
 
+/// The functions of a consolidation in the order that CONSOLIDATE numbers them, by their names in a file.
+const FUNCTIONS: [&str; 11] =
+    ["average", "countNums", "count", "max", "min", "product", "stdDev", "stdDevp", "sum", "var", "varp"];
+
 impl Asking<'_> {
     pub(super) fn get_document(&mut self, item: i64, name: Option<&CalcValue>) -> Answer {
         let (sheet, names_book) = self.sheet_of(name)?;
@@ -65,8 +69,25 @@ impl Asking<'_> {
                 across([(); 4].map(|()| match item { 21 => text(name), 22 => number(size), 27 => number(9), _ => CalcValue::logical(false) }))
             }
             30..=32 => {
-                if host.loaded().sheet(sheet).is_some_and(|own| own.consolidates()) {
-                    return Err(unmodelled("a sheet's stored consolidation"));
+                if let Some(own) = host.loaded().sheet(sheet).and_then(|own| own.consolidation()) {
+                    return match item {
+                        // `Data!$A$1:$C$6`, in the order of the file.
+                        30 => across(own.areas.iter().map(|area| {
+                            let Some((sheet, cells)) = area else {
+                                return Err(unmodelled("a consolidation of a named area or another workbook"));
+                            };
+                            let corner = |own: &str| {
+                                let row = own.find(|sign: char| sign.is_ascii_digit()).unwrap_or(own.len());
+                                format!("${}${}", &own[..row], &own[row..])
+                            };
+                            let cells = cells.split(':').map(corner).collect::<Vec<_>>().join(":");
+                            Ok(text(&format!("{}!{cells}", crate::automation::application::quoted_sheet(sheet))))
+                        }).collect::<Result<Vec<_>, _>>()?),
+                        31 => FUNCTIONS.iter().position(|name| *name == own.function).map(|at| number((at + 1) as f64))
+                            .ok_or_else(|| unmodelled(format!("the function {} of a consolidation", own.function))),
+                        _ if own.start_labels => Err(unmodelled("the starting labels of a consolidation")),
+                        _ => across([own.top_labels, own.left_labels, own.links].map(CalcValue::logical)),
+                    };
                 }
                 match item {
                     30 => Err(NOT_AVAILABLE),
@@ -124,9 +145,12 @@ impl Asking<'_> {
             74 | 75 => Err(NOT_AVAILABLE),
             76 => Ok(text(&self.sheet_in_book(sheet)?)),
             83 => logical(host.held_protection(sheet).is_some_and(|held| held.scenarios)),
-            84 => match self.program.circular.iter().any(|at| at.sheet() == sheet) {
-                true => Err(unmodelled("GET.DOCUMENT(84) of a sheet with a circular reference")),
-                false => Err(NOT_AVAILABLE),
+            84 => match self.program.circular_named.filter(|at| at.sheet() == sheet) {
+                Some(at) => Ok(CalcValue::reference(ReferenceLike::cell(at))),
+                None if self.program.circular.iter().any(|at| at.sheet() == sheet) => {
+                    Err(unmodelled("GET.DOCUMENT(84) of a sheet with a circular reference beside another's"))
+                }
+                None => Err(NOT_AVAILABLE),
             },
             85 => logical(self.program.advanced_filter.contains(&sheet)),
             86 => logical(definitions.auto_filter(sheet).is_some()),

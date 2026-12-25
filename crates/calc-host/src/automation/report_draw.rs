@@ -1093,46 +1093,12 @@ impl WorkbookAutomation {
         })?;
         Ok(AutoValue::text(&name))
     }
-    /// `=SERIES(name, categories, values, order)` over the references and literals the series holds.
+    /// `Series.Formula`.
     pub(super) fn series_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (place, series) = self.series_at(target)?;
         let place = self.series_number(target, place)?;
-        let part = |source: Option<&calc_doc_model::ChartData>, named: bool| {
-            let Some(data) = source else {
-                return String::new();
-            };
-            if let Some(formula) = &data.formula {
-                return Self::excel_reference(formula);
-            }
-            if data.cache.is_empty() {
-                return String::new();
-            }
-            let points = data
-                .cache
-                .iter()
-                .map(|point| {
-                    point.as_ref().map(|point| {
-                        if data.numeric {
-                            point.clone()
-                        } else {
-                            format!("\"{}\"", point.replace('"', "\"\""))
-                        }
-                    })
-                })
-                .collect::<Option<Vec<_>>>();
-            // A name in words stands without the braces of an array.
-            points
-                .map(|points| if named { points.join(",") } else { format!("{{{}}}", points.join(",")) })
-                .unwrap_or_default()
-        };
-        Ok(AutoValue::text(&format!(
-            "=SERIES({},{},{},{})",
-            part(series.name.as_ref(), true),
-            part(series.categories.as_ref(), false),
-            part(series.values.as_ref(), false),
-            place + 1
-        )))
+        Ok(AutoValue::text(&crate::chart::series_formula(&series, place + 1)))
     }
     /// `Series.Values` / `Series.XValues`: the points the series reads now (cells' values), as a
     /// one-dimensional, 1-based array; a series without the data answers Empty.
@@ -1267,6 +1233,63 @@ impl WorkbookAutomation {
             } else { 0 };
             Ok(AutoValue::I4(order as i32))
         })?
+    }
+
+    /// Which of a plot's series count for `PlotOrder`: those that a filter or a hidden column leaves out do not.
+    fn counted_series(host: &crate::HostState, sheet: SheetId, chart: &calc_doc_model::Chart, plot: usize) -> Vec<bool> {
+        let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
+        let layouts = host.chart_source_layouts(chart.plot_visible_only);
+        chart.plots[plot].series.iter()
+            .map(|entry| !entry.filtered && host.series_source_visible(entry, origin, layouts.as_ref())).collect()
+    }
+
+    /// Moves the series so that it is the `rank`th of those that count in its plot.
+    fn move_series_to(&self, target: &ObjectRef, call: &Call<'_>, rank: usize) -> Reply {
+        let key = Self::held_series(target)?;
+        let counted = self.real_chart_in(target, |host, sheet, chart| {
+            let (plot, _) = Self::series_location(chart, Self::series_place(chart, key)?)?;
+            Ok::<_, AutoError>(Self::counted_series(host, sheet, chart, plot))
+        })??;
+        self.change_chart(target, call, |chart| {
+            let (plot, from) = Self::series_location(chart, Self::series_place(chart, key)?)?;
+            let others = counted.iter().enumerate().filter(|(at, _)| *at != from);
+            // Behind the ones that come before it, which moved up when it left.
+            let to = others.enumerate().filter(|(_, (_, counts))| **counts).map(|(at, _)| at + 1)
+                .take(rank - 1).last().unwrap_or(0);
+            if to != from {
+                chart.move_series(plot, from, to);
+            }
+            Ok(())
+        })
+    }
+
+    /// `Series.PlotOrder`: the place among the series of the same chart group (Excel 16.0.20729, EventQuestions `po_*`).
+    pub(super) fn series_put_plot_order(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let rank = usize::try_from(super::geometry::integer(super::chart_parts::one(call)?)?).unwrap_or(0);
+        let key = Self::held_series(target)?;
+        let count = self.real_chart_in(target, |host, sheet, chart| {
+            let (plot, _) = Self::series_location(chart, Self::series_place(chart, key)?)?;
+            Ok::<_, AutoError>(Self::counted_series(host, sheet, chart, plot).into_iter().filter(|counts| *counts).count())
+        })??;
+        if !(1..=count).contains(&rank) {
+            return Err(AutoError::excel(1004, "Parameter not valid"));
+        }
+        self.move_series_to(target, call, rank)
+    }
+
+    /// The number a `SERIES` formula gives counts the series of every group; one past the last is the last.
+    pub(super) fn series_renumber(&self, target: &ObjectRef, call: &Call<'_>, number: usize) -> Reply {
+        let key = Self::held_series(target)?;
+        let rank = self.real_chart_in(target, |host, sheet, chart| {
+            let own = Self::series_place(chart, key)?;
+            let (plot, _) = Self::series_location(chart, own)?;
+            let first = chart.plots[..plot].iter().map(|plot| plot.series.len()).sum::<usize>();
+            let counted = Self::counted_series(host, sheet, chart, plot);
+            let others = chart.series_order().into_iter().filter(|place| *place != own);
+            Ok::<_, AutoError>(1 + others.take(number - 1)
+                .filter(|place| place.checked_sub(first).is_some_and(|at| counted.get(at) == Some(&true))).count())
+        })??;
+        self.move_series_to(target, call, rank)
     }
 
     // --- ActiveX controls and embedded objects ---------------------------------------------------

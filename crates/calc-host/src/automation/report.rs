@@ -282,6 +282,7 @@ impl WorkbookAutomation {
         }
         on("Series", "Formula", Get, Self::series_formula);
         on("Series", "PlotOrder", Get, Self::series_plot_order);
+        on("Series", "PlotOrder", Put, Self::series_put_plot_order);
         on("Series", "Values", Get, Self::series_values_get);
         on("Series", "Values", Put, Self::series_values_put);
         on("Series", "XValues", Get, Self::series_xvalues_get);

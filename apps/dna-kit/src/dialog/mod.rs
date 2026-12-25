@@ -15,6 +15,7 @@ pub use frame::{
     ACCEPT, CANCEL, Commit, Family, STANDARD_COLORS, Target, accept, change, close, close_left, commands, is_ready, key,
     mount, mount_docked, open, poll, press, probe, read, say, show, state, target,
 };
+pub(crate) use prompt::close_with_owner;
 pub use prompt::{mount_deletion, mount_prompts, sheet_use, sheet_uses};
 pub use model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Own, Spec, State, Tab, Value, caption};
 

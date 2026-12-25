@@ -5,19 +5,6 @@ use super::*;
 use crate::{CellEdit, ClearWhat, FillHandleChoice, OutlineChange, SessionCommand, SpecialKind, WorkbookCommand};
 use calc_doc_model::Axis;
 
-/// The lists Excel has before a person adds one: File > Options > Advanced > Edit Custom Lists.
-fn built_in_lists() -> Vec<Vec<String>> {
-    [
-        "Sun,Mon,Tue,Wed,Thu,Fri,Sat",
-        "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday",
-        "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
-        "January,February,March,April,May,June,July,August,September,October,November,December",
-    ]
-    .iter()
-    .map(|list| list.split(',').map(str::to_owned).collect())
-    .collect()
-}
-
 pub(super) fn optional_bool(value: &AutoValue, default: bool) -> Result<bool, AutoError> {
     match value {
         AutoValue::Missing | AutoValue::Empty => Ok(default),
@@ -331,7 +318,7 @@ impl WorkbookAutomation {
             };
             let extension = GridArea::new(first, last).expect("the part of the destination outside the source");
             self.guard_area(session, extension)?;
-            let lists = built_in_lists();
+            let lists = self.custom_lists();
             let plan = match choice {
                 None => crate::prepare_fill_handle(session.host(), *source, extension, down, false, &lists),
                 Some(choice) => {
