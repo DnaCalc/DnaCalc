@@ -250,6 +250,7 @@ fn an_installed_vsto_addin_connects_with_microsofts_runtime() {
     println!("{progid}: {connected:?} {object:?}\n  said {:?}", answers.take());
     // Its commands are not run: they are somebody's own.
     println!("  buttons {:?}", app.projection.ribbon_buttons().map(|all| all.iter().map(|one| one.label.clone()).collect::<Vec<_>>()));
+    println!("  ribbon {:?}", app.projection.ribbons());
     println!("  panes {:?}", app.panes.log.borrow());
     let ended = app.projection.connect_com_addin(&progid, false);
     println!("  ended {ended:?} {:?}", answers.take());
@@ -277,16 +278,21 @@ fn netoffice_samples_connect_show_their_ribbon_and_answer_its_buttons() {
         let connected = projection.connect_com_addin(progid, true);
         let buttons = projection.ribbon_buttons();
         println!("{progid}: {connected:?}\n  buttons {:?}", buttons.as_ref().map(|all| all.iter().map(|one| one.label.clone()).collect::<Vec<_>>()));
-        println!("  said {:?}", answers.take());
+        let said = answers.take();
+        println!("  said {said:?}");
+        // The samples show a message box for whatever goes wrong in them.
+        let mut worked = connected.is_ok() && buttons.is_ok() && said.is_empty();
         for button in buttons.unwrap_or_default() {
             let clicked = projection.click_ribbon(button.token);
             std::thread::sleep(std::time::Duration::from_millis(200));
             println!("  {}: {clicked:?} {:?}", button.label, answers.take());
+            worked &= clicked.is_ok();
         }
         println!("  panes {:?}", panes.log.borrow());
         let ended = projection.connect_com_addin(progid, false);
         println!("  ended {ended:?} {:?}", answers.take());
-        if connected.is_err() || ended.is_err() {
+        worked &= ended.is_ok() && !panes.log.borrow().iter().any(|pane| pane.ends_with("refused"));
+        if !worked {
             failed.push(progid.to_owned());
         }
     }
