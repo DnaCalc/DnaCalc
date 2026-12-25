@@ -37,6 +37,7 @@ mod data_model;
 pub use data_model::TextQueryTable;
 mod error;
 mod external;
+pub(crate) mod identities;
 pub(crate) mod filter;
 pub(crate) mod page_setup;
 mod tab_color;

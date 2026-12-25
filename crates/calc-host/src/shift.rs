@@ -408,8 +408,19 @@ fn shifted_objects(
     let Some(places) = loaded.sheet_places(sheet) else {
         return refuse("the sheet has drawings or settings that could not be read");
     };
-    // The file's own objects have no place of their own in the model that could move.
-    if host.current_areas(sheet, &places.objects).iter().any(|at| tail.contains(at.first())) {
+    // The file's own objects that the model doesn't hold, such as slicers and controls, have no place that could move.
+    let mut unknown = places.objects.clone();
+    let stored = loaded.model().definitions();
+    for anchor in stored.shapes(sheet).iter().filter(|shape| shape.kept.is_none()).map(|shape| &shape.anchor)
+        .chain(stored.charts(sheet).iter().map(|chart| &chart.anchor))
+    {
+        if let Some(under) = anchor_area(sheet, anchor)
+            && let Some(at) = unknown.iter().position(|&(top, left, _, _)| (top, left) == (under.first().row(), under.first().column()))
+        {
+            unknown.swap_remove(at);
+        }
+    }
+    if host.current_areas(sheet, &unknown).iter().any(|at| tail.contains(at.first())) {
         return refuse("a picture, shape, chart or control stands on cells that would move");
     }
     if host.current_areas(sheet, &places.settings).iter().any(|at| intersects(*at, tail)) {
@@ -448,8 +459,15 @@ fn shifted_objects(
     let mut edits = Vec::new();
     let mut shapes = definitions.shapes(sheet).to_vec();
     let mut changed = false;
-    for shape in shapes.iter_mut().filter(|shape| shape.made) {
-        if let Some(anchor) = carried(&shape.anchor, shape.edit_as.as_deref()) {
+    for shape in shapes.iter_mut().filter(|shape| shape.kept.is_none()) {
+        let edit_as = shape.edit_as.clone();
+        let anchor = if shape.made {
+            carried(&shape.anchor, edit_as.as_deref())
+        } else {
+            crate::shapes::carried_anchor(host, sheet, &shape.anchor, edit_as.as_deref(), |now| carried(now, edit_as.as_deref()))
+                .map_err(|why| format!("Shifting a table's cells: {why} (dc-p1ef1.16); nothing changed"))?
+        };
+        if let Some(anchor) = anchor {
             shape.anchor = anchor;
             changed = true;
         }
@@ -463,9 +481,18 @@ fn shifted_objects(
         let mut changed = false;
         for chart in &mut charts {
             let made = chart.made;
-            if made && on == sheet && let Some(anchor) = carried(&chart.anchor, chart.edit_as.as_deref()) {
-                chart.anchor = anchor;
-                changed = true;
+            if on == sheet {
+                let edit_as = chart.edit_as.clone();
+                let anchor = if made {
+                    carried(&chart.anchor, edit_as.as_deref())
+                } else {
+                    crate::shapes::carried_anchor(host, sheet, &chart.anchor, edit_as.as_deref(), |now| carried(now, edit_as.as_deref()))
+                        .map_err(|why| format!("Shifting a table's cells: {why} (dc-p1ef1.16); nothing changed"))?
+                };
+                if let Some(anchor) = anchor {
+                    chart.anchor = anchor;
+                    changed = true;
+                }
             }
             for formula in chart.formulas_mut() {
                 known.insert(formula.clone());

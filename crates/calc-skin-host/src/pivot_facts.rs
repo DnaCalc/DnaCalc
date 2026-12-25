@@ -96,25 +96,6 @@ fn filters(table: &PivotTable) -> Option<GridArea> {
     GridArea::new(cell(bottom.checked_sub(count - 1)?, first.column())?, cell(bottom, first.column() + 1)?).ok()
 }
 
-/// Whether the field's records are all numbers or blank. Without records its list of items says it: a field of numbers
-/// alone has none.
-fn numeric(cache: &PivotCache, field: usize) -> bool {
-    let number = |item: &PivotItem| match item {
-        PivotItem::Index(at) => cache.fields[field].items.get(*at as usize).map(|item| matches!(item, PivotItem::Number(_))),
-        PivotItem::Missing => None,
-        other => Some(matches!(other, PivotItem::Number(_))),
-    };
-    let own = &cache.fields[field];
-    if own.group.is_some() {
-        return false;
-    }
-    let mut kinds = match &cache.snapshot {
-        Some(snapshot) => snapshot.records.iter().filter_map(|record| record.get(field)).filter_map(number).collect::<Vec<_>>(),
-        None => own.items.iter().filter_map(number).collect(),
-    }.into_iter().peekable();
-    kinds.peek().is_some() && kinds.all(|number| number)
-}
-
 fn value((held, data): (usize, &PivotDataField)) -> PivotValue {
     PivotValue {
         held: u32::try_from(held).ok(),
@@ -143,7 +124,7 @@ pub(crate) fn facts(host: &HostState, at: CellKey) -> Option<PivotFacts> {
         fields: cache.fields.iter().enumerate().map(|(at, field)| PivotFieldFacts {
             name: own_name(table, at).unwrap_or(&field.name).clone(),
             source: own_name(table, at).map(|_| field.name.clone()),
-            numeric: numeric(cache, at),
+            numeric: calc_host::pivot_field_is_numeric(cache, at),
             filtered: table.fields.get(at).is_some_and(|field| field.items.iter().any(|item| item.hidden))
                 || table.filters.iter().any(|filter| filter.field as usize == at),
             settings: PivotFieldSettings { caption: own_name(table, at).unwrap_or(&field.name).clone(), ..settings(table, at) },

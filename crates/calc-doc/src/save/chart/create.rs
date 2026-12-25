@@ -3,7 +3,7 @@ use super::super::parts;
 use super::*;
 use crate::load::{
     LoadedSheet, MAIN_NAMESPACE,
-    chart::filtered_series_element,
+    chart::filtered_series_element, identities::distinct,
 };
 use crate::opc::TargetMode;
 use calc_doc_model::{ChartAnchor, ChartAxis, DrawingPoint};
@@ -1025,7 +1025,7 @@ pub(crate) fn add_with(
         }
     }
     let empty = format!("<xdr:wsDr xmlns:xdr=\"{XDR}\"/>");
-    let mut xml = parts::current_part(package, out, &drawing, empty.as_bytes())?;
+    let mut xml = distinct(parts::current_part(package, out, &drawing, empty.as_bytes())?);
     let original_xml = xml.with_bytes(xml.bytes().to_vec());
     let shape_edits = plan.map(|p| &p.edits);
     if shape_edits.is_some_and(|e| !e.is_empty()) || !chart_map.is_empty() || !deleted.is_empty() {
@@ -1037,7 +1037,7 @@ pub(crate) fn add_with(
         let moved = structural.filter(|(edits, _)| edits.edits().iter().any(|e| e.sheet() == source.id()));
         match moved {
             Some(_) => {
-                let stored = super::super::strings::read_part(package, &drawing)?;
+                let stored = distinct(super::super::strings::read_part(package, &drawing)?);
                 let edited = super::stored::edit_with_charts(&stored, edits, &chart_map, &deleted)?;
                 let body = moved_part(edited, &drawing, source, structural)?;
                 xml = xml.with_bytes(body);

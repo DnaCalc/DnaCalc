@@ -1,7 +1,7 @@
 //! The commands of the PivotTable tabs that change how the PivotTable at the active cell looks: its name, Report Layout,
 //! Subtotals, Grand Totals, Blank Rows, PivotTable Style Options and PivotTable Styles.
 
-use calc_skin::{ModelChange, PivotEdit, PivotForm, PivotOption, PivotSubtotals};
+use calc_skin::{ModelChange, PivotEdit, PivotForm, PivotOption, PivotSettings, PivotSubtotals};
 use dna_kit::commands::{Args, PivotState, StateBinding};
 use dna_kit::pivots::ActivePivot;
 use dna_kit::{Session, ViewCommand};
@@ -35,6 +35,13 @@ const OPTIONS: [(&str, &str, PivotOption); 4] = [
     ("grid.pivot-banded-columns", "Banded Columns", PivotOption::BandedColumns),
 ];
 
+/// The commands of the group Show that PivotTable Options holds too: what each shows, and its setting.
+type Shown = (&'static str, &'static str, PivotState, fn(&mut PivotSettings) -> &mut bool);
+const SHOWN: [Shown; 2] = [
+    ("grid.pivot-buttons", "+/- Buttons", PivotState::Buttons, |settings| &mut settings.buttons),
+    ("grid.pivot-field-headers", "Field Headers", PivotState::FieldHeaders, |settings| &mut settings.field_headers),
+];
+
 fn change(session: Session, label: &str, change: PivotEdit) -> Result<(), String> {
     let facts = session.local::<ActivePivot>().0.get_untracked().ok_or("Select a cell of a PivotTable.")?;
     let stamp = session.stamp().ok_or("Open the workbook first.")?;
@@ -55,6 +62,17 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         })
         .when("mode:ready && writable")
         .state(StateBinding::Pivot(PivotState::Option(option)))
+    }));
+    commands.extend(SHOWN.into_iter().map(|(id, label, state, setting)| {
+        ViewCommand::new(view, id, label, &[], move |_| {
+            let held = session.local::<ActivePivot>().0.with_untracked(|facts| facts.as_ref().map(|facts| (facts.name.clone(), facts.settings.clone())));
+            let (name, mut settings) = held.ok_or("Select a cell of a PivotTable.")?;
+            let on = setting(&mut settings);
+            *on = !*on;
+            change(session, label, PivotEdit::Settings { name, settings })
+        })
+        .when("mode:ready && writable")
+        .state(StateBinding::Pivot(state))
     }));
     commands.push(
         ViewCommand::new(view, "grid.pivot-style", "PivotTable Styles", &[], move |invocation| {

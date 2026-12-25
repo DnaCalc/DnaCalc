@@ -2070,6 +2070,25 @@ impl Frame {
     }
 }
 
+/// Where an object of the file goes when `carry` moves its place on the sheet as it is now, as the model holds it: in
+/// the file's rows and columns. `None` where it stays.
+pub(crate) fn carried_anchor(
+    host: &HostState,
+    sheet: SheetId,
+    anchor: &ChartAnchor,
+    edit_as: Option<&str>,
+    carry: impl FnOnce(&ChartAnchor) -> Option<ChartAnchor>,
+) -> Result<Option<ChartAnchor>, String> {
+    let frame = Frame::new(host, sheet);
+    let Some(moved) = frame.map_anchor(anchor, edit_as, false).and_then(|now| carry(&now)) else {
+        return Ok(None);
+    };
+    match frame.map_anchor(&moved, edit_as, true) {
+        Some(stored) => Ok(Some(stored)),
+        None => Err("a picture, shape or chart of the file would move to rows or columns inserted since it was opened; save and reopen first".into()),
+    }
+}
+
 /// The place `anchor` a chart takes now, as the model holds it: for a chart of the file with the session's row and column
 /// edits undone, as the save moves it through them.
 pub(crate) fn stated_anchor(host: &HostState, sheet: SheetId, anchor: ChartAnchor, chart: &calc_doc_model::Chart) -> Result<ChartAnchor, String> {

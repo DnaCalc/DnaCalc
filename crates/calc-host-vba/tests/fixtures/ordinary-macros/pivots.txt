@@ -1,0 +1,162 @@
+# recorded | Spare!A3:B6 West 26.25
+Call Seed: Sheets("Spare").Select
+ActiveWorkbook.PivotCaches.Create(SourceType:=xlDatabase, SourceData:="Data!R1C1:R6C5", Version:=8).CreatePivotTable TableDestination:="Spare!R3C1", TableName:="PivotTable1", DefaultVersion:=8
+Cells(3, 1).Select
+With ActiveSheet.PivotTables("PivotTable1")
+ .ColumnGrand = True
+ .HasAutoFormat = True
+ .DisplayErrorString = False
+ .DisplayNullString = True
+ .EnableDrilldown = True
+ .ErrorString = ""
+ .MergeLabels = False
+ .NullString = ""
+ .PageFieldOrder = 2
+ .PageFieldWrapCount = 0
+ .PreserveFormatting = True
+ .RowGrand = True
+ .SaveData = True
+ .PrintTitles = False
+ .RepeatItemsOnEachPrintedPage = True
+ .TotalsAnnotation = False
+ .CompactRowIndent = 1
+ .InGridDropZones = False
+ .DisplayFieldCaptions = True
+ .DisplayMemberPropertyTooltips = False
+ .DisplayContextTooltips = True
+ .ShowDrillIndicators = True
+ .PrintDrillIndicators = False
+ .AllowMultipleFilters = False
+ .SortUsingCustomLists = True
+ .FieldListSortAscending = False
+ .ShowValuesRow = False
+ .CalculatedMembersInFilters = False
+ .RowAxisLayout xlCompactRow
+End With
+With ActiveSheet.PivotTables("PivotTable1").PivotCache
+ .RefreshOnFileOpen = False
+ .MissingItemsLimit = xlMissingItemsDefault
+End With
+ActiveSheet.PivotTables("PivotTable1").RepeatAllLabels xlRepeatLabels
+With ActiveSheet.PivotTables("PivotTable1").PivotFields("Region")
+ .Orientation = xlRowField
+ .Position = 1
+End With
+ActiveSheet.PivotTables("PivotTable1").AddDataField ActiveSheet.PivotTables("PivotTable1").PivotFields("Total"), "Sum of Total", xlSum
+r = ActiveSheet.Name & "!" & ActiveSheet.PivotTables(1).TableRange1.Address(False, False) & " " & Range("A5").Value & " " & Range("B6").Value + 0
+# objects | PivotTable1 5 rows Region Part, columns -, values Sum of Qty Average of Rate
+Dim pc As PivotCache, pt As PivotTable, pf As PivotField: Seed
+Set pc = ThisWorkbook.PivotCaches.Create(xlDatabase, Worksheets("Data").Range("A1").CurrentRegion)
+Set pt = pc.CreatePivotTable(Worksheets("Spare").Range("B4"))
+pt.PivotFields("Region").Orientation = xlRowField: pt.PivotFields("Part").Orientation = xlRowField
+pt.PivotFields("Qty").Orientation = xlDataField
+Set pf = pt.AddDataField(pt.PivotFields("Rate"), , xlAverage)
+r = pt.Name & " " & pt.PivotFields.Count - 1 & " rows"
+For Each pf In pt.RowFields: r = r & " " & pf.Name: Next
+r = r & ", columns -, values"
+For Each pf In pt.DataFields: r = r & " " & pf.Name: Next
+# frame_ranges | $B$4:$D$21/0/0/5
+Call Seed: Dim pt As PivotTable: Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!B4", "P")
+r = pt.TableRange1.Address & "/" & pt.RowFields.Count & "/" & pt.DataFields.Count & "/" & pt.HiddenFields.Count
+# new_sheet | 4/$A$3:$C$20
+Call Seed: Dim pt As PivotTable: Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("")
+r = Worksheets.Count & "/" & pt.TableRange1.Address
+# caches | 0/1/Data!R1C1:R6C5/5
+Call Seed: Dim n: n = ActiveWorkbook.PivotCaches.Count
+Dim pt: Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!A3", "P")
+r = n & "/" & ActiveWorkbook.PivotCaches.Count & "/" & pt.SourceData & "/" & pt.PivotCache.RecordCount
+# columns_pages | East 0/West 8/North 10/3:0
+Dim pt As PivotTable, pf: Seed: Set pt = P("Region", "Qty")
+r = "East 0/" & Range("Spare!A5").Value & " " & Range("Spare!B5").Value - 1 & "/" & Range("Spare!A4").Value & " " & Range("Spare!B4").Value
+pt.PivotFields("Region").Orientation = xlPageField
+r = r & "/" & pt.PivotFields("Region").Orientation & ":" & pt.RowFields.Count
+# page | 10/West/9/(All)/19
+Dim pt As PivotTable: Seed: Set pt = P("Part", "Qty"): pt.PivotFields("Region").Orientation = xlPageField
+pt.PivotFields("Region").CurrentPage = "North": r = pt.GrandTotalName: r = pt.DataBodyRange.Cells(pt.DataBodyRange.Cells.Count).Value
+pt.PivotFields("Region").CurrentPage = "West": r = r & "/" & pt.PivotFields("Region").CurrentPage & "/" & pt.DataBodyRange.Cells(pt.DataBodyRange.Cells.Count).Value
+pt.PivotFields("Region").ClearAllFilters: r = r & "/" & pt.PivotFields("Region").CurrentPage.Name & "/" & pt.DataBodyRange.Cells(pt.DataBodyRange.Cells.Count).Value
+# items | 5 Flat washer:True Large nut:False Lock washer:True Long bolt:True Small bolt:False 8
+Dim pt As PivotTable, pi As PivotItem: Seed: Set pt = P("Part", "Qty")
+For Each pi In pt.PivotFields("Part").PivotItems
+ pi.Visible = pi.Name Like "*o*" Or pi.Name Like "Flat*"
+Next
+pt.PivotFields("Part").PivotItems("Small bolt").Visible = False
+r = pt.PivotFields("Part").PivotItems.Count
+For Each pi In pt.PivotFields("Part").PivotItems: r = r & " " & pi.Name & ":" & pi.Visible: Next
+r = r & " " & pt.DataBodyRange.Cells(pt.DataBodyRange.Cells.Count).Value
+# last_item | 1004 Unable to set the Visible property of the PivotItem class
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.PivotFields("Region").PivotItems("West").Visible = False
+On Error Resume Next: pt.PivotFields("Region").PivotItems("North").Visible = False: r = Err.Number & " " & Err.Description
+# autosort | Large nut/2/Sum of Qty/Flat washer/Small bolt
+Dim pt As PivotTable: Seed: Set pt = P("Part", "Qty")
+With pt.PivotFields("Part")
+ .AutoSort xlDescending, "Sum of Qty": r = Range("Spare!A4").Value & "/" & .AutoSortOrder & "/" & .AutoSortField
+ .AutoSort xlAscending, "Part": r = r & "/" & Range("Spare!A4").Value
+ .AutoSort xlDescending, "Part": r = r & "/" & Range("Spare!A4").Value
+End With
+# item_position | Long bolt/1
+Dim pt As PivotTable: Seed: Set pt = P("Part", "Qty")
+With pt.PivotFields("Part").PivotItems("Long bolt"): .Position = 1: r = Range("Spare!A4").Value & "/" & .Position: End With
+# positions | Part Region/Region Part/1004
+Dim pt As PivotTable, pf: Seed: Set pt = P("Region", "Qty"): pt.PivotFields("Part").Orientation = xlRowField
+pt.PivotFields("Part").Position = 1: For Each pf In pt.RowFields: r = r & pf.Name & " ": Next
+pt.PivotFields("Part").Position = 2: r = Trim(r) & "/": For Each pf In pt.RowFields: r = r & pf.Name & " ": Next
+On Error Resume Next: pt.PivotFields("Part").Position = 3: r = Trim(r) & "/" & Err.Number
+# value_field | Pieces/-4106/0.00/4.50/Pieces/2
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty")
+With pt.DataFields(1): .Caption = "Pieces": .Function = xlAverage: .NumberFormat = "0.00": r = .Name & "/" & .Function & "/" & .NumberFormat & "/": End With
+pt.PivotFields("Region").PivotItems("West").Visible = False: pt.PivotFields("Region").PivotItems("West").Visible = True
+pt.PivotFields("Region").PivotItems("North").Position = 1
+r = r & Format(Range("Spare!B4").Value - 0.5, "0.00") & "/" & Range("Spare!B3").Value & "/" & ActiveWorkbook.PivotCaches.Item(1).Index + 1
+# taken_caption | 1004 PivotTable field name already exists.
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): On Error Resume Next: pt.DataFields(1).Caption = "Qty": r = Err.Number & " " & Err.Description
+# share | 8/0.5263/0.00%
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.DataFields(1).Calculation = xlPercentOfTotal
+r = pt.DataFields(1).Calculation & "/" & Format(Range("Spare!B4").Value, "0.0000") & "/" & Range("Spare!B4").NumberFormat
+# subtotals | True/False/7/False/False
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.PivotFields("Part").Orientation = xlRowField
+With pt.PivotFields("Region"): r = .Subtotals(1): .Subtotals = Array(False, False, False, False, False, False, False, False, False, False, False, False)
+r = r & "/" & .Subtotals(1) & "/": .Subtotals(2) = True: r = r & pt.TableRange1.Rows.Count - 2: .Subtotals(1) = True: .Subtotals(1) = False: r = r & "/" & .Subtotals(1) & "/" & .Subtotals(2): End With
+# tabular | Region/Part/1/0/$A$3:$C$11
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.PivotFields("Part").Orientation = xlRowField
+pt.RowAxisLayout xlTabularRow: r = Range("Spare!A3").Value & "/" & Range("Spare!B3").Value & "/" & 1 & "/" & pt.PivotFields("Region").LayoutForm & "/" & pt.TableRange1.Address
+# looks | PivotStyleDark3/True/False/
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty")
+pt.TableStyle2 = "PivotStyleDark3": pt.ShowTableStyleRowStripes = True: r = pt.TableStyle2 & "/" & pt.ShowTableStyleRowStripes & "/" & pt.ShowTableStyleColumnStripes
+pt.TableStyle2 = "": r = r & "/" & pt.TableStyle2
+# grand_off | $A$3:$B$5/False
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.ColumnGrand = False: pt.RowGrand = False: r = pt.TableRange1.Address & "/" & pt.ColumnGrand
+# addfields | Part Region/8/2/Sum of Qty
+Dim pt As PivotTable, pf: Seed: Set pt = P("Region", "Qty"): pt.AddFields RowFields:=Array("Part", "Region"), PageFields:="Rate"
+For Each pf In pt.RowFields: r = r & pf.Name & " ": Next: r = Trim(r) & "/" & 8 & "/" & pt.PageFields.Count + 1 & "/" & pt.DataFields(1).Name
+# several_values | 2/-4157 1/Values 1/1/0
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.AddDataField pt.PivotFields("Total"), "Money", xlSum
+r = pt.DataPivotField.Orientation & "/" & pt.PivotFields("Money").Function & " " & pt.ColumnFields.Count: pt.DataPivotField.Orientation = xlRowField
+r = r & "/" & pt.DataPivotField.Name & " " & pt.DataPivotField.Orientation: pt.PivotFields("Money").Orientation = xlHidden: r = r & "/" & pt.DataFields.Count & "/" & pt.ColumnFields.Count
+# clear | 0/$A$3:$C$20
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.ClearTable: r = pt.DataFields.Count & "/" & pt.TableRange1.Address
+# collapse | False/$A$3:$B$8
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.PivotFields("Part").Orientation = xlRowField
+pt.PivotFields("Region").PivotItems("West").ShowDetail = False: r = pt.PivotFields("Region").PivotItems("West").ShowDetail & "/" & pt.TableRange1.Address
+# ranges | $A$3:$A$6/$B$4:$B$6/$A$1:$B$1
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.PivotFields("Part").Orientation = xlPageField
+r = pt.RowRange.Address & "/" & pt.DataBodyRange.Address & "/" & pt.PageRange.Address
+# missing_field | 1004 Unable to get the PivotFields property of the PivotTable class
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): On Error Resume Next: r = pt.PivotFields("Nothing").Name: r = Err.Number & " " & Err.Description
+# table_source | Sales/5/9
+Dim pt As PivotTable: Seed: Worksheets("Data").ListObjects.Add(xlSrcRange, Range("Data!A1:E6"), , xlYes).Name = "Sales"
+Set pt = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Sales").CreatePivotTable("Spare!A3", "P"): r = pt.SourceData & "/" & pt.PivotCache.RecordCount
+pt.PivotFields("Region").Orientation = xlRowField: pt.AddDataField pt.PivotFields("Qty"): Range("Data!B2").Value = 3: pt.PivotCache.Refresh: r = r & "/" & Range("Spare!B5").Value
+# refresh | True/108
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): Range("Data!B2").Value = 102: r = pt.RefreshTable & "/" & Range("Spare!B5").Value
+# renamed | Sales by region/Area/Region/Area
+Dim pt As PivotTable: Seed: Set pt = P("Region", "Qty"): pt.Name = "Sales by region": pt.PivotFields("Region").Caption = "Area"
+r = Worksheets("Spare").PivotTables("Sales by region").Name & "/" & pt.PivotFields("Area").Name & "/" & pt.PivotFields("Area").SourceName & "/" & pt.PivotFields("Region").Caption
+# saved | P/Region/Sum of Qty/True/0/All of it/PivotStyleMedium4/West/False/0
+Dim pt As PivotTable, wb As Workbook: Seed: Set pt = P("Part", "Qty"): Application.DisplayAlerts = False
+pt.PivotFields("Region").Orientation = xlPageField: pt.PivotFields("Region").CurrentPage = "West": pt.GrandTotalName = "All of it": pt.TableStyle2 = "PivotStyleMedium4"
+pt.PivotCache.RefreshOnFileOpen = True: pt.PivotCache.MissingItemsLimit = xlMissingItemsNone
+ThisWorkbook.SaveCopyAs ThisWorkbook.Path & "\pt.xlsm": Set wb = Workbooks.Open(ThisWorkbook.Path & "\pt.xlsm"): Set pt = wb.Worksheets("Spare").PivotTables("P")
+r = pt.Name & "/" & pt.PageFields(1).Name & "/" & pt.DataFields(1).Name & "/" & pt.PivotCache.RefreshOnFileOpen & "/" & pt.PivotCache.MissingItemsLimit & "/" & pt.GrandTotalName & "/" & pt.TableStyle2 & "/" & pt.PageFields(1).CurrentPage
+pt.PivotCache.RefreshOnFileOpen = False: pt.DisplayContextTooltips = False: wb.Save: wb.Close False
+Set wb = Workbooks.Open(ThisWorkbook.Path & "\pt.xlsm"): Set pt = wb.Worksheets("Spare").PivotTables("P"): r = r & "/" & pt.PivotCache.RefreshOnFileOpen & "/" & Abs(pt.DisplayContextTooltips): wb.Close False

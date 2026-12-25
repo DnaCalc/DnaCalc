@@ -1224,22 +1224,27 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         } else {
             None
         };
-        if let Some(source) = &cache_source {
-            let mut retained = (**cache).clone();
-            retained.source_range = old.source_range.clone();
-            retained.source_sheet = old.source_sheet.clone();
-            if retained == **old {
-                let xml = read_part(package, &cache.part)?;
+        // Settings that a person or a program sets without reading the records again.
+        const SETTINGS: [&str; 3] = ["refreshOnLoad", "enableRefresh", "missingItemsLimit"];
+        let mut settled = (**cache).clone();
+        for name in SETTINGS {
+            match old.attributes.get(name) {
+                Some(value) => settled.attributes.insert(name.into(), value.clone()),
+                None => settled.attributes.remove(name),
+            };
+        }
+        let settings: Vec<(&str, Option<&str>)> = SETTINGS.into_iter().filter(|name| cache.attributes.get(*name) != old.attributes.get(*name))
+            .map(|name| (name, cache.attributes.get(name).map(String::as_str))).collect();
+        settled.source_range = old.source_range.clone();
+        settled.source_sheet = old.source_sheet.clone();
+        if settled == **old {
+            let xml = read_part(package, &cache.part)?;
+            let children: BTreeMap<_, _> = cache_source.iter().map(|source| ("cacheSource", source.clone())).collect();
+            if !children.is_empty() {
                 preflight(&xml, &["cacheSource"])?;
-                let bytes = rewrite(
-                    &xml,
-                    "pivotCacheDefinition",
-                    &[],
-                    &BTreeMap::from([("cacheSource", source.clone())]),
-                )?;
-                out.rewritten.insert(cache.part.clone(), bytes);
-                continue;
             }
+            out.rewritten.insert(cache.part.clone(), rewrite(&xml, "pivotCacheDefinition", &settings, &children)?);
+            continue;
         }
         let Some(snapshot) = cache.snapshot.as_ref() else {
             return Err(bad(
@@ -1265,6 +1270,12 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         retained.source_range = old.source_range.clone();
         retained.source_sheet = old.source_sheet.clone();
         retained.calculated_items = old.calculated_items.clone();
+        for name in ["refreshOnLoad", "enableRefresh"] {
+            match old.attributes.get(name) {
+                Some(value) => retained.attributes.insert(name.into(), value.clone()),
+                None => retained.attributes.remove(name),
+            };
+        }
         if retained.attributes.get("missingItemsLimit") != old.attributes.get("missingItemsLimit") {
             if !matches!(
                 retained
@@ -1318,7 +1329,9 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
                         .get("missingItemsLimit")
                         .map(String::as_str),
                 ),
-                ("refreshOnLoad", Some("0")),
+                // Whether to refresh at each opening is the workbook's choice; a refresh doesn't change it.
+                ("refreshOnLoad", Some(cache.attributes.get("refreshOnLoad").map_or("0", String::as_str))),
+                ("enableRefresh", cache.attributes.get("enableRefresh").map(String::as_str)),
                 ("invalid", Some("0")),
                 ("refreshedBy", None),
                 ("refreshedDate", None),
@@ -1603,6 +1616,7 @@ fn fresh_cache(cache: &PivotCache, records_id: Option<&str>) -> Result<Vec<u8>, 
     if matches!(cache.attributes.get("enableRefresh").map(String::as_str), Some("0" | "false")) {
         attr("enableRefresh", "0", &mut out);
     }
+    if let Some(limit) = cache.attributes.get("missingItemsLimit") { attr("missingItemsLimit", limit, &mut out); }
     out.extend(b"><cacheSource type=\"worksheet\"><worksheetSource");
     if let (Some(sheet), Some(range)) = (&cache.source_sheet, &cache.source_range) {
         string_attr("sheet", sheet, &mut out);
