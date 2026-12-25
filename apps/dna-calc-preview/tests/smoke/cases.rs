@@ -27135,6 +27135,30 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=A3]", "first"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-jiaqa: ParityCases.Pressed writes Application.Caller into A1. Mail and Send are grouped, and only Send has the macro.
+    Case {
+        name: "Classic runs the macro of the object that a click meets inside a group",
+        actions: &[
+            Action::WriteDownload("GroupedButtons.xlsm", include_bytes!("../fixtures/grouped-buttons.xlsm")),
+            Action::UploadDownloadTo("GroupedButtons.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "GroupedButtons.xlsm")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Wait(Check::Js(
+                "one object of the group runs a macro",
+                "document.querySelectorAll('[data-worksheet-shape=Both] [data-runs]').length === 1",
+            )),
+            Action::Click("[data-worksheet-shape=Both] [data-runs] path"),
+            Action::Wait(Check::Text("[data-cell=A1]", "Send")),
+            Action::Click("[data-worksheet-shape=Both] div:not([data-runs]) path"),
+            Action::Wait(Check::Attr("[data-worksheet-shape=Both]", "aria-pressed", "true")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "Send"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27147,7 +27171,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 702;
+const DIALOG_CASES: usize = 703;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31781,4 +31805,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("switch-windows", 699),
     dialog_single_case("skin-on-canvases", 700),
     dialog_single_case("workbooks-beside", 701),
+    dialog_single_case("grouped-buttons", 702),
 ];

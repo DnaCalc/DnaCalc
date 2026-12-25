@@ -289,7 +289,7 @@ impl WorkbookAutomation {
         match call.member.name.as_str() {
             "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
             "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
-            "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
+            "Color" => change.color = Some(rgb_color(color_arg(call)?)?),
             "ThemeColor" => change.color = Some(FillColor::Theme(super::theme_color_arg(call)?)),
             "TintAndShade" => change.tint = Some(super::tint_arg(call)?),
             _ => {

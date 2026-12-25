@@ -1000,7 +1000,7 @@ impl WorkbookAutomation {
         match call.member.name.as_str() {
             "LineStyle" => change.line = Some(pick(LINES, integral_format_arg(call)?)?),
             "Weight" => change.weight = Some(pick(WEIGHTS, integral_format_arg(call)?)?),
-            "Color" => change.color = Some(rgb_color(integral_format_arg(call)?)?),
+            "Color" => change.color = Some(rgb_color(color_arg(call)?)?),
             _ => change.color = Some(indexed_color(integral_format_arg(call)?)?),
         }
         let mut patch = EdgesPatch::default();
@@ -1146,7 +1146,7 @@ impl WorkbookAutomation {
                 })
             }
             "Color" => {
-                let rgb = integral_format_arg(call)?;
+                let rgb = color_arg(call)?;
                 if !(0..=0x00FF_FFFF).contains(&rgb) {
                     return Err(refused());
                 }

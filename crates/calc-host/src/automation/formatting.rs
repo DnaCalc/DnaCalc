@@ -789,6 +789,15 @@ fn integral_format_arg(call: &Call<'_>) -> Result<i32, AutoError> {
     Ok(integer)
 }
 
+/// A `Color`: a number, or its digits as text (`Interior.Color = "16777215"`, which published workbooks have behind
+/// their buttons; asked of Excel in ExcelQuestions4).
+fn color_arg(call: &Call<'_>) -> Result<i32, AutoError> {
+    match call.arg(0) {
+        AutoValue::Text(text) => text.to_string_lossy().trim().parse().map_err(|_| format_error()),
+        _ => integral_format_arg(call),
+    }
+}
+
 fn format_enum_value(
     values: &[(i32, &str)],
     keyword: Option<&str>,

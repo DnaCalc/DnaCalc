@@ -204,7 +204,7 @@ pub(super) fn parse_interior_patch(call: &Call<'_>) -> Result<InteriorPatch, Aut
 }
 
 fn rgb_arg(call: &Call<'_>) -> Result<String, AutoError> {
-    let rgb = integral_format_arg(call)?;
+    let rgb = color_arg(call)?;
     if !(0..=WHITE).contains(&rgb) {
         return Err(format_error());
     }

@@ -73,11 +73,6 @@ pub struct InvocationRecord {
     pub own_failure: Option<String>,
 }
 
-enum ShapeClick<'a> {
-    Drawing(&'a str),
-    FormsButton(&'a str),
-}
-
 fn shape_refusal(member: String, owner: &str) -> Outcome {
     Outcome::Refused {
         reason: format!("DNA Calc does not model {member} yet ({owner})"),
@@ -498,53 +493,15 @@ impl WorkbookEvents {
         answers: Option<&DialogAnswers>,
     ) -> Result<InvocationRecord, String> {
         let host = session.host();
-        if let Some(checkbox) = host.assigned_forms_checkbox(sheet, id)
-            && let Some(assignment) = &checkbox.macro_name
-        {
-            let assignment = assignment.clone();
-            let caller = checkbox.name.clone();
-            return Ok(self.run_procedure_inner(
-                session, &assignment, &[], answers, Some(ShapeClick::Drawing(&caller)),
-            ));
-        }
-        if let Some(button) = host.model().definitions().controls(sheet).iter()
-            .find(|control| control.id == id && !control.hidden)
-            && let Some(assignment) = &button.macro_name
-        {
-            let assignment = assignment.clone();
-            let caller = button.name.clone();
-            return Ok(self.run_procedure_inner(
-                session, &assignment, &[], answers, Some(ShapeClick::FormsButton(&caller)),
-            ));
-        }
-        let shape = host.shapes(sheet).iter().find(|shape| shape.id == id && !shape.hidden)
-            .ok_or_else(|| "The drawing is unavailable.".to_owned())?;
-        let assignment = shape.macro_name.clone()
-            .ok_or_else(|| "The drawing has no assigned macro.".to_owned())?;
-        let caller = shape.name.clone();
-        use calc_host::ShapeKind::{Picture, Shape, TextBox};
-        if !matches!(shape.kind, Shape | TextBox | Picture) {
-            return Ok(self.record_shape_refusal(format!("Click on {}", shape.name), "dc-s5kcf"));
-        }
-        Ok(self.run_procedure_inner(
-            session, &assignment, &[], answers, Some(ShapeClick::Drawing(&caller)),
-        ))
-    }
-
-    fn record_shape_refusal(&self, member: String, owner: &str) -> InvocationRecord {
-        let record = InvocationRecord {
-            entry: member.clone(),
-            kind: InvocationKind::ShapeClick,
-            missing: vec![member.clone()],
-            outcome: shape_refusal(member, owner),
-            denials: vec![],
-            allowed: 0,
-            dialogs: vec![],
-            outside_failure: None,
-                own_failure: None,
+        let control = host.model().definitions().controls(sheet).iter().find(|control| control.id == id && !control.hidden);
+        let (caller, assignment) = match control {
+            Some(control) => (control.name.clone(), control.macro_name.clone()),
+            None => shown_shape(host.shapes(sheet), &|shape| shape.id == id)
+                .map(|shape| (shape.name.clone(), shape.macro_name.clone()))
+                .ok_or("The drawing is unavailable.")?,
         };
-        self.invocations.borrow_mut().push(record.clone());
-        record
+        let assignment = assignment.ok_or("The drawing has no assigned macro.")?;
+        Ok(self.run_procedure_inner(session, &assignment, &[], answers, Some(&caller)))
     }
 
     /// The macro of a drawing's or control's assignment and the arguments written after its name.
@@ -586,16 +543,6 @@ impl WorkbookEvents {
         Ok((entry, arguments))
     }
 
-    /// A Forms control's macro: a Sub of a standard module.
-    fn resolve_control_action(&self, assignment: &str, control: &str) -> Result<(ProcedureEntry, Vec<ProcedureArg>), Outcome> {
-        self.resolve_shape_action(assignment)
-            .ok()
-            .filter(|(entry, _)| {
-                self.module_kinds.get(&entry.module.to_ascii_lowercase()) == Some(&calc_vba::events::ModuleKind::Standard)
-            })
-            .ok_or_else(|| shape_refusal(format!("Forms button click ({control})"), "dc-zu9zr"))
-    }
-
     /// Run the macro assigned to the Forms control or drawing `id`, if it has one, for a person's click on it. A run that
     /// waits for the page is kept for [`Self::take_prompt`]. The presentation the macro asked for, or why it failed.
     pub fn press_object(self: &Rc<Self>, session: &mut HostSession, sheet: SheetId, id: u32) -> Result<Vec<calc_skin::ViewRequest>, String> {
@@ -606,18 +553,13 @@ impl WorkbookEvents {
         let control = host.model().definitions().controls(sheet).iter().find(|control| control.id == id && !control.hidden);
         let (caller, entry) = if let Some(control) = control {
             let Some(assignment) = &control.macro_name else { return Ok(Vec::new()) };
-            (control.name.clone(), self.resolve_control_action(assignment, &control.name))
+            (control.name.clone(), self.resolve_shape_action(assignment))
         } else {
-            let shape = host.shapes(sheet).iter().find(|shape| shape.id == id && !shape.hidden);
+            let shape = shown_shape(host.shapes(sheet), &|shape| shape.id == id);
             let Some((shape, assignment)) = shape.and_then(|shape| Some((shape, shape.macro_name.as_ref()?))) else {
                 return Ok(Vec::new());
             };
-            use calc_host::ShapeKind::{Picture, Shape, TextBox};
-            let entry = match shape.kind {
-                Shape | TextBox | Picture => self.resolve_shape_action(assignment),
-                _ => Err(shape_refusal(format!("Click on {}", shape.name), "dc-s5kcf")),
-            };
-            (shape.name.clone(), entry)
+            (shape.name.clone(), self.resolve_shape_action(assignment))
         };
         let (entry, arguments) = entry.map_err(|outcome| match outcome {
             Outcome::RuntimeError { description, .. } => description,
@@ -756,19 +698,13 @@ impl WorkbookEvents {
         request: &str,
         arguments: &[ProcedureArg],
         answers: Option<&DialogAnswers>,
-        shape: Option<ShapeClick<'_>>,
+        clicked: Option<&str>,
     ) -> InvocationRecord {
-        let (kind, entry, caller) = match shape {
-            Some(ShapeClick::Drawing(name)) => (
-                InvocationKind::ShapeClick, self.resolve_shape_action(request), Some(name),
-            ),
-            Some(ShapeClick::FormsButton(name)) => {
-                (InvocationKind::ShapeClick, self.resolve_control_action(request, name), Some(name))
-            }
+        let (kind, entry) = match clicked {
+            Some(_) => (InvocationKind::ShapeClick, self.resolve_shape_action(request)),
             None => (
                 InvocationKind::Command,
                 self.resolve(request).map(|entry| (entry, arguments.to_vec())).map_err(Outcome::NotCallable),
-                None,
             ),
         };
         let record = match entry {
@@ -794,7 +730,7 @@ impl WorkbookEvents {
                         let call = || self.project.run_procedure_recorded(
                             &entry.module, &entry.name, &arguments, self.max_steps,
                         );
-                        called_by(caller, call)
+                        called_by(clicked, call)
                     })
                 };
                 let ((result, object_denials), dialogs) = match answers {
@@ -865,6 +801,16 @@ fn cannot_run(name: &str) -> calc_object_model::AutoError {
             "Cannot run the macro '{name}'. The macro may not be available in this workbook or all macros may be disabled."
         ),
     )
+}
+
+/// The shape on show that `wanted` names, also one inside a group.
+pub fn shown_shape<'a>(
+    shapes: &'a [calc_host::Shape],
+    wanted: &dyn Fn(&calc_host::Shape) -> bool,
+) -> Option<&'a calc_host::Shape> {
+    shapes.iter().filter(|shape| !shape.hidden).find_map(|shape| {
+        if wanted(shape) { Some(shape) } else { shown_shape(&shape.children, wanted) }
+    })
 }
 
 /// `Book!'Macro 1, "two"'` as `Book!Macro` and its arguments: a macro's name holds no space.

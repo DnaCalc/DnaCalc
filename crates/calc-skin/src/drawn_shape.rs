@@ -180,6 +180,9 @@ impl DrawnPath {
 pub struct DrawnChild {
     pub rel: [f64; 4],
     pub shape: DrawnShape,
+    /// The child's id where a click on it runs a macro of its own. New in 1.85.
+    #[serde(default)]
+    pub runs: Option<u32>,
 }
 
 /// A gradient fill: stops at fractions 0 to 1 with `#RRGGBB` colours; linear (`angle` in degrees
@@ -1437,9 +1440,10 @@ fn finish(
         let child_id = format!("{id}c{index}");
         if let Some(body) = inner_markup(&child.shape, cw, ch, zoom, &child_id, images) {
             let turn = rotation_style(child.shape.rotation);
+            let runs = child.runs.map(|id| format!(" data-runs=\"{id}\"")).unwrap_or_default();
             let _ = write!(
                 out,
-                "<div style=\"position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;{turn}\">{body}</div>",
+                "<div{runs} style=\"position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;{turn}\">{body}</div>",
                 number(left),
                 number(top),
                 number(cw),
@@ -1889,14 +1893,14 @@ mod tests {
             line: None,
             text: None,
             children: vec![
-                DrawnChild { rel: [0.0, 0.0, 0.5, 1.0], shape: left },
-                DrawnChild { rel: [0.5, 0.25, 0.5, 0.5], shape: right },
+                DrawnChild { rel: [0.0, 0.0, 0.5, 1.0], shape: left, runs: Some(4) },
+                DrawnChild { rel: [0.5, 0.25, 0.5, 0.5], shape: right, runs: None },
             ],
             ..sample()
         };
         let markup = shape_markup(&group, 200.0, 100.0, 1.0).unwrap();
         assert!(!markup.starts_with("<svg"), "{markup}");
-        assert!(markup.contains("<div style=\"position:absolute;left:0px;top:0px;width:100px;height:100px;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\""), "{markup}");
+        assert!(markup.contains("<div data-runs=\"4\" style=\"position:absolute;left:0px;top:0px;width:100px;height:100px;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\""), "{markup}");
         assert!(markup.contains("<div style=\"position:absolute;left:100px;top:25px;width:100px;height:50px;transform:rotate(90deg);\"><svg"), "{markup}");
         assert_eq!(markup.matches("<path ").count(), 2);
     }
@@ -2080,7 +2084,7 @@ mod tests {
             line: None,
             text: None,
             rotation: 20.0,
-            children: vec![DrawnChild { rel: [0.5, 0.0, 0.5, 1.0], shape: picture(7, true) }],
+            children: vec![DrawnChild { rel: [0.5, 0.0, 0.5, 1.0], shape: picture(7, true), runs: None }],
             ..sample()
         };
         let outer = DrawnShape {
@@ -2089,9 +2093,9 @@ mod tests {
             line: None,
             text: None,
             children: vec![
-                DrawnChild { rel: [0.0, 0.0, 0.5, 0.5], shape: picture(5, false) },
-                DrawnChild { rel: [0.5, 0.5, 0.5, 0.5], shape: inner },
-                DrawnChild { rel: [0.0, 0.5, 0.5, 0.5], shape: placeholder },
+                DrawnChild { rel: [0.0, 0.0, 0.5, 0.5], shape: picture(5, false), runs: None },
+                DrawnChild { rel: [0.5, 0.5, 0.5, 0.5], shape: inner, runs: None },
+                DrawnChild { rel: [0.0, 0.5, 0.5, 0.5], shape: placeholder, runs: None },
             ],
             ..sample()
         };

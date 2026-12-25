@@ -1608,6 +1608,30 @@ fn a_click_runs_the_macro_of_an_object() {
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
 
+/// An object inside a group runs its own macro, and what a click on the group's other objects runs is the group's.
+#[test]
+fn a_click_runs_the_macro_of_an_object_in_a_group() {
+    let source = "Sub Draw()\n Dim Number\n For Number = 1 To 2\n ActiveSheet.Shapes.AddShape(1, 10, 40 * Number, 50, 20).Name = \"Part\" & Number\n Next\n\
+         ActiveSheet.Shapes(\"Part2\").OnAction = \"Clicked\"\n\
+         ActiveSheet.Shapes.Range(Array(\"Part1\", \"Part2\")).Group.Name = \"Both\"\nEnd Sub\n\
+        Sub Clicked()\n Range(\"A1\").Value2 = Application.Caller\nEnd Sub\n";
+    let bench = Bench::trusted(source, "", "");
+    bench.start("Draw");
+    bench.settle();
+    let sheet = bench.sheet();
+    let query = query::Objects { sheet };
+    let answer = query::Objects::decode(WorkbookPort::ask(&bench.page, query.request(), BUDGET).unwrap()).unwrap();
+    let group = answer.body.drawings.into_iter().find(|drawing| drawing.name == "Both").expect("the group");
+    assert!(!group.has_macro);
+    let runs: Vec<_> = group.appearance.unwrap().children.iter().map(|child| child.runs).collect();
+    let [None, Some(object)] = runs[..] else { panic!("{runs:?}") };
+    let workbook = bench.session.borrow().host().skin_stamp().workbook;
+    bench.ask(WorkbookRequest::Run(Operation::UseObject { workbook, sheet, object, how: ObjectUse::Press })).unwrap();
+    bench.settle();
+    assert_eq!(bench.cell(1, 1), "Part2");
+    assert_eq!(bench.failures(), Vec::<String>::new());
+}
+
 /// Code that sets a control's `Left` or `Width` moves it on the sheet.
 #[test]
 fn code_moves_a_control_on_a_sheet() {

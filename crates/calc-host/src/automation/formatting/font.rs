@@ -168,7 +168,7 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
                 Some(String::from_utf16(text.utf16_code_units()).map_err(|_| format_error())?);
         }
         "Color" => {
-            let rgb = integral_format_arg(call)?;
+            let rgb = color_arg(call)?;
             if !(0..=0x00FF_FFFF).contains(&rgb) {
                 return Err(format_error());
             }

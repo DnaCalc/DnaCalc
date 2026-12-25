@@ -721,6 +721,42 @@ fn a_macro_moves_cells_beside_a_rule() {
     }
 }
 
+/// `Range(cell, cell.End(xlDown))` reaches the last row where nothing stands under the cell. Copying it works, and one
+/// cell is not taken for a whole column.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_copies_down_to_the_last_row() {
+    let module = "Public Function Down() As String\n\
+        Range(\"A2\").Value = 8: Range(\"D4\").Value = 1: Range(\"E3\").Value = 1\n\
+        Range(Range(\"A2\"), Range(\"A2\").End(-4121)).Copy Range(\"D2\")\n\
+        Range(Range(\"A2\"), Range(\"A2\").End(-4121)).Copy\n Range(\"E2\").PasteSpecial -4163\n\
+        Down = Range(\"D2\").Value & Range(\"D4\").Value & Range(\"E2\").Value & Range(\"E3\").Value\n\
+        On Error Resume Next\n Columns(1).Copy Range(\"F2\")\n Down = Down & \" \" & Err.Number & Range(\"F3\").Value\n\
+        End Function\n\
+        Public Sub Fill()\n Range(\"A2\").Copy Columns(3)\nEnd Sub\n";
+    for backend in backends() {
+        let (mut session, owner) = in_a_new_book(module, backend);
+        let down = owner.run_procedure(&mut session, "Down", &[]);
+        assert_eq!(down.outcome, Outcome::Success(ProcedureResult::Text("88 1004".into())), "{down:?}");
+        assert!(matches!(owner.run_procedure(&mut session, "Fill", &[]).outcome, Outcome::Refused { .. }));
+        assert!(cell(&session, 1, 3).is_none());
+    }
+}
+
+/// A colour given as text, as published workbooks do behind their buttons.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_gives_a_colour_as_text() {
+    let module = "Public Function Paint() As String\n Range(\"A1\").Interior.Color = \"16777215\"\n\
+        Range(\"A1\").Font.Color = \"255\"\n Paint = Range(\"A1\").Interior.Color & \" \" & Range(\"A1\").Font.Color\n\
+        End Function\n";
+    for backend in backends() {
+        let (mut session, owner) = in_a_new_book(module, backend);
+        let paint = owner.run_procedure(&mut session, "Paint", &[]);
+        assert_eq!(paint.outcome, Outcome::Success(ProcedureResult::Text("16777215 255".into())), "{paint:?}");
+    }
+}
+
 /// Data validation is for what a person types: a macro writes past it. `End` stops a macro without a failure.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

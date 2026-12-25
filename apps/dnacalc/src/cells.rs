@@ -528,7 +528,7 @@ fn run_actions(book: &session::Book, level: calc_macro_security::MacroSecurity, 
                 let sheet = session.selection().active.map(|at| at.sheet()).unwrap_or_else(|| host.sheets()[0].id());
                 let object = host.model().definitions().controls(sheet).iter()
                     .find(|control| control.name.eq_ignore_ascii_case(name)).map(|control| control.id)
-                    .or_else(|| host.shapes(sheet).iter().find(|shape| shape.name.eq_ignore_ascii_case(name)).map(|shape| shape.id));
+                    .or_else(|| calc_host_vba::shown_shape(host.shapes(sheet), &|shape| shape.name.eq_ignore_ascii_case(name)).map(|shape| shape.id));
                 let record = match object {
                     Some(id) => project.click_shape(&mut session, sheet, id, Some(answers)).map_err(fail)?,
                     None => project.run_procedure_with_dialog_answers(&mut session, name, &[], answers),

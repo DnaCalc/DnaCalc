@@ -96,24 +96,32 @@ impl Clip {
     }
 }
 
-/// What a copy of `area` takes: of whole columns, the rows that any sheet of the workbook uses, so that a paste also
-/// clears what the source leaves empty.
+/// What a Copy takes of `area`: down to the last row of the sheet (whole columns, or the cells from one with nothing
+/// under it to `End(xlDown)`), only as many rows as any sheet uses. The rest is empty and would clear empty cells.
 pub(super) fn copied_part(session: &HostSession, area: GridArea) -> GridArea {
-    if area.row_count() < calc_value::MAX_ROWS {
+    if area.last().row() < calc_value::MAX_ROWS {
         return area;
     }
     let host = session.host();
     let last = host.sheets().iter().filter_map(|sheet| host.used_extent(sheet.id())).map(|used| used.last().row()).max();
-    first_rows(area, last.unwrap_or(1))
+    first_rows(area, last.unwrap_or(1).min(area.row_count()))
 }
 
-/// Where such a copy goes when whole columns are named: the same rows.
-pub(super) fn pasted_part(copied: GridArea, to: GridArea) -> GridArea {
-    if to.row_count() < calc_value::MAX_ROWS { to } else { first_rows(to, copied.row_count()) }
+/// Where the copy of `named`, of which `copied` was taken, goes when `to` too reaches the last row: the same rows.
+/// It fails where the whole of `named` doesn't fit under `to`.
+pub(super) fn pasted_part(member: &str, named: GridArea, copied: GridArea, to: GridArea) -> Result<GridArea, AutoError> {
+    if named.row_count() > calc_value::MAX_ROWS - to.first().row() + 1 {
+        return Err(failed(member));
+    }
+    Ok(if named != copied && to.last().row() == calc_value::MAX_ROWS && to.row_count() >= copied.row_count() {
+        first_rows(to, copied.row_count())
+    } else {
+        to
+    })
 }
 
 fn first_rows(area: GridArea, rows: u32) -> GridArea {
-    let last = CellKey::new(area.sheet(), rows, area.last().column()).expect("a row of the sheet");
+    let last = CellKey::new(area.sheet(), area.first().row() + rows - 1, area.last().column()).expect("a row of the sheet");
     GridArea::new(area.first(), last).expect("one sheet")
 }
 
@@ -336,7 +344,7 @@ impl WorkbookAutomation {
         let intent = |session: &HostSession, range: Option<ReferenceLike>| {
             let runtime = self.runtime();
             let clipboard = runtime.app.clipboard.borrow();
-            let Some(clip) = clipboard.as_ref().filter(|clip| clip.marked().is_some()) else {
+            let Some((clip, marked)) = clipboard.as_ref().and_then(|clip| Some((clip, clip.marked()?))) else {
                 return Err(failed("PasteSpecial"));
             };
             let [snapshot] = clip.snapshots.as_ref() else {
@@ -358,7 +366,7 @@ impl WorkbookAutomation {
                 }
                 range.areas()[0]
             };
-            let to = pasted_part(snapshot.area(), to);
+            let to = pasted_part("PasteSpecial", marked.area(), snapshot.area(), to)?;
             // The paste writes its destination, and a Cut also clears its source.
             self.guard_area(
                 session,
