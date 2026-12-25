@@ -96,6 +96,7 @@ impl RtdNotices {
         if self.alive.load(Ordering::Acquire) {
             self.notified.fetch_max(now(), Ordering::AcqRel);
             self.dirty.store(true, Ordering::Release);
+            calc_xll_abi::log(|| "RTD UpdateNotify".into());
         }
     }
     pub fn heartbeat_interval(&self) -> i32 {
@@ -213,6 +214,7 @@ impl Server {
         }
         let result = self.object.refresh_data();
         self.refresh = Some(now);
+        calc_xll_abi::log(|| format!("RTD RefreshData -> {result:?}"));
         let columns = match result {
             Ok(columns) => columns,
             // Excel (rtd1 D, 2026-12-10): a RefreshData that fails turns every cell of that

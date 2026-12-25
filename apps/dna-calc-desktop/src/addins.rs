@@ -673,7 +673,6 @@ impl Addins {
     }
 
     /// Give the workbooks and the list what the XLLs have registered since they were loaded.
-    #[cfg(not(windows))]
     pub(crate) fn registered_again(&self, program: &dyn AddinProgram) -> Result<(), String> {
         for addin in self.desk.list().addins {
             if matches!(addin.kind, AddinKind::Xll | AddinKind::Com) && addin.state == AddinState::Loaded {

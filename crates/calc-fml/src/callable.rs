@@ -25,6 +25,7 @@ pub struct CallableBindings {
     parallel: BTreeMap<CallableHandle, usize>,
     concurrent_async: Vec<CallableHandle>,
     unread_references: BTreeMap<CallableHandle, Vec<bool>>,
+    register_ids: BTreeMap<CallableHandle, u64>,
     workbook_project: bool,
     open_workbooks: bool,
 }
@@ -41,6 +42,10 @@ pub struct CallableBindingProof {
     pub non_function: bool,
 }
 impl CallableBindings {
+    /// The number that the bare name of the binding gives ([`calc_func::UserFunction::register_id`]).
+    pub(crate) fn register_id(&self, handle: CallableHandle) -> Option<u64> {
+        self.register_ids.get(&handle).copied()
+    }
     /// Reports whether the binding can execute before independent work has completed.
     pub fn permits_early_execution(&self, handle: CallableHandle) -> bool {
         self.early.contains(&handle)
@@ -312,6 +317,11 @@ impl CallableTable {
             non_functions: self.non_functions.clone(),
             workbook_project: self.workbook_project,
             open_workbooks: self.open_workbooks,
+            register_ids: self
+                .entries
+                .values()
+                .filter_map(|entry| Some((entry.handle, self.resolve(entry.handle)?.register_id()?)))
+                .collect(),
             unread_references: self
                 .entries
                 .values()

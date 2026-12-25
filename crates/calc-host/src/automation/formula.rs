@@ -190,6 +190,10 @@ impl WorkbookAutomation {
             let formula2 = call.member.name.starts_with("Formula2");
             // The one local member whose answers for spilled cells and data tables were measured.
             let local = call.member.name == "Formula2Local";
+            let own = match access {
+                Access::Session(session, _) => own_function_names(session.host()),
+                Access::Invocation(_) => Vec::new(),
+            };
             let root = access_model(access);
             let values = cells
                 .iter()
@@ -243,7 +247,7 @@ impl WorkbookAutomation {
                             Ok(AutoValue::text(&constant_entry_text(input)))
                         };
                     };
-                    let text = normalise_formula(&crate::search::entry_text(input));
+                    let text = formula_entry_text(input, &own);
                     let shown = if formula2 {
                         let shown = formula2_source(&text, formula.form(), root, at)?;
                         match root {
@@ -280,6 +284,7 @@ impl WorkbookAutomation {
             };
             let host = session.host();
             let root = host.model();
+            let own = own_function_names(host);
             let first = area.first();
             if let Some(array) = root.array_containing(first)
                 && array.kind() == ArrayKind::Legacy
@@ -287,7 +292,7 @@ impl WorkbookAutomation {
             {
                 return match root.cell(array.anchor()) {
                     input @ Some(CellInput::Formula(_)) => {
-                        let formula = formula_entry_text(input);
+                        let formula = formula_entry_text(input, &own);
                         Ok(AutoValue::text(&crate::shown_formula_text(root, array.anchor(), &formula)))
                     }
                     _ => Err(unsupported()),
@@ -310,7 +315,7 @@ impl WorkbookAutomation {
             };
             match input {
                 Some(CellInput::Formula(formula)) => {
-                    let text = formula_entry_text(input);
+                    let text = formula_entry_text(input, &own);
                     Ok(AutoValue::text(&formula2_source(
                         &text,
                         formula.form(),
@@ -663,10 +668,15 @@ pub(super) fn constant_entry_text(input: Option<&CellInput>) -> String {
     }
 }
 
+/// The functions add-ins registered, each in the case of its registration.
+pub(super) fn own_function_names(host: &crate::HostState) -> Vec<String> {
+    host.user_function_descriptors().into_iter().map(|own| own.name).collect()
+}
+
 /// The text of a cell's formula as `Range.Formula` gives it (canonical case, no spaces around `:`).
-pub(super) fn formula_entry_text(input: Option<&CellInput>) -> String {
+pub(super) fn formula_entry_text(input: Option<&CellInput>, own: &[String]) -> String {
     match input {
-        Some(CellInput::Formula(_)) => normalise_formula(&crate::search::entry_text(input)),
+        Some(CellInput::Formula(_)) => normalise_formula(&crate::search::entry_text(input), own),
         other => constant_entry_text(other),
     }
 }
@@ -751,8 +761,9 @@ fn number_digits(n: f64, written_out: std::ops::Range<i32>) -> String {
 }
 
 /// A formula as Excel hands it back (dc-piw0.10 Q16): function names and references in capitals, no spaces
-/// around `:`, everything else (spaces inside parentheses, text, quoted names) as typed.
-fn normalise_formula(text: &str) -> String {
+/// around `:`, everything else (spaces inside parentheses, text, quoted names) as typed. A function an add-in
+/// registered (`own`) has the case of its registration: PyXLL looks for it by that.
+fn normalise_formula(text: &str, own: &[String]) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let (mut i, mut quote) = (0, None::<char>);
@@ -800,7 +811,10 @@ fn normalise_formula(text: &str) -> String {
                     && !after.is_empty()
                     && after.chars().all(|c| c.is_ascii_digit());
                 let function = chars.get(i) == Some(&'(');
-                out.push_str(&if cell_like || function {
+                let registered = own.iter().find(|name| function && name.eq_ignore_ascii_case(&word));
+                out.push_str(&if let Some(name) = registered {
+                    name.clone()
+                } else if cell_like || function {
                     word.to_ascii_uppercase()
                 } else {
                     word
@@ -890,8 +904,9 @@ mod tests {
             ("=\"a b : c\"&a1", "=\"a b : c\"&A1"),
             ("='My Sheet'!a1", "='My Sheet'!A1"),
         ] {
-            assert_eq!(normalise_formula(typed), want, "{typed}");
+            assert_eq!(normalise_formula(typed, &[]), want, "{typed}");
         }
+        assert_eq!(normalise_formula("=SUM(MY_ticks(a1))", &["my_Ticks".to_owned()]), "=SUM(my_Ticks(A1))");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

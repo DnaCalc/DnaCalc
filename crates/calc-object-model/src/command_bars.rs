@@ -411,7 +411,18 @@ impl Default for CommandBars {
                 menu.caption = ExcelText::from_utf16_code_units(caption.encode_utf16().collect());
                 menu.builtin = true;
                 menu.builtin_id = Some(id);
-                state.add(controls, menu, &AutoValue::Missing).expect("initial menu");
+                let menu = state.add(controls, menu, &AutoValue::Missing).expect("initial menu");
+                // Add-ins ask File > New or Open whether a cell is being edited: Excel turns them off then.
+                if id == 30002 {
+                    let controls = state.controls(menu).expect("initial menu controls");
+                    for (id, caption) in [(18, "&New..."), (23, "&Open...")] {
+                        let mut button = Entry::new(Kind::Button, Some(controls), None);
+                        button.builtin = true;
+                        button.builtin_id = Some(id);
+                        button.caption = ExcelText::from_utf16_code_units(caption.encode_utf16().collect());
+                        state.add(controls, button, &AutoValue::Missing).expect("initial menu command");
+                    }
+                }
             }
         }
         let mut cell = Entry::new(Kind::Bar, Some(BAR_LIST), None);

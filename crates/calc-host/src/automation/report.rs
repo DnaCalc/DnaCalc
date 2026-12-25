@@ -700,7 +700,8 @@ impl WorkbookAutomation {
                 TABLES,
             ));
         }
-        if !call.arg(2).is_missing() || !call.arg(4).is_missing() {
+        // PyXLL gives an Empty LinkSource.
+        if !matches!(call.arg(2), AutoValue::Missing | AutoValue::Empty) || !call.arg(4).is_missing() {
             return Err(AutoError::not_modelled(
                 "ListObjects.Add LinkSource and Destination",
                 TABLES,

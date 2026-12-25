@@ -146,6 +146,17 @@ pub enum InputBoxAnswer {
 
 /// The application supplies access, never a copied value reader. `None` means no admitted
 /// worksheet invocation; `Some(Err(..))` must never fall back to the command route.
+/// `[Book1]Sheet1!A1` or `'[Book1]Sheet 1'!A1` as the workbook named `own` has it, without its name. `None` where the
+/// text does not name that workbook.
+fn without_book(text: &str, own: &str) -> Option<String> {
+    let text = text.trim_start();
+    let (quote, rest) = text.strip_prefix('\'').map_or(("", text), |rest| ("'", rest));
+    let (book, rest) = rest.strip_prefix('[')?.split_once(']')?;
+    // A structured reference has no sheet after it.
+    let named = rest.contains('!') && calc_value::workbook_names_equal(&book.replace("''", "'"), own);
+    named.then(|| format!("{quote}{rest}"))
+}
+
 pub trait AutomationHost: ApplicationHost {
     /// Get a control by its VBA code name on a worksheet owned by this scope.
     fn worksheet_control(&self, _sheet: SheetId, _name: &str) -> Option<Reply> {
@@ -1182,6 +1193,7 @@ impl WorkbookAutomation {
                     }
                     return geometry::union(&ranges);
                 }
+                let text = without_book(&text, book_name(&self.book_full_name(meta))).map_or(text, Into::into);
                 let at = sheet
                     .and_then(|sheet| CellKey::new(sheet, 1, 1).ok())
                     .or_else(|| match access {
@@ -1922,7 +1934,8 @@ impl WorkbookAutomation {
             if matches!(call.arg(0), AutoValue::Bool(_)) {
                 return Err(AutoError::excel(1004, ""));
             }
-            if !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty) {
+            // 10 is xlRangeValueDefault.
+            if !matches!(call.arg(0), AutoValue::Missing | AutoValue::Empty | AutoValue::I4(10)) {
                 return Err(AutoError::not_modelled(
                     "Range.Value RangeValueDataType",
                     "dc-1nbp.6",

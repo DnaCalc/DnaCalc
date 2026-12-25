@@ -383,7 +383,8 @@ impl XllFunction {
             None
         };
         let mut frame = Frame {
-            kind: if r.info.macro_type == 2 {
+            // Application.Run gives a function the rights of a command: PyXLL runs its macros by one.
+            kind: if as_run || r.info.macro_type == 2 {
                 callbacks::FrameKind::Macro
             } else {
                 callbacks::FrameKind::Entry

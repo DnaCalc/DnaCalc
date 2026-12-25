@@ -558,6 +558,9 @@ pub struct MacroHistory {
 /// Hears where the workbook's file is and what it holds now.
 pub type FileWritten = Rc<dyn Fn(&str, &[u8])>;
 
+/// Gives those of the asked requests that have returned, each once.
+pub type AsyncSource = std::rc::Rc<dyn Fn(&[u64]) -> Vec<(u64, calc_doc_model::value::CalcValue)>>;
+
 /// One open workbook as skins see it: the host, its undo history, the selection, the
 /// subscriptions and the intent log.
 pub struct HostSession {
@@ -571,6 +574,7 @@ pub struct HostSession {
     /// another folder. The model and the file it was opened from keep each address as it was.
     link_folders: BTreeMap<String, std::path::PathBuf>,
     recalc_budget: WorkBudget,
+    async_source: Option<AsyncSource>,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
     /// Formulas that the running command entered under Manual calculation ([`Self::show_entered`]).
@@ -955,6 +959,7 @@ impl HostSession {
             file_folder: None,
             link_folders: BTreeMap::new(),
             recalc_budget: WorkBudget::UNLIMITED,
+            async_source: None,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
             owed: BTreeMap::new(),
@@ -1085,6 +1090,36 @@ impl HostSession {
             );
         }
         disposition
+    }
+
+    /// Where the returns of asynchronous add-in functions come from, for a call that waits for them.
+    pub fn set_async_source(&mut self, source: AsyncSource) {
+        self.async_source = Some(source);
+    }
+
+    /// Wait until an asynchronous function that this workbook waits for has returned. `false` when there is none, or
+    /// when none returned in a minute.
+    pub(crate) fn await_async_returns(&mut self) -> bool {
+        let Some(source) = self.async_source.clone() else { return false };
+        let requests: Vec<u64> = self.host.pending_async().iter().map(|token| token.request).collect();
+        if requests.is_empty() {
+            return false;
+        }
+        let began = std::time::Instant::now();
+        while began.elapsed().as_secs() < 60 {
+            let returned = source(&requests);
+            if !returned.is_empty() {
+                let waiting = self.host.pending_async();
+                for (request, value) in returned {
+                    if let Some(token) = waiting.iter().find(|token| token.request == request) {
+                        self.host.complete_async(token, value);
+                    }
+                }
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        false
     }
 
     /// Delivers a provider’s result to the calculation identified by its async token.

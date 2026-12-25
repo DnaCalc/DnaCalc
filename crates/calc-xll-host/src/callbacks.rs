@@ -473,7 +473,7 @@ unsafe fn sheet_callback(
         return CallbackReply::status(INVALID_COUNT);
     }
     let workbook = match frame.kind {
-        FrameKind::Macro => frame.state.borrow().workbook.clone(),
+        FrameKind::Macro => frame.state.borrow().looked_at(),
         _ => None,
     };
     let selected = current_sheet(&frame.context)
@@ -886,9 +886,9 @@ fn run(
             CalcValue::logical(matches!(frame.kind, FrameKind::Lifecycle | FrameKind::Macro))
         }
         XLF_ACTIVE_CELL | XLF_SELECTION
-            if frame.kind == FrameKind::Macro && frame.state.borrow().workbook.is_some() =>
+            if frame.kind == FrameKind::Macro && frame.state.borrow().looked_at().is_some() =>
         {
-            let workbook = frame.state.borrow().workbook.clone().expect("it was just seen");
+            let workbook = frame.state.borrow().looked_at().expect("it was just seen");
             workbook.look(function, &values)?
         }
         XL_DNA_OBJECT => {
@@ -989,7 +989,7 @@ fn run(
         }
         information if is_information(information) => {
             let state = Rc::clone(&frame.state);
-            let workbook = state.borrow().workbook.clone().filter(|_| frame.context.is_none());
+            let workbook = state.borrow().looked_at().filter(|_| frame.context.is_none());
             calc_xll_values::information(function, &values, workbook.as_deref(), frame.context.as_mut().map(|own| &mut **own as _), || {
                 let state = state.borrow();
                 let live = state.registrations.values().filter(|own| own.uses.get() > 0).map(|own| &own.info);
@@ -1047,10 +1047,11 @@ fn run(
                 .as_number()
                 .ok_or_else(|| err("UNREGISTER requires a register ID"))?
                 as u64;
-            let state = frame.state.borrow();
+            let mut state = frame.state.borrow_mut();
             match state.registrations.get(&id) {
                 Some(r) if r.uses.get() > 0 => {
                     r.uses.set(r.uses.get() - 1);
+                    state.registered_revision += 1;
                     CalcValue::logical(true)
                 }
                 _ => CalcValue::error(WorksheetErrorCode::Value),
@@ -1063,21 +1064,14 @@ fn run(
                     "SET.NAME expects one or two arguments".into(),
                 ));
             }
-            let name = calc_value::fold_workbook_name(&text(&values[0])?);
-            let mut state = frame.state.borrow_mut();
-            match values.get(1).filter(|value| !value.is_missing()) {
-                None => {
-                    state.names.remove(&name);
-                }
-                // A name for a register ID is another name of that function or command.
-                Some(value) => {
-                    let id = value.as_number().filter(|id| id.fract() == 0. && *id > 0.).map(|id| id as u64);
-                    let Some(id) = id.filter(|id| state.registrations.contains_key(id)) else {
-                        return Err((INVALID_FUNCTION, "dc-snz.2: SET.NAME with a value that is no register ID".into()));
-                    };
-                    state.names.insert(name, id);
-                }
+            if args.len() == 2 && !values[1].is_missing() {
+                return Err((INVALID_FUNCTION, "dc-snz.2: SET.NAME assignment".into()));
             }
+            frame
+                .state
+                .borrow_mut()
+                .names
+                .remove(&calc_value::fold_workbook_name(&text(&values[0])?));
             CalcValue::logical(true)
         }
         XLF_REFTEXT => {
@@ -1136,6 +1130,12 @@ fn run(
                 context
                     .evaluate_constant_expression(&expression, "dc-snz.2")
                     .map_err(err)?
+            } else if matches!(frame.kind, FrameKind::Lifecycle | FrameKind::Macro)
+                && expression.contains('_')
+                && expression.chars().all(|own| own.is_alphanumeric() || own == '_')
+            {
+                // An add-in that opens or reloads asks whether a name of its own is there already.
+                CalcValue::error(WorksheetErrorCode::Name)
             } else {
                 return Err(err(
                     "dc-snz.2: EVALUATE expression requires an owning formula invocation",
@@ -1307,7 +1307,7 @@ unsafe fn coerce_callback(
             CalcValue::error(WorksheetErrorCode::Value)
         } else {
             let workbook = match frame.kind {
-                FrameKind::Macro => frame.state.borrow().workbook.clone(),
+                FrameKind::Macro => frame.state.borrow().looked_at(),
                 _ => None,
             };
             let read = match (frame.context.as_mut(), workbook) {
@@ -1462,6 +1462,7 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
         id
     };
     state.names.insert(key, id);
+    state.registered_revision += 1;
     Ok(CalcValue::number(id as f64))
 }
 

@@ -87,6 +87,7 @@ pub(crate) unsafe extern "system" fn names(
             calc_xll_abi::log(|| format!("{}.{first}: no such member", type_name(&wrapper.target)));
             return DISP_E_UNKNOWNNAME;
         };
+        calc_xll_abi::log(|| format!("{}.{first} is member {}", type_name(&wrapper.target), member.dispid));
         ids[0] = member.dispid;
         let mut result = S_OK;
         for (name, out) in names.iter().zip(ids.iter_mut()).skip(1) {
@@ -114,15 +115,26 @@ pub(crate) unsafe extern "system" fn names(
     })
 }
 
-fn type_name(target: &calc_object_model::ObjectRef) -> &'static str {
+/// Some add-ins (PyXLL) count the closing NULs of a name, an address or a format in its BSTR.
+fn drop_closing_nuls(member: &calc_object_model::Member, argument: &mut AutoValue) {
+    if let AutoValue::Text(text) = argument
+        && !matches!(member.name.as_str(), "Value" | "Value2")
+        && let units = text.utf16_code_units()
+        && units.last() == Some(&0)
+    {
+        let length = units.iter().rposition(|unit| *unit != 0).map_or(0, |at| at + 1);
+        *argument = AutoValue::Text(calc_value::ExcelText::from_utf16_code_units(units[..length].to_vec()));
+    }
+}
+
+pub(crate) fn type_name(target: &calc_object_model::ObjectRef) -> &'static str {
     let mut types = Descriptor::get().types();
     types.find(|(id, _)| *id == target.interface).map_or("?", |(_, own)| own.name.as_str())
 }
-fn log_call(target: &calc_object_model::ObjectRef, member: &Member, result: &Result<(), AutoError>) {
-    calc_xll_abi::log(|| {
-        let failed = result.as_ref().err().map(|why| format!("-> {why:?}")).unwrap_or_default();
-        format!("{}.{} {:?} {failed}", type_name(target), member.name, member.invoke)
-    });
+fn log_failure(target: &calc_object_model::ObjectRef, member: &Member, result: &Result<(), AutoError>) {
+    if let Err(why) = result {
+        calc_xll_abi::log(|| format!("{}.{} {:?} failed: {why:?}", type_name(target), member.name, member.invoke));
+    }
 }
 
 pub(crate) unsafe extern "system" fn invoke(
@@ -166,6 +178,7 @@ pub(crate) unsafe extern "system" fn invoke(
             calc_xll_abi::log(|| format!("{}: no member {dispid} for {flags:#x}", type_name(&wrapper.target)));
             return DISP_E_MEMBERNOTFOUND;
         };
+        calc_xll_abi::log(|| format!("{}.{} {flags:#x} asked", type_name(&wrapper.target), member.name));
         let result = (|| {
             let _lease = state.office.prepare(&wrapper.target, member)?;
             let _arguments = state.argument_scope();
@@ -222,6 +235,7 @@ pub(crate) unsafe extern "system" fn invoke(
                     unsafe { *arg_error = raw_index as u32 };
                 }
                 args[slot] = values::from_variant(&state, raw_value)?;
+                drop_closing_nuls(member, &mut args[slot]);
             }
             let value = state.call(&target, &Call { interface: target.interface, member, args, lcid })?;
             let objects = state.result_values(std::slice::from_ref(&value));
@@ -230,7 +244,7 @@ pub(crate) unsafe extern "system" fn invoke(
             }
             Ok(())
         })();
-        log_call(&wrapper.target, member, &result);
+        log_failure(&wrapper.target, member, &result);
         match result {
             Ok(()) => S_OK,
             Err(e) => {
@@ -283,7 +297,9 @@ pub(crate) unsafe fn decode_slot(
                 }
                 args.push(AutoValue::Missing);
             } else {
-                args.push(unsafe { read_abi(&state, value, &param.type_ref())? });
+                let mut value = unsafe { read_abi(&state, value, &param.type_ref())? };
+                drop_closing_nuls(member, &mut value);
+                args.push(value);
             }
         }
         let value = state.call(
@@ -301,7 +317,7 @@ pub(crate) unsafe fn decode_slot(
         }
         Ok(())
     })();
-    log_call(&wrapper.target, member, &result);
+    log_failure(&wrapper.target, member, &result);
     match result {
         Ok(()) => S_OK,
         Err(e) => {

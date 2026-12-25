@@ -101,6 +101,9 @@ impl App {
 
     pub(super) fn update_ribbon(&self, _: Option<u64>) {}
 
+    /// [`Self::run_addin_macros`] does this.
+    pub(super) fn follow_registrations(&self) {}
+
     pub(super) fn admit_com_addins(&self) {}
 
     /// Once per tick, with no workbook held: the macros that native add-ins queued, which Excel runs when it is idle.

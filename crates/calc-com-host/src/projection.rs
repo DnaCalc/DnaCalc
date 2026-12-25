@@ -188,12 +188,19 @@ impl State {
         call: &Call<'_>,
     ) -> Result<AutoValue, AutoError> {
         self.apartment.check()?;
-        if self.office.handles(target, call) {
+        let reply = if self.office.handles(target, call) {
             self.office.invoke(target, call)
         } else {
             let model = self.model.borrow().clone();
             model.invoke(target, call)
-        }
+        };
+        calc_xll_abi::log(|| {
+            let short = |value: &dyn std::fmt::Debug| format!("{value:?}").chars().take(160).collect::<String>();
+            let args: Vec<_> = call.args.iter().map(|own| short(own)).collect();
+            let name = crate::dispatch::type_name(target);
+            format!("{name}.{} {:?} ({}) -> {}", call.member.name, call.member.invoke, args.join(", "), short(&reply))
+        });
+        reply
     }
     pub fn own_members(&self, target: &ObjectRef) -> &'static [calc_object_model::Member] {
         let model = self.model.borrow().clone();

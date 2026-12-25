@@ -323,8 +323,14 @@ pub(crate) unsafe fn array_bounds(
     Ok((r, c, end_r, end_c))
 }
 
+/// An array made without a recorded element type (PyXLL's, from `SafeArrayAllocDescriptor`) is one of VARIANTs
+/// when its elements have their size; the VARIANT that brought it already said so.
 unsafe fn variant_array_type(array: *const SAFEARRAY) -> Result<(), AutoError> {
-    if unsafe { SafeArrayGetVartype(array) }.map_err(status)? != VT_VARIANT {
+    let kind = match unsafe { SafeArrayGetVartype(array) } {
+        Err(_) if unsafe { (*array).cbElements } as usize == size_of::<VARIANT>() => VT_VARIANT,
+        kind => kind.map_err(status)?,
+    };
+    if kind != VT_VARIANT {
         return Err(AutoError::not_modelled(
             "Automation SAFEARRAY element type (E11)",
             "dc-1nbp.6",
@@ -348,15 +354,11 @@ pub(crate) unsafe fn array_element(
 }
 
 unsafe fn variant_element(array: *const SAFEARRAY, indices: &[i32]) -> Result<VARIANT, AutoError> {
+    // SafeArrayGetElement copies an element bit by bit when the array does not record its type.
+    let mut place = std::ptr::null_mut();
+    unsafe { SafeArrayPtrOfIndex(array, indices.as_ptr(), &mut place) }.map_err(status)?;
     let mut value = VARIANT::default();
-    unsafe {
-        SafeArrayGetElement(
-            array,
-            indices.as_ptr(),
-            (&mut value as *mut VARIANT).cast(),
-        )
-    }
-    .map_err(status)?;
+    unsafe { VariantCopy(&mut value, place.cast::<VARIANT>()) }.map_err(status)?;
     Ok(value)
 }
 

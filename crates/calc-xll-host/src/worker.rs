@@ -312,6 +312,7 @@ pub(crate) fn submit(
                     opening: None,
                     early: Vec::new(),
                     workbook: None,
+                    shown: None,
                     workers: None,
                     pending_async: BTreeMap::new(),
                     async_continuations: false,
@@ -322,6 +323,7 @@ pub(crate) fn submit(
                     rtd_refused_on_calculation_thread: false,
                     ribbons: Default::default(),
                     ribbon_revision: 0,
+                    registered_revision: 0,
                 }));
                 let cif = crate::invoke::call_interface(&info.signature);
                 let registration = Rc::new(Registration {

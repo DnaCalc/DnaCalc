@@ -233,12 +233,13 @@ impl RtdServerObject for ComServer {
         for column in low..=high {
             let topic = (|| {
                 let topic_value = unsafe { values::array_element(array, first, column)? };
-                // An RTD topic ID must be exactly VT_I4, as the old transport requires.
-                if topic_value.vt() != VT_I4 {
-                    return values::mismatch();
-                }
-                let AutoValue::I4(topic) = values::from_variant(&values::NoObjects, &topic_value)?
-                else {
+                // Servers give a topic ID as any number type; PyXLL's is no VT_I4.
+                let mut whole = VARIANT::default();
+                unsafe { VariantChangeType(&mut whole, &topic_value, VAR_CHANGE_FLAGS(0), VT_I4) }.map_err(|e| {
+                    calc_xll_abi::log(|| format!("RTD topic of type {:?}", topic_value.vt()));
+                    AutoError::Status(e.code().0)
+                })?;
+                let AutoValue::I4(topic) = values::from_variant(&values::NoObjects, &whole)? else {
                     return values::mismatch();
                 };
                 Ok(topic)

@@ -281,7 +281,12 @@ impl WorkbookAutomation {
         let ReportItem::AutoFilter(part) = &item else { return Err(geometry::type_mismatch()) };
         let on = self.read_host(target, |session, sheet, item| Ok(!held_filter(session, sheet, item)?.columns.is_empty()))?;
         if !on {
-            return Err(failed("AutoFilter", &call.member.name));
+            // PyXLL applies the filter of every table it has written, with or without a criterion.
+            return if matches!(change, FilterChange::Reapply) {
+                Ok(AutoValue::Empty)
+            } else {
+                Err(failed("AutoFilter", &call.member.name))
+            };
         }
         self.mutate_with_owner(target, call, RANGES, |session, _| {
             let revision = session.host().revision().get();

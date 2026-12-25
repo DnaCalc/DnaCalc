@@ -192,6 +192,7 @@ pub(crate) unsafe fn query_raw(this: *mut Wrapper, iid: &GUID, out: *mut *mut c_
     } else if *iid == IExternalConnection::IID {
         (&wrapper.connection as *const TearOff).cast_mut().cast()
     } else {
+        calc_xll_abi::log(|| format!("{} has no interface {iid:?}", crate::dispatch::type_name(&wrapper.target)));
         return E_NOINTERFACE;
     };
     unsafe {
@@ -286,6 +287,11 @@ unsafe extern "system" fn type_info(
     out: *mut *mut c_void,
 ) -> HRESULT {
     abi(|| {
+        // Before the pointer is touched: PyXLL calls this with leftover arguments (index 0x4e2c6aa0, pointer 0x9)
+        // when it sets `Interior.Color`, and goes on after a refusal.
+        if index != 0 {
+            return DISP_E_BADINDEX;
+        }
         if out.is_null() {
             return E_POINTER;
         }
@@ -295,9 +301,6 @@ unsafe extern "system" fn type_info(
         let wrapper = unsafe { &*this };
         if let Err(e) = wrapper.state() {
             return error(&e, ptr::null_mut());
-        }
-        if index != 0 {
-            return DISP_E_BADINDEX;
         }
         match typeinfo::get(wrapper.target.interface) {
             Ok(info) => {

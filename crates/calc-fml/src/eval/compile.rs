@@ -1011,7 +1011,18 @@ impl<'c> Lowering<'c> {
                         // when no defined name has the text; a VBA or add-in function of that
                         // name, or of any bare name, is #VALUE! there, and one named like a
                         // built-in shadows it. A file stores the value as `_xleta.SUM`, so a
-                        // bare identifier of a loaded formula stays a name.
+                        // bare identifier of a loaded formula stays a name. The bare name of a C API add-in's
+                        // function is a hidden name for its register ID (Excel XLL SDK, xlfRegister), which
+                        // PyXLL's arguments of the type `function` take.
+                        let id = |handle| self.functions.and_then(|functions| functions.register_id(handle));
+                        if self.functions.and_then(|functions| functions.bind(None, text)).and_then(id).is_some()
+                            && let Resolved::Registered(handle) = self.resolve(text, Position::Value, span)
+                            && let Some(id) = self.functions.and_then(|functions| functions.register_id(handle))
+                        {
+                            self.watch_callable(None, text);
+                            self.blocks[block].push(Instruction::Literal(Literal::Number(f64::to_bits(id as f64))));
+                            return Ok(());
+                        }
                         if !self.loaded {
                             match self.resolve(text, Position::Value, span) {
                                 Resolved::Registered(_) => {
