@@ -522,17 +522,31 @@ pub unsafe extern "system" fn dna_workbook_save_bytes(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_workbook_close(book: *mut Book) {
+    if book.is_null() {
+        return;
+    }
+    // No reference to the book, for it goes while the call still runs.
     unsafe {
-        on_book(book, |held| {
-            let books = application(held.engine_ref())?;
-            books
-                .runtime
-                .borrow()
-                .as_ref()
-                .expect("it has a workbook")
-                .detach_workbook(held.id);
-            let gone = books.books.borrow_mut().remove(&(book as usize));
-            drop(gone);
+        let engine = (&raw const (*book).engine).read();
+        on(engine, |engine| {
+            let application = application(engine)?;
+            let gone = {
+                let mut books = application.books.borrow_mut();
+                let at = book as usize;
+                // A function of the program that a calculation of this book calls cannot close it.
+                if books.get(&at).is_some_and(|book| book.session.try_borrow_mut().is_err()) {
+                    return Err(bad("the workbook is calculating"));
+                }
+                books.remove(&at)
+            };
+            if let Some(gone) = gone {
+                application
+                    .runtime
+                    .borrow()
+                    .as_ref()
+                    .expect("it has a workbook")
+                    .detach_workbook(gone.id);
+            }
             Ok(())
         });
     }
@@ -853,7 +867,7 @@ mod tests {
     use super::*;
     use dnacalc_formulas::functions::value::{Payload, terminated};
     use dnacalc_formulas::functions::{Settings, dna_engine_free, dna_engine_new, dna_free, dna_processor};
-    use dnacalc_formulas::{dna_formula_new, dna_formula_set, dna_formula_value};
+    use dnacalc_formulas::{CallContext, dna_define, dna_formula_new, dna_formula_set, dna_formula_value};
     use std::ptr::null;
 
     /// LN of a number whose logarithm Intel's and AMD's processors round differently, in a formula and in a cell.
@@ -898,6 +912,43 @@ mod tests {
                 dna_free(answer);
                 dna_engine_free(engine);
             }
+        }
+    }
+
+    unsafe extern "system" fn close_it(book: *mut c_void, _: *mut CallContext, _: *const Value, _: u32) {
+        unsafe { dna_workbook_close(*book.cast::<*mut Book>()) };
+    }
+
+    /// Closing takes one workbook and leaves the others. A function that a calculation calls cannot close its workbook.
+    #[test]
+    fn a_workbook_closes_only_when_it_is_not_calculating() {
+        let [mut engine, mut first, mut second] = [std::ptr::null_mut::<c_void>(); 3];
+        let mut answer: *const Table = null();
+        let (a1, text, name) = (terminated("A1"), terminated("=CLOSEIT()"), terminated("CLOSEIT"));
+        let settings = Settings {
+            size: size_of::<Settings>() as u32,
+            date_1904: 0,
+            locale: null(),
+            now: 0.0,
+            seed: 0,
+            processor: 0,
+            reserved: 0,
+        };
+        unsafe {
+            assert_eq!(dna_engine_new(&settings, (&raw mut engine).cast()), 0);
+            assert_eq!(dna_define(engine.cast(), name.as_ptr(), Some(close_it), (&raw mut first).cast()), 0);
+            assert_eq!(dna_workbook_new(engine.cast(), (&raw mut first).cast()), 0);
+            assert_eq!(dna_workbook_new(engine.cast(), (&raw mut second).cast()), 0);
+            assert_eq!(dna_enter(first.cast(), a1.as_ptr(), text.as_ptr()), 0);
+            let books = || application(&*engine.cast()).ok().unwrap().books.borrow().len();
+            assert_eq!(dna_get(first.cast(), a1.as_ptr(), &mut answer), 0);
+            dna_free(answer);
+            assert_eq!(books(), 2);
+            dna_workbook_close(first.cast());
+            assert_eq!(books(), 1);
+            assert_eq!(dna_get(second.cast(), a1.as_ptr(), &mut answer), 0);
+            dna_free(answer);
+            dna_engine_free(engine.cast());
         }
     }
 }

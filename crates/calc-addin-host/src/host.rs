@@ -766,5 +766,5 @@ fn belongs(registration: &calc_xll_host::RegistrationInfo, path: &Path) -> bool 
         file == path
             || matches!((std::fs::canonicalize(file), std::fs::canonicalize(path)), (Ok(a), Ok(b)) if a == b)
     };
-    same_file(&registration.origin) || same_file(&registration.module)
+    same_file(&registration.origin)
 }

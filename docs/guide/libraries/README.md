@@ -42,7 +42,7 @@ JavaScript has all three, and a program loads the one it imports.
 - **An array has rows and columns.** A flat list is one column, as cells below each other are.
 - **Nothing calculates before you read.** Write as many cells as you like; reading one calculates what it needs.
 - **Setting and entering differ.** Setting a cell stores the value as it is, and a text that begins with `=` becomes a
-  formula. (In C, `dna_set` stores a text always, and `dna_enter` reads it.) Entering reads the text as Excel does
+  formula; inside a list of values it stays text. (In C, `dna_set` stores a text always, and `dna_enter` reads it.) Entering reads the text as Excel does
   when a person types: `24 Dec` becomes a date.
 - **Formulas are written in English,** with commas between the arguments, whatever the locale. The locale decides how
   `TEXT`, `VALUE` and entered text read and write numbers and dates. It is `en-US` unless you choose another.

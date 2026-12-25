@@ -293,6 +293,17 @@ pub(crate) fn source_area(
         (Some(sheet), Some(range), _) => format!("{}!{range}", quote(sheet)),
         _ => return Err(fail("The cache has no worksheet source reference")),
     };
+    // A name without a worksheet is the workbook's, whatever name the PivotTable's own worksheet has.
+    let names = host.model().definitions().name_table();
+    let shadows = |sheet: SheetId| cache.source_name.as_ref()
+        .is_some_and(|name| cache.source_sheet.is_none() && names.lookup(calc_doc_model::NameScope::Sheet(sheet), name).is_some());
+    let origin = match &cache.source_name {
+        Some(name) if shadows(origin.sheet()) && names.lookup(calc_doc_model::NameScope::Workbook, name).is_some() => {
+            host.sheets().iter().find(|sheet| !shadows(sheet.id())).and_then(|sheet| CellKey::new(sheet.id(), 1, 1).ok())
+                .ok_or_else(|| fail("Every worksheet has a name of its own like the PivotTable's source, which can't be told apart"))?
+        }
+        _ => origin,
+    };
     match host.resolve_reference_text(origin, &reference) {
         calc_fml::reference::TextReference::Area(area) => Ok(area),
         _ => Err(fail(
@@ -762,7 +773,12 @@ fn preflight_output_collapsing(
                 let filters = if t.collapsed { 0 } else { t.page_fields.len() };
                 [vec![t.area], page_cells(t, t.area.first(), filters).unwrap_or_default()].concat()
             });
-        if filled_after(host, area, pending).into_iter().any(|at| !old.iter().any(|old| old.contains(at))) {
+        let others: Vec<_> = filled_after(host, area, pending).into_iter().filter(|at| !old.iter().any(|old| old.contains(*at))).collect();
+        // A pivot without room takes its first cell, so the cell must be free.
+        if others.contains(&area.first()) {
+            return Err(fail("There is already data in the first cell of the PivotTable's new place. Clear or move it first"));
+        }
+        if !others.is_empty() {
             blocked.push((
                 table.part.clone(),
                 fail("Move the cells beside this pivot before refreshing into a larger range"),
@@ -1793,20 +1809,7 @@ fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey
 /// A pivot's output as Excel's TableRange2 has it: the table and, above it, its report filters and the blank row
 /// under them.
 pub(crate) fn output_extent(table: &PivotTable) -> GridArea {
-    if table.page_fields.is_empty() || table.collapsed {
-        return table.area;
-    }
-    let number = |name: &str| table.location.get(name).and_then(|count| count.parse::<u32>().ok());
-    let rows = number("rowPageCount").unwrap_or(table.page_fields.len() as u32);
-    // Each column of report filters has a name, an item and a gap to the next.
-    let columns = number("colPageCount").unwrap_or(1).max(1) * 3 - 1;
-    let (first, last) = (table.area.first(), table.area.last());
-    let top = first.row().saturating_sub(rows + 1).max(1);
-    let right = last.column().max(first.column() + columns - 1).min(calc_value::MAX_COLUMNS);
-    CellKey::new(first.sheet(), top, first.column()).ok()
-        .zip(CellKey::new(last.sheet(), last.row(), right).ok())
-        .and_then(|(start, end)| GridArea::new(start, end).ok())
-        .unwrap_or(table.area)
+    table.extent()
 }
 
 /// The pivots whose whole output (with its report filters) lies inside one of the cleared areas: Excel removes such
@@ -2267,6 +2270,7 @@ pub(crate) fn relayout_styled(
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
     let mut cache = cache;
     change(changed, Arc::make_mut(&mut cache))?;
+    calc_engine::pivot::keep_bases(table, changed);
     crate::pivot_filter::move_periods(host, changed)?;
     after.caches.caches.insert(cache.id, cache.clone());
     let mut formats = BTreeMap::new();
@@ -2756,7 +2760,7 @@ fn stub_table(table: &PivotTable, width: usize) -> Result<PivotTable, String> {
             items: Vec::new(),
             sort_measure: None,
             sort_at: Vec::new(),
-            date_texts: BTreeMap::new(),
+            date_texts: Default::default(),
         })
         .collect();
     next.row_fields.clear();
@@ -2815,7 +2819,7 @@ fn remap_table(
         items: Vec::new(),
         sort_measure: None,
         sort_at: Vec::new(),
-        date_texts: BTreeMap::new(),
+        date_texts: Default::default(),
     };
     next.fields = (0..width).map(|_| blank()).collect();
     for (old, field) in table.fields.iter().enumerate() {
@@ -2833,9 +2837,17 @@ fn remap_table(
             let mut data = data.clone();
             data.field = j as u32;
             data.attributes.insert("fld".into(), j.to_string());
-            Some(data)
+            let compared = crate::pivot_design::has_base_field(&data);
+            if let Some(base) = data.attributes.get("baseField").and_then(|base| base.parse::<usize>().ok()) {
+                match map.get(base).copied().flatten() {
+                    Some(base) => data.attributes.insert("baseField".into(), base.to_string()),
+                    None if compared => return Some(Err(fail("The source no longer has the column by which a value is compared"))),
+                    None => data.attributes.insert("baseField".into(), "0".into()),
+                };
+            }
+            Some(Ok(data))
         })
-        .collect();
+        .collect::<Result<_, String>>()?;
     // The Values position is only on an axis while there are several value fields.
     if next.data_fields.len() < 2 {
         next.row_fields.retain(|&f| f != -2);
@@ -3095,6 +3107,19 @@ pub(crate) fn refresh_from(
                     .ok_or_else(|| fail("The source no longer has the column that a field is sorted by"))?;
             }
         }
+        // A value stays compared with its item, whose place and number change.
+        let listed: Vec<_> = table.fields.iter().map(|field| field.items.clone()).collect();
+        for data in table.data_fields.iter_mut().filter(|data| crate::pivot_design::has_base_item(data)) {
+            let number = |name: &str| data.attributes.get(name).and_then(|number| number.parse::<usize>().ok());
+            let (Some(field), Some(place)) = (number("baseField"), number("baseItem")) else { continue };
+            let kept = |item: &PivotFieldItem| item.index.is_none_or(|old| maps.get(field).and_then(|map| map.get(old as usize)).copied().flatten().is_some());
+            let Some(items) = listed.get(field).filter(|items| place < items.len()) else { continue };
+            if !kept(&items[place]) {
+                return Err(fail("The source no longer has the item that a value is compared with"));
+            }
+            let place = items[..place].iter().filter(|item| kept(item)).count();
+            data.attributes.insert("baseItem".into(), place.to_string());
+        }
         for (field, map) in table.fields.iter_mut().zip(&maps) {
             field.items.retain_mut(|item| {
                 if let Some(old) = item.index {
@@ -3137,21 +3162,22 @@ pub(crate) fn refresh_from(
             }
         }
     }
-    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, &[])?;
-    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, &[])?;
+    // The cells that the tables have now, and not those that they get where the source lost a column, are theirs to clear.
+    let mut blocked = preflight_output_collapsing(host, original, &after, area, cache.id, None, &[])?;
+    let page_edits = settle_pages(host, original, &mut after, &cache, &mut blocked, &[])?;
     collapse(&mut after, &blocked);
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
         .check_pivot_state(&after)
         .map_err(|e| e.to_string())?;
-    let mut edits = before
+    let mut edits = original
         .tables()
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
     edits.extend(page_edits);
-    let clear_fills = direct_data_fills_to_clear(host, before, cache.id)?;
-    append_layout_formats(host, before, &after, cache.id, formats, &clear_fills, None, &mut edits)?;
+    let clear_fills = direct_data_fills_to_clear(host, original, cache.id)?;
+    append_layout_formats(host, original, &after, cache.id, formats, &clear_fills, None, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -3363,7 +3389,14 @@ impl PivotRecords {
             _ => return Err("Data source reference is not valid.".into()),
         };
         // A name of the worksheet goes with the worksheet's.
-        let (sheet, name) = text.rsplit_once('!').map_or((at.sheet(), text), |(_, name)| (area.sheet(), name));
+        let (sheet, name) = match text.rsplit_once('!') {
+            None => (at.sheet(), text),
+            Some((of, name)) => {
+                let of = of.strip_prefix('\'').and_then(|of| of.strip_suffix('\'')).map_or_else(|| of.to_owned(), |of| of.replace("''", "'"));
+                let named = host.sheets().iter().find(|sheet| calc_value::workbook_names_equal(&sheet.name().text().to_string_lossy(), &of));
+                (named.map_or(area.sheet(), |sheet| sheet.id()), name)
+            }
+        };
         for scope in [calc_doc_model::NameScope::Sheet(sheet), calc_doc_model::NameScope::Workbook] {
             if let Some(found) = definitions.name_table().lookup(scope, name) {
                 let of = matches!(scope, calc_doc_model::NameScope::Sheet(_)).then(|| host.model().sheet_by_id(sheet)).flatten();
@@ -3562,7 +3595,7 @@ pub(crate) fn prepare_create_layout(
                 items: Vec::new(),
                 sort_measure: None,
                 sort_at: Vec::new(),
-                date_texts: BTreeMap::new(),
+                date_texts: Default::default(),
             }
         })
         .collect();

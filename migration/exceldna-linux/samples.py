@@ -4,7 +4,7 @@
 Each sample's folder is copied from a read-only clone of github.com/Excel-DNA/samples (EXCELDNA_SAMPLES, default
 ~/work/exceldna-samples) into $EXCELDNA_OUT/samples/<name>/src. Every project file there is retargeted: net10.0 instead of
 the Windows frameworks, the ExcelDna.AddIn.Linux package (build.sh packs it into $EXCELDNA_OUT/nupkg) instead of
-ExcelDna.AddIn / ExcelDna.Integration, DnaCalc.Excel instead of ExcelDna.Interop, and a <Project>-AddIn.dna written the way the Windows package writes it (its
+ExcelDna.AddIn / ExcelDna.Integration, DnaCalc.Excel.AddIn instead of ExcelDna.Interop, and a <Project>-AddIn.dna written the way the Windows package writes it (its
 ExplicitExports, ExplicitRegistration and ComServer properties honoured). The packed add-in is
 $EXCELDNA_OUT/samples/<name>/packed/<Assembly>.xll. Writes $EXCELDNA_OUT/samples/build.tsv: sample, result, xll or error.
 Nothing in the samples clone is changed.
@@ -57,7 +57,7 @@ SAMPLES = [
     ("SaveCheck", OWN, "SaveCheck/SaveCheck.csproj"),
 ]
 REPLACED = {"exceldna.addin", "exceldna.integration"}
-# Excel's own object library is COM. DnaCalc.Excel has the same names (build.sh packs it from `cargo xtask object-library`).
+# Excel's own object library is COM. DnaCalc.Excel.AddIn has the same names (build.sh packs it from `cargo xtask object-library`).
 OBJECTS = {"exceldna.interop"}
 
 
@@ -83,7 +83,7 @@ def retarget(project):
             if item.tag == "PackageReference" and item.get("Include", "").lower() in REPLACED:
                 group.remove(item)
             elif item.tag == "PackageReference" and item.get("Include", "").lower() in OBJECTS:
-                item.set("Include", "DnaCalc.Excel")
+                item.set("Include", "DnaCalc.Excel.AddIn")
                 item.set("Version", "0.1.0-linux")
     group = ET.SubElement(root, "PropertyGroup")
     for tag, value in [("TargetFramework", "net10.0"), ("EnableWindowsTargeting", "true"), ("NoWarn", "$(NoWarn);CA1416;NU1701"),

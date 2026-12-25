@@ -259,8 +259,19 @@ impl XllHost {
         let ids = state
             .registrations
             .iter()
-            .filter_map(|(id, r)| (r.origin.handle == module.handle).then_some(*id))
+            // Its own registrations, and those of other add-ins for its exports.
+            .filter_map(|(id, r)| {
+                (r.origin.handle == module.handle || r.module.handle == module.handle)
+                    .then_some(*id)
+            })
             .collect::<Vec<_>>();
+        // A macro of its that still waits must not run in an add-in loaded later.
+        crate::callbacks::take_macro_posts(|name| {
+            state
+                .names
+                .get(&calc_value::fold_workbook_name(name))
+                .is_some_and(|id| ids.contains(id))
+        });
         for id in ids {
             if let Some(r) = state.registrations.remove(&id) {
                 r.uses.set(0);
@@ -430,7 +441,12 @@ impl XllHost {
         let names = crate::callbacks::take_macro_posts(|name| self.named(name).is_some_and(|info| which(&info)));
         let mut first_error = None;
         for name in &names {
-            if let Err(why) = self.run(name, &[CalcValue::number(0.0)]) {
+            // Excel-DNA's SyncMacro takes one number, which it ignores.
+            let takes_one = self
+                .named(name)
+                .is_some_and(|info| !info.signature.arguments.is_empty());
+            let arguments = [CalcValue::number(0.0)];
+            if let Err(why) = self.run(name, if takes_one { &arguments } else { &[] }) {
                 first_error.get_or_insert(why);
             }
         }

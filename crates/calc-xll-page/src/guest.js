@@ -197,11 +197,12 @@
         const many = p => {
             const d = at();
             if ((d.getUint32(p + 24, true) & KIND) !== MULTI) return null;
-            const cells = d.getUint32(p, true), n = d.getInt32(p + 4, true) * d.getInt32(p + 8, true);
-            return Array.from({ length: n }, (_, i) => cells + 32 * i);
+            const cells = d.getUint32(p, true), rows = d.getInt32(p + 4, true), columns = d.getInt32(p + 8, true);
+            if (!cells || rows < 1 || columns < 1 || rows * columns > MAX_CELLS) return [];
+            return Array.from({ length: rows * columns }, (_, i) => cells + 32 * i);
         };
         const handles = many(handle) ?? [handle], values = many(handle) ? many(value) : [value];
-        if (!values || values.length !== handles.length) return INV_XLOPER;
+        if (!handles.length || !values || values.length !== handles.length) return INV_XLOPER;
         if (handles.some(p => (at().getUint32(p + 24, true) & KIND) !== BIG_DATA)) return INV_ASYNC;
         handles.forEach((p, i) => {
             const request = at().getUint32(p, true), out = new Out();

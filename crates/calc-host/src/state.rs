@@ -720,6 +720,8 @@ impl HostState {
     ) -> Result<HostState, OpenFailure> {
         let model = crate::facts::initial_model(loaded.model());
         let model = crate::facts::with_model_pivots(&model, &options.numeric);
+        let date1904 = matches!(loaded.date_system(), DateSystem::Date1904);
+        let model = crate::pivot_filter::with_date_texts(model, options.locale, date1904);
         let caches = loaded.sheets().iter().flat_map(|sheet| {
             sheet
                 .formulas()

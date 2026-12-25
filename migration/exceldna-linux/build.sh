@@ -19,9 +19,10 @@ dotnet build "$SRC/Source/ExcelDna.ManagedHost/ExcelDna.ManagedHost.csproj" -f n
 
 # Native side: the ELF host, built against the portable xlcall.h. -fshort-wchar because that header demands a 16-bit XCHAR;
 # the host itself uses no wide-character routine. -z nodelete: CoreCLR cannot unload, so neither does the host.
-g++ -std=c++20 -O2 -fPIC -shared -fshort-wchar -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wall -Wno-unused-function \
+gcc -std=c99 -O2 -fPIC -c "$HERE/older_libc.c" -o "$OUT/older_libc.o"
+g++ ${EXTRA:-} -std=c++20 -O2 -fPIC -shared -fshort-wchar -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wall -Wno-unused-function \
   -I "$X" -I "$SRC/Source/ExcelDna.Host.Linux" "$SRC/Source/ExcelDna.Host.Linux/host_linux.cpp" \
-  "$SRC/Source/ExcelDna.Host.Linux/exports.S" -Wl,-z,nodelete -Wl,-z,now -ldl -o "$OUT/ExcelDnaTest.xll"
+  "$SRC/Source/ExcelDna.Host.Linux/exports.S" "$OUT/older_libc.o" -Wl,-z,nodelete -Wl,-z,now -ldl -o "$OUT/ExcelDnaTest.xll"
 
 # The add-in project packs itself (ExcelDna.AddIn.Linux.targets, after Build): packed/ExcelDnaTestAddIn.xll is the one-file add-in.
 # The packing step is an MSBuild task (PackExcelAddInLinux, ExcelDna.AddIn.Tasks.Linux), built here as the NuGet package would carry it.
@@ -43,7 +44,9 @@ cp -r "$HERE/package-addin" "$OUT/package-addin-src"; cp "$HERE/addin/Functions.
 # Excel's objects and events under their own names (Microsoft.Office.Interop.Excel), for add-ins that use the object model.
 OBJECTS=$OUT/objects; [ -d "$OBJECTS" ] && rm -r "$OBJECTS"
 (cd "$REPO" && cargo xtask object-library --out "$OBJECTS")
-dotnet pack "$OBJECTS/DnaCalc.Excel.csproj" -c Release -p:Version=0.1.0-linux -o "$OUT/nupkg" -v q
+dotnet pack "$OBJECTS/DnaCalc.Excel.csproj" -c Release -p:PackageId=DnaCalc.Excel.AddIn -p:Version=0.1.0-linux -p:Authors="DNA Kode" -p:PackageLicenseExpression=MIT \
+  -p:PackageProjectUrl=https://github.com/DnaCalc/DnaCalc -p:PackageDescription="DNA Calc's workbook objects and events under the names of Excel's object library%2C for .NET add-ins without COM." \
+  -o "$OUT/nupkg" -v q
 dotnet build "$OUT/package-addin-src/PackageAddIn.csproj" -c Release -o "$OUT/package-addin" -v q \
   -p:RestoreSources="$OUT/nupkg%3Bhttps://api.nuget.org/v3/index.json" -p:RestorePackagesPath="$OUT/nuget-packages"
 rm -r "$OUT/package-addin-src"

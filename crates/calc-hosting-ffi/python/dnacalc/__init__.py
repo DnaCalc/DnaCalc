@@ -23,8 +23,12 @@ class Engine(Formulas):
 class Workbook:
     """A workbook. `book["B4"]` calculates and reads; an assignment writes, a text that starts with "=" as a formula."""
     def __init__(self, engine, make):
-        self.engine, self.handle = engine, P()
-        engine.check(make(c.byref(self.handle)))
+        self.engine, self._handle = engine, P()
+        engine.check(make(c.byref(self._handle)))
+
+    @property
+    def handle(self):
+        return self.engine.own(self._handle, "workbook")
 
     def __getitem__(self, address):
         return self.engine.table("get", self.handle, utf16(address), single=True)
@@ -66,6 +70,12 @@ class Workbook:
 
     def save(self, path):
         self.engine.check(lib.dna_workbook_save(self.handle, utf16(os.fspath(path))))
+
+    def close(self):
+        """Close the workbook without saving it. Closing the engine closes all of its workbooks."""
+        if self.engine.handle and self._handle:
+            lib.dna_workbook_close(self._handle)
+        self._handle = None
 
 
 class Member:

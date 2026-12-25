@@ -289,6 +289,7 @@ pub fn prepare_edit<'s, 'r>(
 
     if let Some(moves) = structural_moves(state, inputs, change)? {
         let invalidated = state.nodes().map(|n| n.id()).collect();
+        let pivot_results = moved_pivot_results(&state.pivot_results, change);
         return Ok(PreparedEngineChange {
             invalidated,
             regions: Vec::new(),
@@ -308,7 +309,7 @@ pub fn prepare_edit<'s, 'r>(
             iteration_changed: false,
             dimensions_pending: None,
             rounded_again: Vec::new(),
-            pivot_results: None,
+            pivot_results,
         });
     }
 
@@ -1084,6 +1085,26 @@ fn structural_moves(
         }
     }
     Ok(Some(moves))
+}
+
+/// The cells of the PivotTables where the structural edits of `change` put them; those of deleted rows, columns and sheets
+/// go. An edit never comes inside a PivotTable (`ModelRoot::pivots_after_axis_edit`). `None` when there are none.
+fn moved_pivot_results(results: &crate::pivot::PivotResults, change: &OpBatch) -> Option<crate::pivot::PivotResults> {
+    if results.cells.is_empty() && results.number_formats.is_empty() {
+        return None;
+    }
+    let moved = |at: CellKey| {
+        change.operations.iter().try_fold(at, |at, op| match op {
+            WorkbookOp::EditAxis(edit) => moved_cell(*edit, at),
+            WorkbookOp::EditSheet(SheetEdit::Remove { sheet }) => (at.sheet() != *sheet).then_some(at),
+            _ => Some(at),
+        })
+    };
+    Some(crate::pivot::PivotResults {
+        cells: results.cells.iter().filter_map(|(at, held)| Some((moved(*at)?, held.clone()))).collect(),
+        number_formats: results.number_formats.iter().filter_map(|(at, format)| Some((moved(*at)?, *format))).collect(),
+        issues: results.issues.clone(),
+    })
 }
 
 fn require_sheet(inputs: &ModelRoot, operation: usize, sheet: SheetId) -> Result<(), PrepareError> {

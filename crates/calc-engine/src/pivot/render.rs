@@ -31,6 +31,7 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
         Err(issue) if one_line => return Err(issue),
         Err(issue) => plain::layout(table, cache, snapshot).map_err(|_| issue)?,
     };
+    keep_bases(table, &mut layout.table);
     if truthy(table.attributes.get("showError"), false) {
         // Without a caption the cell is empty (Excel 16.0.20625).
         let shown = match table.attributes.get("errorCaption").filter(|caption| !caption.is_empty()) {
@@ -45,6 +46,30 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     }
     Ok(layout)
 }
+
+/// Gives the item that a value is compared with its new place in the list of its field. `was` is the table before its items
+/// changed, with the same fields. An item that is gone leaves a place that no item has, which a layout refuses.
+pub fn keep_bases(was: &PivotTable, now: &mut PivotTable) {
+    for data in &mut now.data_fields {
+        if !matches!(data.attributes.get("showDataAs").map(String::as_str), Some("difference" | "percent" | "percentDiff")) {
+            continue;
+        }
+        let number = |name: &str| data.attributes.get(name).and_then(|number| number.parse::<usize>().ok());
+        let (Some(field), Some(place)) = (number("baseField"), number("baseItem")) else { continue };
+        // The numbers for the item before and the one after stay.
+        if matches!(place, 1_048_828 | 1_048_829) {
+            continue;
+        }
+        let (Some(old), Some(new)) = (was.fields.get(field), now.fields.get(field)) else { continue };
+        if old.items == new.items {
+            continue;
+        }
+        let shared = old.items.get(place).filter(|item| item.kind == "data").and_then(|item| item.index);
+        let place = shared.and_then(|shared| new.items.iter().position(|item| item.kind == "data" && item.index == Some(shared)));
+        data.attributes.insert("baseItem".into(), place.map_or(NO_ITEM, |place| place as u32).to_string());
+    }
+}
+const NO_ITEM: u32 = 1_048_830;
 
 /// What a cell of the values shows that no record falls into, for the summary `subtotal` (Excel 16.0.20625): its caption,
 /// where "-" and "0" are the number 0, nothing without one, and the summary of no records where "For empty cells show" is

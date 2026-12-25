@@ -250,6 +250,12 @@ class Engine:
             why = last_error(self.handle) if status != 4 else ""
             raise ExcelError(why or "an engine works only on the thread that made it")
 
+    def own(self, handle, what):
+        """The handle of a thing of this engine, unless it or the engine is closed."""
+        if not (self.handle and handle):
+            raise ExcelError(f"the {what if self.handle else 'engine'} is closed")
+        return handle
+
     def table(self, function, *arguments, wrap=None, single=False):
         """Call a function that answers a table: its rows, or with `single` one value for a table of one cell."""
         answer = c.POINTER(Table)()

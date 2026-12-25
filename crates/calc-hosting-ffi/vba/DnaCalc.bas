@@ -118,6 +118,7 @@ Public Sub DnaWorkbookSave(ByVal book As LongPtr, ByVal path As String)
     Check dna_workbook_save(book, StrPtr(path))
 End Sub
 
+' Without saving. Do not use the number of the workbook again.
 Public Sub DnaWorkbookClose(ByVal book As LongPtr)
     dna_workbook_close book
 End Sub

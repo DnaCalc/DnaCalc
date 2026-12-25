@@ -6,7 +6,7 @@
 PY=$OUT/py; PO=$OUT/py-obj; HO=$OUT/host-obj; GEN=$OUT/hostgen; mkdir -p $PO $HO $GEN
 [ -f $PY/Main.cpp ] || "$HERE/python/prepare-python-sources.sh" "$R/libs/xlOil_Python" "$PY"
 NUMPY=$(python3 -c 'import numpy; print(numpy.get_include())')
-PYFLAGS="-I $PY -I $D/pybind11-xloil/include -I $NUMPY $(python3-config --includes)"
+PYFLAGS="-I $PY -I $D/pybind11-xloil/include -I $NUMPY -I $(python3 -c 'import sysconfig; print(sysconfig.get_path("include"))')"
 # Any CPython that has its shared library: `python3` on PATH decides, or PYLIB.
 PYVER=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
 PYLIB=${PYLIB:--L$(python3 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))') -lpython$PYVER}
