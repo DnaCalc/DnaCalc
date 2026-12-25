@@ -171,7 +171,10 @@ impl WorkbookAutomation {
             let of: Vec<_> = m.group_read(t, |plot| plot.series.iter().map(|series| series.index).collect())?;
             m.put_axis_group(t, c, &of, "ChartGroup")
         });
-        on("ChartGroup", "GapWidth", Get, |m, t, c| m.group_number(t, c, |plot| (plot.kind == "barChart").then_some(plot.bar_gap as i32)));
+        on("ChartGroup", "GapWidth", Get, |m, t, c| {
+            // Lines, too, answer the width that columns have until it is set.
+            m.group_number(t, c, |plot| Some(if plot.kind == "barChart" { plot.bar_gap as i32 } else { 150 }))
+        });
         on("ChartGroup", "GapWidth", Put, |m, t, c| {
             m.put_group_number(t, c, 0..=500, |plot, value| (plot.kind == "barChart").then(|| plot.bar_gap = value as u32))
         });
@@ -274,7 +277,7 @@ impl WorkbookAutomation {
         on("Series", "Formula", Put, |m, t, c| {
             let bad = || failed(c, "Series");
             let parts = series_arguments(&text_arg(one(c)?)?).filter(|parts| parts.len() == 4).ok_or_else(bad)?;
-            let place = m.series_at(t)?.0;
+            let place = m.series_number(t, m.series_at(t)?.0)?;
             if !parts[3].is_empty() && parts[3].parse::<usize>().map_err(|_| bad())? != place + 1 {
                 return Err(AutoError::not_modelled("Series.Formula with another plot order", OWNER));
             }
@@ -310,8 +313,10 @@ impl WorkbookAutomation {
             _ => None,
         };
         self.real_chart(target, |chart| {
-            chart.plots.iter().enumerate()
-                .filter(|(_, plot)| !plot.series.is_empty() && kind.is_none_or(|kind| of_kind(plot, kind)))
+            // A chart without any series still has the group that its first series joins.
+            let empty = chart.plots.iter().all(|plot| plot.series.is_empty());
+            chart.plots.iter().enumerate().filter(|(place, _)| !empty || *place == 0)
+                .filter(|(_, plot)| (empty || !plot.series.is_empty()) && kind.is_none_or(|kind| of_kind(plot, kind)))
                 .map(|(place, _)| place as u32).collect()
         })
     }
@@ -471,6 +476,11 @@ impl WorkbookAutomation {
         if geometry::integer(&self.invoke_named(target, "AxisGroup", Get, &[])?)? == 1 + i64::from(secondary) {
             return Ok(AutoValue::Empty);
         }
+        // Excel leaves the last series on the primary axes where they are, and says nothing.
+        let others = self.series_plots(target)?.is_some_and(|plots| plots.iter().any(|(index, look, _)| !of.contains(index) && !look.secondary));
+        if secondary && !others && self.real_chart(target, |chart| chart.plots.iter().all(|plot| !on_secondary(chart, plot) || plot.series.is_empty()))? {
+            return Ok(AutoValue::Empty);
+        }
         self.redraw(target, call, of, |look, _| look.secondary = secondary)
     }
 
@@ -517,9 +527,15 @@ impl WorkbookAutomation {
         let place = self.series_at(target)?.0;
         self.change_chart(target, call, |chart| {
             let (at, index) = Self::series_location(chart, place)?;
+            let was_primary = !on_secondary(chart, &chart.plots[at]);
             chart.plots[at].series.remove(index);
             if chart.plots[at].series.is_empty() && chart.plots.len() > 1 {
-                chart.plots.remove(at);
+                let gone = chart.plots.remove(at);
+                // Those that stay move to the primary axes when nothing is left there.
+                if !chart.plots.iter().any(|plot| plot.axis_ids == gone.axis_ids) && was_primary {
+                    let old = chart.plots[0].axis_ids.clone();
+                    chart.plots.iter_mut().filter(|plot| plot.axis_ids == old).for_each(|plot| plot.axis_ids.clone_from(&gone.axis_ids));
+                }
                 let used: Vec<u32> = chart.plots.iter().flat_map(|plot| plot.axis_ids.clone()).collect();
                 chart.axes.retain(|axis| used.contains(&axis.id));
             }
@@ -528,13 +544,13 @@ impl WorkbookAutomation {
         Ok(AutoValue::Bool(true))
     }
 
-    /// Adds a series to the chart's last plot and gives it.
+    /// Adds a series to the chart's first group and gives it.
     fn add_series(
         &self, target: &ObjectRef, call: &Call<'_>, name: Option<String>, categories: Option<ChartSeriesSource>, values: ChartSeriesSource,
     ) -> Reply {
         let ((workbook, sheet, _), part) = (Self::report_key(target)?, Self::chart_token(target)?);
         let indices = |chart: &Chart| chart.plots.iter().flat_map(|plot| &plot.series).map(|series| series.index).collect::<Vec<_>>();
-        let (held, plot) = self.real_chart(target, |chart| (indices(chart), chart.plots.len().saturating_sub(1)))?;
+        let (held, plot) = self.real_chart(target, |chart| (indices(chart), 0_usize))?;
         self.command(call, |session| Ok(WorkbookCommand::ChartSeries {
             sheet,
             revision: session.host().revision().get(),
@@ -589,6 +605,15 @@ impl WorkbookAutomation {
             return Err(AutoError::excel(1004, "Parameter not valid"));
         }
         let shared = categories.then(|| lines.next()).flatten().map(|line| ChartSeriesSource::Reference(cells(line, start, along.1)));
+        // Without categories of its own a series takes those of the chart's first.
+        let shared = match shared {
+            Some(shared) => Some(shared),
+            None => self.real_chart(target, |chart| {
+                let first = *chart.series_order().first()?;
+                let held = chart.plots.iter().flat_map(|plot| &plot.series).nth(first)?;
+                held.categories.as_ref()?.formula.clone().map(ChartSeriesSource::Reference)
+            })?,
+        };
         let mut last = AutoValue::Empty;
         for line in lines {
             let name = named.then(|| format!("={}", cells(line, along.0, along.0)));

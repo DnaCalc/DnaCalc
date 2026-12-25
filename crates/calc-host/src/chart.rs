@@ -1761,12 +1761,6 @@ pub(crate) fn prepare_series(
         if position.is_none() && total >= 255 {
             return Err("A chart can have at most 255 series (dc-zjsg)".into());
         }
-        if position.is_none() && !p.series.is_empty() && matches!(p.kind.as_str(), "pieChart" | "doughnutChart") {
-            return Err(
-                "Adding pie or doughnut series is not modelled; edit the existing series (dc-zjsg)"
-                    .into(),
-            );
-        }
         let mut changed = position.map(|i| p.series[i].clone()).unwrap_or_else(|| {
             issued = issue.is_some();
             // It is drawn as the series before it.
@@ -3380,6 +3374,7 @@ pub(crate) fn make_series(
             None
         };
         series.push(ChartSeries {
+            order: None,
             index: i,
             exploded: Vec::new(),
             show_values: None,

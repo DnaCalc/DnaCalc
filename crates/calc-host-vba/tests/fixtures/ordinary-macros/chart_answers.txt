@@ -1,0 +1,102 @@
+# x_values_plain | =SERIES(,Data!$A$2:$A$6,Data!$B$2:$B$6,2)
+Dim c As Chart, s As Series: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection.NewSeries: s.Values = Range("B2:B6"): s.XValues = Range("A2:A6"): r = s.Formula
+# x_values_late | =SERIES(,Data!$A$2:$A$6,Data!$B$2:$B$6,2)
+Dim c, s As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection.NewSeries: s.Values = Range("B2:B6"): s.XValues = Range("A2:A6"): r = s.Formula
+# x_name_range | Rate/=SERIES("Rate",Data!$A$2:$A$6,Data!$B$2:$B$6,1)
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.Name = Range("C1"): r = s.Name & "/" & s.Formula
+# x_name_ref | Rate/=SERIES(Data!$C$1,Data!$A$2:$A$6,Data!$B$2:$B$6,1)
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.Name = "=Data!$C$1": r = s.Name & "/" & s.Formula
+# x_axis_only_series | 1/1/False/False
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.AxisGroup = 2: r = s.AxisGroup & "/" & c.ChartGroups.Count & "/" & c.HasAxis(xlValue, xlSecondary) & "/" & c.HasAxis(xlCategory, xlSecondary)
+# x_axis_order | Qty/Rate/2/1
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): Set s = c.SeriesCollection(1): s.AxisGroup = 2: r = c.SeriesCollection(1).Name & "/" & c.SeriesCollection(2).Name & "/" & c.SeriesCollection(1).AxisGroup & "/" & s.PlotOrder
+# x_axis_line_order | Qty/Rate/Qty/4/51/-4111/Rate/2
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): Set s = c.SeriesCollection(1): s.ChartType = xlLine: r = c.SeriesCollection(1).Name & "/" & c.SeriesCollection(2).Name & "/" & s.Name & "/" & s.ChartType & "/" & c.SeriesCollection(2).ChartType & "/" & c.ChartType & "/" & c.ChartGroups(1).SeriesCollection(1).Name & "/" & c.LineGroups(1).Index
+# x_groups_order | 1Rate/2Qty/
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): c.SeriesCollection(1).AxisGroup = 2: For Each v In Array(1, 2): r = r & c.ChartGroups(v).AxisGroup & c.ChartGroups(v).SeriesCollection(1).Name & "/": Next
+# x_axis_stacked | 52/52/100/150
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): c.ChartType = xlColumnStacked: c.SeriesCollection(2).AxisGroup = 2: r = c.SeriesCollection(1).ChartType & "/" & c.SeriesCollection(2).ChartType & "/" & c.ChartGroups(2).Overlap & "/" & c.ChartGroups(2).GapWidth
+# x_type_group | 52/52/1
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): c.SeriesCollection(2).ChartType = xlColumnStacked: r = c.SeriesCollection(1).ChartType & "/" & c.SeriesCollection(2).ChartType & "/" & c.ChartGroups.Count
+# x_gap_line | 150
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlLine: r = c.ChartGroups(1).GapWidth
+# x_gap_range | error 1004
+On Error GoTo E
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartGroups(1).GapWidth = 501
+E: r = "error " & Err.Number
+# x_groups_missing | error 1004
+On Error GoTo E
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): r = TypeName(c.LineGroups(1))
+E: r = "error " & Err.Number
+# x_groups_empty | 1
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: r = c.ChartGroups.Count
+# x_line_defaults | -4142/5/-1/3/1/8544277
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlLine: r = s.MarkerStyle & "/" & s.MarkerSize & "/" & s.Format.Line.Visible & "/" & s.Format.Line.Weight & "/" & s.Format.Line.DashStyle & "/" & s.Format.Line.ForeColor.RGB
+# x_marker_defaults | -4105/9/-1/-1/2
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlLineMarkers: r = s.MarkerStyle & "/" & s.MarkerSize & "/" & s.MarkerBackgroundColor & "/" & s.MarkerForegroundColor & "/" & s.MarkerBackgroundColorIndex
+# x_marker_circle | 5/65/65/-1
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlLine: s.MarkerStyle = xlMarkerStyleCircle: r = s.MarkerSize & "/" & c.ChartType & "/" & s.ChartType & "/" & s.MarkerBackgroundColor
+# x_marker_size_first | -4142/9
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlLine: s.MarkerSize = 9: r = s.MarkerStyle & "/" & s.MarkerSize
+# x_smooth_column | error 1004
+On Error GoTo E
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): r = s.Smooth
+E: r = "error " & Err.Number
+# x_marker_column | -4142
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): r = s.MarkerStyle
+# x_column_line | -1/-2.147484E+09/0/-4105/2
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): r = s.Format.Line.Visible & "/" & s.Format.Line.Weight & "/" & s.Format.Line.ForeColor.RGB & "/" & s.Border.LineStyle & "/" & s.Border.Weight
+# x_line_visible_on | -1/-2.147484E+09/0
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.Format.Line.Visible = msoTrue: r = s.Format.Line.Visible & "/" & s.Format.Line.Weight & "/" & s.Format.Line.ForeColor.RGB
+# x_new_after_delete | True/Series1/51
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): v = s.Format.Fill.ForeColor.RGB: s.Delete: Set s = c.SeriesCollection.NewSeries: s.Values = ActiveSheet.Range("B2:B6"): r = (v = s.Format.Fill.ForeColor.RGB) & "/" & s.Name & "/" & s.ChartType
+# x_new_in_combination | 51/1/Series3
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): c.SeriesCollection(2).ChartType = xlLine: Set s = c.SeriesCollection.NewSeries: r = s.ChartType & "/" & s.AxisGroup & "/" & s.Name
+# x_new_in_pie | 2/5
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlPie: Set s = c.SeriesCollection.NewSeries: r = c.SeriesCollection.Count & "/" & s.ChartType
+# x_delete_result | Boolean/True
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): v = s.Delete: r = TypeName(v) & "/" & v
+# x_delete_group | 1/1/1
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): c.SeriesCollection(2).AxisGroup = 2: c.SeriesCollection(1).Delete: r = c.SeriesCollection.Count & "/" & c.SeriesCollection(1).AxisGroup & "/" & c.ChartGroups.Count
+# x_add_result | Series
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): v = Empty: Set v = c.SeriesCollection.Add(Range("C1:C6"), xlColumns, True): r = TypeName(v)
+# x_add_plain | 2/=SERIES(,Data!$A$2:$A$6,Data!$C$1:$C$6,2)
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.SeriesCollection.Add Range("C1:C6"): r = c.SeriesCollection.Count & "/" & c.SeriesCollection(2).Formula
+# x_pie_point_color | 8544277/3305961/8544277/True/0
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlPie: r = s.Points(1).Interior.Color & "/" & s.Points(2).Interior.Color & "/" & s.Interior.Color & "/" & c.ChartGroups(1).VaryByCategories & "/" & c.ChartGroups(1).FirstSliceAngle
+# x_pie_explosion | 30/30/10/30
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlPie: s.Explosion = 30: r = s.Points(1).Explosion & "/" & s.Explosion: s.Points(1).Explosion = 10: r = r & "/" & s.Points(1).Explosion & "/" & s.Points(2).Explosion
+# x_doughnut_hole | 50
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlDoughnut: r = c.ChartGroups(1).DoughnutHoleSize
+# x_point_out | error 1004
+On Error GoTo E
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): r = TypeName(s.Points(99))
+E: r = "error " & Err.Number
+# x_label_off | True/False/True
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.HasDataLabels = True: s.Points(1).DataLabel.Delete: r = s.HasDataLabels & "/" & s.Points(1).HasDataLabel & "/" & s.Points(2).HasDataLabel
+# x_label_one | False/True/1
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.Points(2).HasDataLabel = True: r = s.HasDataLabels & "/" & s.Points(2).DataLabel.ShowValue & "/" & s.Points(2).DataLabel.Text
+# x_trend_defaults | True/True/0/Double/0/Double/False/False/1
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): Set t = s.Trendlines.Add: r = t.InterceptIsAuto & "/" & t.NameIsAuto & "/" & t.Forward & "/" & TypeName(t.Forward) & "/" & t.Forward2 & "/" & TypeName(t.Forward2) & "/" & t.DisplayEquation & "/" & t.DisplayRSquared & "/" & t.Index
+# x_trend_intercept | Double/0
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): Set t = s.Trendlines.Add: r = TypeName(t.Intercept) & "/" & t.Intercept
+# x_trend_order | 2
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): Set t = s.Trendlines.Add: r = t.Order
+# x_trend_names | Linear (Qty)/Log. (Qty)/Poly. (Qty)/Power (Qty)/Expon. (Qty)/2 per. Mov. Avg. (Qty)
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): For Each v In Array(xlLinear, xlLogarithmic, xlPolynomial, xlPower, xlExponential, xlMovingAvg): r = r & "/" & s.Trendlines.Add(v).Name: Next: r = Mid(r, 2)
+# x_trend_stacked | error -2147467259
+On Error GoTo E
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlColumnStacked: s.Trendlines.Add: r = s.Trendlines.Count
+E: r = "error " & Err.Number
+# x_bars_default | True/1/S1E
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.HasErrorBars = True: r = s.HasErrorBars & "/" & s.ErrorBars.EndStyle & "/" & s.ErrorBars.Name
+# x_bars_scatter | False/True
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("B1:C6"): c.ChartType = xlXYScatter: Set s = c.SeriesCollection(1): s.ErrorBar xlX, xlNone, xlFixedValue: r = s.HasErrorBars: s.ErrorBar xlY, xlBoth, xlFixedValue, 1: r = r & "/" & s.HasErrorBars
+# x_updown_one | True
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): c.ChartType = xlLine: c.ChartGroups(1).HasUpDownBars = True: r = c.ChartGroups(1).HasUpDownBars
+# x_group_owner | Chart/ChartFormat/LineFormat/Point
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): r = TypeName(c.ChartGroups(1).SeriesCollection.Parent) & "/" & TypeName(s.Format.Line.Parent) & "/" & TypeName(s.Format.Line.ForeColor.Parent) & "/" & TypeName(s.Points(1).Interior.Parent)
+# x_same_series | False/False/False
+Dim c, s, g, t, v: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:C6"): Set s = c.SeriesCollection(2): r = (c.SeriesCollection(2) Is s) & "/" & (c.ChartGroups(1) Is c.ChartGroups(1)) & "/" & (s.Points(1) Is s.Points(1))
+# x_put_object_typed | 3/3
+Dim a As Range: Call Seed: Set a = Range("B2"): Range("G1").Value = a: Range("G2").Interior.Color = a: r = Range("G1").Value & "/" & Range("G2").Interior.Color

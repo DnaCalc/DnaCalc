@@ -171,6 +171,12 @@ fn chart_format() {
     all_run(include_str!("fixtures/ordinary-macros/chart_format.txt"));
 }
 
+/// What Excel 16.0.20625 answered on 25 December 2026 to questions about charts formatted by macros (dc-3zb90).
+#[test]
+fn chart_answers() {
+    all_run(include_str!("fixtures/ordinary-macros/chart_answers.txt"));
+}
+
 /// Pictures from files, labels, built-in dialogs, local formulas and other common members (dc-3zb90).
 #[test]
 fn common_members() {

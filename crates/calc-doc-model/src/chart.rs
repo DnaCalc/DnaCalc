@@ -172,6 +172,9 @@ pub struct ChartSeries {
     pub exploded: Vec<(Option<u32>, u32)>,
     /// `c:idx`: the series' place in the chart's colours.
     pub index: u32,
+    /// `c:order` as the file gives it: the series' place among the chart's series, whichever plot draws it. `None` is
+    /// the place its number gives.
+    pub order: Option<u32>,
     /// A simple series-wide value-label setting; complex labels remain unmodelled.
     pub show_values: Option<bool>,
     /// The labels explicitly use the source cells' number formats.
@@ -394,6 +397,15 @@ impl Chart {
     pub fn formulas_mut(&mut self) -> impl Iterator<Item = &mut String> {
         let series = self.plots.iter_mut().flat_map(|plot| &mut plot.series).flat_map(ChartSeries::sources_mut);
         self.title_formula.iter_mut().chain(series.filter_map(|data| data.formula.as_mut())).chain(&mut self.kept_formulas)
+    }
+
+    /// The series as Excel numbers them, whichever plot draws them: for each number the place of the series counted over
+    /// the plots.
+    pub fn series_order(&self) -> Vec<usize> {
+        let mut places: Vec<_> = self.plots.iter().flat_map(|plot| &plot.series).enumerate()
+            .map(|(place, series)| (series.order.unwrap_or(series.index), place)).collect();
+        places.sort_unstable();
+        places.into_iter().map(|(_, place)| place).collect()
     }
 
     /// Whether Excel writes the title's text itself.

@@ -630,8 +630,12 @@ impl WorkbookAutomation {
         no_args(call)?;
         let kind = self
             .real_chart(target, |c| {
-                let plot = c.plots.first()?;
-                super::chart_groups::plot_type(plot, plot.series.iter().any(|series| super::chart_groups::marks(plot, series)))
+                let mut kinds = c.plots.iter().filter(|plot| !plot.series.is_empty() || c.plots.len() == 1).map(|plot| {
+                    super::chart_groups::plot_type(plot, plot.series.iter().any(|series| super::chart_groups::marks(plot, series)))
+                });
+                let first = kinds.next()??;
+                // Series of more than one type make a combination (xlCombination).
+                Some(if kinds.all(|kind| kind == Some(first)) { first } else { -4111 })
             })?
             .ok_or_else(|| AutoError::not_modelled("Chart.ChartType of this chart", CHARTS))?;
         Ok(AutoValue::I4(kind))
@@ -893,7 +897,8 @@ impl WorkbookAutomation {
         self.real_chart_in(target, |host, sheet, chart| {
             let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
             let layouts = host.chart_source_layouts(chart.plot_visible_only);
-            chart.plots.iter().enumerate().flat_map(|(at, plot)| plot.series.iter().map(move |series| (at, series))).enumerate()
+            let held: Vec<_> = chart.plots.iter().enumerate().flat_map(|(at, plot)| plot.series.iter().map(move |series| (at, series))).collect();
+            chart.series_order().into_iter().map(|place| (place, held[place]))
                 .filter(|(_, (at, _))| group.is_none_or(|group| group == *at))
                 .map(|(place, (_, series))| (place, series))
                 .filter(|(_, series)| {
@@ -953,10 +958,12 @@ impl WorkbookAutomation {
         let place = match index {
             AutoValue::Text(name) => {
                 let name = name.to_string_lossy();
+                let order = self.real_chart(target, |chart| chart.series_order())?;
+                let numbers: Vec<_> = series.iter().map(|(place, _)| order.iter().position(|at| at == place).unwrap_or(*place)).collect();
                 let place = self.read_host(target, |s, _, _| {
-                    Ok(series.iter().find(|(place, series)| {
-                        s.host().series_display_name(sheet, series, *place) == name
-                    }).map(|(place, _)| *place))
+                    Ok(series.iter().zip(&numbers).find(|((_, series), number)| {
+                        s.host().series_display_name(sheet, series, **number) == name
+                    }).map(|((place, _), _)| *place))
                 })?;
                 if full && place.is_none() {
                     return Err(AutoError::Status(0x8002_0003_u32 as i32));
@@ -1065,9 +1072,14 @@ impl WorkbookAutomation {
             Ok((place, chart.plots[plot].series[index].clone()))
         })?
     }
+    /// The number, from zero, that Excel gives the series at `place` among the chart's series.
+    pub(super) fn series_number(&self, target: &ObjectRef, place: usize) -> Result<usize, AutoError> {
+        self.real_chart(target, |chart| chart.series_order().into_iter().position(|at| at == place).unwrap_or(place))
+    }
     pub(super) fn series_name_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (place, series) = self.series_at(target)?;
+        let place = self.series_number(target, place)?;
         let (_, sheet, _) = Self::report_key(target)?;
         let name = self.read_host(target, |s, _, _| {
             Ok(s.host().series_display_name(sheet, &series, place))
@@ -1078,6 +1090,7 @@ impl WorkbookAutomation {
     pub(super) fn series_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (place, series) = self.series_at(target)?;
+        let place = self.series_number(target, place)?;
         let part = |source: Option<&calc_doc_model::ChartData>, named: bool| {
             let Some(data) = source else {
                 return String::new();

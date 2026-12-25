@@ -72,12 +72,12 @@ impl WorkbookAutomation {
             let shown = m.real_chart(t, |chart| {
                 let plot = &chart.plots[plot];
                 match plot.kind.as_str() {
-                    "lineChart" | "stockChart" => Some(marks(plot, &series)),
-                    "scatterChart" => Some(series.marker.as_ref().is_none_or(|marker| marker.symbol.as_deref() != Some("none"))),
-                    "radarChart" => Some(plot.style.as_deref() == Some("marker")),
-                    _ => None,
+                    "lineChart" | "stockChart" => marks(plot, &series),
+                    "scatterChart" => series.marker.as_ref().is_none_or(|marker| marker.symbol.as_deref() != Some("none")),
+                    "radarChart" => plot.style.as_deref() == Some("marker"),
+                    _ => false,
                 }
-            })?.ok_or_else(|| failed(c, "Series"))?;
+            })?;
             let symbol = series.marker.as_ref().and_then(|marker| marker.symbol.as_deref());
             Ok(AutoValue::I4(match symbol {
                 _ if !shown => -4142,
@@ -97,14 +97,8 @@ impl WorkbookAutomation {
         });
         on("Series", "MarkerSize", Get, |m, t, c| {
             no_args(c)?;
-            let (place, _) = m.series_at(t)?;
-            let part = Self::chart_token(t)?;
-            m.read_host(t, |session, sheet, _| {
-                let view = session.host().chart_view_by_part(sheet, &part, true).ok_or_else(gone)?;
-                let series = view.plots.into_iter().flat_map(|plot| plot.series).nth(place).ok_or_else(gone)?;
-                series.marker.map(|marker| AutoValue::I4((marker.size * 72. / 96.).round() as i32))
-                    .ok_or_else(|| AutoError::not_modelled("Series.MarkerSize without markers", OWNER))
-            })
+            // 5 is what the file leaves out; a series that says nothing of its markers answers 9.
+            Ok(AutoValue::I4(m.series_at(t)?.1.marker.map_or(9, |marker| marker.size.unwrap_or(5) as i32)))
         });
         on("Series", "MarkerSize", Put, |m, t, c| {
             let size = u32::try_from(geometry::integer(one(c)?)?).ok().filter(|size| (2..=72).contains(size)).ok_or_else(|| failed(c, "Series"))?;
@@ -118,7 +112,8 @@ impl WorkbookAutomation {
                 let color = if c.member.name == "MarkerBackgroundColor" { paint.fill } else { paint.line };
                 match color.as_deref().and_then(super::chart_format::bgr) {
                     Some(color) => Ok(AutoValue::I4(color)),
-                    None => Err(AutoError::not_modelled(format!("Series.{} of an automatic marker", c.member.name), OWNER)),
+                    // The automatic one.
+                    None => Ok(AutoValue::I4(-1)),
                 }
             });
             on("Series", member, Put, |m, t, c| {
@@ -133,6 +128,15 @@ impl WorkbookAutomation {
                 })
             });
         }
+        on("Series", "MarkerBackgroundColorIndex", Get, |m, t, c| {
+            no_args(c)?;
+            let marker = m.series_at(t)?.1.marker.unwrap_or_default();
+            if marker.paint.no_fill {
+                return Ok(AutoValue::I4(-4142));
+            }
+            // An automatic one answers white's place in the palette.
+            Ok(AutoValue::I4(marker.paint.fill.as_deref().map_or(Ok(2), super::chart_format::palette_index)?))
+        });
         on("Series", "Smooth", Get, |m, t, c| {
             no_args(c)?;
             if !m.of_kind(t, &["lineChart", "scatterChart"])? {
@@ -197,7 +201,7 @@ impl WorkbookAutomation {
         }
         on("Point", "Name", Get, |m, t, c| {
             no_args(c)?;
-            let place = m.series_at(t)?.0;
+            let place = m.series_number(t, m.series_at(t)?.0)?;
             Ok(AutoValue::text(&format!("S{}P{}", place + 1, Self::point_of(t).unwrap_or(0) + 1)))
         });
         on("Point", "Interior", Get, Self::area_interior);
@@ -266,7 +270,8 @@ impl WorkbookAutomation {
             on("Trendline", member, Get, |m, t, c| {
                 no_args(c)?;
                 let line = m.trendline(t)?;
-                let value = if c.member.name == "Order" { line.order } else { line.period };
+                // A line that is no polynomial answers the order one would start with.
+                let value = if c.member.name == "Order" { line.order.or(Some(2)) } else { line.period };
                 value.map(|value| AutoValue::I4(value as i32)).ok_or_else(|| failed(c, "Trendline"))
             });
             on("Trendline", member, Put, |m, t, c| {
@@ -283,13 +288,12 @@ impl WorkbookAutomation {
                 no_args(c)?;
                 let line = m.trendline(t)?;
                 let text = match c.member.name.as_str() {
-                    "Intercept" => Some(line.intercept.ok_or_else(|| AutoError::not_modelled("Trendline.Intercept that is computed", OWNER))?),
+                    // A computed one answers 0.
+                    "Intercept" => line.intercept,
                     name if name.starts_with("Forward") => line.forward,
                     _ => line.backward,
                 };
-                let value = text.map_or(Ok(0.), |text| text.parse::<f64>()).map_err(|_| failed(c, "Trendline"))?;
-                // The older two are whole numbers.
-                Ok(if matches!(c.member.name.as_str(), "Forward" | "Backward") { AutoValue::I4(value.round() as i32) } else { AutoValue::R8(value) })
+                text.map_or(Ok(0.), |text| text.parse::<f64>()).map(AutoValue::R8).map_err(|_| failed(c, "Trendline"))
             });
             on("Trendline", member, Put, |m, t, c| {
                 let text = figure(one(c)?)?;
@@ -317,6 +321,14 @@ impl WorkbookAutomation {
             }
             m.change_trendline(t, c, |line| line.intercept = None)
         });
+        // A name of its own and the two texts beside the line cannot be given yet.
+        for (member, answer) in [("NameIsAuto", true), ("DisplayEquation", false), ("DisplayRSquared", false)] {
+            on("Trendline", member, Get, if answer {
+                |m, t, c| no_args(c).and_then(|()| m.trendline(t)).map(|_| AutoValue::Bool(true))
+            } else {
+                |m, t, c| no_args(c).and_then(|()| m.trendline(t)).map(|_| AutoValue::Bool(false))
+            });
+        }
         on("Trendline", "Name", Get, |m, t, c| {
             no_args(c)?;
             let line = m.trendline(t)?;
@@ -363,6 +375,11 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.put_error_bars(t, c, &[None], None)?;
             Ok(AutoValue::Bool(true))
+        });
+        on("ErrorBars", "Name", Get, |m, t, c| {
+            no_args(c)?;
+            let place = m.series_number(t, m.series_at(t)?.0)?;
+            Ok(AutoValue::text(&format!("S{}E", place + 1)))
         });
         on("ErrorBars", "EndStyle", Get, |m, t, c| {
             no_args(c)?;
@@ -426,13 +443,15 @@ impl WorkbookAutomation {
         let (place, _) = self.series_at(target)?;
         let part = Self::chart_token(target)?;
         self.read_host(target, |session, sheet, _| {
-            let view = session.host().chart_view_by_part(sheet, &part, true).ok_or_else(gone)?;
-            let (varied, series) = view.plots.into_iter()
+            let mut view = session.host().chart_view_by_part(sheet, &part, true).ok_or_else(gone)?;
+            let (varied, series) = std::mem::take(&mut view.plots).into_iter()
                 .flat_map(|plot| { let varied = plot.vary_colors && plot.series.len() == 1; plot.series.into_iter().map(move |series| (varied, series)) })
                 .nth(place).ok_or_else(gone)?;
             match series.points.into_iter().find(|(at, _)| *at == point as usize).and_then(|(_, paint)| paint.fill) {
                 Some(own) => Ok(Some(own)),
-                None if varied => Err(AutoError::not_modelled("the color of a point that varies by itself", OWNER)),
+                None if varied && !series.explicit_color => {
+                    Ok(Some(crate::chart::automatic_colour(&view.palette, point as usize, series.values.len())))
+                }
                 None => Ok(Some(series.color)),
             }
         })
@@ -526,7 +545,10 @@ impl WorkbookAutomation {
             order.sort_unstable();
             (series_lines(&chart.plots[plot])[1], order.iter().position(|index| *index == series.index))
         })?;
-        if !can || line.order.is_some_and(|order| !(2..=6).contains(&order)) || line.period.is_some_and(|period| period < 2) {
+        if !can {
+            return Err(AutoError::excel(0x8000_4005_u32 as i32, "Method 'Add' of object 'Trendlines' failed"));
+        }
+        if line.order.is_some_and(|order| !(2..=6).contains(&order)) || line.period.is_some_and(|period| period < 2) {
             return Err(bad());
         }
         self.design_chart(target, call, &[ChartDesign::Trendline { series: place.ok_or_else(gone)?, line }])?;

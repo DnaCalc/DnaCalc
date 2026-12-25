@@ -15,6 +15,18 @@ pub(super) fn bgr(rgb: &str) -> Option<i32> {
     Some((r | (g << 8) | (b << 16)) as i32)
 }
 
+/// The palette entry nearest a color, as the cell borders answer.
+pub(super) fn palette_index(rgb: &str) -> Result<i32, AutoError> {
+    let value = u32::from_str_radix(rgb, 16).map_err(|_| AutoError::excel(424, "Object required"))?;
+    let channels = |v: u32| [(v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF].map(i64::from);
+    let wanted = channels(value);
+    let nearest = calc_func::DEFAULT_PALETTE.iter().enumerate().min_by_key(|(_, p)| {
+        let have = channels(u32::from_str_radix(p.trim_start_matches('#'), 16).unwrap_or(0));
+        (0..3).map(|i| (have[i] - wanted[i]).pow(2)).sum::<i64>()
+    });
+    Ok(nearest.map_or(1, |(i, _)| i as i32 + 1))
+}
+
 impl WorkbookAutomation {
     pub(super) fn series_interior(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -105,14 +117,26 @@ impl WorkbookAutomation {
         let border = self.border_state(&Self::line_border(target)?)?;
         let member = call.member.name.as_str();
         let unstated = || AutoError::not_modelled(format!("LineFormat.{member} of a line in the chart's own style"), "dc-yship");
+        // Without a line of its own a line chart's series answers three points, and a column's a width that is no width and
+        // black (Excel 16.0.20625).
+        let own_style = match Self::chart_paint_of(target) {
+            Some((Paint::Series(_), _)) => Some(self.is_line(target)?),
+            _ => None,
+        };
         match member {
             "Visible" => Ok(AutoValue::I4(if border.none { 0 } else { -1 })),
-            "Weight" => border.width.map(|width| AutoValue::R4((f64::from(width) / 12700.) as f32)).ok_or_else(unstated),
+            "Weight" => match (border.width, own_style) {
+                (Some(width), _) => Ok(AutoValue::R4((f64::from(width) / 12700.) as f32)),
+                (None, Some(true)) => Ok(AutoValue::R4(3.)),
+                (None, Some(false)) => Ok(AutoValue::R4(i32::MIN as f32)),
+                (None, None) => Err(unstated()),
+            },
             "RGB" => match border.color.as_deref().and_then(bgr) {
                 Some(color) => Ok(AutoValue::I4(color)),
                 None => match Self::chart_paint_of(target) {
                     // The line of a line chart has the color of its series.
-                    Some((paint @ Paint::Series(_), _)) if self.is_line(target)? => self.paint_color(target, call, paint),
+                    Some((paint @ Paint::Series(_), _)) if own_style == Some(true) => self.paint_color(target, call, paint),
+                    Some((Paint::Series(_), _)) => Ok(AutoValue::I4(0)),
                     _ => Err(unstated()),
                 },
             },
@@ -471,7 +495,7 @@ impl WorkbookAutomation {
                     return Ok(AutoValue::I4(-4142));
                 }
                 if series && border == calc_doc_model::ChartBorder::default() {
-                    return Err(unstated("Border.LineStyle"));
+                    return Ok(AutoValue::I4(-4105));
                 }
                 let code = border.dash.as_deref().map_or(Some(1), |d| {
                     LINE_STYLES
@@ -484,9 +508,6 @@ impl WorkbookAutomation {
                 })
             }
             "Weight" => {
-                if series && border.width.is_none() {
-                    return Err(unstated("Border.Weight"));
-                }
                 let width = border.width.unwrap_or(9525);
                 let pick = WEIGHTS
                     .iter()
@@ -507,23 +528,7 @@ impl WorkbookAutomation {
                         .map(AutoValue::I4)
                         .ok_or_else(|| AutoError::excel(424, "Object required"));
                 }
-                // The palette entry nearest the colour, as the cell borders answer.
-                let value = u32::from_str_radix(rgb, 16)
-                    .map_err(|_| AutoError::excel(424, "Object required"))?;
-                let channels =
-                    |v: u32| [(v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF].map(|c| c as i64);
-                let wanted = channels(value);
-                let nearest = calc_func::DEFAULT_PALETTE
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, p)| {
-                        let have = channels(
-                            u32::from_str_radix(p.trim_start_matches('#'), 16).unwrap_or(0),
-                        );
-                        (0..3).map(|i| (have[i] - wanted[i]).pow(2)).sum::<i64>()
-                    })
-                    .map_or(1, |(i, _)| i as i32 + 1);
-                Ok(AutoValue::I4(nearest))
+                Ok(AutoValue::I4(palette_index(rgb)?))
             }
             _ => Err(geometry::type_mismatch()),
         }

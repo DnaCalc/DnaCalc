@@ -256,6 +256,7 @@ impl WorkbookAutomation {
         on("DataLabels", "Item", Method, Self::labels_item);
         on("DataLabels", "Delete", Method, Self::labels_delete);
         for label in ["DataLabel"] {
+            on(label, "Text", Get, Self::label_text);
             on(label, "ShowValue", Get, Self::labels_show_value);
             on(label, "ShowValue", Put, Self::labels_put_show_value);
             on(label, "ShowCategoryName", Get, Self::labels_show_category);
