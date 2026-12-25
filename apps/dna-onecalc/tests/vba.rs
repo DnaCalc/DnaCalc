@@ -250,9 +250,10 @@ Public Function TypedLong(x As Long)
  TypedLong = x
 End Function
 "#;
-    // A load that names no engine uses the interpreter on every target (dc-tey4.14).
+    // A load that names no engine uses the JIT where DNA Calc has one (dc-irxz8).
     let registrations = calc_vba::load_module("Grid", source, 1000).unwrap();
-    assert!(format!("{registrations:?}").contains("backend: Interpreter"));
+    let usual = if cfg!(target_arch = "x86_64") { "backend: Jit" } else { "backend: Interpreter" };
+    assert!(format!("{registrations:?}").contains(usual), "{registrations:?}");
     s.load_vba_module("Grid", source, 1000).unwrap();
     assert_eq!(
         result(&mut s, "=CatchWorksheetError()"),
@@ -343,8 +344,9 @@ fn vba_warm_code_reloads_fresh_state_and_cache_clear_keeps_live_calls_valid() {
     let warm = calc_vba::code_cache_stats();
     assert_eq!(warm.hits, before.hits + 1);
     assert_eq!(warm.misses, before.misses + 1);
-    // Only JIT preparation counts as a compilation, and the default engine is VM3.
-    assert_eq!(warm.compilations, before.compilations);
+    // Only the JIT compiles, and the second load takes the first one's code.
+    let compiled = u64::from(cfg!(target_arch = "x86_64"));
+    assert_eq!(warm.compilations, before.compilations + compiled);
     calc_vba::clear_code_cache();
     assert_eq!(result(&mut s, "=WarmCounter()"), CalcValue::number(2.0));
 }
@@ -985,7 +987,7 @@ fn the_macro_security_level_decides_what_runs_and_what_the_buttons_do() {
             assert!(local.notice.is_empty(), "{local:?}");
             assert_eq!(marked.macros, MacrosView::Enabled);
             assert!(
-                marked.notice.contains("Mark of the Web")
+                marked.notice.contains("Windows marks this file")
                     && marked.notice.contains("macro security level"),
                 "{marked:?}"
             );

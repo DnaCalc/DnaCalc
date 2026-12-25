@@ -918,8 +918,8 @@ that admission still checks unsupported automatic handlers. Finite member
 declarations permit complete source compilation without supplying implementations.
 Reached unsupported members remain typed refusals through VBA error handlers and
 worksheet IFERROR. Dynamic JIT native WithEvents bindings are declined before
-initialization; default admission selects the interpreter, and an explicit JIT
-request refuses. Ordinary class state and Range arguments use the existing shared
+initialization; a load that names no engine runs on the JIT where there is one
+(x86-64, and a browser with JSPI), and on the interpreter elsewhere. Ordinary class state and Range arguments use the existing shared
 session and reference projection. The original P04 SizeUdf executes its authored
 unarmed return of 2 without changing saved source. P01 temporary-array UBound and
 P10 Input$ remain compiler gaps; general object writes and native subscriptions
