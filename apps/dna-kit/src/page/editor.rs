@@ -11,6 +11,8 @@ struct Field {
     session: Session,
     input: PageInput,
     bound: StoredValue<Bound>,
+    /// The cell it writes; a name that stands for no cell has none.
+    at: Option<Key>,
     value: Memo<String>,
     enabled: Memo<bool>,
     focused: RwSignal<bool>,
@@ -20,6 +22,9 @@ impl Field {
     fn focus(self, on: bool) {
         self.focused.set(on);
         self.input.focus(self.session, on.then(|| self.bound.get_value()));
+        if on {
+            super::input::worked_in(self.session, self.at);
+        }
     }
 
     fn draft(self, text: String) -> bool {
@@ -122,6 +127,7 @@ pub(super) fn mount(
     let bound = StoredValue::new(bound);
     let field = Field {
         session, input, bound,
+        at: Some(at),
         value: Memo::new(move |_| input.draft_text(session, &bound.get_value())
             .or_else(|| read.get().map(|cell| cell.input)).unwrap_or_default()),
         enabled: Memo::new(move |_| facts.with(|facts| facts.as_ref().is_some_and(|facts| facts.refusal.is_none()))
@@ -178,6 +184,7 @@ pub(super) fn mount_name(session: Session, label: String, bound: Bound, input: P
     let bound = StoredValue::new(bound);
     let field = Field {
         session, input, bound,
+        at: None,
         value: Memo::new(move |_| input.draft_text(session, &bound.get_value())
             .or_else(|| facts.with(|facts| facts.as_ref().map(|facts| facts.input.clone()))).unwrap_or_default()),
         enabled: Memo::new(move |_| facts.with(|facts| facts.as_ref().is_some_and(|facts| facts.writable))),

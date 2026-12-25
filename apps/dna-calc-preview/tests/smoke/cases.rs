@@ -26483,6 +26483,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-dialog]")),
             Action::Click("[data-command='view.board']"),
             Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
+            // The view that comes on stage has the keys, not the page around it.
+            Action::Wait(Check::Focused("[data-dnacalc=board]")),
             Action::Choose("[data-board=total]", "Value"),
             Action::Wait(Check::Text("[data-board-lane=New] [data-board-total]", "15")),
             Action::Click("[data-board-card='2'] h3"),
@@ -26496,6 +26498,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-board-lane=Won] [data-board-total]", "60")),
             Action::Click("[data-row=next]"),
             Action::Wait(Check::Value("[data-row-field=Job] input", "Roof")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.classic']"),
+            Action::Wait(Check::Focused("[data-dnacalc=grid]")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Focused("[data-dnacalc=board]")),
         ],
         checks: &[
             Check::Text("[data-board-lane=New] .dna-board-count", "1"),

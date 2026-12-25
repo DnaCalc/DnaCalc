@@ -7,7 +7,7 @@ use dna_kit::{Fit, Live, Session, Slot, Watch};
 use leptos::prelude::*;
 
 use super::studio::Studio;
-use super::{arrangement, command_button, strip};
+use super::{arrangement, command_button, landing, strip};
 
 /// The view in one slot, drawn again when another view takes the slot or its document changes.
 fn mounted(session: Session, slot: Slot, census: Watch<query::CensusOf>) -> impl Fn() -> AnyView {
@@ -73,7 +73,10 @@ fn frame(session: Session, studio: Studio, slot: Slot, body: impl IntoView) -> i
             data-dna-theme=move || look.get().map(|look| look.base).or_else(|| studio.theme())
             data-dna-density=move || look.get().map(|look| look.density).or_else(|| studio.density())
             on:pointerdown:capture=move |_| take()
-            on:focusin=move |_| take()>
+            on:focusin=move |event| {
+                take();
+                landing::note(session, slot, &event);
+            }>
             {body}
         </div>
     }
