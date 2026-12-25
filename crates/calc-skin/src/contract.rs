@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 79;
+pub const CONTRACT_MINOR: u32 = 81;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -300,6 +300,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "Operation", variant: "SetWindowsCompatibility", minor: 78, feature: None },
     Added { family: "Operation", variant: "SetWorkbookMacros", minor: 79, feature: None },
     Added { family: "AddinCommand", variant: "MacroSecurity", minor: 79, feature: None },
+    Added { family: "Operation", variant: "SwitchWorkbook", minor: 80, feature: None },
+    Added { family: "WorkbookQuery", variant: "OpenWorkbooks", minor: 80, feature: None },
     Added { family: "ObjectUse", variant: "*", minor: 63, feature: None },
     Added { family: "WorkbookQuery", variant: "PivotCell", minor: 64, feature: None },
     Added { family: "WorkbookQuery", variant: "PivotValue", minor: 64, feature: None },
@@ -326,6 +328,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "PivotExpander", variant: "room", minor: 73, feature: None },
     Added { family: "WorkbookQuery", variant: "PivotStyles", minor: 74, feature: None },
     Added { family: "Operation", variant: "SetTableTyping", minor: 75, feature: None },
+    Added { family: "DrawingKind", variant: "Slicer", minor: 81, feature: None },
+    Added { family: "ModelChange", variant: "InsertSlicers", minor: 81, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

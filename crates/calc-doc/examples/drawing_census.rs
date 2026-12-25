@@ -114,6 +114,7 @@ fn main() {
                             ShapeKind::Picture => "picture",
                             ShapeKind::Connector => "connector",
                             ShapeKind::Group => "group",
+                            ShapeKind::Slicer => "slicer",
                         })
                         .or_default() += 1;
                     if let Some(g) = &s.geometry {

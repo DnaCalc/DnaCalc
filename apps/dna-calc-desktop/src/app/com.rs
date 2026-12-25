@@ -6,6 +6,7 @@ use calc_addin_host::AddinHost;
 use calc_host::automation::{HostRuntime, WorkbookAutomation};
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeMap,
     rc::Rc,
     sync::atomic::Ordering,
 };
@@ -23,6 +24,9 @@ pub(super) struct Com {
     /// and to Classic's workbook once Classic's page connects (dc-7e5b6).
     pub(super) automation: RefCell<Rc<WorkbookAutomation>>,
     pub(super) observer: RefCell<Rc<dyn calc_host::WorkbookEventObserver>>,
+    /// The object models of the open workbooks that are not on show, by the runtime's identity: a COM client may hold
+    /// objects of any of them, and hears their events.
+    pub(super) kept: RefCell<BTreeMap<u64, (Rc<WorkbookAutomation>, Rc<dyn calc_host::WorkbookEventObserver>)>>,
     /// What the object model last saw of Classic's workbook (the workbook on show and its sheets), to follow an open
     /// or a renamed sheet.
     pub(super) seen: RefCell<Option<(calc_skin::WorkbookId, Vec<String>)>>,
@@ -57,6 +61,7 @@ impl Com {
             ribbon_error: RefCell::default(),
             automation: RefCell::new(automation),
             observer: RefCell::new(observer),
+            kept: RefCell::default(),
             seen: RefCell::default(),
             listed: RefCell::new(None),
             clients_answered: Cell::new(0),

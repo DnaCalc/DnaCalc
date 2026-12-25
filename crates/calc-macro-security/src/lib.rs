@@ -191,6 +191,11 @@ impl MacroPolicy {
         Self { own, held, ..self }
     }
 
+    /// What belongs to one file, under the default or pin of `now`.
+    pub fn under(self, now: Self) -> Self {
+        now.for_file(self.own, self.held)
+    }
+
     /// Without what belongs to one file.
     pub fn for_any_file(self) -> Self {
         self.for_file(None, false)

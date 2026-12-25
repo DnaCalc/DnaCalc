@@ -213,6 +213,8 @@ mod browser {
                 if let Err(error) = receive_desktop_opens(&window, state) {
                     state.refuse(Refusal::Transport(format!("{error:?}")));
                 }
+            } else if let Err(error) = dna_kit::windows::ask_before_closing(state) {
+                state.refuse(Refusal::Transport(format!("{error:?}")));
             }
             let chooser = NodeRef::<leptos::html::Input>::new();
             files::serve(state, files::Carrier {

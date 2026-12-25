@@ -39,6 +39,7 @@ impl Object<'_> {
                 ShapeKind::TextBox => "TextBox",
                 ShapeKind::Picture => "Picture",
                 ShapeKind::Group => "Group",
+                ShapeKind::Slicer => "Slicer",
                 ShapeKind::Connector => "Straight Connector",
                 ShapeKind::Shape if shape.custom_geometry.is_some() => "Freeform",
                 ShapeKind::Shape => crate::automation::drawing_facts::auto_shape_name(shape.geometry.as_deref().unwrap_or("rect")),

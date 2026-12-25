@@ -14,6 +14,7 @@ mod drawing_edit;
 mod column_filter;
 mod conditional;
 mod find;
+mod slicers;
 mod special_cells;
 mod comparison;
 mod contributions;
@@ -54,6 +55,7 @@ mod style_gallery;
 mod surfaces;
 mod references;
 mod sheet_controls;
+mod shown_workbook;
 mod sparklines;
 mod statistics;
 mod survey;
@@ -207,6 +209,8 @@ struct State {
     /// Counts what changed about proposals and the conversation.
     proposal_revision: u64,
     chat: agent::Chat,
+    /// The other workbooks this window has shown and may show again, and whether it goes along when one is activated.
+    shelf: shown_workbook::Shelf,
     clock: Option<Rc<calc_host::ModelClock>>,
     /// What NOW and TODAY read: the time of day, sampled when a workbook opens and when the person
     /// calculates. Without one the workbook has no time.
@@ -796,6 +800,7 @@ impl SkinHost {
                 proposals: BTreeMap::new(),
                 proposal_revision: 0,
                 chat: agent::Chat::default(),
+                shelf: Default::default(),
                 clock: None,
                 wall_clock: None,
                 number_shortcuts: NumberShortcuts::default(),
@@ -865,7 +870,8 @@ impl SkinHost {
     /// None is due while a macro waits at a prompt or for a time. A macro that runs in slices is such work too.
     pub fn has_pending_calculation(&self) -> bool {
         let state = self.state.borrow();
-        state.macro_runs() || !state.runtime.macro_waits() && state.session().has_pending_calculation()
+        state.macro_runs()
+            || !state.runtime.macro_waits() && (state.session().has_pending_calculation() || state.calculating_beside().is_some())
     }
 
     /// What the calculation in progress is at, in words for a diagnostic log; empty while there is none. The
@@ -917,8 +923,10 @@ impl SkinHost {
                 }
             };
             state.record_calculation(before, Some(&progress));
+        } else if let Some(session) = state.calculating_beside() {
+            session.borrow_mut().advance_calculation();
         }
-        let pending = state.session().has_pending_calculation();
+        let pending = state.session().has_pending_calculation() || state.calculating_beside().is_some();
         drop(state);
         self.show_waiting_prompt();
         pending
@@ -1003,6 +1011,7 @@ impl SkinHost {
             registry.add_from(&project)?;
         }
         state.external_functions = Some(functions);
+        state.shelf.new_functions();
         drop(state);
         self.with_session(SelectionCause::Open, |session| session.set_user_functions(registry));
         Ok(())
@@ -1014,6 +1023,7 @@ impl SkinHost {
     pub fn set_rtd_connector(&self, connector: Rc<dyn calc_host::RtdConnector>) {
         let mut state = self.state.borrow_mut();
         state.rtd_connector = Some(connector.clone());
+        state.shelf.new_functions();
         match state.clock.clone() {
             Some(clock) => clock.set_fallback(connector),
             None => state.session_mut().set_rtd_connector(connector),
@@ -1781,6 +1791,13 @@ impl WorkbookPort for Connection {
                 self.choose_workbook_macros(&mut state, workbook, level, unblock)?;
                 return Ok(state.stamp());
             }
+            Operation::SwitchWorkbook { to } => {
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                state.switch_to(to)?;
+                return Ok(state.stamp());
+            }
             Operation::SetWindowsCompatibility { workbook, on } => {
                 self.choose_windows_compatibility(&mut state, workbook, on)?;
                 return Ok(state.stamp());
@@ -2201,6 +2218,7 @@ impl WorkbookPort for Connection {
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {
         {
             let mut state = self.host.borrow_mut();
+            state.follow_active_workbook();
             state.follow_runtime();
             state.draw_sheet_controls();
         }
@@ -2586,6 +2604,9 @@ impl Connection {
             stem.strip_prefix("Book").and_then(|number| number.parse::<u32>().ok()).unwrap_or(0)
         };
         state.new_books = state.new_books.max(shown).saturating_add(1);
+        while state.runtime.has_workbook_named(&format!("Book{}", state.new_books)) {
+            state.new_books += 1;
+        }
         Ok((format!("Book{}", state.new_books), calc_host::blank_package()))
     }
 
@@ -2636,7 +2657,7 @@ impl Connection {
         if !session.screen_updating() && !local.macro_ended && local.last_stamp.is_some() {
             return state.feed.has_pending() || local.last_status != Some(state.status_seq);
         }
-        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() {
+        if state.feed.has_pending() || local.macro_ended || !local.macro_views.is_empty() || state.should_show().is_some() {
             return true;
         }
         let Some(last) = local.last_stamp else { return false };
