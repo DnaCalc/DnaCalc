@@ -26498,6 +26498,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-board-lane=Won] [data-board-total]", "60")),
             Action::Click("[data-row=next]"),
             Action::Wait(Check::Value("[data-row-field=Job] input", "Roof")),
+            // A person in the panel, which stays, would keep the keys there.
+            Action::Click("[data-board-card='3'] h3"),
+            Action::Wait(Check::Attr("[data-board-card='3']", "aria-current", "true")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.classic']"),
             Action::Wait(Check::Focused("[data-dnacalc=grid]")),
