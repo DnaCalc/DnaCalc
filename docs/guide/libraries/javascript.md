@@ -7,7 +7,7 @@ is WebAssembly, needs no other package and sends nothing to a server.
 Download the package from the [Releases page](https://github.com/DnaCalc/DnaCalc/releases):
 
 ```sh
-npm install ./dnacalc-0.1.0.tgz
+npm install ./dnacalc-*.tgz
 ```
 
 | Import | What it has | Its `.wasm` file |

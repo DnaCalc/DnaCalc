@@ -6,7 +6,7 @@ Excel's functions, formulas and workbooks in Python, without Excel. It needs Pyt
 Download the wheel for your system from the [Releases page](https://github.com/DnaCalc/DnaCalc/releases):
 
 ```sh
-pip install ./dnacalc-0.1.0-py3-none-manylinux_2_28_x86_64.whl
+pip install ./dnacalc-*-py3-none-manylinux_2_28_x86_64.whl
 ```
 
 ## Functions

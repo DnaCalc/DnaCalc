@@ -5,15 +5,15 @@
 owner's: an agent never gets a password or a key. Checked on 24 December 2026.
 
 A version number can be used once. None of these places takes the same version of a package again, not after a deletion either.
-So the first real upload is `0.1.0`, and a later one needs a new `version` in the workspace's `Cargo.toml`, in
+So each upload needs a new `version` in the workspace's `Cargo.toml`, in
 `js/package.json` and in `DnaCalc.psd1`.
 
 | Place | Package | The owner needs | The upload |
 |---|---|---|---|
-| GitHub release of `DnaCalc/DnaCalc` | all files, with `SHA256SUMS` | nothing new: a yes to a tag `libraries-v0.1.0` | an agent, after the yes |
-| [PyPI](https://pypi.org/account/register/) | `dnacalc`: one wheel each for Linux, 64-bit and 32-bit Windows | an account with two-factor sign-in, and an API token for the whole account (a new project has no token of its own yet) | `python3 -m twine upload dnacalc-0.1.0-*.whl` |
-| [NuGet](https://www.nuget.org/users/account/LogOn) | `DnaCalc`, then `DnaCalc.Excel` | a Microsoft account, a nuget.org account, and an API key with the scope Push and the pattern `DnaCalc*` | on the page Upload, or `dotnet nuget push DnaCalc.0.1.0.nupkg --source https://api.nuget.org/v3/index.json --api-key …` |
-| [npm](https://www.npmjs.com/signup) | `dnacalc` | an account with two-factor sign-in | `npm login`, then `npm publish dnacalc-0.1.0.tgz --access public` |
+| GitHub release of `DnaCalc/DnaCalc` | all files, with `SHA256SUMS` | nothing new: a yes to a tag `libraries-v<version>` | an agent, after the yes |
+| [PyPI](https://pypi.org/account/register/) | `dnacalc`: one wheel each for Linux, 64-bit and 32-bit Windows | an account with two-factor sign-in, and an API token for the whole account (a new project has no token of its own yet) | `python3 -m twine upload dnacalc-<version>-*.whl` |
+| [NuGet](https://www.nuget.org/users/account/LogOn) | `DnaCalc`, then `DnaCalc.Excel` | a Microsoft account, a nuget.org account, and an API key with the scope Push and the pattern `DnaCalc*` | on the page Upload, or `dotnet nuget push DnaCalc.<version>.nupkg --source https://api.nuget.org/v3/index.json --api-key …` |
+| [npm](https://www.npmjs.com/signup) | `dnacalc` | an account with two-factor sign-in | `npm login`, then `npm publish dnacalc-<version>.tgz --access public` |
 | [PowerShell Gallery](https://www.powershellgallery.com/) | `DnaCalc` | a Microsoft account, a gallery account and its API key | `Publish-PSResource -Path DnaCalc -Repository PSGallery -ApiKey …`, on the unpacked zip file |
 
 - **Names.** A name belongs to whoever uploads first, and none is reserved. Nobody has looked whether these are free, because a
