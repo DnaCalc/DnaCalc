@@ -46,6 +46,11 @@ impl WorkbookAutomation {
         let meta = self.metadata()?;
         Ok(format!("[{}]{}", super::book_name(&self.book_full_name(&meta)), super::sheet_name(&meta, sheet)?))
     }
+    /// The name of a sheet of this workbook, alone.
+    pub fn xl_sheet_name(&self, sheet: SheetId) -> Result<String, AutoError> {
+        let meta = self.metadata()?;
+        super::sheet_name(&meta, sheet)
+    }
     /// The sheet with this name, alone or as [`Self::sheet_with_book`] spells it.
     pub fn sheet_by_text(&self, name: &str) -> Option<SheetId> {
         let meta = self.metadata().ok()?;
@@ -1027,7 +1032,10 @@ impl WorkbookAutomation {
             formats.append(&mut edits);
             edits = formats;
         }
-        Ok(SessionCommand::Edit { edits })
+        Ok(match crate::tables::entered_area(areas.iter().copied()) {
+            Some(entered) if mode != RangeValueMode::Records => SessionCommand::EnterValues { edits, entered },
+            _ => SessionCommand::Edit { edits },
+        })
     }
     /// `Application.Calculate`, `CalculateFull` and `CalculateFullRebuild` act on every open workbook (Excel
     /// 16.0.20625, ww22: with the active workbook clean and another dirty, Calculate refreshed the dirty one and raised
@@ -1090,21 +1098,27 @@ impl WorkbookAutomation {
         self.calculate_all(AppCalculate::Rebuild, call)
     }
     /// Run a calculation that native add-ins aren't told of ([`crate::CalculationEndings`]).
-    fn untold(&self, calculate: impl FnOnce() -> Reply) -> Reply {
+    /// Where nothing waits for a calculation, macros hear no more of it than Excel's do (16.0.20729, EventQuestions
+    /// `calculated`): the automatic mode is the case that was asked.
+    fn untold(&self, unheard: crate::events::Unheard, calculate: impl FnOnce() -> Reply) -> Reply {
         let mut endings = Default::default();
         self.with_write(|session| {
             endings = session.host.calculation_endings;
+            if session.host().calc_mode() == calc_doc::CalcMode::Automatic {
+                session.workbook_events.unheard = unheard;
+            }
             Ok(AutoValue::Empty)
         })?;
         let reply = calculate();
         self.with_write(|session| {
+            session.workbook_events.unheard = Default::default();
             session.host.calculation_endings = endings;
             Ok(AutoValue::Empty)
         })?;
         reply
     }
     fn calculate_sheet(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.untold(|| self.mutate(target, call, |_, _| {
+        self.untold(crate::events::Unheard::All, || self.mutate(target, call, |_, _| {
             no_args(call)?;
             let ObjectKey::Worksheet { sheet, .. } = target.key else {
                 return Err(geometry::type_mismatch());
@@ -1116,7 +1130,7 @@ impl WorkbookAutomation {
         }))
     }
     pub(super) fn calculate_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.untold(|| self.mutate(target, call, |_, range| {
+        self.untold(crate::events::Unheard::Sheets, || self.mutate(target, call, |_, range| {
             no_args(call)?;
             Ok(SessionCommand::CalculateRange {
                 areas: range.ok_or_else(geometry::type_mismatch)?.areas().to_vec(),

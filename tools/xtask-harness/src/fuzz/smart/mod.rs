@@ -249,7 +249,7 @@ fn region(root: &Path, options: &Options) -> Result<(), String> {
     let (context, taught) = (excel::invocation(&settings), Taught::new());
     let (mut layouts, mut cases) = (serde_json::Map::new(), Vec::new());
     let all = if options.functions.is_empty() { functions(&hints) } else { options.functions.clone() };
-    for function in all.iter().filter(|function| !queue::LATER.contains(&function.as_str())) {
+    for function in &all {
         let spec = DomainSpec::for_function_with_hints(function, &hints)?;
         if !traits::follows_the_region(&spec.merged) {
             continue;
@@ -402,10 +402,6 @@ fn keep(root: &Path, options: &Options) -> Result<(), String> {
     for record in store.findings() {
         let asked = record.finding.property == "same answer as Excel" && !done.contains(&record.finding.signature);
         if asked && (options.functions.is_empty() || options.functions.contains(&record.function)) {
-            if queue::LATER.contains(&record.function.as_str()) {
-                println!("{} stays here only: the function waits for the next Excel build", record.finding.signature);
-                continue;
-            }
             if [&record.excel, &record.ours].iter().any(|answer| crate::cell_work::names_a_folder(&answer.to_string())) {
                 println!("{} stays here only: an answer may name a folder of the Excel machine", record.finding.signature);
                 continue;

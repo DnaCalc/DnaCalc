@@ -112,6 +112,38 @@ index 6b2ebdb..ef6df2f 100644
              MethodInfo raise = application.GetMethod("RaiseEvents");
              // A library from before it had events.
              if (raise == null) return;
+diff --git a/Source/ExcelDna.Integration/CustomUI/ExcelCustomTaskPane.cs b/Source/ExcelDna.Integration/CustomUI/ExcelCustomTaskPane.cs
+index 690cc2e..fd8d1fc 100644
+--- a/Source/ExcelDna.Integration/CustomUI/ExcelCustomTaskPane.cs
++++ b/Source/ExcelDna.Integration/CustomUI/ExcelCustomTaskPane.cs
+@@ -54,11 +54,17 @@ namespace ExcelDna.Integration.CustomUI
+ 
+         public static CustomTaskPane CreateCustomTaskPane(object userControl, string title, object parent)
+         {
++#if !NETFRAMEWORK
++            if (!OperatingSystem.IsWindows()) return HostTaskPanes.Create(userControl, title);
++#endif
+             return CreateCustomTaskPane((progId) => CreateCustomTaskPane(progId, title, parent), userControl);
+         }
+ 
+         public static CustomTaskPane CreateCustomTaskPane(object userControl, string title, object parent, Guid clsIdCTPAddIn, string progIdCTPAddIn)
+         {
++#if !NETFRAMEWORK
++            if (!OperatingSystem.IsWindows()) return HostTaskPanes.Create(userControl, title);
++#endif
+             return CreateCustomTaskPane((progId) => CreateCustomTaskPane(progId, title, parent, clsIdCTPAddIn, progIdCTPAddIn), userControl);
+         }
+ 
+@@ -126,6 +132,9 @@ namespace ExcelDna.Integration.CustomUI
+ 
+         private static ICTPFactory GetCTPFactory(Guid? clsIdCTPAddIn, string progIdCTPAddIn)
+         {
++#if !NETFRAMEWORK
++            if (!OperatingSystem.IsWindows()) throw new NotSupportedException("A task pane by the ProgId of a control works on Windows alone. Give CreateCustomTaskPane the control or its type.");
++#endif
+             if (_addin == null)
+             {
+                 // Register and create addin
 diff --git a/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs b/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs
 index 5506485..83ca598 100644
 --- a/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs
@@ -132,10 +164,10 @@ index 5506485..83ca598 100644
                  app.GetType().InvokeMember("Run", BindingFlags.InvokeMethod, null, app, new object[] { control.Tag }, new CultureInfo(1033));
 diff --git a/Source/ExcelDna.Integration/CustomUI/HostRibbon.cs b/Source/ExcelDna.Integration/CustomUI/HostRibbon.cs
 new file mode 100644
-index 0000000..cacc72d
+index 0000000..7c74786
 --- /dev/null
 +++ b/Source/ExcelDna.Integration/CustomUI/HostRibbon.cs
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,404 @@
 +//  Copyright (c) Govert van Drimmelen. All rights reserved.
 +//  Excel-DNA is licensed under the zlib license. See LICENSE.txt for details.
 +
@@ -524,6 +556,8 @@ index 0000000..cacc72d
 +                string method = name.Substring(name.LastIndexOf('.') + 1);
 +                try
 +                {
++                    // A class that stands for another one answers for it.
++                    if (_ribbon is IReflect stands) return stands.InvokeMember(method, BindingFlags.InvokeMethod, null, _ribbon, arguments, null, CultureInfo.InvariantCulture, null);
 +                    return _ribbon.GetType().InvokeMember(method, BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase | BindingFlags.OptionalParamBinding,
 +                        null, _ribbon, arguments, CultureInfo.InvariantCulture);
 +                }
@@ -538,11 +572,253 @@ index 0000000..cacc72d
 +    }
 +}
 +#endif
+diff --git a/Source/ExcelDna.Integration/CustomUI/HostTaskPanes.cs b/Source/ExcelDna.Integration/CustomUI/HostTaskPanes.cs
+new file mode 100644
+index 0000000..97876b9
+--- /dev/null
++++ b/Source/ExcelDna.Integration/CustomUI/HostTaskPanes.cs
+@@ -0,0 +1,236 @@
++//  Copyright (c) Govert van Drimmelen. All rights reserved.
++//  Excel-DNA is licensed under the zlib license. See LICENSE.txt for details.
++
++#if !NETFRAMEWORK && !COM_GENERATED
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Reflection;
++using System.Runtime.CompilerServices;
++using System.Runtime.InteropServices;
++using System.Runtime.Loader;
++using System.Text.Json;
++using ExcelDna.Logging;
++
++namespace ExcelDna.Integration.CustomUI
++{
++    // Custom task panes in a host without COM (DNA Calc dc-gm23w). Excel shows any ActiveX control. This host draws the
++    // controls itself, those of its assembly DnaCalc.Forms, which have the names of Windows Forms. They are found by the names
++    // of their members, so that nothing here refers to that assembly: PaneName, ShowInPane(title), ClosePane() and PaneClosed.
++    // The assembly finds the add-in's side of the host's C API function xlDnaPane in the AppContext, under Connect.
++    internal static class HostTaskPanes
++    {
++        const int xlDnaPane = 0x4000 | 0x0D4F;
++        // The longest text of the C API has 32767 characters.
++        const int Piece = 32000;
++        // The host offers no person a command whose name begins so.
++        const string Command = "_EXCELDNA.PANES";
++        const string Connect = "DnaCalc.Forms.Connect";
++
++        static readonly List<Pane> _panes = new List<Pane>();
++        static readonly List<Action> _takers = new List<Action>();
++
++        /// <summary>Let the add-in's forms find the host. One add-in's assemblies are in one load context.</summary>
++        internal static void Offer()
++        {
++            // While the add-in loads, since the host reads its commands then.
++            MethodInfo heard = typeof(HostTaskPanes).GetMethod(nameof(Heard), BindingFlags.Static | BindingFlags.NonPublic);
++            ExcelIntegration.RegisterMethods(new List<MethodInfo> { heard }, new List<object> { new ExcelCommandAttribute { Name = Command } }, new List<List<object>> { new List<object>() });
++            var connects = AppContext.GetData(Connect) as ConditionalWeakTable<AssemblyLoadContext, Func<Action, object[]>>;
++            if (connects == null)
++            {
++                connects = new ConditionalWeakTable<AssemblyLoadContext, Func<Action, object[]>>();
++                AppDomain.CurrentDomain.SetData(Connect, connects);
++            }
++            connects.AddOrUpdate(AssemblyLoadContext.GetLoadContext(typeof(HostTaskPanes).Assembly), take =>
++            {
++                _takers.Add(take);
++                return new object[] { (Action<string, string, string>)Show, (Func<string, string>)Next };
++            });
++        }
++
++        internal static CustomTaskPane Create(object userControl, string title)
++        {
++            Type type = userControl.GetType();
++            if (type.GetMethod("ShowInPane", new[] { typeof(string) }) == null)
++                throw new NotSupportedException($"This host can't show the control {type.FullName} in a task pane. It shows user controls of DnaCalc.Forms, which have the names of Windows Forms.");
++            var pane = new Pane(userControl, title);
++            _panes.Add(pane);
++            return pane;
++        }
++
++        internal static void Unload()
++        {
++            foreach (Pane pane in _panes.ToArray())
++            {
++                try { pane.Delete(); }
++                catch (Exception e) { Logger.ComAddIn.Error(e, "The task pane {0} can't be closed", pane.Title); }
++            }
++        }
++
++        static void Show(string name, string title, string content)
++        {
++            object pieces = content;
++            if (content.Length > Piece)
++            {
++                var column = new object[(content.Length + Piece - 1) / Piece, 1];
++                for (int i = 0; i < column.Length; i++) column[i, 0] = content.Substring(i * Piece, Math.Min(Piece, content.Length - i * Piece));
++                pieces = column;
++            }
++            if (XlCall.TryExcel(xlDnaPane, out _, name, title, pieces, Command) != XlCall.XlReturn.XlReturnSuccess)
++                throw new NotSupportedException("This host has no task panes for add-ins.");
++        }
++
++        /// <summary>The next thing that the person did in the pane, or null. Where the pane is, is not the form's to know.</summary>
++        static string Next(string name)
++        {
++            while (XlCall.TryExcel(xlDnaPane, out object told, name) == XlCall.XlReturn.XlReturnSuccess)
++            {
++                string json = told is object[,] pieces ? string.Concat(pieces.Cast<object>()) : told as string;
++                if (string.IsNullOrEmpty(json)) return null;
++                if (!json.Contains("\"placed\"")) return json;
++                using JsonDocument read = JsonDocument.Parse(json);
++                if (read.RootElement.GetProperty("event").GetString() != "placed") return json;
++                _panes.Find(pane => pane.Name == name)?.Placed(read.RootElement);
++            }
++            return null;
++        }
++
++        /// <summary>The command the host runs after the person has done something in a pane.</summary>
++        static void Heard()
++        {
++            foreach (Action take in _takers.ToArray())
++            {
++                // Nothing else tells of an exception in a command that nobody started by hand.
++                try { take(); }
++                catch (Exception e) { Logger.ComAddIn.Error(e, "The event of a task pane failed"); }
++            }
++        }
++
++        struct Place
++        {
++            internal bool Visible;
++            internal int Width, Height;
++            internal MsoCTPDockPosition Dock;
++            internal MsoCTPDockPositionRestrict Restrict;
++
++            static readonly string[] Docks = { "left", "top", "right", "bottom", "floating" };
++            static readonly string[] Restricts = { "none", "noChange", "noHorizontal", "noVertical" };
++
++            internal string Json() =>
++                $"{{\"visible\":{(Visible ? "true" : "false")},\"dock\":\"{Docks[(int)Dock]}\",\"width\":{Width},\"height\":{Height},\"restrict\":\"{Restricts[(int)Restrict]}\"}}";
++
++            internal void Read(JsonElement json)
++            {
++                Visible = json.GetProperty("visible").GetBoolean();
++                Width = (int)Math.Round(json.GetProperty("width").GetDouble());
++                Height = (int)Math.Round(json.GetProperty("height").GetDouble());
++                Dock = (MsoCTPDockPosition)Array.IndexOf(Docks, json.GetProperty("dock").GetString());
++            }
++        }
++
++        sealed class Pane : CustomTaskPane
++        {
++            readonly object _control;
++            // As a new pane of Excel's: at the right, and not shown yet.
++            Place _place = new Place { Width = 300, Height = 300, Dock = MsoCTPDockPosition.msoCTPDockPositionRight };
++            bool _shown, _deleted;
++
++            internal Pane(object control, string title)
++            {
++                _control = control;
++                Title = title;
++            }
++
++            internal string Name => (string)_control.GetType().GetProperty("PaneName").GetValue(_control);
++            public string Title { get; }
++            public object Application => ExcelDnaUtil.Application;
++            public object ContentControl => _control;
++            public object Window
++            {
++                get
++                {
++                    object application = Application;
++                    return application?.GetType().GetProperty("ActiveWindow")?.GetValue(application);
++                }
++            }
++
++            public bool Visible { get => _place.Visible; set => Change((ref Place place) => place.Visible = value); }
++            // A pane at the side has no height of its own, and one at the top or bottom no width.
++            bool AtSide => _place.Dock == MsoCTPDockPosition.msoCTPDockPositionLeft || _place.Dock == MsoCTPDockPosition.msoCTPDockPositionRight;
++            bool AtEnd => _place.Dock == MsoCTPDockPosition.msoCTPDockPositionTop || _place.Dock == MsoCTPDockPosition.msoCTPDockPositionBottom;
++            public int Width
++            {
++                get => AtEnd ? 0 : _place.Width;
++                set
++                {
++                    if (AtEnd) throw new COMException("The width of a pane at the top or bottom can't be set.", unchecked((int)0x80004005));
++                    Change((ref Place place) => place.Width = value);
++                }
++            }
++            public int Height
++            {
++                get => AtSide ? 0 : _place.Height;
++                set
++                {
++                    if (AtSide) throw new COMException("The height of a pane at the left or right can't be set.", unchecked((int)0x80004005));
++                    Change((ref Place place) => place.Height = value);
++                }
++            }
++            public MsoCTPDockPosition DockPosition { get => _place.Dock; set => Change((ref Place place) => place.Dock = value); }
++            public MsoCTPDockPositionRestrict DockPositionRestrict { get => _place.Restrict; set => Change((ref Place place) => place.Restrict = value); }
++
++            public event CustomTaskPaneEvents_VisibleStateChangeEventHandler VisibleStateChange;
++            public event CustomTaskPaneEvents_DockPositionStateChangeEventHandler DockPositionStateChange;
++
++            delegate void Changes(ref Place place);
++
++            void Change(Changes change)
++            {
++                if (_deleted) throw new ObjectDisposedException(Title);
++                Place now = _place;
++                change(ref now);
++                if (now.Equals(_place)) return;
++                if (_shown || now.Visible) Show(Name, Title, "place:" + now.Json());
++                if (now.Visible && !_shown)
++                {
++                    _shown = true;
++                    Invoke("ShowInPane", Title);
++                }
++                Move(now);
++            }
++
++            /// <summary>The person moved, sized or closed the pane.</summary>
++            internal void Placed(JsonElement place)
++            {
++                Place now = _place;
++                now.Read(place);
++                Move(now);
++            }
++
++            void Move(Place now)
++            {
++                Place before = _place;
++                _place = now;
++                if (before.Visible != now.Visible) VisibleStateChange?.Invoke(this);
++                if (before.Dock != now.Dock) DockPositionStateChange?.Invoke(this);
++            }
++
++            public void Delete()
++            {
++                if (_deleted) return;
++                _deleted = true;
++                _panes.Remove(this);
++                if (_shown) Invoke("ClosePane");
++                (_control as IDisposable)?.Dispose();
++            }
++
++            void Invoke(string name, params object[] values)
++            {
++                try { _control.GetType().GetMethod(name, Type.GetTypeArray(values)).Invoke(_control, values); }
++                catch (TargetInvocationException e) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw(); }
++            }
++        }
++    }
++}
++#endif
 diff --git a/Source/ExcelDna.Integration/DnaLibrary.cs b/Source/ExcelDna.Integration/DnaLibrary.cs
-index 35fdf29..5f034c1 100644
+index 35fdf29..cd6c88a 100644
 --- a/Source/ExcelDna.Integration/DnaLibrary.cs
 +++ b/Source/ExcelDna.Integration/DnaLibrary.cs
-@@ -425,14 +425,22 @@ namespace ExcelDna.Integration
+@@ -425,14 +425,23 @@ namespace ExcelDna.Integration
              _addIns.Clear();
          }
  
@@ -557,6 +833,7 @@ index 35fdf29..5f034c1 100644
              else
 +#if !NETFRAMEWORK && !COM_GENERATED
 +            {
++                HostTaskPanes.Offer();
 +                foreach (AssemblyLoader.ExcelAddInInfo addIn in _addIns)
 +                    if (addIn.IsCustomUI) ((ExcelComAddIn)addIn.Instance).DnaLibrary = addIn.ParentDnaLibrary;
 +                HostRibbon.Load(_addIns.Where(addIn => addIn.IsCustomUI).Select(addIn => (ExcelComAddIn)addIn.Instance));
@@ -567,18 +844,21 @@ index 35fdf29..5f034c1 100644
          }
  
          [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-@@ -500,6 +508,10 @@ namespace ExcelDna.Integration
+@@ -500,6 +509,13 @@ namespace ExcelDna.Integration
          {
              if (OperatingSystem.IsWindows())
                  UnloadCustomUIWindows();
 +#if !NETFRAMEWORK && !COM_GENERATED
 +            else
++            {
++                HostTaskPanes.Unload();
 +                HostRibbon.Unload();
++            }
 +#endif
          }
  
          [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-@@ -789,6 +801,20 @@ namespace ExcelDna.Integration
+@@ -789,6 +805,20 @@ namespace ExcelDna.Integration
              return null;
          }
  
@@ -599,6 +879,35 @@ index 35fdf29..5f034c1 100644
  #if USE_WINDOWS_FORMS
          public Bitmap GetImage(string imageId)
          {
+diff --git a/Source/ExcelDna.Integration/ExcelSynchronizationContext.cs b/Source/ExcelDna.Integration/ExcelSynchronizationContext.cs
+index 7850900..14ac63a 100644
+--- a/Source/ExcelDna.Integration/ExcelSynchronizationContext.cs
++++ b/Source/ExcelDna.Integration/ExcelSynchronizationContext.cs
+@@ -49,8 +49,13 @@ namespace ExcelDna.Integration
+         {
+             if (Available) Win32SynchronizationManager.Install(isAutoOpen);
+ #if NET10_0_OR_GREATER
+-            // A browser's host has neither a doorbell for macros nor RTD exports to look for.
+-            else if (OperatingSystem.IsBrowser()) Logger.Initialization.Info("SynchronizationManager - RTD and queued macros are not available in a browser");
++            // A browser's host has neither a doorbell for macros nor RTD exports to look for. A macro that a command queues, or
++            // an event, runs at the end of that command (BrowserAddIn.Call).
++            else if (OperatingSystem.IsBrowser())
++            {
++                ExcelIntegration.SetSyncMacro(PoolMacroQueue.SyncMacro);
++                Logger.Initialization.Info("SynchronizationManager - RTD is not available in a browser");
++            }
+ #endif
+             else
+             {
+@@ -158,7 +163,7 @@ namespace ExcelDna.Integration
+         }
+ 
+         // SyncMacro: the host runs it in a command frame; run everything queued.
+-        static void SyncMacro(double _unused_)
++        internal static void SyncMacro(double _unused_)
+         {
+             lock (_lock) { _rung = false; }
+             Drain();
 diff --git a/Source/ExcelDna.Integration/LinuxRtd.cs b/Source/ExcelDna.Integration/LinuxRtd.cs
 index ea129e6..65ccd3f 100644
 --- a/Source/ExcelDna.Integration/LinuxRtd.cs
@@ -630,3 +939,71 @@ index 0d3292b..a44ac78 100644
  #endif
              if (ExcelDnaUtil.SafeIsExcelVersionPre15)
              {
+diff --git a/Source/ExcelDna.Loader/BrowserAddIn.cs b/Source/ExcelDna.Loader/BrowserAddIn.cs
+index 8f994c7..61be556 100644
+--- a/Source/ExcelDna.Loader/BrowserAddIn.cs
++++ b/Source/ExcelDna.Loader/BrowserAddIn.cs
+@@ -23,6 +23,8 @@ namespace ExcelDna.Loader
+     {
+         // The registered functions, by the number in their exported name (f0, f1, ...).
+         static readonly List<Delegate> _procedures = new List<Delegate>();
++        static readonly HashSet<int> _commands = new HashSet<int>();
++        static bool _inCommand;
+         static readonly Dictionary<string, byte[]> _resources = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+         static bool _initialized;
+ 
+@@ -52,6 +54,7 @@ namespace ExcelDna.Loader
+             int result = XlAddIn.XlAutoClose();
+             XlAddIn.XlAutoRemove();
+             _procedures.Clear();
++            _commands.Clear();
+             return result;
+         }
+ 
+@@ -67,6 +70,21 @@ namespace ExcelDna.Loader
+         // Call a registered function with `count` pointers from `arguments` on; its result is a pointer, or 0.
+         [JSExport]
+         internal static int Call(int procedure, int count, int arguments)
++        {
++            if (_inCommand || !_commands.Contains(procedure)) return CallOne(procedure, count, arguments);
++            _inCommand = true;
++            try
++            {
++                int result = CallOne(procedure, count, arguments);
++                // One thread, and no message loop to come back on: what the command queued as a macro runs now, while the
++                // host still lets the add-in work with the workbook.
++                ExcelIntegration.SyncMacro(0);
++                return result;
++            }
++            finally { _inCommand = false; }
++        }
++
++        static int CallOne(int procedure, int count, int arguments)
+         {
+             IntPtr* p = (IntPtr*)arguments;
+             switch (_procedures[procedure])
+@@ -84,8 +102,10 @@ namespace ExcelDna.Loader
+             throw new InvalidOperationException("No such procedure: " + procedure);
+         }
+ 
+-        internal static void SetProcedure(int index, Delegate procedure)
++        internal static void SetProcedure(int index, Delegate procedure, bool isCommand)
+         {
++            if (isCommand) _commands.Add(index);
++            else _commands.Remove(index);
+             // An index whose registration failed is used again.
+             if (index < _procedures.Count) _procedures[index] = procedure;
+             else _procedures.Add(procedure);
+diff --git a/Source/ExcelDna.Loader/XlRegistration.cs b/Source/ExcelDna.Loader/XlRegistration.cs
+index a596a3a..5945acf 100644
+--- a/Source/ExcelDna.Loader/XlRegistration.cs
++++ b/Source/ExcelDna.Loader/XlRegistration.cs
+@@ -144,7 +144,7 @@ namespace ExcelDna.Loader
+             int index = registeredMethods.Count;
+ #if BROWSER
+             if (OperatingSystem.IsBrowser())
+-                BrowserAddIn.SetProcedure(index, (Delegate)mi.DelegateHandle.Target);
++                BrowserAddIn.SetProcedure(index, (Delegate)mi.DelegateHandle.Target, mi.IsCommand);
+             else
+ #endif
+             XlAddIn.SetJump(index, mi.FunctionPointer);

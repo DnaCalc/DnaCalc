@@ -1424,21 +1424,26 @@ pub(super) fn load_sheet(
                 // Excel writes the element, with nothing in it, for some sheets that were never consolidated.
                 let set = ["function", "startLabels", "leftLabels", "topLabels", "link"];
                 let on = |name: &str| element.attribute(name).is_some_and(|own| matches!(collapsed(own), "1" | "true"));
-                let own = super::Consolidation {
+                let mut own = super::Consolidation {
                     function: element.attribute("function").unwrap_or("sum").to_owned(),
                     top_labels: on("topLabels"),
                     left_labels: on("leftLabels"),
                     start_labels: on("startLabels"),
                     links: on("link"),
+                    areas: Vec::new(),
                 };
                 let mut kept = set.iter().any(|name| element.attribute(name).is_some());
                 while let Some(event) = events.next()? {
                     match event {
-                        XmlEvent::Start(_) => {
+                        XmlEvent::Start(list) if list.name.is(MAIN_NAMESPACE, "dataRefs") => kept = true,
+                        XmlEvent::Start(area) => {
                             kept = true;
+                            let given = |name: &str| area.attribute(name).map(str::to_owned);
+                            let outside = area.attributes.iter().any(|own| !matches!(own.name.local.as_str(), "ref" | "sheet"));
+                            own.areas.push(given("sheet").zip(given("ref")).filter(|_| !outside));
                             events.skip()?;
                         }
-                        XmlEvent::End(_) => break,
+                        XmlEvent::End(name) if name.is(MAIN_NAMESPACE, "dataConsolidate") => break,
                         _ => {}
                     }
                 }

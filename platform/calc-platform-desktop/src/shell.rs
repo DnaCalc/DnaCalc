@@ -15,7 +15,10 @@ use windows_sys::Win32::{
     Foundation::*,
     System::{Com::*, LibraryLoader::GetModuleHandleW},
     UI::{
-        HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
+        HiDpi::{
+            AdjustWindowRectExForDpi, DPI_HOSTING_BEHAVIOR_MIXED, GetDpiForWindow,
+            SetThreadDpiHostingBehavior,
+        },
         Input::KeyboardAndMouse::{EnableWindow, VK_ESCAPE},
         WindowsAndMessaging::*,
     },
@@ -120,7 +123,10 @@ unsafe extern "system" fn chain_window(hwnd: HWND, message: u32, w: WPARAM, l: L
 }
 
 fn size_chain_child(parent: HWND) {
-    let child = unsafe { GetWindow(parent, GW_CHILD) };
+    // The outermost window has the task panes of add-ins as children too, above this one.
+    let named = |name| unsafe { FindWindowExW(parent, std::ptr::null_mut(), name, std::ptr::null()) };
+    let desk = named(windows_sys::core::w!("XLDESK"));
+    let child = if desk.is_null() { named(windows_sys::core::w!("EXCEL7")) } else { desk };
     if !child.is_null()
         && let Some((width, height)) = client_size(parent)
     {
@@ -140,6 +146,14 @@ impl Shell {
         if status < 0 {
             return Err(format!("CoInitializeEx STA: {status:#x}"));
         }
+        // A task pane's window has another scale than this one (task_pane.rs), which its parent must allow.
+        let hosting = unsafe { SetThreadDpiHostingBehavior(DPI_HOSTING_BEHAVIOR_MIXED) };
+        let shell = Self::windows(title);
+        unsafe { SetThreadDpiHostingBehavior(hosting) };
+        shell
+    }
+
+    fn windows(title: &str) -> Result<Self, String> {
         let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
         let mut parent: HWND = std::ptr::null_mut();
         let mut root: HWND = std::ptr::null_mut();
@@ -185,7 +199,7 @@ impl Shell {
                     if parent.is_null() {
                         ROOT_STYLE
                     } else {
-                        WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN
+                        WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS
                     },
                     0,
                     0,
@@ -412,6 +426,9 @@ pub fn client_size(window: HWND) -> Option<(i32, i32)> {
 pub fn pump_pending() {
     let mut message: MSG = unsafe { std::mem::zeroed() };
     while unsafe { PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+        if crate::task_pane::takes(&message) {
+            continue;
+        }
         unsafe {
             TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -436,6 +453,9 @@ pub fn pump_window_messages() -> bool {
             continue;
         }
         escaped |= message.message == WM_KEYDOWN && message.wParam == usize::from(VK_ESCAPE);
+        if crate::task_pane::takes(&message) {
+            continue;
+        }
         unsafe {
             TranslateMessage(&message);
             DispatchMessageW(&message);

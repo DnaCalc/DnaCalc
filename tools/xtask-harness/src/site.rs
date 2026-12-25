@@ -1929,7 +1929,7 @@ mod tests {
         let pane = names("/assets/0123456789abcdef/office-frame.html");
         let policies: Vec<_> = pane.iter().filter(|h| h.starts_with("Content-Security-Policy:")).collect();
         assert_eq!(policies.len(), 1);
-        for part in ["sandbox allow-scripts;", "default-src 'none';", "frame-ancestors 'self'"] {
+        for part in ["sandbox allow-scripts allow-forms;", "default-src 'none';", "frame-ancestors 'self'"] {
             assert!(policies[0].contains(part), "{part}");
         }
         assert!(names("/sample.xlsx").contains(&fresh));

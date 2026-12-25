@@ -1042,7 +1042,7 @@ mod tests {
         writer.committed(&enter(1, 9, 2, at, "5"), stamp(9, 3));
         let plan = only(&current(&store)).unwrap().plan(stamp(2, 0));
         let Step::Commit(batch) = &plan[0].step else { panic!("a commit") };
-        assert_eq!((batch.base, plan[0].after), (Some(Revision(0)), stamp(2, 1)));
+        assert_eq!((batch.base, plan[0].after.model), (Some(Revision(0)), Revision(1)));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

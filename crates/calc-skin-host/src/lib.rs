@@ -78,7 +78,7 @@ pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use own_windows::OwnWindows;
 pub use pace::Pace;
-pub use query::autofit_contents;
+pub use query::{autofit_contents, print_pages};
 pub use macros::{MacroCarrier, RunningProject};
 pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGives, join_functions};
 pub use office_connection::OfficeConnection;

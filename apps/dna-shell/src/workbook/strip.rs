@@ -51,6 +51,8 @@ pub enum StripItem {
     Notice,
     /// The RTD topics the workbook listens to.
     LiveData,
+    /// What the macros of the workbook may do, which opens the Macro security dialog.
+    Macros,
     /// Agent proposals that wait for the person.
     Agent,
     Figures,
@@ -63,7 +65,7 @@ pub enum StripItem {
 }
 
 impl StripItem {
-    pub const ALL: [(Self, &'static str); 18] = [
+    pub const ALL: [(Self, &'static str); 19] = [
         (Self::ApplicationStatus, "application-status"),
         (Self::Mode, "mode"),
         (Self::GroupedSheets, "grouped-sheets"),
@@ -76,6 +78,7 @@ impl StripItem {
         (Self::Clipboard, "clipboard"),
         (Self::Notice, "notice"),
         (Self::LiveData, "live-data"),
+        (Self::Macros, "macros"),
         (Self::Agent, "agent"),
         (Self::Figures, "figures"),
         (Self::SheetView, "sheet-view"),
@@ -120,6 +123,7 @@ impl StripLayout {
                 Item::GroupedSheets,
                 Item::Flags,
                 Item::Calculation,
+                Item::Macros,
                 Item::Location,
                 Item::Difference,
                 Item::HeldEdits,
@@ -407,6 +411,9 @@ fn strip(session: Session, place: Place) -> impl IntoView {
         Event::Pressed { id } if id == AGENT => {
             let _ = session.command("proposal.open");
         }
+        Event::Pressed { id } if id == MACROS => {
+            let _ = session.command(dna_kit::dialogs::macro_security::OPEN);
+        }
         Event::Pressed { id } => status_bar::press(session, &id),
         Event::Changed { value: Value::Number(percent), .. } => status_bar::zoom_to(session, percent),
         _ => {}
@@ -437,6 +444,7 @@ fn strip(session: Session, place: Place) -> impl IntoView {
 }
 
 const AGENT: &str = "agent-state";
+const MACROS: &str = "macro-security";
 
 /// What an item shows, read for as long as the strip has it.
 fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: StripItem) -> Memo<Vec<Part>> {
@@ -495,6 +503,13 @@ fn reader(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: Str
                 })
             })
         }
+        StripItem::Macros => Memo::new(move |_| {
+            let file = session.summary().and_then(|book| book.file_macros).filter(|file| !file.levels.is_empty());
+            let Some(file) = file else { return Vec::new() };
+            let level = file.policy.level();
+            let marks = vec![mark("data-command", dna_kit::dialogs::macro_security::OPEN)];
+            vec![Part { marks, ..Part::button(MACROS, level.meaning(), format!("Macros: {}", level.label())) }]
+        }),
         StripItem::Agent => Memo::new(move |_| {
             let text = match session.summary().map_or(0, |book| book.pending_proposals) {
                 0 => return Vec::new(),

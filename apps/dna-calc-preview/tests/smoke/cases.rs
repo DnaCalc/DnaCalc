@@ -26469,6 +26469,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-dialog]")),
             Action::Click("[data-command='view.board']"),
             Action::Wait(Check::Text("[data-board-lane=New] .dna-board-count", "2")),
+            // The view that comes on stage has the keys, not the page around it.
+            Action::Wait(Check::Focused("[data-dnacalc=board]")),
             Action::Choose("[data-board=total]", "Value"),
             Action::Wait(Check::Text("[data-board-lane=New] [data-board-total]", "15")),
             Action::Click("[data-board-card='2'] h3"),
@@ -26482,6 +26484,14 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-board-lane=Won] [data-board-total]", "60")),
             Action::Click("[data-row=next]"),
             Action::Wait(Check::Value("[data-row-field=Job] input", "Roof")),
+            // A person in the panel, which stays, would keep the keys there.
+            Action::Click("[data-board-card='3'] h3"),
+            Action::Wait(Check::Attr("[data-board-card='3']", "aria-current", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.classic']"),
+            Action::Wait(Check::Focused("[data-dnacalc=grid]")),
+            Action::Click("[data-command='view.board']"),
+            Action::Wait(Check::Focused("[data-dnacalc=board]")),
         ],
         checks: &[
             Check::Text("[data-board-lane=New] .dna-board-count", "1"),
@@ -26964,6 +26974,76 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A1]", "second")),
         ],
         checks: &[Check::Text("[data-cell=A1]", "second")],
+    },
+    // Forms are drawn on canvases, which don't follow the stylesheet: a skin has them drawn again.
+    Case {
+        name: "A skin recolors the ribbon, Quick Access Toolbar, sheet tabs and status bar, and cancelling brings all back",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Js("everything drawn has the page's own colors", r##"(() => {
+                // The most common color of a drawing is its ground.
+                const ground = form => {
+                    const canvas = form.querySelector('canvas');
+                    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+                    const counts = new Map();
+                    for (let at = 0; at < data.length; at += 4) {
+                        const color = `#${[data[at], data[at + 1], data[at + 2]].map(part => part.toString(16).padStart(2, '0')).join('')}`;
+                        counts.set(color, (counts.get(color) ?? 0) + 1);
+                    }
+                    return [...counts].sort((one, other) => other[1] - one[1])[0][0];
+                };
+                const wanted = form => getComputedStyle(form).getPropertyValue('--dna-bg').trim().toLowerCase();
+                window.drawings = () => ['.dna-ribbon-panel', '.dna-book-sheets', '.dna-book-strip', '.dna-quick-access'].map(part =>
+                    document.querySelector(`${part} canvas`).toDataURL()).join();
+                // The title bar and the status bar have a ground of their own, the skin's `chrome`.
+                window.wears = color => {
+                    const forms = [...document.querySelectorAll('.dna-form')].filter(form => form.getClientRects().length);
+                    return forms.length >= 4 && forms.every(form => ground(form) === wanted(form))
+                        && wanted(document.querySelector('.dna-ribbon-panel .dna-form')) === color;
+                };
+                window.ownGround = wanted(document.querySelector('.dna-ribbon-panel .dna-form'));
+                window.ownDrawings = window.drawings();
+                return window.wears(window.ownGround);
+            })()"##)),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Click("[data-node='views.look']"),
+            Action::Into("skin-source", r##"{"schema":"dna.skin/1","id":"cream","name":"Cream","theme":{"base":"cockpit-light","density":"working","overrides":{"bg":"#faf0d8","chrome":"#5a2d0c","paper":"#fffdf6","ink":"#193f49"}}}"##),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Wait(Check::Js("all of it wears the light skin", "window.wears('#faf0d8')")),
+            // A second skin on the same theme, then a dark one.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Click("[data-node='views.look']"),
+            Action::Into("skin-source", r##"{"schema":"dna.skin/1","id":"mint","name":"Mint","theme":{"base":"cockpit-light","density":"working","overrides":{"bg":"#d8f0e0","chrome":"#0c4a2d","paper":"#f4fff8","ink":"#193f49"}}}"##),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Wait(Check::Js("all of it wears the second skin", "window.wears('#d8f0e0')")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Click("[data-node='views.look']"),
+            Action::Into("skin-source", r##"{"schema":"dna.skin/1","id":"night","name":"Night","theme":{"base":"cockpit-dark","density":"working","overrides":{"bg":"#09161f","chrome":"#0b1e2a","paper":"#102531","ink":"#e4f1f5"}}}"##),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Wait(Check::Js("all of it wears the dark skin", "window.wears('#09161f')")),
+            Action::Click("[data-command='studio.discard']"),
+            Action::Wait(Check::Js("all of it is as it was", "window.wears(window.ownGround) && window.drawings() === window.ownDrawings")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Click("[data-node='views.look']"),
+            Action::Into("skin-source", r##"{"schema":"dna.skin/1","id":"night","name":"Night","theme":{"base":"cockpit-dark","density":"working","overrides":{"bg":"#09161f","chrome":"#0b1e2a","paper":"#102531","ink":"#e4f1f5"}}}"##),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='studio.keep-me']"),
+            Action::Wait(Check::Absent("skin-try-on")),
+            Action::Wait(Check::Js("the kept skin stays on all of it", "window.wears('#09161f')")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Click("[data-node='views.look']"),
+            Action::Click("[data-command='studio.clear-personal-skin']"),
+            Action::Wait(Check::Js("without it all of it is as it was", "window.wears(window.ownGround) && window.drawings() === window.ownDrawings")),
+        ],
+        checks: &[
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
     },
     Case {
         name: "File, New and Open put workbooks beside the others, Close goes back, and a reload brings every one back",
@@ -31661,5 +31741,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("report-box", 697),
     dialog_single_case("slicers", 698),
     dialog_single_case("switch-windows", 699),
-    dialog_single_case("workbooks-beside", 700),
+    dialog_single_case("skin-on-canvases", 700),
+    dialog_single_case("workbooks-beside", 701),
 ];

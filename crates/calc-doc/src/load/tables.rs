@@ -22,17 +22,27 @@ fn count(events: &Events<'_>, value: Option<&str>, absent: u32) -> Result<u32, L
 }
 
 /// The defined name of the area that the query of the table `part` fills: the query's own, with `_` for each space
-/// (MS-OI29500 2.1.826); empty where the file has no query that can
+/// (MS-OI29500 2.1.826), and the ids of the table's columns that it fills; empty where the file has no query that can
 /// be read.
-fn query_range_name(package: &Package, part: &str) -> Result<String, LoadError> {
+fn query_range(package: &Package, part: &str) -> Result<(String, Vec<u32>), LoadError> {
     let query = package.relationships_of(Some(part)).and_then(|related| {
         related.items().iter().find(|item| item.kind.ends_with("/queryTable") && item.mode == TargetMode::Internal)?.resolved.clone()
     });
-    let Some(query) = query.filter(|query| package.part(query).is_some()) else { return Ok(String::new()) };
+    let Some(query) = query.filter(|query| package.part(query).is_some()) else { return Ok(Default::default()) };
     let xml = read_xml(package, &query)?;
     let mut events = Events::new(&xml);
     let root = events.root(MAIN_NAMESPACE, "queryTable", "the document element is not a SpreadsheetML query table")?;
-    Ok(root.attribute("name").unwrap_or_default().replace(' ', "_"))
+    let name = root.attribute("name").unwrap_or_default().replace(' ', "_");
+    let mut bound = Vec::new();
+    while let Some(event) = events.next()? {
+        if let XmlEvent::Start(field) = event
+            && field.name.is(MAIN_NAMESPACE, "queryTableField")
+            && !matches!(field.attribute("dataBound"), Some("0" | "false"))
+        {
+            bound.extend(field.attribute("tableColumnId").and_then(|id| id.parse::<u32>().ok()));
+        }
+    }
+    Ok((name, bound))
 }
 
 fn read_table(
@@ -76,7 +86,10 @@ fn read_table(
     let mut sorted = Vec::new();
     let mut manual = None;
     let source = match root.attribute("tableType") {
-        Some("queryTable") => Some(TableSource::Query { range_name: query_range_name(package, part).unwrap_or_default() }),
+        Some("queryTable") => {
+            let (range_name, bound) = query_range(package, part).unwrap_or_default();
+            Some(TableSource::Query { range_name, bound })
+        }
         Some("xml") => Some(TableSource::Xml),
         _ => None,
     };

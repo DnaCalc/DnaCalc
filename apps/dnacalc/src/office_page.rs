@@ -217,7 +217,7 @@ impl OfficePage {
         };
         let source = format!("{origin}{}", route.prefix);
         let policy = format!(
-            "sandbox allow-scripts; default-src 'none'; script-src {source} 'unsafe-inline'; \
+            "sandbox allow-scripts allow-forms; default-src 'none'; script-src {source} 'unsafe-inline'; \
              style-src {source} 'unsafe-inline'; img-src {source} data:; font-src {source}; \
              connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors {origin}"
         );

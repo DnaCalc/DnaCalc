@@ -30,6 +30,8 @@ pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod focus_cell;
 pub mod form_panes;
+mod pane_place;
+mod pane_web;
 pub mod formula_bar;
 pub mod live_tree;
 mod functions;

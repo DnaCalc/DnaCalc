@@ -18,6 +18,7 @@ portability = "native-only"
 calc-chart-render = { path = "../../crates/calc-chart-render" }
 calc-glyphs = { path = "../../crates/calc-glyphs" }
 calc-grid-draw = { path = "../../crates/calc-grid-draw" }
+calc-page-export = { path = "../../crates/calc-page-export" }
 calc-host = { path = "../../crates/calc-host" }
 calc-addin-host = { path = "../../crates/calc-addin-host" }
 calc-func = { path = "../../crates/calc-func" }

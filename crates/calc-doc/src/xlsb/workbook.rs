@@ -167,9 +167,8 @@ pub(crate) fn read(
                     book.function_groups = Some((c.u8("BrtBeginFnGroup")?, Vec::new()));
                 }
                 BRT_FN_GROUP => {
-                    let Some((built_in, groups)) = book.function_groups.as_mut() else {
-                        return Err(Malformed("BrtFnGroup without BrtBeginFnGroup".to_owned()));
-                    };
+                    // Some files have the groups without the record that begins them: Excel has 16 of its own.
+                    let (built_in, groups) = book.function_groups.get_or_insert_with(|| (16, Vec::new()));
                     if usize::from(*built_in) + groups.len() >= 255 {
                         return Err(Malformed("more than 255 function categories".to_owned()));
                     }
@@ -559,6 +558,18 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
         x.empty("sheet", &attributes);
     }
     x.close("sheets");
+    if let Some((built_in, groups)) = &book.function_groups {
+        let attributes = [("builtInGroupCount", built_in.to_string())];
+        if groups.is_empty() {
+            x.empty("functionGroups", &attributes);
+        } else {
+            x.open("functionGroups", &attributes);
+            for name in groups {
+                x.empty("functionGroup", &[("name", name.clone())]);
+            }
+            x.close("functionGroups");
+        }
+    }
     let externals: Vec<&String> = book
         .links
         .iter()
@@ -612,6 +623,8 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
                 Ok(text) => text,
                 Err(_) => return Err(refusal(part, "a defined name holding a PtgExp")),
             };
+            #[cfg(test)]
+            super::encode::tests::observe(super::encode::Form::Name, &text, &name.rgce, &name.rgcb, &context);
             let mut attributes = vec![("name", name.full_name())];
             if let Some(comment) = &name.comment {
                 attributes.push(("comment", comment.clone()));
@@ -660,18 +673,6 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
         }
         x.close("definedNames");
     }
-    if let Some((built_in, groups)) = &book.function_groups {
-        let attributes = [("builtInGroupCount", built_in.to_string())];
-        if groups.is_empty() {
-            x.empty("functionGroups", &attributes);
-        } else {
-            x.open("functionGroups", &attributes);
-            for name in groups {
-                x.empty("functionGroup", &[("name", name.clone())]);
-            }
-            x.close("functionGroups");
-        }
-    }
     if let Some((id, mode, count, delta, threads, flags)) = book.calculation {
         let mut attributes = vec![("calcId", id.to_string())];
         match mode {
@@ -696,6 +697,9 @@ pub(crate) fn write(book: &Book, shared: &Shared) -> Result<Vec<u8>, OpenError> 
         }
         if flags & 0x08 == 0 {
             attributes.push(("fullPrecision", "0".to_owned()));
+        }
+        if flags & 0x10 != 0 {
+            attributes.push(("calcCompleted", "0".to_owned()));
         }
         if flags & 0x20 == 0 {
             attributes.push(("calcOnSave", "0".to_owned()));

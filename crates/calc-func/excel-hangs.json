@@ -30,7 +30,7 @@
      "date": "2026-12-24",
      "excel": "16.0.20625.20232",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
-     "note": "the right rows each time, about 80 times",
+     "note": "the right rows each time",
      "outcome": "answered",
      "seconds": 0.5
     },
@@ -40,6 +40,28 @@
      "how": "a program of our own, without the service",
      "note": "Excel ended in two runs of two, after giving right answers",
      "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "note": "the right rows each time"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a program of our own, without the service",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "excel-ended",
+     "note": "Excel ended in three runs of three, after right answers. A run of a simpler formula on the same cells also lost its Excel, without a record from Windows, so the cause may not be UNIQUE alone"
     }
    ],
    "status": "preliminary",
@@ -83,6 +105,28 @@
      "how": "a program of our own, without the service",
      "note": "Excel ended in four runs of four, while two simpler formulas on the same cells never failed",
      "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "excel-ended",
+     "note": "in three runs of four, each time after right answers"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a program of our own, without the service",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "excel-ended",
+     "note": "Excel ended in five runs of five, while simpler formulas on the same cells never failed"
     }
    ],
    "status": "repeated",
@@ -177,6 +221,29 @@
      "limit_seconds": 300,
      "note": "one core busy, and the window did not respond",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message, and the window did not respond; Esc did not stop it. Typed twice, with the cells read from a workbook that a program wrote",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -233,9 +300,32 @@
      "date": "2026-12-24",
      "excel": "16.0.20625.20232",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
      "note": "one core busy; the window still answered, but the Esc key had no effect",
-     "outcome": "no-answer",
-     "limit_seconds": 300
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -248,7 +338,7 @@
    ],
    "avoid": "Test the mean first: IF(mean>=0,POISSON.DIST(...),NA()).",
    "bead": "dc-4pn60",
-   "formula": "=POISSON.DIST(230,-9007199254740992,TRUE)",
+   "formula": "=POISSON.DIST(230,-2^53,TRUE)",
    "functions": [
     "POISSON",
     "POISSON.DIST"
@@ -274,6 +364,31 @@
      "how": "typing it into a plain Excel, in safe mode without add-ins",
      "limit_seconds": 300,
      "note": "one core busy",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "asked with the mean written as -9007199254740992. Excel reads 15 digits of a number, so this is -9007199254740990 and not -2^53",
+     "outcome": "answered",
+     "seconds": 0.0092617,
+     "value": "error:Num"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy, and the window stopped responding after Esc",
      "outcome": "no-answer"
     }
    ],
@@ -303,7 +418,7 @@
    "id": "poisson-huge-count",
    "ours": "error:Num",
    "outcome": "no-answer",
-   "pattern": "The cumulative form with x of 1E+307 or more. Met in two Excel versions, a month apart.",
+   "pattern": "The cumulative form with x of 1E+307 or more. Met in three Excel versions.",
    "readings": [
     {
      "date": "2026-11-22",
@@ -318,6 +433,29 @@
      "how": "service, alone",
      "limit_seconds": 20,
      "note": "the call shown, twice: x is the largest number and D1 is -30, which counts as TRUE",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it. The cells come from a workbook that a program wrote",
      "outcome": "no-answer"
     }
    ],
@@ -374,6 +512,29 @@
      "limit_seconds": 300,
      "note": "one core busy",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -411,6 +572,29 @@
      "limit_seconds": 20,
      "note": "142 of 804 questions with a huge second shape stayed without an answer; the two overflow tests above tell all 142 from the others",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -428,9 +612,9 @@
    ],
    "guard": "tools/xtask-harness/src/fuzz/known.rs",
    "id": "permut-many-factors",
-   "likely_cause": "One multiplication for each of a billion factors, going on after the product has passed the largest number. If so, it does end, after some minutes.",
+   "likely_cause": "One multiplication for each of a billion factors, going on after the product has passed the largest number. It gave nothing in 120 s on 11 December and #NUM! in 6.2 s on 25 December, on a newer Excel. We do not know whether Excel changed or something disturbed the first run.",
    "ours": "error:Num",
-   "outcome": "no-answer",
+   "outcome": "slow",
    "pattern": "number_chosen of hundreds of millions or more.",
    "readings": [
     {
@@ -439,6 +623,18 @@
      "how": "service, alone",
      "limit_seconds": 120,
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 6.2433446,
+     "value": "error:Num"
     }
    ],
    "status": "repeated",
@@ -469,6 +665,29 @@
      "limit_seconds": 120,
      "note": "this call and VDB(0.000296,1E-135,1.2E+240,1.2E-11,1.2E+23)",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -497,6 +716,29 @@
      "how": "service, alone",
      "limit_seconds": 120,
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -514,7 +756,7 @@
    ],
    "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
    "id": "hypgeom-dist-long-sum",
-   "likely_cause": "Probably one term for each of 500 million successes, which would end after some minutes. Not measured.",
+   "likely_cause": "Probably one term for each of 500 million successes. The formula shown took 32 s.",
    "ours": "0x3fdfffb52b1cf476",
    "outcome": "slow",
    "pattern": "The cumulative form with a population of two billion and 500 million successes.",
@@ -526,9 +768,21 @@
      "limit_seconds": 20,
      "note": "twice",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 31.695875,
+     "value": "0x3fdfffb52b1cf476"
     }
    ],
-   "status": "preliminary",
+   "status": "repeated",
    "title": "half a billion successes"
   },
   {
@@ -546,8 +800,8 @@
    "id": "munit-large",
    "likely_cause": "Every cell of the n by n matrix is made.",
    "ours": "0x409f400000000000",
-   "outcome": "slow",
-   "pattern": "The time grows with the square of the size: 1.35 s for 1000, 3.75 s for 1500 and more than 5 s for 1750. The larger sizes take gigabytes of memory.",
+   "outcome": "quick-when-repeated",
+   "pattern": "In early December the time grew with the square of the size: 1.35 s for 1000, 3.75 s for 1500 and more than 5 s for 1750. On 25 December, on a newer Excel, 2000 took 0.3 s. We do not know whether Excel changed or something slowed the first runs.",
    "readings": [
     {
      "date": "2026-12-01",
@@ -556,9 +810,21 @@
      "limit_seconds": 5,
      "note": "1750, 2000 and, for one value, 8000",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 0.3241117,
+     "value": "0x409f400000000000"
     }
    ],
-   "status": "repeated",
+   "status": "preliminary",
    "title": "a size above 1,000 or so"
   },
   {
@@ -574,7 +840,7 @@
    "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
    "id": "minverse-whole-sheet",
    "ours": "error:Value",
-   "outcome": "slow",
+   "outcome": "not-a-hang",
    "pattern": "The inverse of a whole sheet, 17 billion cells. The formula also lies in its own argument, as it was asked.",
    "readings": [
     {
@@ -584,10 +850,21 @@
      "limit_seconds": 20,
      "note": "twice",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "not-calculated"
     }
    ],
-   "status": "preliminary",
-   "title": "the inverse of a whole sheet"
+   "status": "repeated",
+   "title": "the inverse of a whole sheet",
+   "likely_cause": "Excel gives up at once and leaves the cell marked as not calculated, as with an array too large to make. Our service waited for the mark to go away."
   },
   {
    "answers_nearby": [
@@ -612,6 +889,16 @@
      "excel": "16.0.20625",
      "how": "session host",
      "note": "about 2 ms",
+     "outcome": "not-calculated"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
      "outcome": "not-calculated"
     }
    ],
@@ -654,6 +941,17 @@
      "how": "typing it into a plain Excel, in safe mode without add-ins",
      "note": "ended 11.5 s after Enter with the same fault raised in an Office library; Excel started itself again and ended in the same place 16 s later",
      "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "excel-ended",
+     "note": "two runs of two, with the same fault raised in an Office library"
     }
    ],
    "status": "repeated",
@@ -687,6 +985,17 @@
      "how": "typing it into a plain Excel, in safe mode without add-ins",
      "note": "ended within 6 s with the same integer division by zero",
      "outcome": "excel-ended"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "excel-ended",
+     "note": "two runs of two, with the same integer division by zero"
     }
    ],
    "status": "repeated",
@@ -705,10 +1014,10 @@
    ],
    "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
    "id": "forecast-ets-far-future",
-   "likely_cause": "One step for every month up to the target, about 95,000 of them for the year 9999. How long that takes has not been measured; for a target near 1E+308 it would not end.",
+   "likely_cause": "Excel seems to step month by month up to the target. That alone doesn't explain it: the year 9999 is only about 95,000 months away, too few for five minutes.",
    "ours": "0x40fed5124e1c0790",
-   "outcome": "slow",
-   "pattern": "A target thousands of years past the end of a timeline of months. Targets from 2958465 (31 December 9999) to 3500000 all ran past the limit, and so did a target cell that holds a result past the largest number, such as =ROUND(8E+307*2,-308).",
+   "outcome": "no-answer",
+   "pattern": "A target thousands of years past the end of a timeline of months. Targets from 2958465 (31 December 9999) to 3500000 all ran past the limit, the first of them past 300 s, and so did a target cell that holds a result past the largest number, such as =ROUND(8E+307*2,-308).",
    "readings": [
     {
      "date": "2026-12-19",
@@ -724,6 +1033,29 @@
      "how": "service, alone",
      "limit_seconds": 20,
      "note": "the timeline shown, with targets past the largest number",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
      "outcome": "no-answer"
     }
    ],
@@ -742,9 +1074,9 @@
     "RANDARRAY"
    ],
    "id": "randarray-tiny-range",
-   "likely_cause": "Perhaps it draws again until a number falls between the two, which never happens. The limit between ranges that answer and ranges that do not has not been measured.",
+   "likely_cause": "Excel gives up at once with a message that it ran out of resources, and leaves the cell marked as not calculated. A program that waits for the mark or behind the message sees no answer. Why Excel gives up here is not known; perhaps it cannot find a number between the two.",
    "ours": "0x014a100edbe64ebc",
-   "outcome": "no-answer",
+   "outcome": "not-a-hang",
    "pattern": "Decimal random numbers with min and max closer together than about 1E-301, for example 0 and 2^-1000, or 0 and the smallest number a formula can calculate.",
    "readings": [
     {
@@ -764,15 +1096,28 @@
      "outcome": "no-answer"
     },
     {
-     "date": "2026-12-24",
-     "excel": "16.0.20625.20232",
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "not-calculated"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
-     "outcome": "answered",
-     "seconds": 0.3,
-     "note": "one run"
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "Excel shows a message at once: \"Excel ran out of resources while attempting to calculate one or more formulas. As a result, these formulas cannot be evaluated.\" A message came in 4 of 4 runs; its text was read in one",
+     "outcome": "not-calculated"
     }
    ],
-   "status": "preliminary",
+   "status": "repeated",
    "title": "min and max almost equal"
   },
   {
@@ -788,9 +1133,9 @@
    ],
    "guard": "tools/xtask-harness/cell-context/slow-formulas.txt",
    "id": "amorlinc-tiny-rate",
-   "likely_cause": "One step for each period.",
+   "likely_cause": "One step for each period: 2^32 of them took 63 s. By that measure 2E+19 periods would take thousands of years.",
    "ours": "0x40f86a0000000000",
-   "outcome": "no-answer",
+   "outcome": "slow",
    "pattern": "A period of 2^32 or more with a rate near 0. Also with periods of 2E+19 and 1E+20.",
    "readings": [
     {
@@ -807,6 +1152,18 @@
      "limit_seconds": 20,
      "note": "two formulas",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 62.54768,
+     "value": "0x40f86a0000000000"
     }
    ],
    "status": "repeated",
@@ -835,6 +1192,29 @@
      "limit_seconds": 20,
      "note": "twice; also (6.87E+307,8.5E+307,0.2026,TRUE)",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -851,10 +1231,10 @@
     "BESSELJ"
    ],
    "id": "besselj-huge-order",
-   "likely_cause": "One step for each order up to n. Where the time passes a few seconds, and whether it ends, has not been measured.",
+   "likely_cause": "One step for each order up to n.",
    "ours": "0x0000000000000000",
-   "outcome": "slow",
-   "pattern": "An order n of 10 million. x can be small, ordinary or as near to 0 as a number gets. Asked again and again over two weeks with the same outcome.",
+   "outcome": "quick-when-repeated",
+   "pattern": "An order n of 10 million. In early December no answer came in 5 s, for x small, ordinary or as near to 0 as a number gets. On 25 December, on a newer Excel, the formula shown took 0.4 s. We do not know whether Excel changed or something slowed the first runs.",
    "readings": [
     {
      "date": "2026-12-01",
@@ -870,9 +1250,21 @@
      "limit_seconds": 5,
      "note": "x of 2 and of 1E-300",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 0.4074136,
+     "value": "0x0000000000000000"
     }
    ],
-   "status": "repeated",
+   "status": "preliminary",
    "title": "an order of 10 million"
   },
   {
@@ -887,7 +1279,7 @@
     "COMBINA"
    ],
    "id": "combin-a-billion",
-   "likely_cause": "One multiplication for each number chosen, as with PERMUT. If so, it does end.",
+   "likely_cause": "One multiplication for each number chosen, as with PERMUT. The formula shown took 17 s.",
    "ours": "error:Num",
    "outcome": "slow",
    "pattern": "Hundreds of millions chosen from a larger number, for example 445 million from 1.9 billion, and COMBINA(536870912,536870912).",
@@ -907,6 +1299,18 @@
      "limit_seconds": 20,
      "note": "eight COMBIN and COMBINA questions",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 16.8624058,
+     "value": "error:Num"
     }
    ],
    "status": "repeated",
@@ -923,7 +1327,7 @@
     "ODDFYIELD"
    ],
    "id": "oddfyield-far-dates",
-   "likely_cause": "The yield is searched for, and each trial adds up every coupon.",
+   "likely_cause": "The yield is searched for, and each trial adds up every coupon. The formula shown took 5.7 s when it was asked last.",
    "ours": "0xbf479230a31b4e6e",
    "outcome": "slow",
    "pattern": "A maturity or first coupon thousands of years after the issue date, with quarterly or half-yearly coupons.",
@@ -942,6 +1346,18 @@
      "how": "service, alone",
      "limit_seconds": 20,
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 5.6551438,
+     "value": "0xbf479230a31b4e6e"
     }
    ],
    "status": "repeated",
@@ -959,7 +1375,7 @@
     "EXPAND"
    ],
    "id": "array-of-a-whole-sheet",
-   "likely_cause": "The time and memory for the cells. How much of each has not been measured.",
+   "likely_cause": "The time and memory for the cells. SEQUENCE(10000,10000) was there in less than a minute and took at least 4.9 GB of memory. The larger ones have not been measured.",
    "ours": "fault:NotModeled:Evaluation(Function(NotImplemented { id: FunctionId(310.1), argument: None }))",
    "outcome": "slow",
    "pattern": "An array of about 100 million cells or more that Excel can still make.",
@@ -971,6 +1387,18 @@
      "limit_seconds": 5,
      "note": "the update of Excel is not on record; SEQUENCE and EXPAND from 100 million to 17 billion cells",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "the array was there when the sheet was read, less than a minute after Enter; the time was not measured. Excel was at 4.9 GB of memory after 6 seconds. The first cell shows 1",
+     "outcome": "answered",
+     "value": "0x3ff0000000000000"
     }
    ],
    "status": "repeated",

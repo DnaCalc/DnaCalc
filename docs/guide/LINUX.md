@@ -69,8 +69,8 @@ none runs until you choose how much it may do. That setting is **macro security*
 | **Guarded** | Read and change the workbook, show forms and messages. They don't reach your files, other programs, settings or the network |
 | **Unguarded** | All that you may do on this computer, as macros in Excel |
 
-Start with Guarded: most macros need no more. In the app the bar above the cells has a button for each level, and the app remembers your choice for that
-file. **View**, **Macros** has the default, for workbooks and add-ins you have not decided about. For one run only, name a level on the command line, as `--macros guarded` above:
+Start with Guarded: most macros need no more. In the app a line above the cells offers **Run Guarded**, and the app remembers your choice for that
+file. The **Macro security** window (Alt+Q, type `macro security`) has all levels, and the default for workbooks and add-ins you have not decided about. For one run only, name a level on the command line, as `--macros guarded` above:
 it then holds for everything in that run. Linux does not mark files from the internet, so the app cannot tell them from your own.
 [Macros in DNA Calc](../user/macros.md) says in full what each level allows.
 
@@ -86,7 +86,7 @@ VBA that needs Windows itself does not run: `CreateObject` of a program such as 
 of a form.
 
 A macro on Linux finds files under their own paths, such as `/home/ann/book.xlsm`. Many macros were written for Windows and expect
-`C:\` or call a function of Windows. For those, turn on **Windows compatibility**: a check box in the bar above the cells, or
+`C:\` or call a function of Windows. For those, turn on **Windows compatibility**: a check box in the **Macro security** window, or
 `--windows-compatibility` on the command line. DNA Calc then shows the macro Windows paths and stands in for about 60 functions of Windows.
 It gives the macro no extra rights. [Windows compatibility](../user/macros.md#windows-compatibility) says what differs, and when to leave it off.
 
@@ -99,7 +99,7 @@ An add-in brings a workbook more functions, buttons and panels. Whether yours lo
 | VBA add-in: `.xlam`, `.xla` | loads as it is | Guarded, or Unguarded if you choose it for this add-in |
 | Office Add-in, in JavaScript: a `.zip`, or `manifest.xml` beside its files | loads as it is | Guarded |
 | `.xll` made for Windows, in C, C++, C# with Excel-DNA, or Python with xlOil | does not load. Build it again for Linux from its source, and it does: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) | Unguarded: it is a program with all your rights, so the app asks you before it loads it |
-| COM add-in | does not load, and will not: it needs Windows | |
+| COM add-in | one made with .NET can be tried with [Windows compatibility](../user/add-ins.md#windows-compatibility). The others need Windows | Unguarded |
 
 [Add-ins in DNA Calc](../user/add-ins.md) helps you find out which kind you have. `dnacalc` takes the same files with `--addin`.
 
@@ -180,7 +180,7 @@ It describes version 0.2.0.
 | VBA add-ins (`.xlam`) | their functions work. Their ribbon buttons do not appear |
 | Office Add-ins | functions (also streaming ones and ones that answer later), task panes and ribbon buttons work. The buttons stand on the tab, group and menu that the manifest names, with its pictures. Dialogs (`displayDialogAsync`) and signing in do not work |
 | Add-ins in C, C#, Python built for Linux | functions, commands, ribbon buttons, panes (not in Python) and events work, such as those of opening, saving, closing and printing a workbook. In full: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) |
-| Windows `.xll` files, COM add-ins, `CreateObject` of Windows programs | do not work |
+| Windows `.xll` files made with C or C++, COM add-ins not made with .NET, `CreateObject` of Windows programs | do not work |
 | References of VBA to another project, such as Solver | the other macros of the workbook run. One that calls Solver stops with an error |
 | Your own agent in the open workbook | works |
 | Wayland | runs under XWayland or natively, as GTK chooses. Tried on X11, and on the Sway compositor for Omarchy |

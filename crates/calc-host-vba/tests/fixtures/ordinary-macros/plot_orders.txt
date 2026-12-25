@@ -1,0 +1,57 @@
+# po_last_first | Total1 Qty2 Rate3 /=SERIES(Data!$D$1,Data!$A$2:$A$6,Data!$D$2:$D$6,1)/=SERIES(Data!$B$1,Data!$A$2:$A$6,Data!$B$2:$B$6,2)
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(3).PlotOrder = 1: For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next: r = r & "/" & c.SeriesCollection(1).Formula & "/" & c.SeriesCollection(2).Formula
+r = Trim(r)
+# po_first_last | Rate1 Total2 Qty3
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(1).PlotOrder = 3: For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+r = Trim(r)
+# po_held | Total/1
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim h: Set h = c.SeriesCollection(3): h.PlotOrder = 1: r = h.Name & "/" & h.PlotOrder
+r = Trim(r)
+# po_colours | 826015 3271E9 246B19 |246B19 826015 3271E9
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: For Each s In c.SeriesCollection: r = r & Hex(s.Format.Fill.ForeColor.RGB) & " ": Next: c.SeriesCollection(3).PlotOrder = 1: r = r & "|": For Each s In c.SeriesCollection: r = r & Hex(s.Format.Fill.ForeColor.RGB) & " ": Next
+r = Trim(r)
+# po_same | Qty1 Rate2 Total3
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(2).PlotOrder = 2: For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+r = Trim(r)
+# po_zero | error 1004 Parameter not valid
+On Error GoTo E
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(2).PlotOrder = 0: For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+Exit Function
+E: r = "error " & Err.Number & " " & Err.Description
+# po_too_far | error 1004 Parameter not valid
+On Error GoTo E
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(1).PlotOrder = 9: For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+Exit Function
+E: r = "error " & Err.Number & " " & Err.Description
+# po_formula | Total1 Qty2 Rate3
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(3).Formula = "=SERIES(Data!$D$1,Data!$A$2:$A$6,Data!$D$2:$D$6,1)": For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+r = Trim(r)
+# po_formula_far | Rate1 Total2 Qty3
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(1).Formula = "=SERIES(Data!$B$1,Data!$A$2:$A$6,Data!$B$2:$B$6,9)": For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+r = Trim(r)
+# po_groups | Qty1 Rate2 Total1 |Rate1 Qty2 Total1 |=SERIES(Data!$D$1,Data!$A$2:$A$6,Data!$D$2:$D$6,3)
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(3).ChartType = 4: For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next: r = r & "|": c.SeriesCollection(1).PlotOrder = 2: For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next: r = r & "|" & c.SeriesCollection(3).Formula
+r = Trim(r)
+# po_groups_line | Qty1 Rate2 Total1
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(3).ChartType = 4: c.SeriesCollection(3).PlotOrder = 1: For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+r = Trim(r)
+# po_groups_far | error 1004 Parameter not valid
+On Error GoTo E
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.SeriesCollection(3).ChartType = 4: c.SeriesCollection(1).PlotOrder = 3: For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+Exit Function
+E: r = "error " & Err.Number & " " & Err.Description
+# po_filtered | Total1 Qty2 Rate0
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): Dim s: c.FullSeriesCollection(2).IsFiltered = True: c.SeriesCollection(2).PlotOrder = 1: For Each s In c.FullSeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+r = Trim(r)
+# formula_far_in_groups | Rate1 Qty2 Total1
+Dim c As Object, s: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): c.SeriesCollection(3).ChartType = 4: c.SeriesCollection(1).Formula = "=SERIES(Data!$B$1,Data!$A$2:$A$6,Data!$B$2:$B$6,2)": For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+r = Trim(r)
+# saved_twice | Total1 Qty2 Rate3 |Qty1 Total2 Rate3 |=SERIES(Data!$D$1,Data!$A$2:$A$6,Data!$D$2:$D$6,2)|True
+Dim c As Object, s, b As Workbook, p, k: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:D6"): c.SeriesCollection(3).PlotOrder = 1
+k = c.SeriesCollection(1).Format.Fill.ForeColor.RGB: p = ThisWorkbook.Path & "\dna_ordered.xlsx": Application.DisplayAlerts = False: ActiveSheet.Copy: Set b = ActiveWorkbook: b.SaveAs p, 51: b.Close False
+Set b = Workbooks.Open(p): Set c = b.Worksheets(1).ChartObjects(1).Chart
+For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+c.SeriesCollection(1).PlotOrder = 2: b.Save: b.Close False
+Set b = Workbooks.Open(p): Set c = b.Worksheets(1).ChartObjects(1).Chart: r = r & "|"
+For Each s In c.SeriesCollection: r = r & s.Name & s.PlotOrder & " ": Next
+r = r & "|" & c.SeriesCollection(2).Formula & "|" & (c.SeriesCollection(2).Format.Fill.ForeColor.RGB = k): b.Close False

@@ -4,10 +4,11 @@ use calc_skin::ViewId;
 use calc_skin::query::{self, Census};
 use dna_kit::session::CLOSE_COMPANION;
 use dna_kit::{Fit, Live, Session, Slot, Watch};
+use dna_skin_runtime::definition::Look;
 use leptos::prelude::*;
 
 use super::studio::Studio;
-use super::{arrangement, command_button, strip};
+use super::{arrangement, command_button, landing, strip};
 
 /// The view in one slot, drawn again when another view takes the slot or its document changes.
 fn mounted(session: Session, slot: Slot, census: Watch<query::CensusOf>) -> impl Fn() -> AnyView {
@@ -55,16 +56,25 @@ fn mounted(session: Session, slot: Slot, census: Watch<query::CensusOf>) -> impl
     }
 }
 
+/// Puts the colors of a view's own look on an element, else those of the skin, and has what is drawn with them drawn
+/// again. The declarations are validated and go through CSSOM under the workbook's CSP.
+pub(super) fn wear(node: NodeRef<leptos::html::Div>, look: Memo<Option<Look>>, studio: Studio) {
+    Effect::new(move |before: Option<String>| {
+        let Some(node) = node.get() else { return String::new() };
+        let style = look.get().map(|look| look.style).or_else(|| studio.style()).unwrap_or_default();
+        if before.unwrap_or_default() != style {
+            leptos::web_sys::HtmlElement::style(&node).set_css_text(&style);
+            dna_forms::look_changed();
+        }
+        style
+    });
+}
+
 /// Holds one view with its own look, and gives it the input when a person presses in it or moves into it.
 fn frame(session: Session, studio: Studio, slot: Slot, body: impl IntoView) -> impl IntoView {
     let node = NodeRef::<leptos::html::Div>::new();
     let look = Memo::new(move |_| session.staged(slot).and_then(|view| session.view_look(&view)));
-    Effect::new(move |_| {
-        if let Some(node) = node.get() {
-            let style = look.get().map(|look| look.style).or_else(|| studio.style()).unwrap_or_default();
-            leptos::web_sys::HtmlElement::style(&node).set_css_text(&style);
-        }
-    });
+    wear(node, look, studio);
     let take = move || session.take_focus(slot);
     view! {
         <div class="dna-book-mount" node_ref=node
@@ -73,7 +83,10 @@ fn frame(session: Session, studio: Studio, slot: Slot, body: impl IntoView) -> i
             data-dna-theme=move || look.get().map(|look| look.base).or_else(|| studio.theme())
             data-dna-density=move || look.get().map(|look| look.density).or_else(|| studio.density())
             on:pointerdown:capture=move |_| take()
-            on:focusin=move |_| take()>
+            on:focusin=move |event| {
+                take();
+                landing::note(session, slot, &event);
+            }>
             {body}
         </div>
     }

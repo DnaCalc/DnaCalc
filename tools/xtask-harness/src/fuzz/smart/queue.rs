@@ -36,10 +36,6 @@ pub fn read_order(root: &Path) -> Result<BTreeMap<String, Known>, String> {
         .collect())
 }
 
-/// Functions that get little time for now and whose differences stay in the run's folder: they come up again in full
-/// with the next Excel build.
-pub const LATER: &[&str] = &["TEXT"];
-
 /// One visit in so many goes to the function that has waited longest, so that none is left out.
 pub const LONGEST: u64 = 4;
 
@@ -110,8 +106,7 @@ pub fn order(
             let changed = visited.is_some_and(|v| v.code != format!("{:016x}", hash64(source(&mine.source).as_bytes())));
             let hours = visited.map(|v| hours_between(&v.at, now));
             let yields = yields.get(function.as_str()).copied().unwrap_or(1.0);
-            let share = if LATER.contains(&function.as_str()) { 0.05 } else { 1.0 };
-            (share * yields * worth(mine, hours, changed, news.map(|v| v.findings).sum(), visited), function)
+            (yields * worth(mine, hours, changed, news.map(|v| v.findings).sum(), visited), function)
         })
         .collect();
     out.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)));
@@ -121,7 +116,7 @@ pub fn order(
 /// The function visited longest ago, or never.
 pub fn longest<'a>(all: &'a [String], visits: &[Visit]) -> Option<&'a String> {
     let last: BTreeMap<&str, &str> = visits.iter().map(|visit| (visit.function.as_str(), visit.at.as_str())).collect();
-    all.iter().filter(|function| !LATER.contains(&function.as_str())).min_by_key(|function| last.get(function.as_str()).copied().unwrap_or_default())
+    all.iter().min_by_key(|function| last.get(function.as_str()).copied().unwrap_or_default())
 }
 
 /// How long a function whose visit got no answer from Excel is left alone: the others come first.
@@ -173,14 +168,13 @@ mod tests {
         let visits = [
             visit("ERF", &day(23), 900, "numerics"), visit("PHI", &day(22), 300, "numerics"),
             visit("CODE", &day(23), 5, "text"), visit("CHAR", &day(23), 300, "text"),
-            visit("TEXT", &day(21), 900, "text"),
         ];
         let rates = yields(&visits);
         assert!(rates["ERF"] > rates["PHI"] && rates["CHAR"] < rates["PHI"] && rates["CODE"] < rates["CHAR"], "{rates:?}");
-        let all = ["CHAR", "CODE", "ERF", "PHI", "TEXT"].map(str::to_owned);
+        let all = ["CHAR", "CODE", "ERF", "PHI"].map(str::to_owned);
         let order = order(&all, &BTreeMap::new(), &visits, &day(24), |_| String::new());
         let place = |function: &str| order.iter().position(|f| f == function);
-        assert!(place("ERF") < place("CHAR") && place("CHAR") < place("CODE") && place("CODE") < place("TEXT"), "{order:?}");
+        assert!(place("ERF") < place("CHAR") && place("CHAR") < place("CODE"), "{order:?}");
         assert_eq!(longest(&all, &visits).unwrap(), "PHI");
     }
 

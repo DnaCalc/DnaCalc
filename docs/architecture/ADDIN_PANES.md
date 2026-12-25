@@ -1,15 +1,17 @@
 # Panes of add-ins: which way to build one
 
 For an add-in's author who wants one add-in for Excel on Windows and for DNA Calc on Windows, Linux and in a browser.
-A pane sits beside the sheet and talks to it both ways. There are three ways to make one.
+A pane sits beside the sheet and talks to it both ways. There are four ways to make one.
 
 | | The pane is | The add-in is | In Excel it needs |
 |---|---|---|---|
+| WebView2 in a custom task pane | the add-in's own user control with Microsoft's WebView2 in it, as in most Excel add-ins | C# with Excel-DNA | WebView2 |
 | Web page pane | one HTML page with its own script | C# with Excel-DNA, or C | WebView2, and an Excel-DNA custom task pane |
-| CalcForms pane | a form described in code, drawn by DNA Calc's own library | C# with Excel-DNA, or C | `CalcFormsPane.dll` (`crates/calc-form-pane`) |
+| CalcForms pane | a form of Windows Forms with its Designer file ([PORTING_FORMS.md](PORTING_FORMS.md)), or one described in code; drawn by DNA Calc's own library | C# with Excel-DNA, or C | `CalcFormsPane.dll` (`crates/calc-form-pane`) |
 | Office Add-in | web pages | JavaScript with Office.js | Office's own support, and a manifest |
 
-Choose the web page pane when you know HTML or want a chart or a rich view, CalcForms for a form of the kind VBA has,
+If the add-in has a pane with WebView2 already, keep it: [CUSTOM_TASK_PANES.md](CUSTOM_TASK_PANES.md) says what it needs. In a new add-in,
+choose the web page pane when you know HTML or want a chart or a rich view, CalcForms for a form of the kind VBA has,
 and an Office Add-in when the whole add-in is JavaScript already.
 
 ## Web page panes
@@ -25,8 +27,8 @@ What moves without a change:
 
 What must be different from a common WebView2 pane:
 - Everything is in the page: scripts, styles, pictures. In DNA Calc the pane has no network and no addresses of its own.
-- No `AddHostObjectToScript`, and no `ExecuteScriptAsync`: send messages.
-- No WinForms or WPF controls beside the browser.
+- No `AddHostObjectToScript`, and no `ExecuteScriptAsync`: send messages. With controls beside the page or with those two, use the
+  WebView2 classes of [CUSTOM_TASK_PANES.md](CUSTOM_TASK_PANES.md).
 - The page speaks first, and the add-in answers. A message to a page that isn't there yet is lost.
 
 A message of the page runs a command of the add-in, so the workbook can be read and changed in it. A long page or message
@@ -61,7 +63,7 @@ add-in or Undo. It listens as any Excel-DNA add-in does, and the lines are the s
 - A pane that only follows leaves Excel's undo list whole.
 - What the pane writes comes back as an event too. The example posts a chart only when it differs from the last one.
 
-Escape in the pane gives the keys back to the sheet, unless the page's script has called `preventDefault` for it.
+Escape or F6 in the pane gives the keys back to the sheet, unless the page's script has called `preventDefault` for it.
 
 A command whose name begins with an underscore is the add-in's own: DNA Calc doesn't offer it in the Add-ins window.
 
@@ -81,6 +83,8 @@ What moves without a change:
   `ExcelDnaUtil.Application`. For that, the page's build needs the library that `cargo xtask object-library` writes.
 
 What to know:
+- Controls as objects with properties and events, dialog boxes and message boxes are in `dotnet/Forms`:
+  [PORTING_FORMS.md](PORTING_FORMS.md).
 - The controls are the common ones: label, text field, button, check box, drop-down, list with columns, and those that
   `apps/dna-forms/src/wire.rs` names. There is no picture or chart: a web page pane has those.
 - The keys stay in the pane while it has the focus. Escape gives them back to the sheet.
@@ -112,7 +116,10 @@ the manifest puts them. Dialogs and the missing parts above are open (dc-tk14c).
 
 ## WinForms and WPF
 
-The WinForms and WPF of .NET run on Windows only. Other projects draw them again on other systems. They are third-party
+The WinForms and WPF of .NET run on Windows only. An ordinary form of WinForms, in a pane or as a dialog box, is ported with
+its Designer file unchanged: [PORTING_FORMS.md](PORTING_FORMS.md). That is the way we support.
+
+Other projects draw them again on other systems. They are third-party
 options and no part of DNA Calc: an add-in that uses one brings it along, and it works through the same web page pane.
 
 Tried: WinForms-NT of the Ice Tea Group (MIT, a preview in December 2026). An ordinary UserControl with a grid, a tree, a

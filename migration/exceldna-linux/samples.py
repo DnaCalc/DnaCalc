@@ -55,6 +55,8 @@ SAMPLES = [
     ("Data", OWN, "Data/Data.csproj"),
     ("RibbonExample", OWN, "RibbonExample/RibbonExample.csproj"),
     ("SaveCheck", OWN, "SaveCheck/SaveCheck.csproj"),
+    ("WebViewPane", OWN, "WebViewPane/WebViewPane.csproj"),
+    ("PortedForms", OWN, "PortedForms/PortedForms.csproj"),
 ]
 REPLACED = {"exceldna.addin", "exceldna.integration"}
 # Excel's own object library is COM. DnaCalc.Excel.AddIn has the same names (build.sh packs it from `cargo xtask object-library`).

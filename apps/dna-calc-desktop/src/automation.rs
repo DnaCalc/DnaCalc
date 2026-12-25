@@ -218,7 +218,7 @@ pub(crate) fn bind_automation(
     let events = session
         .with(calc_host::HostSession::workbook_events_switch)
         .map_err(|error| error.description())?;
-    calc_chart_render::install();
+    crate::page_files::install();
     let session_host = session.clone();
     let host = Rc::new(DesktopAutomationHost {
         application: projection.application_host(),
@@ -254,7 +254,7 @@ pub(crate) fn attach_automation(
         let model = workbook.upgrade().ok_or_else(|| {
             (calc_xll_abi::FAILED, "dc-17spk.17: xlc workbook disconnected".into())
         })?;
-        calc_host::c_api_macros::measured_xlc(model.as_ref(), function, operands)
+        calc_host::c_api_macros::workbook_xlc(model.as_ref(), function, operands)
     }))?;
     Ok(())
 }

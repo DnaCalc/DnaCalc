@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- WebView2 under Microsoft's names for DNA Calc off Windows. An add-in's build for Windows keeps the package
+       Microsoft.Web.WebView2 and does not reference this. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>DnaCalc.WebView2</AssemblyName>
+    <Version>0.1.0</Version>
+    <IsTrimmable>false</IsTrimmable>
+    <DnaCalcForms Condition="'$(DnaCalcForms)' == ''">../Forms/DnaCalc.Forms.csproj</DnaCalcForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="page.js" LogicalName="page.js" />
+    <ProjectReference Include="$(DnaCalcForms)" />
+  </ItemGroup>
+</Project>

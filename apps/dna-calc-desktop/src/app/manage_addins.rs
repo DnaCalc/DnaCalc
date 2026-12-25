@@ -31,6 +31,11 @@ impl App {
     }
 }
 
+#[cfg(target_os = "linux")]
+const PATTERNS: &str = "*.xll;*.so;*.dll;*.xlam;*.xla;*.zip;manifest*.xml;manifest*.json";
+#[cfg(not(target_os = "linux"))]
+const PATTERNS: &str = "*.xll;*.so;*.xlam;*.xla;*.zip;manifest*.xml;manifest*.json";
+
 impl AddinProgram for App {
     fn native(&self) -> &RefCell<AddinHost> {
         &self.addins
@@ -42,7 +47,7 @@ impl AddinProgram for App {
             self.window().frame,
             "Browse",
             &[
-                FileFilter { name: "Add-ins", patterns: "*.xll;*.so;*.xlam;*.xla;*.zip;manifest*.xml;manifest*.json" },
+                FileFilter { name: "Add-ins", patterns: PATTERNS },
                 FileFilter { name: "All files", patterns: "*.*" },
             ],
         )
@@ -84,6 +89,11 @@ impl AddinProgram for App {
 
     fn run_command(&self, addin: &str, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {
         self.run_addin_command(addin, command, workbook)
+    }
+
+    #[cfg(not(windows))]
+    fn unload(&self, path: &std::path::Path) -> Result<(), String> {
+        self.unload_addin(path)
     }
 
     fn forget(&self, addin: &str) {

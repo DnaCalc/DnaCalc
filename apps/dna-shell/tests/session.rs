@@ -284,15 +284,19 @@ const GUARDED_PROBE: &str = r#"Public Sub Fill()
 End Sub
 "#;
 
-fn macro_page(source: &str) -> Page {
+fn macro_file(source: &str) -> Vec<u8> {
     let bytes = vba_project::replace_sources(MACRO_FIXTURE, &[
         ("Module1", source),
         ("PrivateModule", "Option Private Module\n"),
         ("Sheet1", ""),
         ("ThisWorkbook", "Public Sub Workbook_Open()\n Range(\"A2\").Value2 = 89\nEnd Sub"),
     ]);
+    vba_project::minimal_control(&bytes)
+}
+
+fn macro_page(source: &str) -> Page {
     let workbook = HostSession::open_named(
-        Arc::new(MemorySource::new(vba_project::minimal_control(&bytes))),
+        Arc::new(MemorySource::new(macro_file(source))),
         &OpenPolicy::default(),
         HostOptions::default(),
         "Macro Review.xlsm",
@@ -324,6 +328,89 @@ fn run_macro(page: &Page, approval: u64) -> Result<calc_skin::MacroRun, calc_ski
     });
     page.settle();
     result.take().unwrap()
+}
+
+/// dc-15dk: the Macro security dialog has the open workbook's own level and the default for the others, warns before
+/// Unguarded becomes either, and the status strip says the level. Native-only: compiles a real VBA file.
+#[test]
+fn macro_security_is_chosen_in_one_dialog_for_this_workbook_and_for_the_others() {
+    use calc_macro_security::FileOrigin;
+    use calc_skin::MacroSecurity::{Guarded, Off, Unguarded};
+    use calc_skin_host::{MacroCarrier, WindowsCompatibility, WorkbookChoice, WorkbookChoices};
+    use dna_kit::dialog::{self, Value};
+    struct Kept;
+    impl WorkbookChoices for Kept {
+        fn windows_compatibility(&self) -> WindowsCompatibility {
+            WindowsCompatibility::PerWorkbook
+        }
+        fn read(&self, _: &str) -> WorkbookChoice {
+            WorkbookChoice::default()
+        }
+        fn keep(&self, _: &str, _: &WorkbookChoice) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let started = |origin| {
+        let page = Page::open();
+        page.host.remember_choices(Rc::new(Kept), None);
+        page.host.start_file_macros(MacroCarrier::Desktop, Default::default(), FileOrigin::Local).unwrap();
+        page.host.stage_desktop_file("Macros.xlsm".into(), "/books/Macros.xlsm".into(), macro_file(GUARDED_PROBE), origin);
+        page.session.open("Macros.xlsm".into(), macro_file(GUARDED_PROBE));
+        page.settle();
+        page
+    };
+    let open = |page: &Page| {
+        page.session.command("macro.security").unwrap();
+        page.settle();
+        dialog::poll(page.session);
+        assert!(dialog::is_ready(page.session), "{}", dialog::probe(page.session));
+    };
+    let shown = |page: &Page, id| (dna_kit::dialogs::macro_security::FAMILY.shown)(&dialog::state(page.session).unwrap(), id);
+    let choose = |page: &Page, id, value: &str| dialog::change(page.session, id, Value::Choice(Some(value.into())));
+    let accept = |page: &Page| {
+        dialog::accept(page.session).unwrap();
+        page.settle();
+        assert_eq!(page.session.last_refusal(), None);
+    };
+    let file = |page: &Page| page.session.summary().unwrap().file_macros.unwrap();
+    let (level, default) = ("macro-security.level", "macro-security.default");
+
+    let page = started(FileOrigin::Local);
+    assert_eq!((file(&page).policy.level(), file(&page).enabled), (Off, false));
+    open(&page);
+    let choice = |page: &Page, id: &str| dialog::read(page.session, |state| state.choice(id).map(str::to_owned)).unwrap();
+    assert_eq!((choice(&page, level).as_deref(), choice(&page, default).as_deref()), (Some("default"), Some("off")));
+    assert!(shown(&page, "macro-security.windows") && !shown(&page, "macro-security.warning"));
+    // Its own level and Windows compatibility in one go; the default stays.
+    choose(&page, level, "guarded");
+    dialog::change(page.session, "macro-security.windows", Value::Flag(Some(true)));
+    accept(&page);
+    let now = file(&page);
+    assert_eq!((now.policy.own(), now.policy.default_level(), now.enabled, now.windows_compatibility), (Some(Guarded), Off, true, Some(true)));
+    // The default alone, with its warning as soon as it is chosen.
+    open(&page);
+    assert_eq!(choice(&page, level).as_deref(), Some("guarded"));
+    choose(&page, default, "unguarded");
+    assert!(shown(&page, "macro-security.warning"));
+    accept(&page);
+    assert_eq!((file(&page).policy.own(), file(&page).policy.default_level()), (Some(Guarded), Unguarded));
+    // Back to the default while that goes to Off: Unguarded never holds on the way.
+    open(&page);
+    assert!(shown(&page, "macro-security.warning"));
+    choose(&page, level, "default");
+    choose(&page, default, "off");
+    accept(&page);
+    assert_eq!((file(&page).policy.own(), file(&page).policy.level(), file(&page).enabled), (None, Off, false));
+
+    // A file from the internet: the dialog says so beside Unguarded, and OK is then the confirmation the program asks for.
+    let page = started(FileOrigin::Zone(3));
+    assert!(file(&page).blocked.is_some());
+    open(&page);
+    assert!(!shown(&page, "macro-security.outside"));
+    choose(&page, level, "unguarded");
+    assert!(shown(&page, "macro-security.outside"));
+    accept(&page);
+    assert_eq!((file(&page).policy.level(), file(&page).enabled), (Unguarded, true));
 }
 
 /// Native-only: drives the workbook VBA command over the shell's normal packet carrier.

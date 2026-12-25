@@ -41,6 +41,14 @@ pub enum SessionCommand {
         /// Whether texts read under the user's region (Range.Formula2Local), not as US English.
         regional: bool,
     },
+    /// Values that a program puts into the cells of `entered`: the edits as one transaction, then what a table does
+    /// after an entry there.
+    EnterValues {
+        /// Authored model edits in application order.
+        edits: Vec<CellEdit>,
+        /// The cells that got the values.
+        entered: GridArea,
+    },
     /// Cell edits applied in order as one transaction and one undo step.
     Edit {
         /// Authored model edits in application order.
@@ -103,6 +111,7 @@ impl From<SessionCommand> for SkinIntent {
             SessionCommand::EnterEntries { entries, form, regional } => {
                 SkinIntent::EnterEntries { entries, form, regional }
             }
+            SessionCommand::EnterValues { edits, entered } => SkinIntent::EnterValues { edits, entered },
             SessionCommand::Edit { edits } => SkinIntent::Edit { edits },
             SessionCommand::EditAxis(edit) => SkinIntent::EditAxis(edit),
             SessionCommand::Copy { from, to, cut } => SkinIntent::Copy { from, to, cut },
@@ -137,6 +146,7 @@ impl SkinIntent {
             SkinIntent::EnterEntries { entries, form, regional } => {
                 SessionCommand::EnterEntries { entries, form, regional }
             }
+            SkinIntent::EnterValues { edits, entered } => SessionCommand::EnterValues { edits, entered },
             SkinIntent::Edit { edits } => SessionCommand::Edit { edits },
             SkinIntent::EditAxis(edit) => SessionCommand::EditAxis(edit),
             SkinIntent::Copy { from, to, cut } => SessionCommand::Copy { from, to, cut },

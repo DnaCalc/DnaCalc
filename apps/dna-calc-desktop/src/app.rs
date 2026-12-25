@@ -17,6 +17,8 @@ mod windows;
 mod classic_com;
 #[cfg(windows)]
 mod com;
+#[cfg(windows)]
+mod native_panes;
 #[cfg(not(windows))]
 #[path = "app/no_com.rs"]
 mod com;
@@ -289,6 +291,8 @@ fn vba_pump() -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
 thread_local! {
     /// Whether a macro's `Application.Wait` holds this thread and the pump below dispatches its messages.
     static HOLDING: Cell<bool> = const { Cell::new(false) };
+    /// Whether an add-in's message box waits for the person, while the add-in's macro has the workbook.
+    static ASKING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The window's messages while `Application.Wait` holds the thread, as in an add-in's `Auto_Open` (dc-hgdyh). A macro
@@ -734,6 +738,9 @@ impl App {
     }
 
     fn tick(&self) {
+        if ASKING.get() {
+            return;
+        }
         if self.show_by.get().is_some_and(|by| Instant::now() >= by) {
             self.show_by.set(None);
             if self.com.waits_for_page() {
@@ -832,6 +839,9 @@ impl App {
         for (channel, control, bytes) in carrier.tick(elapsed, Duration::from_millis(6)) {
             self.post_to(channel, &control, bytes.as_deref());
         }
+        drop(carrier);
+        #[cfg(windows)]
+        self.follow_native_panes();
     }
 }
 
@@ -925,7 +935,7 @@ Open the download page now?"
                 sheets: &sheet_refs,
             },
         )?;
-        com = Com::bind(&set, &session, &runtime, provisional_book, o.automation)?;
+        com = Com::bind(&set, &session, &runtime, provisional_book, o.automation, shell.hwnd())?;
         // The add-ins below load before Classic's workbook opens.
         runtime.set_regional_options(&crate::carrier::regional_options());
         runtime.set_wait_pump(move || wait_pump(|| calc_platform_desktop::client_size(frame).is_none()));

@@ -417,6 +417,16 @@
    "expect": "works"
   },
   {
+   "sample": "WebViewPane",
+   "steps": [],
+   "expect": "works"
+  },
+  {
+   "sample": "PortedForms",
+   "steps": [],
+   "expect": "works"
+  },
+  {
    "sample": "Data",
    "steps": [
     {

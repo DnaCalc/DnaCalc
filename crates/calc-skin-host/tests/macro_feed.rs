@@ -1062,6 +1062,43 @@ End Sub
     assert_eq!(quits(MacroSecurity::Guarded, true), (Some(true), true));
 }
 
+/// A bare name in the code of a workbook or a sheet means that workbook or sheet, also while another one is active.
+#[test]
+fn dc_jiaqa__a_workbooks_and_a_sheets_own_code_mean_themselves() {
+    use calc_host_vba::FileOrigin;
+    let bytes = vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", "Public Sub Active()\n    Range(\"A3\").Value = \"active\"\nEnd Sub\n"),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", "Public Sub Own()\n    Range(\"A2\").Value = \"sheet\"\nEnd Sub\n"),
+        ("ThisWorkbook", r#"Private Sub Workbook_Open()
+    Workbooks.Add
+    Worksheets(1).Range("A1").Value = "workbook"
+    Sheet1.Own
+    Active
+End Sub
+"#),
+    ]));
+    let host = SkinHost::new(HostSession::open(
+        Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default(),
+    ).unwrap());
+    let level = MacroPolicy::stored(MacroSecurity::Guarded);
+    host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, level, FileOrigin::Local).unwrap();
+    let words = |session: &HostSession| -> Vec<_> {
+        let sheet = session.host().sheets()[0].id();
+        let cells = (1..=3).map(|row| calc_host::value::CellKey::new(sheet, row, 1).unwrap()).collect();
+        let shown = calc_host::project(session.host(), &calc_host::ProjectionRequest { cells }).unwrap();
+        shown.cells().iter().map(|cell| match cell.value() {
+            calc_host::ProjectedValue::Literal(value) => value.as_text().unwrap().to_string_lossy(),
+            _ => String::new(),
+        }).collect()
+    };
+    let runtime = host.runtime();
+    let books = runtime.open_workbook_ids();
+    let said = |id: u64| words(&runtime.session_of(id).unwrap().borrow());
+    assert_eq!(said(books[0]), ["workbook", "sheet", ""]);
+    assert_eq!(said(books[1]), ["", "", "active"]);
+}
+
 /// A workbook that a macro opens has the level of its own file, not the level of the workbook that opened it, and its macros
 /// run as it comes on show. A lower default ends the macros of workbooks that are not on show.
 #[test]

@@ -468,9 +468,9 @@ pub(crate) fn print_marked(
                     // SUM of one argument (PtgAttrSum).
                     0x10 => {
                         let operand = pop(&mut stack)?;
-                        let space = pending.take();
+                        let (space, close) = (pending.take(), std::mem::take(&mut pending.close));
                         stack.push(Item {
-                            text: format!("{space}{}({})", attribute_sum_name(), operand.text),
+                            text: format!("{space}{}({}{close})", attribute_sum_name(), operand.text),
                         });
                     }
                     // Choose's jump table.
@@ -555,7 +555,7 @@ pub(crate) fn print_marked(
                     .into_iter()
                     .map(|item| item.text)
                     .collect();
-                let space = pending.take();
+                let mut space = pending.take();
                 let name = if command {
                     let name = COMMANDS
                         .iter()
@@ -568,15 +568,20 @@ pub(crate) fn print_marked(
                     if arguments.is_empty() {
                         return Err(bad("a call of function 255 without its name"));
                     }
-                    binary_named_call_spelling(arguments.remove(0).trim_start())
+                    // The spaces before the call are those of its name.
+                    let named = arguments.remove(0);
+                    let name = named.trim_start();
+                    space.push_str(&named[..named.len() - name.len()]);
+                    binary_named_call_spelling(name)
                 } else {
                     let name = binary_function(number)
                         .map(|(name, _)| name)
                         .ok_or_else(|| bad(format!("the function number {number}")))?;
                     name.to_owned()
                 };
+                let close = std::mem::take(&mut pending.close);
                 stack.push(Item {
-                    text: format!("{space}{name}({})", arguments.join(",")),
+                    text: format!("{space}{name}({}{close})", arguments.join(",")),
                 });
             }
             0x23 => {
@@ -1221,7 +1226,7 @@ pub(super) fn column_escaped(name: &str) -> String {
 /// A structured reference (PtgList, 2.5.98.52) as the file form writes it: `Sales[Units]`,
 /// `Sales[[#Headers],[Units]]`, `Sales[[#This Row],[Units]]`, `Sales[#All]`.
 fn list(cursor: &mut Cursor<'_>, extra: &mut Cursor<'_>, context: &Context<'_>) -> Read<String> {
-    let _ixti = cursor.u16("PtgList")?;
+    let ixti = cursor.u16("PtgList")?;
     let flags = cursor.u16("PtgList")?;
     let list_index = cursor.u32("PtgList")?;
     let first = cursor.u16("PtgList")?;
@@ -1235,14 +1240,39 @@ fn list(cursor: &mut Cursor<'_>, extra: &mut Cursor<'_>, context: &Context<'_>) 
     if invalid {
         return Ok("#REF!".to_owned());
     }
+    // A table of another workbook is named in the extra data (PtgExtraList, 2.5.98.43).
+    let mut elsewhere = None;
     if nonresident {
-        let _ = extra;
-        return Err(bad("a structured reference to a table of another workbook"));
+        let has_columns = extra.u8("PtgExtraList")? != 0;
+        let rows = extra.u16("PtgExtraList")? & 0x1F;
+        let name = |extra: &mut Cursor<'_>| -> Read<String> {
+            let count = extra.u16("PtgExtraList")?;
+            Ok(text(&extra.units(usize::from(count), "PtgExtraList")?))
+        };
+        let table = name(extra)?;
+        let mut columns = Vec::new();
+        if has_columns {
+            extra.skip(2, "SxSu")?;
+            for _ in 0..extra.u8("SxSu")? {
+                extra.skip(3, "SxOs")?;
+                columns.push(name(extra)?);
+            }
+        }
+        let number = context.xti.get(usize::from(ixti)).and_then(|xti| match context.supbooks.get(xti.supbook as usize) {
+            Some(SupBook::External { number, .. }) => Some(*number),
+            _ => None,
+        });
+        let number = number.ok_or_else(|| bad(format!("the workbook of the table {table}")))?;
+        elsewhere = Some((TableRef { name: format!("[{number}]!{table}"), columns, tab: None }, rows));
     }
-    let table = context
-        .tables
-        .get(&list_index)
-        .ok_or_else(|| bad(format!("the table {list_index}")))?;
+    let (first, last, columns_kind, row_type) = match &elsewhere {
+        Some((table, rows)) => (0, 1, table.columns.len() as u16, *rows),
+        None => (first, last, columns_kind, row_type),
+    };
+    let table = match &elsewhere {
+        Some((table, _)) => table,
+        None => context.tables.get(&list_index).ok_or_else(|| bad(format!("the table {list_index}")))?,
+    };
     let column = |index: u16| -> Read<String> {
         table
             .columns

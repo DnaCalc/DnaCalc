@@ -27,6 +27,10 @@ pub(crate) unsafe trait IDTExtensibility2: IDispatch {
 pub(crate) unsafe trait IRibbonExtensibility: IDispatch {
     pub(crate) fn GetCustomUI(&self, ribbon: *const u16, result: *mut *const u16) -> HRESULT;
 }
+#[interface("000C033E-0000-0000-C000-000000000046")]
+pub(crate) unsafe trait ICustomTaskPaneConsumer: IDispatch {
+    pub(crate) fn CTPFactoryAvailable(&self, factory: *mut c_void) -> HRESULT;
+}
 #[interface("EC0E6191-DB51-11D3-8F3E-00C04F3651B8")]
 pub(crate) unsafe trait IRtdServer: IDispatch {
     pub(crate) fn ServerStart(&self, callback: *mut c_void, result: *mut i32) -> HRESULT;
@@ -84,6 +88,11 @@ mod tests {
             IRibbonExtensibility,
             "IRibbonExtensibility",
             (GetCustomUI, "GetCustomUI", 7)
+        );
+        check!(
+            ICustomTaskPaneConsumer,
+            "ICustomTaskPaneConsumer",
+            (CTPFactoryAvailable, "CTPFactoryAvailable", 7)
         );
         check!(
             IRtdServer,

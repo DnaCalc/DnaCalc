@@ -425,6 +425,19 @@ impl Chart {
         places.into_iter().map(|(_, place)| place).collect()
     }
 
+    /// Moves a series among those of its plot. The plot keeps its numbers in the chart ([`Chart::series_order`]) and
+    /// gives them out anew; a series keeps its index, and with it its colour.
+    pub fn move_series(&mut self, plot: usize, from: usize, to: usize) {
+        let series = &mut self.plots[plot].series;
+        let mut numbers: Vec<_> = series.iter().map(|series| series.order.unwrap_or(series.index)).collect();
+        numbers.sort_unstable();
+        let moved = series.remove(from);
+        series.insert(to.min(series.len()), moved);
+        for (series, number) in series.iter_mut().zip(numbers) {
+            series.order = Some(number).filter(|number| *number != series.index);
+        }
+    }
+
     /// Whether Excel writes the title's text itself.
     pub fn automatic_title(&self) -> bool {
         self.looks.titled && !self.auto_title_deleted && self.title.is_none() && self.title_formula.is_none()

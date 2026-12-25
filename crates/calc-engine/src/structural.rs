@@ -349,9 +349,20 @@ pub fn reference_sites(root: &ModelRoot, formula: &str, at: CellKey) -> Vec<(usi
         .collect()
 }
 
+/// Whether a reference of `formula`, entered at `at`, a table's name too, has cells of `area`.
+pub fn refers_to(root: &ModelRoot, formula: &str, at: CellKey, area: GridArea) -> bool {
+    use calc_fml::reference::{FormulaAnchor, bind_references};
+    let whole = format!("={}", formula.strip_prefix('=').unwrap_or(formula));
+    let anchor = FormulaAnchor::new(at);
+    bind_references(&calc_fml::parse_formula(&whole), ReferenceNotation::A1, anchor, &SnapshotCatalog::new(root))
+        .into_iter()
+        .filter_map(|site| site.binding.ok()?.instantiate(anchor).ok())
+        .any(|found| found.intersection(area).is_some())
+}
+
 /// `formula` with every reference to all rows of `data`, in some of its columns, reaching `count` rows further; `None`
-/// when it has none.
-pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridArea, count: u32) -> Option<String> {
+/// when it has none. With `header` a reference that begins in the row above `data` is one of them.
+pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridArea, header: bool, count: u32) -> Option<String> {
     if !formula.contains(':') {
         return None;
     }
@@ -359,8 +370,9 @@ pub fn reach_new_rows(root: &ModelRoot, formula: &str, at: CellKey, data: GridAr
     let mut found: Vec<(usize, usize)> = reference_sites(root, &whole, at)
         .into_iter()
         .filter(|(_, _, area)| {
-            (area.first().row(), area.last().row()) == (data.first().row(), data.last().row())
-                && data.contains(area.first()) && data.contains(area.last())
+            area.last().row() == data.last().row() && data.contains(area.last())
+                && (data.first().column()..=data.last().column()).contains(&area.first().column())
+                && (area.first().row() == data.first().row() || header && area.first().row() + 1 == data.first().row())
         })
         .map(|(start, end, _)| (start, end))
         .collect();

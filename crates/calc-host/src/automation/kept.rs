@@ -40,6 +40,11 @@ const APPLICATION: &[(&str, Initial)] = &[
     ("WindowsForPens", Flag(false)),
     ("AlertBeforeOverwriting", Flag(true)),
     ("AlwaysUseClearType", Flag(false)),
+    ("CalculationInterruptKey", Number(2)),
+    ("CommandUnderlines", Number(-4105)),
+    ("ConstrainNumeric", Flag(false)),
+    ("ControlCharacters", Flag(false)),
+    ("FixedDecimalPlaces", Number(2)),
     ("AskToUpdateLinks", Flag(true)),
     ("AutoFormatAsYouTypeReplaceHyperlinks", Flag(true)),
     ("AutoPercentEntry", Flag(true)),
@@ -143,8 +148,32 @@ const AUTO_CORRECT: &[(&str, Initial)] = &[
     ("TwoInitialCapitals", Flag(true)),
 ];
 
-const KEPT: [(&str, &[(&str, Initial)]); 4] =
-    [("Application", APPLICATION), ("Worksheet", WORKSHEET), ("Window", WINDOW), ("AutoCorrect", AUTO_CORRECT)];
+/// The green triangles in the corners of cells.
+const ERROR_CHECKING: &[(&str, Initial)] = &[
+    ("BackgroundChecking", Flag(true)),
+    ("EmptyCellReferences", Flag(false)),
+    ("EvaluateToError", Flag(true)),
+    ("InconsistentFormula", Flag(true)),
+    ("InconsistentTableFormula", Flag(true)),
+    ("IndicatorColorIndex", Number(-4105)),
+    ("ListDataValidation", Flag(true)),
+    ("MisleadingNumberFormats", Flag(true)),
+    ("NumberAsText", Flag(true)),
+    ("OmittedCells", Flag(true)),
+    ("TextDate", Flag(true)),
+    ("UnlockedFormulaCells", Flag(true)),
+];
+
+/// How often Excel keeps a copy for a crash, in minutes.
+const AUTO_RECOVER: &[(&str, Initial)] = &[("Enabled", Flag(true)), ("Time", Number(10))];
+
+/// How long Excel waits between two updates of real-time data, in milliseconds. Here they are shown as they come.
+const RTD: &[(&str, Initial)] = &[("ThrottleInterval", Number(2000))];
+
+const KEPT: [(&str, &[(&str, Initial)]); 7] = [
+    ("Application", APPLICATION), ("Worksheet", WORKSHEET), ("Window", WINDOW), ("AutoCorrect", AUTO_CORRECT),
+    ("ErrorCheckingOptions", ERROR_CHECKING), ("AutoRecover", AUTO_RECOVER), ("RTD", RTD),
+];
 
 /// Where a property of an object is kept: the workbook and sheet, or neither for the application.
 pub(crate) type KeptKey = (u64, Option<SheetId>, String);
@@ -155,7 +184,7 @@ fn initial(target: &ObjectRef, call: &Call<'_>) -> Option<(KeptKey, Initial)> {
         ObjectKey::Worksheet { workbook, sheet } => ("Worksheet", (workbook, Some(sheet), member.to_owned())),
         ObjectKey::BookWindow { workbook, number } => ("Window", (workbook, None, format!("Window {number} {member}"))),
         _ => match Descriptor::get().ty(call.interface).name.as_str() {
-            "AutoCorrect" => ("AutoCorrect", (0, None, format!("AutoCorrect {member}"))),
+            class @ ("AutoCorrect" | "ErrorCheckingOptions" | "AutoRecover" | "RTD") => (class, (0, None, format!("{class} {member}"))),
             _ => ("Application", (0, None, member.to_owned())),
         },
     };

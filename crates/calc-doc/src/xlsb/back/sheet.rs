@@ -345,6 +345,17 @@ fn tidy(mut node: Node) -> Node {
         "f" => {
             node.attributes.remove("ca");
         }
+        // Text that an array gives is one record, which the conversion reads as text of the cell's own.
+        "c" if node.get("t") == Some("inlineStr") => {
+            if let [text] = node.children.as_mut_slice()
+                && text.name == "is"
+                && let [plain] = text.children.as_mut_slice()
+                && plain.name == "t"
+            {
+                *text = Node { name: "v".to_owned(), attributes: Default::default(), children: Vec::new(), text: std::mem::take(&mut plain.text) };
+                node.attributes.insert("t".to_owned(), "str".to_owned());
+            }
+        }
         "v" => {
             if let Ok(number) = node.text.trim().parse::<f64>() {
                 node.text = format!("{number:e}");
@@ -588,7 +599,7 @@ impl Cells<'_> {
         let Some(record) = self.after(held, SHARED) else { return Ok(None) };
         let tokens = parsed(&self.bytes(record)[16..])?;
         let origin = |(row, column)| Origin { row, column };
-        let tokens = self.formulas.tokens(&f.text, origin(at), Some((&tokens, origin(from))), Place::Rule);
+        let tokens = self.formulas.tokens(&f.text, origin(at), Some((&tokens, origin(from))), Place::Shared);
         let Ok(tokens) = tokens else { return Ok(None) };
         let mut body = Body::default();
         area(f.get("ref").unwrap_or_default())?.put(&mut body);
@@ -786,7 +797,7 @@ impl Cells<'_> {
                 let span = held.and_then(|(from, held)| Some((from, self.after(held, ARRAY)?)));
                 let was = span.map(|(from, span)| Ok::<_, String>((from, parsed(&self.bytes(span)[17..])?))).transpose()?;
                 let was = was.as_ref().map(|(from, tokens)| (tokens, origin(*from)));
-                let tokens = self.formulas.tokens(&f.text, origin(at), was, Place::Cell)?;
+                let tokens = self.formulas.tokens(&f.text, origin(at), was, Place::Array)?;
                 let mut body = Body::default();
                 area(f.get("ref").unwrap_or_default())?.put(&mut body);
                 let other = span.map_or(0, |(_, span)| self.bytes(span)[16] & !1);
@@ -815,12 +826,24 @@ impl Cells<'_> {
             Some("shared") if f.text.is_empty() => (self.source.formula)(at).ok_or("the formula of a cell that shared one")?,
             _ => f.text.clone(),
         };
-        let was = own.as_ref().filter(|(_, tokens)| !matches!(tokens.0.first(), Some(1 | 2)));
         // The cells of a shared formula had its tokens.
-        let was = was.map(|(from, tokens)| (tokens, origin(*from)));
+        let own = own.and_then(|(from, tokens)| match tokens.0.first() {
+            Some(1) => Some((from, self.shared(&tokens, origin(from))?)),
+            Some(2) => None,
+            _ => Some((from, tokens)),
+        });
+        let was = own.as_ref().map(|(from, tokens)| (tokens, origin(*from)));
         let tokens = self.formulas.tokens(&text, origin(at), was, Place::Cell)?;
         let volatile = tokens.0.starts_with(&[0x19, 0x01]);
         Ok(Some((tokens, flags(volatile), Vec::new())))
+    }
+
+    /// The tokens of the shared formula that `tokens` name, as the cell `origin` would have them.
+    fn shared(&self, tokens: &Tokens, origin: Origin) -> Option<Tokens> {
+        let first = (u32_at(&tokens.0, 1).ok()?, u32_at(&tokens.1, 0).ok()?);
+        let held = self.records.get(&first.0)?.cell(first.1)?;
+        let record = self.after(held, SHARED)?;
+        self.formulas.of_cell(&parsed(self.bytes(record).get(16..)?).ok()?, origin)
     }
 
     /// The formula record of a cell in an array or a data table that starts elsewhere.

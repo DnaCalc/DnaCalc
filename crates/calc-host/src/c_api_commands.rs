@@ -97,12 +97,16 @@ pub const COMMANDS: &[XlcCommand] = &[
     c(54, "xlcEditDelete", "EDIT.DELETE", 1, "Range.Delete"),
     c(55, "xlcInsert", "INSERT", 2, "Range.Insert"),
     c(61, "xlcDefineName", "DEFINE.NAME", 7, "Names.Add"),
+    c(63, "xlcFormulaGoto", "FORMULA.GOTO", 2, "_Application.Goto"),
     c(96, "xlcFormula", "FORMULA", 2, "Range.FormulaR1C1"),
     c(97, "xlcFormulaFill", "FORMULA.FILL", 2, "Range.FormulaR1C1"),
+    c(98, "xlcFormulaArray", "FORMULA.ARRAY", 2, "Range.FormulaArray"),
     c(109, "xlcSelect", "SELECT", 2, "Range.Select"),
     c(110, "xlcDeleteName", "DELETE.NAME", 1, "Name.Delete"),
+    c(120, "xlcCancelCopy", "CANCEL.COPY", 1, "_Application.CutCopyMode"),
     c(122, "xlcMessage", "MESSAGE", 2, "_Application.StatusBar"),
     c(127, "xlcRowHeight", "ROW.HEIGHT", 4, "Range.RowHeight"),
+    c(132, "xlcSelectSpecial", "SELECT.SPECIAL", 3, "Range.SpecialCells"),
     c(141, "xlcEcho", "ECHO", 1, "_Application.ScreenUpdating"),
     c(
         167,
@@ -111,6 +115,9 @@ pub const COMMANDS: &[XlcCommand] = &[
         0,
         "_Worksheet.Calculate",
     ),
+    c(291, "xlcWorkbookSelect", "WORKBOOK.SELECT", 3, "Sheets.Select"),
+    c(292, "xlcWorkbookActivate", "WORKBOOK.ACTIVATE", 2, "_Worksheet.Activate"),
+    c(318, "xlcOptionsCalculation", "OPTIONS.CALCULATION", 10, "_Application.Calculation"),
     c(354, "xlcWorkbookInsert", "WORKBOOK.INSERT", 1, "Sheets.Add"),
     c(
         386,
@@ -133,6 +140,16 @@ pub fn command_for_callback(callback: u32) -> Option<&'static XlcCommand> {
         return None;
     }
     command((callback & 0x3FFF) as u16)
+}
+
+/// The places of the operands that `command` takes as a reference and not as a value.
+pub fn reference_operands(command: &XlcCommand) -> &'static [usize] {
+    match command.xlm {
+        "SELECT" | "COPY" | "CUT" => &[0, 1],
+        "PASTE" | "FORMULA.GOTO" => &[0],
+        "FORMULA" | "FORMULA.ARRAY" | "FORMULA.FILL" | "COLUMN.WIDTH" | "ROW.HEIGHT" | "DEFINE.NAME" => &[1],
+        _ => &[],
+    }
 }
 
 /// Why a command did not complete.
@@ -191,14 +208,21 @@ pub fn execute(model: &dyn ObjectModel, ordinal: u16, operands: &[AutoValue]) ->
             54 => run.shift("Delete", [-4159, -4162]),
             55 => run.shift("Insert", [-4161, -4121]),
             61 => run.define_name(),
+            63 => run.formula_goto(),
             96 => run.formula(false),
             97 => run.formula(true),
+            98 => run.formula_array(),
             109 => run.select(),
             110 => run.delete_name(),
+            120 => run.put(&run.application(), "CutCopyMode", AutoValue::Bool(false)),
             122 => run.message(),
             127 => run.row_height(),
+            132 => run.select_special(),
             141 => run.echo(),
             167 => run.calculate_document(),
+            291 => run.workbook_select(),
+            292 => run.workbook_activate(),
+            318 => run.options_calculation(),
             354 => run.workbook_insert(),
             386 => run.workbook_name(),
             _ => Err(XlcError::NotServed(ordinal)),
@@ -561,7 +585,7 @@ impl Run<'_> {
                 if !(sel_row..sel_row + sel_rows).contains(&act_row)
                     || !(sel_col..sel_col + sel_cols).contains(&act_col)
                 {
-                    return Err(refuse("SELECT with an active cell outside the selection"));
+                    return Err(active_cell_outside());
                 }
                 self.method(selection, "Select", vec![])?;
                 self.method(active, "Activate", vec![])
@@ -571,25 +595,58 @@ impl Run<'_> {
 
     // FORMAT.NUMBER (format_text) on the selection.
     fn format_number(&self) -> Result<(), XlcError> {
+        if self.operand(0).is_missing() {
+            return Ok(());
+        }
         let format = self.text(0)?;
+        self.on_selection(|selection| self.put(selection, "NumberFormat", format))
+    }
+
+    fn on_selection<T>(&self, act: impl FnOnce(&ObjectRef) -> Result<T, XlcError>) -> Result<T, XlcError> {
         let selection = self.object(&self.application(), "Selection")?;
-        self.put(&selection, "NumberFormat", format)
+        let result = act(&selection);
+        self.model.released(&selection);
+        result
     }
 
-    // COLUMN.WIDTH (width_num, reference): characters, as `Range.ColumnWidth`.
+    // COLUMN.WIDTH (width_num, reference, standard, type_num, standard_num): characters, as `Range.ColumnWidth`.
     fn column_width(&self) -> Result<(), XlcError> {
-        self.require_supported_operands(2, "COLUMN.WIDTH with standard or type operands")?;
-        let width = self.number(0)?;
-        let range = self.range(1)?;
-        self.put(&range, "ColumnWidth", AutoValue::R8(width))
+        self.require_supported_operands(4, "COLUMN.WIDTH with a new standard width")?;
+        self.size("ColumnWidth", "UseStandardWidth", "EntireColumn")
     }
 
-    // ROW.HEIGHT (row_height, reference): points, as `Range.RowHeight`.
+    // ROW.HEIGHT (height_num, reference, standard_height, type_num): points, as `Range.RowHeight`.
     fn row_height(&self) -> Result<(), XlcError> {
-        self.require_supported_operands(2, "ROW.HEIGHT with standard or type operands")?;
-        let height = self.number(0)?;
-        let range = self.range(1)?;
-        self.put(&range, "RowHeight", AutoValue::R8(height))
+        self.size("RowHeight", "UseStandardHeight", "EntireRow")
+    }
+
+    // The type hides (1), shows (2) or fits (3) the whole columns or rows. Then come the standard size and the size itself,
+    // the order of Microsoft's reference. Excel 16.0.20729 was asked for each alone.
+    fn size(&self, member: &str, standard: &str, whole: &str) -> Result<(), XlcError> {
+        let given = [0, 2, 3].map(|index| !self.operand(index).is_missing());
+        if given.iter().filter(|given| **given).count() > 1 {
+            return Err(refuse("a size together with a standard size or a type"));
+        }
+        self.with_range_operand(1, |range| match given {
+            [_, _, true] => {
+                let kind = self.number(3)?;
+                let lines = self.object(range, whole)?;
+                let result = match kind {
+                    1.0 => self.put(&lines, "Hidden", AutoValue::Bool(true)),
+                    2.0 => self.put(&lines, "Hidden", AutoValue::Bool(false)),
+                    3.0 => self.method(&lines, "AutoFit", vec![]),
+                    _ => Err(refuse("a type of size other than 1, 2 and 3")),
+                };
+                self.model.released(&lines);
+                result
+            }
+            [_, true, _] if matches!(self.operand(2), AutoValue::Bool(true)) => {
+                self.put(range, standard, AutoValue::Bool(true))
+            }
+            [_, true, _] => Err(refuse("a standard size that is not TRUE")),
+            [true, ..] => self.put(range, member, AutoValue::R8(self.number(0)?)),
+            _ => Err(refuse("a size without a number")),
+        })
     }
 
     // INSERT / EDIT.DELETE (shift_num) on the selection: 1 shift cells right/left, 2 down/up,
@@ -788,8 +845,8 @@ impl Run<'_> {
         let name = self.text(0)?;
         let refers_to = match self.operand(1) {
             AutoValue::Missing => return Err(refuse("DEFINE.NAME without refers_to")),
-            AutoValue::Text(_) => self.text(1)?,
-            _ => return Err(refuse("DEFINE.NAME with a reference object")),
+            value @ (AutoValue::Text(_) | AutoValue::R8(_) | AutoValue::Bool(_)) => value.clone(),
+            _ => return Err(refuse("DEFINE.NAME with a reference object or an array")),
         };
         let names = self.object(&self.application(), "Names")?;
         let add = Descriptor::get()
@@ -807,16 +864,223 @@ impl Run<'_> {
         self.method(&names, "Add", args)
     }
 
-    // DELETE.NAME (name_text).
+    // DELETE.NAME (name_text). Excel 16.0.20729 answers TRUE for a name that does not exist too.
     fn delete_name(&self) -> Result<(), XlcError> {
         let name = self.text(0)?;
         let names = self.object(&self.application(), "Names")?;
-        let item = match self.call(&names, "Item", InvokeKind::Method, vec![name])? {
-            AutoValue::Object(item) => item,
-            _ => return Err(XlcError::Operand("Names.Item did not answer an object")),
+        let found = self.call(&names, "Item", InvokeKind::Method, vec![name]);
+        self.model.released(&names);
+        let item = match found {
+            Ok(AutoValue::Object(item)) => item,
+            Ok(_) => return Err(XlcError::Operand("Names.Item did not answer an object")),
+            Err(XlcError::Model(AutoError::Excel { .. })) => return Ok(()),
+            Err(why) => return Err(why),
         };
-        self.method(&item, "Delete", vec![])
+        let result = self.method(&item, "Delete", vec![]);
+        self.model.released(&item);
+        result
     }
+
+    // FORMULA.GOTO (reference, corner): the reference may be on another sheet, which then comes to the front.
+    fn formula_goto(&self) -> Result<(), XlcError> {
+        // Excel goes back to where the last FORMULA.GOTO came from.
+        if self.operand(0).is_missing() {
+            return Err(refuse("FORMULA.GOTO without a reference"));
+        }
+        let mut args = vec![match self.operand(0) {
+            value @ (AutoValue::Object(_) | AutoValue::Text(_)) => value.clone(),
+            _ => return Err(XlcError::Operand("reference operand")),
+        }];
+        if !self.operand(1).is_missing() {
+            args.push(AutoValue::Bool(self.logical(1)?));
+        }
+        self.method(&self.application(), "Goto", args)
+    }
+
+    fn logical(&self, index: usize) -> Result<bool, XlcError> {
+        geometry::boolean(self.operand(index)).map_err(|_| XlcError::Operand("logical operand"))
+    }
+
+    // FORMULA.ARRAY (formula_text, reference): one array formula over the reference or the selection. The text is R1C1,
+    // relative to the first cell. A cell of an array stands for the whole array (Excel 16.0.20729).
+    fn formula_array(&self) -> Result<(), XlcError> {
+        let text = self.text(0)?;
+        if !text.as_text().is_some_and(|text| text.starts_with('=')) {
+            return Err(refuse("FORMULA.ARRAY with a text that is not a formula"));
+        }
+        self.with_range_operand(1, |range| {
+            let count = self.call(range, "Count", InvokeKind::Get, vec![])?;
+            let whole = matches!(count, AutoValue::I4(1) | AutoValue::R8(1.0))
+                .then(|| self.object(range, "CurrentArray").ok()).flatten();
+            let target = whole.as_ref().unwrap_or(range);
+            let result = (|| {
+                let first = vec![AutoValue::I4(1), AutoValue::I4(1)];
+                let AutoValue::Object(first) = self.call(target, "Item", InvokeKind::Get, first)? else {
+                    return Err(XlcError::Operand("Range.Item did not answer a range"));
+                };
+                // xlR1C1 to xlA1, the only notation of Range.FormulaArray here.
+                let told = vec![text, AutoValue::I4(-4150), AutoValue::I4(1), AutoValue::Missing, AutoValue::Object(first.clone())];
+                let formula = self.call(&self.application(), "ConvertFormula", InvokeKind::Method, told);
+                self.model.released(&first);
+                self.put(target, "FormulaArray", formula?)
+            })();
+            if let Some(whole) = whole {
+                self.model.released(&whole);
+            }
+            result
+        })
+    }
+
+    // SELECT.SPECIAL (type_num, value_type, levels), the choices of the dialog Go To Special.
+    fn select_special(&self) -> Result<(), XlcError> {
+        let kind = self.number(0)?;
+        let all = match self.operand(2) {
+            AutoValue::Missing => false,
+            _ => match self.number(2)? {
+                1.0 => false,
+                2.0 => true,
+                _ => return Err(refuse("SELECT.SPECIAL with levels other than 1 and 2")),
+            },
+        };
+        self.on_selection(|selection| {
+            let special = |what: i32| (InvokeKind::Method, "SpecialCells", vec![AutoValue::I4(what)]);
+            let (invoke, member, mut args) = match kind {
+                1.0 => special(-4144),
+                2.0 => special(2),
+                3.0 => special(-4123),
+                4.0 => special(4),
+                5.0 => (InvokeKind::Get, "CurrentRegion", vec![]),
+                6.0 => (InvokeKind::Get, "CurrentArray", vec![]),
+                7.0 | 8.0 => {
+                    let member = if kind == 7.0 { "RowDifferences" } else { "ColumnDifferences" };
+                    let active = self.object(&self.application(), "ActiveCell")?;
+                    (InvokeKind::Method, member, vec![AutoValue::Object(active)])
+                }
+                9.0 => (InvokeKind::Get, if all { "Precedents" } else { "DirectPrecedents" }, vec![]),
+                10.0 => (InvokeKind::Get, if all { "Dependents" } else { "DirectDependents" }, vec![]),
+                11.0 => special(11),
+                12.0 => special(12),
+                0.0 => return Err(AutoError::excel(1004, "SELECT.SPECIAL method failed").into()),
+                _ => return Err(refuse("SELECT.SPECIAL of objects and of formats")),
+            };
+            if matches!(kind, 2.0 | 3.0) && !self.operand(1).is_missing() {
+                args.push(AutoValue::I4(self.number(1)? as i32));
+            }
+            let AutoValue::Object(found) = self.call(selection, member, invoke, args)? else {
+                return Err(XlcError::Operand("the member did not answer a range"));
+            };
+            let result = self.method(&found, "Select", vec![]);
+            self.model.released(&found);
+            result
+        })
+    }
+
+    // OPTIONS.CALCULATION (type_num, iter, max_num, max_change, ...): 1 automatic, 2 except tables, 3 manual. In Excel
+    // 16.0.20729 the type 0 changed nothing, and 4 gave manual.
+    fn options_calculation(&self) -> Result<(), XlcError> {
+        self.require_supported_operands(4, "OPTIONS.CALCULATION with more than the iteration")?;
+        let app = self.application();
+        let mode = match self.operand(0) {
+            AutoValue::Missing => None,
+            _ => match self.number(0)?.trunc() {
+                0.0 => None,
+                1.0 => Some(-4105),
+                2.0 => Some(2),
+                3.0 | 4.0 => Some(-4135),
+                _ => return Err(refuse("OPTIONS.CALCULATION with a type outside 0 to 4")),
+            },
+        };
+        let iterate = match self.operand(1) {
+            AutoValue::Missing => None,
+            _ => Some(AutoValue::Bool(self.logical(1)?)),
+        };
+        let number = |index| match self.operand(index) {
+            AutoValue::Missing => Ok(None),
+            _ => self.number(index).map(|value| Some(AutoValue::R8(value))),
+        };
+        let settings = [
+            ("Iteration", iterate),
+            ("MaxIterations", number(2)?),
+            ("MaxChange", number(3)?),
+            ("Calculation", mode.map(AutoValue::I4)),
+        ];
+        for (member, value) in settings {
+            if let Some(value) = value {
+                self.put(&app, member, value)?;
+            }
+        }
+        Ok(())
+    }
+
+    // WORKBOOK.SELECT (name_array, active_name, replace): one sheet or several of the active workbook.
+    fn workbook_select(&self) -> Result<(), XlcError> {
+        let sheets = self.object(&self.application(), "Sheets")?;
+        let result = (|| {
+            let sheet = |name: AutoValue| match self.call(&sheets, "Item", InvokeKind::Get, vec![name])? {
+                AutoValue::Object(sheet) => Ok(sheet),
+                _ => Err(XlcError::Operand("Sheets.Item did not answer an object")),
+            };
+            let names = match self.operand(0) {
+                AutoValue::Missing => return Err(AutoError::excel(1004, "WORKBOOK.SELECT method failed").into()),
+                AutoValue::Array(names) => {
+                    let mut names = names.clone();
+                    for name in &mut names.values {
+                        *name = self.own_sheet(name)?;
+                    }
+                    AutoValue::Array(names)
+                }
+                name => self.own_sheet(name)?,
+            };
+            let chosen = sheet(names)?;
+            let replace = if self.operand(2).is_missing() { vec![] } else { vec![AutoValue::Bool(self.logical(2)?)] };
+            let result = self.method(&chosen, "Select", replace);
+            self.model.released(&chosen);
+            result?;
+            if self.operand(1).is_missing() {
+                return Ok(());
+            }
+            let front = sheet(self.own_sheet(self.operand(1))?)?;
+            let result = self.method(&front, "Activate", vec![]);
+            self.model.released(&front);
+            result
+        })();
+        self.model.released(&sheets);
+        result
+    }
+
+    // WORKBOOK.ACTIVATE (sheet_name, new_window_logical).
+    fn workbook_activate(&self) -> Result<(), XlcError> {
+        self.require_supported_operands(1, "WORKBOOK.ACTIVATE in a new window")?;
+        let sheets = self.object(&self.application(), "Sheets")?;
+        let found = self.own_sheet(self.operand(0)).and_then(|name| self.call(&sheets, "Item", InvokeKind::Get, vec![name]));
+        self.model.released(&sheets);
+        let AutoValue::Object(sheet) = found? else {
+            return Err(XlcError::Operand("Sheets.Item did not answer an object"));
+        };
+        let result = self.method(&sheet, "Activate", vec![]);
+        self.model.released(&sheet);
+        result
+    }
+
+    /// The name of a sheet of the active workbook, which an add-in may write as `[Book]Sheet`.
+    fn own_sheet(&self, name: &AutoValue) -> Result<AutoValue, XlcError> {
+        let text = name.as_text().ok_or(XlcError::Operand("sheet name"))?;
+        let Some((book, sheet)) = text.strip_prefix('[').and_then(|rest| rest.split_once(']')) else {
+            return Ok(name.clone());
+        };
+        let active = self.object(&self.application(), "ActiveWorkbook")?;
+        let own = self.call(&active, "Name", InvokeKind::Get, vec![]);
+        self.model.released(&active);
+        if own?.as_text().is_some_and(|own| own.to_lowercase() == book.to_lowercase()) {
+            return Ok(AutoValue::text(sheet));
+        }
+        Err(refuse("WORKBOOK.SELECT of a sheet in another workbook"))
+    }
+}
+
+/// SELECT whose active cell is not in the selection: Excel 16.0.20729 fails with status 32 and selects nothing.
+fn active_cell_outside() -> XlcError {
+    AutoError::excel(1004, "Select method of Range class failed").into()
 }
 
 const INVALID_REFERENCE: XlcError = XlcError::Operand("text reference");
@@ -930,7 +1194,7 @@ fn check_select_active_operand(selection: &AutoValue, active: &AutoValue) -> Res
                         _ => None,
                     };
                     if matches!(row_ok, Some(false)) || matches!(col_ok, Some(false)) {
-                        return Err(refuse("SELECT with an active cell outside the selection"));
+                        return Err(active_cell_outside());
                     }
                 }
             }

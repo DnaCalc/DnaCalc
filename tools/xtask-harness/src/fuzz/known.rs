@@ -214,6 +214,17 @@ pub fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
     looped || (EXCEL_HANG_PRONE.contains(&function) && args.iter().any(big))
 }
 
+/// TEXT with a language tag of more than four digits, which picks a calendar and numerals besides the language. Those
+/// are asked as sets of their own, tag by tag (`functions-text-calendar-*`).
+pub fn asked_as_sets(function: &str, args: &[Value]) -> bool {
+    let format = args.get(1).map(Value::to_string).unwrap_or_default();
+    function == "TEXT"
+        && format.split("[$").skip(1).any(|tag| {
+            let tag = tag.split(']').next().unwrap_or_default();
+            tag.rsplit_once('-').is_some_and(|(_, language)| language.trim_start_matches('0').len() > 4)
+        })
+}
+
 /// Functions whose answer is not a function of their arguments, or that read the sheet they sit
 /// on: a grid answer cannot be compared with ours (dc-4pn60 (3); smart-fuzzer-plan 4.3).
 pub fn skip_reason(function: &str) -> Option<&'static str> {
@@ -257,6 +268,13 @@ pub fn recipe_arg_to_json(arg: &calc_verdict::generator::Argument) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_format_that_picks_a_calendar_is_asked_elsewhere() {
+        let apart = |format: Value| asked_as_sets("TEXT", &[json!(1), format]);
+        assert!(apart(json!("[$-1070409]d")) && apart(json!({"range": [["d"], ["[$R-1041F]0"]]})));
+        assert!(!apart(json!("[$-409]mmmm")) && !apart(json!("[$-0409]d;[$€-407]0")) && !apart(json!("0.00")));
+    }
 
     #[test]
     fn sortby_by_two_keys_with_errors_or_close_numbers_is_held() {
