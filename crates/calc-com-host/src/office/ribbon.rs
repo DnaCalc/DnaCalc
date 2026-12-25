@@ -1,5 +1,5 @@
 use super::*;
-use crate::ribbon::{Button, Ribbon, RibbonButton};
+use crate::ribbon::{Button, Place, Ribbon, RibbonButton};
 use calc_object_model::Descriptor;
 
 pub(super) struct LiveRibbon {
@@ -10,6 +10,8 @@ pub(super) struct LiveRibbon {
 struct LiveButton {
     spec: Button,
     control: Rc<Node>,
+    tab: Rc<Node>,
+    group: Rc<Node>,
     revision: Cell<u64>,
     view: RefCell<Option<RibbonButton>>,
 }
@@ -101,7 +103,7 @@ impl Office {
             },
         };
         for button in &ribbon.buttons {
-            if id.as_deref().is_none_or(|id| id == button.spec.id) {
+            if id.as_deref().is_none_or(|id| [&button.spec.id, &button.spec.group.id, &button.spec.tab.id].iter().any(|known| *known == id)) {
                 button.invalidate();
             }
         }
@@ -112,7 +114,7 @@ impl Office {
     pub(super) fn forget_ribbon(&self, addin: &Addin) {
         if let Some(ribbon) = addin.ribbon.take() {
             let mut nodes = self.nodes.borrow_mut();
-            for node in std::iter::once(&ribbon.ui).chain(ribbon.buttons.iter().map(|b| &b.control))
+            for node in std::iter::once(&ribbon.ui).chain(ribbon.buttons.iter().flat_map(|b| [&b.control, &b.tab, &b.group]))
             {
                 node.deleted.set(true);
                 nodes.remove(&Self::key(node));
@@ -132,12 +134,17 @@ impl Office {
         let ui = self.make(node.target.clone(), Role::RibbonUi)?;
         let mut buttons = Vec::new();
         for spec in parsed.buttons {
-            let control = self.make(node.target.clone(), Role::RibbonControl)?;
-            control.ribbon_id.replace(text(&spec.id));
-            control.ribbon_tag.replace(text(&spec.tag));
+            let make = |id: &str, tag: &str| -> Result<_> {
+                let control = self.make(node.target.clone(), Role::RibbonControl)?;
+                control.ribbon_id.replace(text(id));
+                control.ribbon_tag.replace(text(tag));
+                Ok(control)
+            };
             buttons.push(LiveButton {
+                control: make(&spec.id, &spec.tag)?,
+                tab: make(&spec.tab.id, &spec.tab.tag)?,
+                group: make(&spec.group.id, &spec.group.tag)?,
                 spec,
-                control,
                 revision: Cell::new(0),
                 view: RefCell::default(),
             });
@@ -206,25 +213,32 @@ impl Office {
         }
         let revision = button.revision.get();
         let spec = &button.spec;
-        let get_bool = |callback: &Option<String>, default| -> Result<bool> {
+        let get_bool = |callback: &Option<String>, control: &Node, default| -> Result<bool> {
             if let Some(callback) = callback {
-                let result = self.ribbon_invoke(data, callback, &button.control)?;
+                let result = self.ribbon_invoke(data, callback, control)?;
                 return bool::try_from(&result).map_err(status);
             }
             Ok(default)
         };
+        let get_text = |callback: &Option<String>, control: &Node, default: &str| -> Result<String> {
+            if let Some(callback) = callback {
+                let result = self.ribbon_invoke(data, callback, control)?;
+                return Ok(BSTR::try_from(&result).map_err(status)?.to_string());
+            }
+            Ok(default.to_owned())
+        };
+        let place = |place: &Place, control: &Node| -> Result<(String, bool)> {
+            Ok((get_text(&place.get_label, control, &place.label)?, get_bool(&place.get_visible, control, place.visible)?))
+        };
+        let (tab, tab_visible) = place(&spec.tab, &button.tab)?;
+        let (group, group_visible) = place(&spec.group, &button.group)?;
         let view = RibbonButton {
             token: Self::key(&button.control),
-            tab: spec.tab.clone(),
-            group: spec.group.clone(),
-            label: if let Some(callback) = &spec.get_label {
-                let result = self.ribbon_invoke(data, callback, &button.control)?;
-                BSTR::try_from(&result).map_err(status)?.to_string()
-            } else {
-                spec.label.clone()
-            },
-            enabled: get_bool(&spec.get_enabled, spec.enabled)? && spec.on_action.is_some(),
-            visible: get_bool(&spec.get_visible, spec.visible)?,
+            tab,
+            group,
+            label: get_text(&spec.get_label, &button.control, &spec.label)?,
+            enabled: get_bool(&spec.get_enabled, &button.control, spec.enabled)? && spec.on_action.is_some(),
+            visible: get_bool(&spec.get_visible, &button.control, spec.visible)? && tab_visible && group_visible,
         };
         if revision == button.revision.get() {
             button.view.replace(Some(view.clone()));

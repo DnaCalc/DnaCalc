@@ -9,8 +9,8 @@ pub(crate) struct Ribbon {
 pub(crate) struct Button {
     pub id: String,
     pub tag: String,
-    pub tab: String,
-    pub group: String,
+    pub tab: Place,
+    pub group: Place,
     pub label: String,
     pub enabled: bool,
     pub visible: bool,
@@ -18,6 +18,31 @@ pub(crate) struct Button {
     pub get_label: Option<String>,
     pub get_enabled: Option<String>,
     pub get_visible: Option<String>,
+}
+
+/// The tab or group of a button. Ribbons made with Visual Studio's designer say its label only through callbacks.
+#[derive(Clone)]
+pub(crate) struct Place {
+    pub id: String,
+    pub tag: String,
+    pub label: String,
+    pub visible: bool,
+    pub get_label: Option<String>,
+    pub get_visible: Option<String>,
+}
+
+impl Place {
+    fn new(node: &RibbonElement) -> Self {
+        let standard = if node.attribute("idMso") == Some("TabAddIns") { "Add-ins" } else { "" };
+        Self {
+            id: node.attribute("id").unwrap_or_default().into(),
+            tag: node.attribute("tag").unwrap_or_default().into(),
+            label: node.attribute("label").unwrap_or(standard).into(),
+            visible: enabled(node, "visible"),
+            get_label: attribute(node, "getLabel"),
+            get_visible: attribute(node, "getVisible"),
+        }
+    }
 }
 
 /// The display state of a button on a COM add-in's custom workbook ribbon.
@@ -48,8 +73,8 @@ impl Ribbon {
                             buttons.push(Button {
                                 id: id.into(),
                                 tag: node.attribute("tag").unwrap_or_default().into(),
-                                tab: tab.attribute("label").unwrap_or_default().into(),
-                                group: group.attribute("label").unwrap_or_default().into(),
+                                tab: Place::new(tab),
+                                group: Place::new(group),
                                 label: node.attribute("label").unwrap_or(id).into(),
                                 enabled: enabled(node, "enabled"),
                                 visible: enabled(node, "visible"),
@@ -98,8 +123,8 @@ mod tests {
         assert_eq!(ribbon.buttons.len(), 1);
         let button = &ribbon.buttons[0];
         assert_eq!(button.id, "run");
-        assert_eq!(button.tab, "Reports");
-        assert_eq!(button.group, "Budget");
+        assert_eq!(button.tab.label, "Reports");
+        assert_eq!(button.group.label, "Budget");
         assert_eq!(button.label, "Calculate & check");
         assert_eq!(button.on_action.as_deref(), Some("Run"));
         assert_eq!(button.get_enabled.as_deref(), Some("CanRun"));
