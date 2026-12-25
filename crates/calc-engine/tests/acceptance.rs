@@ -4118,6 +4118,8 @@ fn dc_m3u__tables_and_3d_through_the_engine() {
         opaque: false,
         axis_opaque: false,
         column_formats: vec![],
+        column_ids: vec![],
+        source: None,
         totals_formulas: vec![],
         sorted: vec![],
         column_formulas: vec![],

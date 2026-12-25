@@ -1184,18 +1184,24 @@ pub(crate) fn shown_values_of_sources(
 }
 
 /// The shown values a sort moves with its formulas: the published result of each formula cell of the
-/// rows in `rows` (source row to target row), for the cell the row moves it to (dc-brv78).
+/// rows in `rows` (source row to target row), for the cell the row moves it to (dc-brv78). A formula that `edits`
+/// write again where it stood keeps its value too.
 pub(crate) fn shown_values_of_moved_rows(
     host: &HostState,
     area: GridArea,
     rows: &BTreeMap<u32, u32>,
+    edits: &[CellEdit],
 ) -> Vec<(CellKey, calc_engine::FormulaResult)> {
     use calc_engine::FormulaResult::{Calculated, FileCached};
+    let written: BTreeSet<CellKey> = edits
+        .iter()
+        .filter_map(|edit| match edit {
+            CellEdit::Set { at, .. } => Some(*at),
+            _ => None,
+        })
+        .collect();
     let mut held = Vec::new();
     for (&source_row, &target_row) in rows {
-        if source_row == target_row {
-            continue;
-        }
         for column in area.first().column()..=area.last().column() {
             let (Ok(source), Ok(at)) = (
                 CellKey::new(area.sheet(), source_row, column),
@@ -1203,6 +1209,9 @@ pub(crate) fn shown_values_of_moved_rows(
             ) else {
                 continue;
             };
+            if source_row == target_row && !written.contains(&at) {
+                continue;
+            }
             if let Some(result @ (Calculated { .. } | FileCached(_))) =
                 host.engine.result(source)
             {

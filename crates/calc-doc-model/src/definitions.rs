@@ -190,6 +190,16 @@ pub struct ModelMeasure {
     pub expression: String,
 }
 
+/// What fills a table that is not of the sheet's own making (`tableType`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TableSource {
+    /// A query over a connection. A defined name of the sheet, usually hidden, has the area of the table (MS-OI29500
+    /// 2.1.826).
+    Query { range_name: String },
+    /// The elements of a mapped XML file.
+    Xml,
+}
+
 /// A table (ListObject) of a sheet, as its table part declares it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Table {
@@ -209,12 +219,16 @@ pub struct Table {
     pub insert_row: bool,
     /// Calculated columns and other unmodelled table children retain their source.
     pub opaque: bool,
-    /// Imported metadata whose axis references cannot be kept consistent.
+    /// Column formulas or other records of the file that are not read, so that the table keeps its rows and columns.
     pub axis_opaque: bool,
     /// Calculated-column sources, anchored at the first data row.
     pub column_formulas: Vec<Option<String>>,
     /// For each column, the differential format that rows new in the table get (`dataDxfId`).
     pub column_formats: Vec<Option<u32>>,
+    /// For each column, its `id` in the file; 0 for one that the file does not have yet.
+    pub column_ids: Vec<u32>,
+    /// Where the rows come from, when not from the sheet itself.
+    pub source: Option<TableSource>,
     /// The table's `name`.
     pub name: String,
     /// The table's `displayName`, the name structured references use.

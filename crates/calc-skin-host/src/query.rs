@@ -2617,6 +2617,7 @@ pub(crate) fn table_facts(table: &calc_doc_model::Table) -> calc_skin::TableFact
         name: table.display_name.clone(),
         area: Area::of(table.area),
         options: options.into_iter().filter(|(_, on)| *on).map(|(option, _)| option).collect(),
+        columns: table.columns.clone(),
     }
 }
 
