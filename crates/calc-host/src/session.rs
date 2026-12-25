@@ -597,6 +597,10 @@ pub struct HostSession {
     /// The sequence number of the next intent.
     next_seq: u64,
     active_command: Rc<Cell<Option<ActiveCommand>>>,
+    /// A macro or another program edited or calculated the workbook since the last command of a person.
+    pub(crate) program_edited: bool,
+    /// Its application hears which sheets calculate.
+    pub(crate) tells_calculations: bool,
     screen_updating: RefCell<Rc<Cell<bool>>>,
     /// What tables do by themselves after an entry: the runtime's cell once an object model adopts it.
     table_typing: RefCell<Rc<Cell<crate::TableTyping>>>,
@@ -960,6 +964,8 @@ impl HostSession {
             log: Vec::new(),
             next_seq: 1,
             active_command: Rc::new(Cell::new(None)),
+            program_edited: false,
+            tells_calculations: false,
             screen_updating: RefCell::new(Rc::new(Cell::new(true))),
             default_file_path: RefCell::new(Rc::default()),
             table_typing: RefCell::default(),
@@ -2246,6 +2252,9 @@ impl HostSession {
             parent: parent_command,
         };
         let parent = parent_command.map(|command| command.seq);
+        if parent.is_none() && ingress == CommandIngress::UserInterface && self.host.editor != crate::Editor::Program {
+            self.program_edited = false;
+        }
         let mut receipt = IntentReceipt {
             ingress,
             seq,

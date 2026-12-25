@@ -168,6 +168,21 @@ impl ApplicationAddins {
         &self.functions
     }
 
+    /// Let the native add-ins' opening and closing code reach the commands (`xlc...`) that need no workbook.
+    pub(crate) fn serve_opening(&self, runtime: &std::rc::Rc<calc_host::automation::HostRuntime>) {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            let runtime = std::rc::Rc::downgrade(runtime);
+            host.native().set_opening_handler(std::rc::Rc::new(move |command, operands| match runtime.upgrade() {
+                Some(runtime) => calc_host::c_api_macros::opening_xlc(&runtime, command, operands),
+                // xlretFailed
+                None => Err((32, "no workbook is open".into())),
+            }));
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = runtime;
+    }
+
     /// What in the add-ins will not work, by file.
     pub(crate) fn notes(&self) -> &[(String, String)] {
         &self.notes

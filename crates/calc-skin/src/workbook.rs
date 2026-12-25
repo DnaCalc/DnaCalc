@@ -114,7 +114,7 @@ pub enum Capability {
     ExcelClipboardFormats,
     Printing,
     /// A workbook opens beside the others that are open, and [`Operation::CloseWorkbook`] closes one. Without it the
-    /// workbook that opens takes the place of the one on show. New in 1.82.
+    /// workbook that opens takes the place of the one on show. New in 1.83.
     WorkbooksBeside,
 }
 
@@ -705,6 +705,10 @@ pub struct WorkbookSummary {
     /// What tables do by themselves after an entry. New in 1.75.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_typing: Option<TableTyping>,
+    /// The keys that macros and add-ins have taken (`Application.OnKey`, `xlcOnKey`), in Excel's spelling: `^+k` is
+    /// Ctrl+Shift+K. New in 1.82.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macro_keys: Vec<String>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -3106,10 +3110,12 @@ pub enum Operation {
     /// without Windows ([`crate::FileMacros::windows_compatibility`]). It gives no right. New in 1.78.
     SetWindowsCompatibility { workbook: WorkbookId, on: bool },
     RunMacro { approval: u64 },
+    /// The person pressed one of [`WorkbookSummary::macro_keys`]: run its macro when the workbook is ready. New in 1.82.
+    PressMacroKey { key: String },
     /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.80.
     SwitchWorkbook { to: WorkbookId },
     /// Close an open workbook without saving it. When it is the one on show, the one that was active before it comes on
-    /// show, or an empty new one when no other is open. The page has asked about its changes. New in 1.82.
+    /// show, or an empty new one when no other is open. The page has asked about its changes. New in 1.83.
     CloseWorkbook { workbook: WorkbookId },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },

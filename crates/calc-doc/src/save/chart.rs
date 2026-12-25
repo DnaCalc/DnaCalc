@@ -18,6 +18,7 @@ pub(crate) mod cache;
 mod colour;
 mod copied;
 mod create;
+mod details;
 mod filter;
 pub(crate) mod formulas;
 mod orders;
@@ -281,6 +282,7 @@ fn source_with_xml(
     retained.plot_fill = before.plot_fill.clone();
     retained.area_border = before.area_border.clone();
     retained.plot_border = before.plot_border.clone();
+    details::retain(before, &mut retained);
     // A fill or an outline that goes takes along how it was read.
     for (paint, held) in [(&mut retained.area_paint, &before.area_paint), (&mut retained.plot_paint, &before.plot_paint)] {
         paint.fill.clone_from(&held.fill);
@@ -500,8 +502,7 @@ fn source_with_xml(
         retained.log_base = old.log_base.clone();
         retained.title = old.title.clone();
         retained.number_format = old.number_format.clone();
-        // Bars stand between the marks of their axis.
-        if new.cross_between.as_deref() == Some("between") {
+        if matches!(new.cross_between.as_deref(), Some("between" | "midCat")) {
             retained.cross_between.clone_from(&old.cross_between);
         }
         // Gridlines come and go; those that stay keep their look.
@@ -512,6 +513,7 @@ fn source_with_xml(
         if old.minor_gridlines.is_some() != new.minor_gridlines.is_some() {
             retained.minor_gridlines.clone_from(&old.minor_gridlines);
         }
+        details::retain_axis(old, &mut retained).map_err(invalid)?;
         if retained != *old || (settings && old.kind != "valAx") {
             return Err(invalid(
                 "Only retained value-axis scale, bounds, units and direction can be edited (dc-zjsg)",
@@ -567,8 +569,8 @@ fn source_with_xml(
             }
         }
     }
-    if after.title_formula.is_some() && after.title_formula != before.title_formula {
-        return Err(invalid("Authoring a linked chart title is not modelled"));
+    if after.title_formula.is_some() && after.title_formula != before.title_formula && after.title.is_none() {
+        return Err(invalid("A linked chart title needs the text of its cell (dc-3zb90)"));
     }
     if after
         .legend
@@ -658,11 +660,12 @@ fn source_with_xml(
     for (span, bytes) in patches {
         splice.replace(span, &bytes);
     }
-    font::apply_elements(
+    let bytes = font::apply_elements(
         &xml.with_bytes(splice.finish()),
         &before.element_text,
         &after.element_text,
-    )
+    )?;
+    details::apply(&xml, bytes, before, after)
 }
 fn plain_text(title: &str) -> String {
     title

@@ -2999,6 +2999,15 @@ impl Session {
         handled
     }
 
+    /// The key as a macro took it with `Application.OnKey`, if one did.
+    fn macro_key(self, input: &KeyInput) -> Option<String> {
+        let taken = untrack(|| self.summary())?.macro_keys;
+        if taken.is_empty() {
+            return None;
+        }
+        input.excel_keys().into_iter().find(|key| taken.contains(key))
+    }
+
     /// Resolve a key from a view's named keyboard component through the shared map.
     pub fn key_in_component(self, input: &KeyInput, focus: Focus, component: Option<&str>) -> bool {
         let inner = self.inner();
@@ -3056,6 +3065,12 @@ impl Session {
             return true;
         }
         self.inner().alt_tap.set(false);
+        if component.is_none() && focus == Focus::Stage && matches!(context.mode, InputMode::Ready | InputMode::Object)
+            && let Some(key) = self.macro_key(input)
+        {
+            self.operate(Operation::PressMacroKey { key }, None);
+            return true;
+        }
         if deck_keys && context.mode == InputMode::Ready && self.menu_key(input) {
             return true;
         }

@@ -21,6 +21,10 @@ pub enum AppCalculate {
 pub trait BookRunner {
     /// `Application.Run` of `request` (an unqualified `Module.Name` or `Name`) in this workbook.
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply;
+    /// [`run`](Self::run) for a caller that holds this workbook's session: an add-in's command.
+    fn run_on(&self, _: &mut crate::HostSession, _name: &str, _request: &str, _arguments: &[AutoValue]) -> Reply {
+        Err(super::busy())
+    }
     /// Invoke an application command in the workbook that registered its macro.
     fn run_registered_macro(&self, procedure: &str) -> Reply {
         self.run(procedure, procedure, &[])
@@ -135,6 +139,7 @@ pub struct HostRuntime {
     pub(crate) command_bars: Rc<calc_object_model::command_bars::CommandBars>,
     books: RefCell<Books>,
     pub(super) scheduled_macros: super::scheduled::ScheduledMacros,
+    pub(super) registered_macros: super::registered_macros::RegisteredMacros,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
     pub(crate) app: crate::runtime::app_state::AppState,
     /// The sessions lent to the running events and macros (HOST_LAYERS 5.8).
@@ -212,6 +217,7 @@ impl HostRuntime {
             book_state: Default::default(),
             scopes: Default::default(),
             feed: Default::default(),
+            registered_macros: Default::default(),
             application_event_observers: Default::default(),
             incarnation: Default::default(),
         }
@@ -368,6 +374,38 @@ impl HostRuntime {
         });
         drop(replaced);
     }
+    /// Run `call` while `handle` answers for the open workbook `id`, whose session it holds.
+    fn standing_in<T>(&self, id: u64, handle: &Rc<dyn crate::runtime::BookHandle>, call: impl FnOnce() -> T) -> T {
+        /// Gives the workbook its own object model back, also when the call panics.
+        struct Back<'a>(&'a HostRuntime, u64, Option<std::rc::Weak<dyn crate::runtime::BookHandle>>);
+        impl Drop for Back<'_> {
+            fn drop(&mut self) {
+                let mut books = self.0.books.borrow_mut();
+                match self.2.take() {
+                    Some(before) => {
+                        if let Some(entry) = books.entries.iter_mut().find(|entry| entry.id == self.1) {
+                            entry.automation = before;
+                        }
+                    }
+                    None => books.entries.retain(|entry| entry.id != self.1),
+                }
+            }
+        }
+        let mut books = self.books.borrow_mut();
+        let before = match books.entries.iter_mut().find(|entry| entry.id == id) {
+            Some(entry) => Some(std::mem::replace(&mut entry.automation, Rc::downgrade(handle))),
+            None => {
+                books.entries.push(Entry { id, automation: Rc::downgrade(handle), runner: None, owned: false });
+                None
+            }
+        };
+        if books.active == 0 {
+            books.active = id;
+        }
+        drop(books);
+        let _back = Back(self, id, before);
+        call()
+    }
     /// The identities of the open workbooks, in opening order.
     pub fn open_workbook_ids(&self) -> Vec<u64> {
         let books = self.books.borrow();
@@ -513,6 +551,7 @@ impl HostRuntime {
     fn withdraw_callbacks(&self, id: u64) {
         self.command_bars.detach(id);
         self.scheduled_macros.detach(id);
+        self.registered_macros.detach(id);
         let mut undo = self.app.custom_undo.borrow_mut();
         if undo.as_ref().is_some_and(|job| job.owner == id) {
             undo.take();
@@ -543,13 +582,27 @@ impl HostRuntime {
         if procedure.is_empty() {
             return Ok(true);
         }
-        let runner = self.registered_macro_runner(workbook).ok_or_else(|| {
-            AutoError::not_modelled(
-                "Application.OnKey reopening a closed workbook", "dc-bqg56",
-            )
+        if self.key_is_orphaned(workbook, &procedure) {
+            self.bind_key(workbook, key, None);
+            return Ok(false);
+        }
+        self.run_registered(workbook, &procedure).map_err(|why| match why {
+            AutoError::Disconnected => AutoError::not_modelled("Application.OnKey reopening a closed workbook", "dc-bqg56"),
+            why => why,
         })?;
-        runner.run_registered_macro(&procedure)?;
         Ok(true)
+    }
+
+    /// Give a key, in its one spelling, to a macro of `workbook`, or take it back.
+    pub(super) fn bind_key(&self, workbook: u64, key: String, procedure: Option<String>) {
+        let mut bindings = self.app.shortcut_bindings.borrow_mut();
+        let changed = match procedure {
+            Some(procedure) => bindings.insert(key, (workbook, procedure)).is_none(),
+            None => bindings.remove(&key).is_some(),
+        };
+        if changed {
+            self.note_shortcuts_changed();
+        }
     }
 
     /// The application's custom Undo command caption, if a macro registered one.
@@ -630,23 +683,30 @@ impl HostRuntime {
         }
     }
 
-    /// Run one due VBA callback when the application's owner is idle.
-    pub fn run_due_scheduled_macro(&self, ready: bool) -> Option<Result<(), AutoError>> {
+    /// Run one macro whose key was pressed (`OnKey`), whose time has come (`OnTime`) or whose sheet calculated (`OnCalculate`), when the
+    /// application's owner is idle.
+    pub fn run_due_scheduled_macro(self: &Rc<Self>, ready: bool) -> Option<Result<(), AutoError>> {
         if self.macro_waits() {
             return None;
         }
-        let (workbook, procedure) = self.scheduled_macros.take_due(ready)?;
-        let outcome = self.registered_macro_runner(workbook)
-            .ok_or(AutoError::Disconnected)
-            .and_then(|runner| runner.run_registered_macro(&procedure));
+        self.watch_calculations();
+        if ready && let Some(key) = self.registered_macros.take_pressed() {
+            return Some(self.press_shortcut(&key).map(drop));
+        }
+        let calculated = if ready { self.registered_macros.take_due() } else { None };
+        let (workbook, procedure) = match calculated {
+            Some(due) => due,
+            None => self.scheduled_macros.take_due(ready)?,
+        };
+        let outcome = self.run_registered(workbook, &procedure);
         // Excel turns ScreenUpdating back on when an OnTime macro ends (16.0.20625, dc-x13zl).
         if !self.macro_waits() {
             self.app.screen_updating.set(true);
         }
-        Some(outcome.map(|_| ()))
+        Some(outcome)
     }
 
-    fn registered_macro_runner(&self, workbook: u64) -> Option<Rc<dyn BookRunner>> {
+    pub(super) fn registered_macro_runner(&self, workbook: u64) -> Option<Rc<dyn BookRunner>> {
         self.macro_runner(workbook).filter(|_| self.session_of(workbook).is_some())
     }
 
@@ -660,6 +720,13 @@ impl HostRuntime {
     /// Deliver F12 to its registered macro. False lets the application open Save As.
     pub fn press_f12(&self) -> Result<bool, AutoError> {
         self.press_shortcut(F12)
+    }
+    /// The object model of the open workbook `workbook`.
+    pub fn automation_of(&self, workbook: u64) -> Option<Rc<WorkbookAutomation>> {
+        let books = self.books.borrow();
+        let handle = books.entries.iter().rev().find(|entry| entry.id == workbook).and_then(|entry| entry.automation.upgrade());
+        drop(books);
+        handle?.into_automation()
     }
     /// The object models of the workbooks still alive in this runtime.
     pub(crate) fn live_automations(&self) -> Vec<Rc<dyn crate::runtime::BookHandle>> {
@@ -776,7 +843,7 @@ fn opening_runtime() -> Rc<HostRuntime> {
 
 /// Whether `name` ends in a workbook file extension: a saved book does, while an unsaved one from a template
 /// (`my.report1`) may carry a dot without one.
-fn has_file_extension(name: &str) -> bool {
+pub(crate) fn has_file_extension(name: &str) -> bool {
     const EXTENSIONS: [&str; 10] = [
         "xlsx", "xlsm", "xlsb", "xls", "xltx", "xltm", "xlt", "xlam", "xla", "csv",
     ];
@@ -821,7 +888,70 @@ pub(super) struct Listed {
     pub runner: Option<Rc<dyn BookRunner>>,
 }
 
+/// `Application.Run` for a caller that is no workbook: a client of the program or an add-in without VBA. The active workbook's
+/// macro comes first.
+pub(super) fn run_macro(books: Vec<Listed>, active: Option<u64>, name: &str, given: &[AutoValue]) -> Reply {
+    let (_, runner, request) = macro_owner(books, active, name)?;
+    runner.run(name, &request, given_arguments(given))
+}
+
+/// The arguments up to the last one that was given.
+fn given_arguments(given: &[AutoValue]) -> &[AutoValue] {
+    &given[..given.iter().rposition(|value| !value.is_missing()).map_or(0, |last| last + 1)]
+}
+
+/// The open workbook that has the macro `name`, its runner and the name without the workbook.
+fn macro_owner(mut books: Vec<Listed>, active: Option<u64>, name: &str) -> Result<(u64, Rc<dyn BookRunner>, String), AutoError> {
+    let (qualifier, request) = match name.rsplit_once('!') {
+        Some((book, request)) => (Some(book.trim().trim_matches('\'').replace("''", "'")), request),
+        None => (None, name),
+    };
+    books.sort_by_key(|book| Some(book.id) != active);
+    let found = books
+        .into_iter()
+        .filter(|book| {
+            qualifier.as_ref().is_none_or(|wanted| {
+                calc_value::workbook_names_equal(&book.full_name, wanted)
+                    || calc_value::workbook_names_equal(book_name(&book.full_name), wanted)
+            })
+        })
+        .filter_map(|book| Some((book.id, book.runner?)))
+        .find(|(_, runner)| runner.knows(request.trim()));
+    let Some((id, runner)) = found else {
+        return Err(AutoError::excel(
+            1004,
+            format!(
+                "Cannot run the macro '{name}'. The macro may not be available in this workbook or all macros \
+                 may be disabled."
+            ),
+        ));
+    };
+    Ok((id, runner, request.to_owned()))
+}
+
 impl WorkbookAutomation {
+    /// `Application.Run` for an add-in without VBA: the macro of an open workbook or a VBA add-in.
+    /// This model holds the session of its workbook meanwhile. A macro of that workbook gets the session, and a macro of
+    /// another one reaches the workbook through this model.
+    pub fn run_macro(self: &Rc<Self>, name: &str, arguments: &[AutoValue]) -> Reply {
+        let (runtime, own) = (self.runtime(), self.workbook_identity()?);
+        let (id, runner, request) = macro_owner(self.open_books()?, runtime.active_workbook(), name)?;
+        let given = given_arguments(arguments);
+        if id != own {
+            let handle: Rc<dyn crate::runtime::BookHandle> = self.clone();
+            return runtime.standing_in(own, &handle, || runner.run(name, &request, given));
+        }
+        let mut reply = None;
+        let lent = crate::runtime::BookHandle::with_loaned_session(&**self, &mut |session| {
+            reply = Some(runner.run_on(session, name, &request, given));
+            Ok(())
+        });
+        match (reply, lent) {
+            (Some(reply), _) => reply,
+            (None, Some(Err(why))) => Err(why),
+            (None, _) => Err(super::busy()),
+        }
+    }
     /// Add this workbook to the application's open workbooks (once). The first one open is active.
     pub fn register(self: &Rc<Self>) {
         self.register_with(None, false, false);
@@ -911,6 +1041,10 @@ impl WorkbookAutomation {
     }
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
         handlers.on("Application", "OnKey", InvokeKind::Method, Self::on_key);
+        for owner in ["Application", "Worksheet"] {
+            handlers.on(owner, "OnCalculate", InvokeKind::Get, Self::on_calculate);
+            handlers.on(owner, "OnCalculate", InvokeKind::Put, Self::on_calculate);
+        }
         handlers.on("Application", "OnTime", InvokeKind::Method, Self::schedule_macro);
         handlers.on("Application", "Wait", InvokeKind::Method, Self::wait);
         handlers.on("Application", "OnUndo", InvokeKind::Method, Self::on_undo);
@@ -1497,28 +1631,6 @@ impl WorkbookAutomation {
         }
         Ok(AutoValue::Empty)
     }
-    fn on_key(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if !(1..=2).contains(&call.args.len()) {
-            return Err(geometry::bad_count());
-        }
-        let key = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
-        let key = canonical_key(&key)
-            .ok_or_else(|| AutoError::not_modelled(format!("Application.OnKey {key}"), "dc-l35x4"))?;
-        let procedure = if call.arg(1).is_missing() {
-            None
-        } else {
-            Some(call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?)
-        };
-        let meta = self.metadata()?;
-        self.validate(target, &meta)?;
-        self.runtime().execute_app(self.actor(), crate::runtime::feed::AppCommand::SetShortcut {
-            workbook: meta.workbook,
-            key,
-            procedure,
-        })?;
-        Ok(AutoValue::Empty)
-    }
-
     fn on_undo(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 2 {
             return Err(geometry::bad_count());

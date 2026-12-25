@@ -15,7 +15,7 @@ const HOST: &str = "ExcelDna.Host.Linux.so";
 const PARTS: [&str; 3] = ["ExcelDna.Integration.dll", "ExcelDna.Loader.dll", "ExcelDna.ManagedHost.dll"];
 /// Excel's objects for the add-in's macros. Without it only its functions work.
 const OBJECTS: &str = "DnaCalc.Excel.dll";
-/// Starts a .NET COM add-in, whose file it finds in [`COM_FILE`].
+/// Starts a .NET COM add-in, whose file it finds in [`COM_FILE`], with the folder `excel-dna` below it.
 const COM_ADDIN: &str = "DnaCalc.ComAddIn.dll";
 const COM_FILE: &str = "comaddin.txt";
 /// Our stand-ins for the libraries that an add-in may count on Office to have.
@@ -111,6 +111,10 @@ fn rebuild_with(path: &Path, host: &Path, cache: &Path) -> Result<Rebuilt, Strin
         }
     }
     files.insert(format!("{stem}.dna"), parts.dna.into_bytes());
+    // Where it finds Microsoft's packages for what .NET Framework had built in.
+    if let Some(told) = files.get_mut(COM_FILE) {
+        told.extend(format!("\n{}\n", std::path::absolute(&host).unwrap_or_else(|_| host.to_path_buf()).display()).bytes());
+    }
     // Its settings (app.config). A file beside the add-in comes before the one inside it.
     let mut settings = path.as_os_str().to_owned();
     settings.push(".config");

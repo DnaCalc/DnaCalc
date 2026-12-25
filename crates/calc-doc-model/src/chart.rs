@@ -379,6 +379,13 @@ pub struct Chart {
     /// Multiple rich runs or paragraphs need a text-range editing model.
     pub element_text_complex: std::collections::BTreeSet<String>,
     pub element_text: std::collections::BTreeMap<String, ChartTextStyle>,
+    /// The fill and the outline of the titles and of the legend (`c:spPr`), by the keys of `element_text`.
+    pub element_paint: std::collections::BTreeMap<String, ChartPaint>,
+    /// How far the text of the titles and of the axes' labels is turned (`a:bodyPr rot`, 60000ths of a degree clockwise),
+    /// by the same keys. An axis whose labels turn by themselves states none.
+    pub element_turn: std::collections::BTreeMap<String, i32>,
+    /// The entries that the legend leaves out (`c:legendEntry` with `c:delete`), by their number.
+    pub legend_hidden: std::collections::BTreeSet<u32>,
     /// The formulas of the chart's part that no other field holds, in the part's order: the cell an axis title shows,
     /// the range data labels are taken from, the whole range behind a filtered one. Nothing here reads them; they are
     /// held so that every edit that moves references moves these too.
@@ -541,6 +548,20 @@ pub struct ChartAxis {
     pub reversed: bool,
     pub log_base: Option<String>,
     pub cross_between: Option<String>,
+    /// `c:crosses`: where this axis stands on the one it crosses (`min` or `max`); `None` is at its zero (`autoZero`).
+    pub crosses: Option<String>,
+    /// `c:crossesAt`: the value of the other axis, or the number of its category, where this axis stands.
+    pub crosses_at: Option<String>,
+    /// `c:tickLblSkip` and `c:tickMarkSkip` of a category axis: one label, and one tick mark, for so many categories.
+    pub label_skip: Option<u32>,
+    pub mark_skip: Option<u32>,
+    /// `c:majorTimeUnit` and `c:minorTimeUnit` of a date axis: `days`, `months` or `years`.
+    pub major_time_unit: Option<String>,
+    pub minor_time_unit: Option<String>,
+    /// `c:dispUnits`: the labels count in these, a name (`thousands`) or a number of the file's `c:custUnit`.
+    pub display_unit: Option<String>,
+    /// `c:dispUnitsLbl`: the axis says in what its labels count.
+    pub display_unit_label: bool,
 }
 
 impl ChartAxis {

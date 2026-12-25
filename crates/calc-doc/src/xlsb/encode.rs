@@ -1014,6 +1014,16 @@ impl Encoder<'_> {
             SyntaxKind::QualifiedReferenceExpr => {
                 let qualifier = first_token(node)?;
                 let inner = node.child_nodes().next()?;
+                // Deleted cells of a sheet, `Data!#REF!`: PtgRefErr3d, whose address is not used.
+                if inner.kind() == SyntaxKind::ErrorLiteralExpr && first_token(inner)?.text() == "#REF!" {
+                    let xti = self.qualifier_xti(qualifier)?;
+                    self.classed += 1;
+                    let mut out = self.spaces(qualifier);
+                    out.push(want.bits() | 0x1C);
+                    out.extend_from_slice(&xti.to_le_bytes());
+                    out.extend_from_slice(&[0; 6]);
+                    return Some(out);
+                }
                 if inner.kind() != SyntaxKind::IdentifierExpr {
                     return None;
                 }
@@ -1749,6 +1759,7 @@ pub(crate) mod tests {
                  0001c001c0190803002202010019100000",
             ),
             (Array, "SUM(ABS(Rate))", "630800000061180019100000"),
+            (Condition, "'Other Sheet'!#REF!=1", "5c01000000000000001e01000b"),
             (Array, "TRANSPOSE(A1:B1)", "65000000000000000000c001c0415300"),
             (Name, "OFFSET('Other Sheet'!$A$1,0,0,COUNTA('Other Sheet'!$A:$A),1)",
                 "190100003a01000000000000001e00001e00003b010000000000ffff0f00000000004201a9001e010022054e00"),

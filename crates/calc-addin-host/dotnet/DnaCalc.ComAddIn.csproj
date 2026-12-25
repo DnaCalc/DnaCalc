@@ -6,8 +6,12 @@
     <RootNamespace>DnaCalc.ComAddIns</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Optimize>true</Optimize>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
   <ItemGroup>
+    <!-- .NET Framework has System.Configuration, and today's .NET has it in packages. Many add-ins need it, for their settings or
+         through a library such as log4net. -->
+    <PackageReference Include="System.Configuration.ConfigurationManager" Version="10.0.0" />
     <Compile Remove="forms/**" />
     <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaIntegration)" Private="false" />
     <Reference Include="DnaCalc.Excel" HintPath="$(DnaCalcExcel)" Private="false" />

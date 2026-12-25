@@ -52,6 +52,10 @@ pub(crate) struct AppState {
     /// `Application.Calculation`: one mode for every workbook of the application (dc-6jt0v); sessions share this cell.
     /// `None` while no workbook is open.
     pub calculation: Rc<Cell<Option<calc_doc::CalcMode>>>,
+    /// The mode when the last open workbook closed, which a new workbook takes.
+    pub last_calculation: Cell<Option<calc_doc::CalcMode>>,
+    /// The empty workbook the application started with, while it is open.
+    pub started_with: Cell<Option<u64>>,
     /// `Application.DisplayAlerts`: a flag the application holds; no dialog is shown here.
     pub display_alerts: Cell<bool>,
     /// Whether macros can end the program ([`crate::automation::HostRuntime::let_macros_quit`]).
@@ -120,6 +124,8 @@ impl Default for AppState {
             multithreaded: Cell::new((true, 0, 1)),
             enable_events: Rc::new(Cell::new(true)),
             calculation: Rc::default(),
+            last_calculation: Cell::default(),
+            started_with: Cell::default(),
             display_alerts: Cell::new(true),
             can_quit: Cell::new(false),
             quit_asked: Cell::new(None),

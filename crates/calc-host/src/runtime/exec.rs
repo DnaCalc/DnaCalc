@@ -105,23 +105,57 @@ impl HostRuntime {
         self.adopt_session(id, session);
     }
 
-    /// The first workbook opened sets the application's calculation mode; the others follow it (Excel 16.0.20625,
-    /// dc-6jt0v). A new workbook that nobody has used yet gives way, as the one Excel starts with does.
+    /// The first workbook opened sets the application's calculation mode; the others follow it (dc-6jt0v). The empty
+    /// workbook the application starts with gives way to a file while nobody has used it. A new workbook made later
+    /// never does, and one made when none is open takes the mode the last one left (Excel 16.0.20729, dc-r6wjb).
     fn share_calculation_mode(&self, id: u64, held: &crate::HostSession) {
-        let used = |session: &crate::HostSession| session.file_location().is_some() || !session.is_saved();
-        let others = self.sessions_beside(id);
-        let kept = others.iter().any(|other| other.try_borrow().map_or(true, |other| used(&other)));
-        if self.app.calculation.get().is_none() || !kept && used(held) {
-            self.app.calculation.set(Some(held.host().calc_mode()));
+        // A file that a browser opened has a name with an extension and no known place.
+        let used = |session: &crate::HostSession| {
+            session.file_location().is_some()
+                || !session.is_saved()
+                || crate::automation::books::has_file_extension(session.file_full_name())
+        };
+        let (mode, last) = (&self.app.calculation, &self.app.last_calculation);
+        let first = mode.get().is_none() && last.get().is_none();
+        if first && !used(held) {
+            self.app.started_with.set(Some(id));
+        } else if self.app.started_with.get() == Some(id) {
+            // Another workbook took its place.
+            self.app.started_with.set(None);
         }
-        held.host().application_mode.replace(self.app.calculation.clone());
+        let started = self.app.started_with.get().map(crate::DomainWorkbookId::of_book);
+        let kept = self.workbooks_beside(id).into_iter().any(|(other, session)| {
+            started != Some(other) || session.try_borrow().map_or(true, |session| used(&session))
+        });
+        if !kept && used(held) || first {
+            mode.set(Some(held.host().calc_mode()));
+        } else if mode.get().is_none() {
+            mode.set(last.get());
+        }
+        held.host().application_mode.replace(mode.clone());
     }
 
     /// The sessions of the open workbooks but `id`.
     fn sessions_beside(&self, id: u64) -> Vec<Rc<RefCell<crate::HostSession>>> {
+        self.workbooks_beside(id).into_iter().map(|(_, session)| session).collect()
+    }
+
+    /// The open workbooks but `id`, each with its session.
+    fn workbooks_beside(&self, id: u64) -> Vec<(crate::DomainWorkbookId, Rc<RefCell<crate::HostSession>>)> {
         let domain = self.domain.borrow();
         let own = crate::DomainWorkbookId::of_book(id);
-        domain.workbook_ids().filter(|other| *other != own).filter_map(|other| domain.shared(other)).collect()
+        let others = domain.workbook_ids().filter(|other| *other != own);
+        others.filter_map(|other| Some((other, domain.shared(other)?))).collect()
+    }
+
+    /// The open workbooks in the order in which they opened, also those that no macro has reached yet, which
+    /// [`Self::open_workbook_ids`] leaves out.
+    pub(crate) fn held_workbook_ids(&self) -> Vec<u64> {
+        let mut ids: Vec<u64> = self.domain.borrow().workbook_ids().map(crate::DomainWorkbookId::get).collect();
+        ids.extend(self.open_workbook_ids());
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     /// The sessions of all open workbooks.
@@ -241,7 +275,7 @@ impl HostRuntime {
         // The workbook's window, selection and view records leave with its session (dc-svebc).
         self.windows.forget(workbook);
         if self.domain.borrow().workbook_ids().next().is_none() {
-            self.app.calculation.set(None);
+            self.app.last_calculation.set(self.app.calculation.take());
         }
     }
 

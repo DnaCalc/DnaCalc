@@ -103,6 +103,9 @@ impl WorkbookAutomation {
     /// The `Border` that is the same outline as a `Format.Line`.
     fn line_border(target: &ObjectRef) -> Result<ObjectRef, AutoError> {
         let (part, (workbook, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
+        if Self::element_of(target).is_some() && Self::chart_paint_of(target).is_none() {
+            return Ok(target.clone());
+        }
         let item = match Self::chart_paint_of(target) {
             Some((Paint::Series(key), _)) => ReportItem::SeriesBorder(part, key),
             Some((paint @ (Paint::Area | Paint::Plot), _)) => ReportItem::ChartBorder(part, paint == Paint::Plot),
@@ -114,8 +117,11 @@ impl WorkbookAutomation {
     /// `Format.Line.Visible`, `.Weight`, `.DashStyle` and `.ForeColor.RGB` of a series, the chart area or the plot area.
     pub(super) fn chart_line_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let border = self.border_state(&Self::line_border(target)?)?;
         let member = call.member.name.as_str();
+        if let Some(answer) = self.unstated_line(target, member)? {
+            return Ok(answer);
+        }
+        let border = self.border_state(&Self::line_border(target)?)?;
         let unstated = || AutoError::not_modelled(format!("LineFormat.{member} of a line in the chart's own style"), "dc-yship");
         // Without a line of its own a line chart's series answers three points, and a column's a width that is no width and
         // black (Excel 16.0.20625).
@@ -129,6 +135,14 @@ impl WorkbookAutomation {
                 (Some(width), _) => Ok(AutoValue::R4((f64::from(width) / 12700.) as f32)),
                 (None, Some(true)) => Ok(AutoValue::R4(3.)),
                 (None, Some(false)) => Ok(AutoValue::R4(i32::MIN as f32)),
+                (None, None) if Self::element_of(target).is_some() && Self::chart_paint_of(target).is_none() => {
+                    // The theme's line, where the part of the chart states none.
+                    let part = Self::chart_token(target)?;
+                    let pixels = self.read_host(target, |session, sheet, _| {
+                        Ok(session.host().chart_view_by_part(sheet, &part, true).map_or(1., |view| view.defaults.grid_width))
+                    })?;
+                    Ok(AutoValue::R4((pixels * 0.75) as f32))
+                }
                 (None, None) => Err(unstated()),
             },
             "RGB" => match border.color.as_deref().and_then(bgr) {
@@ -398,7 +412,7 @@ const LINE_STYLES: [(i32, Option<&str>); 6] = [
     (-4142, None),
 ];
 /// `XlBorderWeight` values with the `a:ln w` (EMU) each writes: hairline 0.25 pt, thin 0.75 pt, medium 1.5 pt, thick 2.25 pt.
-const WEIGHTS: [(i32, u32); 4] = [(1, 3175), (2, 9525), (-4138, 19050), (4, 28575)];
+const WEIGHTS: [(i32, u32); 4] = [(1, 3175), (2, 9525), (-4138, 19050), (4, 38100)];
 /// What a chart outline reads as when the file states nothing: the default style's light grey, thin, continuous line.
 const DEFAULT_BORDER_COLOR: &str = "D9D9D9";
 
@@ -440,6 +454,7 @@ impl WorkbookAutomation {
     /// The outline a `Border` object of a chart denotes, as the file states it.
     fn border_state(&self, target: &ObjectRef) -> Result<calc_doc_model::ChartBorder, AutoError> {
         match &target.key {
+            ObjectKey::Report { item: ReportItem::ChartElement(..), .. } => self.element_border(target),
             ObjectKey::Report {
                 item: ReportItem::ChartBorder(_, plot),
                 ..
@@ -473,6 +488,9 @@ impl WorkbookAutomation {
 
     pub(super) fn chart_border_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if let Some(answer) = self.unstated_line(target, &call.member.name)? {
+            return Ok(answer);
+        }
         let border = self.border_state(target)?;
         let series = matches!(
             target.key,
@@ -616,6 +634,9 @@ impl WorkbookAutomation {
 
     /// Gives the outline a `Border` object of a chart denotes this look.
     fn put_border(&self, target: &ObjectRef, call: &Call<'_>, border: calc_doc_model::ChartBorder) -> Reply {
+        if matches!(target.key, ObjectKey::Report { item: ReportItem::ChartElement(..), .. }) {
+            return self.put_element_border(target, call, border);
+        }
         let part = Self::chart_token(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
         if matches!(

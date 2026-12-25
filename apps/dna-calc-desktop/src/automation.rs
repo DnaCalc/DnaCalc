@@ -244,9 +244,16 @@ pub(crate) fn attach_automation(
 ) -> Result<(), String> {
     addins.projection_handle().bind_model(model.clone())?;
     let workbook = Rc::downgrade(model);
+    // The workbook that a command of the add-in brought to the front. The sheets the add-in is told of are still those
+    // of `model`, so that a write would go to the wrong workbook. The program binds the new one when the command ends.
+    let moved = Rc::new(std::cell::Cell::new(None));
+    let left = moved.clone();
     addins.native().set_xl_set_handler(Rc::new(move |destination, source| {
         let model = workbook.upgrade()
             .ok_or("dc-17spk.17: xlSet workbook disconnected")?;
+        if left.get().is_some() && left.get() == model.runtime().active_workbook() {
+            return Err("dc-17spk.17: xlSet after xlcNew in one command is not modelled on Windows".into());
+        }
         model.xl_set(destination, source).map_err(|error| error.description())
     }))?;
     let workbook = Rc::downgrade(model);
@@ -254,7 +261,13 @@ pub(crate) fn attach_automation(
         let model = workbook.upgrade().ok_or_else(|| {
             (calc_xll_abi::FAILED, "dc-17spk.17: xlc workbook disconnected".into())
         })?;
-        calc_host::c_api_macros::workbook_xlc(model.as_ref(), function, operands)
+        let front = model.runtime().active_workbook();
+        let ran = calc_host::c_api_macros::workbook_xlc(model.as_ref(), function, operands);
+        let now = model.runtime().active_workbook();
+        if now != front {
+            moved.set(now.filter(|now| model.workbook_identity().ok() != Some(*now)));
+        }
+        ran
     }))?;
     Ok(())
 }

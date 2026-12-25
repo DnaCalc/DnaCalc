@@ -178,6 +178,20 @@ namespace System.Windows.Forms
         public object Invoke(Delegate method, params object[] args) => method.DynamicInvoke(args);
         public void Invoke(Action method) => method();
 
+        /// <summary>Run it when the handler that runs now has ended.</summary>
+        public IAsyncResult BeginInvoke(Delegate method, params object[] args)
+        {
+            var done = new System.Threading.Tasks.TaskCompletionSource<bool>();
+            void Run()
+            {
+                try { method.DynamicInvoke(args); }
+                finally { done.SetResult(true); }
+            }
+            if (FormHost.Telling) FormHost.Afterwards(Run);
+            else FormHost.Later(Run);
+            return done.Task;
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (IsDisposed) return;

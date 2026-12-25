@@ -5,7 +5,10 @@ use calc_host::portability::{HostKind, HostProfile};
 use calc_host::value::{CellKey, CoreRef};
 use calc_host::{CalcMode, HostOptions, HostSession, MemorySource, OpenPolicy, ProjectionRequest, SkinIntent, project};
 use calc_skin::query::{self, Query};
-use calc_skin::{Budget, CalculationMode, Operation, Origin, SourceRef, ViewId, WorkbookPort, WritePolicy};
+use calc_skin::{
+    Budget, CalculationMode, Envelope, Message, Operation, Origin, Packet, SourceRef, ViewId, WorkbookPort, WorkbookReply,
+    WorkbookRequest, WritePolicy,
+};
 use calc_skin_host::SkinHost;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -134,4 +137,54 @@ fn the_first_workbook_opened_sets_the_mode_of_all() {
         assert_eq!([&a, &b].map(|book| open(saved(book)).calc_mode()), [second; 2]);
         let _ = b_id;
     }
+}
+
+/// A browser page starts with an empty Book1 and opens a file in its place, of which it knows only the name.
+#[test]
+fn a_file_opened_in_a_page_sets_the_mode() {
+    let runtime = HostRuntime::new();
+    let id = runtime.adopt(Rc::new(RefCell::new(open(calc_host::blank_package()))));
+    let host = SkinHost::attach(runtime.clone(), id, false, HostProfile::new(HostKind::local())).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
+    let show = |name: &str, bytes: Vec<u8>| {
+        let message = Message::WorkbookRequest(WorkbookRequest::Open { name: name.into() });
+        let reply = page.handle(Packet { envelope: Envelope::new(1, message), bytes: Some(bytes) });
+        assert!(matches!(reply.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))));
+        drain(&host);
+        runtime.session_of(id).unwrap().borrow().calc_mode()
+    };
+    assert_eq!(show("Manual.xlsx", file(CalcMode::Manual)), CalcMode::Manual);
+    // A new workbook after it follows.
+    assert_eq!(show("Book2", calc_host::blank_package()), CalcMode::Manual);
+    assert_eq!(show("Automatic.xlsx", file(CalcMode::Automatic)), CalcMode::Automatic);
+}
+
+/// Excel 16.0.20729: only the workbook the application starts with gives way to a file, and only while it is untouched.
+#[test]
+fn a_new_workbook_keeps_the_mode_in_force() {
+    use CalcMode::{Automatic, Manual};
+    let new = |runtime: &HostRuntime| {
+        let book = Rc::new(RefCell::new(open(calc_host::blank_package())));
+        let id = runtime.adopt(book.clone());
+        (book, id)
+    };
+    // The starting workbook with an entry stays, and so does its mode.
+    let runtime = HostRuntime::new();
+    let (started, started_id) = new(&runtime);
+    enter(&started, 1, "1");
+    let (file, file_id) = opened(&runtime, Manual, "Manual.xlsx");
+    assert_eq!(file.borrow().calc_mode(), Automatic);
+    runtime.detach_workbook(started_id);
+    runtime.detach_workbook(file_id);
+    // Beside nothing the file sets the mode; a new workbook takes the mode the last one left, and keeps it.
+    let (_, file_id) = opened(&runtime, Manual, "Manual.xlsx");
+    runtime.detach_workbook(file_id);
+    let (new_book, new_id) = new(&runtime);
+    assert_eq!(new_book.borrow().calc_mode(), Manual);
+    let (file, file_id) = opened(&runtime, Automatic, "Automatic.xlsx");
+    assert_eq!(file.borrow().calc_mode(), Manual);
+    runtime.detach_workbook(new_id);
+    runtime.detach_workbook(file_id);
+    assert_eq!(opened(&runtime, Automatic, "Automatic.xlsx").0.borrow().calc_mode(), Automatic);
 }

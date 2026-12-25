@@ -852,6 +852,7 @@ impl SkinHost {
                 last_look: state.look_revision,
                 last_proposal: 0,
                 last_addins: 0,
+                last_keys: 0,
                 last_macro: 0,
                 next_watch: 1,
                 next_publication: 1,
@@ -1108,6 +1109,7 @@ struct Local {
     last_look: u64,
     last_proposal: u64,
     last_addins: u64,
+    last_keys: u64,
     last_macro: u64,
     next_watch: u64,
     next_publication: u64,
@@ -1845,6 +1847,16 @@ impl WorkbookPort for Connection {
                 state.sheet_control_input(sheet, &control, input)?;
                 return Ok(state.stamp());
             }
+            Operation::PressMacroKey { key } => {
+                self.check_write(&state)?;
+                if !matches!(self.origin, Origin::User { .. }) {
+                    return Err(Refusal::PolicyRefused);
+                }
+                if !state.runtime.ask_shortcut(&key) {
+                    return Err(invalid("No macro has this key now."));
+                }
+                return Ok(before);
+            }
             Operation::UseObject { workbook, sheet, object, how } => {
                 self.check_write(&state)?;
                 if !matches!(self.origin, Origin::User { .. }) {
@@ -2257,6 +2269,8 @@ impl WorkbookPort for Connection {
         let macro_changed = local.last_macro != state.macros.epoch;
         let addins = state.addins.as_ref().map_or(0, |desk| desk.revision());
         let addins_changed = local.last_addins != addins;
+        let keys = state.runtime.shortcut_generation();
+        let keys_changed = local.last_keys != keys;
         let proposals_changed = local.last_proposal != state.proposal_revision;
         for (&watch, slot) in &mut local.watches {
             if held && slot.answer.is_some() {
@@ -2272,7 +2286,7 @@ impl WorkbookPort for Connection {
                 ));
             if slot.answer.is_some()
                 && !completed_snapshot
-                && !((chart_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Summary))
+                && !((chart_changed || macro_changed || keys_changed) && matches!(slot.query, WorkbookQuery::Summary))
                 && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
                 && !(controls_changed && matches!(slot.query, WorkbookQuery::Objects { .. }))
@@ -2376,6 +2390,7 @@ impl WorkbookPort for Connection {
         local.last_save = state.save_revision;
         local.last_proposal = state.proposal_revision;
         local.last_addins = addins;
+        local.last_keys = keys;
         local.last_macro = state.macros.epoch;
         if updates.is_empty() && events.is_empty() && prior == Some(stamp) {
             return Ok(None);
@@ -2679,6 +2694,7 @@ impl Connection {
             || local.last_macro != state.macros.epoch
             || local.last_proposal != state.proposal_revision
             || local.last_addins != state.addins.as_ref().map_or(0, |desk| desk.revision())
+            || local.last_keys != state.runtime.shortcut_generation()
     }
 
     /// What there is to send: surface messages first, which wait for nothing, then one atomic update. A

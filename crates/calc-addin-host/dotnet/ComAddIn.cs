@@ -29,7 +29,9 @@ namespace DnaCalc.ComAddIns
 
         public override void OnConnection(object application, ext_ConnectMode mode, object self, ref Array custom)
         {
-            string file = File.ReadAllText(Path.Combine(Path.GetDirectoryName(ExcelDnaUtil.XllPath), "comaddin.txt")).Trim();
+            string[] told = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(ExcelDnaUtil.XllPath), "comaddin.txt"));
+            string file = told[0];
+            Framework(told[1]);
             try { Start(file, application, mode); }
             catch (Exception why)
             {
@@ -38,6 +40,18 @@ namespace DnaCalc.ComAddIns
                 Exception first = why;
                 while (first is TypeInitializationException && first.InnerException != null) first = first.InnerException;
                 ComFace.Message(Path.GetFileName(file) + " could not start.\n\n" + first.Message, "COM add-in", 0x30);
+            }
+        }
+
+        /// <summary>Microsoft's packages for what .NET Framework had built in. .NET's own System.Configuration refers to them, and looks where .NET
+        /// itself is loaded, not in this add-in's context.</summary>
+        static void Framework(string folder)
+        {
+            foreach (string name in new[] { "System.Configuration.ConfigurationManager", "System.Security.Cryptography.ProtectedData", "System.Diagnostics.EventLog" })
+            {
+                string library = Path.Combine(folder, name + ".dll");
+                if (File.Exists(library) && AssemblyLoadContext.Default.Assemblies.All(one => one.GetName().Name != name))
+                    AssemblyLoadContext.Default.LoadFromAssemblyPath(library);
             }
         }
 

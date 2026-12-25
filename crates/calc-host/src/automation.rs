@@ -36,7 +36,9 @@ mod app_members;
 mod application;
 pub use application::qualified_address;
 pub use scheduled::seconds_until;
-mod books;
+pub(crate) mod books;
+mod registered_macros;
+pub use registered_macros::AddinCommands;
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
@@ -87,6 +89,9 @@ mod range_edits;
 mod range_facts;
 mod range_rules;
 mod chart_groups;
+mod axis_details;
+mod chart_elements;
+mod chart_more;
 mod chart_parts;
 mod chart_points;
 mod drawing_facts;
@@ -581,6 +586,9 @@ impl WorkbookAutomation {
         Self::register_pictures(&mut handlers);
         Self::register_built_in_dialogs(&mut handlers);
         Self::register_chart_parts(&mut handlers);
+        Self::register_chart_elements(&mut handlers);
+        Self::register_axis_details(&mut handlers);
+        Self::register_chart_more(&mut handlers);
         Self::register_chart_groups(&mut handlers);
         Self::register_chart_points(&mut handlers);
         Self::register_saving(&mut handlers);
@@ -2185,6 +2193,9 @@ impl ObjectModel for WorkbookAutomation {
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
         }
+        if let Some(answer) = self.chart_element_member(target, call) {
+            return answer;
+        }
         if let Some(handler) = self.handlers.get(call.interface, call.member) {
             handler(self, target, call)
         } else {
@@ -2981,6 +2992,9 @@ impl calc_func::CellReader for SessionCells<'_> {
 }
 
 impl crate::runtime::BookHandle for WorkbookAutomation {
+    fn into_automation(self: Rc<Self>) -> Option<Rc<WorkbookAutomation>> {
+        Some(self)
+    }
     fn book_identity(&self) -> Result<u64, AutoError> {
         self.workbook_identity()
     }

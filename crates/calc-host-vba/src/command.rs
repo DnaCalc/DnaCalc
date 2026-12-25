@@ -951,9 +951,14 @@ impl WorkbookEvents {
         request: &str,
         arguments: &[calc_object_model::AutoValue],
     ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
-        use calc_object_model::{AutoError, AutoValue};
+        use calc_object_model::{AutoError, AutoValue, ObjectKey};
         let request = request.trim().trim_matches('\'');
         let entry = self.resolve(request).map_err(|_| cannot_run(name))?;
+        // An add-in hands the control of its ribbon callback on to a macro.
+        let (control, arguments) = match arguments.split_first() {
+            Some((AutoValue::Object(object), rest)) if matches!(object.key, ObjectKey::RibbonControl { .. }) => (Some(object), rest),
+            _ => (None, arguments),
+        };
         let mut args = Vec::new();
         for argument in arguments {
             args.push(match argument {
@@ -976,8 +981,13 @@ impl WorkbookEvents {
         let Some(_depth) = RunDepth::enter() else {
             return Err(AutoError::excel(28, "Out of stack space"));
         };
-        let (result, _denials) =
-            self.project.run_procedure_recorded(&entry.module, &entry.name, &args, self.max_steps);
+        let result = match control {
+            Some(control) => {
+                let model: Rc<dyn calc_object_model::ObjectModel> = self.automation.clone();
+                self.project.run_object_callback(&entry.module, &entry.name, &model, control.clone(), &args, self.max_steps)
+            }
+            None => self.project.run_procedure_recorded(&entry.module, &entry.name, &args, self.max_steps).0,
+        };
         run_result(name, result)
     }
 }
