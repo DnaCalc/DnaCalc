@@ -25,7 +25,7 @@ On another distribution, install WebKitGTK 4.1 (`webkit2gtk-4.1` on Fedora and A
 `dna-calc-0.1.0-linux-x64.tar.gz` anywhere and run its `bin/dna-calc`. On Arch and Omarchy there is
 [a package of its own](../../deploy/linux/omarchy/README.md).
 
-The command line needs nothing but the system's own C library (glibc 2.28, from 2018, or later): install
+The command line needs nothing but the system's own C library (glibc 2.31, from 2020, or later): install
 `dnacalc_0.1.0_amd64.deb`, or unpack `dnacalc-0.1.0-linux-x64.tar.gz` and put `dnacalc` on your `PATH`.
 
 Both keep their settings in `~/.config/dnacalc`. The app keeps the page's own data in `~/.local/share/dnacalc/webview`.
