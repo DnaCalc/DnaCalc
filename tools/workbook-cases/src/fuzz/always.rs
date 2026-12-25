@@ -362,7 +362,9 @@ pub(crate) fn calculates_a_part(step: &[Value], before: &State) -> bool {
     step[0] == "calculate-range"
         && entered(&[json!("clear"), step[1].clone()], before).is_some_and(|cells| {
             (before.facts.arrays.iter()).any(|area| {
-                cells.iter().any(|cells| area.meets(cells) && !(cells.holds(area.first) && cells.holds(area.last)))
+                cells.iter().any(|cells| {
+                    area.meets(cells) && !(cells.holds(area.first) && cells.holds(area.last))
+                })
             })
         })
 }

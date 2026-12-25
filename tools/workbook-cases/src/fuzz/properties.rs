@@ -1,7 +1,9 @@
 //! What must hold of every workbook, whatever Excel says of its values. Each property compares the product
 //! with itself, so none needs an Excel answer, and each names a kind of fault it is there to catch.
 
-use super::always::{calculates_a_part, cuts_an_array, entered, never_taken, no_circle, reasoned, unasked, unowned};
+use super::always::{
+    calculates_a_part, cuts_an_array, entered, never_taken, no_circle, reasoned, unasked, unowned,
+};
 use super::case::Case;
 use super::explain::{Area, Moves, TableFacts, settled, unexplained, unkept};
 use super::run::{
