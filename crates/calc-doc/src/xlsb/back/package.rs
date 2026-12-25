@@ -38,8 +38,8 @@ impl Names {
     pub(super) fn new(original: &Package, plan: &Plan<'_>) -> Written<Names> {
         let mut out = Names { places: BTreeMap::new(), types: BTreeMap::new() };
         for part in original.parts().iter().filter(|part| !part.name().ends_with(".rels")) {
-            let kind = part.content_type().map_or(Ok(Kind::Kept), kind_of).map_err(str::to_owned)?;
-            let name = if matches!(kind, Kind::Kept) { part.name().to_owned() } else { xml_name(part.name()) };
+            let kind = part.content_type().map_or(Kind::Kept, kind_of);
+            let name = if matches!(kind, Kind::Kept | Kind::Unread) { part.name().to_owned() } else { xml_name(part.name()) };
             if matches!(kind, Kind::Dropped) {
                 continue;
             }
@@ -179,7 +179,7 @@ impl Names {
                 let target = item.get("Target").unwrap_or_default().to_owned();
                 let part = Some(source.as_str()).filter(|source| !source.is_empty());
                 let place = resolve_target(part, &target).and_then(|part| self.of(&part));
-                if let Some(place) = place.filter(|place| !matches!(place.kind, Kind::Kept)) {
+                if let Some(place) = place.filter(|place| !matches!(place.kind, Kind::Kept | Kind::Unread)) {
                     let file = place.name.rsplit('/').next().unwrap_or(&place.name);
                     let folder = target.rsplit_once('/').map_or(String::new(), |(folder, _)| format!("{folder}/"));
                     item.attributes.insert("Target".to_owned(), format!("{folder}{file}"));
@@ -217,7 +217,7 @@ impl Names {
                 for item in place.iter().filter_map(|place| original.relationships_of(Some(&place.name))).flat_map(|r| r.items()) {
                     let target = item.resolved.as_deref().and_then(|target| original.part(target));
                     if let Some(target) = target
-                        && target.content_type().is_some_and(|held| kind_of(held) == Ok(Kind::Dropped))
+                        && target.content_type().is_some_and(|held| kind_of(held) == Kind::Dropped)
                     {
                         out.removed.push(target.name().to_owned());
                     }
