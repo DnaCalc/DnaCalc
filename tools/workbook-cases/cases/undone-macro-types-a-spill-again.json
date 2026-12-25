@@ -1,0 +1,32 @@
+{
+  "case": "undone-macro-types-a-spill-again",
+  "description": "the macro types the same spilling formula again, and is undone",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "formula",
+      "S!C1",
+      "=EXPAND(C5:$D$6,4,4,0)"
+    ],
+    [
+      "formula",
+      "S!C1",
+      "=EXPAND(C5:$D$6,4,4,0)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "S"
+      }
+    ]
+  }
+}

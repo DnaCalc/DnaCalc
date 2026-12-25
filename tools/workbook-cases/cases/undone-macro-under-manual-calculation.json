@@ -1,0 +1,47 @@
+{
+  "case": "undone-macro-under-manual-calculation",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "S!A1",
+      5
+    ],
+    [
+      "set",
+      "S!D1",
+      7
+    ],
+    [
+      "clear",
+      "S!A2"
+    ],
+    [
+      "delete-rows",
+      "S",
+      1,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": 1,
+          "A2": "=A1*2",
+          "B1": "=SEQUENCE(3)"
+        }
+      }
+    ],
+    "names": []
+  },
+  "description": "a macro undone under manual calculation brings back the values that were out of date"
+}

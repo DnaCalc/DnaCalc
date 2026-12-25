@@ -854,12 +854,13 @@ impl Checker<'_> {
         let calculates = |step: &Vec<Value>| {
             (step[0].as_str()).is_some_and(|op| op.starts_with("calc") || op == "iteration")
         };
-        let settled = case
-            .steps
+        // The calculation that a case under manual calculation ends with is no part of the macro.
+        let ends = case.steps.len() - usize::from(case.steps.last().is_some_and(calculates));
+        let settled = case.steps[..ends]
             .iter()
             .rposition(calculates)
             .map_or(0, |last| last + 1);
-        let split = match case.steps.len() - settled {
+        let split = match ends - settled {
             0 => 0,
             left => settled + left / 2,
         };
@@ -872,7 +873,7 @@ impl Checker<'_> {
                 let _ = take(session, step, &mut drive);
             }
             session.with_macro_history("macro:fuzz".to_owned(), "Fuzz", |session| {
-                for step in &case.steps[split..] {
+                for step in &case.steps[split..ends] {
                     // Refused here as it was in the plain run, which judges it.
                     let _ = take(session, step, &mut drive);
                 }
@@ -889,13 +890,17 @@ impl Checker<'_> {
             }
             Ok(seen)
         })?;
-        let last = states.last().expect("a state");
+        let last = &states[ends];
         for (state, (held, at)) in ran.iter().zip([
             (last, "after all steps in a macro"),
             (before, "after the macro was undone"),
         ]) {
             let undone = std::ptr::eq(held, before) && split > 0;
-            if let Some((kind, detail)) = astray(state, true, false) {
+            // A formula without a value is judged where it came in.
+            let lost = states[..=ends]
+                .iter()
+                .any(|state| state.unvalued() || state.valueless());
+            if let Some((kind, detail)) = astray(state, true, false).filter(|_| !lost) {
                 return Err(Failure {
                     property: Property::Macro,
                     kind,
@@ -906,6 +911,8 @@ impl Checker<'_> {
                 values: (state.book.manual || held.book.manual) && !undone
                     || state.displayed_precision != held.displayed_precision,
                 constants: state.displayed_precision != held.displayed_precision,
+                // What a cell shows comes back; whether it is marked as out of date does not matter.
+                uncalculated: undone,
                 ..Except::default()
             };
             self.alike(state, held, except)
