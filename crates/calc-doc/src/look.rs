@@ -745,12 +745,13 @@ pub fn condition_formula(rule: &ConditionalRule, origin: &str) -> Option<String>
 }
 
 /// The formula whose value is the bound of an `aboveAverage` rule over `ranges` (absolute A1
-/// ranges joined by commas), with its standard-deviation offset.
+/// ranges joined by commas), with its standard-deviation offset. Cells with errors don't count, and a cell in two of the
+/// ranges counts twice (Excel 16.0.20625, 25 December 2026, dc-971p.40). The functions are spelled as in a file.
 pub fn average_formula(rule: &ConditionalRule, ranges: &str) -> String {
-    let mut bound = format!("AVERAGE({ranges})");
+    let mut bound = format!("_xlfn.AGGREGATE(1,6,{ranges})");
     if let Some(deviation) = rule.std_dev {
         bound.push_str(&format!(
-            "{}({deviation}*STDEVP({ranges}))",
+            "{}({deviation}*_xlfn.AGGREGATE(8,6,{ranges}))",
             if rule.above_average { "+" } else { "-" }
         ));
     }

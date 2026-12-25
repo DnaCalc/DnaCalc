@@ -178,10 +178,9 @@ fn prepare_shift(
         return Err("Shift at most 100000 occupied or styled cells at once".into());
     }
     if insert && positions.iter().any(|at| edit.cell(*at).is_none()) {
-        return Err(
-            "The insertion would push occupied or styled cells past the worksheet edge".into(),
-        );
+        return Err(crate::tables::says::OFF_THE_SHEET.into());
     }
+    let of_table = table.is_some();
     // Move the sparse style plane through the same edit as the inputs. Resetting
     // the tail also shadows imported styles at their old coordinates.
     let mut table = (**host.styles()).clone();
@@ -290,6 +289,9 @@ fn prepare_shift(
                         .checked_sub(1)
                         .filter(|c| *c > 0)
                         .and_then(|c| CellKey::new(area.sheet(), row, c).ok()),
+                    // A new first row or column of a table: the one that was first.
+                    (true, true) if of_table => CellKey::new(area.sheet(), area.first().row(), col).ok(),
+                    (false, true) if of_table => CellKey::new(area.sheet(), row, area.first().column()).ok(),
                     // The first cell past the inserted area, as it was before the shift.
                     (true, true) => CellKey::new(area.sheet(), area.last().row() + 1, col).ok(),
                     (false, true) => CellKey::new(area.sheet(), row, area.last().column() + 1).ok(),
@@ -482,7 +484,7 @@ fn shifted_objects(
     if insert && review.links.iter().map(|link| link.area.last()).chain(review.notes.iter().map(|note| note.at))
         .any(|at| tail.contains(at) && edit.cell(at).is_none())
     {
-        return Err("The insertion would push a note or a link past the worksheet edge".into());
+        return Err(crate::tables::says::OFF_THE_SHEET.into());
     }
     if review.links.iter().any(|link| intersects(link.area, tail)) {
         let mut links = Vec::with_capacity(review.links.len());
@@ -715,44 +717,31 @@ fn stood_at(at: CellKey, area: GridArea, down: bool, insert: bool, from_after: b
     }
 }
 
-/// `piece`, an area after the shift of `area`, in parts of which every cell goes the same way and has its references on
-/// the same side of the shift: `ends` says how far these are from the cell, in rows and in columns. In order of rows.
-fn parts_of_piece(piece: GridArea, area: GridArea, down: bool, insert: bool, ends: &(BTreeSet<i64>, BTreeSet<i64>)) -> Vec<GridArea> {
-    let (along, across) = if down { (&ends.0, &ends.1) } else { (&ends.1, &ends.0) };
-    let line = |at: CellKey| i64::from(if down { at.row() } else { at.column() });
-    let side = |at: CellKey| i64::from(if down { at.column() } else { at.row() });
-    let (edge, end) = (line(area.first()), line(area.last()));
-    let count = end - edge + 1;
-    let own_sheet = piece.sheet() == area.sheet();
-    // Lines before the shift at which a cell, or one of its references, comes to the edge or past the deleted ones.
-    let mut lines: BTreeSet<i64> = along.iter().flat_map(|far| [edge - far, end + 1 - far]).collect();
-    let mut sides: BTreeSet<i64> = across.iter().flat_map(|far| [side(area.first()) - far, side(area.last()) + 1 - far]).collect();
-    if own_sheet {
-        // A line stands in one place for the cells that move and in another for those beside them.
-        let moved: Vec<i64> = lines.iter().filter(|&&at| at >= edge).map(|at| if insert { at + count } else { (at - count).max(edge) }).collect();
-        lines.extend(moved);
-        lines.extend([edge, end + 1]);
-        sides.extend([side(area.first()), side(area.last()) + 1]);
-    }
-    let cuts = |cuts: BTreeSet<i64>, from: i64, to: i64| -> Vec<(u32, u32)> {
-        let mut starts = vec![from];
-        starts.extend(cuts.into_iter().filter(|at| *at > from && *at <= to));
-        starts.iter().enumerate()
-            .map(|(index, start)| (*start as u32, starts.get(index + 1).map_or(to, |next| next - 1) as u32))
-            .collect()
+/// `piece`, an area after the shift of `area`, in the part before the shift, with new cells that are like it, and the
+/// part that moved.
+fn parts_of_piece(piece: GridArea, area: GridArea, down: bool, insert: bool, from_after: bool) -> Vec<GridArea> {
+    let (from, to) = (piece.first(), piece.last());
+    let line = |at: CellKey| if down { at.row() } else { at.column() };
+    let moved = if insert && !from_after { line(area.last()) + 1 } else { line(area.first()) };
+    let beside = if down {
+        to.column() < area.first().column() || from.column() > area.last().column()
+    } else {
+        to.row() < area.first().row() || from.row() > area.last().row()
     };
-    let lines = cuts(lines, line(piece.first()), line(piece.last()));
-    let sides = cuts(sides, side(piece.first()), side(piece.last()));
-    let (rows, columns) = if down { (lines, sides) } else { (sides, lines) };
+    if beside || piece.sheet() != area.sheet() || !(line(from) + 1..=line(to)).contains(&moved) {
+        return vec![piece];
+    }
     let cell = |row, column| CellKey::new(piece.sheet(), row, column).expect("a cell of the piece");
-    rows.iter()
-        .flat_map(|&(top, bottom)| columns.iter().map(move |&(left, right)| (top, left, bottom, right)))
-        .map(|(top, left, bottom, right)| GridArea::new(cell(top, left), cell(bottom, right)).expect("a part of the piece"))
-        .collect()
+    let (before, after) = if down {
+        (cell(moved - 1, to.column()), cell(moved, from.column()))
+    } else {
+        (cell(to.row(), moved - 1), cell(from.row(), moved))
+    };
+    vec![GridArea::new(from, before).expect("the part before"), GridArea::new(after, to).expect("the part after")]
 }
 
-/// The data validation and conditional formats of every worksheet after the shift. A rule whose cells no longer agree
-/// on one text becomes several, so that each cell keeps its condition.
+/// The data validation and conditional formats of every worksheet after the shift. A rule comes apart only where its own
+/// cells do, and each part reads on from its first cell (Excel 16.0.20625, 25 December 2026, table-edges.tsv).
 fn shifted_rules(host: &HostState, area: GridArea, down: bool, insert: bool, from_after: bool) -> Result<Vec<CellEdit>, String> {
     let model = host.model();
     let formula = |text: &str| {
@@ -780,55 +769,19 @@ fn shifted_rules(host: &HostState, area: GridArea, down: bool, insert: bool, fro
             let text = rewritten.map_or(text, |text| text.trim_start_matches('=').to_owned());
             relocated(&text, now, at)
         }).collect::<Result<Vec<String>, String>>();
-        let mut ends = (BTreeSet::new(), BTreeSet::new());
-        for text in texts {
-            let (rows, columns) = calc_engine::relative_ends(model, text, origin, area.sheet());
-            ends.0.extend(rows);
-            ends.1.extend(columns);
-        }
         let mut split: Vec<(GridArea, Vec<String>)> = Vec::new();
         for piece in pieces {
-            let parts = if ends.0.is_empty() && ends.1.is_empty() { vec![piece.area] } else { parts_of_piece(piece.area, area, down, insert, &ends) };
-            if let [whole] = &parts[..] {
-                split.push((*whole, texts_at(piece.was, piece.now, whole.first())?));
-                continue;
-            }
-            // The parts in one row that keep one text are one again, and so are rows of parts that match.
-            let mut rows: Vec<Vec<(GridArea, Vec<String>)>> = Vec::new();
-            for part in parts {
+            let mut whole = Vec::new();
+            for part in if sheet == area.sheet() { parts_of_piece(piece.area, area, down, insert, from_after) } else { vec![piece.area] } {
                 let at = part.first();
-                let (was, now) = stood_at(at, area, down, insert, from_after && sheet == area.sheet());
+                let (was, now) = if at == piece.area.first() { (piece.was, piece.now) } else { stood_at(at, area, down, insert, from_after) };
                 let own = texts_at(was, now, at)?;
-                match rows.last_mut().filter(|row| row[0].0.first().row() == at.row()) {
-                    Some(row) => {
-                        let (left, held) = row.last_mut().expect("a part");
-                        if agree(held, left.first(), &own, at, &relocated)? {
-                            *left = GridArea::new(left.first(), part.last()).expect("one row of parts");
-                        } else {
-                            row.push((part, own));
-                        }
-                    }
-                    None => rows.push(vec![(part, own)]),
-                }
+                whole.push((part, own));
             }
-            let mut merged: Vec<Vec<(GridArea, Vec<String>)>> = Vec::new();
-            for row in rows {
-                let above = merged.last_mut().filter(|above| above.len() == row.len());
-                let mut same = above.is_some();
-                if let Some(above) = &above {
-                    for ((over, held), (under, own)) in above.iter().zip(&row) {
-                        same = same && over.first().column() == under.first().column() && over.last().column() == under.last().column()
-                            && agree(held, over.first(), own, under.first(), &relocated)?;
-                    }
-                }
-                match above.filter(|_| same) {
-                    Some(above) => for ((over, _), (under, _)) in above.iter_mut().zip(&row) {
-                        *over = GridArea::new(over.first(), under.last()).expect("one column of parts");
-                    },
-                    None => merged.push(row),
-                }
+            if let [(first, held), (second, own)] = &whole[..] && agree(held, first.first(), own, second.first(), &relocated)? {
+                whole = vec![(piece.area, held.clone())];
             }
-            split.extend(merged.into_iter().flatten());
+            split.extend(whole);
         }
         let mut out: Vec<(Vec<GridArea>, Vec<String>)> = Vec::new();
         for (part, own) in split {

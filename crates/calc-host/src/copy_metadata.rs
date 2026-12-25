@@ -255,9 +255,9 @@ fn valid_texts(
 /// Areas of one rule and what its texts say at the first cell of the first of them.
 type Part = (Vec<GridArea>, Vec<String>);
 
-/// The parts a rule falls into when the cells of `from` are cut and put at `to`: `areas` are those of its cells that
-/// stay, or with `moving` those in `from`, which go along. A reference to a cut cell follows it, so cells of one rule
-/// whose references lie on different sides of the cut get rules of their own.
+/// A rule after the cells of `from` were cut and put at `to`: `areas` are those of its cells that stay, or with
+/// `moving` those in `from`, which go along. As in Excel the rule stays one: its texts follow the cut cells as its
+/// first cell reads them, and its other cells read on from there.
 fn after_cut(
     model: &ModelRoot,
     texts: &[String],
@@ -266,79 +266,25 @@ fn after_cut(
     from: GridArea,
     to: GridArea,
     moving: bool,
-) -> Result<Vec<Part>, CopyRefusal> {
-    let (mut rows, mut columns) = (BTreeSet::new(), BTreeSet::new());
-    for text in texts {
-        let ends = calc_engine::relative_ends(model, text, origin, from.sheet());
-        // The lines at which such an end comes into the cut cells, and past them.
-        rows.extend(ends.0.iter().flat_map(|far| [i64::from(from.first().row()) - far, i64::from(from.last().row()) + 1 - far]));
-        columns.extend(ends.1.iter().flat_map(|far| [i64::from(from.first().column()) - far, i64::from(from.last().column()) + 1 - far]));
-    }
-    let runs = |cuts: &BTreeSet<i64>, first: u32, last: u32| -> Vec<(u32, u32)> {
-        let mut starts = vec![first];
-        starts.extend(cuts.iter().filter(|cut| **cut > i64::from(first) && **cut <= i64::from(last)).map(|cut| *cut as u32));
-        let ends: Vec<u32> = starts.iter().skip(1).map(|start| start - 1).chain([last]).collect();
-        starts.into_iter().zip(ends).collect()
-    };
-    let mut parts: Vec<Part> = Vec::new();
-    for area in areas {
-        for (top, bottom) in runs(&rows, area.first().row(), area.last().row()) {
-            'part: for (left, right) in runs(&columns, area.first().column(), area.last().column()) {
-                let cell = |row, column| CellKey::new(area.sheet(), row, column).expect("a cell of the rule");
-                let own = GridArea::new(cell(top, left), cell(bottom, right)).expect("a part of the area");
-                let at = own.first();
-                let own = if moving { map_area(own, from, to.first(), false) } else { own };
-                let said = texts
-                    .iter()
-                    .map(|text| moved(model, &relocate(model, text, origin, at)?, at, from, to))
-                    .collect::<Result<Vec<_>, _>>()?;
-                for (held, first) in &mut parts {
-                    let mut same = true;
-                    for (text, own_text) in first.iter().zip(&said) {
-                        same = same && relocate(model, text, held[0].first(), own.first())? == *own_text;
-                    }
-                    if same {
-                        held.push(own);
-                        continue 'part;
-                    }
-                }
-                parts.push((vec![own], said));
-            }
-        }
-    }
-    if let [(whole, _)] = &mut parts[..] {
-        *whole = areas.iter().map(|area| if moving { map_area(*area, from, to.first(), false) } else { *area }).collect();
-        return Ok(parts);
-    }
-    for (areas, _) in &mut parts {
-        // The first area stays first: the texts are said at its first cell.
-        let first = areas[0].first();
-        let whole = merge(areas.clone());
-        if whole.first().is_some_and(|area| area.first() == first) {
-            *areas = whole;
-        }
-    }
-    Ok(parts)
+) -> Result<Option<Part>, CopyRefusal> {
+    let Some(at) = areas.first().map(|area| area.first()) else { return Ok(None) };
+    let said = texts
+        .iter()
+        .map(|text| moved(model, &relocate(model, text, origin, at)?, at, from, to))
+        .collect::<Result<Vec<_>, _>>()?;
+    let own = areas.iter().map(|area| if moving { map_area(*area, from, to.first(), false) } else { *area }).collect();
+    Ok(Some((own, said)))
 }
 
-fn split_rule(rule: &ConditionalRuleSource, parts: Vec<Part>) -> Result<Vec<ConditionalRuleSource>, CopyRefusal> {
-    // A color scale, or another rule that compares its cells, would then compare fewer of them.
-    if parts.len() > 1 && !rule.threshold_formulas.is_empty() {
-        return Err(refusal("Cutting these cells would divide a conditional format that compares its cells"));
-    }
-    Ok(parts
-        .into_iter()
-        .map(|(areas, mut texts)| {
-            let mut rule = rule.clone();
-            rule.areas = areas;
-            rule.threshold_formulas = texts.split_off(rule.formulas.len());
-            rule.formulas = texts;
-            rule
-        })
-        .collect())
+fn placed_rule(rule: &ConditionalRuleSource, (areas, mut texts): Part) -> ConditionalRuleSource {
+    let mut rule = rule.clone();
+    rule.areas = areas;
+    rule.threshold_formulas = texts.split_off(rule.formulas.len());
+    rule.formulas = texts;
+    rule
 }
 
-fn split_validation(rule: &Validation, (areas, texts): Part) -> Validation {
+fn placed_validation(rule: &Validation, (areas, texts): Part) -> Validation {
     let mut rule = rule.clone();
     rule.areas = tuples(&areas);
     for (slot, text) in rule.formula1.iter_mut().chain(&mut rule.formula2).zip(texts) {
@@ -368,7 +314,7 @@ pub(crate) fn keep_rules(host: &HostState, skipped: &[GridArea], edits: &mut Vec
                     let left = merge(subtract_all(rule.areas.clone(), &skipped));
                     if let (Some(origin), Some(first)) = (rule.origin(), left.first()) {
                         let texts = said(&conditional(rule), origin, first.first())?;
-                        next.extend(split_rule(rule, vec![(left, texts)])?);
+                        next.push(placed_rule(rule, (left, texts)));
                     }
                 }
                 // From the last rule up: one that no longer stands anywhere goes before the next that does.
@@ -393,7 +339,7 @@ pub(crate) fn keep_rules(host: &HostState, skipped: &[GridArea], edits: &mut Vec
                     areas.extend(kept);
                     let areas = merge(areas);
                     let texts = said(&conditional(old), origin, areas[0].first())?;
-                    let rule = split_rule(old, vec![(areas, texts)])?.remove(0);
+                    let rule = placed_rule(old, (areas, texts));
                     match place {
                         Some(index) => {
                             next[index] = rule;
@@ -414,7 +360,7 @@ pub(crate) fn keep_rules(host: &HostState, skipped: &[GridArea], edits: &mut Vec
                     let left = subtract_all(own.clone(), &skipped);
                     if let (Some(origin), Some(first)) = (own.first(), left.first()) {
                         let texts = said(&validation(rule), origin.first(), first.first())?;
-                        next.push(split_validation(rule, (left, texts)));
+                        next.push(placed_validation(rule, (left, texts)));
                     }
                 }
                 for old in model.definitions().validations(on) {
@@ -424,7 +370,7 @@ pub(crate) fn keep_rules(host: &HostState, skipped: &[GridArea], edits: &mut Vec
                     let same = next.iter_mut().find(|rule| {
                         let at = CellKey::new(on, rule.areas[0].0, rule.areas[0].1).expect("a validation's first cell");
                         said(&validation(old), origin.first(), at).is_ok_and(|texts| {
-                            let mut alike = split_validation(old, (Vec::new(), texts));
+                            let mut alike = placed_validation(old, (Vec::new(), texts));
                             alike.areas.clone_from(&rule.areas);
                             alike == **rule
                         })
@@ -434,7 +380,7 @@ pub(crate) fn keep_rules(host: &HostState, skipped: &[GridArea], edits: &mut Vec
                         Some(rule) => rule.areas.extend(tuples(&kept)),
                         None => {
                             let texts = said(&validation(old), origin.first(), first.first())?;
-                            next.push(split_validation(old, (kept, texts)));
+                            next.push(placed_validation(old, (kept, texts)));
                         }
                     }
                 }
@@ -653,8 +599,8 @@ pub(crate) fn append(
             }
             if cut {
                 let texts: Vec<String> = original.formulas.iter().chain(&original.threshold_formulas).cloned().collect();
-                let parts = after_cut(host.model(), &texts, origin, &merge(remaining), from, to, false)?;
-                next.extend(split_rule(original, parts)?);
+                let part = after_cut(host.model(), &texts, origin, &merge(remaining), from, to, false)?;
+                next.extend(part.map(|part| placed_rule(original, part)));
                 continue;
             }
             let mut rule = original.clone();
@@ -683,8 +629,8 @@ pub(crate) fn append(
                 };
                 if cut {
                     let texts: Vec<String> = original.formula1.iter().chain(&original.formula2).cloned().collect();
-                    let parts = after_cut(host.model(), &texts, origin, &remaining, from, to, false)?;
-                    next.extend(parts.into_iter().map(|part| split_validation(original, part)));
+                    let part = after_cut(host.model(), &texts, origin, &remaining, from, to, false)?;
+                    next.extend(part.map(|part| placed_validation(original, part)));
                     continue;
                 }
                 let mut rule = original.clone();
@@ -733,13 +679,13 @@ pub(crate) fn append(
         let copies = if cut {
             let texts: Vec<String> = original.formulas.iter().chain(&original.threshold_formulas).cloned().collect();
             let own: Vec<_> = original.areas.iter().filter_map(|area| area.intersection(from)).collect();
-            split_rule(original, after_cut(source, &texts, origin, &own, from, to, true)?)?
+            after_cut(source, &texts, origin, &own, from, to, true)?.map(|part| placed_rule(original, part))
         } else {
             let mut rule = original.clone();
             rule.areas = target;
             let at = rule.origin().unwrap();
             rule_texts(&mut rule, |f| relocate(source, f, origin, at))?;
-            vec![rule]
+            Some(rule)
         };
         for mut rule in copies {
             rule.authored = true;
@@ -792,14 +738,13 @@ pub(crate) fn append(
             let copies = if cut {
                 let texts: Vec<String> = original.formula1.iter().chain(&original.formula2).cloned().collect();
                 let own: Vec<_> = source_areas.iter().filter_map(|area| area.intersection(from)).collect();
-                let parts = after_cut(source, &texts, origin, &own, from, to, true)?;
-                parts.into_iter().map(|part| split_validation(original, part)).collect()
+                after_cut(source, &texts, origin, &own, from, to, true)?.map(|part| placed_validation(original, part))
             } else {
                 let at = target[0].first();
                 let mut rule = original.clone();
                 rule.areas = tuples(&target);
                 valid_texts(&mut rule, |f| relocate(source, f, origin, at))?;
-                vec![rule]
+                Some(rule)
             };
             for rule in copies {
                 let rule = calc_doc::copied_validation_source(&rule)
