@@ -162,11 +162,12 @@ impl WorkbookAutomation {
         };
         self.with_app_target(target, |_| {
             let held = self.custom_lists();
-            // Excel refuses a list that it has.
-            if lists.is_empty() || lists.iter().any(|new| held.iter().any(|list| same(list, new))) {
+            if lists.is_empty() {
                 return Err(refused(call));
             }
-            self.runtime().app.custom_lists.borrow_mut().extend(lists.iter().cloned());
+            // Excel takes a list that it has, and does not hold it twice (16.0.20729).
+            let new = lists.iter().filter(|new| !held.iter().any(|list| same(list, new)));
+            self.runtime().app.custom_lists.borrow_mut().extend(new.cloned());
             Ok(AutoValue::Empty)
         })
     }

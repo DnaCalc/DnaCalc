@@ -218,6 +218,15 @@ namespace Microsoft.Office.Interop.Excel
 
         internal static ExcelObject Behind(object value) => value as ExcelObject;
 
+        /// <summary>The id and the tag of a ribbon's control, which an add-in passes on to a macro with `Application.Run`.</summary>
+        internal static string Control(object value)
+        {
+            object held = value is OwnFace face ? face.Held : value;
+            if (held == null || !held.GetType().GetInterfaces().Any(one => one.Name == "IRibbonControl")) return null;
+            object Get(string name) => held.GetType().GetProperty(name)?.GetValue(held);
+            return Get("Id") + "\n" + Get("Tag");
+        }
+
         internal static bool TakesArguments(Type face, string name) =>
             face.GetMember(name, MemberTypes.Property, BindingFlags.Public | BindingFlags.Instance)
                 .Any(one => ((PropertyInfo)one).GetMethod?.GetParameters() is { Length: > 0 } index && !index[0].IsDefined(typeof(ParamArrayAttribute)));

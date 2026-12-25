@@ -72,6 +72,17 @@ fn date_of(text: &str) -> Option<f64> {
 
 impl WorkbookAutomation {
     pub(super) fn register_small_objects(handlers: &mut Handlers<Self>) {
+        for member in ["Id", "Tag", "Context"] {
+            handlers.on("IRibbonControl", member, Get, |m, t, c| {
+                no_args(c)?;
+                let ObjectKey::RibbonControl { id, tag } = &t.key else { return Err(AutoError::Disconnected) };
+                match c.member.name.as_str() {
+                    "Id" => Ok(AutoValue::text(id)),
+                    "Tag" => Ok(AutoValue::text(tag)),
+                    _ => m.invoke_named(&m.application(), "ActiveWindow", Get, &[]),
+                }
+            });
+        }
         use InvokeKind::{Get, Method};
         for member in ["AutoCorrect", "Speech", "RecentFiles"] {
             handlers.on("Application", member, Get, |m, t, c| {

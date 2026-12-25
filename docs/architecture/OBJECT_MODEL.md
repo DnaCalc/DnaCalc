@@ -463,9 +463,10 @@ but not yet of a person moving from one workbook's page to another. Excel's orde
 - `AutoRecover`, `ErrorCheckingOptions` and `RTD.ThrottleInterval` keep what they are given and do nothing with it.
 - `Window.ActivePane` is the pane that scrolls. The frozen panes are counted, but none of them can be had as an object.
 
-The answers follow Microsoft's documentation (fixture `more_members.txt`). Excel has not been asked about them. Guesses:
-`BeforePrint` runs before an export, `.pdf` is added to every other extension, and `PageBreak` of cells that are no whole
-columns is the break above them.
+Excel 16.0.20729 answered on 25 December 2026: `.pdf` is added to every other extension, an empty sheet is a file, a
+`BeforePrint` handler that cancels stops an export with error 1004, and a custom list that exists is not added again and is no
+error. A guess is left: `PageBreak` of cells that are no whole columns is the break above them. Excel's answer to the
+question about it was error 1004 for the first read, `Rows(5).PageBreak` or `Range("B5").PageBreak`, and says no more.
 
 ## 10g. Plot order, add-in lists and the order of events (dc-3zb90, dc-m990x, dc-p89s2)
 
@@ -482,7 +483,49 @@ Excel 16.0.20729 answered 46 questions on 25 December 2026; its answers are the 
   calculation with nothing left to calculate, so in the other modes our events are as before.
 - Deleting the active sheet raises the events of leaving it first, and `Sheets.Add` with a count puts each new sheet in
   front. A save that a handler cancels raises no error.
-- Not built: `Legend.LegendEntries`. A deleted entry keeps its number when the series move.
+- A deleted legend entry keeps its number when the series move.
+
+## 10h. Titles, axes and legends (dc-3zb90)
+
+A part of a chart is held by `ReportItem::ChartElement`: the part, and its side (itself, fill, line or letters). Its
+`Font`, `Characters`, `Interior`, `Border` and `Format` answer in one place, `chart_element_member` in
+`automation/chart_elements.rs`, before the handlers, because their classes serve cells and shapes too. The members of an
+axis are in `automation/axis_details.rs`.
+
+- Reads answer what is drawn (`ChartView`): a color of the theme is its RGB. A write changes the chart's model; the package
+  writer (`save/chart/details.rs`) writes the elements that changed and leaves the rest of the part as it was.
+- `Crosses` and `CrossesAt` of one axis say where the other one crosses it. The file has them at the other axis, as it has
+  `AxisBetweenCategories`.
+- An axis of the second group has the number of its kind and ten more. `For Each` over `Chart.Axes` goes through the first
+  group and then the second, in each the value axis before the category axis.
+- `ChartTitle.Text = "=Sheet1!R1C1"`, which Excel's recorder writes, links the title to the cell, as `Formula` does. A text
+  that names no cell leaves an empty title, whose `Formula` is `=`.
+- `ChartArea.Font` is the font of every text of the chart: a put replaces what the parts said themselves. The
+  title gets a fifth more than its size, and loses a size of its own also when only another property is put.
+- Taking a title or a legend away forgets its looks. A deleted legend entry stays deleted until then.
+- `ChartType` can be put before the chart has any cells, for every kind.
+- `Select` of a part selects its chart, and `Selection` answers the part.
+- `Chart.DisplayBlanksAs`, the data table and `ApplyDataLabels` for every series are in `automation/chart_more.rs`. A chart
+  sheet is deleted, moved and counted as the sheet it is; an embedded chart gives an error for those.
+- Refused: the looks of some letters of a title only, an axis title that shows a cell, titles and legends moved by hand
+  (`Left`, `Top`, `Width`, `Height`), the font of one legend entry, `LegendKey`, `xlVertical`, shadows, pictures and
+  gradients behind texts, and `CategoryType` that would make the other kind of axis.
+
+Excel 16.0.20729 answered 57 questions about these and about section 10f on 25 December 2026 (`TitleAxisQuestions.bas`,
+fixture `title_answers.txt`; `chart_elements.txt` has our own cases, also in a workbook that was saved and opened again):
+
+- What nothing states is automatic: fills and outlines of titles and legends answer -4105, their color -2, their line width
+  a number that is no width, and `Visible` msoTrue. Axes and gridlines answer -4105 as well, with their gray and 1 point.
+- A title that a macro makes is bold. `Font.Bold` says so, and `Format.TextFrame2.TextRange.Font.Bold` does not.
+- What an axis or a legend does not have is error -2147467259, "Method 'X' of object 'Y' failed". `BaseUnit` of a category
+  axis without dates is no error.
+- The value axis is the first in names (`Axis 1`, `Text Axis 1`, `Gridline 1`), the category axis the second.
+
+Known to differ: an axis title can show a cell in Excel. A part of a title can have its own looks, and the rest is then no
+longer bold by itself. `HasDisplayUnitLabel` stays off for the next unit after it was switched off and the unit removed.
+`CrossesAt` of a category axis is 0 until something is put, and 1 when it is automatic again; here it is 0 for both. To ask
+again: an axis with a logarithmic scale (the question asked for `LogBase` of a linear one first, which is an error), names of
+gridlines beside `Gridline 1` and `Gridline 4`, and names of secondary axes.
 
 ## 11. Open items
 

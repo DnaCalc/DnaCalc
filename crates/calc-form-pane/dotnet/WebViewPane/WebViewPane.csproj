@@ -3,12 +3,15 @@
         - net472 is the add-in for Excel on Windows, with Microsoft's Windows Forms and WebView2;
         - net10.0 is packed/WebViewPane.xll for DNA Calc on Linux, from the packages that migration/exceldna-linux/build.sh makes;
         - net10.0 with ExcelDna and ExcelObjects, as in ../HtmlPaneExample, is WebViewPane-browser.zip for DNA Calc's page.
-       In place of Microsoft's two libraries the last two have DnaCalc.Forms and DnaCalc.WebView2, under the same names. -->
+       In place of Microsoft's two libraries the last two have DnaCalc.Forms and DnaCalc.WebView2, under the same names.
+       For Excel alone, without our packages: dotnet build -p:TargetFrameworks=net472 -->
   <PropertyGroup>
     <TargetFrameworks>net10.0;net472</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
     <ExcelDnaBrowserTrim>true</ExcelDnaBrowserTrim>
+    <ExcelDnaPackManagedDependencies>true</ExcelDnaPackManagedDependencies>
+    <ExcelDnaPackNativeLibraryDependencies>true</ExcelDnaPackNativeLibraryDependencies>
   </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(ExcelDna)' != ''">
     <ExcelDnaBrowserManaged>$(ExcelDna)/ExcelDna.Loader/bin/Release/net10.0</ExcelDnaBrowserManaged>

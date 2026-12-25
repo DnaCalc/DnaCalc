@@ -200,35 +200,7 @@ impl ProgramAutomation {
     /// `Application.Run`: the workbook that has the macro runs it, with its own session.
     fn run(&self, call: &Call<'_>) -> Reply {
         let name = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
-        let given = &call.args[1..];
-        let given = &given[..given.iter().rposition(|value| !value.is_missing()).map_or(0, |last| last + 1)];
-        let (qualifier, request) = match name.rsplit_once('!') {
-            Some((book, request)) => (Some(book.trim().trim_matches('\'').replace("''", "'")), request),
-            None => (None, name.as_str()),
-        };
-        let mut books = self.desk.open_books()?;
-        let active = self.runtime.active_workbook();
-        books.sort_by_key(|book| Some(book.id) != active);
-        let runner = books
-            .into_iter()
-            .filter(|book| {
-                qualifier.as_ref().is_none_or(|wanted| {
-                    calc_value::workbook_names_equal(&book.full_name, wanted)
-                        || calc_value::workbook_names_equal(book_name(&book.full_name), wanted)
-                })
-            })
-            .filter_map(|book| book.runner)
-            .find(|runner| runner.knows(request.trim()));
-        let Some(runner) = runner else {
-            return Err(AutoError::excel(
-                1004,
-                format!(
-                    "Cannot run the macro '{name}'. The macro may not be available in this workbook or all macros \
-                     may be disabled."
-                ),
-            ));
-        };
-        runner.run(&name, request, given)
+        super::books::run_macro(self.desk.open_books()?, self.runtime.active_workbook(), &name, &call.args[1..])
     }
 
     /// `Workbook.Save`, `SaveAs`, `SaveCopyAs` and `Saved` (saving.rs).

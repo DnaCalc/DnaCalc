@@ -264,9 +264,11 @@ fn dialog(
     view! {
         <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn dna-addin-dialog" node_ref=element aria-label=title data-dnacalc="add-in-dialog"
             on:cancel=move |event: leptos::ev::Event| event.prevent_default()
+            // A click beside the controls leaves the focus where it is, or the next keys would reach nobody.
+            on:mousedown=move |event: leptos::ev::MouseEvent| if event.target() == event.current_target() { event.prevent_default() }
             on:keydown=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
-            <header>
+            <header on:mousedown=move |event: leptos::ev::MouseEvent| event.prevent_default()>
                 <h2>{title}</h2>
                 <button type="button" tabindex="-1" aria-label="Close" data-dnacalc="add-in-dialog-close" on:click=leave>"×"</button>
             </header>

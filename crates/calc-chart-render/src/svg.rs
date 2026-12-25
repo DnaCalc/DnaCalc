@@ -42,8 +42,30 @@ fn label(value: f64, step: f64) -> String {
     )
 }
 
+/// What the labels of an axis count in, and how Excel calls it.
+fn display_unit(axis: Option<&calc_host::chart::ChartAxis>) -> Option<(f64, String)> {
+    const UNITS: [(&str, f64, &str); 9] = [
+        ("hundreds", 1e2, "Hundreds"),
+        ("thousands", 1e3, "Thousands"),
+        ("tenThousands", 1e4, "x 10000"),
+        ("hundredThousands", 1e5, "x 100000"),
+        ("millions", 1e6, "Millions"),
+        ("tenMillions", 1e7, "x 10000000"),
+        ("hundredMillions", 1e8, "x 100000000"),
+        ("billions", 1e9, "Billions"),
+        ("trillions", 1e12, "Trillions"),
+    ];
+    let unit = axis?.display_unit.as_deref()?.trim();
+    if let Some((_, value, name)) = UNITS.iter().find(|(known, ..)| *known == unit) {
+        return Some((*value, (*name).to_owned()));
+    }
+    unit.parse::<f64>().ok().filter(|value| value.is_finite() && *value > 0.).map(|value| (value, format!("x {value}")))
+}
+
 /// Format a numeric tick with an explicit workbook axis format when supported.
 fn axis_label(chart: &ChartView, axis_id: u32, value: f64, step: f64) -> String {
+    let unit = display_unit(chart.axes.iter().find(|axis| axis.id == axis_id)).map_or(1., |(unit, _)| unit);
+    let (value, step) = (value / unit, step / unit);
     let format = chart.axes.iter().find(|axis| axis.id == axis_id).and_then(|axis| axis.number_format.as_deref());
     format.and_then(|code| calc_func::cell_text(&chart.format_profile, chart.date_system,
         &calc_value::CalcValue::number(value), code).ok())
@@ -147,15 +169,56 @@ fn labels_far(chart: &ChartView, id: u32, beside: bool) -> bool {
     match chart.axes.iter().find(|axis| axis.id == id).and_then(|axis| axis.labels_at.as_deref()) {
         Some("high") => true,
         Some("low") => false,
-        _ => beside,
+        _ => beside || chart.axes.iter().any(|axis| axis.id == id && axis.kind != "valAx" && stands_at_maximum(axis)),
+    }
+}
+/// How far the text of an element is turned, in degrees clockwise, where it says so.
+fn turned(chart: &ChartView, target: &str) -> Option<f64> {
+    chart.element_turn.get(target).map(|turn| f64::from(*turn) / 60_000.).filter(|turn| turn.abs() <= 90.)
+}
+/// The fill and the outline behind an element, turned with its text around its middle.
+fn behind(svg: &mut String, chart: &ChartView, target: &str, (x, y): (f64, f64), (width, height): (f64, f64), turn: f64) {
+    let Some(paint) = chart.element_paint.get(target) else { return };
+    let fill = match (&paint.gradient, &paint.fill) {
+        _ if paint.no_fill => None,
+        (Some(gradient), _) => Some(gradient_fill(gradient)),
+        (None, fill) => fill.as_ref().map(|fill| format!("#{fill}")),
+    };
+    let line = paint.line.as_ref().filter(|_| !paint.no_line);
+    if fill.is_none() && line.is_none() {
+        return;
+    }
+    let turn = if turn == 0. { String::new() } else { format!(" transform=\"rotate({turn:.1} {:.1} {:.1})\"", x + width / 2., y + height / 2.) };
+    let line_width = paint.width.unwrap_or(1.);
+    let _ = write!(
+        svg,
+        "<rect data-dnacalc=\"chart-element-paint\" data-element=\"{target}\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{width:.1}\" height=\"{height:.1}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{line_width:.2}\"{}{turn}/>",
+        fill.as_deref().unwrap_or("none"),
+        line.map_or_else(|| "none".to_owned(), |line| format!("#{line}")),
+        dashes(paint.dash.as_deref(), line_width)
+    );
+}
+fn stands_at_maximum(axis: &calc_host::chart::ChartAxis) -> bool {
+    axis.crosses_at.is_none() && axis.crosses.as_deref() == Some("max")
+}
+/// The value of the axis `across` where the axis `id` stands: the one it states, else zero or the nearest value to it.
+fn crossing(chart: &ChartView, id: u32, across: &calc_host::chart::ChartScale) -> f64 {
+    let axis = chart.axes.iter().find(|axis| axis.id == id);
+    let stated = axis.and_then(|axis| axis.crosses_at.as_deref()?.trim().parse::<f64>().ok()).filter(|at| at.is_finite());
+    match (stated, axis.and_then(|axis| axis.crosses.as_deref())) {
+        (Some(at), _) => at.clamp(across.minimum, across.maximum),
+        (None, Some("max")) => across.maximum,
+        (None, Some("min")) => across.minimum,
+        _ if across.log_base.is_some() => across.minimum,
+        _ => 0f64.clamp(across.minimum, across.maximum),
     }
 }
 /// Whether the names of a category axis, or the numbers of a scatter's X axis, stand inside the plot: beside the axis
-/// where it crosses at zero, with values below it.
+/// where it crosses, with values below it.
 fn labels_inside(chart: &ChartView, id: u32, across: &calc_host::chart::ChartScale) -> bool {
-    across.log_base.is_none()
-        && !across.reversed
-        && across.minimum < 0.
+    !across.reversed
+        && across.minimum < crossing(chart, id, across)
+        && !chart.axes.iter().any(|axis| axis.id == id && stands_at_maximum(axis))
         && chart.axes.iter().any(|axis| axis.id == id && axis.labels_at.is_none())
 }
 /// The line of an axis from `from` to `to` with a tick mark at each of `ticks`, and a shorter one at each of the minor
@@ -480,8 +543,8 @@ fn axis_room(chart: &ChartView, axis: u32) -> f64 {
 /// How the names along a category axis are drawn.
 #[derive(Clone, Copy)]
 struct CategoryLabels {
-    /// Turned 45 degrees, as Excel does when they do not fit side by side.
-    turned: bool,
+    /// How far they are turned, in degrees clockwise: by themselves 45 degrees back where they do not fit side by side.
+    turned: Option<f64>,
     /// One name in this many is drawn.
     every: usize,
     /// The room under the plot.
@@ -493,7 +556,7 @@ struct CategoryLabels {
 }
 fn category_labels(chart: &ChartView, axis: u32, categories: &Categories, area: &Area, width: f64) -> CategoryLabels {
     if !axis_named(chart, axis) {
-        return CategoryLabels { turned: false, every: 1, height: 6., characters: usize::MAX, tier: 0. };
+        return CategoryLabels { turned: None, every: 1, height: 6., characters: usize::MAX, tier: 0. };
     }
     let pixels = element_pixels(chart, &format!("axis:{axis}"));
     let widest = categories.names.iter().flatten().map(|name| name.chars().count()).max()
@@ -502,18 +565,21 @@ fn category_labels(chart: &ChartView, axis: u32, categories: &Categories, area: 
     let level = 18. / 11. * pixels;
     // Each level of names above the last one has a row of its own under it.
     let tiers = level * categories.outer.len() as f64;
-    if widest <= band || categories.dates {
+    let skip = chart.axes.iter().find(|one| one.id == axis).and_then(|one| one.label_skip).filter(|skip| *skip > 0).map(|skip| skip as usize);
+    let own = turned(chart, &format!("axis:{axis}"));
+    if own.is_none() && (widest <= band * skip.unwrap_or(1) as f64 || categories.dates) || own == Some(0.) {
         // Dates that have no room beside each other are left out, and the others stay upright.
-        let every = if categories.dates { ((widest + pixels * 0.55) / band.max(0.001)).ceil().max(1.) as usize } else { 1 };
-        return CategoryLabels { turned: false, every, height: level + tiers, characters: usize::MAX, tier: level };
+        let every = if categories.dates || own.is_some() { ((widest + pixels * 0.55) / band.max(0.001)).ceil().max(1.) as usize } else { 1 };
+        return CategoryLabels { turned: None, every: skip.unwrap_or(every), height: level + tiers, characters: usize::MAX, tier: level };
     }
-    let slope = std::f64::consts::FRAC_1_SQRT_2;
+    let turn = own.unwrap_or(-45.);
+    let slope = turn.to_radians().sin().abs().max(0.1);
     let most = ((area.bottom - area.top) * 0.4).max(level);
     let height = (widest * slope + level).min(most);
     CategoryLabels {
-        turned: true,
+        turned: Some(turn),
         // Turned lines need their own height between them, measured along the axis.
-        every: ((pixels * 1.2 / slope / band.max(0.01)).ceil() as usize).max(1),
+        every: skip.unwrap_or(((pixels * 1.2 / slope / band.max(0.01)).ceil() as usize).max(1)),
         height: height + tiers,
         characters: (((height - level) / slope / (pixels * 0.55)).ceil() as usize).max(1),
         tier: level,
@@ -960,12 +1026,16 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             .filter(|n| (100..=40900).contains(n))
             .map_or(24., |n| f64::from(n) / 100. * 96. / 72.);
         let before = svg.len();
+        let turn = turned(chart, "title").filter(|turn| *turn != 0.);
+        let (wide, y) = (text_width(title, pixels), 10. + pixels * 0.86);
+        behind(&mut svg, chart, "title", ((width - wide) / 2. - 6., 7.), (wide + 12., pixels + 6.), turn.unwrap_or(0.));
         let _ = write!(
             svg,
-            "<text data-dnacalc=\"chart-title\" data-chart-text=\"title\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"{pixels:.2}\" font-weight=\"{}\" fill=\"{TEXT}\">{}</text>",
+            "<text data-dnacalc=\"chart-title\" data-chart-text=\"title\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"{pixels:.2}\" font-weight=\"{}\"{} fill=\"{TEXT}\">{}</text>",
             width / 2.0,
-            10. + pixels * 0.86,
+            y,
             if chart.title_bold { "700" } else { "400" },
+            turn.map(|turn| format!(" transform=\"rotate({turn:.1} {:.1} {:.1})\"", width / 2., y - pixels * 0.36)).unwrap_or_default(),
             escape(title)
         );
         if chart.title_over { over = svg.split_off(before) } else { top = pixels + 20. }
@@ -1083,6 +1153,13 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             listed.iter().map(|entry| key(entry).then_some(entry.1)).collect()
         }
     };
+    // An entry that was taken out of the legend goes with its key. Entries have the numbers of their series, or of the
+    // points, and those of trendlines follow.
+    let number_of = |entry: usize| match listed.get(entry).filter(|_| !pie && !varies) {
+        Some((_, series)) => chart.plots.iter().flat_map(|plot| &plot.series).position(|one| std::ptr::eq(one, *series)).unwrap_or(entry),
+        None => entry,
+    };
+    let shown: Vec<usize> = (0..entries.len()).filter(|entry| !chart.legend_hidden.contains(&(number_of(*entry) as u32))).collect();
     // Room for the longest key: a line with its marker, or a square.
     let key_width = if entries.len() > trends_from || keys.iter().flatten().any(|series| !series.paint.no_line && !series.paint.no_fill) { 27. } else { 7. };
     let key = |entry: usize, color: &str, middle: f64| match keys.get(entry).copied().flatten() {
@@ -1125,7 +1202,8 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     let mut right = width - 10.;
     let mut bottom = height - if cached { 26. } else { 10. };
     let (before, room) = (svg.len(), (left, top, right, bottom));
-    if chart.legend.is_some() && !entries.is_empty() {
+    if chart.legend.is_some() && !shown.is_empty() {
+        let entries: Vec<&(String, String)> = shown.iter().map(|entry| &entries[*entry]).collect();
         let legend_pixels = element_pixels(chart, "legend");
         let position = match chart.legend.as_deref() {
             Some("l") => "l",
@@ -1218,6 +1296,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 "tr" => top,
                 _ => top + (available_h - legend_h).max(0.) / 2.,
             };
+            behind(&mut svg, chart, "legend", (x - 4., y - 1.), (line.unwrap_or(legend_w) + 6., legend_h + 2.), 0.);
             for (i, (name, color)) in entries.iter().take(visible).enumerate() {
                 let col = if horizontal { i % columns } else { i / rows };
                 let row = if horizontal { i / columns } else { i % rows };
@@ -1229,7 +1308,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                     svg,
                     "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\">{}<text data-chart-text=\"legend\" x=\"{:.0}\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
                     escape(name),
-                    key(i, color, baseline - legend_pixels * 0.32),
+                    key(shown[i], color, baseline - legend_pixels * 0.32),
                     key_width + 4.,
                     escape(name)
                 );
@@ -1260,8 +1339,35 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             if !chart.plots.iter().any(|plot| plot.axis_ids.contains(&axis.id)) {
                 continue;
             }
-            let k = element_pixels(chart, &format!("axis-title:{}", axis.id)) / 11.;
+            let target = format!("axis-title:{}", axis.id);
+            let pixels = element_pixels(chart, &target);
+            let k = pixels / 11.;
+            let wide = text_width(title, pixels);
+            // A title that lies takes its width beside the plot, one that stands its length above or below it.
+            let own = turned(chart, &target);
+            let lying = own.is_some_and(|turn| turn.abs() < 45.);
+            let standing = own.is_some_and(|turn| turn.abs() >= 45.);
             let (x, y, rotation) = match axis.position.as_deref() {
+                Some("l") if lying && right - left > 80. + wide => {
+                    let x = left + wide / 2. + 4.;
+                    left += wide + 8.;
+                    (x, (top + bottom) / 2., 0)
+                }
+                Some("r") if lying && right - left > 80. + wide => {
+                    let x = right - wide / 2. - 4.;
+                    right -= wide + 8.;
+                    (x, (top + bottom) / 2., 0)
+                }
+                Some("t") if standing && bottom - top > 80. + wide => {
+                    let y = top + wide / 2. + 4.;
+                    top += wide + 8.;
+                    ((left + right) / 2., y, 0)
+                }
+                Some("b") if standing && bottom - top > 80. + wide => {
+                    let y = bottom - wide / 2. - 4.;
+                    bottom -= wide + 8.;
+                    ((left + right) / 2., y, 0)
+                }
                 Some("l") if right - left > 80. => {
                     let x = left + 11. * k;
                     left += 20. * k;
@@ -1284,9 +1390,39 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 }
                 _ => continue,
             };
+            let rotation = own.unwrap_or(f64::from(rotation));
+            behind(&mut svg, chart, &target, (x - wide / 2. - 4., y - pixels), (wide + 8., pixels * 1.35), rotation);
             let _ = write!(svg,
                 "<text data-dnacalc=\"chart-axis-title\" data-chart-text=\"axis-title:{}\" data-axis=\"{}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" transform=\"rotate({rotation} {x:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
                 axis.id, axis.id, escape(title));
+        }
+        // What an axis counts in stands at its end, inside of its title.
+        for axis in chart.axes.iter().filter(|axis| !axis.deleted && axis.display_unit_label) {
+            let Some((_, name)) = display_unit(Some(axis)) else { continue };
+            let pixels = element_pixels(chart, &format!("axis:{}", axis.id));
+            let wide = text_width(&name, pixels);
+            let (x, y, rotation) = match axis.position.as_deref() {
+                Some("l") if right - left > 80. => {
+                    left += pixels * 1.6;
+                    (left - pixels * 0.6, top + wide / 2., -90)
+                }
+                Some("r") if right - left > 80. => {
+                    right -= pixels * 1.6;
+                    (right + pixels * 0.6, top + wide / 2., 90)
+                }
+                Some("t") if bottom - top > 80. => {
+                    top += pixels * 1.6;
+                    (right - wide / 2., top - pixels * 0.4, 0)
+                }
+                Some("b") if bottom - top > 80. => {
+                    bottom -= pixels * 1.6;
+                    (right - wide / 2., bottom + pixels * 1.2, 0)
+                }
+                _ => continue,
+            };
+            let _ = write!(svg,
+                "<text data-dnacalc=\"chart-axis-unit\" data-chart-text=\"axis:{}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" transform=\"rotate({rotation} {x:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
+                axis.id, escape(&name));
         }
     }
     let table = chart.data_table.as_ref()
@@ -2029,7 +2165,8 @@ fn category_marks(
         .max()
         .unwrap_or(1) as f64;
     // The value axis crosses at the first category, which a reversed axis has at the far end.
-    let second = layout.map_or(categories.reversed, |l| l.secondary);
+    let at_far_end = chart.axes.iter().any(|axis| axis.id == value_axis && stands_at_maximum(axis));
+    let second = layout.map_or(categories.reversed != at_far_end, |l| l.secondary);
     let (value_far, names_far) = (labels_far(chart, value_axis, second), labels_far(chart, category_axis, false));
     // Labels beside their axis leave room for its tick marks.
     let value_out = if value_far == second { tick_length(chart, value_axis) } else { 0. };
@@ -2158,8 +2295,9 @@ fn category_marks(
     let labels = category_labels(chart, category_axis, &categories, &area, x1 - x0);
     // Between the bands that are named.
     let edges_of_bands = || -> Vec<f64> {
+        let skip = chart.axes.iter().find(|axis| axis.id == category_axis).and_then(|axis| axis.mark_skip).map_or(1, |skip| skip.max(1) as usize);
         (0..bands + usize::from(!at_edges))
-            .step_by(if categories.dates { labels.every } else { 1 })
+            .step_by(if categories.dates { labels.every } else { skip })
             .map(|k| {
                 let k = if categories.reversed { bands - usize::from(at_edges) - k } else { k } as f64;
                 if at_edges { middle_at(k) } else if horizontal { y1 - k * band } else { x0 + k * band }
@@ -2177,7 +2315,7 @@ fn category_marks(
             );
         }
     }
-    let zero = value_at(0.0_f64.clamp(min, max));
+    let zero = value_at(crossing(chart, category_axis, &scale));
     // The axis the names stand beside: at zero, or at the plot's edge.
     let (inside, out) = (labels_inside(chart, category_axis, &scale), names_out);
     let (names_left, names_top) = if inside { (zero - out, zero + out) } else { (x0 - out, y1 + out) };
@@ -2207,12 +2345,14 @@ fn category_marks(
                 if names_far { "start" } else { "end" },
                 escape(&text)
             );
-        } else if labels.turned {
+        } else if let Some(turn) = labels.turned {
             let y = if names_far { y0 - 4. } else { names_top + 9.0 * category_room };
+            // Names that stand upright have their middle under the category.
+            let middle = middle - if turn.abs() > 80. { 4. * category_room * turn.signum() } else { 0. };
             let _ = write!(
                 names,
-                "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{y:.1}\" text-anchor=\"{}\" transform=\"rotate(-45 {middle:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
-                if names_far { "start" } else { "end" },
+                "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{y:.1}\" text-anchor=\"{}\" transform=\"rotate({turn} {middle:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
+                if names_far == (turn < 0.) { "start" } else { "end" },
                 escape(&shortened(text, labels.characters))
             );
         } else {
@@ -2260,6 +2400,17 @@ fn category_marks(
             (true, true) => ((x0, y0), (x1, y0), -1.),
             (false, false) => ((x0, y0), (x0, y1), -1.),
             (false, true) => ((x1, y0), (x1, y1), 1.),
+        };
+        // It may stand before the category with a number of its own.
+        let stated = chart.axes.iter().find(|axis| axis.id == value_axis).and_then(|axis| axis.crosses_at.as_deref()?.trim().parse::<f64>().ok());
+        let (from, to) = match stated.filter(|at| layout.is_none() && *at > 1. && *at <= bands as f64) {
+            Some(at) => {
+                let at = at.round() - 1.;
+                let k = if categories.reversed { (bands - usize::from(at_edges)) as f64 - at } else { at };
+                let p = if at_edges { middle_at(k) } else if horizontal { y1 - k * band } else { x0 + k * band };
+                if horizontal { ((from.0, p), (to.0, p)) } else { ((p, from.1), (p, to.1)) }
+            }
+            None => (from, to),
         };
         axis_svg(&mut axes_svg, chart, value_axis, from, to, [&places, &minor], outward);
     }
@@ -3546,14 +3697,13 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         }
     }
     // Where the two axes stand.
-    let zero = |scale: &calc_host::chart::ChartScale| if scale.log_base.is_some() { scale.minimum } else { 0f64.clamp(scale.minimum, scale.maximum) };
-    let upright = if right { x1 } else if layout.is_some() || xscale.reversed { x0 } else { px(zero(&xscale)) };
+    let upright = if right { x1 } else if layout.is_some() || xscale.reversed { x0 } else { px(crossing(chart, y_axis, &xscale)) };
     let level = if above {
         y0
     } else if layout.is_some() || yscale.reversed {
         y1 + layout.map_or(0., |l| l.under)
     } else {
-        py(zero(&yscale))
+        py(crossing(chart, x_axis, &yscale))
     };
     let numbers = if x_far { y0 } else if numbers_inside || layout.is_some() { level } else { y1 };
     let heights = if y_far { x1 } else if heights_inside { upright } else { x0 };
@@ -5460,12 +5610,39 @@ mod ui29_chart_tests {
         let area = Area { left: 0., top: 0., right: 400., bottom: 200., names: 0. };
         let labels = |count, width| category_labels(&chart, axis, &Categories::of(&chart, &chart.plots[0], axis, count), &area, width);
         let wide = labels(3, 4000.);
-        assert!(!wide.turned && wide.every == 1);
+        assert!(wide.turned.is_none() && wide.every == 1);
         let narrow = labels(3, 60.);
-        assert!(narrow.turned && narrow.height > wide.height && narrow.height <= 80.);
+        assert!(narrow.turned.is_some() && narrow.height > wide.height && narrow.height <= 80.);
         assert!(labels(300, 400.).every > 1);
         assert_eq!(shortened("North region".into(), 6), "North\u{2026}");
         assert_eq!(shortened("North".into(), 5), "North");
+    }
+
+    /// What a macro gives titles, axes and legends is drawn (dc-3zb90).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn looks_of_titles_axes_and_legends_are_drawn() {
+        let mut chart = small_chart();
+        (chart.title, chart.legend) = (Some("Turnover".into()), Some("r".into()));
+        let value = chart.axes.iter().position(|axis| axis.kind == "valAx").unwrap();
+        let plain = chart_svg(&chart, 640., 360.);
+        assert!(!plain.contains("Thousands") && !plain.contains("#ABCDEF"), "{plain}");
+        let name = chart.plots[0].series[0].name.clone();
+        assert!(!name.is_empty() && plain.matches(&format!(">{name}</text>")).count() == 1, "{plain}");
+
+        (chart.axes[value].display_unit, chart.axes[value].display_unit_label) = (Some("thousands".into()), true);
+        let units = chart_svg(&chart, 640., 360.);
+        assert!(units.contains("Thousands"), "{units}");
+
+        let paint = calc_host::chart::PaintView { fill: Some("ABCDEF".into()), ..Default::default() };
+        chart.element_paint.insert("title".into(), paint);
+        chart.element_turn.insert("title".into(), 30 * 60_000);
+        let turned = chart_svg(&chart, 640., 360.);
+        assert!(turned.contains("#ABCDEF") && turned.contains("rotate(30"), "{turned}");
+
+        chart.legend_hidden.insert(0);
+        let without = chart_svg(&chart, 640., 360.);
+        assert!(!without.contains(&format!(">{name}</text>")), "{without}");
     }
 
     /// dc-zjsg.6: every kind of chart that Insert makes besides the first ones is drawn, saved and read again as the

@@ -47,10 +47,13 @@ fn element(value: i64) -> Option<Vec<ChartDesign>> {
         209 => labels("b"),
         210 => labels("bestFit"),
         300 => vec![ChartDesign::AxisTitle { vertical: false, title: None }],
-        301 => title(false, "Axis Title"),
+        301 | 305 => title(false, "Axis Title"),
         306 => vec![ChartDesign::AxisTitle { vertical: true, title: None }],
         // Rotated is how the title of an upright axis stands by itself.
         307 | 309 => title(true, "Axis Title"),
+        500 => vec![ChartDesign::DataTable(None)],
+        501 => vec![ChartDesign::DataTable(Some(false))],
+        502 => vec![ChartDesign::DataTable(Some(true))],
         328 => grid(true, false, false),
         329 => grid(true, false, true),
         330 => grid(true, true, false),
@@ -110,12 +113,26 @@ impl WorkbookAutomation {
         }
         on("Chart", "SetElement", Method, |m, t, c| {
             let value = geometry::integer(one(c)?)?;
-            // A title over the plot or above it: the one it has stays.
-            if value == 1 {
-                return Err(AutoError::not_modelled("Chart.SetElement msoElementChartTitleCenteredOverlay", OWNER));
+            // A title or a legend over the plot, or beside it: the one it has stays.
+            let part = |name: &str| match m.invoke_named(t, name, Get, &[])? {
+                AutoValue::Object(part) => Ok(part),
+                _ => Err(geometry::type_mismatch()),
+            };
+            if matches!(value, 1 | 2) {
+                m.invoke_named(t, "HasTitle", Put, &[AutoValue::Bool(true)])?;
+                return m.invoke_named(&part("ChartTitle")?, "IncludeInLayout", Put, &[AutoValue::Bool(value == 2)]);
             }
-            if value == 2 {
-                return m.invoke_named(t, "HasTitle", Put, &[AutoValue::Bool(true)]);
+            if matches!(value, 101..=106) {
+                let place = match value { 105 => 101, 106 => 103, place => place };
+                m.design_chart(t, c, &element(place).unwrap_or_default())?;
+                return m.invoke_named(&part("Legend")?, "IncludeInLayout", Put, &[AutoValue::Bool(value < 105)]);
+            }
+            // The title of the upright axis, written level.
+            if value == 311 {
+                m.design_chart(t, c, &element(307).unwrap_or_default())?;
+                let AutoValue::Object(axis) = m.invoke_named(t, "Axes", Method, &[AutoValue::I4(2)])? else { return Err(geometry::type_mismatch()) };
+                let AutoValue::Object(title) = m.invoke_named(&axis, "AxisTitle", Get, &[])? else { return Err(geometry::type_mismatch()) };
+                return m.invoke_named(&title, "Orientation", Put, &[AutoValue::I4(-4128)]);
             }
             let changes = element(value)
                 .ok_or_else(|| AutoError::not_modelled(format!("Chart.SetElement {value}"), OWNER))?;
@@ -129,25 +146,33 @@ impl WorkbookAutomation {
             });
             on("Axis", member, Put, |m, t, c| {
                 let shown = geometry::boolean(one(c)?)?;
+                if Self::axis_key(t)? > super::chart_axes::SECONDARY {
+                    return m.change_axis(t, c, |axis| {
+                        let lines = if c.member.name == "HasMinorGridlines" { &mut axis.minor_gridlines } else { &mut axis.major_gridlines };
+                        if lines.is_some() != shown {
+                            *lines = shown.then(Default::default);
+                        }
+                        Ok(())
+                    });
+                }
                 let vertical = m.axis_read(t, &c.member.name, |axis| matches!(axis.position.as_deref(), Some("l" | "r")))?;
                 m.design_chart(t, c, &[ChartDesign::Gridlines { vertical, minor: c.member.name == "HasMinorGridlines", shown }])
             });
         }
-        on("Axis", "MajorGridlines", Get, |m, t, c| {
-            no_args(c)?;
-            if !m.axis_read(t, "MajorGridlines", |axis| axis.major_gridlines.is_some())? {
-                return Err(AutoError::excel(1004, "Unable to get the MajorGridlines property of the Axis class"));
-            }
-            Ok(AutoValue::Object(object("Gridlines", t.key.clone())))
-        });
-        on("Gridlines", "Delete", Method, |m, t, c| {
-            no_args(c)?;
-            let vertical = m.axis_read(t, "MajorGridlines", |axis| matches!(axis.position.as_deref(), Some("l" | "r")))?;
-            m.design_chart(t, c, &[ChartDesign::Gridlines { vertical, minor: false, shown: false }])?;
-            Ok(AutoValue::Bool(true))
-        });
+        on("Axis", "MajorGridlines", Get, |m, t, c| m.axis_gridlines(t, c, false));
+        on("Axis", "MinorGridlines", Get, |m, t, c| m.axis_gridlines(t, c, true));
+        // `chart_element_member` answers these.
+        on("Gridlines", "Delete", Method, |_, _, _| Err(geometry::type_mismatch()));
         on("Axis", "Delete", Method, |m, t, c| {
             no_args(c)?;
+            let kind = Self::axis_key(t)?;
+            if kind > super::chart_axes::SECONDARY {
+                let (part, (workbook, sheet, _)) = (Self::chart_token(t)?, Self::report_key(t)?);
+                let chart = object("Chart", ObjectKey::Report { workbook, sheet, item: ReportItem::Chart(part) });
+                let of = [AutoValue::I4(i32::from(kind % super::chart_axes::SECONDARY)), AutoValue::I4(2), AutoValue::Bool(false)];
+                m.invoke_named(&chart, "HasAxis", Put, &of)?;
+                return Ok(AutoValue::Bool(true));
+            }
             let vertical = m.axis_read(t, "Delete", |axis| matches!(axis.position.as_deref(), Some("l" | "r")))?;
             m.design_chart(t, c, &[ChartDesign::Axis { vertical, shown: false }])?;
             Ok(AutoValue::Bool(true))
@@ -167,6 +192,7 @@ impl WorkbookAutomation {
             let mut chart = session.host().model().definitions().charts(sheet).iter().find(|chart| chart.part == part).cloned()
                 .ok_or_else(|| AutoError::excel(424, "Object required"))?;
             change(&mut chart)?;
+            crate::chart::forget_removed(&mut chart);
             session.prepare_changed_chart(sheet, chart)
                 .map_err(|error| AutoError::not_modelled(format!("{}: {error}", call.label()), super::chart_groups::OWNER))
         })

@@ -1,0 +1,155 @@
+# title_defaults | Chart Title/18/True/0/-4105/-4142/Bold
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: r = t.Text & "/" & t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Color & "/" & t.Font.ColorIndex & "/" & t.Font.Underline & "/" & t.Font.FontStyle
+
+# title_names | Title/Text Axis 2/Text Axis 1/Legend/Axis 2/Axis 1/Chart/Plot
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: a = 1: c.Axes(1).HasTitle = True: c.Axes(2).HasTitle = True: c.HasLegend = True: r = t.Name & "/" & c.Axes(1).AxisTitle.Name & "/" & c.Axes(2).AxisTitle.Name & "/" & c.Legend.Name & "/" & c.Axes(1).TickLabels.Name & "/" & c.Axes(2).TickLabels.Name & "/" & c.ChartArea.Name & "/" & c.PlotArea.Name
+
+# gridline_names | Gridline 1/Gridline 4
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): b.HasMinorGridlines = True: r = a.MajorGridlines.Name & "/" & b.MinorGridlines.Name
+
+# title_plain_look | -4105/-2/-4105/-1/-4105/-2/2/-1/-2.147484E+09
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: r = t.Interior.ColorIndex & "/" & t.Interior.Color & "/" & t.Interior.Pattern & "/" & t.Format.Fill.Visible & "/" & t.Border.LineStyle & "/" & t.Border.Color & "/" & t.Border.Weight & "/" & t.Format.Line.Visible & "/" & t.Format.Line.Weight
+
+# title_filled | 6/1/-1/65535/-2/0
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: t.Interior.Color = 65535: r = t.Interior.ColorIndex & "/" & t.Interior.Pattern & "/" & t.Format.Fill.Visible & "/" & t.Format.Fill.ForeColor.RGB: t.Interior.ColorIndex = -4142: r = r & "/" & t.Interior.Color & "/" & t.Format.Fill.Visible
+
+# title_lined | 1/2/-1/0.75/1/-4138
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: t.Border.Color = 255: r = t.Border.LineStyle & "/" & t.Border.Weight & "/" & t.Format.Line.Visible & "/" & t.Format.Line.Weight & "/" & t.Format.Line.DashStyle: t.Format.Line.Weight = 2.25: r = r & "/" & t.Border.Weight
+
+# title_turned | -4128/30/-45/-4171/-4170/-4128/-4128/-4171/-4170
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: r = t.Orientation: For Each a In Array(30, -45, 90, -90, 0, -4128, -4171, -4170): t.Orientation = a: r = r & "/" & t.Orientation: Next
+
+# title_turned_far | error -2147467259
+On Error GoTo E
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: t.Orientation = 91: r = t.Orientation
+E: r = "error " & Err.Number
+
+# title_layout | True/-4105/-4108/-4108/-5002/False/False/False/True
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: r = t.IncludeInLayout & "/" & t.Position & "/" & t.HorizontalAlignment & "/" & t.VerticalAlignment & "/" & t.ReadingOrder & "/" & t.Shadow: t.IncludeInLayout = False: r = r & "/" & t.IncludeInLayout: c.SetElement 1: r = r & "/" & t.IncludeInLayout: c.SetElement 2: r = r & "/" & c.ChartTitle.IncludeInLayout
+
+# title_formula | Chart Title/=Data!$A$2/=Data!R2C1/Small bolt/New/Plain
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: r = t.Formula: t.Formula = "=Data!A2": r = r & "/" & t.Formula & "/" & t.FormulaR1C1 & "/" & t.Text: Range("A2").Value = "New": r = r & "/" & t.Text: t.Text = "Plain": r = r & "/" & t.Formula
+
+# title_text_link | =Data!$B$1/Qty/=Data!$C$1/Rate
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: t.Text = "=Data!R1C2": r = t.Formula & "/" & t.Text: t.Text = "=Data!$C$1": r = r & "/" & t.Formula & "/" & t.Text
+
+# title_text_no_link | =/
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: t.Text = "=no such cell": r = t.Formula & "/" & t.Text
+
+# title_formula_wrong | error 1004
+On Error GoTo E
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: t.Formula = "=Data!A1:B2": r = t.Formula & "/" & t.Text
+E: r = "error " & Err.Number
+
+# title_again | Chart Title/18/-4105/-4128
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: t.Text = "Mine": t.Font.Size = 20: t.Interior.Color = 255: t.Orientation = 30: c.HasTitle = False: c.HasTitle = True: Set t = c.ChartTitle: r = t.Text & "/" & t.Font.Size & "/" & t.Interior.ColorIndex & "/" & t.Orientation
+
+# title_text_keeps | 20/True/5
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: t.Font.Size = 20: t.Characters.Font.Italic = True: t.Text = "Other": r = t.Font.Size & "/" & t.Font.Italic & "/" & t.Characters.Count
+
+# title_part_text | Cost 2026
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: t.Text = "Sales 2026": t.Characters(1, 5).Text = "Cost": r = t.Text
+
+# title_font2 | 18/0/0/0/-1/0
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: With t.Format.TextFrame2.TextRange.Font: r = .Size & "/" & .Bold & "/" & .Italic & "/" & .UnderlineStyle & "/" & .Fill.Visible & "/" & .Fill.ForeColor.RGB: End With
+
+# title_parents | ChartTitle/ChartTitle/Characters/ChartTitle/ChartFormat/ChartTitle/Legend/Legend
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: c.HasLegend = True: r = TypeName(t.Font.Parent) & "/" & TypeName(t.Characters.Parent) & "/" & TypeName(t.Characters.Font.Parent) & "/" & TypeName(t.Format.Parent) & "/" & TypeName(t.Format.Fill.Parent) & "/" & TypeName(t.Interior.Parent) & "/" & TypeName(c.Legend.LegendEntries.Parent) & "/" & TypeName(c.Legend.LegendEntries(1).Parent)
+
+# title_parents_deep | ChartFormat/TextFrame2/TextRange2/Chart/Axis/Axis/TickLabels
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: r = TypeName(t.Format.TextFrame2.Parent) & "/" & TypeName(t.Format.TextFrame2.TextRange.Parent) & "/" & TypeName(t.Format.TextFrame2.TextRange.Font.Parent) & "/" & TypeName(c.Axes.Parent) & "/" & TypeName(c.Axes(2).MajorGridlines.Parent) & "/" & TypeName(c.Axes(2).TickLabels.Parent) & "/" & TypeName(c.Axes(2).TickLabels.Font.Parent)
+
+# axis_defaults | 3/-4142/4/-4105/0/10/False/-4105|3/-4142/4/-4105/0/10/False/-4105|
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): For Each i In Array(a, b): r = r & i.MajorTickMark & "/" & i.MinorTickMark & "/" & i.TickLabelPosition & "/" & i.Crosses & "/" & i.CrossesAt & "/" & i.TickLabels.Font.Size & "/" & i.TickLabels.Font.Bold & "/" & i.TickLabels.Orientation & "|": Next
+
+# axis_title_defaults | Axis Title/10/True/-4171/-4105|Axis Title/10/True/-4128/-4105|
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): a.HasTitle = True: b.HasTitle = True: For Each i In Array(a.AxisTitle, b.AxisTitle): r = r & i.Text & "/" & i.Font.Size & "/" & i.Font.Bold & "/" & i.Orientation & "/" & i.Interior.ColorIndex & "|": Next
+
+# axis_units | 0/9/1/0.2/True/0.8/9/9
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): r = a.MinimumScale & "/" & a.MaximumScale & "/" & a.MajorUnit & "/" & a.MinorUnit & "/" & a.MinorUnitIsAuto: a.MajorUnit = 4: r = r & "/" & a.MinorUnit: a.MinorUnit = 9: r = r & "/" & a.MinorUnit & "/" & a.MajorUnit
+
+# axis_logarithm | error 1004
+On Error GoTo E
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): r = a.ScaleType & "/" & a.LogBase: a.ScaleType = -4133: r = r & "/" & a.LogBase & "/" & a.MinimumScale & "/" & a.MaximumScale & "/" & a.MajorUnit & "/" & a.MinorUnit & "/" & a.CrossesAt: a.LogBase = 2: r = r & "/" & a.LogBase: a.ScaleType = -4132: r = r & "/" & a.LogBase
+E: r = "error " & Err.Number
+
+# axis_log_linear | -4133/5
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): a.LogBase = 5: r = a.ScaleType & "/" & a.LogBase
+
+# axis_log_wrong | error 1004
+On Error GoTo E
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): a.LogBase = 1: r = a.LogBase
+E: r = "error " & Err.Number
+
+# axis_crosses | 2,9,2,5/4,0,4,1/-4114,0,-4114,1/
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): For Each i In Array(2, 4, -4114): a.Crosses = i: b.Crosses = i: r = r & a.Crosses & "," & a.CrossesAt & "," & b.Crosses & "," & b.CrossesAt & "/": Next
+
+# axis_crosses_at | -4114/3/-4114/2/100/99
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): a.CrossesAt = 3: b.CrossesAt = 2: r = a.Crosses & "/" & a.CrossesAt & "/" & b.Crosses & "/" & b.CrossesAt: a.CrossesAt = 100: r = r & "/" & a.CrossesAt: b.CrossesAt = 99: r = r & "/" & b.CrossesAt
+
+# axis_crosses_zero | error -2147467259
+On Error GoTo E
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): b.CrossesAt = 0: r = b.CrossesAt
+E: r = "error " & Err.Number
+
+# axis_spacing | 1/True/1/2/False/1/1/False
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): r = b.TickLabelSpacing & "/" & b.TickLabelSpacingIsAuto & "/" & b.TickMarkSpacing: b.TickLabelSpacing = 2: r = r & "/" & b.TickLabelSpacing & "/" & b.TickLabelSpacingIsAuto: b.TickLabelSpacingIsAuto = True: r = r & "/" & b.TickLabelSpacing: b.TickLabelSpacingIsAuto = False: r = r & "/" & b.TickLabelSpacing & "/" & b.TickLabelSpacingIsAuto
+
+# axis_display_units | -4142/False/True/Thousands/1000/-4114/250
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): r = a.DisplayUnit & "/" & a.HasDisplayUnitLabel: a.DisplayUnit = -3: r = r & "/" & a.HasDisplayUnitLabel & "/" & a.DisplayUnitLabel.Text & "/" & a.DisplayUnitCustom: a.DisplayUnitCustom = 250: r = r & "/" & a.DisplayUnit & "/" & a.DisplayUnitCustom
+
+# axis_unit_words | Hundreds,100/Thousands,1000/x 10000,10000/x 100000,100000/Millions,1000000/x 10000000,10000000/x 100000000,100000000/Billions,1000000000/Trillions,1000000000000/x 250
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): For i = -2 To -10 Step -1: a.DisplayUnit = i: a.HasDisplayUnitLabel = True: r = r & a.DisplayUnitLabel.Text & "," & a.DisplayUnitCustom & "/": Next: a.DisplayUnitCustom = 250: a.HasDisplayUnitLabel = True: r = r & a.DisplayUnitLabel.Text
+
+# axis_unit_none | 1
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): r = a.DisplayUnitCustom
+
+# axis_label_no_unit | False
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): a.HasDisplayUnitLabel = True: r = a.HasDisplayUnitLabel
+
+# axis_kinds | -4105/True/2/1/1/5/Small bolt
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): r = b.CategoryType & "/" & b.AxisBetweenCategories & "/" & a.Type & "/" & a.AxisGroup : i = b.CategoryNames: r = r & "/" & LBound(i) & "/" & UBound(i) & "/" & i(1)
+
+# axis_wrong_member | -2147467259/-2147467259/-2147467259/-2147467259/0/-2147467259/-2147467259
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): On Error Resume Next: i = b.DisplayUnit: r = Err.Number: Err.Clear: i = b.MinimumScale: r = r & "/" & Err.Number: Err.Clear: i = a.TickLabelSpacing: r = r & "/" & Err.Number: Err.Clear: i = a.CategoryType: r = r & "/" & Err.Number: Err.Clear: i = b.BaseUnit: r = r & "/" & Err.Number: Err.Clear: i = b.MajorGridlines.Name: r = r & "/" & Err.Number: Err.Clear: i = c.Axes(1, 2).Type: r = r & "/" & Err.Number
+
+# axis_collection | 21 11 22 /3/False/True
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.SeriesCollection(2).AxisGroup = 2: For Each i In c.Axes: r = r & i.Type & i.AxisGroup & " ": Next: r = r & "/" & c.Axes.Count & "/" & c.HasAxis(1, 2) & "/" & c.HasAxis(2, 2)
+
+# axis_lines | -4105/9013641/2/-1/1/-4105/9013641/1/-4142/0
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): r = a.Border.LineStyle & "/" & a.Border.Color & "/" & a.Border.Weight & "/" & a.Format.Line.Visible & "/" & a.Format.Line.Weight & "/" & a.MajorGridlines.Border.LineStyle & "/" & a.MajorGridlines.Border.Color & "/" & a.MajorGridlines.Format.Line.Weight: a.Border.LineStyle = -4142: r = r & "/" & a.Border.LineStyle & "/" & a.Format.Line.Visible
+
+# labels_turned | 45/-4171/-4170/-4128/-4105/
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): Set a = c.Axes(2): Set b = c.Axes(1): For Each i In Array(45, -4171, -4170, -4128, -4105): b.TickLabels.Orientation = i: r = r & b.TickLabels.Orientation & "/": Next
+
+# legend_defaults | -4152/10/-4105/-4105/True/2
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasLegend = True: Set t = c.Legend: r = t.Position & "/" & t.Font.Size & "/" & t.Interior.ColorIndex & "/" & t.Border.LineStyle & "/" & t.IncludeInLayout & "/" & t.LegendEntries.Count
+
+# legend_entries | 1/1/2
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasLegend = True: Set t = c.Legend: t.LegendEntries(1).Delete: r = t.LegendEntries.Count & "/" & t.LegendEntries(1).Index: c.HasLegend = False: c.HasLegend = True: r = r & "/" & c.Legend.LegendEntries.Count
+
+# legend_trends | 3/2
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasLegend = True: Set t = c.Legend: c.SeriesCollection(1).Trendlines.Add: r = t.LegendEntries.Count: t.LegendEntries(3).Delete: r = r & "/" & t.LegendEntries.Count
+
+# legend_past | error -2147467259
+On Error GoTo E
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasLegend = True: Set t = c.Legend: r = TypeName(t.LegendEntries(3))
+E: r = "error " & Err.Number
+
+# area_font | 10.8/9/9/9/9/True/10.8
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: c.HasLegend = True: c.ChartArea.Font.Size = 9: r = t.Font.Size & "/" & c.Legend.Font.Size & "/" & c.Axes(1).TickLabels.Font.Size & "/" & c.ChartArea.Font.Size: t.Font.Size = 24: r = r & "/" & c.ChartArea.Font.Size: c.ChartArea.Font.Bold = True: r = r & "/" & t.Font.Bold & "/" & t.Font.Size
+
+# select_parts | ChartTitle/Axis/Legend/Gridlines/PlotArea/ChartArea/
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.HasTitle = True: Set t = c.ChartTitle: c.HasLegend = True: c.Parent.Activate: For Each i In Array(t, c.Axes(2), c.Legend, c.Axes(2).MajorGridlines, c.PlotArea, c.ChartArea): i.Select: r = r & TypeName(Selection) & "/": Next
+
+# type_first | 5/2/False/True/5
+Dim c As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.ChartType = 5: c.SetSourceData Range("A1:C6"): r = c.ChartType & "/" & c.SeriesCollection.Count & "/" & c.HasTitle & "/" & c.HasLegend: c.HasLegend = True: r = r & "/" & c.Legend.LegendEntries.Count
+
+# data_table | 1/False/True/True/True/True/Chart
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): r = c.DisplayBlanksAs & "/" & c.HasDataTable: c.HasDataTable = True: r = r & "/" & c.DataTable.ShowLegendKey & "/" & c.DataTable.HasBorderHorizontal & "/" & c.DataTable.HasBorderVertical & "/" & c.DataTable.HasBorderOutline & "/" & TypeName(c.DataTable.Parent)
+
+# embedded_delete | 1004/1004/1004/1
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): On Error Resume Next: c.Delete: r = Err.Number: Err.Clear: i = c.Index: r = r & "/" & Err.Number: Err.Clear: Set i = c.Next: r = r & "/" & Err.Number & "/" & ActiveSheet.ChartObjects.Count
+
+# all_labels | True/True/False/;/10/False/2
+Dim c As Object, a, b, t, i: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 400, 300).Chart: c.SetSourceData Range("A1:C6"): c.ApplyDataLabels 2, False, True, False, True, , , , , ";": With c.SeriesCollection(2).DataLabels: r = .ShowValue & "/" & .ShowSeriesName & "/" & .ShowCategoryName & "/" & .Separator & "/" & .Font.Size & "/" & .ShowLegendKey & "/" & .Position: End With

@@ -4,7 +4,6 @@ use calc_addin_host::Document;
 use calc_doc::{SaveFormat, SavePolicy, SourceModule, SourceModuleKind, SpreadsheetFormat};
 use calc_host::value::CellKey;
 use calc_host::{HostSession, MemorySource, ProjectedValue, ProjectionRequest, SkinIntent};
-use calc_skin::AddinList;
 use calc_skin_host::SkinHost;
 use std::sync::Arc;
 
@@ -1302,7 +1301,39 @@ fn a_com_add_in_runs_with_windows_compatibility() {
         assert_eq!(program.shown_at(1, 7), "changed A9", "it no longer listens");
         program.ask(AddinCommand::Load { id, approved: false }, level).unwrap();
         page.until("its tab again", |page| page.find("Report").is_some());
+
+        assert_eq!(program.shown_at(2, 8), "ended at 8");
+        program.enter(9, "9");
+        close_com_addins(&program.native, &program.macros, &program.host, &program.list());
+        assert_eq!(program.shown_at(2, 8), "ended at 9", "{interop}");
     }
+}
+
+/// Some add-ins have only their ribbon in .NET, and pass its control on to a macro of a VBA add-in. The same button reads the add-in's
+/// settings with .NET Framework's System.Configuration, which today's .NET has in a package.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: EXCELDNA_LINUX_BUILD"]
+fn a_com_add_in_passes_its_ribbon_control_to_a_macro() {
+    let build = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+    // SAFETY: the tests that load .NET run one at a time.
+    unsafe { std::env::set_var("DNACALC_EXCEL_DNA", build.join("excel-dna")) };
+    let (folder, level) = (folder("com-macro"), MacroSecurity::Unguarded);
+    let program = Program::start(&folder, level);
+    let page = RibbonPage::open(&program);
+    let macros = folder.join("Asked.xlam");
+    let asked = "Public Function WhoAsked(ByVal control As IRibbonControl) As String\n WhoAsked = control.Id & \"/\" & control.Tag & \"/\" & TypeName(control.Context)\n ActiveSheet.Range(\"F3\").Value = \"the macro\"\nEnd Function\n";
+    std::fs::write(&macros, xlam(asked)).unwrap();
+    program.browse(&macros, level);
+    program.browse(&build.join("com-addins/embed/bin/Release/net472/ReportComAddIn.dll"), level);
+    let id = program.list().addins.into_iter().find(|addin| addin.kind == AddinKind::Com).unwrap().id;
+    program.ask(AddinCommand::WindowsCompatibility { id: id.clone(), on: true }, level).unwrap();
+    program.ask(AddinCommand::Load { id, approved: false }, level).unwrap();
+    page.until("its tab", |page| page.find("Ask").is_some());
+    page.press("Ask", calc_skin::Invocation::Click);
+    page.until("the macro's answer", |page| page.program.shown_at(1, 6) == "btnAsk/today/Window");
+    assert_eq!((program.shown_at(2, 6), program.shown_at(3, 6)), ("0 settings".into(), "the macro".into()));
+    close_com_addins(&program.native, &program.macros, &program.host, &program.list());
 }
 
 /// A COM add-in for today's .NET makes a task pane with Office's calls. Its content is a control of the add-in, by its ProgID. The add-in

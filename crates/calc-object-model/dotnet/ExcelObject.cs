@@ -220,6 +220,7 @@ namespace Microsoft.Office.Interop.Excel
             if (value == Type.Missing) { letter = 'm'; return 0.0; }
 #if WINDOWS_COMPATIBILITY
             if (ComFace.Behind(value) is ExcelObject held) { letter = 'o'; return held._number; }
+            if (ComFace.Control(value) is string control) { letter = 'k'; return control; }
 #else
             if (value is ExcelObject held) { letter = 'o'; return held._number; }
 #endif
