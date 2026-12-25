@@ -271,6 +271,7 @@ struct BookView {
     dialog_sheets: Rc<Vec<SheetId>>,
     /// Each chart sheet's chart part.
     chart_parts: Rc<Vec<(SheetId, String)>>,
+    document_properties: crate::state::LaterProperties,
 }
 
 /// The sheets of the workbook that open as `kind` (`chart sheet` or `dialog sheet`): a chart sheet is the model's
@@ -842,6 +843,7 @@ impl WorkbookAutomation {
             chart_sheets: Rc::new(sheet_kinds(host, "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(host, "dialog sheet")),
             chart_parts: Rc::new(chart_parts(host)),
+            document_properties: host.document_properties_later(),
         });
         self.runtime().with_book(workbook, |book| {
             book.full_name = full_name.to_owned();
@@ -896,6 +898,7 @@ impl WorkbookAutomation {
             chart_sheets: Rc::new(sheet_kinds(session.host(), "chart sheet")),
             dialog_sheets: Rc::new(sheet_kinds(session.host(), "dialog sheet")),
             chart_parts: Rc::new(chart_parts(session.host())),
+            document_properties: session.host().document_properties_later(),
         });
         self.runtime().with_book(workbook, |book| {
             book.is_addin_package = session.host().loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
