@@ -17,7 +17,7 @@ mod system;
 mod system;
 
 pub use messages::{Background, ThreadMessage, TimerWatch, pump_window_messages, run_message_loop};
-pub use system::shell::{CloseHandler, Shell, client_size, set_window_title, show_window, window_visible};
+pub use system::shell::{CloseHandler, Shell, client_size, enable_window, set_window_title, show_window, window_active, window_visible};
 pub use system::{dialogs, http};
 pub use webview::{Characters, WebView, WebViewOptions, runtime_version};
 /// What only a Linux desktop has: which one it is, and its themes.

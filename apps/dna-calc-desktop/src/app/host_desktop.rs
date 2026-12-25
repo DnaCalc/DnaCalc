@@ -40,7 +40,10 @@ pub(super) fn follow(app: &Rc<App>) -> Option<desktop::FolderWatch> {
         if last.borrow().as_ref() != Some(&now)
             && let Some(app) = app.upgrade()
         {
-            app.post(&format!("{LOOK}{}", now.message()), None);
+            for window in app.open_windows() {
+                let _for = app.serving(&window);
+                app.post(&format!("{LOOK}{}", now.message()), None);
+            }
             *last.borrow_mut() = Some(now);
         }
     });

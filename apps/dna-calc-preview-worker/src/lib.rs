@@ -246,6 +246,7 @@ mod tests {
         assert!(hosted.host.with_session(calc_skin::SelectionCause::Open, |session| session.screen_updating()));
 
         NOW.set(45_000.25);
+        ask(R::Run(Operation::CloseWorkbook { workbook: hosted.host.file().unwrap().workbook }), None);
         ask(R::Open { name: "Callbacks.xlsm".into() }, Some(BOOK.to_vec()));
         arm();
         ask(R::Run(Operation::SetMacroSecurity(MacroSecurity::Off)), None);

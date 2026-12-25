@@ -1,6 +1,9 @@
-//! The operator's review before replacing an edited workbook.
+//! Opening a workbook and closing the one on show, and the operator's review before an edited one goes.
+//!
+//! A window that shows one of several open workbooks opens the next beside them, and nothing is lost. Where the host
+//! holds one workbook, the next takes its place.
 use crate::{Live, Seam, Session, ViewCommand};
-use calc_skin::{Budget, CloseSummary, Coverage, WorkbookId, query};
+use calc_skin::{Budget, CloseSummary, Coverage, Operation, Refusal, WorkbookId, query};
 use leptos::prelude::*;
 
 const KEEP: &str = "file.keep-open";
@@ -28,21 +31,37 @@ impl Next {
     }
 }
 
-struct File {
-    name: String,
-    bytes: Vec<u8>,
+/// What happens once the workbook on show may go.
+enum Then {
+    Open { name: String, bytes: Vec<u8> },
+    /// It closes, and another open one comes on show. The file here is the same one, read again.
+    Close(WorkbookId, Option<(String, Vec<u8>)>),
+}
+
+impl Then {
+    fn go(self, session: Session) {
+        match self {
+            Self::Open { name, bytes } => session.open(name, bytes),
+            Self::Close(workbook, again) => {
+                session.operate(Operation::CloseWorkbook { workbook }, None);
+                if let Some((name, bytes)) = again {
+                    session.open(name, bytes);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
 struct Review {
     current: RwSignal<Option<WorkbookId>>,
-    incoming: StoredValue<Option<File>, LocalStorage>,
+    incoming: StoredValue<Option<Then>, LocalStorage>,
     next: RwSignal<Next>,
     element: NodeRef<leptos::html::Dialog>,
 }
 
 impl Review {
-    fn clear(self) -> Option<File> {
+    fn clear(self) -> Option<Then> {
         self.current.set(None);
         self.incoming.try_update_value(Option::take).flatten()
     }
@@ -53,23 +72,41 @@ impl Review {
     }
 }
 
-/// Opens the workbook, once the person agreed to lose what they changed in the one on show.
+/// Opens the workbook, beside the others or, once the person agreed to lose what they changed, in place of the one on show.
 pub fn request(session: Session, name: String, bytes: Vec<u8>) {
     replace(session, Next::File, name, bytes);
 }
 
 /// [`request`] for a workbook that no file holds yet.
 pub fn replace(session: Session, next: Next, name: String, bytes: Vec<u8>) {
-    let Some(stamp) = session.stamp().filter(|_| {
-        session.edit().is_none() && matches!(session.seam(), Seam::Idle)
-    }) else {
-        session.open(name, bytes);
-        return;
-    };
+    let again = || session.summary().is_some_and(|book| book.name.eq_ignore_ascii_case(&name));
+    match shown(session) {
+        Some(workbook) if !session.opens_beside() => review(session, next, workbook, Then::Open { name, bytes }),
+        // No two open workbooks have one name.
+        Some(workbook) if untrack(again) => review(session, next, workbook, Then::Close(workbook, Some((name, bytes)))),
+        _ => session.open(name, bytes),
+    }
+}
+
+/// Closes the workbook on show, once the person agreed to lose what they changed in it.
+pub fn close(session: Session) {
+    match shown(session) {
+        Some(workbook) => review(session, Next::Closed, workbook, Then::Close(workbook, None)),
+        None => session.refuse(Refusal::Invalid { reason: "Finish or cancel the cell edit first.".into() }),
+    }
+}
+
+/// The workbook on show, while nothing is being typed or applied.
+fn shown(session: Session) -> Option<WorkbookId> {
+    let idle = session.edit().is_none() && matches!(session.seam(), Seam::Idle);
+    session.stamp().filter(|_| idle).map(|stamp| stamp.workbook)
+}
+
+fn review(session: Session, next: Next, workbook: WorkbookId, then: Then) {
     let review = session.local::<Review>();
-    review.incoming.set_value(Some(File { name, bytes }));
+    review.incoming.set_value(Some(then));
     review.next.set(next);
-    review.current.set(Some(stamp.workbook));
+    review.current.set(Some(workbook));
 }
 
 pub fn commands(session: Session) -> Vec<ViewCommand> {
@@ -83,8 +120,7 @@ pub fn commands(session: Session) -> Vec<ViewCommand> {
             if !untrack(|| review.matches(session)) {
                 return Err("The reviewed workbook changed".into());
             }
-            let file = review.clear().ok_or("Choose a workbook to open")?;
-            session.open(file.name, file.bytes);
+            review.clear().ok_or("Choose a workbook to open")?.go(session);
             Ok(())
         }).when("!editing"),
     ]
@@ -115,9 +151,9 @@ pub fn mount(session: Session) -> impl IntoView {
         if active.get()
             && matches!(reading.get(), Live::Ready(answer)
                 if answer.coverage == Coverage::Complete && !answer.body.has_changes)
-            && let Some(file) = review.clear()
+            && let Some(then) = review.clear()
         {
-            session.open(file.name, file.bytes);
+            then.go(session);
         }
     });
     crate::dialog::show_modal(review.element);
