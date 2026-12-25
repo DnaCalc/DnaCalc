@@ -37,6 +37,9 @@ Macros and add-ins do not run until you allow them. You decide how much they may
 [macro security](docs/user/macros.md), and [which add-ins load](docs/user/add-ins.md) depends on the system. If you know Excel,
 [docs/user](docs/user/README.md) introduces what else is new.
 
+If you use an AI agent, [the skill for agents](deploy/agent-skill/dnacalc/SKILL.md) tells it how to work with DNA Calc. It is also at
+[dnacalc.com/SKILL.md](https://dnacalc.com/SKILL.md). DNA Calc needs no AI and calls no AI service.
+
 How the functions compare with Excel, with the numbers behind it: [dnacalc.com/status](https://dnacalc.com/status/).
 Tests run on our own machines; the GitHub workflow is switched off.
 

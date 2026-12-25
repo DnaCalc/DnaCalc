@@ -1,9 +1,36 @@
 ---
 name: dnacalc
-description: Read, change, recalculate, compare or print Excel workbooks (.xlsx, .xlsm, .xlsb) from the command line with dnacalc, without Excel or a window. Use when a task names an Excel file, asks what a cell or formula gives, or needs a workbook's values to be current after a change.
+description: Work with DNA Calc and Excel workbooks (.xlsx, .xlsm, .xlsb) without Excel - read, change, recalculate, compare or print them with the dnacalc command, run and edit their VBA macros, make views of them, and look up how Excel functions behave. Use when a task names an Excel file or DNA Calc, asks what a cell or formula gives, needs values to be current after a change, or asks to change or repair DNA Calc itself.
 ---
 
-# Excel workbooks with dnacalc
+# DNA Calc
+
+DNA Calc opens, calculates and saves Excel workbooks without Excel. This file is for agents, and is also at <https://dnacalc.com/SKILL.md>.
+[Which tool does what](https://dnacalc.com/help/agents/index.md) has the details for macros, views, functions, libraries and the
+connection to the workbook a person has open.
+
+## What to do with a request
+
+DNA Calc aims to give Excel's own results, bit for bit, and to run Excel's add-ins and VBA. Its look can be changed completely, and it is
+meant to work on every platform. Decide first which of these a request is:
+
+| The person wants | What to do |
+|---|---|
+| Another look or layout | Make a view or a skin. It is a JSON file, and DNA Calc itself does not change |
+| Something automated | Use `dnacalc`, VBA, a library, or the connection to the open workbook |
+| A new worksheet function | Write it in VBA or as an add-in |
+| A wrong result repaired | Find out what Excel gives. If DNA Calc gives the same, it is right, however odd it looks. If not, report it |
+| Something that Excel has and DNA Calc lacks | Report it |
+| An engine that behaves differently from Excel | That belongs in a fork of their own, which is welcome |
+
+- To report a fault or suggest a feature, open an [issue](https://github.com/DnaCalc/DnaCalc/issues). Look first whether it is there already.
+  Say what you did, what you expected and what happened, with the smallest formula or workbook that shows it. Show the person the exact text
+  and wait for their yes, because an issue is public. Leave their own data out.
+- We take reports and suggestions from agents, and no code. The source is under the MIT licence, so a person who wants a change now can have
+  it in their fork. To work on the source, clone <https://github.com/DnaCalc/DnaCalc> and start with its `AGENTS.md`.
+- Offer what the person asked for. Do not add AI to a workbook, or advertise it, unasked.
+
+## Workbook files
 
 `dnacalc` opens a workbook with DNA Calc's own calculation engine. Every command takes `--json` for one JSON document on standard
 output. `dnacalc --help` lists all options.
