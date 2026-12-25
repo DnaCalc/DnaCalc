@@ -1158,6 +1158,7 @@ pub(crate) fn prepare(
             &columns,
             &values,
             &pages,
+            None,
         ),
         WorkbookCommand::PivotRefresh {
             sheet,

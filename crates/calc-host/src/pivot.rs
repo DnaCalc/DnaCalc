@@ -2403,7 +2403,8 @@ fn page_block_edits(
         .ok_or_else(|| fail("A report filter caption is too long"))
     };
     for (row, &field) in pages.iter().enumerate() {
-        let caption = before
+        let caption = placed
+            .unwrap_or(before)
             .fields
             .get(field as usize)
             .and_then(|f| f.attributes.get("name"))
@@ -2422,7 +2423,7 @@ fn page_block_edits(
         // A chosen item stays in the cell as it stands there.
         let chosen = placed.and_then(|table| Some((table, table.page_fields.iter().find(|page| page.field == field)?.selected_item?)));
         let input = if let Some((table, chosen)) = chosen {
-            let same = chosen_page(before, field) == chosen_page(table, field);
+            let same = page_words(before, field, cache) == page_words(table, field, cache);
             let shown = old_pages.iter().position(|&page| same && page == field).map(|row| old[row].last())
                 .and_then(|at| host.model().cells(GridArea::cell(at)).into_iter().flatten().next().map(|(_, input)| input.clone()));
             match shown {
@@ -2446,6 +2447,17 @@ fn page_block_edits(
     Ok(Some(edits))
 }
 
+/// What the two cells of a report filter say: its name, the item it chooses, and otherwise which items it hides.
+fn page_words(table: &PivotTable, field: u32, cache: &PivotCache) -> (Option<String>, Option<(u32, Option<String>)>, Vec<u32>) {
+    let saved = table.fields.get(field as usize);
+    let hidden = saved.into_iter().flat_map(|field| &field.items).filter(|item| item.hidden).filter_map(|item| item.index).collect();
+    let chosen = chosen_page(table, field).map(|item| {
+        let place = saved.and_then(|field| field.items.iter().position(|own| own.index == Some(item)));
+        (item, place.and_then(|place| calc_engine::pivot::item_label(table, cache, field as usize, place).ok()))
+    });
+    (saved.and_then(|field| field.attributes.get("name").cloned()), chosen, hidden)
+}
+
 /// The cells of the report filters when the tables of `cache` go from `before` to `after`. A table named by `blocked`
 /// takes its filters off the sheet. One whose filters have no room joins them: Excel 16.0.20625 shows #SPILL! at once,
 /// asks nothing, and leaves the cells in the way as they are (dc-2y7n7). A table that comes back brings its filters.
@@ -2458,14 +2470,14 @@ fn settle_pages(
     pending: &[CellEdit],
 ) -> Result<Vec<CellEdit>, String> {
     let pages = |table: &PivotTable| table.page_fields.iter().map(|page| page.field).collect::<Vec<u32>>();
-    let chosen = |table: &PivotTable| table.page_fields.iter().map(|page| chosen_page(table, page.field)).collect::<Vec<_>>();
+    let words = |table: &PivotTable| table.page_fields.iter().map(|page| page_words(table, page.field, cache)).collect::<Vec<_>>();
     let mut edits = Vec::new();
     for table in before.tables().filter(|table| table.cache_id == cache.id) {
         let Some(now) = after.tables().find(|now| now.part == table.part) else { continue };
         let old = if table.collapsed { Vec::new() } else { pages(table) };
         let is_blocked = blocked.iter().any(|(part, _)| *part == table.part);
         let places = |table: &PivotTable| (table.area.first(), table.page_places(old.len() as u32));
-        if !is_blocked && old == pages(now) && (old.is_empty() || places(table) == places(now) && chosen(table) == chosen(now)) {
+        if !is_blocked && old == pages(now) && (old.is_empty() || places(table) == places(now) && words(table) == words(now)) {
             continue;
         }
         let new = if is_blocked { Vec::new() } else { pages(now) };
@@ -3305,6 +3317,7 @@ pub(crate) fn prepare_create(
         &[],
         &[(value, subtotal.into())],
         &[],
+        None,
     )
 }
 
@@ -3410,6 +3423,68 @@ pub(crate) enum PivotPlace<'a> {
     Cell(CellKey),
 }
 
+/// A new PivotTable on a cache with that many fields, with none of them on it, as Excel makes one.
+pub(crate) fn empty_table(name: &str, part: &str, cache_id: u32, at: CellKey, fields: usize) -> PivotTable {
+    PivotTable {
+        name: name.to_owned(),
+        part: part.to_owned(),
+        cache_id,
+        area: GridArea::cell(at),
+        collapsed: false,
+        row_fields: Vec::new(),
+        column_fields: Vec::new(),
+        page_fields: Vec::new(),
+        filters: Vec::new(),
+        data_fields: Vec::new(),
+        attributes: BTreeMap::from([
+            ("name".into(), name.to_owned()),
+            ("cacheId".into(), cache_id.to_string()),
+            ("dataCaption".into(), "Values".into()),
+            // Without it Excel 16.0.20625 reads version 0 and offers no label filters (dc-2y7n7, 23 December 2026).
+            ("createdVersion".into(), "6".into()),
+            // Excel writes this for every new table: a second filter of a field takes the place of the first.
+            ("multipleFieldFilters".into(), "0".into()),
+            ("useAutoFormatting".into(), "1".into()),
+            // Excel's own answer for a new table (16.0.20625, dc-2y7n7.1).
+            ("itemPrintTitles".into(), "1".into()),
+            ("compact".into(), "1".into()),
+            ("outline".into(), "0".into()),
+            ("rowGrandTotals".into(), "1".into()),
+            ("colGrandTotals".into(), "1".into()),
+        ]),
+        location: BTreeMap::from([
+            ("firstHeaderRow".into(), "1".into()),
+            ("firstDataRow".into(), "1".into()),
+            ("firstDataCol".into(), "1".into()),
+        ]),
+        fields: vec![
+            PivotField {
+                attributes: BTreeMap::from([("showAll".into(), "0".into())]),
+                items: Vec::new(),
+                sort_measure: None,
+                sort_at: Vec::new(),
+                date_texts: Default::default(),
+            };
+            fields
+        ],
+        row_items: Vec::new(),
+        col_items: Vec::new(),
+        style: Some(PivotStyle {
+            attributes: BTreeMap::from([
+                ("name".into(), "PivotStyleLight16".into()),
+                ("showRowHeaders".into(), "1".into()),
+                ("showColHeaders".into(), "1".into()),
+                ("showRowStripes".into(), "0".into()),
+                ("showColStripes".into(), "0".into()),
+                ("showLastColumn".into(), "1".into()),
+            ]),
+        }),
+        formats: Vec::new(),
+        unsupported: Vec::new(),
+    }
+}
+
+/// `shared` is a cache of the workbook that the new table reads too, in place of one of its own.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_create_layout(
     host: &HostState,
@@ -3420,6 +3495,7 @@ pub(crate) fn prepare_create_layout(
     columns: &[u32],
     values: &[(u32, String)],
     pages: &[u32],
+    shared: Option<u32>,
 ) -> Result<Vec<CellEdit>, String> {
     if revision != host.revision().get() {
         return Err(fail("The source changed; choose its fields again"));
@@ -3491,7 +3567,7 @@ pub(crate) fn prepare_create_layout(
     if before.tables().any(|t| overlaps(source, t.area)) {
         return Err(fail("A pivot source cannot read another pivot output"));
     }
-    let (cache_id, cache_part, records_part) = new_cache_names(host, before)?;
+    let (mut cache_id, cache_part, records_part) = new_cache_names(host, before)?;
     let part = host
         .loaded()
         .available_part_name("pivotTables/dnaPivot", "xml", &part_names(before));
@@ -3544,7 +3620,14 @@ pub(crate) fn prepare_create_layout(
         unsupported: Vec::new(),
         snapshot: None,
     };
-    let cache = Arc::new(snapshot(host, &cache, source)?);
+    let cache = match shared.and_then(|id| before.caches.caches.get(&id)) {
+        Some(shared) if shared.fields.len() == names.len() => {
+            cache_id = shared.id;
+            shared.clone()
+        }
+        Some(_) => return Err(fail("The records have other fields now; refresh the PivotTable first")),
+        None => Arc::new(snapshot(host, &cache, source)?),
+    };
     let fields = (0..names.len())
         .map(|i| {
             let mut attributes = BTreeMap::from([("showAll".into(), "0".into())]);
@@ -3573,72 +3656,16 @@ pub(crate) fn prepare_create_layout(
     if data_fields.len() > 1 {
         column_fields.push(-2);
     }
-    let mut table = PivotTable {
-        name: name.clone(),
-        part,
-        cache_id,
-        area: GridArea::cell(below_pages(destination, pages.len() as u32)?),
-        collapsed: false,
-        row_fields: rows.iter().map(|&i| i as i32).collect(),
-        column_fields,
-        page_fields: pages
-            .iter()
-            .map(|&field| PivotPageField {
-                field,
-                selected_item: None,
-            })
-            .collect(),
-        filters: Vec::new(),
-        data_fields,
-        attributes: BTreeMap::from([
-            ("name".into(), name),
-            ("cacheId".into(), cache_id.to_string()),
-            ("dataCaption".into(), "Values".into()),
-            // Without it Excel 16.0.20625 reads version 0 and offers no label filters (dc-2y7n7, 23 December 2026).
-            ("createdVersion".into(), "6".into()),
-            // Excel writes this for every new table: a second filter of a field takes the place of the first.
-            ("multipleFieldFilters".into(), "0".into()),
-            ("useAutoFormatting".into(), "1".into()),
-            ("compact".into(), "1".into()),
-            ("outline".into(), "0".into()),
-            ("rowGrandTotals".into(), "1".into()),
-            ("colGrandTotals".into(), "1".into()),
-        ]),
-        location: BTreeMap::from_iter(
-            [
-                ("firstHeaderRow".to_owned(), "1".to_owned()),
-                ("firstDataRow".to_owned(), "1".to_owned()),
-                ("firstDataCol".to_owned(), "1".to_owned()),
-            ]
-            .into_iter()
-            .chain(
-                (!pages.is_empty())
-                    .then(|| {
-                        [
-                            ("rowPageCount".to_owned(), pages.len().to_string()),
-                            ("colPageCount".to_owned(), "1".to_owned()),
-                        ]
-                    })
-                    .into_iter()
-                    .flatten(),
-            ),
-        ),
-        fields,
-        col_items: Vec::new(),
-        row_items: Vec::new(),
-        style: Some(PivotStyle {
-            attributes: BTreeMap::from([
-                ("name".into(), "PivotStyleLight16".into()),
-                ("showRowHeaders".into(), "1".into()),
-                ("showColHeaders".into(), "1".into()),
-                ("showRowStripes".into(), "0".into()),
-                ("showColStripes".into(), "0".into()),
-                ("showLastColumn".into(), "1".into()),
-            ]),
-        }),
-        formats: Vec::new(),
-        unsupported: Vec::new(),
-    };
+    let mut table = empty_table(&name, &part, cache_id, below_pages(destination, pages.len() as u32)?, names.len());
+    table.row_fields = rows.iter().map(|&i| i as i32).collect();
+    table.column_fields = column_fields;
+    table.page_fields = pages.iter().map(|&field| PivotPageField { field, selected_item: None }).collect();
+    table.data_fields = data_fields;
+    table.fields = fields;
+    if !pages.is_empty() {
+        table.location.insert("rowPageCount".into(), pages.len().to_string());
+        table.location.insert("colPageCount".into(), "1".into());
+    }
     // Excel refuses a pivot whose first cell lies in another pivot, with this text (measured, ovl-create-onto-pivot).
     if let Some(existing) = before.tables().find(|t| t.area.contains(destination)) {
         let destination_sheet = host
@@ -3836,7 +3863,7 @@ impl crate::HostSession {
         let (sheet, insert) = self.prepare_worksheet_insert_at(name.clone(), Some(before)).map_err(|error| error.to_string())?;
         let place = CellKey::new(sheet, 3, 1).map_err(|_| fail("Invalid pivot cell"))?;
         let created = prepare_create_layout(
-            host, host.revision().get(), &records.into(), PivotPlace::Cell(place), &fields.rows, &fields.columns, &fields.values, &fields.pages,
+            host, host.revision().get(), &records.into(), PivotPlace::Cell(place), &fields.rows, &fields.columns, &fields.values, &fields.pages, None,
         )?;
         let at = below_pages(place, fields.pages.len() as u32)?;
         Ok(PivotSheet { sheet, name, at, selected: GridArea::cell(at), edits: std::iter::once(insert).chain(created).collect() })
@@ -3844,8 +3871,13 @@ impl crate::HostSession {
 
     /// Plan an empty PivotTable at a cell of the workbook.
     pub fn prepare_pivot_at(&self, records: &PivotRecords, to: CellKey) -> Result<Vec<CellEdit>, String> {
+        self.prepare_pivot_on_cache(records, to, None)
+    }
+
+    /// The same on a cache that other PivotTables read, when there is one.
+    pub(crate) fn prepare_pivot_on_cache(&self, records: &PivotRecords, to: CellKey, shared: Option<u32>) -> Result<Vec<CellEdit>, String> {
         let host = self.host();
-        prepare_create_layout(host, host.revision().get(), records, PivotPlace::Cell(to), &[], &[], &[], &[])
+        prepare_create_layout(host, host.revision().get(), records, PivotPlace::Cell(to), &[], &[], &[], &[], shared)
     }
 
     /// Plan the PivotTable at `at`, any of its cells, on a new worksheet left of its own, from A3 on as a new one. Formulas that read

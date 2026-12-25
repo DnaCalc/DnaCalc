@@ -38,7 +38,7 @@ struct Order {
 }
 
 /// The items that a line of an axis stands for, from the outermost field inwards.
-fn path(items: &[PivotAxisItem], at: usize) -> Option<Vec<u32>> {
+pub(crate) fn path(items: &[PivotAxisItem], at: usize) -> Option<Vec<u32>> {
     let mut path = Vec::new();
     for item in items.get(..=at)? {
         path.truncate(item.repeat as usize);
