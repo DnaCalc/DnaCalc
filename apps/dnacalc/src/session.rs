@@ -525,9 +525,9 @@ pub(crate) fn drain(session: &mut HostSession) -> Result<(), Failure> {
 pub(crate) fn save(session: &mut HostSession, source: &str, path: &str) -> Result<usize, Failure> {
     let source = std::path::absolute(source).map_err(|e| fail(format!("cannot resolve {source}: {e}")))?;
     let destination = std::path::absolute(path).map_err(|e| fail(format!("cannot resolve {path}: {e}")))?;
-    let relocation = source.parent().zip(destination.parent()).and_then(|(from, to)| {
+    let relocation = session.relocation_to(&destination.to_string_lossy()).or_else(|| source.parent().zip(destination.parent()).and_then(|(from, to)| {
         calc_host::SaveRelocation::between(from, to)
-    });
+    }));
     let policy = SavePolicy { relocation, ..Default::default() };
     let mut bytes: Vec<u8> = Vec::new();
     session
