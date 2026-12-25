@@ -468,9 +468,9 @@ pub(crate) fn print_marked(
                     // SUM of one argument (PtgAttrSum).
                     0x10 => {
                         let operand = pop(&mut stack)?;
-                        let space = pending.take();
+                        let (space, close) = (pending.take(), std::mem::take(&mut pending.close));
                         stack.push(Item {
-                            text: format!("{space}{}({})", attribute_sum_name(), operand.text),
+                            text: format!("{space}{}({}{close})", attribute_sum_name(), operand.text),
                         });
                     }
                     // Choose's jump table.
@@ -555,7 +555,7 @@ pub(crate) fn print_marked(
                     .into_iter()
                     .map(|item| item.text)
                     .collect();
-                let space = pending.take();
+                let mut space = pending.take();
                 let name = if command {
                     let name = COMMANDS
                         .iter()
@@ -568,15 +568,20 @@ pub(crate) fn print_marked(
                     if arguments.is_empty() {
                         return Err(bad("a call of function 255 without its name"));
                     }
-                    binary_named_call_spelling(arguments.remove(0).trim_start())
+                    // The spaces before the call are those of its name.
+                    let named = arguments.remove(0);
+                    let name = named.trim_start();
+                    space.push_str(&named[..named.len() - name.len()]);
+                    binary_named_call_spelling(name)
                 } else {
                     let name = binary_function(number)
                         .map(|(name, _)| name)
                         .ok_or_else(|| bad(format!("the function number {number}")))?;
                     name.to_owned()
                 };
+                let close = std::mem::take(&mut pending.close);
                 stack.push(Item {
-                    text: format!("{space}{name}({})", arguments.join(",")),
+                    text: format!("{space}{name}({}{close})", arguments.join(",")),
                 });
             }
             0x23 => {
