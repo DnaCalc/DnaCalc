@@ -1,0 +1,60 @@
+{
+  "case": "data-table-lines-deleted",
+  "description": "Whether the column with a data table's input values, one of its rows, or its result column can be deleted",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "data-table",
+      "Data!F5:G8",
+      null,
+      "Data!B5"
+    ],
+    [
+      "delete-cols",
+      "Data",
+      6,
+      1
+    ],
+    [
+      "delete-rows",
+      "Data",
+      7,
+      1
+    ],
+    [
+      "insert-rows",
+      "Data",
+      7,
+      1
+    ],
+    [
+      "insert-cols",
+      "Data",
+      7,
+      1
+    ],
+    [
+      "delete-cols",
+      "Data",
+      7,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Data",
+        "cells": {
+          "B5": 3,
+          "G5": "=B5*2",
+          "F6": 1,
+          "F7": 2,
+          "F8": 3
+        }
+      }
+    ]
+  }
+}

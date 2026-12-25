@@ -50,6 +50,7 @@ fn scenario() {
         "observe" => an_observe_udf_counts_its_ticks_into_the_cell(&mut live),
         "run" => a_run_udf_shows_na_then_its_result(&mut live),
         "server" => an_rtd_server_with_two_topics_updates_and_disconnects(&mut live),
+        "typed" => typed_rtd_values_are_plain_numbers(&mut live),
         "errors" => errors_inside_rtd_servers(&mut live),
         other => panic!("no scenario {other}"),
     }
@@ -73,6 +74,12 @@ fn run_shows_na_then_result() {
 #[ignore = "needs the Excel-DNA Linux build: set EXCELDNA_LINUX_BUILD (migration/exceldna-linux/README.md)"]
 fn rtd_server_two_topics_and_disconnect() {
     isolated("server");
+}
+/// Native-only: starts a child process that dlopens the Excel-DNA Linux host and starts CoreCLR.
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: set EXCELDNA_LINUX_BUILD (migration/exceldna-linux/README.md)"]
+fn rtd_dates_decimals_and_currency() {
+    isolated("typed");
 }
 /// Native-only: starts a child process that dlopens the Excel-DNA Linux host and starts CoreCLR.
 #[test]
@@ -192,6 +199,31 @@ fn an_rtd_server_with_two_topics_updates_and_disconnects(live: &mut Live) {
         live.text(12, 1),
         "start;connect:a;connect:b;disconnect:a;disconnect:b;terminate"
     );
+}
+
+/// Excel gives a date, a decimal, a currency and an int from a server as plain numbers, at once and when pushed (Excel
+/// 16.0.20625, 25 Dec 2026).
+fn typed_rtd_values_are_plain_numbers(live: &mut Live) {
+    let typed = [
+        ("as:date", 45356.75),
+        ("as:decimal", 1.5),
+        ("as:currency", 1.5),
+        ("as:int", 7.0),
+    ];
+    for (row, (name, number)) in (13..).zip(typed) {
+        live.enter(row, 1, &format!("=DnaRtd(\"{name}\")"));
+        assert_eq!(live.number(row, 1), Some(number), "{name} at once");
+        live.enter(row, 2, &format!("=DnaRtd(\"typed{row}\")"));
+        live.enter(row, 3, &format!("=DnaRtdPush(\"typed{row}\",\"{name}\")"));
+        live.until(name, Duration::from_secs(10), (row, 2), |live| {
+            live.number(row, 2) == Some(number)
+        });
+        live.enter(row, 1, "1");
+        live.enter(row, 2, "1");
+    }
+    live.until("they disconnect", Duration::from_secs(10), (13, 1), |live| {
+        live.rtd.connected_topics() == 0
+    });
 }
 
 /// Errors inside servers: a ConnectData that throws shows #VALUE! (Excel-DNA's ExcelRtdServer answers ConnectData with

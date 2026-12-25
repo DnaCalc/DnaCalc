@@ -4,7 +4,7 @@
 //!
 //! A case in `fixtures/ordinary-macros/*.txt` is a line `# name | result` and the body of a function whose
 //! result is `r`. `Seed` fills A1:E6 of the sheet Data with a small list, `P` makes a PivotTable of it at A3 of Spare, and `Stated` and `Merged` are worksheet functions that read
-//! the workbook's document properties and a cell's merged area.
+//! the workbook's document properties and a cell's merged area. `Leaves` ends with an error in `Err`.
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_host_vba::{Outcome, ProcedureResult};
 use calc_host_vba::files::{MemoryBackingStore, VirtualFileSystem};
@@ -52,6 +52,11 @@ Public Function Stated(ByVal name As String) As Variant
 End Function
 Public Function Merged(ByVal cell As Range) As Variant
  Merged = cell.MergeCells & "/" & cell.MergeArea.Address & "/" & cell.MergeArea.Rows.Count
+End Function
+Public Function Leaves() As String
+ On Error Resume Next
+ Err.Raise 5
+ Leaves = "x"
 End Function
 Private Function P(ByVal rowField As String, ByVal valueField As String) As PivotTable
  Set P = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!A3", "P")
@@ -184,6 +189,12 @@ fn common_members() {
     all_run(include_str!("fixtures/ordinary-macros/common_members.txt"));
 }
 
+/// What Excel 16.0.20625 answered on 25 December 2026 to questions about those members (dc-3zb90).
+#[test]
+fn member_answers() {
+    all_run(include_str!("fixtures/ordinary-macros/member_answers.txt"));
+}
+
 /// An object on the right of an assignment without Set: its value where a value is wanted (dc-3zb90).
 #[test]
 fn put_objects() {
@@ -207,4 +218,10 @@ fn books() {
 #[test]
 fn copy_from_recordset() {
     all_run(include_str!("fixtures/ordinary-macros/recordsets.txt"));
+}
+
+/// What Excel 16.0.20625 answered to the questions that Microsoft's documentation leaves open (dc-jiaqa).
+#[test]
+fn excel_answers() {
+    all_run(include_str!("fixtures/ordinary-macros/excel_answers.txt"));
 }

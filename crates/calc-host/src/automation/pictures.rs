@@ -10,6 +10,9 @@ use calc_object_model::ReportItem;
 
 const PICTURES: &str = "dc-3zb90";
 
+/// The side that Excel gives a picture asked for with none, in points: 1588 EMU.
+const LEAST: f64 = 1588.0 / 12700.0;
+
 fn out_of_range() -> AutoError {
     AutoError::excel(-2147024809, "The specified value is out of range.")
 }
@@ -25,13 +28,10 @@ impl WorkbookAutomation {
                 let flag = |index| Ok::<_, AutoError>(geometry::integer(c.arg(index))? != 0);
                 let (linked, saved) = (flag(1)?, flag(2)?);
                 if !linked && !saved {
-                    return Err(out_of_range());
-                }
-                if linked {
-                    return Err(AutoError::not_modelled(format!("{} with a link to the file", c.label()), PICTURES));
+                    return Err(AutoError::excel(1004, "The specified value is out of range."));
                 }
                 let side = |index| number(c.arg(index));
-                m.insert_picture(t, c, (side(3)?, side(4)?), (side(5)?, side(6)?), "Shape")
+                m.insert_picture(t, c, (side(3)?, side(4)?), (side(5)?, side(6)?), linked, "Shape")
             });
         }
         handlers.on("Shapes", "AddLabel", Method, Self::add_label);
@@ -54,13 +54,13 @@ impl WorkbookAutomation {
                 handlers.on("Pictures", member, kind, Self::picture_item);
             }
         }
-        // Excel puts it at the active cell, in the size the file has.
+        // Excel puts it at the active cell, in the size the file has, linked to the file.
         handlers.on("Pictures", "Insert", Method, |m, t, c| {
             let corner = m.read_host(t, |session, sheet, _| {
                 let at = session.selection().active.filter(|at| at.sheet() == sheet);
                 Ok(at.map_or((0.0, 0.0), |at| session.host().cell_corner(sheet, at.row(), at.column())))
             })?;
-            m.insert_picture(t, c, corner, (-1.0, -1.0), "Picture")
+            m.insert_picture(t, c, corner, (-1.0, -1.0), true, "Picture")
         });
         handlers.on("Pictures", "Delete", Method, |m, t, c| {
             no_args(c)?;
@@ -100,6 +100,7 @@ impl WorkbookAutomation {
         call: &Call<'_>,
         (left, top): (f64, f64),
         size: (f64, f64),
+        linked: bool,
         interface: &str,
     ) -> Reply {
         let (workbook, sheet, _) = Self::report_key(target)?;
@@ -111,11 +112,13 @@ impl WorkbookAutomation {
             .ok_or_else(|| AutoError::not_modelled(format!("{} where the macro has no files", call.label()), PICTURES))?
             .map_err(|_| AutoError::excel(1004, "The specified file wasn't found."))?;
         let facts = crate::picture_size::picture_facts(&bytes)
-            .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?;
+            // Excel shows a placeholder for it.
+            .ok_or_else(|| AutoError::not_modelled(format!("{} of a file that is no picture", call.label()), PICTURES))?;
         let own = |stated: f64, side: fn((f64, f64)) -> f64| match stated {
             -1.0 => facts.size.map(side).ok_or_else(|| {
                 AutoError::not_modelled(format!("{} in the own size of a file of type {}", call.label(), facts.content_type), PICTURES)
             }),
+            0.0 => Ok(LEAST),
             stated => Ok(stated),
         };
         let (width, height) = (own(size.0, |size| size.0)?, own(size.1, |size| size.1)?);
@@ -126,7 +129,8 @@ impl WorkbookAutomation {
         let mut id = None;
         self.command(call, |session| {
             self.guard_drawing_objects(session, sheet)?;
-            id = Some(session.host().next_drawing_id(sheet));
+            let new = session.host().next_drawing_id(sheet);
+            id = Some(new);
             Ok(WorkbookCommand::Shape {
                 sheet,
                 revision: session.host().revision().get(),
@@ -138,23 +142,26 @@ impl WorkbookAutomation {
                     content_type: facts.content_type.into(),
                     bytes: bytes.clone(),
                     description: None,
+                    link: linked.then(|| file_url(&path)),
+                    name: Some(format!("Picture {new}")),
                 },
             })
         })?;
         Ok(report(workbook, sheet, interface, ReportItem::Shape(id.ok_or_else(busy)?)))
     }
 
-    /// `Shapes.AddLabel(Orientation, Left, Top, Width, Height)`: a text box whose lines do not wrap, without
-    /// a fill or a line.
+    /// `Shapes.AddLabel(Orientation, Left, Top, Width, Height)`: a text box without a fill or a line, as high as its text.
     fn add_label(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let label = self.shapes_add_textbox(target, call)?;
         let AutoValue::Object(shape) = &label else { return Ok(label) };
         let id = Self::shape_id_of(shape)?;
-        let mut body = self.read_host(shape, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.body.clone()))?;
-        body.wrap = Some("none".into());
-        self.shape_command(shape, call, ShapeChange::Body { id, body: Box::new(body) })?;
         self.shape_command(shape, call, ShapeChange::Fill { id, fill: calc_doc_model::ShapeFill::None })?;
         self.shape_command(shape, call, ShapeChange::Line { id, line: calc_doc_model::ShapeLine { hidden: true, ..Default::default() } })?;
         Ok(label)
     }
+}
+
+/// The address of `path` as Excel writes a link to a file.
+fn file_url(path: &str) -> String {
+    if path.contains("://") { path.to_owned() } else { format!("file:///{path}") }
 }

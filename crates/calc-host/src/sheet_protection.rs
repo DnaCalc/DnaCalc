@@ -140,7 +140,7 @@ pub enum ProtectionRefusal {
 }
 
 /// The protection of one sheet as the session holds it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HeldProtection {
     pub(crate) password: PasswordHash,
     pub(crate) contents: bool,

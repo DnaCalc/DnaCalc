@@ -749,6 +749,7 @@ fn empty(part: String) -> Chart {
         id,
         cross_axis: Some(3 - id),
         kind: kind.into(),
+        auto: kind == "catAx",
         position: Some(position.into()),
         cross_between: (kind == "valAx").then(|| "between".into()),
         major_gridlines: (kind == "valAx").then(Default::default),
@@ -756,7 +757,7 @@ fn empty(part: String) -> Chart {
     };
     Chart {
         edit_as: None,
-        looks: Default::default(),
+        looks: calc_doc_model::ChartLooks { na_as_blank: true, ..Default::default() },
         part,
         name: "Chart 1".into(),
         description: None,
@@ -1210,8 +1211,9 @@ pub(crate) fn add_with(
         let Some(image) = picture.image.as_ref() else { continue };
         let first = put(image, out)?;
         let svg = picture.svg.as_ref().map(|s| put(s, out)).transpose()?;
+        let link = picture.link.as_deref().map(|to| parts::ensure_external_relationship(package, out, &drawing, IMAGE, to)).transpose()?;
         let id = remap.get(&shape.id).copied().unwrap_or(shape.id);
-        media.insert(id, (first, svg));
+        media.insert(id, (first, svg, link));
     }
     // A new object that is (or holds) a stored one writes the stored element in its new place.
     let stored_element = |shape: &calc_doc_model::Shape| -> Option<Result<Vec<u8>, SaveRefusal>> {

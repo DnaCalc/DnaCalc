@@ -8,7 +8,7 @@ const AUTOMATIC_COLOR: i32 = -4105;
 const NO_COLOR: i32 = -4142;
 const WHITE: i32 = 0x00FF_FFFF;
 // Excel's XlPattern values paired with their OOXML pattern types.
-const PATTERNS: &[(i32, &str)] = &[
+pub(in crate::automation) const PATTERNS: &[(i32, &str)] = &[
     (NO_COLOR, "none"),
     (1, "solid"),
     (-4125, "mediumGray"),
@@ -211,7 +211,7 @@ fn rgb_arg(call: &Call<'_>) -> Result<String, AutoError> {
     Ok(format!("{:06X}", reverse_rgb(rgb as u32)))
 }
 
-fn cell_fill(host: &HostState, style: u32) -> Result<Option<&Fill>, AutoError> {
+pub(in crate::automation) fn cell_fill(host: &HostState, style: u32) -> Result<Option<&Fill>, AutoError> {
     let styles = host.styles();
     let format = styles.cell_formats.get(style as usize);
     if format.is_none() && style != 0 {
@@ -269,8 +269,9 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
             }
         }
     }
-    // Outside the palette Excel reads the nearest entry (ww23: 0x123456 -> 52). One measured point: the metric is the
-    // squared RGB distance, the first of equally near entries.
+    // Outside the palette Excel reads the nearest entry (ww23: 0x123456 -> 52). The plain squared RGB distance makes
+    // accent 2 of the Office theme 40% lighter number 22, where Excel 16.0.20625 has 40; weighted 3, 4 and 2, as is often
+    // done for how bright each channel looks, it fits that, ww23, and the font colours 006100 (10) and 156082 (14).
     let rgb = host
         .resolved_style_color(color)
         .and_then(|rgb| u32::from_str_radix(rgb.strip_prefix('#')?, 16).ok());
@@ -296,7 +297,8 @@ pub(in crate::automation) fn color_index(host: &HostState, color: Option<&StyleC
             Some((
                 want.iter()
                     .zip(have)
-                    .map(|(a, b)| (a - b) * (a - b))
+                    .zip([3, 4, 2])
+                    .map(|((a, b), weight)| weight * (a - b) * (a - b))
                     .sum::<i32>(),
                 index,
             ))

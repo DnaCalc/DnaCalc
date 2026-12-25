@@ -599,6 +599,18 @@ index 35fdf29..5f034c1 100644
  #if USE_WINDOWS_FORMS
          public Bitmap GetImage(string imageId)
          {
+diff --git a/Source/ExcelDna.Integration/LinuxRtd.cs b/Source/ExcelDna.Integration/LinuxRtd.cs
+index ea129e6..65ccd3f 100644
+--- a/Source/ExcelDna.Integration/LinuxRtd.cs
++++ b/Source/ExcelDna.Integration/LinuxRtd.cs
+@@ -338,6 +338,7 @@ namespace ExcelDna.Integration.Rtd
+                 case int x: v.Vt = 3; v.Number = x; break;
+                 case float x: v.Vt = 4; v.Number = x; break;
+                 case double x: v.Vt = 5; v.Number = x; break;
++                case CurrencyWrapper x: v.Vt = 6; v.Number = (double)decimal.Round(x.WrappedObject, 4); break;
+                 case DateTime x: v.Vt = 7; v.Number = x.ToOADate(); break;
+                 case string x:
+                     v.Vt = 8;
 diff --git a/Source/ExcelDna.Integration/MenuManager.cs b/Source/ExcelDna.Integration/MenuManager.cs
 index 0d3292b..a44ac78 100644
 --- a/Source/ExcelDna.Integration/MenuManager.cs

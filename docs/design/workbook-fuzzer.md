@@ -51,6 +51,11 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | macro | A macro that takes all the steps leaves the workbook as the steps do, and undoing it brings back the workbook before it | What a macro's one undo step has to keep |
 | written | After a step each formula's text is what a second, small reader of references makes of it (`fuzz/texts.rs`): moved with rows and columns, renamed, lost, or copied | A reference that goes wrong and by chance gives the right value |
 | kept | Where a step only moves cells, renames or hides, a formula whose precedents kept their values keeps its own | References that do not follow |
+| reopened | A workbook saved and opened halfway through the steps goes on as one that was not | What a file does not bring back, met by a later edit |
+| hasty | Steps taken while the calculation of the one before still runs end where waiting for each ends | Entries during a calculation |
+| iterated | Allowing iteration changes nothing in a workbook without a circle | The iterating calculation |
+| grouped | Entries made as one group, as an agent's proposal is, give what they give one by one, and are undone one by one | A group's commit and its undo steps |
+| displays | Data bars, charts and validation lists show what they show over the same values typed in | What is drawn from other values than the cells show |
 
 Under manual calculation most comparisons have nothing to say, as a workbook is out of date by right. There `settled`,
 `unasked` and `explained` (for what was just entered) judge each step, and a case that ends so is calculated once more at

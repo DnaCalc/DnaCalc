@@ -1,0 +1,40 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "array-reads-a-calculated-sheet-under-manual-calculation",
+  "description": "an array on another sheet reads a cell that a calculation of its own sheet calculates",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "array",
+      "S!D8:D8",
+      "='Q1'!B4:B4*2"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "calculate-due",
+      "Q1"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {}
+      },
+      {
+        "name": "Q1",
+        "cells": {
+          "B4": "=B:B"
+        }
+      }
+    ]
+  },
+  "fuzz": {
+    "property": "sound"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "data-table-waits-after-manual-calculation",
+  "description": "automatic except tables, chosen under manual calculation, leaves the table waiting",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "data-table",
+      "S!C2:D4",
+      null,
+      "S!A1"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "S!B1",
+      9
+    ],
+    [
+      "except-tables"
+    ],
+    [
+      "set",
+      "S!B1",
+      11
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": 1,
+          "B1": 5,
+          "D2": "=A1+B1",
+          "C3": 10,
+          "C4": 20
+        }
+      }
+    ]
+  },
+  "fuzz": {
+    "property": "iterated"
+  }
+}

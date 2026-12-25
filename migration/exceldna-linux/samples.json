@@ -374,7 +374,7 @@
     {
      "cell": "A2",
      "formula": "=GetCell(1,B2)",
-     "until": "$B$2"
+     "until": "[Book1]Sheet1!$B$2"
     },
     {
      "cell": "A3",
@@ -382,8 +382,7 @@
      "until": ","
     }
    ],
-   "expect": "fails",
-   "note": "GET.WORKSPACE answers. xlfGetCell, xlfGetDocument and xlfGetWorkbook called from a worksheet function are not modelled, on Windows neither (dc-snz.2); a command has xlfGetCell"
+   "expect": "works"
   },
   {
    "sample": "Sample",

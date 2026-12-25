@@ -221,6 +221,7 @@ const FORMS: [(&str, &[&str]); 16] = [
     (
         "inspect",
         &[
+            "INFO(\"recalc\")",
             "ISBLANK(@)",
             "ISFORMULA(@)",
             "FORMULATEXT(@)",
@@ -244,7 +245,7 @@ const FORMS: [(&str, &[&str]); 16] = [
 ];
 
 /// The kinds of step, and how often each is taken in a case made around something else.
-const STEPS: [(&str, u32); 56] = [
+const STEPS: [(&str, u32); 58] = [
     ("set", 30),
     ("formula", 18),
     ("clear", 6),
@@ -272,6 +273,7 @@ const STEPS: [(&str, u32); 56] = [
     ("number-format", 2),
     ("displayed-precision", 1),
     ("calc-mode", 2),
+    ("except-tables", 1),
     ("undo", 6),
     ("redo", 3),
     ("calculate", 2),
@@ -301,6 +303,7 @@ const STEPS: [(&str, u32); 56] = [
     ("table-insert-row", 3),
     ("table-delete-row", 2),
     ("table-type", 4),
+    ("paste-text", 3),
 ];
 
 /// The part of the kinds of step that a new case draws its steps from. With all of them in every case each comes
@@ -976,8 +979,15 @@ impl Maker<'_> {
             }
             "hide-rows" | "show-rows" => {
                 step.push(json!(self.sheet()));
-                step.push(json!(1 + self.rng.below(8)));
-                step.push(json!(1 + self.rng.below(3)));
+                let first = 1 + self.rng.below(8);
+                step.push(json!(first));
+                // Down to the end of the sheet, as people hide what they do not use.
+                let rest = self.rng.percent(15);
+                step.push(json!(if rest {
+                    1_048_577 - first
+                } else {
+                    1 + self.rng.below(3)
+                }));
             }
             "filter" => {
                 let (sheet, at) = self.place();
@@ -1098,6 +1108,20 @@ impl Maker<'_> {
             }
             "calc-mode" => step.push(json!(*self.rng.pick(&["manual", "automatic", "automatic"]))),
             "calculate-sheet" => step.push(json!(self.sheet())),
+            "paste-text" => {
+                let (sheet, at) = self.place();
+                step.push(json!(format!("{sheet}!{}", cell_name(at))));
+                let rows: Vec<String> = (0..2 + self.rng.below(2))
+                    .map(|_| {
+                        let mut entry = || match self.rng.below(4) {
+                            0 => format!("={}*2", 1 + self.rng.below(9)),
+                            _ => (1 + self.rng.below(9)).to_string(),
+                        };
+                        format!("{}\t{}", entry(), entry())
+                    })
+                    .collect();
+                step.push(json!(rows.join("\n")));
+            }
             "calculate-range" => step.push(json!(self.range_ref())),
             _ => {}
         }
@@ -1318,7 +1342,8 @@ fn by_hand(steps: &mut Vec<Vec<Value>>, sheet: &str, rng: &mut Rng) {
         if rng.percent(20) {
             // A sheet calculated alone leaves work for the calculation after it.
             if rng.percent(30) {
-                steps.push(vec![json!("calculate-sheet"), json!(sheet)]);
+                let op = *rng.pick(&["calculate-sheet", "calculate-due"]);
+                steps.push(vec![json!(op), json!(sheet)]);
             }
             steps.push(vec![json!("calculate")]);
         }

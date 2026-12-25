@@ -672,6 +672,10 @@ impl CopySnapshot {
         check_destination(host, to, mode.base())?;
         if cut {
             check_destination(host, self.area(), PasteMode::All)?;
+            // Cells put back where they are: nothing is overwritten, so no range that reads them loses a part.
+            if to == self.area() {
+                return Ok(Vec::new());
+            }
         }
         copy_edits_from(
             host,

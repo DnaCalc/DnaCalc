@@ -448,7 +448,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             title,
             auto_title_deleted,
             legend: held.legend.clone().map(|at| if new_modern && at == "tr" { "r".into() } else { at }),
-            looks: calc_doc_model::ChartLooks { titled: automatic, ..Default::default() },
+            looks: calc_doc_model::ChartLooks { titled: automatic, na_as_blank: true, ..Default::default() },
             element_text: if element_text.contains_key("title") { element_text } else { fresh.element_text.clone() },
             text_style: if new_modern { Default::default() } else { looks.text_style },
             data_table: looks.data_table,

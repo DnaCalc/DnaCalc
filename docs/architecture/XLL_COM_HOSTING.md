@@ -39,7 +39,7 @@ xlw https://github.com/xlw/xlw (master; branch `2026-update` for Native AOT). Mi
 | `xlfUnregister` (201), `xlfSetName` (88) | all | unregister; remove wizard name via fake `"I"` registration of `xlAutoRemove`/`SetExcel12EntryPt` then `xlfSetName` (`XlRegistration.cs:217-231`; xlOil `FuncRegistry.cpp`) | L |
 | `xlFree`, `xlCoerce`, `xlSet` | all / Excel-DNA, xlOil | free Excel memory (must accept any XLOPER12, xlOil frees every result); coerce refs; write ranges from commands | L / M (needs read view) / M (needs command transaction) |
 | `xlfCaller` (89), `xlSheetId`, `xlSheetNm` | all | caller cell/area, sheet ids and names | M: caller per `EvaluationLocus` |
-| `xlfGetWorkspace` (2, 37) | all | version string "16.0"; international settings (xlw) | L |
+| `xlfGetWorkspace` (2, 37) | all | version string "16.0"; international settings (xlw) | L; the whole GET family is there, see [LINUX_ADDINS.md](LINUX_ADDINS.md) |
 | `xlGetName`, `xlGetHwnd`, `xlGetInstPtr` | all / xlOil, Excel-DNA | xll path; XLMAIN window; Excel hInstance | L, but needs "current XLL" context |
 | `xlEventRegister` (Canceled, Ended) | Excel-DNA, xlOil | async life cycle; not raised on programmatic recalc [V doc] | M |
 | `xlAsyncReturn` | Excel-DNA (native async), xlOil | complete an `X` call, from any thread [V doc] | M-H |

@@ -11,3 +11,7 @@ rs.Fields.Append "N", 3: rs.Fields.Append "M", 3: rs.Open
 For i = 1 To 3: rs.AddNew: rs!N = i: rs!M = i * 10: rs.Update: Next: rs.MoveFirst
 Worksheets("Spare").Activate
 r = Range("A1").CopyFromRecordset(rs, 2, 1) & "/" & Range("A1").Value & "," & Range("A2").Value & "/" & Range("B1").Value & "/" & rs!M.Value
+# date | m/d/yyyy/Date/General/Double
+Dim rs As Object: Set rs = CreateObject("ADODB.Recordset"): rs.Fields.Append "D", 7: rs.Fields.Append "M", 6: rs.Open
+rs.AddNew: rs!D = #12/25/2026#: rs!M = 2.5: rs.Update: rs.MoveFirst: Range("A1").CopyFromRecordset rs
+r = Range("A1").NumberFormat & "/" & TypeName(Range("A1").Value) & "/" & Range("B1").NumberFormat & "/" & TypeName(Range("B1").Value)

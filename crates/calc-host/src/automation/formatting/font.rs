@@ -4,7 +4,7 @@ use calc_doc_model::{Font, StyleColor};
 
 const AUTOMATIC_COLOR: i32 = -4105;
 const NO_COLOR: i32 = -4142;
-pub(super) const UNDERLINES: &[(i32, &str)] = &[
+pub(in crate::automation) const UNDERLINES: &[(i32, &str)] = &[
     (-4142, "none"),
     (2, "single"),
     (-4119, "double"),
@@ -216,7 +216,7 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
     Ok(patch)
 }
 
-fn font_flag(font: Option<&Font>, member: &str) -> bool {
+pub(in crate::automation) fn font_flag(font: Option<&Font>, member: &str) -> bool {
     font.is_some_and(|font| match member {
         "Superscript" => font.vert_align.as_deref() == Some("superscript"),
         "Subscript" => font.vert_align.as_deref() == Some("subscript"),
@@ -225,7 +225,7 @@ fn font_flag(font: Option<&Font>, member: &str) -> bool {
     })
 }
 
-fn font_style(font: Option<&Font>) -> &'static str {
+pub(in crate::automation) fn font_style(font: Option<&Font>) -> &'static str {
     match font.map_or((false, false), |font| (font.bold, font.italic)) {
         (false, false) => "Regular",
         (true, false) => "Bold",
@@ -298,7 +298,7 @@ fn font_theme_color(color: Option<&StyleColor>) -> Result<i32, AutoError> {
         .ok_or_else(|| AutoError::not_modelled("Font.ThemeColor without a theme colour", OWNER))
 }
 
-fn cell_font(host: &HostState, style: u32) -> Result<Option<&Font>, AutoError> {
+pub(in crate::automation) fn cell_font(host: &HostState, style: u32) -> Result<Option<&Font>, AutoError> {
     let styles = host.styles();
     let format = styles.cell_formats.get(style as usize);
     if format.is_none() && style != 0 {
@@ -336,7 +336,7 @@ fn font_color(host: &HostState, color: Option<&StyleColor>) -> Result<i32, AutoE
         .ok_or_else(|| AutoError::not_modelled("Font.Color from an unresolved style color", OWNER))
 }
 
-fn font_color_index(host: &HostState, color: Option<&StyleColor>) -> Result<i32, AutoError> {
+pub(in crate::automation) fn font_color_index(host: &HostState, color: Option<&StyleColor>) -> Result<i32, AutoError> {
     let Some(color) = color.filter(|color| !color.auto) else {
         return Ok(AUTOMATIC_COLOR);
     };
@@ -360,8 +360,5 @@ fn font_color_index(host: &HostState, color: Option<&StyleColor>) -> Result<i32,
             }
         }
     }
-    Err(AutoError::not_modelled(
-        "Font.ColorIndex for a color outside the workbook palette",
-        OWNER,
-    ))
+    super::interior::color_index(host, Some(color))
 }

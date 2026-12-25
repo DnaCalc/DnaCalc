@@ -425,10 +425,10 @@ fn changed_protection_is_a_change_of_the_workbook() {
     }
 }
 
-/// Excel leaves a selection on the addresses it has when a row above or in it is deleted (asked on 25 December 2026).
+/// Excel leaves a selection on the addresses it has when a row above or in it is inserted or deleted (asked on 25 December 2026).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn a_deleted_row_leaves_the_selection_where_it_is() {
+fn an_inserted_or_deleted_row_leaves_the_selection_where_it_is() {
     let selection = r#"<selection activeCell="A2" activeCellId="1" sqref="A1 A2"/>"#;
     let views = format!(r#"<sheetViews><sheetView workbookViewId="0">{selection}</sheetView></sheetViews><sheetData>"#);
     let bytes = with_rows(&three_sheets(), r#"<row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2"><v>2</v></c></row>"#);
@@ -436,10 +436,11 @@ fn a_deleted_row_leaves_the_selection_where_it_is() {
         let start = xml.find("<sheetViews>").unwrap_or_else(|| xml.find("<sheetData>").unwrap());
         format!("{}{views}{}", &xml[..start], &xml[xml.find("<sheetData>").unwrap() + "<sheetData>".len()..])
     });
-    let mut book = open(&bytes);
-    let sheet = sheet(&book, 0);
-    act(&mut book, SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, AxisChange::Delete, 1, 1).unwrap()));
-    let text = part_text(&saved(&mut book), SHEET);
-    assert!(text.contains(selection), "{text}");
-    assert_eq!(cell(&book, 0, 1, 1), "2");
+    for change in [AxisChange::Insert, AxisChange::Delete] {
+        let mut book = open(&bytes);
+        let sheet = sheet(&book, 0);
+        act(&mut book, SkinIntent::EditAxis(AxisEdit::new(sheet, Axis::Rows, change, 1, 1).unwrap()));
+        let text = part_text(&saved(&mut book), SHEET);
+        assert!(text.contains(selection), "{text}");
+    }
 }

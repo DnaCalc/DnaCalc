@@ -8,12 +8,24 @@ use super::{
 use calc_doc_model::Table;
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{
-    CellEdit, CopySnapshot, FilterChange, FilterCriteria, FilterOperator, FilterPredicate,
-    FormulaForm, HostSession, PasteMode, PasteSource, SkinIntent, TableChange, WorkbookCommand,
+    CopySnapshot, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, FormulaForm,
+    HostSession, PasteMode, PasteSource, SkinIntent, TableChange, WorkbookCommand,
 };
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Edit {
+    /// `except-tables`: the mode that calculates everything but data tables.
+    ExceptTables,
+    /// `calculate-due`: a sheet, of which only what is out of date or volatile is calculated.
+    Due {
+        sheet: String,
+    },
+    /// `paste-text`: the first cell, and text copied elsewhere, with tabs between columns and line ends between rows.
+    /// Pasted as the application does, which first makes room under a table.
+    PasteText {
+        to: CellRef,
+        rows: Vec<Vec<String>>,
+    },
     /// `hide-rows`, `show-rows`: sheet, first row, count.
     Rows {
         sheet: String,
@@ -112,8 +124,10 @@ pub(super) struct Args<'a> {
 /// How many arguments `op` takes; `None` for an operation that is not one of these.
 pub(super) fn arity(op: &str) -> Option<usize> {
     Some(match op {
-        "filter-off" | "filter-again" | "table-unlist" => 1,
+        "except-tables" => 0,
+        "calculate-due" | "filter-off" | "filter-again" | "table-unlist" => 1,
         "cut"
+        | "paste-text"
         | "insert-cells"
         | "delete-cells"
         | "paste-values"
@@ -141,6 +155,14 @@ pub(super) fn read(op: &str, args: &Args<'_>) -> Result<Edit, String> {
     } = args;
     let insert = op.contains("insert");
     Ok(match op {
+        "except-tables" => Edit::ExceptTables,
+        "calculate-due" => Edit::Due { sheet: text(0)? },
+        "paste-text" => Edit::PasteText {
+            to: cell(0)?,
+            rows: (text(1)?.split('\n'))
+                .map(|row| row.split('\t').map(str::to_owned).collect())
+                .collect(),
+        },
         "hide-rows" | "show-rows" => Edit::Rows {
             sheet: text(0)?,
             first: whole(1)?,
@@ -216,6 +238,27 @@ pub(super) fn read(op: &str, args: &Args<'_>) -> Result<Edit, String> {
     })
 }
 
+/// How the history tells of an agent's work.
+pub(crate) fn history(session: &HostSession) -> calc_session_types::HistoryEntry {
+    use calc_session_types::{ChangeKind, EntryId, HistoryEntry, Origin, Reversibility};
+    HistoryEntry {
+        id: EntryId(0),
+        at: session.host().skin_stamp(),
+        label: "Entry".into(),
+        origin: Origin::Agent {
+            agent: "Agent".into(),
+            proposal: "1".into(),
+        },
+        kind: ChangeKind::Model,
+        targets: Vec::new(),
+        cells_touched: 1,
+        reversibility: Reversibility::Reversible,
+        group: Some("group".into()),
+        proposal_unit: None,
+        unreviewed: false,
+    }
+}
+
 /// `>1`, `<=2`, `<>a` or `=3` as a custom filter criterion.
 fn criterion(condition: &str) -> Result<FilterCriteria, String> {
     use FilterOperator::{Equal, Greater, GreaterEqual, Less, LessEqual, NotEqual};
@@ -270,6 +313,37 @@ pub(super) fn apply(
     let revision = session.host().revision().get();
     let text = |error: calc_host::IntentError| error.to_string();
     match edit {
+        Edit::ExceptTables => {
+            let mode = SkinIntent::SetCalcMode(calc_host::CalcMode::AutomaticExceptTables);
+            send(session, mode, drive)
+        }
+        Edit::PasteText { to, rows } => {
+            let sheet = sheet_id(session.host(), &to.sheet)?;
+            let columns = rows.iter().map(Vec::len).max().unwrap_or(1) as u32;
+            let last = (to.at.0 + rows.len() as u32 - 1, to.at.1 + columns - 1);
+            let area = GridArea::new(key_at(sheet, to.at)?, key_at(sheet, last)?)
+                .map_err(|error| error.to_string())?;
+            let paste = |session: &HostSession| {
+                let source = calc_host::PasteSource::External(rows.clone());
+                calc_host::prepare_paste(session.host(), source, area, PasteMode::All)
+            };
+            // What cannot be pasted moves nothing.
+            paste(session)?;
+            let (before, entry) = (session.before_paste(), history(session));
+            let made = session.make_room_under_table(area, &entry)?;
+            let receipt = session.dispatch_skin_paste(paste(session)?, entry);
+            let done = received(session, receipt, drive);
+            session.join_room(made, &before);
+            done
+        }
+        Edit::Due { sheet } => {
+            let sheet = sheet_id(session.host(), sheet)?;
+            let calculate = SkinIntent::Calculate {
+                scope: calc_host::CalcScope::Sheet(sheet),
+                selection: calc_host::EvalSelection::DirtyAndVolatile,
+            };
+            send(session, calculate, drive)
+        }
         Edit::Rows {
             sheet,
             first,

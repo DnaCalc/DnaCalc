@@ -612,6 +612,11 @@ fn resolve_media(
     };
     media.image = find(&shape.picture);
     media.svg = find(&shape.picture_svg);
+    // Until here `link` holds the relationship's id.
+    media.link = media.link.take().and_then(|id| {
+        let link = relationships?.items().iter().find(|r| r.id == id && r.mode == crate::opc::TargetMode::External)?;
+        Some(link.target.clone())
+    });
 }
 
 /// What a block of alternatives holds that DNA Calc draws from its Fallback: `ink` for a content part, `equation`
@@ -888,6 +893,7 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
                 .map(str::to_owned);
             let crop = node.child("blipFill").and_then(|f| f.child("srcRect"));
             shape.media = Some(ShapePicture {
+                link: blip.and_then(|b| b.attribute("r:link")).map(str::to_owned),
                 crop: crop.map_or([0; 4], |r| ["l", "t", "r", "b"].map(|side| r.number(side).unwrap_or(0))),
                 ..Default::default()
             });

@@ -2,7 +2,7 @@
 //! folders, TCP, signals and abstract UNIX sockets, and a seccomp filter that refuses new sockets, so native code the
 //! run loads reaches neither files outside the mounts nor the network, other processes or local services.
 
-use crate::{Cli, Failure, cells, fail, mounts::SandboxMounts};
+use crate::{Cli, Failure, cells, fail, mounts};
 
 use std::fs::OpenOptions;
 use std::io;
@@ -242,7 +242,7 @@ fn deny_sockets() -> Result<(), String> {
 
 pub(crate) struct Prepared {
     pub(crate) answers: calc_host_vba::DialogAnswers,
-    pub(crate) mounts: SandboxMounts,
+    pub(crate) mounts: calc_host_vba::macro_files::MacroFilePlan,
 }
 
 /// Freeze the configuration and install Landlock on the process's initial thread.
@@ -263,7 +263,7 @@ pub(crate) unsafe fn prepare(args: &[String]) -> Result<Option<Cli>, Failure> {
     }
     let abi = abi_version().map_err(fail)?;
     let answers = cells::read_answers(cli.dialog_answers.as_deref())?;
-    let mounts = SandboxMounts::prepare(&cli, &answers)?;
+    let mounts = mounts::plan(&cli, Some(&answers))?;
     restrict(abi, mounts.directories()).map_err(fail)?;
     cli.sandbox_plan = Some(Prepared { answers, mounts });
     Ok(Some(cli))

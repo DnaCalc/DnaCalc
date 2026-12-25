@@ -1,0 +1,45 @@
+{
+  "case": "workbook-calculated-after-one-of-its-sheets",
+  "description": "the whole workbook is calculated after one of its sheets, whose table another sheet reads",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "sound"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "enter",
+      "Q1!C2:E3",
+      "=INDEX($B$3:C4,4)"
+    ],
+    [
+      "calculate-due",
+      "Q1"
+    ],
+    [
+      "calculate"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "Q1",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      },
+      {
+        "cells": {
+          "B11": "=SUM(Stock[#All])"
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}

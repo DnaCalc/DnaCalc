@@ -20,6 +20,7 @@ mod copied;
 mod create;
 mod filter;
 pub(crate) mod formulas;
+mod points;
 mod modern;
 mod stored;
 mod font;
@@ -238,6 +239,11 @@ fn source_with_xml(
     let original = match rewritten {
         Some(bytes) => original.with_bytes(bytes.to_vec()),
         None => original,
+    };
+    let renumbered = points::follow(&original, before, after)?;
+    let (original, before) = match &renumbered {
+        Some((bytes, known)) => (original.with_bytes(bytes.clone()), known),
+        None => (original, before),
     };
     let (followed, known) = formulas::follow(&original, before, after)?;
     let (xml, before) = (original.with_bytes(followed), &known);
@@ -990,6 +996,11 @@ pub(super) fn finish(
                 };
                 let filled = caches.map(|values| cache::refilled(old, new, values));
                 let new = filled.as_ref().unwrap_or(new);
+                let renumbered = points::follow(&held, old, new)?;
+                let (held, old) = match &renumbered {
+                    Some((bytes, known)) => (held.with_bytes(bytes.clone()), known),
+                    None => (held, old),
+                };
                 let (mut bytes, known) = formulas::follow(&held, old, new)?;
                 if content_changed(&known, new) {
                     bytes = source_with_xml(package, before, &known, new, Some(&bytes))?;

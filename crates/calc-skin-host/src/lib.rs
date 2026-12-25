@@ -41,6 +41,7 @@ mod office_addins;
 mod office_connection;
 mod form_panes;
 mod office_panes;
+mod compatibility;
 mod placement;
 mod proposal;
 mod protection;
@@ -79,6 +80,7 @@ pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGiv
 pub use office_connection::OfficeConnection;
 pub use office_panes::OfficePane;
 pub use calc_host_vba::FileOrigin;
+pub use compatibility::CompatibilityRecord;
 pub use surfaces::{SurfaceOutcome, SurfaceSpec};
 pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 
@@ -1773,6 +1775,10 @@ impl WorkbookPort for Connection {
         let intent = match operation {
             Operation::EnableFileMacros { workbook } => {
                 self.enable_file_macros(&mut state, workbook)?;
+                return Ok(state.stamp());
+            }
+            Operation::SetWindowsCompatibility { workbook, on } => {
+                self.choose_windows_compatibility(&mut state, workbook, on)?;
                 return Ok(state.stamp());
             }
             Operation::SetMacroSecurity(mode) => {

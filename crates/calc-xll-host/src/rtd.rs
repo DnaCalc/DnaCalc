@@ -1181,8 +1181,9 @@ pub unsafe fn rtd_value(value: &RtdValue) -> Result<CalcValue, i32> {
         11 => Ok(CalcValue::logical(value.number != 0.0)),
         // I2, I4, R4, R8, I1, UI1, UI2, UI4, INT, UINT
         2 | 3 | 4 | 5 | 16 | 17 | 18 | 19 | 22 | 23 => number(value.number),
-        // DATE: the worksheet's own serial number. Published add-ins answer with .NET's DateTime.
-        7 => number(value.number),
+        // CY, DATE and DECIMAL: Excel gives the cell and `XlCall.RTD` a plain number, a date its
+        // serial number (Excel 16.0.20625, 25 Dec 2026). A CY crosses as its amount.
+        6 | 7 | 14 => number(value.number),
         8 => {
             let length = usize::try_from(value.length).map_err(|_| E_INVALIDARG)?;
             let units = if length == 0 {

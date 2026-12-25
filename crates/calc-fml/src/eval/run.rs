@@ -7884,6 +7884,30 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
     fn user_view(&self) -> Option<calc_func::UserView> {
         self.run.user_view.clone()
     }
+    fn information(&mut self, function: i32, operands: &[CalcValue], home: Option<calc_func::value::SheetId>) -> Result<CalcValue, (i32, String)> {
+        use calc_func::HostFacts;
+        /// The C API's statuses "failed" and "a cell is not calculated yet".
+        const FAILED: i32 = 32;
+        const UNCALCED: i32 = 64;
+        let mut host = ReaderHost { shared: self.run.reader };
+        let without = || (FAILED, format!("dc-9x1fr: macro function {function} needs a workbook"));
+        let facts = host.workbook_facts().ok_or_else(without)?;
+        let view = self.run.user_view.clone();
+        let mut waits = false;
+        let answer = facts.information(function, operands, home, view, &mut |cell| {
+            match calc_func::UserFunctionContext::read_reference(self, &ReferenceLike::cell(cell))? {
+                calc_func::ReferenceRead::Value(value) => Ok(value),
+                calc_func::ReferenceRead::Pending => {
+                    waits = true;
+                    Err("the cell is not calculated yet".into())
+                }
+            }
+        });
+        if waits {
+            return Err((UNCALCED, "the cell is not calculated yet".into()));
+        }
+        answer.ok_or_else(without)?
+    }
     fn callable_identity(&self) -> Option<calc_func::UserCallableIdentity> {
         Some(self.callable)
     }

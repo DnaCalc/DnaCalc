@@ -581,6 +581,26 @@ unsafe fn publish(
             });
         }
     }
+    // On the active sheet Excel gives both without a sheet.
+    if matches!(function, XLF_ACTIVE_CELL | XLF_SELECTION)
+        && let Some([area]) = value.as_reference().map(|own| own.areas())
+        && frame.state.borrow().workbook.as_ref().and_then(|own| own.active_sheet()) == Some(area.sheet())
+    {
+        return Ok(XlOper12 {
+            value: XlValue12 {
+                single_reference: XlSRef12 {
+                    count: 1,
+                    rectangle: XlRef12 {
+                        row_first: (area.first().row() - 1) as i32,
+                        row_last: (area.last().row() - 1) as i32,
+                        col_first: (area.first().column() - 1) as i32,
+                        col_last: (area.last().column() - 1) as i32,
+                    },
+                },
+            },
+            xltype: XL_SREF,
+        });
+    }
     let mut arena = Arena::new();
     let oper = arena.oper(value, &mut frame.state.borrow_mut().sheets)?;
     if let Some(key) = allocation_key(&oper) {
@@ -685,7 +705,8 @@ fn measured_denial(frame: &Frame<'_>, function: i32) -> Option<i32> {
     let signature = frame.signature.as_ref()?;
     let (macro_equivalent, thread_safe) = (signature.macro_equivalent, signature.thread_safe);
     match function {
-        XLF_VOLATILE | XLF_GET_WORKSPACE if !macro_equivalent => Some(INVALID_FUNCTION),
+        XLF_VOLATILE if !macro_equivalent => Some(INVALID_FUNCTION),
+        f if is_information(f) && !macro_equivalent => Some(INVALID_FUNCTION),
         XLF_EVALUATE if thread_safe => Some(NOT_THREAD_SAFE),
         f if f & XL_COMMAND != 0 && thread_safe => Some(NOT_THREAD_SAFE),
         f if f & XL_COMMAND != 0 && !macro_equivalent => Some(INVALID_FUNCTION),
@@ -704,6 +725,9 @@ unsafe fn answer(
 ) -> CallbackReply {
     if let Some(status) = measured_denial(frame, function) {
         return CallbackReply::status(status);
+    }
+    if calc_xll_values::too_many_arguments(function, args.len()) {
+        return CallbackReply { write: ResultWrite::Error(15), ..CallbackReply::status(INVALID_COUNT) };
     }
     if function == XL_GET_INST_PTR {
         if !args.is_empty() {
@@ -839,7 +863,7 @@ fn run(
             // during xlw's xlAutoOpen (X3).
             CalcValue::logical(frame.kind == FrameKind::Lifecycle)
         }
-        XLF_ACTIVE_CELL | XLF_SELECTION | XLF_GET_CELL
+        XLF_ACTIVE_CELL | XLF_SELECTION
             if frame.kind == FrameKind::Macro && frame.state.borrow().workbook.is_some() =>
         {
             let workbook = frame.state.borrow().workbook.clone().expect("it was just seen");
@@ -923,18 +947,19 @@ fn run(
                 None => CalcValue::error(WorksheetErrorCode::Ref),
             }
         }
-        XLF_GET_WORKSPACE => {
-            require(1)?;
-            match values[0].as_number() {
-                Some(2.) => CalcValue::text(ExcelText::from_interop_assignment("16.0")),
-                Some(37.) => crate::international::settings().map_err(err)?,
-                _ => {
-                    return Err((
-                        INVALID_FUNCTION,
-                        "dc-snz.2: GET.WORKSPACE item not modelled".into(),
-                    ));
-                }
-            }
+        // On Windows the regional settings are those of Windows itself.
+        #[cfg(windows)]
+        XLF_GET_WORKSPACE if matches!(values.as_slice(), [item] if item.as_number() == Some(37.)) => {
+            crate::international::settings().map_err(err)?
+        }
+        information if is_information(information) => {
+            let state = Rc::clone(&frame.state);
+            let workbook = state.borrow().workbook.clone().filter(|_| frame.context.is_none());
+            calc_xll_values::information(function, &values, workbook.as_deref(), frame.context.as_mut().map(|own| &mut **own as _), || {
+                let state = state.borrow();
+                let live = state.registrations.values().filter(|own| own.uses.get() > 0).map(|own| &own.info);
+                live.map(|own| [own.module.to_string_lossy().into_owned(), own.procedure.clone(), own.type_text.clone()]).collect()
+            })?
         }
         XL_GET_HWND => {
             require(0)?;

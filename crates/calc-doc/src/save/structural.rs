@@ -927,9 +927,9 @@ impl<'a, 'r> Pass<'a, 'r> {
         Ok(())
     }
 
-    /// The sheet's views, the custom ones too: each view's and pane's `topLeftCell`, and each selection's
-    /// `activeCell` and `sqref`, moved; a deleted position lands on the position after the
-    /// deleted band. A selection stays on the same addresses when rows or columns are deleted, as in Excel (25 Dec 2026).
+    /// The sheet's views, the custom ones too: each view's and pane's `topLeftCell`
+    /// moved; a deleted position lands on the position after the
+    /// deleted band. A selection stays on the same addresses, as in Excel (25 Dec 2026).
     fn sheet_views(&mut self) -> Result<(), SaveRefusal> {
         let mut depth = 1u32;
         loop {
@@ -969,23 +969,6 @@ impl<'a, 'r> Pass<'a, 'r> {
                     {
                         let (row, column) = place(at);
                         changes.push(("topLeftCell", a1(row, column)));
-                    }
-                    if main && local == "selection" && self.edit.change() == AxisChange::Insert {
-                        let active = cell("activeCell").map(place);
-                        if let Some((row, column)) = active
-                            && Some((row, column)) != cell("activeCell")
-                        {
-                            changes.push(("activeCell", a1(row, column)));
-                        }
-                        if let Some(sqref) = element.attribute("sqref").map(collapsed) {
-                            let moved = moved_sqref(self.edit, sqref)
-                                .or_else(|| active.map(|(row, column)| a1(row, column)));
-                            if let Some(moved) = moved
-                                && moved != sqref
-                            {
-                                changes.push(("sqref", moved));
-                            }
-                        }
                     }
                     if !changes.is_empty() {
                         let changes: Vec<(&str, Option<&str>)> = changes

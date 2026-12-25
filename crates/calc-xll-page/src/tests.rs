@@ -124,6 +124,9 @@ impl AddinLink for StandIn {
                 answer(excel12(serve, XL_COMMAND | 141, &[]))
             }
             "Alert" => answer(excel12(serve, XL_COMMAND | 118, &[])),
+            // GET.CELL(5, the argument), and GET.WORKSPACE with an argument too many.
+            "Look" | "LookPlain" => answer(excel12(serve, XLF_GET_CELL, &[plain(&CalcValue::number(5.)), args])),
+            "Many" => answer(excel12(serve, XLF_GET_WORKSPACE, &[plain(&CalcValue::number(1.)), args])),
             "Nested" => answer(excel12(serve, XL_UDF, &[plain(&text("echo")), args])),
             "Fails" => return Err("the add-in stopped working: unreachable".into()),
             "Missing" => plain(&CalcValue::missing()),
@@ -158,6 +161,10 @@ impl Formula {
 }
 
 impl UserFunctionContext for Formula {
+    fn information(&mut self, function: i32, operands: &[CalcValue], home: Option<SheetId>) -> Result<CalcValue, (i32, String)> {
+        assert_eq!((function, operands.len(), home), (XLF_GET_CELL, 2, None));
+        Ok(CalcValue::number(7.))
+    }
     fn take_async_result(&mut self, request: u64) -> Option<CalcValue> {
         self.result.take_if(|(answered, _)| *answered == request).map(|(_, value)| value)
     }
@@ -292,6 +299,22 @@ fn callbacks_answer_as_excel_does_or_refuse_the_formula() {
     assert_eq!(formula.refused, ["an XLL callback is not modelled"]);
 
     assert_eq!(formula.call(&functions, "FAILS", &[]).unwrap_err(), "the add-in stopped working: unreachable");
+}
+
+/// Excel 16.0.20625: only a macro-type function gets them, the others status 2.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_information_functions_answer_a_macro_type_function() {
+    let addin = StandIn::new(&[("Look", "QU#"), ("LookPlain", "QU"), ("Many", "QQ#")]);
+    let (_xll, functions) = open(&addin);
+    let mut formula = Formula::new();
+    let there = formula.reference();
+    assert_eq!(formula.call(&functions, "LOOK", &[there.clone()]).unwrap(), CalcValue::number(7.));
+    formula.call(&functions, "LOOKPLAIN", &[there]).unwrap();
+    assert_eq!(addin.answers.borrow().last().unwrap().0, INVALID_FUNCTION);
+    formula.call(&functions, "MANY", &[CalcValue::number(1.)]).unwrap();
+    assert_eq!(addin.answers.borrow().last().unwrap().0, INVALID_COUNT);
+    assert!(formula.refused.is_empty());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

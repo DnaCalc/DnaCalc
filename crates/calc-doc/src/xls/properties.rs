@@ -142,8 +142,10 @@ fn read(data: &[u8], fmtid: &[u8; 16], ids: &[u32], dates: bool) -> Option<BTree
                     if let Ok(text) = String::from_utf16(&units[..units.len()-1]) && xml_text(&text) { result.insert(id, text); }
                     continue;
                 }
-                if raw.last() != Some(&0) || raw[..raw.len()-1].contains(&0) { continue; }
-                let raw = &raw[..raw.len()-1];
+                // Excel 2003 counts the NULs that fill the last four bytes too.
+                let end = raw.iter().rposition(|byte| *byte != 0).map_or(0, |last| last + 1);
+                if end == raw.len() || raw.len() - end > 4 || raw[..end].contains(&0) { continue; }
+                let raw = &raw[..end];
                 match cp {
                     Some(65001) => std::str::from_utf8(raw).ok().map(str::to_owned),
                     Some(page) if matches!(page, 932 | 936 | 949 | 950) || super::codepage::high_half(page).is_some()

@@ -189,6 +189,9 @@ impl<'a> Frame<'a> {
         if let Some(status) = self.denied(function) {
             return Ok(Reply::status(status));
         }
+        if too_many_arguments(function, operands.len()) {
+            return Ok(Reply { status: INVALID_COUNT, write: Write::Error(15) });
+        }
         match function {
             XL_SHEET_ID => return self.sheet_id(&operands),
             XL_SHEET_NM => return self.sheet_name(&operands),
@@ -210,7 +213,8 @@ impl<'a> Frame<'a> {
         }
         let XllSignature { macro_equivalent, thread_safe, .. } = *self.signature()?;
         match function {
-            XLF_VOLATILE | XLF_GET_WORKSPACE | XLF_SET_NAME if !macro_equivalent => Some(INVALID_FUNCTION),
+            XLF_VOLATILE | XLF_SET_NAME if !macro_equivalent => Some(INVALID_FUNCTION),
+            f if is_information(f) && !macro_equivalent => Some(INVALID_FUNCTION),
             XLF_EVALUATE if thread_safe => Some(NOT_THREAD_SAFE),
             f if f & XL_COMMAND != 0 && thread_safe => Some(NOT_THREAD_SAFE),
             f if f & XL_COMMAND != 0 && !macro_equivalent => Some(INVALID_FUNCTION),
@@ -349,12 +353,15 @@ impl<'a> Frame<'a> {
                 }
                 .into())
             }
-            XLF_GET_WORKSPACE => {
-                require(1)?;
-                match values[0].as_number() {
-                    Some(2.) => Ok(worded("16.0").into()),
-                    _ => Err((INVALID_FUNCTION, "dc-snz.2: GET.WORKSPACE item not modelled in a page".into())),
-                }
+            f if is_information(f) => {
+                let addin = Rc::clone(&self.addin);
+                let context = self.context.as_mut().map(|context| &mut **context as &mut dyn UserFunctionContext);
+                let answer = information(f, values, self.workbook, context, || {
+                    let state = addin.state.borrow();
+                    let live = state.registrations.values().filter(|own| own.is_live());
+                    live.map(|own| [addin.file.clone(), own.procedure.clone(), own.type_text.clone()]).collect()
+                })?;
+                Ok(Write::Value(answer).into())
             }
             XLF_VOLATILE => {
                 if values.len() > 1 {
@@ -419,7 +426,7 @@ impl<'a> Frame<'a> {
                 workbook.set(destination, values.get(1)).map_err(failed)?;
                 logical(true)
             }
-            XLF_ACTIVE_CELL | XLF_SELECTION | XLF_GET_CELL if self.workbook.is_some() => {
+            XLF_ACTIVE_CELL | XLF_SELECTION if self.workbook.is_some() => {
                 Ok(Write::Value(self.workbook.expect("it was just seen").look(function, values)?).into())
             }
             XL_DNA_OBJECT => {

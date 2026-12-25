@@ -199,6 +199,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         Operation::EnableFileMacros { .. } | Operation::RunMacro { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
         // These leave the workbook as it is.
         Operation::SetMacroSecurity(_)
+        | Operation::SetWindowsCompatibility { .. }
         | Operation::SetProcessor(_)
         | Operation::SetTableTyping(_)
         | Operation::Propose(_)
@@ -413,6 +414,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::Revert(_) => "Revert",
         Operation::SetMacroSecurity(_) => "Macro security",
         Operation::EnableFileMacros { .. } => "Enable file macros",
+        Operation::SetWindowsCompatibility { .. } => "Windows compatibility",
         Operation::RunMacro { .. } => "Macro run",
         Operation::ControlInput { .. } | Operation::UseObject { .. } => "Control",
         Operation::RestoreCheckpoint { .. } => "Restore workbook",

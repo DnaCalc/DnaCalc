@@ -7,6 +7,9 @@ const DIALOGS: &str = "dc-3zb90";
 /// Marks the key of a `Dialog`; its low bits are the XlBuiltInDialog number.
 const MARK: u64 = 0x4449_0000_0000_0000;
 
+/// `Dialogs.Count` in Excel 16.0.20625: more than the numbers that XlBuiltInDialog names.
+const COUNT: i32 = 1531;
+
 const OPEN: i64 = 1;
 const SAVE_AS: i64 = 5;
 const PRINT: i64 = 8;
@@ -18,13 +21,13 @@ impl WorkbookAutomation {
             no_args(c)?;
             m.with_app_target(t, |_| Ok(AutoValue::Object(object("Dialogs", ObjectKey::Application))))
         });
-        handlers.on("Dialogs", "Count", Get, |_, _, c| no_args(c).map(|()| AutoValue::I4(dialogs().count() as i32)));
+        handlers.on("Dialogs", "Count", Get, |_, _, c| no_args(c).map(|()| AutoValue::I4(COUNT)));
         for member in ["Item", "_Default"] {
             handlers.on("Dialogs", member, Get, |_, _, c| {
                 let [number] = c.args.as_slice() else { return Err(geometry::bad_count()) };
                 let number = geometry::integer(number)?;
                 if !dialogs().any(|held| held == number) {
-                    return Err(AutoError::excel(1004, "Unable to get the Item property of the Dialogs class"));
+                    return Err(AutoError::excel(1004, "Application-defined or object-defined error"));
                 }
                 Ok(AutoValue::Object(object("Dialog", ObjectKey::Host(MARK | number.unsigned_abs()))))
             });

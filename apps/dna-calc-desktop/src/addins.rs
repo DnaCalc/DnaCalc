@@ -4,6 +4,8 @@
 
 use calc_addin_host::{AddinHost, RtdClient};
 use calc_host::{CallableTable, HostSession, ProjectedValue, ProjectionRequest, automation::HostRuntime};
+#[cfg(not(windows))]
+use calc_host_vba::macro_files::MacroFiles;
 use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_macro_security::{MacroPolicy, MacroSecurity, VbaPolicy};
 use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay, WorkbookId};
@@ -26,22 +28,34 @@ fn place(path: &Path) -> Result<String, String> {
     Ok(if cfg!(windows) { calc_host_vba::excel_path(&whole) } else { whole.to_string_lossy().into_owned() })
 }
 
-/// Load the VBA add-in at `path` as Excel's Add-ins dialog installs one. Returns its place.
+/// Load the VBA add-in at `path` as Excel's Add-ins dialog installs one. Returns its place. With `windows` its code
+/// finds Windows paths and stand-ins for Windows' own functions, off Windows.
 fn load_vba(
     vba: &mut VbaAddins,
     runtime: &Rc<HostRuntime>,
     path: &Path,
     grant: &ProjectGrant,
     base: &CallableTable,
+    windows: bool,
 ) -> Result<String, String> {
+    #[cfg(windows)]
+    let _ = windows;
     let place = place(path)?;
+    let placement = Placement::new_book_in(runtime);
+    #[cfg(windows)]
+    let full_name = calc_host_vba::excel_path(Path::new(&place));
+    #[cfg(not(windows))]
+    let (placement, full_name) = {
+        let files = MacroFiles { workbook: Some(Path::new(&place)), windows_compatibility: windows, ..Default::default() }.plan()?;
+        (placement.with_files(files.open()?), files.full_name().unwrap_or(&place).to_owned())
+    };
     let file = VbaAddinFile {
         key: &place,
         name: &path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
-        full_name: &calc_host_vba::excel_path(Path::new(&place)),
+        full_name: &full_name,
         bytes: std::fs::read(path).map_err(|why| format!("{}: {why}", path.display()))?,
     };
-    vba.load(file, &Placement::new_book_in(runtime), grant, base, true, MACRO_STEPS)
+    vba.load(file, &placement, grant, base, true, MACRO_STEPS)
         .map(drop)
         .map_err(|why| format!("{}: {why}", path.display()))?;
     Ok(place)
@@ -56,13 +70,14 @@ pub(crate) fn load_named(
     runtime: &Rc<HostRuntime>,
     level: MacroSecurity,
     path: &Path,
+    windows: bool,
 ) -> Result<Vec<String>, String> {
     if !is_vba_addin(&path.to_string_lossy()) {
         set.load(path)?;
         return Ok(Vec::new());
     }
     let grant = ProjectGrant::trust_all("--xll", level.vba_policy().unwrap_or(VbaPolicy::Guarded));
-    let place = load_vba(vba, runtime, path, &grant, &CallableTable::default())?;
+    let place = load_vba(vba, runtime, path, &grant, &CallableTable::default(), windows)?;
     Ok(vba.get(&place).map(|addin| addin.notes().to_vec()).unwrap_or_default())
 }
 
@@ -296,8 +311,12 @@ fn summary(kind: AddinKind, place: &str, origin: AddinOrigin, state: AddinState)
         approval: None,
         error: None,
         notes: Vec::new(),
-        // A VBA add-in gets the choice when its macros heed it.
-        windows_compatibility: (kind == AddinKind::Xll && cfg!(target_os = "linux")).then_some(false),
+        windows_compatibility: match kind {
+            AddinKind::Vba => cfg!(not(windows)),
+            AddinKind::Xll => cfg!(target_os = "linux"),
+            AddinKind::Com | AddinKind::Office => false,
+        }
+        .then_some(false),
     }
 }
 
@@ -512,7 +531,8 @@ impl Provider<'_> {
         let place = &load.addin.place;
         let loaded = (|| {
             let base = self.addins.beside_vba(self.program)?;
-            load_vba(&mut self.addins.vba.borrow_mut(), &self.addins.runtime, Path::new(place), &grant, &base)
+            let windows = load.addin.windows_compatibility == Some(true);
+            load_vba(&mut self.addins.vba.borrow_mut(), &self.addins.runtime, Path::new(place), &grant, &base, windows)
         })();
         if let Err(why) = loaded {
             return AddinLoaded::Failed(why);

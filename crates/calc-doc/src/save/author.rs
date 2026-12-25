@@ -145,15 +145,12 @@ fn check_tables(
 fn check_formulas(
     sheet_part: &str,
     changes: &SheetChanges,
-    pivot_outputs: &BTreeSet<(u32, u32)>,
 ) -> Result<(), SaveRefusal> {
     for (&(row, column), input) in changes {
-        // A pivot output cell holds #SPILL! when the pivot took one cell for lack of room; Excel's file
-        // for it is `#VALUE!` with value metadata, which the cell writer gives it.
+        // The newer errors are `#VALUE!` with value metadata in Excel's file, which the cell writer gives them.
         if let Some(CellInput::Error(code)) = input
             && !crate::edit::error_constant_writable(*code)
-            && !(pivot_outputs.contains(&(row, column))
-                && array_metadata::rich_error_type(*code).is_some())
+            && array_metadata::rich_error_type(*code).is_none()
         {
             return Err(SaveRefusal::ErrorConstant {
                 part: sheet_part.to_owned(),
@@ -529,7 +526,6 @@ pub(super) fn plan(
         }
     }
     // Fresh pivot outputs come from the engine's pinned result view, never model cell inputs.
-    let mut pivot_output_cells: Vec<BTreeSet<(u32, u32)>> = vec![BTreeSet::new(); sheets.len()];
     for (at, value) in edit.pivot_outputs.iter() {
         let index = sheets
             .iter()
@@ -555,7 +551,6 @@ pub(super) fn plan(
             }
         };
         changes[index].insert((at.row(), at.column()), input);
-        pivot_output_cells[index].insert((at.row(), at.column()));
     }
     // (The empty pivot has no output.)
     for table in model.definitions().pivots().tables().filter(|t| !t.is_frame()) {
@@ -733,7 +728,7 @@ pub(super) fn plan(
             sheets.iter().zip(&changes).zip(&moves).enumerate()
         {
             if !changes.is_empty() {
-                check_formulas(sheet.part().name(), changes, &pivot_output_cells[index])?;
+                check_formulas(sheet.part().name(), changes)?;
                 if !tables_changed {
                     check_tables(package, sheet.part().name(), changes, moves.as_ref())?;
                 }
@@ -781,10 +776,10 @@ pub(super) fn plan(
             vec![values.as_ref().map(|_| BTreeMap::new()); sheets.len()];
         let mut errors: Vec<WorksheetErrorCode> = Vec::new();
         let mut images: Vec<calc_doc_model::value::ImageValue> = Vec::new();
-        // A pivot output cell that holds a newer error is written with value metadata too.
-        for (changes, cells) in changes.iter().zip(&pivot_output_cells) {
-            for at in cells {
-                if let Some(Some(CellInput::Error(code))) = changes.get(at)
+        // A constant that is a newer error is written with value metadata too.
+        for changes in &changes {
+            for input in changes.values() {
+                if let Some(CellInput::Error(code)) = input
                     && array_metadata::rich_error_type(*code).is_some()
                     && !errors.contains(code)
                 {

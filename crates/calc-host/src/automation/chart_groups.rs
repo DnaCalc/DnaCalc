@@ -476,10 +476,13 @@ impl WorkbookAutomation {
         if geometry::integer(&self.invoke_named(target, "AxisGroup", Get, &[])?)? == 1 + i64::from(secondary) {
             return Ok(AutoValue::Empty);
         }
-        // Excel leaves the last series on the primary axes where they are, and says nothing.
-        let others = self.series_plots(target)?.is_some_and(|plots| plots.iter().any(|(index, look, _)| !of.contains(index) && !look.secondary));
-        if secondary && !others && self.real_chart(target, |chart| chart.plots.iter().all(|plot| !on_secondary(chart, plot) || plot.series.is_empty()))? {
-            return Ok(AutoValue::Empty);
+        // Excel keeps no chart on its secondary axes alone: when the last series of the primary ones are to leave, all
+        // stand on the primary axes afterwards. It says nothing.
+        if secondary && let Some(plots) = self.series_plots(target)?
+            && plots.iter().all(|(index, look, _)| of.contains(index) || look.secondary)
+        {
+            let moved: Vec<u32> = plots.iter().filter(|(_, look, _)| look.secondary).map(|(index, ..)| *index).collect();
+            return if moved.is_empty() { Ok(AutoValue::Empty) } else { self.redraw(target, call, &moved, |look, _| look.secondary = false) };
         }
         self.redraw(target, call, of, |look, _| look.secondary = secondary)
     }

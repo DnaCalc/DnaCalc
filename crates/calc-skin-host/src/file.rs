@@ -88,6 +88,7 @@ impl SkinHost {
             state.macros.edited = false;
             state.save_format = Some(format);
             state.save_revision += 1;
+            state.keep_compatibility();
         }
         saved
     }

@@ -45,6 +45,12 @@ pub(super) struct MacroSession {
     scope: Option<Rc<WorkbookEvents>>,
     /// On a page carrier, the files its person granted the workbook's macros.
     pub(super) files: Option<crate::file_grants::GrantedFiles>,
+    /// In a program on this computer, the files its macros reach, or why there are none.
+    pub(super) own_files: Option<Result<calc_host_vba::files::FileSession, String>>,
+    /// Where the program keeps the person's choice of Windows compatibility; `None` where there is none to make.
+    pub(super) compatibility: Option<Rc<dyn crate::CompatibilityRecord>>,
+    /// The choice for the open workbook.
+    pub(super) windows: bool,
     /// The grant the file's enabled project runs under, which Debug VBA compiles it again with.
     grant: Option<ProjectGrant>,
     /// The project is compiled for the VBA debugger ([`SkinHost::begin_vba_debugging`]).
@@ -76,12 +82,18 @@ impl MacroSession {
             enabled: self.installed,
             blocked: self.origin.block().map(|block| block.origin_description()),
             error: self.error.clone(),
+            windows_compatibility: self.compatibility.as_ref().map(|_| self.windows),
         })
     }
 
     pub(super) fn take_file(&mut self, name: &str, bytes: &[u8]) -> Option<(String, FileOrigin)> {
         self.pending.take().filter(|file| file.name == name && file.bytes == bytes)
             .map(|file| (file.path, file.origin))
+    }
+
+    #[cfg(not(any(windows, target_arch = "wasm32")))]
+    pub(super) fn desktop(&self) -> bool {
+        self.carrier == Some(MacroCarrier::Desktop)
     }
 
     fn page(&self) -> bool {
@@ -158,6 +170,7 @@ impl State {
         self.macros.has_project = has_project;
         let policy = self.macros.policy;
         self.macros.files = self.macros.page().then(Default::default);
+        self.prepare_own_files();
         self.open_scope();
         self.session_mut().set_macros_disabled(true);
         if has_project && let Some(level) = self.macros.runs_on_open() {
@@ -166,6 +179,15 @@ impl State {
                 self.macros.error = Some(why);
             }
         }
+    }
+
+    /// Starts the running project anew under the same grant, with the files as the person now chose them.
+    pub(super) fn restart_file_macros(&mut self) -> Result<(), String> {
+        let grant = self.macros.grant.clone();
+        self.prepare_own_files();
+        self.stop_project();
+        self.open_scope();
+        grant.map_or(Ok(()), |grant| self.install_file_macros(grant))
     }
 
     /// Forget the running project and what it registered with the application.
@@ -218,6 +240,9 @@ impl State {
     }
 
     fn run_file_project(&mut self, grant: ProjectGrant) -> Result<(), String> {
+        if let Some(Err(why)) = &self.macros.own_files {
+            return Err(why.clone());
+        }
         let before = self.stamp();
         let project = {
             let session = self.session();
@@ -336,7 +361,7 @@ impl Connection {
         state.install_file_macros(grant).map_err(invalid)
     }
 
-    fn check_macro_operator(&self, state: &State) -> Result<(), Refusal> {
+    pub(super) fn check_macro_operator(&self, state: &State) -> Result<(), Refusal> {
         if !matches!(self.origin, Origin::User { .. }) {
             return Err(Refusal::PolicyRefused);
         }

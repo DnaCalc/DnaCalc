@@ -238,6 +238,8 @@ struct Factory {
     runtime: std::rc::Weak<calc_host::automation::HostRuntime>,
     options: ApplicationOptions,
     blank: Cell<u32>,
+    /// Workbooks of one worksheet made so far.
+    sheets: Cell<u32>,
     stems: RefCell<HashMap<String, u32>>,
 }
 
@@ -333,7 +335,10 @@ impl Factory {
     fn create_from_text(
         &self, path: &str, bytes: &[u8], format: TextFormat, layout: &TextLayout, read_only: bool,
     ) -> Result<u64, AutoError> {
-        let package = calc_host::text_file::text_file_package(path, bytes, layout)
+        let now = self.runtime.upgrade().and_then(|runtime| runtime.local_time());
+        #[cfg(not(target_arch = "wasm32"))]
+        let now = now.or_else(|| calc_vba::files::native_vba_clock()());
+        let package = calc_host::text_file::text_file_package(path, bytes, layout, now)
             .map_err(|why| AutoError::excel(1004, format!("'{path}' could not be opened: {why}")))?;
         let id = self.create(path, package, None, read_only, true)?;
         self.runtime.upgrade().ok_or(AutoError::Disconnected)?.set_text_file(id, Some(format));
@@ -346,6 +351,11 @@ impl BookFactory for Factory {
         let n = self.blank.get() + 1;
         self.blank.set(n);
         self.create(&format!("Book{n}"), calc_doc::blank_package(), None, false, false)
+    }
+    fn add_worksheet(&self) -> Result<u64, AutoError> {
+        let n = self.sheets.get() + 1;
+        self.sheets.set(n);
+        self.create(&format!("Sheet{n}"), calc_doc::blank_package(), None, false, false)
     }
     fn add_from(&self, path: &str) -> Result<u64, AutoError> {
         let bytes = self.read(path)?;
@@ -416,6 +426,7 @@ pub fn install_application_in(runtime: &Rc<calc_host::automation::HostRuntime>, 
         runtime: Rc::downgrade(runtime),
         options,
         blank: Cell::new(0),
+        sheets: Cell::new(0),
         stems: RefCell::new(HashMap::new()),
     })));
 }

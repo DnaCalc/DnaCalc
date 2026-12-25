@@ -5,7 +5,8 @@
 #   deploy/linux/package-desktop.sh [OUT_DIR]        default OUT_DIR: target/linux-packages
 #
 # It links the system's GTK 3 and WebKitGTK 4.1, so it is built on the oldest system it is to run on: a build on Ubuntu
-# 24.04 runs there and on later ones. Needs: libwebkit2gtk-4.1-dev, jq, imagemagick, dpkg-dev, fakeroot.
+# 24.04 runs there and on later ones. Needs: libwebkit2gtk-4.1-dev, jq, imagemagick, dpkg-dev, fakeroot, and
+# Excel-DNA's files: run `migration/linux-addins.sh build exceldna` first.
 # DNACALC_CALC_PAGE names a page block that is there already (package.sh leaves one in its OUT_DIR); else it is built.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -18,6 +19,7 @@ out=$(realpath "$out")
 target=x86_64-unknown-linux-gnu
 version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="dna-calc-desktop") | .version')
 commit=$(git rev-parse --short=12 HEAD)
+excel_dna=$(excel_dna_files)
 build=${CARGO_TARGET_DIR:-target/pkg}
 
 block=$(page_block "$out")
@@ -42,7 +44,7 @@ install -D -m 0644 apps/dna-strand/icons/dna-calc.svg "$dir/share/icons/hicolor/
 doc=$dir/share/doc/dna-calc
 install -D -m 0644 LICENSE "$doc/copyright"
 install -D -m 0644 -t "$dir/share/dna-calc/first-addin" docs/guide/linux/first-addin/*
-excel_dna "$dir/share/dna-calc/excel-dna"
+install -D -m 0644 -t "$dir/share/dna-calc/excel-dna" "$excel_dna"/*
 sed "s/@VERSION@/$version/g" "$here/README-desktop.txt" > "$doc/README"
 notices dna-calc-desktop "$target" --features dna-calc-desktop/window > "$doc/THIRD-PARTY-NOTICES.txt"
 printf 'dna-calc %s\ncommit %s\ntarget %s\n' "$version" "$commit" "$target" > "$doc/BUILD"

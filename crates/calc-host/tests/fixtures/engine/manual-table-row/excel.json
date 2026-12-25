@@ -1,0 +1,26 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"manual-table-row",
+ "scenario_sha256":"825b301f6902da2675bcfbc8e2536aa71dedaa0cb5807543668b166caff173a7",
+ "environment":{"excel_version":"16.0","excel_build":"20625","excel_file_version":"16.0.20625.20232","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-12-25T08:54:44Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"S","cells":{"E1":"s:Qty","F1":"s:Price","G1":"s:Total","A2":"n:4010000000000000","E2":"n:3ff0000000000000","F2":"n:4010000000000000","E3":"n:4000000000000000","E4":"n:4008000000000000"},"formulas":{"A2":"=SUM(Stock[Price])"},"spills":{}}],
+   "counts":{"cells":8,"formulas":1,"spills":0},"digest":"16b2e9fc28d42716d5339358df95abb49583b51bf4c50a8ecdbeb1d892aa265a"},
+  {"step":1,"op":["table-column-formula","Stock","Total","COUNTA([@[Qty]:[Price]])"],"calculation_state":0,"sheets":[
+   {"name":"S","cells":{"G2":"n:4000000000000000","G3":"n:3ff0000000000000","G4":"n:3ff0000000000000"},"cells_gone":[],"formulas":{"G2":"=COUNTA(Stock[@[Qty]:[Price]])","G3":"=COUNTA(Stock[@[Qty]:[Price]])","G4":"=COUNTA(Stock[@[Qty]:[Price]])"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":11,"formulas":4,"spills":0},"digest":"9e3114574ac125306bfe566f3e53b5b8b05c014733dc65ef9574d82c5a1ca2df"},
+  {"step":2,"op":["calc-mode","manual"],"calculation_state":0,"sheets":[
+   {"name":"S","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":11,"formulas":4,"spills":0},"digest":"9e3114574ac125306bfe566f3e53b5b8b05c014733dc65ef9574d82c5a1ca2df"},
+  {"step":3,"op":["insert-rows","S",3,1],"calculation_state":2,"sheets":[
+   {"name":"S","cells":{"G3":"n:0000000000000000","E4":"n:4000000000000000","E5":"n:4008000000000000","G5":"n:3ff0000000000000"},"cells_gone":["E3"],"formulas":{"G5":"=COUNTA(Stock[@[Qty]:[Price]])"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":12,"formulas":5,"spills":0},"digest":"2ac3d477836d802229c9404a468e94f9d3369d947cd2321836ecb83411b5a416"},
+  {"step":4,"op":["set","S!F2",9],"calculation_state":2,"sheets":[
+   {"name":"S","cells":{"F2":"n:4022000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":12,"formulas":5,"spills":0},"digest":"252979fac39d57dc9fb3e3be114280eafefb2f00603eac86eed787d7499c0a37"},
+  {"step":5,"op":["formula","S!F1","Net"],"calculation_state":2,"sheets":[
+   {"name":"S","cells":{"F1":"s:Net"},"cells_gone":[],"formulas":{"A2":"=SUM(Stock[Net])","G2":"=COUNTA(Stock[@[Qty]:[Net]])","G3":"=COUNTA(Stock[@[Qty]:[Net]])","G4":"=COUNTA(Stock[@[Qty]:[Net]])","G5":"=COUNTA(Stock[@[Qty]:[Net]])"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":12,"formulas":5,"spills":0},"digest":"151d1ea81553860ee650c421701b39d610473db344483b003f176c5fc92cfcb5"},
+  {"step":6,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"S","cells":{"A2":"n:4022000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":12,"formulas":5,"spills":0},"digest":"3a5ddf38774c3551620483f512f77fe1428e9e88d557864b85afda3aea4118f5"}
+ ]}

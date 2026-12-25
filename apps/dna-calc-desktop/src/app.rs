@@ -54,7 +54,7 @@ struct Options {
     xlls: Vec<PathBuf>,
     /// Add-ins of any kind to load for this run, as the Add-ins window loads them.
     addins: Vec<PathBuf>,
-    /// `--windows-compatibility`: for the add-ins above.
+    /// `--windows-compatibility`: for the add-ins above and the macros of every workbook of this run.
     windows_compatibility: bool,
     debug_port: Option<u16>,
     size: (i32, i32),
@@ -233,6 +233,8 @@ struct App {
     /// per-user folder the person's choice is stored in (never a level the flag or the variable pins).
     macro_policy: Cell<calc_macro_security::MacroPolicy>,
     settings: PathBuf,
+    #[cfg(not(windows))]
+    compatible_workbooks: Rc<crate::compatibility::CompatibleWorkbooks>,
     /// `--debug-vba`: debug the project of each workbook whose macros the person enabled.
     debug_vba: bool,
     /// Classic's workbook under the VBA debugger (dc-21icn), and the workbook last tried, so a
@@ -368,6 +370,8 @@ impl App {
             wire.host().set_external_functions(functions)?;
         }
         wire.host().offer_addins(self.addin_list.desk.clone());
+        #[cfg(not(windows))]
+        wire.host().offer_windows_compatibility(self.compatible_workbooks.clone());
         wire.host().start_file_macros(calc_skin_host::MacroCarrier::Desktop, self.macro_policy.get(), origin)
             .map_err(|why| format!("Classic macro policy: {why:?}"))?;
         Ok(wire)
@@ -890,7 +894,7 @@ Open the download page now?"
         com::admit(&set, macro_policy.level())?;
         for xll in &o.xlls {
             let level = macro_policy.level();
-            for note in crate::addins::load_named(&mut set, &mut vba_addins, &runtime, level, xll)? {
+            for note in crate::addins::load_named(&mut set, &mut vba_addins, &runtime, level, xll, o.windows_compatibility)? {
                 eprintln!("dna-calc-desktop: {}: {note}", xll.display());
             }
         }
@@ -944,6 +948,8 @@ Open the download page now?"
         rtd,
         opening: RefCell::new(opening),
         macro_policy: Cell::new(macro_policy),
+        #[cfg(not(windows))]
+        compatible_workbooks: Rc::new(crate::compatibility::CompatibleWorkbooks::read(&settings, o.windows_compatibility)),
         settings,
         debug_vba: o.debug_vba,
         vba_debugging: RefCell::new(None),

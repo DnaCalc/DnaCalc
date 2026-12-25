@@ -1,0 +1,33 @@
+{
+  "case": "reader-of-a-spill-on-a-calculated-sheet",
+  "description": "a formula on another sheet that reads a spill is calculated with it when its sheet is",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calculate-due",
+      "My Sheet"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B1": "=A1:B2"
+        },
+        "name": "My Sheet"
+      },
+      {
+        "cells": {
+          "D3": "=SUMIF('My Sheet'!A:B,1)"
+        },
+        "name": "T"
+      }
+    ]
+  }
+}

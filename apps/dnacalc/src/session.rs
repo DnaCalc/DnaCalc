@@ -111,6 +111,7 @@ impl Book {
         if self.macro_runtime.active_workbook().is_none() {
             self.macro_runtime.adopt(self.session.clone());
         }
+        self.session.borrow_mut().select_default();
         let run = |name: &str, queued: bool| {
             let mut session = self.session.borrow_mut();
             self.addin_macros.run_unseen(&self.macro_runtime, &mut session, level, name, |workbook| {
@@ -360,15 +361,22 @@ fn finish_open(
         // Macros make, open and save further workbooks in the same files.
         #[cfg(not(windows))]
         let (load, store) = (disk.clone(), disk);
+        #[cfg(not(windows))]
+        let refused = load.needs_unguarded() && cli.level != calc_macro_security::MacroSecurity::Unguarded;
+        #[cfg(not(windows))]
+        let allowed = move || match refused {
+            true => Err("macros cannot reach files at the macro level Guarded".to_owned()),
+            false => Ok(()),
+        };
         calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
             max_steps: cli.steps,
             backend: cli.vba_backend,
             #[cfg(not(windows))]
-            loader: Some(Rc::new(move |path: &str| load.read(path))),
+            loader: Some(Rc::new(move |path: &str| allowed().and_then(|()| load.read(path)))),
             #[cfg(windows)]
             loader: Some(Rc::new(|path: &str| std::fs::read(path).map_err(|error| error.to_string()))),
             #[cfg(not(windows))]
-            saver: Some(Rc::new(move |path: &str, bytes: &[u8]| store.write(path, bytes))),
+            saver: Some(Rc::new(move |path: &str, bytes: &[u8]| allowed().and_then(|()| store.write(path, bytes)))),
             #[cfg(windows)]
             saver: Some(Rc::new(|path: &str, bytes: &[u8]| std::fs::write(path, bytes).map_err(|error| error.to_string()))),
             grant: cli.level.vba_policy()

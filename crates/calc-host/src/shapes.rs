@@ -78,6 +78,10 @@ pub enum ShapeChange {
         bytes: std::sync::Arc<[u8]>,
         /// `cNvPr descr`: the picture's alternative text (Excel writes the file's name).
         description: Option<String>,
+        /// The file that a linked picture shows, as a URL; its image is kept in the workbook too.
+        link: Option<String>,
+        /// `None`: Excel's default name.
+        name: Option<String>,
     },
     /// Copies of these objects, each at its left, top, width and height in points, in front of the others.
     Paste {
@@ -1483,6 +1487,8 @@ pub(crate) fn prepare(
             content_type,
             bytes,
             description,
+            link,
+            name,
         } => {
             let (left, top, width, height) = (left.get(), top.get(), width.get(), height.get());
             if ![left, top, width, height].into_iter().all(finite)
@@ -1513,7 +1519,7 @@ pub(crate) fn prepare(
             let to = host.point_at(sheet, left + width, top + height);
             let mut shape = Shape::new(
                 id,
-                format!("Picture {}", id - 1),
+                name.unwrap_or_else(|| format!("Picture {}", id - 1)),
                 ShapeKind::Picture,
                 ChartAnchor::TwoCell { from, to },
             );
@@ -1532,6 +1538,7 @@ pub(crate) fn prepare(
                 }),
                 svg: None,
                 crop: [0; 4],
+                link,
             });
             shapes.push(shape);
         }

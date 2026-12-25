@@ -1,7 +1,7 @@
 use calc_skin::{MacroReview, MacroRun, MacroSecurity, WorkbookId};
 use dna_kit::{Invocation, Session};
 use dna_skin_runtime::client::refusal_text;
-use leptos::prelude::*;
+use leptos::{prelude::*, wasm_bindgen::JsCast};
 
 pub(super) use dna_kit::page::REVIEW_MACRO as COMMAND;
 
@@ -161,6 +161,28 @@ impl MacroCard {
                                 });
                             }>"Enable macros for this file"</button>
                         <span>"Only enable code you trust. It can do anything you can do on this computer."</span>
+                    })}
+                    {file.windows_compatibility.map(|on| view! {
+                        <label title="For macros written for Windows. They find drives such as C: and stand-ins for some of Windows' own functions. Without it macros use this computer's own paths. It gives macros no extra rights.">
+                            <input type="checkbox" data-dnacalc="windows-compatibility" prop:checked=on
+                                disabled=move || self.busy.get() || session.mode().editing()
+                                on:change=move |event| {
+                                    let on = event_target_checked(&event);
+                                    self.busy.set(true);
+                                    session.operate_then(calc_skin::Operation::SetWindowsCompatibility { workbook, on }, None, move |result| {
+                                        self.busy.set(false);
+                                        if let Err(why) = result {
+                                            session.refuse(why);
+                                            if let Some(input) = event.target().and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                                input.set_checked(!on);
+                                            }
+                                        }
+                                    });
+                                }/>
+                            "Windows compatibility"
+                        </label>
+                        <a href=format!("{}#windows-compatibility", calc_skin::site::SitePage::MacrosGuide.url())
+                            target="_blank" rel="noopener">"What it does"</a>
                     })}
                 </section>
             })

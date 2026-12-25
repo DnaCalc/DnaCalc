@@ -95,6 +95,10 @@ fn bool_text(value: bool) -> Option<String> {
 }
 
 fn margin(setup: &PageSetup, name: &str) -> f64 {
+    margin_inches(setup, name) * 72.0
+}
+
+pub(crate) fn margin_inches(setup: &PageSetup, name: &str) -> f64 {
     let default = match name {
         "top" | "bottom" => 0.75,
         "header" | "footer" => 0.3,
@@ -104,7 +108,6 @@ fn margin(setup: &PageSetup, name: &str) -> f64 {
         .get("pageMargins", name)
         .and_then(|v| v.parse::<f64>().ok())
         .unwrap_or(default)
-        * 72.0
 }
 
 /// Split an OOXML header/footer string (`&Lleft&Ccentre&Rright`) into its three sections. Text

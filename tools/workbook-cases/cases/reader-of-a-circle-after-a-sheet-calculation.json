@@ -1,0 +1,55 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "reader-of-a-circle-after-a-sheet-calculation",
+  "description": "what reads a circle is calculated with it when the sheet is",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "iteration",
+      true
+    ],
+    [
+      "max-iterations",
+      1
+    ],
+    [
+      "set",
+      "O!A1",
+      "=A1+1"
+    ],
+    [
+      "set",
+      "S!A1",
+      "=O!A1*10"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "calculate-due",
+      "O"
+    ],
+    [
+      "calculate-due",
+      "O"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {}
+      },
+      {
+        "name": "O",
+        "cells": {}
+      }
+    ]
+  },
+  "fuzz": {
+    "property": "explained"
+  }
+}

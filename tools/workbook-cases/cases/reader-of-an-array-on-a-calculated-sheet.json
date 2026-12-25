@@ -1,0 +1,38 @@
+{
+  "case": "reader-of-an-array-on-a-calculated-sheet",
+  "description": "a formula on another sheet that reads an array is calculated with it when its sheet is",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "settled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "array",
+      "My Sheet!A1:A1",
+      "=A:A"
+    ],
+    [
+      "calculate-due",
+      "My Sheet"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A2": 1
+        },
+        "name": "My Sheet"
+      },
+      {
+        "cells": {
+          "B3": "=COUNTA('My Sheet'!A:B)"
+        },
+        "name": "T"
+      }
+    ]
+  }
+}

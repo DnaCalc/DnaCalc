@@ -95,8 +95,18 @@ namespace ExcelDnaTestAddIn
         {
             Topic topic;
             lock (_lock) _topics.TryGetValue(name, out topic);
-            topic?.UpdateValue(value);
+            topic?.UpdateValue(Typed(value as string) ?? value);
         }
+
+        // A .NET type with no cell value of its own, by name: as a topic it starts with that value, and it can be pushed.
+        static object Typed(string name) => name switch
+        {
+            "as:date" => new DateTime(2024, 3, 5, 18, 0, 0),
+            "as:decimal" => 1.5m,
+            "as:currency" => new CurrencyWrapper(1.5m),
+            "as:int" => 7,
+            _ => null,
+        };
 
         protected override bool ServerStart() { Record("start"); return true; }
         protected override void ServerTerminate() { Record("terminate"); }
@@ -108,7 +118,7 @@ namespace ExcelDnaTestAddIn
             if (name == "throw") throw new InvalidOperationException("ConnectData fails on purpose");
             lock (_lock) _topics[name] = topic;
             // Topic "b" starts at 100, every other topic at 0.
-            return name == "b" ? 100.0 : 0.0;
+            return Typed(name) ?? (name == "b" ? 100.0 : 0.0);
         }
 
         protected override void DisconnectData(Topic topic)

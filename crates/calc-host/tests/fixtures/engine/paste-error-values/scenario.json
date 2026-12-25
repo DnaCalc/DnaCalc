@@ -1,0 +1,39 @@
+{
+  "case": "paste-error-values",
+  "description": "What Paste Special, Values puts in a cell for #SPILL!, #CALC!, #DIV/0! and #N/A",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "paste-values",
+      "S!A1:A1",
+      "S!C1"
+    ],
+    [
+      "paste-values",
+      "S!A3:A3",
+      "S!C3"
+    ],
+    [
+      "paste-values",
+      "S!A1:A5",
+      "S!E1"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "=SEQUENCE(2)",
+          "A2": 1,
+          "A3": "=DROP(1,1)",
+          "A4": "=1/0",
+          "A5": "=NA()"
+        }
+      }
+    ]
+  }
+}

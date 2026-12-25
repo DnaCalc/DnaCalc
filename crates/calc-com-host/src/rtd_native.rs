@@ -285,6 +285,13 @@ fn flatten(value: &VARIANT) -> Result<CalcValue> {
     if value.vt() == VT_ARRAY | VT_VARIANT {
         return Ok(CalcValue::error(calc_value::WorksheetErrorCode::NA));
     }
+    if value.vt() == VT_DECIMAL {
+        // AutoValue has no decimal; the cell holds a double, as in Excel.
+        let mut double = VARIANT::default();
+        unsafe { VariantChangeType(&mut double, value, VAR_CHANGE_FLAGS(0), VT_R8) }
+            .map_err(|e| AutoError::Status(e.code().0))?;
+        return flatten_auto(&values::from_variant(&values::NoObjects, &double)?);
+    }
     flatten_auto(&values::from_variant(&values::NoObjects, value)?)
 }
 fn flatten_auto(value: &AutoValue) -> Result<CalcValue> {
@@ -292,8 +299,11 @@ fn flatten_auto(value: &AutoValue) -> Result<CalcValue> {
         return Ok(CalcValue::error(calc_value::WorksheetErrorCode::NA));
     }
     match value {
-        // The worksheet's own serial number, as `calc_xll_host::rtd::rtd_value` has it.
+        // Plain numbers in Excel, as `calc_xll_host::rtd::rtd_value` has it.
         AutoValue::Date(serial) => values::to_calc(&AutoValue::R8(*serial)),
+        AutoValue::Currency(scaled) => {
+            values::to_calc(&AutoValue::R8(*scaled as f64 / 10_000.0))
+        }
         AutoValue::Empty
         | AutoValue::Null
         | AutoValue::I2(_)
@@ -474,17 +484,27 @@ mod tests {
     /// Native-only: retains the RTD transport's scalar-kind refusals and array-valued #N/A.
     #[test]
     fn rtd_topic_values_keep_the_existing_automation_kind_rules() {
-        for value in [
-            AutoValue::Date(1.25),
-            AutoValue::Currency(12500),
-            AutoValue::Missing,
-        ] {
+        let missing = values::to_variant(&values::NoObjects, &AutoValue::Missing).unwrap();
+        assert_eq!(
+            flatten(&missing).unwrap_err(),
+            AutoError::Status(DISP_E_TYPEMISMATCH.0)
+        );
+        // Excel gives a date, a currency and a decimal as plain numbers.
+        for value in [AutoValue::Date(1.25), AutoValue::Currency(12500)] {
             let value = values::to_variant(&values::NoObjects, &value).unwrap();
-            assert_eq!(
-                flatten(&value).unwrap_err(),
-                AutoError::Status(DISP_E_TYPEMISMATCH.0)
-            );
+            assert_eq!(flatten(&value).unwrap(), CalcValue::number(1.25));
         }
+        let mut decimal = VARIANT::default();
+        unsafe {
+            VariantChangeType(
+                &mut decimal,
+                &VARIANT::from(1.25),
+                VAR_CHANGE_FLAGS(0),
+                VT_DECIMAL,
+            )
+        }
+        .unwrap();
+        assert_eq!(flatten(&decimal).unwrap(), CalcValue::number(1.25));
         let array =
             values::ArrayOwner::new(unsafe { SafeArrayCreateVector(VT_VARIANT, 0, 1) }).unwrap();
         let value = values::tagged(

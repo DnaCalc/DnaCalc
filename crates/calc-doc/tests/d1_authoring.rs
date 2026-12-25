@@ -159,30 +159,37 @@ fn d1_authoring__a_metadata_part_without_the_record_gains_it() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn d1_authoring__error_constants_excel_cannot_hold_are_refused() {
+fn d1_authoring__error_constants_are_written_as_excel_holds_them() {
     let loaded = load(&fixture("../cdoc_m1_2/d1.saved.xlsx"));
     let calc = sheet(&loaded, "Calc");
+    let set = |code| WorkbookOp::SetCell {
+        at: at(calc, "Z9"),
+        input: CellInput::Error(code),
+    };
+    // The value metadata of #BUSY! is not known.
+    let code = WorksheetErrorCode::Busy;
     let model = loaded.model();
+    let batch = OpBatch {
+        base: model.revision(),
+        operations: vec![set(code)],
+    };
+    assert_eq!(
+        prepare_edit(model, &batch).map(|_| ()),
+        Err(EditError::ErrorConstant { operation: 0, code })
+    );
+    // A pasted value can be a newer error (Excel 16.0.20625, dc-v3ikr.56).
     for code in [
         WorksheetErrorCode::Spill,
         WorksheetErrorCode::Calc,
         WorksheetErrorCode::Field,
         WorksheetErrorCode::Blocked,
         WorksheetErrorCode::Connect,
-        WorksheetErrorCode::Busy,
         WorksheetErrorCode::GettingData,
     ] {
-        let batch = OpBatch {
-            base: model.revision(),
-            operations: vec![WorkbookOp::SetCell {
-                at: at(calc, "Z9"),
-                input: CellInput::Error(code),
-            }],
-        };
-        assert_eq!(
-            prepare_edit(model, &batch).map(|_| ()),
-            Err(EditError::ErrorConstant { operation: 0, code })
-        );
+        let (saved, _) = save_model(&loaded, &edited(&loaded, vec![set(code)]));
+        let again = load(&saved);
+        let read = again.model().cell(at(sheet(&again, "Calc"), "Z9"));
+        assert_eq!(read, Some(&CellInput::Error(code)));
     }
     // The classic errors are written as their literals.
     let model = edited(

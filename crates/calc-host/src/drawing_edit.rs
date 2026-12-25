@@ -174,7 +174,7 @@ impl HostSession {
             NewObject::Line { flips, .. } => add(ShapeKind::Connector, "straightConnector1", *flips, None),
             NewObject::Picture { content_type, bytes, description } => ShapeChange::AddPicture {
                 left, top, width, height,
-                content_type: content_type.clone(), bytes: bytes.clone(), description: description.clone(),
+                content_type: content_type.clone(), bytes: bytes.clone(), description: description.clone(), link: None, name: None,
             },
         };
         let mut steps = vec![change];

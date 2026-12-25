@@ -6,7 +6,8 @@
 #
 # It needs glibc 2.31 (2020) and nothing else, so it runs on every common distribution. It was a static executable until
 # 25 December 2026: one of those cannot open a shared library, which an add-in built for Linux is.
-# Needs: cargo-zigbuild and zig (pip install cargo-zigbuild ziglang), jq, dpkg-dev, fakeroot.
+# Needs: cargo-zigbuild and zig (pip install cargo-zigbuild ziglang), jq, dpkg-dev, fakeroot, and Excel-DNA's files:
+# run `migration/linux-addins.sh build exceldna` first.
 # Version: the Cargo workspace version (no scheme of its own; release streams are dc-ysl.11).
 # Names follow the Windows zips (`DNA-Calc-<version>-win-x64.zip`, apps/PACKAGING.md):
 #   dnacalc-<version>-linux-x64.tar.gz, dnacalc_<version>_amd64.deb
@@ -19,6 +20,7 @@ out=${1:-target/linux-packages}
 target=x86_64-unknown-linux-gnu
 version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="dnacalc") | .version')
 commit=$(git rev-parse --short=12 HEAD)
+excel_dna=$(excel_dna_files)
 
 mkdir -p "$out"
 block=$(page_block "$out")
@@ -36,7 +38,7 @@ chmod 0644 "$dir/README.txt"
 notices dnacalc "$target" > "$dir/THIRD-PARTY-NOTICES.txt"
 printf 'dnacalc %s\ncommit %s\ntarget %s\n' "$version" "$commit" "$target" > "$dir/BUILD"
 
-excel_dna "$dir/excel-dna"
+install -D -m 0644 -t "$dir/excel-dna" "$excel_dna"/*
 
 tarball=dnacalc-$version-linux-x64.tar.gz
 tarball "$stage" "dnacalc-$version" "$out/$tarball"
@@ -48,7 +50,7 @@ install -m 0755 "$dir/dnacalc" "$deb/usr/bin/dnacalc"
 install -m 0644 "$dir/LICENSE" "$deb/usr/share/doc/dnacalc/copyright"
 install -m 0644 "$dir/README.txt" "$deb/usr/share/doc/dnacalc/README"
 install -m 0644 "$dir/THIRD-PARTY-NOTICES.txt" "$deb/usr/share/doc/dnacalc/THIRD-PARTY-NOTICES.txt"
-if [ -d "$dir/excel-dna" ]; then install -D -m 0644 -t "$deb/usr/share/dnacalc/excel-dna" "$dir/excel-dna"/*; fi
+install -D -m 0644 -t "$deb/usr/share/dnacalc/excel-dna" "$dir/excel-dna"/*
 size=$(du -sk "$deb/usr" | cut -f1)
 cat > "$deb/DEBIAN/control" <<C
 Package: dnacalc

@@ -2,8 +2,8 @@
 Dim v: Call Seed: Set v = Range("B2"): Range("G1").Value = v: Range("G2").Value2 = v: r = Range("G1").Value & "/" & Range("G1").Value + Range("G2").Value
 # regexp_match | 12
 Dim re, m: Set re = CreateObject("VBScript.RegExp"): re.Pattern = "\d+": Set m = re.Execute("ab12")(0): Range("G1").Value = m: r = Range("G1").Value
-# dictionary_keeps_the_range | Range/$B$2
-Dim d: Set d = CreateObject("Scripting.Dictionary"): d("a") = Range("B2"): r = TypeName(d("a")): If r = "Range" Then r = r & "/" & d("a").Address
+# dictionary_takes_the_value | Double
+Dim d: Set d = CreateObject("Scripting.Dictionary"): Call Seed: d("a") = Range("B2"): r = TypeName(d("a")): If r = "Range" Then r = r & "/" & d("a").Address
 # regexp_to_string | 12
 Dim re, m, s As String: Set re = CreateObject("VBScript.RegExp"): re.Pattern = "\d+": Set m = re.Execute("ab12")(0): s = m: r = s
 # variant_array | Double
@@ -16,8 +16,8 @@ Dim g: Call Seed: Set g = Range("G1").Interior: g.Color = Range("B2"): r = g.Col
 Call Seed: Range("G1:G5") = Range("B2:B6"): r = Application.Count(Range("G1:G5")) & "/" & Range("G1").Value
 # late_series_name | Rate
 Dim c, s As Object: Call Seed: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.SetSourceData Range("A1:B6"): Set s = c.SeriesCollection(1): s.Name = Range("C1"): r = s.Name
-# dictionary_item | Range/Range/3
-Dim d As Object: Call Seed: Set d = CreateObject("Scripting.Dictionary"): d.Item("a") = Range("B2"): d("b") = Range("B2"): r = TypeName(d("a")) & "/" & TypeName(d("b")) & "/" & d("a").Value
+# dictionary_item | Double/Double/3
+Dim d As Object: Call Seed: Set d = CreateObject("Scripting.Dictionary"): d.Item("a") = Range("B2"): d("b") = Range("B2"): r = TypeName(d("a")) & "/" & TypeName(d("b")) & "/" & d("a")
 # project_class | 3/3
 Dim b As Object: Call Seed: ThisWorkbook.Kept = Range("B2"): Set b = ThisWorkbook: r = ThisWorkbook.Kept: b.Kept = Range("B2"): r = r & "/" & ThisWorkbook.Kept
 # put_expression | ab7c

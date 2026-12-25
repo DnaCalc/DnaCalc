@@ -1,15 +1,16 @@
 //! What must hold of every workbook, whatever Excel says of its values. Each property compares the product
 //! with itself, so none needs an Excel answer, and each names a kind of fault it is there to catch.
 
-use super::always::{cuts_an_array, entered, no_circle, reasoned, unasked, unowned};
+use super::always::{cuts_an_array, entered, never_taken, no_circle, reasoned, unasked, unowned};
 use super::case::Case;
-use super::explain::{Moves, TableFacts, settled, unexplained, unkept};
+use super::explain::{Area, Moves, TableFacts, settled, unexplained, unkept};
 use super::run::{
     Difference, Except, Run, State, Way, calculates, difference, open, run, start, state_of, take,
 };
-use super::texts::{Texts, miswritten};
+use super::texts::{Texts, areas_read, miswritten};
 use crate::scenario::{
-    At, DnaCell, Drive, Standing, cell_name, key_at, parse_cell_ref, parse_range_ref, sheet_id,
+    At, DnaCell, DnaSheet, Drive, Standing, cell_name, key_at, parse_cell_ref, parse_range,
+    parse_range_ref, sheet_id,
 };
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
@@ -18,7 +19,7 @@ use calc_host::{
     take_schedule,
 };
 use serde_json::{Value, json};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -65,10 +66,20 @@ pub(crate) enum Property {
     Macro,
     /// Formula texts are written as Excel writes them, and hold after a step what it makes of them.
     Written,
+    /// Saving the workbook and opening it again between two steps does not show in what the later steps do.
+    Reopened,
+    /// Allowing iterative calculation changes nothing where no formula feeds itself.
+    Iterated,
+    /// Steps taken before the calculation of the one before has ended lead to the same workbook.
+    Hasty,
+    /// Data bars, charts and validation lists show what the cells show.
+    Displays,
+    /// Entries made as one group are undone one by one, each to what the one before it left.
+    Grouped,
 }
 
 impl Property {
-    pub const ALL: [Property; 19] = [
+    pub const ALL: [Property; 24] = [
         Property::Sound,
         Property::Settled,
         Property::Refusal,
@@ -88,6 +99,11 @@ impl Property {
         Property::Unasked,
         Property::Macro,
         Property::Written,
+        Property::Reopened,
+        Property::Iterated,
+        Property::Hasty,
+        Property::Displays,
+        Property::Grouped,
     ];
 
     pub fn name(self) -> &'static str {
@@ -111,6 +127,11 @@ impl Property {
             Property::Unasked => "unasked",
             Property::Macro => "macro",
             Property::Written => "written",
+            Property::Reopened => "reopened",
+            Property::Iterated => "iterated",
+            Property::Hasty => "hasty",
+            Property::Displays => "displays",
+            Property::Grouped => "grouped",
         }
     }
 
@@ -148,11 +169,16 @@ const SLOW: Duration = Duration::from_millis(400);
 
 thread_local! {
     static PANIC: RefCell<Option<String>> = const { RefCell::new(None) };
+    static GUARDED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Keeps where a panic happened instead of printing it. Called once by a process that checks cases.
+/// Keeps where a panic of a checked case happened instead of printing it. Called once by a process that checks cases.
 pub(crate) fn quiet_panics() {
-    std::panic::set_hook(Box::new(|info| {
+    let others = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !GUARDED.with(Cell::get) {
+            return others(info);
+        }
         let place = info.location().map_or_else(String::new, |at| {
             let file = at.file().replace('\\', "/");
             let file = file
@@ -177,7 +203,10 @@ fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, Failure> {
         kind,
         detail,
     };
-    match catch_unwind(AssertUnwindSafe(work)) {
+    let within = GUARDED.with(|guarded| guarded.replace(true));
+    let done = catch_unwind(AssertUnwindSafe(work));
+    GUARDED.with(|guarded| guarded.set(within));
+    match done {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(why)) => Err(fail(format!("no run: {}", without_numbers(&why)), why)),
         Err(_) => {
@@ -249,7 +278,9 @@ const SHEET_FUNCTIONS: [&str; 7] = [
 
 /// Judges the formulas a step can only have moved ([`unkept`]). Nothing is judged after a step that does more.
 fn kept_by(step: &[Value], before: &State, after: &State) -> (usize, Option<(String, String)>) {
-    let calm = |state: &State| settled(state) && !state.book.manual;
+    let calm = |state: &State| {
+        settled(state) && !state.circular && !state.book.manual && !state.tables_wait
+    };
     match moves_of(step, before, after).filter(|_| calm(before) && calm(after)) {
         Some((moves, rigid)) => unkept(before, after, &*moves, rigid),
         None => (0, None),
@@ -397,6 +428,8 @@ fn astray(state: &State, waits: bool, opened: bool) -> Option<(String, String)> 
 
 struct Checker<'a> {
     case: &'a Case,
+    /// How many of its steps are its own; the calculation of a workbook under manual calculation comes after.
+    own_steps: usize,
     out: Checked,
 }
 
@@ -424,13 +457,15 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
     let mut case = without_late_sheets(case);
     let own_steps = case.steps.len();
     // What a workbook under manual calculation has lost track of shows in its next calculation.
-    let mode = (case.steps.iter().rev()).find(|step| step[0] == "calc-mode");
-    if mode.is_some_and(|step| step[1] == "manual") {
+    let mut modes = (case.steps.iter().rev())
+        .filter(|step| step[0] == "calc-mode" || step[0] == "except-tables");
+    if (modes.next()).is_some_and(|step| step[0] == "except-tables" || step[1] == "manual") {
         case.steps.push(vec![json!("calculate")]);
     }
     let case = &case;
     let mut checker = Checker {
         case,
+        own_steps,
         out: Checked::default(),
     };
     let began = Instant::now();
@@ -533,6 +568,17 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
                     ..Way::default()
                 },
             ),
+            Property::Reopened => checker.reopened(&states),
+            Property::Iterated => checker.other_way(
+                *property,
+                &states,
+                Way {
+                    iterates: true,
+                    ..Way::default()
+                },
+            ),
+            Property::Hasty => checker.hasty(&states),
+            Property::Grouped => checker.grouped(&states),
             Property::Order => checker.other_way(
                 *property,
                 &states[..1],
@@ -545,8 +591,10 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
                 // These go on from the finished session and leave it changed. What is out of date must still be so when a
                 // workbook under manual calculation is saved or a step taken back: the calculation at the end would hide
                 // what was lost.
-                let early = matches!(property, Property::Save | Property::Undo)
-                    && own_steps < case.steps.len();
+                let early = matches!(
+                    property,
+                    Property::Save | Property::Undo | Property::Displays
+                ) && own_steps < case.steps.len();
                 let from = match session.take_if(|_| !early) {
                     Some(session) => Ok(session),
                     None => guarded(|| {
@@ -562,6 +610,7 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
                     guarded(AssertUnwindSafe(|| match property {
                         Property::Save => checker.save(from, states),
                         Property::Undo => checker.undo(from, states),
+                        Property::Displays => checker.displays(from, states),
                         Property::ThereAndBack => checker.there_and_back(from, states),
                         _ => checker.reentry(from, states),
                     }))
@@ -788,14 +837,14 @@ impl Checker<'_> {
             if !settled(state) {
                 continue;
             }
-            // Under manual calculation only what was just calculated or entered follows from what the cells show.
+            // Under manual calculation what is marked as up to date follows from what the cells show, and so does what was
+            // just entered.
             let mut only = None;
             if state.book.manual {
-                let Some(step) = k.checked_sub(1).filter(|_| state.refused.is_none()) else {
-                    continue;
-                };
-                let step = &self.case.steps[step];
-                if !calculates(step) {
+                if let Some(step) = (k.checked_sub(1).filter(|_| state.refused.is_none()))
+                    .map(|step| &self.case.steps[step])
+                    .filter(|step| !calculates(step))
+                {
                     // A copied formula shows the value it was copied with.
                     let typed = ["set", "type", "formula", "enter"]
                         .contains(&step[0].as_str().unwrap_or_default());
@@ -803,12 +852,13 @@ impl Checker<'_> {
                     let grown = !(states[k - 1].facts.tables.iter().map(|table| table.area))
                         .eq(state.facts.tables.iter().map(|table| table.area));
                     only = entered(step, state).filter(|_| typed && !grown);
-                    if only.is_none() {
-                        continue;
-                    }
                 }
             }
-            let (judged, wrong) = unexplained(state, only.as_deref());
+            let (mut judged, mut wrong) = unexplained(state, None);
+            if let (None, Some(only)) = (&wrong, only) {
+                let (more, found) = unexplained(state, Some(&only));
+                (judged, wrong) = (judged + more, found);
+            }
             self.out.compared += judged;
             if let Some((kind, detail)) = wrong {
                 return Err(Failure {
@@ -819,6 +869,16 @@ impl Checker<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Whether a step sets what Undo leaves as it is.
+    fn sets_an_option(&self) -> bool {
+        self.case.steps.iter().any(|step| {
+            let op = step[0].as_str().unwrap_or_default();
+            ["calc-mode", "except", "iteration", "max-", "displayed"]
+                .iter()
+                .any(|start| op.starts_with(start))
+        })
     }
 
     /// Whether a step gives a name another meaning. An ordinary formula that reads a range by a name takes from it
@@ -960,7 +1020,9 @@ impl Checker<'_> {
             return Ok(());
         }
         let calculates = |step: &Vec<Value>| {
-            (step[0].as_str()).is_some_and(|op| op.starts_with("calc") || op == "iteration")
+            (step[0].as_str()).is_some_and(|op| {
+                op.starts_with("calc") || op == "iteration" || op == "except-tables"
+            })
         };
         // The calculation that a case under manual calculation ends with is no part of the macro.
         let ends = case.steps.len() - usize::from(case.steps.last().is_some_and(calculates));
@@ -1043,6 +1105,11 @@ impl Checker<'_> {
             self.out.skipped += 1;
             return Ok(());
         }
+        // Which data tables are out of date is marked, and depends on the way there.
+        let except = Except {
+            values: except.values || (a.tables_wait || b.tables_wait) && !except.same_way,
+            ..except
+        };
         match difference(a, b, except) {
             Ok(None) => {
                 self.out.compared += 1;
@@ -1071,6 +1138,14 @@ impl Checker<'_> {
 
     fn settled(&self, states: &[State]) -> Result<(), Failure> {
         for (k, state) in states.iter().enumerate() {
+            if let Some((sheet, at)) = state.named.filter(|cell| !state.circle.contains(cell)) {
+                let name = state.book.sheets.get(sheet).map(|sheet| &sheet.name);
+                return Err(Failure {
+                    property: Property::Settled,
+                    kind: "the circular reference shown is none".to_owned(),
+                    detail: format!("{}: {name:?} {}", step_text(self.case, k), cell_name(at)),
+                });
+            }
             if state.circular {
                 let ended =
                     !state.book.manual && state.trouble.is_none() && state.refused.is_none();
@@ -1085,7 +1160,7 @@ impl Checker<'_> {
             }
             let calculate =
                 k > 0 && self.case.steps[k - 1][0] == "calculate" && state.refused.is_none();
-            let waits = state.book.manual && !calculate;
+            let waits = (state.book.manual || state.tables_wait) && !calculate;
             if waits && states[..=k].iter().any(State::unvalued) {
                 continue;
             }
@@ -1123,10 +1198,34 @@ impl Checker<'_> {
                     detail: format!("{}: {why}", step_text(self.case, k)),
                 });
             }
+            // The object model says so of a calculation; the ribbon has none of a range.
+            let part = step[0] == "calculate-range"
+                && entered(&[json!("clear"), step[1].clone()], before).is_some_and(|cells| {
+                    (before.facts.arrays.iter()).any(|area| {
+                        cells.iter().any(|cells| {
+                            area.meets(cells)
+                                && !(cells.holds(area.first) && cells.holds(area.last))
+                        })
+                    })
+                });
+            if part && states[k].refused.is_none() {
+                return Err(Failure {
+                    property: Property::Refusal,
+                    kind: "Excel never calculates a part of an array".to_owned(),
+                    detail: format!("{}, taken", step_text(self.case, k)),
+                });
+            }
             if states[k].refused.is_none() && cuts_an_array(step, before) == Some(true) {
                 return Err(Failure {
                     property: Property::Refusal,
                     kind: "Excel never changes a part of an array".to_owned(),
+                    detail: format!("{}, taken", step_text(self.case, k)),
+                });
+            }
+            if let Some(why) = never_taken(step, before).filter(|_| states[k].refused.is_none()) {
+                return Err(Failure {
+                    property: Property::Refusal,
+                    kind: why.to_owned(),
                     detail: format!("{}, taken", step_text(self.case, k)),
                 });
             }
@@ -1231,12 +1330,134 @@ impl Checker<'_> {
                 values: state.book.manual
                     && !(k > 0 && calculates(&case.steps[k - 1]))
                     && (way.rebuild || way.loaded && states[..=k].iter().any(State::unvalued)),
-                uncalculated: way.loaded,
-                same_way: way.threads > 0,
+                uncalculated: way.loaded || way.reopened.is_some_and(|place| k >= place),
+                same_way: way.threads > 0 || way.iterates,
                 ..Except::default()
             };
             self.alike(state, again, except)
                 .map_err(|difference| unlike(property, &step_text(case, k), &difference))?;
+        }
+        Ok(())
+    }
+
+    /// Saves and opens the workbook halfway, and before a step that follows a change to a data table, whose values only
+    /// the file has then.
+    fn reopened(&mut self, states: &[State]) -> Result<(), Failure> {
+        let steps = &self.case.steps;
+        let table = steps.iter().position(|step| step[0] == "data-table");
+        let mut places = vec![steps.len() / 2];
+        places.extend(table.map(|step| step + 1));
+        places.extend(
+            steps
+                .iter()
+                .rposition(|step| step[0] == "calc-mode")
+                .map(|step| step + 1),
+        );
+        places.sort_unstable();
+        places.dedup();
+        for place in places.into_iter().filter(|place| *place < steps.len()) {
+            // The history does not outlive the session, and a refused formula has no value in the file.
+            let back = |step: &Vec<Value>| step[0] == "undo" || step[0] == "redo";
+            if steps[place..].iter().any(back) || states[..=place].iter().any(State::unvalued) {
+                continue;
+            }
+            self.other_way(
+                Property::Reopened,
+                states,
+                Way {
+                    reopened: Some(place),
+                    ..Way::default()
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Only the end is compared: in between a calculation still runs.
+    fn hasty(&mut self, states: &[State]) -> Result<(), Failure> {
+        let mut case = self.case.clone();
+        case.steps.truncate(self.own_steps);
+        let (case, states) = (&case, &states[..=self.own_steps]);
+        let again = guarded(|| {
+            run(
+                case,
+                Way {
+                    hasty: true,
+                    ..Way::default()
+                },
+            )
+        })?;
+        let refused = |states: &[State]| -> Vec<bool> {
+            states.iter().map(|state| state.refused.is_some()).collect()
+        };
+        let circular = |states: &[State]| states.iter().any(|state| state.circular);
+        // Some steps need values, and are refused while there are none.
+        if refused(states) != refused(&again.states) || circular(states) || circular(&again.states)
+        {
+            self.out.skipped += 1;
+            return Ok(());
+        }
+        let (last, state) = (states.last(), again.states.last());
+        let (last, state) = (last.expect("a state"), state.expect("a state"));
+        // What is marked as out of date depends on the way there.
+        let except = Except {
+            uncalculated: true,
+            values: last.book.manual,
+            ..Except::default()
+        };
+        let fail = |difference: Difference| unlike(Property::Hasty, "without waiting", &difference);
+        self.alike(last, state, except).map_err(fail)?;
+        if !last.book.manual || states.iter().any(State::unvalued) {
+            return Ok(());
+        }
+        // Under manual calculation a value that was there to be read when a formula was calculated depends on how far
+        // the calculation had come. What was entered last shows its own value, and is in the way of a spill at once.
+        let cells: Vec<Area> = (case.steps.iter().zip(states).rev())
+            .take_while(|(step, _)| {
+                ["set", "type", "formula", "enter"].contains(&step[0].as_str().unwrap_or_default())
+            })
+            .filter_map(|(step, before)| entered(step, before))
+            .flatten()
+            .collect();
+        for (index, (one, other)) in last.book.sheets.iter().zip(&state.book.sheets).enumerate() {
+            for (at, cell) in one.cells.iter().filter(|(_, cell)| cell.holds_formula) {
+                let own = |cell: &DnaCell| {
+                    let (first, last) =
+                        (cell.spill.as_deref().and_then(parse_range)).unwrap_or((*at, *at));
+                    Area {
+                        sheet: index,
+                        first,
+                        last,
+                    }
+                };
+                let Some(again) = other.cells.get(at) else {
+                    continue;
+                };
+                let read = |sheet: &DnaSheet, area: &(Option<String>, At, At)| -> Vec<_> {
+                    let within = |place: &At| {
+                        (area.1.0..=area.2.0).contains(&place.0)
+                            && (area.1.1..=area.2.1).contains(&place.1)
+                    };
+                    (sheet.cells.iter())
+                        .filter(|(place, _)| within(place))
+                        .map(|(place, cell)| (*place, cell.value.clone()))
+                        .collect()
+                };
+                let alone = (cell.formula.as_deref().and_then(areas_read)).is_some_and(|areas| {
+                    (areas.iter())
+                        .all(|area| area.0.is_none() && read(one, area) == read(other, area))
+                });
+                let touched =
+                    (cells.iter()).any(|area| area.meets(&own(cell)) || area.meets(&own(again)));
+                if touched && alone && cell.value != again.value {
+                    return Err(fail(Difference {
+                        what: "value",
+                        place: format!("{}!{}", one.name, cell_name(*at)),
+                        left: format!("{:?}", cell.value),
+                        right: format!("{:?}", again.value),
+                    }));
+                }
+            }
         }
         Ok(())
     }
@@ -1300,6 +1521,103 @@ impl Checker<'_> {
                 detail: format!("{}: {detail}", step_text(case, k)),
             }),
         }
+    }
+
+    fn displays(&mut self, mut session: HostSession, states: &[State]) -> Result<(), String> {
+        let last = states.last().expect("a state");
+        if last.unvalued() {
+            return Ok(());
+        }
+        let (judged, wrong) = super::displays::astray(&mut session, last)?;
+        self.out.compared += judged;
+        self.out
+            .failures
+            .extend(wrong.map(|(kind, detail)| Failure {
+                property: Property::Displays,
+                kind,
+                detail,
+            }));
+        Ok(())
+    }
+
+    /// The last two or more entries that stand together, entered as one group, as an agent's proposal is.
+    fn grouped(&mut self, states: &[State]) -> Result<(), Failure> {
+        let mut case = self.case.clone();
+        case.steps.truncate(self.own_steps);
+        let single =
+            |step: &[Value]| ["set", "formula"].contains(&step[0].as_str().unwrap_or_default());
+        let Some(end) = (1..case.steps.len())
+            .rev()
+            .find(|k| single(&case.steps[*k]) && single(&case.steps[*k - 1]))
+        else {
+            return Ok(());
+        };
+        let first = (0..end)
+            .rev()
+            .take_while(|k| single(&case.steps[*k]))
+            .last()
+            .expect("the entry before");
+        let span = &states[first..=end + 1];
+        // An entry at a table can make it longer, which is a step of its own; without a history step nothing is undone.
+        // Under manual calculation a formula of the group reads what the others wrote, and one entered by itself does not.
+        let reads = states[first].book.manual
+            && case.steps[first..=end].iter().any(|step| {
+                let text = step[2].as_str().filter(|_| step[0] == "formula");
+                text.is_some_and(|text| areas_read(text).is_none_or(|areas| !areas.is_empty()))
+            });
+        let empties = case.steps[first..=end].iter().any(|step| step[2].is_null());
+        let plain = !reads
+            && !empties
+            && span
+                .windows(2)
+                .all(|pair| pair[0].depth + 1 == pair[1].depth);
+        if !plain
+            || span.iter().any(|state| {
+                state.refused.is_some() || state.circular || !state.facts.tables.is_empty()
+            })
+        {
+            return Ok(());
+        }
+        let ran = guarded(|| {
+            let mut before = case.clone();
+            before.steps.truncate(first);
+            let mut session = run(&before, Way::default())?.session;
+            let mut units = Vec::new();
+            for step in &case.steps[first..=end] {
+                units.push(super::run::unit(&session, step)?);
+            }
+            let mut drive = Drive::default();
+            let receipt = session.dispatch_skin_group(units, Vec::new());
+            crate::scenario::received(&mut session, receipt, &mut drive)?;
+            let mut seen = vec![state_of(&session, drive, None)?];
+            for _ in first..=end {
+                let mut drive = Drive::default();
+                crate::scenario::send(&mut session, SkinIntent::Undo, &mut drive)?;
+                seen.push(state_of(&session, drive, None)?);
+            }
+            Ok(seen)
+        })?;
+        let unvalued = span
+            .iter()
+            .any(|state| state.unvalued() || state.valueless());
+        for (state, held) in ran.iter().zip(span.iter().rev()) {
+            let at = "entered as a group, and undone one by one";
+            if let Some((kind, detail)) = astray(state, true, false).filter(|_| !unvalued) {
+                return Err(Failure {
+                    property: Property::Grouped,
+                    kind,
+                    detail: format!("{at}: {detail}"),
+                });
+            }
+            // What is marked as out of date depends on when each was calculated.
+            let except = Except {
+                uncalculated: true,
+                ..Except::default()
+            };
+            self.alike(state, held, except)
+                .map_err(|difference| unlike(Property::Grouped, at, &difference))?;
+        }
+        Ok(())
     }
 
     fn save(&mut self, mut session: HostSession, states: &[State]) -> Result<(), String> {
@@ -1392,6 +1710,37 @@ impl Checker<'_> {
                     return Ok(());
                 }
                 let state = state_of(&session, drive, None)?;
+                if word == "undo"
+                    && depth == built
+                    && !self.sets_an_option()
+                    // On a circle a cell keeps what it had, so the way there shows.
+                    && !(states.iter().chain([&state])).any(|state| state.circular)
+                {
+                    let file = |session: &mut HostSession| {
+                        let mut saved: Vec<u8> = Vec::new();
+                        (session.save(&SavePolicy::default(), &mut saved)).map(|_| saved)
+                    };
+                    let mut fresh = start(self.case, Way::default())?.session;
+                    if let (Ok(first), Ok(now)) = (file(&mut fresh), file(&mut session)) {
+                        self.out.compared += 1;
+                        if first != now {
+                            if let Ok(folder) = std::env::var("WORKBOOK_FUZZ_KEEP") {
+                                let write = |name: &str, bytes: &[u8]| {
+                                    std::fs::write(format!("{folder}/{name}.xlsx"), bytes)
+                                };
+                                write("built", &first)
+                                    .and_then(|()| write("undone", &now))
+                                    .map_err(|error| error.to_string())?;
+                            }
+                            self.out.failures.push(Failure {
+                                property: Property::Undo,
+                                kind: "everything undone, the file is another".to_owned(),
+                                detail: format!("{} bytes, not {}", now.len(), first.len()),
+                            });
+                            return Ok(());
+                        }
+                    }
+                }
                 let Some(k) = at_depth.get(depth).copied().flatten() else {
                     continue;
                 };

@@ -22,8 +22,9 @@ pub(crate) fn with_records(values: &[Variant], names: &[Option<&str>], outside: 
     let no_recordset = || (430, "Class does not support Automation or does not support expected interface".to_owned());
     let data = place(0, "Data").ok_or((449, "Argument not optional".to_owned()))?;
     let recordset = match values[data].vtype() {
-        VarType::Object => values[data].as_object_ref().ok_or_else(no_recordset)?,
-        _ => return Err((13, "Type mismatch".to_owned())),
+        // Excel's own answers, 16.0.20625.
+        VarType::Object => values[data].as_object_ref().ok_or((5, "Invalid procedure call or argument".to_owned()))?,
+        _ => return Err((424, "Object required".to_owned())),
     };
     if crate::projection::unwrap_host_document(&recordset).is_some() || crate::projection::unwrap_model_object(&recordset).is_some() {
         return Err(no_recordset());

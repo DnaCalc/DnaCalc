@@ -9,7 +9,7 @@ use crate::scenario::{
 };
 use calc_doc_model::CellInput;
 use calc_host::{ArrayKind, CellEdit, HostSession};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// A kind of fault, and the cell it shows in.
 pub(crate) type Found = (String, String);
@@ -350,6 +350,7 @@ pub(crate) fn reasoned(step: &[Value], before: &State, why: &str) -> bool {
         || why.contains("enable AutoFilter first") && op == "filter-again"
         || op == "data-table"
             && (why.contains("Input cell reference is not valid") || why.contains("the cells to fill"))
+        || why.contains("copy and paste areas don't overlap") && never_taken(step, before).is_some()
         || why.contains("merge")
         // What is typed can be no formula at all.
         || why.contains("the parser reads with a diagnostic") && matches!(op, "formula" | "enter" | "array")
@@ -415,13 +416,46 @@ pub(crate) fn cuts_an_array(step: &[Value], before: &State) -> Option<bool> {
                 } else {
                     (area.first.1, area.last.1)
                 };
+                // The line of a data table's values and formulas, before its results, belongs to it.
+                let table = !before.facts.arrays.contains(area);
+                let first_held = first - u32::from(table);
                 if op.starts_with("insert") {
-                    first < from && from <= last
+                    first_held < from && from <= last
                 } else {
                     let to = from + count - 1;
-                    from <= last && first <= to && !(from <= first && last <= to)
+                    from <= last && first_held <= to && !(from <= first && last <= to)
                 }
             }))
+        }
+        _ => None,
+    }
+}
+
+/// Why Excel never takes a step, whatever the cells hold (Excel 16.0.20625).
+pub(crate) fn never_taken(step: &[Value], before: &State) -> Option<&'static str> {
+    let area = |place: usize| {
+        let range = json!("clear");
+        entered(&[range, step.get(place)?.clone()], before)?
+            .into_iter()
+            .next()
+    };
+    match step.first()?.as_str()? {
+        "data-table" => {
+            let whole = area(1)?;
+            (whole.rows() < 2 || whole.columns() < 2)
+                .then_some("Excel makes no data table of one line")
+        }
+        "paste-transposed" => {
+            let (from, to) = (area(1)?, area(2)?);
+            let turned = Area {
+                last: (
+                    to.last.0.max(to.first.0 + from.columns() as u32 - 1),
+                    to.last.1.max(to.first.1 + from.rows() as u32 - 1),
+                ),
+                ..to
+            };
+            (from.rows() * from.columns() > 1 && from.meets(&turned))
+                .then_some("Excel never pastes cells transposed over themselves")
         }
         _ => None,
     }

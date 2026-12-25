@@ -1,0 +1,17 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"paste-error-values",
+ "scenario_sha256":"edd34c4ce5db0270983a58e155a03c5da32212d450fc17c8d3fabad615303e73",
+ "environment":{"excel_version":"16.0","excel_build":"20625","excel_file_version":"16.0.20625.20232","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-12-25T08:54:46Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"S","cells":{"A1":"e:2045","A2":"n:3ff0000000000000","A3":"e:2050","A4":"e:2007","A5":"e:2042"},"formulas":{"A1":"=SEQUENCE(2)","A3":"=DROP(1,1)","A4":"=1/0","A5":"=NA()"},"spills":{}}],
+   "counts":{"cells":5,"formulas":4,"spills":0},"digest":"39d3c1e433f3903c5f238b3b4695bf5fa5573cba60f2efa229fb6b71769d1e6a"},
+  {"step":1,"op":["paste-values","S!A1:A1","S!C1"],"calculation_state":0,"sheets":[
+   {"name":"S","cells":{"C1":"e:2045"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":6,"formulas":4,"spills":0},"digest":"1be790b63d27251aea804eb37ea2202e268f06eeb5ff74580ab8d078bd086734"},
+  {"step":2,"op":["paste-values","S!A3:A3","S!C3"],"calculation_state":0,"sheets":[
+   {"name":"S","cells":{"C3":"e:2050"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":7,"formulas":4,"spills":0},"digest":"04a67ee13651ee182c44eb5e7ba0ebb44389a690b31ce1620ed4197bee0651a3"},
+  {"step":3,"op":["paste-values","S!A1:A5","S!E1"],"calculation_state":0,"sheets":[
+   {"name":"S","cells":{"E1":"e:2045","E2":"n:3ff0000000000000","E3":"e:2050","E4":"e:2007","E5":"e:2042"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":12,"formulas":4,"spills":0},"digest":"adb55c6027f724cacb57be9d74fd5049f1a63a9c8d9b812af957f43f1f6a1a36"}
+ ]}

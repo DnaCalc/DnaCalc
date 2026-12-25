@@ -465,6 +465,16 @@ impl WorkbookAutomation {
                 String::new(),
                 vec![text_of(call.arg(2))?.ok_or_else(refused)?],
             ),
+            // The kinds with a method of their own start as that method makes them.
+            3 => return self.conditions_add_rule(target, call, "AddColorScale", &[AutoValue::I4(3)]),
+            4 => return self.conditions_add_rule(target, call, "AddDatabar", &[]),
+            5 => return self.conditions_add_rule(target, call, "AddTop10", &[]),
+            6 => return self.conditions_add_rule(target, call, "AddIconSetCondition", &[]),
+            8 => return self.conditions_add_rule(target, call, "AddUniqueValues", &[]),
+            12 => return self.conditions_add_rule(target, call, "AddAboveAverage", &[]),
+            // Without its text or its period: error 449.
+            9 if call.arg(4).is_missing() => return Err(AutoError::excel(449, "Argument not optional")),
+            11 if call.arg(6).is_missing() => return Err(AutoError::excel(449, "Argument not optional")),
             9 | 10 | 13 | 16 | 17 => {
                 let at = self.condition_anchor(target)?;
                 let (name, operator, formula) = super::condition_rules::text_rule(kind, &at, call)?;

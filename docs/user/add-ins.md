@@ -53,7 +53,10 @@ On Linux you can use DNA Calc in two ways:
 It is off until you turn it on, for one add-in at a time: choose the add-in in the Add-ins window, tick **Windows compatibility** and press **Load**. DNA Calc remembers it. On the
 command line it is `--windows-compatibility`.
 
-Now it runs `.xll` files made with **Excel-DNA**, for .NET Framework 4 or for .NET 6 and later. You need
+A **VBA add-in** (`.xlam` or `.xla`) with it finds Windows paths and stand-ins for some of Windows' own functions, as
+[a workbook's macros do](macros.md#windows-compatibility).
+
+An **`.xll`** runs with it if it was made with **Excel-DNA**, for .NET Framework 4 or for .NET 6 and later. You need
 [.NET 10 or later](https://dotnet.microsoft.com/download) on your computer. Of 21 examples of Excel-DNA's own, 20 work as their Windows files.
 Functions, live data, commands and most work with cells do. Windows and dialogs of Windows Forms or WPF, the registry and Windows'
 own libraries do not. When you load the add-in, DNA Calc names what it noticed of these. An `.xll` written in C or C++ cannot run this way.

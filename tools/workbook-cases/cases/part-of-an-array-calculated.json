@@ -1,0 +1,42 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "part-of-an-array-calculated",
+  "description": "a range that holds a part of an array formula is not calculated",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "array",
+      "S!B1:B2",
+      "=A1:A2*2"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "S!A1",
+      7
+    ],
+    [
+      "calculate-range",
+      "S!B1"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": 1,
+          "A2": 2
+        }
+      }
+    ]
+  },
+  "fuzz": {
+    "property": "refusal"
+  }
+}

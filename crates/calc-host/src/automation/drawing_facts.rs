@@ -33,8 +33,10 @@ pub(super) const AUTO_SHAPES: &[(i64, &str, &str)] = &[
     (9, "ellipse", "Oval"),
     (10, "hexagon", "Hexagon"),
     (11, "plus", "Cross"),
+    (12, "pentagon", "Regular Pentagon"),
     (13, "can", "Cylinder"),
     (14, "cube", "Cube"),
+    (15, "bevel", "Rectangle: Beveled"),
     (16, "foldedCorner", "Rectangle: Folded Corner"),
     (17, "smileyFace", "Smiley Face"),
     (18, "donut", "Circle: Hollow"),
@@ -64,11 +66,41 @@ pub(super) const AUTO_SHAPES: &[(i64, &str, &str)] = &[
     (106, "wedgeRoundRectCallout", "Speech Bubble: Rectangle with Corners Rounded"),
     (107, "wedgeEllipseCallout", "Speech Bubble: Oval"),
     (108, "cloudCallout", "Thought Bubble: Cloud"),
+    (109, "borderCallout1", "Callout: Line"),
 ];
 
 /// The words Excel begins the name of a new shape with.
 pub(crate) fn auto_shape_name(preset: &str) -> &'static str {
     AUTO_SHAPES.iter().find(|(_, held, _)| *held == preset).map_or("Rectangle", |(_, _, name)| name)
+}
+
+/// The words a shape's name begins with when a macro adds it: the names of Office before 2016, which Excel still gives
+/// there (Excel 16.0.20625 for 4, 7, 9, 17, 21, 33 to 36, 52, 92 and 106; the rest by the same rule).
+pub(super) fn macro_shape_name(number: i64) -> Option<&'static str> {
+    Some(match number {
+        5 => "Rounded Rectangle",
+        13 => "Can",
+        15 => "Bevel",
+        16 => "Folded Corner",
+        18 => "Donut",
+        33 => "Right Arrow",
+        34 => "Left Arrow",
+        35 => "Up Arrow",
+        36 => "Down Arrow",
+        37 => "Left-Right Arrow",
+        38 => "Up-Down Arrow",
+        51 => "Pentagon",
+        52 => "Chevron",
+        91 => "4-Point Star",
+        92 => "5-Point Star",
+        93 => "8-Point Star",
+        105 => "Rectangular Callout",
+        106 => "Rounded Rectangular Callout",
+        107 => "Oval Callout",
+        108 => "Cloud Callout",
+        109 => "Line Callout 1",
+        _ => AUTO_SHAPES.iter().find(|(held, _, _)| *held == number)?.2,
+    })
 }
 
 /// The class, the kind the file states and the first words of the name of each Forms control, by its XlFormControl number.
@@ -168,7 +200,7 @@ fn stored_macro(name: &str, book: &str) -> Option<String> {
 }
 
 /// The macro as `OnAction` gives it: with the name of the workbook it belongs to.
-fn shown_macro(stored: Option<&str>, book: &str) -> String {
+pub(super) fn shown_macro(stored: Option<&str>, book: &str) -> String {
     match stored {
         None => String::new(),
         Some(name) => match name.strip_prefix("[0]!") {
@@ -712,7 +744,10 @@ impl WorkbookAutomation {
             if c.args.len() != 5 {
                 return Err(geometry::bad_count());
             }
-            let (class, _, _) = control_class(geometry::integer(c.arg(0))?).ok_or_else(|| AutoError::not_modelled("Shapes.AddFormControl of an edit box", SHAPES))?;
+            let (class, _, _) = control_class(geometry::integer(c.arg(0))?).ok_or_else(|| {
+                // Edit boxes belong to dialog sheets; a worksheet takes none.
+                AutoError::excel(1004, "Application-defined or object-defined error")
+            })?;
             let mut place = [0.0; 4];
             for (at, slot) in place.iter_mut().enumerate() {
                 *slot = geometry::integer(c.arg(at + 1))? as f64;
@@ -937,7 +972,21 @@ impl WorkbookAutomation {
             Drawn::Control(id) => self.read_host(target, |session, sheet, _| Ok(Self::control_of(session, sheet, id)?.macro_name.clone()))?,
             Drawn::Chart(_) => return Err(AutoError::not_modelled(call.label(), SHAPES)),
         };
-        Ok(AutoValue::text(&shown_macro(stored.as_deref().filter(|name| !name.is_empty()), &self.book_name()?)))
+        let stored = stored.filter(|name| !name.is_empty());
+        // A name that no macro of the workbook has comes back as it was given (Excel 16.0.20625).
+        if let Some(own) = stored.as_deref().and_then(|name| name.strip_prefix("[0]!")) {
+            let (workbook, _, _) = Self::report_key(target)?;
+            let known = match self.runtime().macro_runner(workbook) {
+                Some(runner) => runner.knows(own),
+                None => self.read_host(target, |session, _, _| {
+                    Ok(!matches!(session.host().vba_project(&calc_doc::VbaReadPolicy::default()), Ok(None)))
+                })?,
+            };
+            if !known {
+                return Ok(AutoValue::text(own));
+            }
+        }
+        Ok(AutoValue::text(&shown_macro(stored.as_deref(), &self.book_name()?)))
     }
 
     fn drawing_put_macro(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1014,10 +1063,21 @@ impl WorkbookAutomation {
             }
             Self::drawing_class(session, sheet, item)
         })?;
-        if let ReportItem::ChartShape(_) = item {
-            return Err(AutoError::not_modelled("Shape.Select of a chart", SHAPES));
-        }
-        let AutoValue::Object(chosen) = report(workbook, sheet, interface, item) else { return Err(gone()) };
+        // A selected chart gives its chart area.
+        let (interface, chosen) = match &item {
+            ReportItem::ChartShape(part) => {
+                self.chart_object_select(target, call)?;
+                ("ChartArea", ReportItem::ChartArea(part.clone()))
+            }
+            _ => {
+                self.with_write(|session| {
+                    session.set_selected_chart(None);
+                    Ok(AutoValue::Empty)
+                })?;
+                (interface, item)
+            }
+        };
+        let AutoValue::Object(chosen) = report(workbook, sheet, interface, chosen) else { return Err(gone()) };
         *self.runtime().app.selected_drawing.borrow_mut() = Some((workbook, sheet, chosen));
         Ok(AutoValue::Empty)
     }
@@ -1029,6 +1089,9 @@ impl WorkbookAutomation {
         let there = match &object.key {
             ObjectKey::Report { item: ReportItem::Shape(id), .. } => session.host().shapes(sheet).iter().any(|shape| shape.id == *id),
             ObjectKey::Report { item: ReportItem::FormControl(id), .. } => Self::control_of(session, sheet, *id).is_ok(),
+            ObjectKey::Report { item: ReportItem::ChartArea(part), .. } => {
+                session.selected_chart().is_some_and(|(at, selected)| at == sheet && selected == *part)
+            }
             _ => false,
         };
         (book == workbook && there && Self::session_active_sheet(session) == Some(sheet)).then_some(object)

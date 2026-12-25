@@ -73,8 +73,49 @@ dnacalc run book.xlsm --macro Module1.Report --macro-level guarded
 | Reach the network or open a web address | No |
 | Change VBA code | No |
 
-At Unguarded all of these are allowed. Some still need Windows: on Linux and in the browser there is no Word to start and no Windows
-library to call.
+At Unguarded all of these are allowed. Some still need Windows: on Linux and in the browser there is no Word to start.
+
+## Windows compatibility
+
+This is a choice of DNA Calc on Linux. Most macros were written for Windows: they look for files on `C:` and may call functions that are
+part of Windows. A computer with Linux has neither. **Windows compatibility** is a setting for such a macro. It is off until you turn it on.
+
+| | Off (the portable way) | On |
+|---|---|---|
+| The path of a file | The computer's own: `/home/ann/Documents/book.xlsm` | A Windows path: `C:\Users\ann\Documents\book.xlsm` |
+| `Application.PathSeparator` | `/` | `\` |
+| Files outside your home folder | Their own path, such as `/data/prices.csv` | On drive Z: `Z:\data\prices.csv` |
+| `Declare` of a function of Windows, such as `GetTickCount` in `kernel32` | An error that says so | About 60 common functions have a stand-in in DNA Calc. The others give an error |
+| `Declare` of a library made for Linux | Works at Unguarded | Works at Unguarded |
+| `CreateObject("Scripting.FileSystemObject")`, `"Scripting.Dictionary"`, `"VBScript.RegExp"` | Works at Unguarded | Works at Unguarded |
+| `CreateObject("WScript.Shell")` | An error | Reads variables and folders, but starts no programs |
+
+`C:` is a folder of DNA Calc's own, except for your home folder and the Documents and Desktop folders in it.
+
+**Which to choose.** Turn it on when you have a macro made for Windows and want to see whether it runs. Leave it off for macros you write
+for Linux: they then meet nothing but the computer's own files and libraries, and that stays the same from version to version. What
+Windows compatibility covers will grow and change.
+
+**It gives a macro no rights.** At Guarded a macro reaches no files either way.
+
+- **In the app** the bar above the cells of a workbook with macros has a check box, **Windows compatibility**. DNA Calc remembers it for that
+  file on your computer, and starts the workbook's macros again. A file cannot turn it on itself. For every workbook of one run, start
+  the app with `dna-calc --windows-compatibility`.
+- **From a command line**, add `--windows-compatibility`:
+
+```sh
+dnacalc run book.xlsm --macro Module1.Report --macro-level unguarded --windows-compatibility
+```
+
+To decide yourself which folder a drive stands for, give `dnacalc` a file with `--mounts`. This turns Windows paths on, and at Guarded a macro
+may then use the folders in that file, but no others:
+
+```toml
+[[mount]]
+windows = 'D:\Models'
+host = '/data/models'
+mode = 'read'
+```
 
 ## Macros and add-ins
 
