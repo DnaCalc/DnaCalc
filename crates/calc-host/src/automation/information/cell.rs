@@ -218,6 +218,20 @@ impl Asking<'_> {
 
     /// GET.FORMULA: the same, always in the R1C1 form.
     pub(super) fn get_formula(&mut self, reference: &CalcValue) -> Answer {
+        // `S2` is the second series of the chart that is active; an embedded chart is not active here.
+        if let Some(name) = reference.as_text().map(|own| own.to_string_lossy())
+            && let Some(place) = name.strip_prefix(['S', 's']).and_then(|own| own.parse::<usize>().ok())
+        {
+            let sheet = self.active_sheet()?;
+            let chart = self.host.model().definitions().charts(sheet).first().filter(|_| crate::chart::is_chart_sheet(self.host, sheet));
+            let (chart, place) = chart.zip(place.checked_sub(1)).ok_or(NO_SUCH_ITEM)?;
+            let own = *chart.series_order().get(place).ok_or(NO_SUCH_ITEM)?;
+            let series = chart.plots.iter().flat_map(|plot| &plot.series).nth(own).ok_or(NO_SUCH_ITEM)?;
+            let formula = crate::chart::series_formula(series, place + 1);
+            let first = CellKey::new(sheet, 1, 1).map_err(|_| NO_SUCH_ITEM)?;
+            return self.host.formula_text_r1c1(formula.trim_start_matches('='), first).map(|own| text(&own))
+                .ok_or_else(|| unmodelled("the formula of this chart series in the R1C1 form"));
+        }
         let at = self.cell_of(Some(reference))?;
         self.formula(at, true)
     }

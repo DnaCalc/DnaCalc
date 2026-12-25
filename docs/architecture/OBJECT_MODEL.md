@@ -449,6 +449,41 @@ but not yet of a person moving from one workbook's page to another. Excel's orde
 `NewWorkbook`, `WorkbookOpen` or `WorkbookBeforeClose` comes first, then `WindowDeactivate`, `WorkbookDeactivate`,
 `WorkbookActivate` and `WindowActivate`.
 
+## 10f. PDF files, custom lists and other members of add-ins (dc-3zb90)
+
+- `ExportAsFixedFormat` of a sheet, a range or a workbook writes a PDF beside the macro's other files
+  (`automation/print_files.rs`). calc-host names the sheets and the application draws them: `calc-page-export` lays out the
+  pages as printing does and is installed by `dnacalc` and the desktop app, which bring the fonts of the computer. In a
+  browser the member is refused, as is XPS. The active sheet brings the sheets selected with it. Formulas that still show
+  their file's saved values have to be calculated first, as for printing.
+- `PrintOut` and `PrintPreview` of a workbook, a window or selected sheets print when one of the sheets has something on it;
+  several sheets in one job are refused.
+- Custom lists that a program adds belong to the application until it ends. `AutoFill` and sorting use them. The lists of the
+  page's own dialog are another store, so neither shows the other's.
+- `AutoRecover`, `ErrorCheckingOptions` and `RTD.ThrottleInterval` keep what they are given and do nothing with it.
+- `Window.ActivePane` is the pane that scrolls. The frozen panes are counted, but none of them can be had as an object.
+
+The answers follow Microsoft's documentation (fixture `more_members.txt`). Excel has not been asked about them. Guesses:
+`BeforePrint` runs before an export, `.pdf` is added to every other extension, and `PageBreak` of cells that are no whole
+columns is the break above them.
+
+## 10g. Plot order, add-in lists and the order of events (dc-3zb90, dc-m990x, dc-p89s2)
+
+Excel 16.0.20729 answered 46 questions on 25 December 2026; its answers are the fixtures `plot_orders.txt`, `addins.txt`
+(`ai_*`) and `application_events.txt`.
+
+- `Series.PlotOrder` counts the visible series of its own chart group and refuses a number outside it. The number in
+  `Series.Formula` counts the series of every group; one past the last is the last. A series takes its colour along,
+  because `c:idx` stays and only `c:order` changes. It is refused in a chart from a file that has filtered series.
+- `AddIns` holds what the Add-ins window lists and what `AddIns.Add` added until the program ends; `AddIns2` holds the open
+  add-in workbooks too. An add-in is found by its title or its number, not by its file's name. `Installed` opens and closes
+  an add-in workbook that a macro added; for the ones of the Add-ins window it is refused.
+- `Worksheet.Calculate` raises no event and `Range.Calculate` only `AfterCalculate`. Excel was asked in automatic
+  calculation with nothing left to calculate, so in the other modes our events are as before.
+- Deleting the active sheet raises the events of leaving it first, and `Sheets.Add` with a count puts each new sheet in
+  front. A save that a handler cancels raises no error.
+- Not built: `Legend.LegendEntries`. A deleted entry keeps its number when the series move.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

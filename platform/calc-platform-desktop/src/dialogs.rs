@@ -112,12 +112,13 @@ fn run(
 /// box counts as Cancel (or No when there is no Cancel).
 pub fn message(owner: HWND, title: &str, text: &str, buttons: Buttons, warning: bool) -> Pressed {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IDCANCEL, IDOK, IDYES, MB_ICONERROR, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO,
+        IDCANCEL, IDOK, IDYES, MB_ICONERROR, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_YESNO,
         MB_YESNOCANCEL, MessageBoxW,
     };
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let kind = match buttons {
         Buttons::Ok => MB_OK,
+        Buttons::OkCancel => MB_OKCANCEL,
         Buttons::YesNo => MB_YESNO,
         Buttons::YesNoCancel | Buttons::SaveDontSaveCancel => MB_YESNOCANCEL,
     } | if warning {

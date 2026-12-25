@@ -430,6 +430,17 @@ struct ActiveChange {
     discard_history: bool,
 }
 
+/// Which events of a calculation Excel does not raise, because a macro asked for cells that were up to date.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Unheard {
+    #[default]
+    Nothing,
+    /// `Range.Calculate`: no SheetCalculate.
+    Sheets,
+    /// `Worksheet.Calculate`: no AfterCalculate either.
+    All,
+}
+
 pub(crate) enum UndoChange {
     Restore(Vec<CellEdit>),
     Unavailable,
@@ -457,6 +468,7 @@ pub(crate) struct WorkbookEventState {
     observer_open_delivered: bool,
     calculation: Option<(crate::CalcCommandId, BTreeSet<SheetId>)>,
     deferred_calculations: Option<Vec<DeferredCalculation>>,
+    pub(crate) unheard: Unheard,
     /// The input areas of person-entered commits whose Change waits for the automatic calculation
     /// the entry started (ww8: SheetCalculate and AfterCalculate, then SheetChange).
     pending_changes: Vec<WorksheetChange>,
@@ -489,6 +501,7 @@ impl Default for WorkbookEventState {
             observer_open_delivered: false,
             calculation: None,
             deferred_calculations: None,
+            unheard: Unheard::Nothing,
             pending_changes: Vec::new(),
             active_change: None,
             automation_print: false,
@@ -1007,7 +1020,11 @@ impl HostSession {
             self.host.calculation_endings.completed += 1;
         }
         let state = &mut self.workbook_events;
-        let (_, sheets) = state.calculation.take().expect("completed command");
+        let (_, mut sheets) = state.calculation.take().expect("completed command");
+        let unheard = state.unheard;
+        if unheard != Unheard::Nothing {
+            sheets.clear();
+        }
         // The Changes this calculation's entries wait for follow its own Calculate and
         // AfterCalculate events, after any calculation their handlers start (ww13 E4).
         let pending = std::mem::take(&mut state.pending_changes);
@@ -1015,7 +1032,8 @@ impl HostSession {
             // AfterCalculate follows a calculation that ran: one that calculated a formula or
             // that was asked for. An undemanded pass that calculated nothing does not raise it.
             let demanded = std::mem::take(&mut host.calculation_demanded);
-            completion.outcome == crate::CompletionOutcome::Complete
+            unheard != Unheard::All
+                && completion.outcome == crate::CompletionOutcome::Complete
                 && (completion.coverage.calculated > 0 || demanded)
         };
         if let Some(deferred) = &mut state.deferred_calculations {

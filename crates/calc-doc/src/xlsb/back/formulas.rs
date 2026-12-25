@@ -94,6 +94,35 @@ impl Formulas<'_> {
         (template == text).then_some(out)
     }
 
+    /// The tokens of a shared formula as the cell `origin` would have them: no reference is an offset.
+    pub(super) fn of_cell(&self, tokens: &Tokens, origin: Origin) -> Option<Tokens> {
+        let mut marks = Vec::new();
+        print_marked(&tokens.0, &tokens.1, &self.shared.context(self.sheet), origin, Some(&mut marks)).ok()?.ok()?;
+        let mut out = tokens.clone();
+        for at in marks {
+            let kind = out.0[at];
+            let corners: &[(usize, usize)] = match kind & 0x1F | 0x20 {
+                0x2C => &[(1, 5)],
+                0x2D => &[(1, 9), (5, 11)],
+                _ => continue,
+            };
+            out.0[at] = kind - 8;
+            for (row, column) in corners {
+                let (row, column) = (at + row, at + column);
+                let word = u16::from_le_bytes(out.0[column..column + 2].try_into().ok()?);
+                if word & 0x8000 != 0 {
+                    let away = u32::from_le_bytes(out.0[row..row + 4].try_into().ok()?);
+                    out.0[row..row + 4].copy_from_slice(&(origin.row.wrapping_add(away) & WHOLE.0).to_le_bytes());
+                }
+                if word & 0x4000 != 0 {
+                    let to = u32::from(word & 0x3FFF).wrapping_add(origin.column) & WHOLE.1;
+                    out.0[column..column + 2].copy_from_slice(&(word & 0xC000 | to as u16).to_le_bytes());
+                }
+            }
+        }
+        Some(out)
+    }
+
     /// Makes the relative references offsets from `origin` (PtgRefN, PtgAreaN).
     fn make_relative(&self, tokens: &mut Tokens, origin: Origin) -> Option<()> {
         let mut marks = Vec::new();
@@ -116,6 +145,11 @@ impl Formulas<'_> {
         }
         Some(())
     }
+}
+
+/// A formula as an element holds it, without the escapes of its characters.
+pub(super) fn written_in(text: &str) -> String {
+    deleted_alone(String::from_utf16_lossy(&super::units(text)))
 }
 
 /// `text` with a reference to a deleted sheet as `#REF!` alone: SpreadsheetML keeps the address after it (`#REF!A1`).

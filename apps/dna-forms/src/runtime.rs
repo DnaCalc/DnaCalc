@@ -273,6 +273,8 @@ impl Board {
     fn build(&mut self, form: &Form, look: Look) -> Result<()> {
         self.look = look;
         self.use_look()?;
+        // The new form has nothing of the old one yet: its lists are empty and its sheet tabs stand at the start.
+        self.form = Form::default();
         self.runtime.call(
             "Begin",
             &[whole(self.id), text(&form.title), number(form.width), number(form.height), whole(red_last(look.ground))],
@@ -1705,6 +1707,9 @@ mod tests {
         board.update(&form, look).unwrap();
         let many = places(&mut board);
         assert!(many[19].1 > 15.0 && many[0].1 == 0.0, "{many:?}");
+        // It stays there when the page gets other colors.
+        board.update(&form, Look { ground: 0x09161F, ..look }).unwrap();
+        assert_eq!(places(&mut board), many);
         // The slider says its value when it is let go.
         board.mouse("mousedown", 340, 6, 1, 0).unwrap();
         board.mouse("mousemove", 378, 6, 1, 0).unwrap();

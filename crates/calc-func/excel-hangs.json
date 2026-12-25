@@ -177,6 +177,17 @@
      "limit_seconds": 300,
      "note": "one core busy, and the window did not respond",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -233,9 +244,32 @@
      "date": "2026-12-24",
      "excel": "16.0.20625.20232",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
      "note": "one core busy; the window still answered, but the Esc key had no effect",
-     "outcome": "no-answer",
-     "limit_seconds": 300
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -248,7 +282,7 @@
    ],
    "avoid": "Test the mean first: IF(mean>=0,POISSON.DIST(...),NA()).",
    "bead": "dc-4pn60",
-   "formula": "=POISSON.DIST(230,-9007199254740992,TRUE)",
+   "formula": "=POISSON.DIST(230,-2^53,TRUE)",
    "functions": [
     "POISSON",
     "POISSON.DIST"
@@ -274,6 +308,31 @@
      "how": "typing it into a plain Excel, in safe mode without add-ins",
      "limit_seconds": 300,
      "note": "one core busy",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "asked with the mean written as -9007199254740992. Excel reads 15 digits of a number, so this is -9007199254740990 and not -2^53",
+     "outcome": "answered",
+     "seconds": 0.0092617,
+     "value": "error:Num"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy, and the window stopped responding after Esc",
      "outcome": "no-answer"
     }
    ],
@@ -318,6 +377,17 @@
      "how": "service, alone",
      "limit_seconds": 20,
      "note": "the call shown, twice: x is the largest number and D1 is -30, which counts as TRUE",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
      "outcome": "no-answer"
     }
    ],
@@ -374,6 +444,29 @@
      "limit_seconds": 300,
      "note": "one core busy",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -411,6 +504,17 @@
      "limit_seconds": 20,
      "note": "142 of 804 questions with a huge second shape stayed without an answer; the two overflow tests above tell all 142 from the others",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -439,6 +543,18 @@
      "how": "service, alone",
      "limit_seconds": 120,
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 6.2433446,
+     "value": "error:Num"
     }
    ],
    "status": "repeated",
@@ -469,6 +585,17 @@
      "limit_seconds": 120,
      "note": "this call and VDB(0.000296,1E-135,1.2E+240,1.2E-11,1.2E+23)",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -496,6 +623,17 @@
      "excel": "16.0.20625.20174",
      "how": "service, alone",
      "limit_seconds": 120,
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
      "outcome": "no-answer"
     }
    ],
@@ -526,6 +664,18 @@
      "limit_seconds": 20,
      "note": "twice",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 31.695875,
+     "value": "0x3fdfffb52b1cf476"
     }
    ],
    "status": "preliminary",
@@ -556,6 +706,18 @@
      "limit_seconds": 5,
      "note": "1750, 2000 and, for one value, 8000",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 0.3241117,
+     "value": "0x409f400000000000"
     }
    ],
    "status": "repeated",
@@ -584,6 +746,16 @@
      "limit_seconds": 20,
      "note": "twice",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "not-calculated"
     }
    ],
    "status": "preliminary",
@@ -612,6 +784,16 @@
      "excel": "16.0.20625",
      "how": "session host",
      "note": "about 2 ms",
+     "outcome": "not-calculated"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
      "outcome": "not-calculated"
     }
    ],
@@ -725,6 +907,17 @@
      "limit_seconds": 20,
      "note": "the timeline shown, with targets past the largest number",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -767,9 +960,19 @@
      "date": "2026-12-24",
      "excel": "16.0.20625.20232",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "note": "one run",
      "outcome": "answered",
-     "seconds": 0.3,
-     "note": "one run"
+     "seconds": 0.3
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "not-calculated"
     }
    ],
    "status": "preliminary",
@@ -807,6 +1010,18 @@
      "limit_seconds": 20,
      "note": "two formulas",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 62.54768,
+     "value": "0x40f86a0000000000"
     }
    ],
    "status": "repeated",
@@ -834,6 +1049,17 @@
      "how": "service, alone",
      "limit_seconds": 20,
      "note": "twice; also (6.87E+307,8.5E+307,0.2026,TRUE)",
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "limit_seconds": 300,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
      "outcome": "no-answer"
     }
    ],
@@ -870,6 +1096,18 @@
      "limit_seconds": 5,
      "note": "x of 2 and of 1E-300",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 0.4074136,
+     "value": "0x0000000000000000"
     }
    ],
    "status": "repeated",
@@ -907,6 +1145,18 @@
      "limit_seconds": 20,
      "note": "eight COMBIN and COMBINA questions",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 16.8624058,
+     "value": "error:Num"
     }
    ],
    "status": "repeated",
@@ -942,6 +1192,18 @@
      "how": "service, alone",
      "limit_seconds": 20,
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "a new Excel for the question, through automation, on a hidden desktop",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "outcome": "answered",
+     "seconds": 5.6551438,
+     "value": "0xbf479230a31b4e6e"
     }
    ],
    "status": "repeated",

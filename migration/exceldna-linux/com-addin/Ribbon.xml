@@ -1,0 +1,13 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="Ribbon_Load">
+  <ribbon>
+    <tabs>
+      <tab id="tabReports" label="Reports">
+        <group id="grpReports" label="Price list">
+          <button id="btnReport" getLabel="GetLabel" imageMso="ChartInsert" size="large" onAction="OnReport" />
+          <toggleButton id="tglWatch" label="Watch changes" getPressed="GetWatching" onAction="OnWatch" />
+          <editBox id="edtTitle" label="Title" getText="GetTitle" onChange="OnTitle" />
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

@@ -20,6 +20,7 @@ mod copied;
 mod create;
 mod filter;
 pub(crate) mod formulas;
+mod orders;
 mod points;
 mod modern;
 mod stored;
@@ -239,6 +240,11 @@ fn source_with_xml(
     let original = match rewritten {
         Some(bytes) => original.with_bytes(bytes.to_vec()),
         None => original,
+    };
+    let reordered = orders::follow(&original, before, after)?;
+    let (original, before) = match &reordered {
+        Some((bytes, known)) => (original.with_bytes(bytes.clone()), known),
+        None => (original, before),
     };
     let renumbered = points::follow(&original, before, after)?;
     let (original, before) = match &renumbered {

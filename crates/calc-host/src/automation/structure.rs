@@ -280,13 +280,12 @@ impl WorkbookAutomation {
                     }
                 }
                 session.notify_document_event(crate::DocumentEvent::NewSheet { sheet: added });
+                // Each new sheet becomes the active one, before the next is made.
+                let first = CellKey::new(added, 1, 1).map_err(|_| geometry::type_mismatch())?;
+                self.select_announced(session, crate::Selection::cell(first));
                 first_added.get_or_insert(added);
             }
             let added = first_added.expect("at least one sheet");
-            // The new sheet becomes the active one.
-            let first = CellKey::new(added, 1, 1).map_err(|_| geometry::type_mismatch())?;
-            self.select_announced(session, crate::Selection::cell(first),
-            );
             Self::settle(session, progress, call)?;
             self.context_changed(session);
             result = if chart {
@@ -318,11 +317,29 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
+            // Macros hear that the active sheet is left while it is still there (Excel 16.0.20729, EventQuestions).
+            if matches!(change, SheetChange::Remove)
+                && Self::session_active_sheet(session) == Some(sheet)
+                && !session.host().structure_protected()
+                && let Some(next) = session.adjacent_visible_sheet(sheet).map(|tab| tab.id())
+            {
+                self.put_in_front(session, meta.workbook, next)?;
+            }
             let progress = Self::sheet_command(session, Some(sheet), change.clone())?;
             Self::settle(session, progress, call)?;
             self.context_changed(session);
             Ok(AutoValue::Empty)
         })
+    }
+
+    /// Puts another sheet in front, with the events of it.
+    fn put_in_front(&self, session: &mut HostSession, workbook: u64, sheet: SheetId) -> Result<(), AutoError> {
+        // `session` holds the first window's view, whichever window is active.
+        let activate = ViewCommand::Activate { workbook, window: 1, sheet };
+        HostRuntime::apply_view(self.actor(), session, &activate)
+            .map_err(|_| AutoError::excel(1004, "Activate method of Worksheet class failed"))?;
+        self.runtime().announce_selection(self.actor(), workbook);
+        Ok(())
     }
 
     fn worksheet_set_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -409,11 +426,7 @@ impl WorkbookAutomation {
                 Self::sheet_command(session, Some(sheet), SheetChange::SetVisibility(visibility))?;
             Self::settle(session, progress, call)?;
             if was_active && let Some(next_sheet) = replacement {
-                // `session` holds the first window's view, whichever window is active.
-                let workbook = meta.workbook;
-                let activate = ViewCommand::Activate { workbook, window: 1, sheet: next_sheet };
-                HostRuntime::apply_view(self.actor(), session, &activate).map_err(|_| failed())?;
-                self.runtime().announce_selection(self.actor(), workbook);
+                self.put_in_front(session, meta.workbook, next_sheet)?;
             }
             self.context_changed(session);
             Ok(AutoValue::Empty)

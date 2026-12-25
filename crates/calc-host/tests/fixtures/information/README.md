@@ -6,7 +6,7 @@ Excel for Windows 16.0.20625 (English, United States settings), 25 December 2026
 - `info.xlsm`: the workbook that was asked about. Its sheets `FCell` and `FOther` call the add-in's functions
   (InfoM is a macro-type function, InfoP a plain one, InfoS a thread-safe one) and `FName` uses the functions in
   defined names. The saved values are Excel's.
-- `answers.tsv`: 5,976 questions of the add-in's command InfoList, each with its name, function number, five operands
+- `answers.tsv`: 5,980 questions of the add-in's command InfoList, each with its name, function number, five operands
   and Excel's answer. The part of the name before the colon is the sheet in front.
 - `cells-that-differ.txt`: the formula cells of `info.xlsm` where DNA Calc gives another value or refuses.
 

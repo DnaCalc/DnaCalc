@@ -3,6 +3,10 @@ use super::*;
 use crate::print_members::PrintValue;
 use calc_doc_model::{Axis, SheetKind};
 
+/// The functions of a consolidation in the order that CONSOLIDATE numbers them, by their names in a file.
+const FUNCTIONS: [&str; 11] =
+    ["average", "countNums", "count", "max", "min", "product", "stdDev", "stdDevp", "sum", "var", "varp"];
+
 impl Asking<'_> {
     pub(super) fn get_document(&mut self, item: i64, name: Option<&CalcValue>) -> Answer {
         let (sheet, names_book) = self.sheet_of(name)?;
@@ -65,8 +69,14 @@ impl Asking<'_> {
                 across([(); 4].map(|()| match item { 21 => text(name), 22 => number(size), 27 => number(9), _ => CalcValue::logical(false) }))
             }
             30..=32 => {
-                if host.loaded().sheet(sheet).is_some_and(|own| own.consolidates()) {
-                    return Err(unmodelled("a sheet's stored consolidation"));
+                if let Some(own) = host.loaded().sheet(sheet).and_then(|own| own.consolidation()) {
+                    return match item {
+                        30 => Err(unmodelled("the areas of a sheet's stored consolidation")),
+                        31 => FUNCTIONS.iter().position(|name| *name == own.function).map(|at| number((at + 1) as f64))
+                            .ok_or_else(|| unmodelled(format!("the function {} of a consolidation", own.function))),
+                        _ if own.start_labels => Err(unmodelled("the starting labels of a consolidation")),
+                        _ => across([own.top_labels, own.left_labels, own.links].map(CalcValue::logical)),
+                    };
                 }
                 match item {
                     30 => Err(NOT_AVAILABLE),
