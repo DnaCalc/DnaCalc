@@ -151,7 +151,7 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
             control.caption = shape.and_then(|s| s.text.as_ref()).map(|p| p.join("\n")).filter(|t| !t.is_empty());
             // Excel draws a button as this shape states it, also when nothing else of the file does (dw1, 2026-11-20).
             if control.kind == "Button"
-                && let Some(body) = shape.and_then(|s| s.body.as_ref())
+                && let Some(body) = shape.map(|s| &s.body)
             {
                 control.look.font = shape_font(body);
                 control.look.across = control.look.across.or_else(|| shape_side(body.alignment.first()?.as_deref()?));

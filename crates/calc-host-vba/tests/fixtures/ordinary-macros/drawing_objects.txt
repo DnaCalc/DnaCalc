@@ -61,10 +61,10 @@ Set s = ActiveSheet.Shapes.AddFormControl(0, 10, 160, 80, 20)
 s.Locked = False: s.TextFrame.Characters.Text = "Go on"
 Set o = ActiveSheet.CheckBoxes.Add(10, 100, 80, 20): o.Display3DShading = True
 r = s.Locked & " " & s.TextFrame.Characters.Text & " " & o.Display3DShading
-# the font of a new button | Calibri|11|False|0|-4108|-4108
+# the font of a new button | Aptos Narrow|11|False|0|-4108|-4108|False
 Dim b As Object
 Set b = ActiveSheet.Buttons.Add(10, 10, 100, 30)
-r = b.Font.Name & "|" & b.Font.Size & "|" & b.Font.Bold & "|" & b.Font.Color & "|" & b.HorizontalAlignment & "|" & b.VerticalAlignment
+r = b.Font.Name & "|" & b.Font.Size & "|" & b.Font.Bold & "|" & b.Font.Color & "|" & b.HorizontalAlignment & "|" & b.VerticalAlignment & "|" & ActiveSheet.Shapes(1).TextFrame.AutoSize
 # a button's font set | Arial|14.5|True|255|3|Bold|2|-4131|Go
 Dim b As Object
 Set b = ActiveSheet.Buttons.Add(10, 10, 100, 30)

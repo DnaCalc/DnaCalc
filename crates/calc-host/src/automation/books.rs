@@ -1383,6 +1383,10 @@ impl WorkbookAutomation {
                 }
             }
         }
+        self.close_this_after_macro(ask)
+    }
+    /// Asks the program to close the workbook of the running macro when the macro has ended.
+    fn close_this_after_macro(&self, ask: bool) -> Reply {
         // The program knows its open files by this number.
         let shown = self.with_access(|access| match access {
             super::Access::Session(session, _) => Ok(session.host().skin_stamp().workbook.0),
@@ -1695,7 +1699,7 @@ impl WorkbookAutomation {
                 }
             }
             if books.iter().any(|book| book.id == own) {
-                self.host.close_after_macro(own, self.runtime().display_alerts())?;
+                self.close_this_after_macro(self.runtime().display_alerts())?;
             }
             Ok(AutoValue::Empty)
         })

@@ -659,16 +659,25 @@ impl WorkbookAutomation {
             }
             on(frame, "Orientation", Get, |m, t, c| {
                 no_args(c)?;
+                if let Drawn::Control(id) = Self::drawn(t)? {
+                    return m.read_host(t, |session, sheet, _| Self::control_of(session, sheet, id).map(|_| AutoValue::I4(1)));
+                }
                 m.shape_body(t, |_, _| Ok(AutoValue::I4(1)))
             });
             // A shape keeps its size: 0 (msoAutoSizeNone), or False in the older frame.
             on(frame, "AutoSize", Get, |m, t, c| {
                 no_args(c)?;
+                if let Drawn::Control(id) = Self::drawn(t)? {
+                    return m.read_host(t, |session, sheet, _| Self::control_of(session, sheet, id).map(|_| AutoValue::Bool(false)));
+                }
                 m.shape_body(t, |_, _| Ok(if t.interface == Descriptor::get().id("TextFrame").unwrap_or(t.interface) { AutoValue::Bool(false) } else { AutoValue::I4(0) }))
             });
             on(frame, "AutoSize", Put, |m, t, c| {
                 if truth(one(c)?)? {
                     return Err(AutoError::not_modelled(format!("{} that fits the text", c.label()), SHAPES));
+                }
+                if let Drawn::Control(id) = Self::drawn(t)? {
+                    return m.read_host(t, |session, sheet, _| Self::control_of(session, sheet, id).map(|_| AutoValue::Empty));
                 }
                 m.shape_body(t, |_, _| Ok(AutoValue::Empty))
             });

@@ -1071,6 +1071,7 @@ fn stock() -> BuildResult {
             caption: None,
             hidden: false,
             locked: true,
+            look: Default::default(),
             checked: None,
             link: Some("$B$4".into()),
             range: None,
