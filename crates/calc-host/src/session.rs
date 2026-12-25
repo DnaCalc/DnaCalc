@@ -3506,12 +3506,8 @@ impl HostSession {
         self.collapse_spills(replacing.into_iter().collect(), receipt);
         let mut left = usize::MAX;
         loop {
-            entered.retain(|at| {
-                !matches!(
-                    self.host.engine.result(*at),
-                    Some(calc_engine::FormulaResult::Calculated { .. } | calc_engine::FormulaResult::FileCached(_))
-                )
-            });
+            // The value of the formula that stood there before is not the entered one's.
+            entered.retain(|at| self.host.engine.permitted_cache(*at).is_none());
             if entered.is_empty() || entered.len() >= left {
                 break;
             }

@@ -172,6 +172,16 @@ fn parts(formula: &str) -> Option<Vec<Part>> {
     sheet.is_none().then_some(out)
 }
 
+/// Whether a formula holds a name, a table's among them.
+fn names_something(formula: &str) -> bool {
+    let read = parts(formula).unwrap_or_default();
+    let called =
+        |place: usize| matches!(read.get(place), Some(Part::Other(text)) if text.starts_with('('));
+    (read.iter().enumerate()).any(|(place, part)| {
+        matches!(part, Part::Word(word) if !called(place + 1) && !matches!(word.as_str(), "TRUE" | "FALSE"))
+    })
+}
+
 /// The areas `formula` reads, each with the sheet written before it, or `None` when it names something whose cells
 /// the text does not tell: a name, a table, a spill, `OFFSET` or `INDIRECT`.
 pub(crate) fn areas_read(formula: &str) -> Option<Vec<(Option<String>, At, At)>> {
@@ -265,7 +275,7 @@ fn plain(formula: &str) -> String {
 }
 
 /// What is wrong in how a formula is written, whatever it computes.
-fn badly_written(formula: &str) -> Option<&'static str> {
+fn badly_written(formula: &str, sheets: &Texts) -> Option<&'static str> {
     let text = plain(formula);
     // Quoted names were left as they are; what stands between quotes is no part of the formula.
     let outside: Vec<&str> = text.split('"').step_by(2).collect();
@@ -278,6 +288,8 @@ fn badly_written(formula: &str) -> Option<&'static str> {
             if let Some((first, last)) = before[start..].split_once(':')
                 && !first.is_empty()
                 && first == last
+                // A span typed with a sheet that is not there names another workbook's, if any.
+                && sheets.iter().any(|(name, _)| name.eq_ignore_ascii_case(first))
             {
                 return Some("a span of one sheet");
             }
@@ -492,7 +504,7 @@ pub(crate) fn miswritten(
     for (name, cells) in after {
         for (at, formula) in cells {
             judged += 1;
-            if let Some(what) = badly_written(formula) {
+            if let Some(what) = badly_written(formula, after) {
                 let detail = format!("{name}!{} shows {formula}", cell_name(*at));
                 return (judged, Some((what.to_owned(), detail)));
             }
@@ -594,6 +606,13 @@ pub(crate) fn miswritten(
             let (Some(now), Some(wanted)) = (now.get(&to), change.made(name, formula)) else {
                 continue;
             };
+            // A table that loses all its rows is lost to a formula that names it.
+            let lost = matches!(change, Change::Lines { insert: false, .. })
+                && now.contains("#REF!")
+                && names_something(formula);
+            if lost {
+                continue;
+            }
             judged += 1;
             if plain(now) != wanted {
                 return (
@@ -657,8 +676,6 @@ mod tests {
     use crate::scenario::parse_range;
     use std::path::{Path, PathBuf};
 
-    /// Every step Excel was recorded to take keeps the rules of this file, so they are Excel's. More answers can be
-    /// named in WORKBOOK_FUZZ_EXCEL, folders apart by colons.
     #[test]
     fn what_a_formula_reads() {
         let read = |text| areas_read(text).map(|areas| format!("{areas:?}"));
@@ -671,6 +688,8 @@ mod tests {
         }
     }
 
+    /// Every step Excel was recorded to take keeps the rules of this file, so they are Excel's. More answers can be
+    /// named in WORKBOOK_FUZZ_EXCEL, folders apart by colons.
     #[test]
     fn excel_keeps_these_rules() {
         let own = concat!(
