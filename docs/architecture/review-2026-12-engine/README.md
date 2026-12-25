@@ -139,7 +139,9 @@ Counted on 22 December 2026 from the formula text of 9,557 different .xlsx workb
 - **Lookup cells are an upper limit.** A search stops at the first match, so the real number is lower.
 - **Conditional sums** (SUMIF, COUNTIF and their relatives) visit up to 226 million cells, half of them in one workbook. Decide on them after the lookups.
 - **Overlapping ranges** matter more than identical ones: sums and their relatives visit 44.0 million cells, of which 16.7 million are different. Growing and sliding ranges are most of the rest, and dc-flmmy does not cover them.
-- **One number, in time:** the review's own figures give about 15 microseconds for each formula compiled, so the best workbook in the corpus would save under 10 ms.
+- **One number, in time:** the review's own figures give about 15 microseconds for each formula compiled, so the best workbook in the corpus would save under 10 ms. Of the ten slow public
+  workbooks (755,000 formulas), one has two such formulas and the others none. Stopped for that reason on 25 December
+  (dc-gvr0l).
 
 The scan and its output are on dna-koderbot in `~/codex-runs/engine-campaign`.
 
