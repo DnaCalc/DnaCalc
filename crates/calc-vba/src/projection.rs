@@ -22,6 +22,7 @@ use calcvba_host_api::{
         HostObjectServices, InterfaceId as VbaIid,
     },
 };
+use calcvba_hal::HostServices;
 use calcvba_runtime::{
     ObjectRef as VbaObjectRef, ObjectRefExt, VarType, Variant,
     safe_array::{SafeArray, SafeArrayBound},
@@ -30,7 +31,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     rc::{Rc, Weak},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{Arc, atomic::{AtomicU64, Ordering}},
 };
 
 const DISP_E_PARAMNOTFOUND: i32 = 0x8002_0004u32 as i32;
@@ -55,16 +56,18 @@ thread_local! {
 struct Session {
     model: Rc<dyn ObjectModel>,
     single: HashMap<(ObjectRef, VbaIid), HostObject>,
+    /// CalcVBA's host for the objects that are not of the model, where there are such objects.
+    outside: Option<Arc<dyn HostServices>>,
 }
 
 static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
 
-pub(crate) fn register_model(model: Rc<dyn ObjectModel>) -> u64 {
+pub(crate) fn register_model(model: Rc<dyn ObjectModel>, outside: Option<Arc<dyn HostServices>>) -> u64 {
     let id = NEXT_MODEL_ID
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .expect("VBA object-model id exhausted");
     SESSION_MODELS.with(|map| {
-        map.borrow_mut().insert(id, Session { model, single: HashMap::new() });
+        map.borrow_mut().insert(id, Session { model, single: HashMap::new(), outside });
     });
     id
 }
@@ -82,6 +85,13 @@ pub(crate) fn get_model(id: u64) -> Option<Rc<dyn ObjectModel>> {
         return None;
     }
     SESSION_MODELS.with(|map| map.borrow().get(&id).map(|session| session.model.clone()))
+}
+
+/// CalcVBA's host for the objects outside `model`, in the session of `model`.
+fn outside_of(model: &Rc<dyn ObjectModel>) -> Option<Arc<dyn HostServices>> {
+    SESSION_MODELS.with(|map| {
+        map.borrow().values().filter(|session| Rc::ptr_eq(&session.model, model)).find_map(|session| session.outside.clone())
+    })
 }
 
 /// The one wrapper of `object` for `iid` in the session of `model`, made by `make` at the first
@@ -730,6 +740,16 @@ fn returns_object(member: &Member) -> bool {
     matches!(result, TypeRef::Pointer(interface) if matches!(*interface, TypeRef::Named(_)))
 }
 
+/// The properties that keep an object given to them without `Set`: a series stays linked to the cells, and an icon
+/// format takes the set.
+fn takes_object(interface: InterfaceId, member: &Member) -> bool {
+    match Descriptor::get().ty(interface).name.as_str() {
+        "Series" => matches!(member.name.as_str(), "Values" | "XValues"),
+        "IconSetCondition" => member.name == "IconSet",
+        _ => false,
+    }
+}
+
 impl ModelObject {
     fn invoke_member(
         &self,
@@ -743,8 +763,16 @@ impl ModelObject {
         }
         let with_records;
         let values = if crate::recordset::is_copy(member) {
-            with_records = crate::recordset::with_records(values, names)
+            let outside = outside_of(&self.model);
+            with_records = crate::recordset::with_records(values, names, outside.as_deref())
                 .map_err(|(number, description)| fault(number, description))?;
+            &with_records
+        } else if member.invoke == InvokeKind::Put
+            && !takes_object(self.object.interface, member)
+            && let Some((value, given)) = values.split_last()
+            && let Some(plain) = self.plain_value(value)?
+        {
+            with_records = given.iter().cloned().chain([plain]).collect();
             &with_records
         } else {
             values
@@ -901,6 +929,25 @@ impl ModelObject {
         call: impl FnOnce() -> Result<Variant, api::TypedFault>,
     ) -> Result<Variant, api::TypedFault> {
         api::with_native_call(context, || crate::dialog::with_events(call, || self.model.resume_events()))
+    }
+
+    /// The value of an object that stands to the right of an assignment without `Set`: its default member's, as Excel
+    /// reads it from the object it is passed. `None` for another value and an object without one.
+    fn plain_value(&self, value: &Variant) -> Result<Option<Variant>, api::TypedFault> {
+        let Some(object) = value.as_object_ref() else { return Ok(None) };
+        if let Some(own) = unwrap_model_object(&object) {
+            return own.default_member_value();
+        }
+        if let Some(host) = unwrap_host_document(&object) {
+            return host.default_value(&mut api::TypedContext { remaining_blocks: 0 }).transpose();
+        }
+        if calcvba_lib::objects::is_object(&object) {
+            return Ok(calcvba_lib::objects::dispatch(&object, "", calcvba_bundle::ProjectMemberKind::PropertyGet, &[], &[]).ok());
+        }
+        Ok(outside_of(&self.model).and_then(|outside| {
+            use calcvba_com::call::{ComCallKind, ComMember};
+            outside.com().invoke_object(&object, ComMember::Id(0), ComCallKind::Get, &[]).ok()
+        }))
     }
 
     fn default_member_value(&self) -> Result<Option<Variant>, api::TypedFault> {

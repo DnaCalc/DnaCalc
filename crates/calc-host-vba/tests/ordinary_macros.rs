@@ -14,6 +14,7 @@ use std::sync::Arc;
 /// What the workbook's own module hears of windows and workbooks; `App` hears it of every workbook.
 const BOOK: &str = r#"
 Public WithEvents App As Application
+Public Kept As Long
 Private Sub Workbook_Activate()
  Trail = Trail & "Activate "
 End Sub
@@ -181,6 +182,12 @@ fn chart_answers() {
 #[test]
 fn common_members() {
     all_run(include_str!("fixtures/ordinary-macros/common_members.txt"));
+}
+
+/// An object on the right of an assignment without Set: its value where a value is wanted (dc-3zb90).
+#[test]
+fn put_objects() {
+    all_run(include_str!("fixtures/ordinary-macros/put_objects.txt"));
 }
 
 /// Custom XML parts, where add-ins keep their own data in a workbook (dc-3zb90).

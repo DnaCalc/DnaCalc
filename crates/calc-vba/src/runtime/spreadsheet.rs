@@ -375,7 +375,6 @@ impl SpreadsheetHost {
         context: &crate::LoadContext,
         calcforms: bool,
     ) -> Self {
-        let model_id = projection::register_model(model);
         let mounted_host = context.files().map(crate::files::FileSession::host);
         // A Linux file session supplies both the path map and the Declare service.
         // Its Windows shims use the same mounted namespace and current directory as VBA.
@@ -395,6 +394,11 @@ impl SpreadsheetHost {
                 })
                 .build()
         });
+        let com = platform_services(true, false);
+        let offers_portable_classes =
+            cfg!(not(windows)) && context.policy() != Some(crate::policy::PolicyMode::Safe);
+        let outside = com.clone().or_else(|| (offers_portable_classes && has_mounted_files).then(|| base.clone()));
+        let model_id = projection::register_model(model, outside);
         Self {
             #[cfg(not(target_arch = "wasm32"))]
             native_local: (external_model && !has_mounted_files)
@@ -404,9 +408,8 @@ impl SpreadsheetHost {
             has_mounted_files,
             model_id,
             external_model,
-            com: platform_services(true, false),
-            offers_portable_classes: cfg!(not(windows))
-                && context.policy() != Some(crate::policy::PolicyMode::Safe),
+            com,
+            offers_portable_classes,
             audit: context.audit().cloned().unwrap_or_default(),
             native_dynlink,
             // Empty until a portable class registers (dc-8svfs.8): `New Excel.Application` in
@@ -768,11 +771,6 @@ fn platform_services(allow_com: bool, allow_dynamic_link: bool) -> Option<Arc<dy
             .policy(policy)
             .build(),
     )
-}
-
-/// The host that calls objects outside DNA Calc, where the platform has them.
-pub(crate) fn outside_objects() -> Option<Arc<dyn HostServices>> {
-    platform_services(true, false)
 }
 
 /// `DoEvents` hands control to the modeless forms waiting for activation and returns 0.

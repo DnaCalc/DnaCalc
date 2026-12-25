@@ -418,7 +418,24 @@ slice, doughnut hole, markers, smoothing, the color below zero, slices pulled ou
 `Format.Line` and `Border` are one outline.
 
 Not there: equations and R-squared of trendlines, their formats, custom error bars, the line of one point, fills that are not
-one plain color, chart fills switched off. Open questions to Excel: ChartQuestions.bas.
+one plain color, chart fills switched off, `Series.Formula` with another plot order.
+
+Excel answered 67 questions about these members on 25 December; its answers are the fixture `chart_answers.txt` of
+calc-host-vba's ordinary macros. A series has its place in the chart by `c:order`, not by its place in the file
+(`Chart::series_order`). `ChartType` of a chart whose series have different types is -4111.
+
+## 10e. Members that recorded macros use (dc-3zb90)
+
+- A picture gets its own size from its file where `AddPicture` is given -1. Linked pictures are refused.
+- A macro that activates, adds, opens or closes a workbook raises `Deactivate` of the one and `Activate` of the other.
+- `Range.CopyFromRecordset` reads the recordset through the host's COM (`calc-vba/src/recordset.rs`: `EOF`, then
+  `GetRows`) and gives calc-host an array of fields by records, so calc-host never sees a foreign object. An Excel-DNA
+  add-in that passes a recordset over DNA Calc's own COM server is refused.
+- An object given to a property without `Set` (`s.Values = Range("B2:B6")`, `d("a") = Range("B2")`) reaches the member as the
+  object, as in Excel. CalcVBA passes it on; `calc-vba/src/projection.rs` reads its default member unless the member
+  takes objects (`takes_object`: `Series.Values`, `Series.XValues`, `IconSetCondition.IconSet`).
+
+What was built from the documentation only is asked in MemberQuestions.bas.
 
 ## 11. Open items
 

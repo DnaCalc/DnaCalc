@@ -2,7 +2,7 @@
 //! (`EOF` and `GetRows`), for the workbook object model, which knows no object outside itself (dc-3zb90).
 use calc_object_model::{InvokeKind, Member};
 use calcvba_com::call::{ComArg, ComCallKind, ComMember};
-use calcvba_hal::{error::HalResult, traits::ComHal};
+use calcvba_hal::{HostServices, error::HalResult, traits::ComHal};
 use calcvba_runtime::{ObjectRef, VarType, Variant};
 
 /// The rows of a sheet: more records than this cannot be copied.
@@ -14,7 +14,7 @@ pub(crate) fn is_copy(member: &Member) -> bool {
 
 /// The call's arguments with the recordset replaced by its records, as `GetRows` answers them: fields by records, or
 /// Empty when none is left. `Err` holds the number and text of the error Excel's VBA gives.
-pub(crate) fn with_records(values: &[Variant], names: &[Option<&str>]) -> Result<Vec<Variant>, (i32, String)> {
+pub(crate) fn with_records(values: &[Variant], names: &[Option<&str>], outside: Option<&dyn HostServices>) -> Result<Vec<Variant>, (i32, String)> {
     let named = |name: &str| names.iter().position(|given| given.is_some_and(|given| given.eq_ignore_ascii_case(name)));
     let place = |index: usize, name: &str| {
         named(name).or_else(|| (index < values.len() && names.get(index).copied().flatten().is_none()).then_some(index))
@@ -35,7 +35,7 @@ pub(crate) fn with_records(values: &[Variant], names: &[Option<&str>]) -> Result
         }
         _ => MOST_RECORDS,
     };
-    let services = crate::runtime::spreadsheet::outside_objects().ok_or_else(no_recordset)?;
+    let services = outside.ok_or_else(no_recordset)?;
     let records = records(services.com(), &recordset, most)
         .map_err(|error| (error.host_error_code.unwrap_or(430), error.to_string()))?;
     let mut values = values.to_vec();
