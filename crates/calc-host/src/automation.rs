@@ -77,6 +77,8 @@ mod navigation;
 mod ownership;
 mod pictures;
 mod pivot_macros;
+mod pivot_members;
+mod pivot_select;
 mod pivot_tables;
 mod print;
 mod print_files;
@@ -368,6 +370,9 @@ pub(super) struct BookState {
     style_handles: Vec<(u32, String)>,
     /// The workbook's file name (`Workbook.FullName`): one value for every scope, set by Save As and by the session.
     full_name: String,
+    /// How many caches `PivotCaches.Create` has given out, and which cache of the workbook each became (dc-2y7n7.1).
+    pivot_records: u32,
+    pivot_caches: HashMap<u32, u32>,
     /// An add-in workbook remains available by name without appearing in the visible workbook list.
     is_addin_package: bool,
     /// An Automation override of the package's initial workbook presentation.

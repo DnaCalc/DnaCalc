@@ -4,7 +4,7 @@ use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotTable};
 use calc_host::{CellEdit, HostState, PivotBaseItem, PivotDesign, PivotShowAs, PivotValueChange, PivotValueField};
 use calc_host::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
-use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotFieldSettings, PivotFieldSubtotals, PivotForm, PivotOption, PivotPlace, PivotSettings, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
+use calc_skin::{FilterContent, PivotArrangement, PivotBase, PivotBaseField, PivotCalculation, PivotCell, PivotCellItem, PivotCellSort, PivotEdit, PivotFacts, PivotFieldFacts, PivotFieldSettings, PivotFieldSubtotals, PivotForm, PivotOption, PivotPlace, PivotSettings, PivotShown, PivotSubtotals, PivotSummary, PivotValue, PivotValueFacts, Refusal};
 
 /// The place of the value fields' names in a file's list of row or column fields.
 const VALUES: i32 = -2;
@@ -55,7 +55,14 @@ pub(crate) fn cell(host: &HostState, at: CellKey, sorts: bool) -> Option<PivotCe
     }));
     let shown = held.value.and_then(|value| calc_host::pivot_value_look(host, at, value))
         .and_then(|look| CALCULATIONS.iter().find(|(_, show)| *show == look.show.0).map(|(calculation, _)| *calculation));
-    Some(PivotCell { value: held.value, heading: held.heading, shown, label: held.label, sort })
+    let item = held.label.and_then(|_| calc_host::pivot_item_label(host, at)).map(|item| PivotCellItem {
+        name: item.name,
+        expanded: item.expanded,
+        back: item.moves.0,
+        forward: item.moves.1,
+        filtered: item.filtered,
+    });
+    Some(PivotCell { value: held.value, heading: held.heading, shown, label: held.label, sort, item })
 }
 
 pub(crate) fn value_facts(host: &HostState, at: CellKey, value: u32) -> Option<PivotValueFacts> {

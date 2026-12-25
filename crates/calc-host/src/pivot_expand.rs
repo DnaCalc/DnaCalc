@@ -22,29 +22,34 @@ fn table_at(host: &HostState, at: CellKey) -> Option<&PivotTable> {
     host.model().definitions().pivots().sheet(at.sheet())?.tables.iter().find(|table| table.area.contains(at))
 }
 
-fn is_off(value: Option<&String>) -> bool {
+pub(crate) fn is_off(value: Option<&String>) -> bool {
     value.is_some_and(|value| value == "0" || value == "false")
 }
 
 /// An item's place on an axis of its table.
-struct Place<'a> {
+pub(crate) struct Place<'a> {
     axis: &'a [i32],
     level: usize,
-    field: usize,
-    position: usize,
+    pub(crate) field: usize,
+    pub(crate) position: usize,
     columns: bool,
 }
 
 impl Place<'_> {
-    fn innermost(&self) -> bool {
+    pub(crate) fn innermost(&self) -> bool {
         !self.axis[self.level + 1..].iter().any(|&inner| inner >= 0)
     }
 }
 
 /// The item whose row or column label `at` is, in a PivotTable that lets a person show details.
 fn place(table: &PivotTable, at: CellKey) -> Option<Place<'_>> {
+    label_place(table, at).filter(|_| !is_off(table.attributes.get("enableDrill")))
+}
+
+/// The item whose row or column label `at` is.
+pub(crate) fn label_place(table: &PivotTable, at: CellKey) -> Option<Place<'_>> {
     let number = |name: &str| table.location.get(name).and_then(|value| value.parse::<u32>().ok());
-    if table.collapsed || is_off(table.attributes.get("enableDrill")) {
+    if table.collapsed || !table.area.contains(at) {
         return None;
     }
     let row = at.row() - table.area.first().row();

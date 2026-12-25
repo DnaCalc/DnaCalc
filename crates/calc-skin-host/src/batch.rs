@@ -2702,6 +2702,34 @@ fn prepare_one(
                         pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
                     }
                 }
+                ModelChange::ChangePivotItems { at, areas: chosen, change } => {
+                    use calc_skin::{PivotItemEdit as Edit, PivotItemMove as Way};
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change the items of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let chosen = chosen.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                    let held = state.session();
+                    let host = held.host();
+                    let (needed, change) = match *change {
+                        Edit::Move(way) => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Move(match way {
+                            Way::Beginning => calc_host::PivotItemMove::Beginning,
+                            Way::Back => calc_host::PivotItemMove::Back,
+                            Way::Forward => calc_host::PivotItemMove::Forward,
+                            Way::End => calc_host::PivotItemMove::End,
+                        })),
+                        Edit::Keep => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Keep),
+                        Edit::Hide => (calc_host::ProtectedEdit::PivotFilter, calc_host::PivotItemEdit::Hide),
+                        Edit::ExpandField(expand) => (calc_host::ProtectedEdit::PivotDetail, calc_host::PivotItemEdit::ExpandField(expand)),
+                    };
+                    allowed(host, GridArea::cell(at), needed)?;
+                    if let Some(changed) = calc_host::prepare_pivot_items(host, at, &chosen, change).map_err(|reason| Refusal::Excel { reason })? {
+                        edits.extend(changed);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
+                    }
+                }
                 ModelChange::InsertPivot { to, .. } | ModelChange::InsertPivotFrom { to, .. } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

@@ -130,7 +130,7 @@ Private Function Again() As Chart
  Set Again = Workbooks.Open(path).Worksheets("Data").ChartObjects(1).Chart
 End Function
 Private Function P(ByVal rowField As String, ByVal valueField As String) As PivotTable
- Set P = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!A3", "P")
+ Set P = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!R3C1", "P")
  P.PivotFields(rowField).Orientation = xlRowField
  P.AddDataField P.PivotFields(valueField)
 End Function

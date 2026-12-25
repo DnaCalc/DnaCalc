@@ -74,6 +74,7 @@ mod pivot_detail;
 mod pivot_design;
 mod pivot_fields;
 mod pivot_frame;
+mod pivot_item_menu;
 mod pivot_menu;
 mod point_edge;
 mod comments_pane;
