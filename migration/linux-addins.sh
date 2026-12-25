@@ -40,6 +40,8 @@ dotnet_here() {
 build_exceldna() {
   dotnet_here
   fetch ExcelDna https://github.com/Excel-DNA/ExcelDna.git $EXCELDNA
+  # What the branch `linux` doesn't have yet.
+  git -C "$WORK/ExcelDna" apply "$HERE/exceldna-linux/after-93f1228.patch"
   fetch samples https://github.com/Excel-DNA/samples.git $SAMPLES
   export EXCELDNA_SRC=$WORK/ExcelDna EXCELDNA_SAMPLES=$WORK/samples EXCELDNA_OUT=$WORK/exceldna-build
   "$HERE/exceldna-linux/build.sh"
@@ -133,7 +135,8 @@ for part in exceldna xloil; do
 done
 if [ "$1" = build ]; then
   write_env
-  if [ "$what" = all ]; then pack; fi
+  # Both are there, also when only one was built now.
+  if [ -d "$WORK/exceldna-build/nupkg" ] && [ -d "$WORK/xloil-build/kit" ]; then pack; fi
 elif [ "$what" = all ]; then
   test_both
   test_guide
