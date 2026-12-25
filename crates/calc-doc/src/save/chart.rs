@@ -975,8 +975,9 @@ pub(super) fn finish(
                     let original = read_part(package, &old.part)?;
                     for &edit in structural.edits() {
                         let xml = original.with_bytes(bytes);
+                        // The formulas name the sheets as they are called now.
                         let rewrite = super::structural::Rewrite {
-                            root: before,
+                            root: after,
                             rewriter: structural.rewriter.as_ref(),
                             change: calc_doc_model::StructuralChange::Axis(edit),
                         };

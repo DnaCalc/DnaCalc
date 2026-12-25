@@ -166,10 +166,12 @@ pub(crate) fn blank_package_with_sheets(
         let sheet_id = index + 1;
         let rel_id = if index == 0 { 1 } else { index + 4 };
         let path = format!("worksheets/sheet{sheet_id}.xml");
+        let mut name = Vec::new();
+        crate::save::text::xstring_attribute(&sheet.encode_utf16().collect::<Vec<_>>(), &mut name);
         let _ = write!(
             sheet_elements,
-            r#"<sheet name="{}" sheetId="{sheet_id}" r:id="rId{rel_id}"/>"#,
-            escaped(sheet),
+            r#"<sheet name={} sheetId="{sheet_id}" r:id="rId{rel_id}"/>"#,
+            String::from_utf8(name).expect("escaped text is UTF-8"),
         );
         if index > 0 {
             let _ = write!(

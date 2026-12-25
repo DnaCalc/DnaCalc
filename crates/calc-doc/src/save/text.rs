@@ -12,11 +12,21 @@ fn escape_unit(unit: u16, out: &mut Vec<u8>) {
     out.extend_from_slice(format!("_x{unit:04X}_").as_bytes());
 }
 
+/// Whether the unit at `index` is written as an escape, which starts with an underscore. A tab or a line feed is one
+/// in an attribute only, but protecting the text before it does no harm in an element.
+fn written_as_escape(units: &[u16], index: usize) -> bool {
+    match units[index] {
+        0..=0x1F | 0x7F | 0xFFFE | 0xFFFF | 0xDC00..=0xDFFF => true,
+        0xD800..=0xDBFF => !matches!(units.get(index + 1), Some(0xDC00..=0xDFFF)),
+        _ => false,
+    }
+}
+
 /// Appends `units` as element content of type ST_Xstring: `&`, `<` and `>` as entities; as an
 /// `_xHHHH_` escape each code unit XML 1.0 cannot hold (controls other than tab and line feed,
 /// U+FFFE, U+FFFF and unpaired surrogates) and the carriage return, which an XML reader would turn
 /// into a line feed; and the underscore that starts text a reader would decode as such an escape,
-/// as `_x005F_`. The loader's decoding gives back exactly `units`.
+/// alone or with the escape written after it, as `_x005F_`. The loader's decoding gives back exactly `units`.
 pub(crate) fn xstring(units: &[u16], out: &mut Vec<u8>) {
     let mut index = 0;
     for decoded in char::decode_utf16(units.iter().copied()) {
@@ -27,7 +37,7 @@ pub(crate) fn xstring(units: &[u16], out: &mut Vec<u8>) {
                 if units.len() - index >= 7
                     && units[index + 1] == u16::from(b'x')
                     && units[index + 2..index + 6].iter().all(|&u| hex_digit(u))
-                    && units[index + 6] == u16::from(b'_') =>
+                    && (units[index + 6] == u16::from(b'_') || written_as_escape(units, index + 6)) =>
             {
                 escape_unit(0x5F, out)
             }
