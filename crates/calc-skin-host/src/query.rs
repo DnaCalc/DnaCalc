@@ -1665,6 +1665,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     let typing = held.table_typing();
                     calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }
                 }),
+                macro_keys: state.runtime.shortcuts(),
                 edited: stamp.model != state.saved_at.model,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),

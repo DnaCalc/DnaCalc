@@ -356,6 +356,37 @@ impl KeyInput {
         }
     }
 
+    /// The press as `Application.OnKey` spells it, `^+k` for Ctrl+Shift+K. The second is for a digit with Shift, which
+    /// the browser reports as the character above it: `^+1` too for Ctrl+Shift+!, by the keys of a US keyboard.
+    pub fn excel_keys(&self) -> Vec<String> {
+        if self.meta || self.composing || self.alt_graph {
+            return Vec::new();
+        }
+        let held: String = [(self.ctrl, '^'), (self.shift, '+'), (self.alt, '%')].into_iter()
+            .filter_map(|(held, sign)| held.then_some(sign)).collect();
+        let named = match self.key.as_str() {
+            "ArrowUp" => "UP",
+            "ArrowDown" => "DOWN",
+            "ArrowLeft" => "LEFT",
+            "ArrowRight" => "RIGHT",
+            "PageUp" => "PGUP",
+            "PageDown" => "PGDN",
+            "Enter" => "RETURN",
+            "Pause" | "Cancel" => "BREAK",
+            other => other,
+        }.to_ascii_uppercase();
+        let mut letters = self.key.chars();
+        let (Some(first), None) = (letters.next(), letters.next()) else {
+            return vec![format!("{held}{{{named}}}")];
+        };
+        let one = |letter: char| match letter {
+            '+' | '^' | '%' | '~' | '{' | '}' => format!("{held}{{{letter}}}"),
+            letter => format!("{held}{}", letter.to_ascii_lowercase()),
+        };
+        let digit = "!@#$%^&*()".chars().position(|above| self.shift && above == first).and_then(|at| "1234567890".chars().nth(at));
+        std::iter::once(first).chain(digit).map(one).collect()
+    }
+
     /// The character this press types into a cell that is not being edited, which starts a draft
     /// (Excel's Enter mode). `None` for a named key, a command chord and composition: an input
     /// method composes in the editor, never over the grid.
@@ -1963,6 +1994,20 @@ mod tests {
             component: None,
             blocks: Vec::new(),
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_press_is_spelled_as_onkey_has_it() {
+        let keys = |key: &str, ctrl, shift, alt| {
+            KeyInput { key: key.into(), ctrl, shift, alt, meta: false, alt_graph: false, composing: false }.excel_keys()
+        };
+        assert_eq!(keys("K", true, true, false), ["^+k"]);
+        assert_eq!(keys("F7", true, true, false), ["^+{F7}"]);
+        assert_eq!(keys("ArrowDown", false, false, true), ["%{DOWN}"]);
+        assert_eq!(keys("Enter", false, false, false), ["{RETURN}"]);
+        assert_eq!(keys("!", true, true, false), ["^+!", "^+1"]);
+        assert_eq!(keys("+", true, false, false), ["^{+}"]);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

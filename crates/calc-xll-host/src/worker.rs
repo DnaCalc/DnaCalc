@@ -309,6 +309,8 @@ pub(crate) fn submit(
                     status: None,
                     xl_set: None,
                     xlc: None,
+                    opening: None,
+                    early: Vec::new(),
                     workbook: None,
                     workers: None,
                     pending_async: BTreeMap::new(),

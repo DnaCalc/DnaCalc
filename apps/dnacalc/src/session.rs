@@ -12,7 +12,8 @@ use calc_host::{
 use calc_macro_security::{MacroSecurity, VbaPolicy};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::collections::VecDeque;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,26 @@ pub(crate) struct Book {
     /// The cells whose add-in had not answered by then.
     pub(crate) waiting: Cell<usize>,
     addin_macros: calc_skin_host::AddinMacros,
+    /// The add-ins' commands that a key, a time or a calculation is to run.
+    asked: Rc<AskedCommands>,
+}
+
+/// The commands of the loaded add-ins. One that is to run waits until [`Book::run_asked_commands`].
+struct AskedCommands {
+    addins: Weak<ApplicationAddins>,
+    names: RefCell<VecDeque<String>>,
+}
+
+impl calc_host::automation::AddinCommands for AskedCommands {
+    fn knows(&self, name: &str) -> bool {
+        self.addins.upgrade().is_some_and(|addins| addins.command(name).is_some())
+    }
+
+    fn run(&self, name: &str) -> Result<(), String> {
+        let command = self.addins.upgrade().and_then(|addins| addins.command(name)).ok_or("the add-ins are closed")?;
+        self.names.borrow_mut().push_back(command);
+        Ok(())
+    }
 }
 
 /// What an add-in's function shows until its value comes, in Excel too.
@@ -111,7 +132,6 @@ impl Book {
         if self.macro_runtime.active_workbook().is_none() {
             self.macro_runtime.adopt(self.session.clone());
         }
-        self.session.borrow_mut().select_default();
         let run = |name: &str, queued: bool| {
             let mut session = self.session.borrow_mut();
             self.addin_macros.run_unseen(&self.macro_runtime, &mut session, level, name, |workbook| {
@@ -132,6 +152,23 @@ impl Book {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Name in `report` the commands of Excel that an add-in called and DNA Calc does not have yet.
+    pub(crate) fn name_missing_commands(&self, report: &mut Value) {
+        let missing = self.macro_runtime.take_missing_commands();
+        if !missing.is_empty() {
+            report["excel_commands_missing"] = json!(missing);
+        }
+    }
+
+    /// Run the add-ins' commands that a key, a time or a calculation asked for.
+    pub(crate) fn run_asked_commands(&self, level: MacroSecurity) -> Result<(), Failure> {
+        loop {
+            let Some(name) = self.asked.names.borrow_mut().pop_front() else { return Ok(()) };
+            self.run_addin_command(level, &name)?;
+            drain(&mut self.session.borrow_mut())?;
         }
     }
 
@@ -317,12 +354,15 @@ fn finish_open(
         .map(|p| p.is_some())
         .unwrap_or(false);
     let runtime = HostRuntime::new();
-    if cli.run_open {
+    if cli.run_open || addins.native_loaded() {
         runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
     }
     // Workbooks that macros make and open read entries in the same region.
     runtime.set_regional_options(session.host().options());
     connect(&addins, &mut session);
+    addins.serve_opening(&runtime);
+    let asked = Rc::new(AskedCommands { addins: Rc::downgrade(&addins), names: RefCell::default() });
+    runtime.set_addin_commands(asked.clone());
     let session = Rc::new(RefCell::new(session));
     let (macros, project, vba_addins) = {
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
@@ -436,6 +476,7 @@ fn finish_open(
         wait: cli.wait.map(Duration::from_secs_f64),
         waiting: Cell::new(0),
         addin_macros: Default::default(),
+        asked,
     })
 }
 

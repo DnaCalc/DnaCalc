@@ -1194,7 +1194,14 @@ fn two_page_books_keep_their_scopes_when_focus_changes() {
     // The person acts in the second page: the first book's key now reaches the second book, as in Excel.
     let _ = books[1].review();
     assert_eq!(runtime.active_workbook(), Some(ids[1]));
-    assert!(runtime.press_shortcut("^+m").unwrap());
+    // The page learns which keys macros have, and says that the person pressed one.
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let summary = query::Summary::decode(books[1].page.ask(WorkbookQuery::Summary, budget).unwrap()).unwrap();
+    assert_eq!(summary.body.macro_keys, ["^+m"]);
+    assert!(matches!(books[1].run(Operation::PressMacroKey { key: "^+x".into() }), Message::Failure(_)));
+    assert!(!matches!(books[1].run(Operation::PressMacroKey { key: "^+m".into() }), Message::Failure(_)));
+    assert_eq!(runtime.run_due_scheduled_macro(false), None, "it waits for the calculation");
+    assert_eq!(runtime.run_due_scheduled_macro(true), Some(Ok(())));
     assert_eq!((books[0].shown(3), books[1].shown(3)), (1.0, 1.0));
     fill(&books[1]);
     assert_eq!((books[0].shown(1), books[1].shown(1)), (7.0, 7.0));

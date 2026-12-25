@@ -196,7 +196,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::CopyObjects { .. }
         | Operation::TakeMarkedCopy { .. } => true,
         // These change the workbook in ways a second run would not repeat exactly.
-        Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } | Operation::RunMacro { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
+        Operation::EnableFileMacros { .. } | Operation::SetWorkbookMacros { .. } | Operation::RunMacro { .. } | Operation::PressMacroKey { .. } | Operation::ControlInput { .. } | Operation::UseObject { .. } | Operation::Protect { .. } | Operation::Unprotect { .. } | Operation::ChangeEditRange { .. } | Operation::UnlockRange { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
         // These leave the workbook as it is.
         Operation::SetMacroSecurity(_)
         | Operation::SetWindowsCompatibility { .. }
@@ -418,6 +418,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::SetWindowsCompatibility { .. } => "Windows compatibility",
         Operation::SwitchWorkbook { .. } => "Switch Windows",
         Operation::RunMacro { .. } => "Macro run",
+        Operation::PressMacroKey { .. } => "Macro",
         Operation::ControlInput { .. } | Operation::UseObject { .. } => "Control",
         Operation::RestoreCheckpoint { .. } => "Restore workbook",
         Operation::Propose(_) => "Proposal",

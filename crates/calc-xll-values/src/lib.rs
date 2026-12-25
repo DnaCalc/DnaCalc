@@ -2,6 +2,7 @@
 //! the published numbers, registration type strings and the conversions both add-in hosts apply. The native
 //! host (`calc-xll-host`) and the page's host (`calc-xll-page`) use the same ones.
 
+mod commands;
 mod information;
 mod numbers;
 mod registration;
@@ -10,6 +11,7 @@ mod signature;
 mod values;
 mod workbook;
 
+pub use commands::command_name;
 pub use information::{INFORMATION, information, is_information, too_many_arguments};
 pub use numbers::*;
 pub use registration::{RegistrationDocs, registration_docs};

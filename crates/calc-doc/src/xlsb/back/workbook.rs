@@ -557,7 +557,7 @@ fn tidy(mut node: Node) -> Node {
             ("autoFilterDateGrouping", "1"),
         ],
         "calcPr" => &[
-            ("calcMode", "auto"), ("fullCalcOnLoad", "0"), ("refMode", "A1"), ("iterate", "0"), ("iterateCount", "100"),
+            ("calcId", "0"), ("calcMode", "auto"), ("fullCalcOnLoad", "0"), ("refMode", "A1"), ("iterate", "0"), ("iterateCount", "100"),
             ("iterateDelta", "0.001"), ("fullPrecision", "1"), ("calcCompleted", "1"), ("calcOnSave", "1"), ("concurrentCalc", "1"),
             ("forceFullCalc", "0"),
         ],

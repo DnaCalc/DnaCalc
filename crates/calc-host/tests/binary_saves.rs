@@ -103,12 +103,13 @@ fn same_as_xml(name: &str, change: &dyn Fn(&mut HostSession)) {
 fn same(name: &str, file: &str, bytes: &[u8], change: &dyn Fn(&mut HostSession)) -> Vec<u8> {
     let mut book = open(bytes);
     change(&mut book);
-    let xml = open(&save(&mut book, SaveFormat::Xml).unwrap());
+    let xml = save(&mut book, SaveFormat::Xml).unwrap();
     let binary = save(&mut book, SaveFormat::Xlsb).unwrap_or_else(|why| panic!("{name} in {file}: {why}"));
     if let Ok(folder) = std::env::var("BINARY_SAVES") {
         std::fs::write(format!("{folder}/{file}-{name}.xlsb"), &binary).unwrap();
+        std::fs::write(format!("{folder}/{file}-{name}.xlsx"), &xml).unwrap();
     }
-    let (wanted, written) = (told(&xml), told(&open(&binary)));
+    let (wanted, written) = (told(&open(&xml)), told(&open(&binary)));
     for (wanted, written) in wanted.iter().zip(&written) {
         assert_eq!(written, wanted, "{name} in {file}");
     }
@@ -591,18 +592,32 @@ fn changes_in_other_files() {
             })))
         }),
     ];
-    for path in paths.iter().skip(own).step_by(of) {
+    // `XLSB_EACH=n` tries n of the changes on each file, other ones on the next file.
+    let each = std::env::var("XLSB_EACH").map_or(changes.len(), |each| each.parse().unwrap());
+    for (at, path) in paths.iter().enumerate().skip(own).step_by(of) {
         let bytes = std::fs::read(path).unwrap();
         let file: String = path.file_name().unwrap().to_string_lossy().chars().take(8).collect();
-        for (name, change) in &changes {
+        for (name, change) in changes.iter().cycle().skip(at / of * each % changes.len()).take(each) {
+            let times = std::cell::RefCell::new(vec![std::time::Instant::now()]);
+            let step = || times.borrow_mut().push(std::time::Instant::now());
             let tried = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
                 let source = Arc::new(MemorySource::new(bytes.clone()));
-                let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default())
+                // Without calculating: some of these workbooks calculate for minutes.
+                let options = HostOptions {
+                    calc_mode: Some(calc_doc::CalcMode::Manual),
+                    calculate_before_save: Some(false),
+                    ..HostOptions::default()
+                };
+                let mut book = HostSession::open(source, &OpenPolicy::default(), options)
                     .map_err(|error| format!("not opened: {error:?}"))?;
+                step();
                 let sheet = book.host().sheets()[0].id();
                 change(&mut book, sheet)?;
+                step();
                 let xml = save(&mut book, SaveFormat::Xml);
+                step();
                 let binary = save(&mut book, SaveFormat::Xlsb)?;
+                step();
                 let xml = match xml {
                     Ok(xml) => xml,
                     Err(why) if why.contains("only kept in an .xlsb file") => {
@@ -627,7 +642,9 @@ fn changes_in_other_files() {
                 Ok(Err(why)) => why,
                 Err(_) => "PANIC".to_owned(),
             };
-            println!("{file}\t{name}\t{}", told.replace(['\n', '\t'], " "));
+            // Opening, the change, the save as .xlsx and the one as .xlsb, in ms.
+            let times: Vec<_> = times.borrow().windows(2).map(|pair| (pair[1] - pair[0]).as_millis()).collect();
+            println!("{file}\t{name}\t{}\t{times:?}", told.replace(['\n', '\t'], " "));
         }
     }
 }

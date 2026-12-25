@@ -702,6 +702,10 @@ pub struct WorkbookSummary {
     /// What tables do by themselves after an entry. New in 1.75.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_typing: Option<TableTyping>,
+    /// The keys that macros and add-ins have taken (`Application.OnKey`, `xlcOnKey`), in Excel's spelling: `^+k` is
+    /// Ctrl+Shift+K. New in 1.82.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub macro_keys: Vec<String>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -2084,7 +2088,7 @@ pub enum ModelChange {
     /// Show or hide the items under the PivotTable label at `at`. New in 1.40.
     ExpandPivotItem { at: Key, expand: bool },
     /// Move, keep or hide the item whose label `at` is, or expand or collapse its whole field. Keep and Hide take the
-    /// labels in `areas`. New in 1.82.
+    /// labels in `areas`. New in 1.83.
     ChangePivotItems { at: Key, areas: Vec<Area>, change: crate::PivotItemEdit },
     /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
     /// rows or columns, and show its items under that label only. New in 1.40.
@@ -3106,6 +3110,8 @@ pub enum Operation {
     /// without Windows ([`crate::FileMacros::windows_compatibility`]). It gives no right. New in 1.78.
     SetWindowsCompatibility { workbook: WorkbookId, on: bool },
     RunMacro { approval: u64 },
+    /// The person pressed one of [`WorkbookSummary::macro_keys`]: run its macro when the workbook is ready. New in 1.82.
+    PressMacroKey { key: String },
     /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.80.
     SwitchWorkbook { to: WorkbookId },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.

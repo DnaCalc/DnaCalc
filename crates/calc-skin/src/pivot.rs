@@ -214,12 +214,12 @@ pub struct PivotCell {
     /// What Sort orders from here, or nothing where it cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<PivotCellSort>,
-    /// The item whose row or column label it shows. New in 1.82.
+    /// The item whose row or column label it shows. New in 1.83.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<PivotCellItem>,
 }
 
-/// An item of a row or column field, for the right-click menu of its label. New in 1.82.
+/// An item of a row or column field, for the right-click menu of its label. New in 1.83.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotCellItem {
     pub name: String,
@@ -237,7 +237,7 @@ pub struct PivotCellItem {
     pub filtered: bool,
 }
 
-/// Where an item goes among those of its field that the PivotTable shows. New in 1.82.
+/// Where an item goes among those of its field that the PivotTable shows. New in 1.83.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PivotItemMove {
@@ -249,7 +249,7 @@ pub enum PivotItemMove {
     End,
 }
 
-/// A change of the items of one row or column field, from the label of one of them. New in 1.82.
+/// A change of the items of one row or column field, from the label of one of them. New in 1.83.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PivotItemEdit {

@@ -36,7 +36,9 @@ mod app_members;
 mod application;
 pub use application::qualified_address;
 pub use scheduled::seconds_until;
-mod books;
+pub(crate) mod books;
+mod registered_macros;
+pub use registered_macros::AddinCommands;
 mod scheduled;
 pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
@@ -2995,6 +2997,9 @@ impl calc_func::CellReader for SessionCells<'_> {
 }
 
 impl crate::runtime::BookHandle for WorkbookAutomation {
+    fn into_automation(self: Rc<Self>) -> Option<Rc<WorkbookAutomation>> {
+        Some(self)
+    }
     fn book_identity(&self) -> Result<u64, AutoError> {
         self.workbook_identity()
     }
