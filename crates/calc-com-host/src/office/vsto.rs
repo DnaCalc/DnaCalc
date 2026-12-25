@@ -98,53 +98,61 @@ impl IDispatch_Impl for Loaded_Impl {
     }
 }
 
-/// What Microsoft's loader answers for the interfaces we ask it for, once it has loaded an installed add-in.
+/// What Microsoft's loader answers for the interfaces we ask it for, once an installed add-in is connected as the program connects it.
 #[cfg(test)]
 #[test]
 #[ignore = "needs the key name of an installed VSTO add-in for Excel in VSTO_ADDIN, and Microsoft's VSTO runtime"]
 fn what_the_installed_runtime_offers() {
     let _apartment = crate::tests::Apartment::new();
     let named = std::env::var("VSTO_ADDIN").expect("VSTO_ADDIN");
-    let found = registered_addins(true).unwrap().into_iter().find(|addin| addin.progid.eq_ignore_ascii_case(&named)).unwrap();
     let projection = crate::Projection::new(0, Rc::new(crate::NoWorksheetAddins)).unwrap();
-    let application = projection.application().unwrap();
-    let loader: IManagedAddin = unsafe { CoCreateInstance(&LOADER, None, CLSCTX_INPROC_SERVER) }.unwrap();
+    projection.set_registered_com_addins(true).unwrap();
+    projection.com_addins().unwrap();
+    println!("connected {:?}", projection.connect_com_addin(&named, true));
+    let office = &projection.state.office;
+    let node = office.children(&office.addins().unwrap()).into_iter().find(|node| {
+        node.addin.borrow().as_ref().is_some_and(|data| data.progid.eq_ignore_ascii_case(&named))
+    });
+    let data = node.unwrap().addin.borrow().clone().unwrap();
+    let loader = data.loader.borrow().clone().expect("the loader");
+    let interfaces = [
+        ("null", GUID::zeroed()),
+        ("IUnknown", IUnknown::IID),
+        ("IDispatch", IDispatch::IID),
+        ("IServiceProvider", IServiceProvider::IID),
+        ("IDTExtensibility2", IDTExtensibility2::IID),
+        ("IRibbonExtensibility", IRibbonExtensibility::IID),
+        ("ICustomTaskPaneConsumer", crate::interfaces::ICustomTaskPaneConsumer::IID),
+    ];
     let ask = |when: &str| {
-        for (name, iid) in [
-            ("IServiceProvider", IServiceProvider::IID),
-            ("IDispatch", IDispatch::IID),
-            ("IDTExtensibility2", IDTExtensibility2::IID),
-            ("IRibbonExtensibility", IRibbonExtensibility::IID),
-            ("ICustomTaskPaneConsumer", crate::interfaces::ICustomTaskPaneConsumer::IID),
-        ] {
+        for (name, iid) in &interfaces {
             let mut itself = ptr::null_mut();
-            let answer = unsafe { loader.query(&iid, &mut itself) };
-            let mut lines = format!("{when} {name}: itself {:#010x}", answer.0);
+            println!("{when} {name}: itself {:#010x}", unsafe { loader.query(iid, &mut itself) }.0);
             if !itself.is_null() {
                 drop(unsafe { IUnknown::from_raw(itself) });
             }
-            if let Ok(services) = loader.cast::<IServiceProvider>() {
-                for (as_what, wanted) in [("same", iid), ("IUnknown", IUnknown::IID), ("IDispatch", IDispatch::IID)] {
-                    let mut service = ptr::null_mut();
-                    let answer = unsafe { (Interface::vtable(&services).QueryService)(services.as_raw(), &iid, &wanted, &mut service) };
-                    lines += &format!(", service as {as_what} {:#010x}", answer.0);
-                    if !service.is_null() {
-                        drop(unsafe { IUnknown::from_raw(service) });
-                    }
+        }
+        let services: IServiceProvider = loader.cast().unwrap();
+        for (service, sid) in &interfaces {
+            let mut line = format!("{when} service {service}:");
+            for (wanted, iid) in &interfaces[1..] {
+                let mut found = ptr::null_mut();
+                let answer = unsafe { (Interface::vtable(&services).QueryService)(services.as_raw(), sid, iid, &mut found) };
+                line += &format!(" {wanted} {:#010x}", answer.0);
+                if !found.is_null() {
+                    let found = unsafe { IUnknown::from_raw(found) };
+                    let ribbon = found.cast::<IRibbonExtensibility>().is_ok();
+                    line += if ribbon { " (has a ribbon)" } else { " (has no ribbon)" };
                 }
             }
-            println!("{lines}");
+            println!("{line}");
         }
     };
-    ask("before");
-    println!("Load {:?}", unsafe { loader.Load(BSTR::from(found.manifest.unwrap()).as_ptr(), application.as_raw()) });
-    ask("after");
-    let events: IDTExtensibility2 = loader.cast().unwrap();
-    let mut custom = unsafe { SafeArrayCreateVector(VT_VARIANT, 0, 0) };
-    println!("OnConnection {:?}", unsafe { events.OnConnection(application.as_raw(), 1, ptr::null_mut(), &mut custom) });
     ask("connected");
-    println!("OnStartupComplete {:?}", unsafe { events.OnStartupComplete(&mut custom) });
-    ask("started");
-    println!("OnDisconnection {:?}", unsafe { events.OnDisconnection(1, &mut custom) });
-    println!("Unload {:?}", unsafe { loader.Unload() });
+    if let Ok(events) = loader.cast::<IDTExtensibility2>() {
+        let mut custom = unsafe { SafeArrayCreateVector(VT_VARIANT, 0, 0) };
+        println!("OnStartupComplete {:?}", unsafe { events.OnStartupComplete(&mut custom) });
+        ask("started");
+    }
+    println!("disconnected {:?}", projection.connect_com_addin(&named, false));
 }
