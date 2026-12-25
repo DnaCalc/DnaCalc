@@ -116,19 +116,16 @@ impl WorkbookAutomation {
     fn merged_sets(
         &self,
         target: &ObjectRef,
-        call: &Call<'_>,
     ) -> Result<(Vec<GridArea>, Vec<GridArea>), AutoError> {
         let mut out = None;
-        self.with_range(target, |access, _, range, _| {
-            let Access::Session(session, _) = access else {
-                return Err(AutoError::not_modelled(
-                    format!("{} inside a worksheet invocation", call.label()),
-                    OWNER,
-                ));
-            };
+        self.with_range(target, |access, meta, range, _| {
             let areas = range.areas().to_vec();
             let sheet = areas.first().ok_or_else(format_error)?.sheet();
-            out = Some((areas, session.host().merged_areas(sheet)));
+            let merges = match access {
+                Access::Session(session, _) => session.host().merged_areas(sheet),
+                Access::Invocation(_) => meta.formats.merged_areas(&meta.model, sheet),
+            };
+            out = Some((areas, merges));
             Ok(AutoValue::Empty)
         })?;
         out.ok_or_else(format_error)
@@ -136,7 +133,7 @@ impl WorkbookAutomation {
 
     fn range_merge_cells(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
-        let (areas, merges) = self.merged_sets(target, call)?;
+        let (areas, merges) = self.merged_sets(target)?;
         let total: u64 = areas.iter().map(cells).sum();
         let merged: u64 = areas
             .iter()
@@ -151,7 +148,7 @@ impl WorkbookAutomation {
 
     fn range_merge_area(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         format_arity(call, 0)?;
-        let (areas, merges) = self.merged_sets(target, call)?;
+        let (areas, merges) = self.merged_sets(target)?;
         // The ww28 Excel probe returned 1004 for both multi-cell and multi-area inputs.
         let at = match areas.as_slice() {
             [area] if area.first() == area.last() => *area,

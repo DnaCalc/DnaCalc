@@ -120,3 +120,5 @@ ActiveWorkbook.Styles.Add "Mine": ActiveWorkbook.Styles("Mine").Font.Bold = True
 Range("A1").Value = DateSerial(2020, 2, 3): r = Range("A1").NumberFormat
 # numberformatlocal | 0.00
 Range("A1").NumberFormatLocal = "0.00": r = Range("A1").NumberFormatLocal
+# merge_in_a_cell | True/$G$2:$H$4/3 False/$G$1/1
+Range("G2:H4").Merge: Range("A9").Formula = "=Merged(H3)": Range("A10").Formula = "=Merged(G1)": r = Range("A9").Value & " " & Range("A10").Value

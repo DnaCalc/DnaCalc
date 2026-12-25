@@ -7,6 +7,7 @@ use crate::error::PartReadError;
 use crate::opc::Package;
 use crate::xml::{XmlElement, XmlError, XmlEvent};
 use std::fmt;
+use std::sync::Arc;
 
 /// The type of a custom property, from the element that holds its value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +107,22 @@ impl LoadedWorkbook {
     /// The document properties the opened file states.
     pub fn document_properties(&self) -> Result<DocumentProperties, PropertiesError> {
         document_properties(&self.package)
+    }
+
+    /// The opened file's document properties for a reader that outlives the borrow; nothing is read until it asks.
+    pub fn document_properties_later(&self) -> PropertiesOfFile {
+        PropertiesOfFile(self.package.clone())
+    }
+}
+
+/// See [`LoadedWorkbook::document_properties_later`].
+#[derive(Clone, Debug)]
+pub struct PropertiesOfFile(Arc<Package>);
+
+impl PropertiesOfFile {
+    /// The document properties the opened file states.
+    pub fn read(&self) -> Result<DocumentProperties, PropertiesError> {
+        document_properties(&self.0)
     }
 }
 

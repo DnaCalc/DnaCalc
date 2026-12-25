@@ -156,6 +156,22 @@ impl SheetViewOverride {
 /// The version of the calculation engine DNA Calc follows, as a file's `calcId` says it (Excel 16.0.20527).
 pub(crate) const CALCULATION_ENGINE: u32 = 191029;
 
+/// The document properties as they are when read: those set since opening, or the file's.
+#[derive(Clone, Debug)]
+pub(crate) enum LaterProperties {
+    Set(std::sync::Arc<calc_doc::DocumentProperties>),
+    File(calc_doc::PropertiesOfFile),
+}
+
+impl LaterProperties {
+    pub(crate) fn read(&self) -> Result<calc_doc::DocumentProperties, calc_doc::PropertiesError> {
+        match self {
+            Self::Set(properties) => Ok((**properties).clone()),
+            Self::File(file) => file.read(),
+        }
+    }
+}
+
 /// One open workbook: the workbook calc-doc loaded from a package (which keeps the package for a
 /// later save), the current authored revision of its model, and the engine state at that
 /// revision. The host is the one owner that changes either: [`crate::dispatch`] commits an edit
@@ -1927,6 +1943,12 @@ impl HostState {
     /// The document properties: those set since opening, else the file's.
     pub fn document_properties(&self) -> Result<calc_doc::DocumentProperties, calc_doc::PropertiesError> {
         self.document_properties.as_deref().map_or_else(|| self.loaded.document_properties(), |set| Ok(set.clone()))
+    }
+
+    /// [`Self::document_properties`] for a worksheet function, which has no session to read them from.
+    pub(crate) fn document_properties_later(&self) -> LaterProperties {
+        self.document_properties.clone()
+            .map_or_else(|| LaterProperties::File(self.loaded.document_properties_later()), LaterProperties::Set)
     }
 
     pub(crate) fn set_display_objects(&mut self, display: calc_doc::DisplayObjects) {
