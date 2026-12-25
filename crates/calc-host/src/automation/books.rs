@@ -1358,8 +1358,14 @@ impl WorkbookAutomation {
         runtime.tell_switched(before, told);
         Ok(reply)
     }
-    /// `Workbook.Close` of the workbook the call comes from: it is the one running, so it stays open.
-    fn workbook_close_own(&self, target: &ObjectRef, _call: &Call<'_>) -> Reply {
+    /// `Workbook.Close` of the workbook the call comes from: for a macro it is the one running, so it stays open.
+    fn workbook_close_own(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if self.program_files().is_some() && !self.is_lent() {
+            let own = self.metadata()?.workbook;
+            if let Some(book) = self.open_books()?.into_iter().find(|book| book.id == own) {
+                return self.close_book(&book, call);
+            }
+        }
         self.with_target(target, |_, _| {
             Err(AutoError::not_modelled(
                 "Workbook.Close of the workbook whose macro is running",
@@ -1523,6 +1529,12 @@ impl WorkbookAutomation {
                 "IsAddin" if call.member.invoke == InvokeKind::Put => return Some(self.put_is_addin(id, call)),
                 "IsAddin" => Some(AutoValue::Bool(book.is_addin)),
                 "Close" => return Some(self.close_book(&book, call)),
+                "Save" | "SaveAs" | "SaveCopyAs" => {
+                    if let Some(files) = self.program_files() {
+                        return Some(self.foreign_file(files, &book, call));
+                    }
+                    None
+                }
                 _ => None,
             };
             if let Some(value) = identity {
@@ -1602,7 +1614,17 @@ impl WorkbookAutomation {
             } else {
                 Ok(filename.unwrap_or(&book.full_name))
             };
-            runner.close_saving(destination, file_backed)?
+            match self.program_files() {
+                Some(files) => {
+                    let destination = destination?;
+                    let closed = runner.close()?;
+                    if closed {
+                        self.save_closing(files, book, destination, file_backed, call)?;
+                    }
+                    closed
+                }
+                None => runner.close_saving(destination, file_backed)?,
+            }
         } else {
             // Without SaveChanges Excel asks about unsaved changes; DNA Calc's macro host never asks, so the
             // changes are dropped (as with DisplayAlerts off).
@@ -1630,6 +1652,20 @@ impl WorkbookAutomation {
             self.unregister(book.id);
         }
         Ok(AutoValue::Empty)
+    }
+    /// Writes a workbook that closes to `destination`, unless that is its own file and nothing changed.
+    fn save_closing(
+        &self, files: &dyn super::WorkbookFiles, book: &Listed, destination: &str, file_backed: bool, call: &Call<'_>,
+    ) -> Result<(), AutoError> {
+        let own = file_backed && destination.eq_ignore_ascii_case(&book.full_name);
+        let session = self.runtime().session_of(book.id).ok_or(AutoError::Disconnected)?;
+        if own && session.try_borrow().map_err(|_| busy())?.is_saved() {
+            return Ok(());
+        }
+        let (name, args) = if own { ("Save", vec![]) } else { ("SaveAs", vec![AutoValue::text(destination)]) };
+        let member = Descriptor::get().member(call.interface, name, InvokeKind::Method)
+            .ok_or_else(|| AutoError::excel(438, "Object doesn't support this property or method"))?;
+        self.foreign_file(files, book, &Call { interface: call.interface, member, args, lcid: call.lcid }).map(drop)
     }
     fn on_undo(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 2 {

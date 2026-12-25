@@ -123,7 +123,41 @@ impl calc_object_model::profile::ApplicationHost for DesktopAutomationHost {
         })
     }
 }
+/// The files of this computer, for an add-in's own code and for programs that reach DNA Calc over COM: both run with the
+/// person's rights already.
+struct ComputerFiles;
+
+impl calc_host::automation::WorkbookFiles for ComputerFiles {
+    fn full_path(&self, path: &str) -> String {
+        std::path::absolute(path).map_or_else(|_| path.to_owned(), |full| full.display().to_string())
+    }
+    fn exists(&self, path: &str) -> bool {
+        std::path::Path::new(path).exists()
+    }
+    fn read(&self, path: &str) -> Option<Result<Vec<u8>, calc_object_model::AutoError>> {
+        Some(std::fs::read(path).map_err(|why| {
+            let text = match why.kind() {
+                std::io::ErrorKind::NotFound => {
+                    format!("Sorry, we couldn't find {path}. Is it possible it was moved, renamed or deleted?")
+                }
+                _ => format!("Cannot read {path}: {why}"),
+            };
+            calc_object_model::AutoError::excel(1004, text)
+        }))
+    }
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), calc_object_model::AutoError> {
+        std::fs::write(path, bytes)
+            .map_err(|why| calc_object_model::AutoError::excel(1004, format!("Cannot write {path}: {why}")))
+    }
+    fn of_program(&self) -> bool {
+        true
+    }
+}
+
 impl calc_host::automation::AutomationHost for DesktopAutomationHost {
+    fn workbook_files(&self) -> Option<&dyn calc_host::automation::WorkbookFiles> {
+        Some(&ComputerFiles)
+    }
     fn with_invocation(
         &self,
         call: &mut dyn FnMut(
@@ -324,6 +358,86 @@ mod tests {
         host.set_events_enabled(false);
         assert!(!replacement.workbook_events_enabled());
         assert!(!events.get());
+    }
+
+    /// An add-in or another program opens, saves and closes workbooks: the one on show, others, and one that another
+    /// object model answers for, as after the window went to it.
+    #[test]
+    fn a_program_opens_saves_and_closes_workbooks() {
+        use calc_host::automation::{HostRuntime, WorkbookAutomation};
+        use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef};
+        type Reply = Result<AutoValue, AutoError>;
+        let application = calc_com_host::Projection::new(1, Rc::new(calc_xll_host::XllHost::new(1))).unwrap();
+        let runtime = HostRuntime::thread_default();
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: calc_host_vba::MACRO_STEPS, backend: None, loader: None, saver: None, grant: None,
+            context: Default::default(),
+        });
+        let model_of = |session: &Rc<RefCell<calc_host::HostSession>>, workbook: u64| {
+            let events = session.borrow().workbook_events_switch();
+            let model = WorkbookAutomation::with_runtime(Rc::new(DesktopAutomationHost {
+                application: application.application_host(),
+                native: std::rc::Weak::new(),
+                session: SessionAccess::Session(Rc::downgrade(session)),
+                events: RefCell::new(events),
+            }), &runtime);
+            let held = session.borrow();
+            model.context_changed_from_host_in(held.host(), held.file_full_name(), Some(workbook));
+            model
+        };
+        fn call(model: &WorkbookAutomation, on: &ObjectRef, name: &str, kind: InvokeKind, args: Vec<AutoValue>) -> Reply {
+            let member = Descriptor::get().member(on.interface, name, kind).unwrap();
+            model.invoke(on, &Call { interface: on.interface, member, args, lcid: 0 })
+        }
+        fn object(reply: Reply) -> ObjectRef {
+            match reply {
+                Ok(AutoValue::Object(object)) => object,
+                other => panic!("{other:?}"),
+            }
+        }
+        use InvokeKind::{Get, Method, Put};
+        let folder = std::env::temp_dir().join(format!("dna-calc-program-files-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = |name: &str| AutoValue::text(&folder.join(name).display().to_string());
+
+        let first = blank();
+        let first_id = runtime.adopt(first.clone());
+        let model = model_of(&first, first_id);
+        let books = object(call(&model, &model.application(), "Workbooks", Get, vec![]));
+        let made = object(call(&model, &books, "Add", Method, vec![]));
+        let write = |model: &WorkbookAutomation, value: f64| {
+            let cell = object(call(model, &model.application(), "Range", Get, vec![AutoValue::text("B2")]));
+            call(model, &cell, "Value2", Put, vec![AutoValue::R8(value)]).unwrap();
+        };
+        let read = |model: &WorkbookAutomation| {
+            let cell = object(call(model, &model.application(), "Range", Get, vec![AutoValue::text("B2")]));
+            call(model, &cell, "Value2", Get, vec![]).unwrap()
+        };
+        write(&model, 5.0);
+        call(&model, &made, "SaveAs", Method, vec![file("one.xlsx")]).unwrap();
+        assert_eq!(call(&model, &made, "Name", Get, vec![]).unwrap(), AutoValue::text("one.xlsx"));
+        call(&model, &made, "Close", Method, vec![AutoValue::Bool(false)]).unwrap();
+
+        let opened = object(call(&model, &books, "Open", Method, vec![file("one.xlsx")]));
+        assert_eq!(read(&model), AutoValue::R8(5.0));
+        write(&model, 6.0);
+        call(&model, &opened, "Close", Method, vec![AutoValue::Bool(true)]).unwrap();
+
+        // The window went to the workbook: its own object model answers.
+        let opened = object(call(&model, &books, "Open", Method, vec![file("one.xlsx")]));
+        let shown = runtime.active_workbook().unwrap();
+        let on_show = model_of(&runtime.session_of(shown).unwrap(), shown);
+        assert_eq!(read(&on_show), AutoValue::R8(6.0));
+        write(&on_show, 7.0);
+        call(&on_show, &opened, "Close", Method, vec![AutoValue::Bool(true), file("two.xlsx")]).unwrap();
+        assert_eq!(call(&on_show, &books, "Count", Get, vec![]).unwrap(), AutoValue::I4(1));
+        let opened = object(call(&on_show, &books, "Open", Method, vec![file("two.xlsx")]));
+        assert_eq!(read(&on_show), AutoValue::R8(7.0));
+        call(&on_show, &opened, "Close", Method, vec![AutoValue::Bool(false)]).unwrap();
+
+        let gone = call(&model, &books, "Open", Method, vec![file("none.xlsx")]);
+        assert!(matches!(&gone, Err(why) if why.description().contains("couldn't find")), "{gone:?}");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// Native-only: drives the page's session route (the session lent mutably by
