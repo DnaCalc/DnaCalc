@@ -40,7 +40,15 @@ calcvba-bind = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "23401755
 calcvba-engine = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "234017553dd312421b185315f38c3b2a35aed4df" }
 calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "234017553dd312421b185315f38c3b2a35aed4df", default-features = false, features = ["jit"] }
 
+[build-dependencies]
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "cd7c501643c4b264986413ad6ade4ff1d40ade93", default-features = false, optional = true }
+calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "234017553dd312421b185315f38c3b2a35aed4df", default-features = false, features = ["jit"], optional = true }
+calcvba-symbol = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "234017553dd312421b185315f38c3b2a35aed4df", optional = true }
+
 [features]
+# The JIT's code of the forms library, made by this crate's build and put into the program, so that the first form of a
+# session does not wait for the compiler. 14 MB; for an application that people start.
+forms-code = ["dep:calcforms-calcvba-adapter", "dep:calcvba-host", "dep:calcvba-symbol"]
 # The JIT in a wasm-bindgen program, which is then linked with `--growable-table` and
 # `--export=__stack_pointer`. It adds 1.2 MB to the compressed download.
 browser-jit = ["calcvba-host/bindgen-host"]
