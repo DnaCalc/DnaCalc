@@ -246,7 +246,7 @@ fn board(part: PartContext) -> impl IntoView {
         groups
     });
     view! {
-        <section class="dna-board" data-dnacalc="board" aria-label=part.label>
+        <section class="dna-board" data-dnacalc="board" aria-label=part.label tabindex="-1">
             {move || match (tables.get(), shown.get()) {
                 (Some(tables), _) if tables.is_empty() => view! {
                     <p class="dna-board-note" role="status">

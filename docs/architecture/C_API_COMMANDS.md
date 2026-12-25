@@ -1,7 +1,22 @@
 # Excel C API command inventory
 
-The Microsoft Excel 2013 XLL SDK header defines 403 `xlc*` commands. DNA Calc serves one,
-`xlcMessage`, and refuses the other 402. The assignment to object-model owners records where
+The Microsoft Excel 2013 XLL SDK header defines 403 `xlc*` commands. An add-in's macro can run
+these 27 in DNA Calc (dc-17spk.17), and gets status 2 (`xlretInvXlfn`) for the others:
+
+- cells: `xlcFormula`, `xlcFormulaArray`, `xlcClear`, `xlcInsert`, `xlcEditDelete`, `xlcCopy`, `xlcCut`, `xlcPaste`,
+  `xlcPasteSpecial`, `xlcCancelCopy`;
+- selection: `xlcSelect`, `xlcSelectSpecial`, `xlcFormulaGoto`, `xlcWorkbookSelect`, `xlcWorkbookActivate`;
+- sheets and names: `xlcWorkbookInsert` (a worksheet), `xlcWorkbookName`, `xlcDefineName`, `xlcDeleteName`;
+- format: `xlcFormatNumber`, `xlcColumnWidth`, `xlcRowHeight`;
+- calculation: `xlcCalculateNow`, `xlcCalculateDocument`, `xlcOptionsCalculation` (its first four operands);
+- program: `xlcEcho`, `xlcMessage` (not in a page).
+
+`xlcAlert` works where the program can show a message box: the desktop app on Linux. It is refused in the app on
+Windows, the command line and a page. `xlcSave`, `xlcRun`, `xlcFormulaFill` and `xlcSetPrintArea` are written and closed
+until Excel's answers are known. The answers behind the others are in `crates/calc-host/tests/fixtures/information`.
+
+The inventory below was made before these commands were there: its column of outcomes covers calls outside a macro, where
+DNA Calc serves one, `xlcMessage`, and refuses the other 402. The assignment to object-model owners records where
 each operation belongs in the [shared model](OBJECT_MODEL.md). Several commands act on the
 active sheet, selection, chart or window. Charts and drawing objects are listed as worksheet
 subgroups. The owner assignments are architectural judgments.

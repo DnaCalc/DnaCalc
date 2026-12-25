@@ -311,7 +311,7 @@ fn a_marked_file_and_one_that_ended_the_program_wait_for_the_person() {
     program.browse(&file, MacroSecurity::Off);
     let held = program.only();
     assert_eq!(held.state, AddinState::Held);
-    assert!(held.approval.unwrap().contains("Mark of the Web"));
+    assert!(held.approval.unwrap().contains("coming from the internet"));
     program.ask(AddinCommand::Load { id: held.id.clone(), approved: true }, MacroSecurity::Off).unwrap();
     assert_eq!(program.only().state, AddinState::Loaded);
     drop(program);

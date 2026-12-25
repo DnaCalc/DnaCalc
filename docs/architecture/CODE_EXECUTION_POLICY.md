@@ -17,7 +17,7 @@ Each workbook and each add-in has a level of its own, which the person chooses i
 
 1. A run pinned with `--macros off|guarded|unguarded`, `--trust-macros` or `DNACALC_TRUST_ALL_MACROS=1` has that level
    for everything in it.
-2. The person's own choice for the file: the bar above the cells for a workbook, the Add-ins window for an add-in.
+2. The person's own choice for the file: the line above the cells and the Macro security window for a workbook, the Add-ins window for an add-in.
 3. The default, for what the person has not decided about. It is Off until they change it, and may be Unguarded, which
    the program warns about.
 
@@ -39,7 +39,7 @@ Each workbook and each add-in has a level of its own, which the person chooses i
 
 | Level | Meaning |
 |---|---|
-| **Off** | Code is held. The workbook opens and calculates without it; the bar offers the other levels. |
+| **Off** | Code is held. The workbook opens and calculates without it; a line above the cells offers Guarded, and the Macro security window all levels. |
 | **Guarded** | Code runs. Everything it can reach outside the calculation (files, network, processes, registry, other COM servers, native code) is reached only through the host, which decides, mediates and records each use. Was "Safe". |
 | **Unguarded** | Code runs with the person's full rights, as Excel's "Enable" does. Still audited. |
 

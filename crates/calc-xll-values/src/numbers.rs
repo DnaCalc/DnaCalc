@@ -68,6 +68,7 @@ pub const XLF_GET_OBJECT: i32 = 246;
 pub const XLF_GET_TOOLBAR: i32 = 258;
 pub const XLF_GET_TOOL: i32 = 259;
 pub const XLF_GET_WORKBOOK: i32 = 268;
+pub const XLF_FORMULA_CONVERT: i32 = 241;
 pub const XLF_GET_MOVIE: i32 = 335;
 pub const XLF_GET_PIVOT_TABLE: i32 = 339;
 pub const XLF_GET_PIVOT_FIELD: i32 = 340;

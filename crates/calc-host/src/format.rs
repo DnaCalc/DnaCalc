@@ -388,6 +388,9 @@ impl FormatPatch {
         }) {
             return Err("Use a number format of 1 to 255 characters".into());
         }
+        if self.number_format.as_ref().is_some_and(|code| calc_func::format_sections(code).len() > 4) {
+            return Err("Use a number format of at most four sections".into());
+        }
         if self.horizontal.as_deref().is_some_and(|s| {
             !matches!(
                 s,

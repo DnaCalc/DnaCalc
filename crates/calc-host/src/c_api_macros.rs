@@ -113,6 +113,33 @@ impl AddinWorkbook {
     pub fn new(model: Rc<WorkbookAutomation>, objects: Rc<AddinObjects>, panes: Option<Rc<AddinPanes>>) -> Self {
         Self { model, objects, panes }
     }
+
+    /// `ALERT` (message_text, type_num, help_ref): 1 asks with OK and Cancel, 2 informs and 3 warns. FALSE says Cancel.
+    /// From Microsoft's reference: Excel's own box waits for a person, so its answers were not asked for (dc-17spk.17).
+    fn alert(&self, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
+        use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER};
+        let (text, kind) = match operands {
+            [text] => (text, None),
+            [text, kind] => (text, Some(kind).filter(|kind| !kind.is_missing())),
+            [_, _, _] => return Err((INVALID_FUNCTION, "dc-17spk.17: ALERT with a help topic is not modelled".into())),
+            _ => return Err((INVALID_COUNT, "ALERT takes one to three operands".into())),
+        };
+        let text = match (text.as_text(), text.as_number()) {
+            (Some(text), _) => text.to_string_lossy(),
+            (_, Some(number)) => number.to_string(),
+            _ => return Err((INVALID_OPER, "ALERT shows a text".into())),
+        };
+        // MsgBox's numbers: OK and Cancel with a question mark, and the marks for information and a warning.
+        let buttons = match kind.map_or(Some(2.0), CalcValue::as_number) {
+            Some(1.0) => 1 + 32,
+            Some(2.0) => 64,
+            Some(3.0) => 48,
+            _ => return Err((FAILED, "ALERT knows the types 1, 2 and 3".into())),
+        };
+        let pressed = self.objects.message(&text, "DNA Calc", buttons)
+            .ok_or_else(|| (INVALID_FUNCTION, "dc-17spk.17: ALERT needs a program with a window".to_owned()))?;
+        Ok(CalcValue::logical(pressed == 1))
+    }
 }
 
 impl MacroWorkbook for AddinWorkbook {
@@ -132,6 +159,9 @@ impl MacroWorkbook for AddinWorkbook {
         self.model.xl_set(destination, value).map_err(|why| why.description())
     }
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
+        if function == calc_xll_values::XL_COMMAND | 118 {
+            return self.alert(operands).map(Some);
+        }
         workbook_xlc(self.model.as_ref(), function, operands)
     }
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
@@ -165,7 +195,8 @@ impl MacroWorkbook for AddinWorkbook {
 pub fn workbook_xlc(model: &WorkbookAutomation, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
     use crate::c_api_commands::{command_for_callback, reference_operands};
     use calc_xll_values::{INVALID_OPER, XL_INTL, XL_PROMPT};
-    let places = command_for_callback((function & !(XL_INTL | XL_PROMPT)) as u32).map_or(&[][..], reference_operands);
+    let command = command_for_callback((function & !(XL_INTL | XL_PROMPT)) as u32);
+    let places = command.map_or(&[][..], reference_operands);
     let failed = |why: calc_object_model::AutoError| (INVALID_OPER, why.description());
     let operands = operands.iter().enumerate().map(|(place, operand)| {
         let Some(reference) = operand.as_reference() else { return Ok(operand.clone()) };
@@ -178,7 +209,11 @@ pub fn workbook_xlc(model: &WorkbookAutomation, function: i32, operands: &[CalcV
         let corner = |at: calc_value::CellKey| format!("R{}C{}", at.row(), at.column());
         let sheet = model.xl_sheet_name(area.sheet()).map_err(failed)?.replace('\'', "''");
         let name = format!("'{sheet}'!{}:{}", corner(area.first()), corner(area.last()));
-        let name = if area.cell_count() == 1 { name[..name.rfind(':').unwrap_or(name.len())].to_owned() } else { name };
+        let mut name = if area.cell_count() == 1 { name[..name.rfind(':').unwrap_or(name.len())].to_owned() } else { name };
+        // A name is given what it refers to as a formula; a text without the sign would be a constant.
+        if command.is_some_and(|command| command.xlm == "DEFINE.NAME") {
+            name.insert(0, '=');
+        }
         Ok(CalcValue::text(ExcelText::from_interop_assignment(&name)))
     }).collect::<Result<Vec<_>, _>>()?;
     measured_xlc(model, function, &operands)
@@ -205,11 +240,13 @@ pub fn measured_xlc(
     };
     let flags = function & (XL_INTL | XL_PROMPT);
     let command = command_for_callback((function & !flags) as u32).ok_or_else(unsupported)?;
-    // ww17 C2 and ww36 xlc9 observed these worksheet forms from registered macros.
+    // ww17 C2, ww36 xlc9 and tests/fixtures/information/commands.tsv observed these forms from registered macros.
     match (command.xlm, flags, operands) {
         (
-            "CALCULATE.DOCUMENT" | "CLEAR" | "ECHO" | "EDIT.DELETE" | "FORMULA" | "INSERT"
-            | "SELECT" | "WORKBOOK.INSERT",
+            "CALCULATE.DOCUMENT" | "CALCULATE.NOW" | "CANCEL.COPY" | "CLEAR" | "COLUMN.WIDTH" | "COPY" | "CUT" | "DEFINE.NAME"
+            | "DELETE.NAME" | "ECHO" | "EDIT.DELETE" | "FORMAT.NUMBER" | "FORMULA" | "FORMULA.ARRAY" | "FORMULA.GOTO"
+            | "INSERT" | "OPTIONS.CALCULATION" | "PASTE" | "PASTE.SPECIAL" | "ROW.HEIGHT" | "SELECT" | "SELECT.SPECIAL"
+            | "WORKBOOK.ACTIVATE" | "WORKBOOK.INSERT" | "WORKBOOK.NAME" | "WORKBOOK.SELECT",
             0,
             _,
         ) => {}

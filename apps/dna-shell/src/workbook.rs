@@ -25,6 +25,7 @@ pub mod bridge;
 mod document_chrome;
 mod file_page;
 mod host_desktop;
+mod landing;
 mod macros;
 mod proposals;
 mod sheet_rename;
@@ -1120,6 +1121,7 @@ pub fn workbook(
         }
         there
     });
+    landing::follow(session);
     let sheet_tab_menu = session.local::<sheet_tab_menu::SheetTabMenu>();
     // A draft that starts on the stage moves the caret into the editor; when it ends the keys
     // go back to the stage.
@@ -1282,9 +1284,6 @@ pub fn workbook(
                 {chrome.proposals.opener(session)}
                 {chrome.studio.banner(session)}
             </header>
-            {dna_kit::recovery::bar(session)}
-            {arrangement::bar(session)}
-            {suggestion::bar(session)}
             {document_chrome::bars(session, chrome.deck_folded, move || key_tip_deck(session, chrome, stage_node))}
             // A view document says what stands around it, and the shell's own commands are not part of that.
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()
@@ -1324,24 +1323,6 @@ pub fn workbook(
             {chrome.macros.mount(session)}
             {dna_kit::dialog::mount_prompts(session)}
             {dna_kit::dialog::mount_deletion(session)}
-            {move || {
-                let Live::Ready(history) = session.read(chrome.history) else { return None; };
-                let entry = history.body.undo.into_iter().next()
-                    .filter(|entry| matches!(entry.origin, Origin::Macro { .. }) && entry.reversibility != Reversibility::Reversible)?;
-                let name = entry.label;
-                let operation = Operation::RestoreCheckpoint {
-                    workbook: history.stamp.workbook, entry: entry.id,
-                };
-                Some(view! {
-                    <section class="dna-book-review" data-dnacalc="macro-checkpoint">
-                        <button type="button" disabled=move || session.mode().editing()
-                            on:click=move |_| {
-                                session.operate(operation.clone(), Some("Restored the workbook checkpoint".into()));
-                            }>{format!("Restore workbook before {name}")}</button>
-                        <p>"Restores the workbook, Calculation, EnableEvents and ScreenUpdating. VBA Static and module state and outside effects remain."</p>
-                    </section>
-                })
-            }}
             <div class="dna-book-bridge" class:dna-book-bridge-passive=move || {
                 let id = session.view();
                 bridge_parts.with(Vec::is_empty) || session.document().is_none()
@@ -1381,6 +1362,31 @@ pub fn workbook(
                         </span>
                     }),
                     _ => None,
+                }}
+            </div>
+            // What the window has to say or ask, one under the other above the sheet.
+            <div class="dna-book-notices">
+                {dna_kit::recovery::bar(session)}
+                {arrangement::bar(session)}
+                {suggestion::bar(session)}
+                {chrome.macros.message_bar(session)}
+                {move || {
+                    let Live::Ready(history) = session.read(chrome.history) else { return None; };
+                    let entry = history.body.undo.into_iter().next()
+                        .filter(|entry| matches!(entry.origin, Origin::Macro { .. }) && entry.reversibility != Reversibility::Reversible)?;
+                    let name = entry.label;
+                    let operation = Operation::RestoreCheckpoint {
+                        workbook: history.stamp.workbook, entry: entry.id,
+                    };
+                    Some(view! {
+                        <section class="dna-book-review" data-dnacalc="macro-checkpoint">
+                            <button type="button" disabled=move || session.mode().editing()
+                                on:click=move |_| {
+                                    session.operate(operation.clone(), Some("Restored the workbook checkpoint".into()));
+                                }>{format!("Restore workbook before {name}")}</button>
+                            <p>"Restores the workbook, Calculation, EnableEvents and ScreenUpdating. VBA Static and module state and outside effects remain."</p>
+                        </section>
+                    })
                 }}
             </div>
             <form class="dna-book-search" hidden=move || !chrome.search.get() on:submit=move |event| {

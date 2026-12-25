@@ -490,13 +490,7 @@
                 "unavailable": {"owner": "dc-xsjc1", "reason": "DNA Calc does not have this yet."}
               },
               {"id": "tools.macro.line-1", "kind": "separator"},
-              {
-                "id": "tools.macro.security",
-                "kind": "button",
-                "label": "Security…",
-                "mnemonic": "S",
-                "unavailable": {"owner": "dc-ketl7", "reason": "DNA Calc does not have this yet."}
-              },
+              {"id": "tools.macro.security", "kind": "button", "label": "Security…", "mnemonic": "S", "command": "macro.security"},
               {
                 "id": "tools.macro.visual-basic-editor",
                 "kind": "button",
