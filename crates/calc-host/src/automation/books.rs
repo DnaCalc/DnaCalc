@@ -22,7 +22,9 @@ pub trait BookRunner {
     /// `Application.Run` of `request` (an unqualified `Module.Name` or `Name`) in this workbook.
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply;
     /// [`run`](Self::run) for a caller that holds this workbook's session: an add-in's command.
-    fn run_on(&self, session: &mut crate::HostSession, name: &str, request: &str, arguments: &[AutoValue]) -> Reply;
+    fn run_on(&self, _: &mut crate::HostSession, _name: &str, _request: &str, _arguments: &[AutoValue]) -> Reply {
+        Err(super::busy())
+    }
     /// Invoke an application command in the workbook that registered its macro.
     fn run_registered_macro(&self, procedure: &str) -> Reply {
         self.run(procedure, procedure, &[])
