@@ -1,0 +1,29 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "fuzz": {
+    "property": "save"
+  },
+  "description": "one column has nothing to fill, so no data table is made beside it",
+  "case": "data-table-of-one-column",
+  "steps": [
+    [
+      "data-table",
+      "S!B3:B5",
+      null,
+      "S!F2"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "C3": "=SEQUENCE(2)"
+        }
+      }
+    ]
+  }
+}

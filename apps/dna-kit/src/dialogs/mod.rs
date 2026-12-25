@@ -5,6 +5,7 @@ pub mod advanced_filter;
 mod add_watch;
 pub mod alt_text;
 mod apply_names;
+pub mod autocorrect;
 pub mod axis_size;
 pub mod colors;
 mod cell_read;
@@ -129,6 +130,7 @@ pub const FAMILIES: &[&Family] = &[
     &zoom::FAMILY,
     &custom_lists::FAMILY,
     &processor::FAMILY,
+    &autocorrect::FAMILY,
     &customize_toolbar::FAMILY,
     &customize_ribbon::FAMILY,
     &sheet_tabs::MOVE_COPY_FAMILY,

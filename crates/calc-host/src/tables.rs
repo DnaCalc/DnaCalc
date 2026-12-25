@@ -228,6 +228,21 @@ fn header_names(
     }
     Ok(out)
 }
+/// What tables do by themselves after an entry: Excel's AutoCorrect Options, AutoFormat As You Type. Both are on until
+/// the person or a program turns them off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableTyping {
+    /// Take in the rows and columns that are typed or pasted beside a table (`AutoCorrect.AutoExpandListRange`).
+    pub grow: bool,
+    /// Give a whole column the formula entered in one of its cells (`AutoCorrect.AutoFillFormulasInLists`).
+    pub fill: bool,
+}
+impl Default for TableTyping {
+    fn default() -> Self {
+        Self { grow: true, fill: true }
+    }
+}
+
 /// What `held`, one entry for each column of a table, gives the columns that stood at `places` in it; nothing for a
 /// new column.
 fn replaced<T, U>(places: &[Option<usize>], held: &[T], entry: impl Fn(&T) -> Option<U>) -> Vec<Option<U>> {
@@ -788,6 +803,8 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         totals_labels: vec![None; columns.len()],
         column_formulas: vec![None; columns.len()],
         column_formats: vec![None; columns.len()],
+        column_ids: (1..=columns.len() as u32).collect(),
+        source: None,
         totals_formulas: vec![None; columns.len()],
         sorted: Vec::new(),
         insert_row: false,
@@ -800,6 +817,23 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         filter: Some(AutoFilter::new(area)),
         opaque: false,
         axis_opaque: false,
+    }
+}
+/// The defined name of a query's area takes the area of its table, when that one has changed (MS-OI29500 2.1.826).
+fn query_ranges_follow(host: &HostState, tables: &[Table], edits: &mut Vec<CellEdit>) {
+    let definitions = host.model().definitions();
+    for table in tables {
+        let Some(calc_doc_model::TableSource::Query { range_name }) = &table.source else { continue };
+        if definitions.tables().iter().any(|held| held.part == table.part && held.area == table.area) {
+            continue;
+        }
+        let scope = calc_doc_model::NameScope::Sheet(table.sheet);
+        let Some(name) = definitions.names().iter().find(|name| name.scope == scope && fold_workbook_name(&name.name) == fold_workbook_name(range_name)) else { continue };
+        let Some((sheet, _)) = name.formula.rsplit_once('!') else { continue };
+        let corner = |at: CellKey| format!("${}${}", calc_fml::reference::column_letters(at.column()), at.row());
+        let formula = format!("{sheet}!{}:{}", corner(table.area.first()), corner(table.area.last()));
+        edits.retain(|edit| !matches!(edit, CellEdit::SetName { name: other, scope: at, .. } if *other == name.name && *at == scope));
+        edits.push(CellEdit::SetName { name: name.name.clone(), scope, formula: Some(formula) });
     }
 }
 /// The lowest free name of the series Table1, Table2 and so on.
@@ -886,11 +920,6 @@ pub(crate) fn prepare(
                 .position(|t| t.part == part)
                 .ok_or_else(|| refusal("The table no longer exists"))?;
             let old = tables[index].clone();
-            if old.axis_opaque {
-                return Err(refusal(
-                    "This imported table's metadata is preserved; removing it is unavailable",
-                ));
-            }
             edits.extend(pivots_follow(host, &old, None)?);
             let info = calc_fml::reference::TableInfo {
                 name: old.display_name.clone(),
@@ -1073,6 +1102,7 @@ pub(crate) fn prepare(
                             table.columns.insert(index, name);
                             table.column_formulas.insert(index, None);
                             table.column_formats.insert(index, None);
+                            table.column_ids.insert(index, 0);
                             table.totals_formulas.insert(index, None);
                             table.totals_functions.insert(index, None);
                             table.totals_labels.insert(index, None);
@@ -1088,6 +1118,7 @@ pub(crate) fn prepare(
                         table.columns.drain(gone.clone());
                         table.column_formulas.drain(gone.clone());
                         table.column_formats.drain(gone.clone());
+                        table.column_ids.drain(gone.clone());
                         table.totals_formulas.drain(gone.clone());
                         table.totals_functions.drain(gone.clone());
                         table.totals_labels.drain(gone);
@@ -1159,6 +1190,7 @@ pub(crate) fn prepare(
                     };
                     table.column_formulas = replaced(&places, &old.column_formulas, Clone::clone);
                     table.column_formats = replaced(&places, &old.column_formats, Clone::clone);
+                    table.column_ids = places.iter().map(|place| place.map_or(0, |place| old.column_ids[place])).collect();
                     table.totals_formulas = replaced(&places, &old.totals_formulas, Clone::clone);
                     table.totals_functions = replaced(&places, &old.totals_functions, Clone::clone);
                     table.totals_labels = replaced(&places, &old.totals_labels, Clone::clone);
@@ -1541,6 +1573,7 @@ pub(crate) fn prepare(
         }
     }
     if tables != host.model().definitions().tables() {
+        query_ranges_follow(host, &tables, &mut edits);
         edits.push(CellEdit::Tables(tables));
     }
     Ok(edits)
@@ -2178,6 +2211,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
             || table.columns.len() != table.area.column_count() as usize
             || table.column_formulas.len() != table.columns.len()
             || table.column_formats.len() != table.columns.len()
+            || table.column_ids.len() != table.columns.len()
             || table.totals_formulas.len() != table.columns.len()
             || table.totals_functions.len() != table.columns.len()
             || table.totals_labels.len() != table.columns.len()

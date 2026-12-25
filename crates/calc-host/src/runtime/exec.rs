@@ -93,6 +93,7 @@ impl HostRuntime {
             let held = session.borrow();
             held.share_events_switch(self.app.enable_events.clone());
             held.share_screen_updating(self.app.screen_updating.clone());
+            held.share_table_typing(self.app.table_typing.clone());
             held.share_default_file_path(self.app.default_file_path.clone());
             held.share_selection(self.windows.selection_cell(super::window_table::WindowId::first(id)));
             held.host().share_view_overrides(self.windows.view_cell(super::window_table::WindowId::first(id)));

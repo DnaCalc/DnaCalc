@@ -92,3 +92,13 @@ lo.ListColumns("Rate").Range.Delete
 r = r & "/" & lo.ListColumns.Count & "/"
 For Each c In lo.HeaderRowRange: r = r & c.Value & " ": Next
 r = Trim(r)
+# table_formula_without_fill | 12//12
+Call Seed: Dim lo As ListObject: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes)
+Application.AutoCorrect.AutoFillFormulasInLists = False
+lo.ListColumns("Total").DataBodyRange.Formula = "=6+6"
+lo.ListRows.Add
+r = Range("D6").Value & "/" & Range("D7").Formula
+Application.AutoCorrect.AutoFillFormulasInLists = True
+lo.ListColumns("Total").DataBodyRange.Formula = "=6+6"
+lo.ListRows.Add
+r = r & "/" & Range("D8").Value

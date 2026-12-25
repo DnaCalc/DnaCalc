@@ -1,0 +1,38 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "fuzz": {
+    "property": "settled"
+  },
+  "description": "a formula pasted transposed over another shows its own value, not that of the one it replaced",
+  "case": "pasted-transposed-over-a-formula-under-manual-calculation",
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "paste-transposed",
+      "S!A2",
+      "S!D2"
+    ],
+    [
+      "formula",
+      "S!B9",
+      "=D2"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A2": "=1",
+          "D2": "=2"
+        }
+      }
+    ]
+  }
+}

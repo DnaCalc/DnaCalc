@@ -693,6 +693,26 @@
     font-size-adjust: ch-width 0.5;
     text-overflow: clip;
 }
+/* The name of a table's column in place of the letters, while the table's header row is scrolled away. */
+.dna-table-heading { display: block; overflow: hidden; white-space: pre; padding-inline: 3px; text-align: start; }
+.dna-table-heading-filter { padding-inline-end: calc(18px * var(--dna-worksheet-scale, 1)); }
+.dna-heading-arrow {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: 3px;
+    translate: 0 -50%;
+    box-sizing: border-box;
+    padding: 0;
+    inline-size: calc(16px * var(--dna-worksheet-scale, 1));
+    block-size: calc(16px * var(--dna-worksheet-scale, 1));
+    border: 1px solid #ababab;
+    border-radius: 0;
+    background: #fff;
+    color: #444;
+    font: 400 calc(12px * var(--dna-worksheet-scale, 1)) / 1 sans-serif;
+}
+.dna-heading-arrow::before { content: "▾"; }
+.dna-heading-arrow[data-filtered="true"]::before { content: "▼"; font-size: 0.8em; }
 .dna-axis-divider { position: absolute; }
 /* Without headings only the outline's gutters are left. A screen reader still reads the headings. */
 .dna-sheet-headings-hidden th { padding: 0; border: 0; font-size: 0; }

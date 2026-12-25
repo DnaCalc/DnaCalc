@@ -2371,6 +2371,9 @@ fn worksheet(
         });
     }
     let chart_scroll = RwSignal::new((0, 0));
+    let table_headings = Memo::new(move |_| if !editable || point_sheet().is_some() { None } else {
+        worksheet_window.with(|shown| headings::table_headings(session, active.get(), shown.as_ref().and_then(|shown| shown.geometry.as_ref())))
+    });
     let selected = Memo::new(move |_| if excerpt.is_some() { Vec::new() } else { selected_areas(session) });
     let clipboard_outline = Memo::new(move |_| {
         editable.then(|| dna_kit::paste_special::clipboard_outline(session)).flatten()
@@ -2812,7 +2815,7 @@ fn worksheet(
                                 heading_point_enter(point_fields, pointing_drag, event, PointBand::Column(column));
                             }
                         }>
-                        {letters.clone()}
+                        {headings::heading_text(session, table_headings, column, letters.clone())}
                         {outline::heading_marks(session, sheet, geometry, false, column, editable)}
                         {editable.then(|| axis_dividers(session, false, column, column > 1 && layout.width(column - 1) == 0.))}
                     </th> }

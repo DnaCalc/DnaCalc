@@ -119,10 +119,12 @@ impl MacroWrites {
     /// Before `edits` are committed under Manual calculation: keeps what the formulas show in `engine` when the
     /// edits take one away or move cells, for the checkpoint to show it again (dc-v3ikr.40).
     fn keep_shown(&mut self, engine: &calc_engine::EngineState, edits: &[CellEdit]) {
+        // A value written into a spill takes away what its formula shows.
+        let meets = |area| engine.anchors_in(area).next().is_some() || !engine.spill_anchors_meeting(area).is_empty();
         let takes_formula = |edit: &CellEdit| match edit {
-            CellEdit::Set { at, .. } => engine.node_at(*at).is_some(),
-            CellEdit::Clear { area } => engine.anchors_in(*area).next().is_some(),
-            CellEdit::SetArray { array, .. } => engine.anchors_in(array.area()).next().is_some(),
+            CellEdit::Set { at, .. } => meets(GridArea::cell(*at)),
+            CellEdit::Clear { area } => meets(*area),
+            CellEdit::SetArray { array, .. } => meets(array.area()),
             CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { .. }) | CellEdit::Axis(_) => true,
             _ => false,
         };

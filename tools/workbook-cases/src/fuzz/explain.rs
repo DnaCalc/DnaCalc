@@ -756,7 +756,11 @@ impl Eval<'_> {
                 let (a, b) = (self.get(a)?, self.get(b)?);
                 self.pairs(&a, &b, |a, b| operate(sign, a, b))?
             }
-            Node::Call(name, arguments) => self.call(name, arguments)?,
+            Node::Call(name, arguments) => match self.call(name, arguments)? {
+                // No cell holds what is past the largest number.
+                Got::One(Number(number)) if !number.is_finite() => Got::One(NUM),
+                got => got,
+            },
         })
     }
 

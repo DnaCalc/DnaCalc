@@ -75,6 +75,11 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         "The lists the fill handle continues, such as the days of the week",
     ));
     found.push((
+        dna_kit::dialogs::autocorrect::OPEN,
+        "AutoCorrect Options…",
+        "Whether tables take in what you type beside them, and fill their columns with formulas",
+    ));
+    found.push((
         dna_kit::dialogs::processor::OPEN,
         "Processor…",
         "Calculate with the last digits of an Intel or an AMD computer",
