@@ -30,6 +30,7 @@ mod issues;
 mod macros;
 mod names;
 mod omml;
+mod own_windows;
 mod page_setup;
 mod pace;
 mod palette;
@@ -75,6 +76,7 @@ pub use addins::{
 };
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
+pub use own_windows::OwnWindows;
 pub use pace::Pace;
 pub use query::autofit_contents;
 pub use macros::{MacroCarrier, RunningProject};
@@ -2610,17 +2612,7 @@ impl Connection {
             return Err(Refusal::PolicyRefused);
         }
         let mut state = self.host.borrow_mut();
-        let shown = {
-            let session = state.session();
-            let name = session.host().model().definitions().workbook_name().unwrap_or("Book1");
-            let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-            stem.strip_prefix("Book").and_then(|number| number.parse::<u32>().ok()).unwrap_or(0)
-        };
-        state.new_books = state.new_books.max(shown).saturating_add(1);
-        while state.runtime.has_workbook_named(&format!("Book{}", state.new_books)) {
-            state.new_books += 1;
-        }
-        Ok((format!("Book{}", state.new_books), calc_host::blank_package()))
+        Ok((state.next_book_name(), calc_host::blank_package()))
     }
 
     fn save_copy(&self, workbook: WorkbookId) -> Result<(String, Vec<u8>), Refusal> {
@@ -2807,6 +2799,13 @@ impl Connection {
             return Err(Refusal::PolicyRefused);
         }
         let place = self.host.borrow().place_for(&name, &bytes)?;
+        if let shown_workbook::Place::Of(id) = place
+            && self.host.borrow().shelf.siblings().is_some()
+        {
+            let mut state = self.host.borrow_mut();
+            state.go_to(id)?;
+            return Ok(state.stamp());
+        }
         self.open_at(name, bytes, place)
     }
 
@@ -2873,7 +2872,7 @@ impl Connection {
             // Unchanged, and read again: it takes its own place.
             shown_workbook::Place::Of(id) => state.go_to(id)?,
             shown_workbook::Place::Beside => {
-                let settled = state.show_opened(session, clock, choice, origin);
+                let settled = state.show_opened(session, clock, choice, origin, (name, bytes));
                 let mut local = self.local.borrow_mut();
                 local.macro_views.clear();
                 local.macro_ended = false;

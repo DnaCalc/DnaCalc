@@ -54,6 +54,10 @@ pub(crate) struct AppState {
     pub calculation: Rc<Cell<Option<calc_doc::CalcMode>>>,
     /// `Application.DisplayAlerts`: a flag the application holds; no dialog is shown here.
     pub display_alerts: Cell<bool>,
+    /// Whether macros can end the program ([`crate::automation::HostRuntime::let_macros_quit`]).
+    pub(super) can_quit: Cell<bool>,
+    /// `Application.Quit` was called: whether the person is asked about changed workbooks.
+    pub(super) quit_asked: Cell<Option<bool>>,
     /// `Application.EnableCancelKey`: an active macro's setting. Idle Excel reads xlInterrupt.
     pub(crate) cancel_key: Cell<Option<CancelKey>>,
     /// `Application.StatusBar`: the text set, or None for the default status.
@@ -112,6 +116,8 @@ impl Default for AppState {
             enable_events: Rc::new(Cell::new(true)),
             calculation: Rc::default(),
             display_alerts: Cell::new(true),
+            can_quit: Cell::new(false),
+            quit_asked: Cell::new(None),
             cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),
             caption: RefCell::default(),

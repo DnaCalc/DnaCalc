@@ -188,7 +188,8 @@ type LockedFile = Box<dyn FnOnce(String, Vec<u8>)>;
 enum Pending {
     Quiet,
     /// `locked` gets the file back when it needs a password to open.
-    Open { name: String, bytes: Vec<u8>, locked: LockedFile },
+    /// `shown` is the workbook on show when the person opened it.
+    Open { name: String, bytes: Vec<u8>, locked: LockedFile, shown: Option<WorkbookId> },
     SaveCopy(SaveCopyCompletion),
     PaneContent(PaneContentCompletion),
     Watch(WatchKey),
@@ -1797,7 +1798,7 @@ impl Client {
         if self.edit.is_some() || !matches!(self.seam(), Seam::Idle) {
             return self.say("Finish or cancel the cell edit before opening a workbook.");
         }
-        let pending = Pending::Open { name: name.clone(), bytes: bytes.clone(), locked: Box::new(locked) };
+        let pending = Pending::Open { name: name.clone(), bytes: bytes.clone(), locked: Box::new(locked), shown: self.stamp().map(|stamp| stamp.workbook) };
         if let Some(password) = password {
             self.send(WorkbookRequest::HoldSecret, Some(password.into_bytes()), Pending::Quiet);
         }
@@ -2148,11 +2149,13 @@ impl Client {
                     Err(reason) => self.refuse(reason),
                 }
             }
+            // It opened in a window of its own, or its window came forward. The page there keeps its journal.
+            (Pending::Open { shown, .. }, Ok(WorkbookReply::Stamp(stamp))) if shown == Some(stamp.workbook) => self.say(""),
             (Pending::Open { name, bytes, .. }, Ok(WorkbookReply::Stamp(stamp))) => {
                 self.accepted.push(Accepted::Opened { name, bytes, at: stamp });
                 self.say("")
             }
-            (Pending::Open { name, bytes, locked }, Err(Refusal::PasswordNeeded)) => {
+            (Pending::Open { name, bytes, locked, .. }, Err(Refusal::PasswordNeeded)) => {
                 self.completions.push(Box::new(move || locked(name, bytes)));
                 Changes::default()
             }

@@ -577,6 +577,13 @@ impl Session {
         self.inner().journal.borrow().as_ref().and_then(|writer| writer.failure().map(str::to_owned))
     }
 
+    /// The window began with this file, and not with an empty workbook.
+    pub(crate) fn journal_opened(self, name: &str, bytes: &[u8], at: Stamp) {
+        if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {
+            writer.opened(name, bytes, at, true);
+        }
+    }
+
     /// The journal continues the one a recovery wrote.
     pub fn adopt_journal(self) {
         if let Some(writer) = self.inner().journal.borrow_mut().as_mut() {

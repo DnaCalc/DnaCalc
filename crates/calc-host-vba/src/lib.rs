@@ -96,11 +96,13 @@ struct VbaAutomationHost {
     view_requests: std::cell::RefCell<Option<Vec<calc_skin::ViewRequest>>>,
     /// Whether `Application.DisplayAlerts` was on when the running command began.
     alerts_were_on: Cell<bool>,
+    /// Whether the project's macros run at the level Guarded.
+    guarded: bool,
     worksheet_controls: BTreeMap<SheetId, Vec<String>>,
 }
 
 impl VbaAutomationHost {
-    fn new(worksheet_controls: BTreeMap<SheetId, Vec<String>>, default_file_path: Option<String>) -> Self {
+    fn new(worksheet_controls: BTreeMap<SheetId, Vec<String>>, default_file_path: Option<String>, guarded: bool) -> Self {
         Self {
             events_enabled: Cell::new(true),
             default_file_path,
@@ -108,6 +110,7 @@ impl VbaAutomationHost {
             files: Default::default(),
             view_requests: Default::default(),
             alerts_were_on: Cell::new(false),
+            guarded,
             worksheet_controls,
         }
     }
@@ -128,6 +131,15 @@ impl ApplicationHost for VbaAutomationHost {
     }
     fn set_events_enabled(&self, enabled: bool) {
         self.events_enabled.set(enabled);
+    }
+    /// The changes to open workbooks are discarded unasked only where the macros have full rights.
+    fn quit(&self) -> Result<(), AutoError> {
+        let owner = self.owner.borrow().upgrade();
+        let runtime = owner.as_ref().map(|owner| owner.automation.runtime());
+        match runtime.is_some_and(|runtime| runtime.ask_to_quit(self.guarded || runtime.display_alerts())) {
+            true => Ok(()),
+            false => Err(AutoError::not_modelled("_Application.Quit in a page", "dc-4ov5z")),
+        }
     }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
         if let Some(owner) = self.owner.borrow().upgrade().filter(|owner| owner.project.has_mounted_files()) {
@@ -1244,7 +1256,9 @@ fn prepare_project_compiled(
         None => placement.context.clone(),
     };
     let default_directory = context.files().and_then(files::FileSession::default_directory);
-    let application = Rc::new(VbaAutomationHost::new(worksheet_controls, default_directory));
+    let application = Rc::new(VbaAutomationHost::new(
+        worksheet_controls, default_directory, context.policy() == Some(calc_vba::policy::PolicyMode::Safe),
+    ));
     use calc_host::automation::{Actor, CallerContext, FileOrigin as ModelOrigin, Grant};
     let automation = if let Some(grant) = &grant
         && host.loaded().spreadsheet_format() == calc_host::SpreadsheetFormat::Xlam

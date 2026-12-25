@@ -28,6 +28,8 @@ struct State {
     busy: RwSignal<bool>,
     /// What the last restore did, or why it could not start.
     outcome: RwSignal<Option<String>>,
+    /// The file that the program opened in this page's window, until the workbook is there.
+    opened: StoredValue<Option<(String, Vec<u8>)>>,
     /// This start was asked for by Restore: the replay begins without another click.
     auto: RwSignal<bool>,
 }
@@ -55,9 +57,20 @@ pub fn engine_stopped(session: Session) {
     }
 }
 
+/// The program opened this file in the window of this page: what the session commits is recovered onto it.
+pub fn opened(session: Session, name: String, bytes: Vec<u8>) {
+    session.local::<State>().opened.set_value(Some((name, bytes)));
+    poll(session);
+}
+
 /// Starts the replay a restart was made for, once the workbook is there.
 pub fn poll(session: Session) {
     let state = session.local::<State>();
+    if let Some(at) = session.stamp()
+        && let Some((name, bytes)) = state.opened.try_update_value(Option::take).flatten()
+    {
+        session.journal_opened(&name, &bytes, at);
+    }
     if state.auto.get() && session.stamp().is_some() && !state.busy.get_untracked() {
         state.auto.set(false);
         if let Err(reason) = restore(session) {

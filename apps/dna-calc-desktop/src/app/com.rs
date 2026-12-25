@@ -306,6 +306,6 @@ impl App {
             return false;
         }
         self.com.clients_answered.set(ever);
-        !crate::automation::user_control(self.window) && self.closes(false)
+        !crate::automation::user_control(self.window().shell.hwnd()) && self.closes(false)
     }
 }

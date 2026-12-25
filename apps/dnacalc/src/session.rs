@@ -317,6 +317,8 @@ fn finish_open(
         .map(|p| p.is_some())
         .unwrap_or(false);
     let runtime = HostRuntime::new();
+    // The run ends after the macro anyway.
+    runtime.let_macros_quit();
     if cli.run_open {
         runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
     }

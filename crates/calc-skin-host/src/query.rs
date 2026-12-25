@@ -35,7 +35,7 @@ pub(crate) fn capabilities(state: &State) -> Capabilities {
     if matches!(profile.provision(Need::Clipboard), Provision::Native | Provision::Host) {
         supported.push(Capability::ExcelClipboardFormats);
     }
-    if state.shelf.follows() {
+    if state.shelf.knows_others() {
         supported.push(Capability::WorkbooksBeside);
     }
     Capabilities {
@@ -1667,7 +1667,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     let typing = held.table_typing();
                     calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }
                 }),
-                edited: stamp.model != state.saved_at.model,
+                edited: state.own_entry().unsaved,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
                 macros: host.model().definitions().macro_enabled(),

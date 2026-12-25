@@ -69,7 +69,7 @@ impl App {
 
     /// Tell the add-ins' C API the sheets of the workbook on show, when they have changed.
     pub(super) fn sync_classic_automation(&self) {
-        let Some(session) = self.classic_workbook.get().and_then(|book| HostRuntime::thread_default().session_of(book))
+        let Some(session) = self.window().workbook.get().and_then(|book| HostRuntime::thread_default().session_of(book))
         else {
             return;
         };
@@ -106,7 +106,7 @@ impl App {
     /// Until the page has its workbook they wait: the provisional one is never seen.
     pub(super) fn run_addin_macros(&self) {
         let Ok(addins) = self.addins.try_borrow() else { return };
-        if self.skin.try_borrow().map_or(true, |carrier| carrier.primary().is_none()) {
+        if self.window().skin.try_borrow().map_or(true, |carrier| carrier.primary().is_none()) {
             return;
         }
         let calculating = || self.with_shown_host(|host| host.has_pending_calculation()).unwrap_or(true);

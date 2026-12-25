@@ -157,6 +157,10 @@ impl SkinCarrier {
         CloseStep::Wait(self.close_ticket)
     }
 
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing.is_some()
+    }
+
     pub(crate) fn close_ready(&mut self, ticket: u64) {
         if ticket == self.close_ticket && let Some(request) = &mut self.closing {
             request.ready = true;

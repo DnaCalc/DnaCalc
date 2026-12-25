@@ -219,6 +219,25 @@ pub fn window_visible(hwnd: usize) -> bool {
     window_of(hwnd).is_some_and(|window| window.isVisible())
 }
 
+impl Shell {
+    /// Puts this window a little below and beside `other`.
+    pub fn step_from(&self, other: usize) {
+        if let Some(other) = window_of(other) {
+            let frame = other.frame();
+            let corner = NSPoint::new(frame.origin.x + 24.0, frame.origin.y + frame.size.height - 24.0);
+            self.window.setFrameTopLeftPoint(corner);
+        }
+    }
+}
+
+/// Whether the window takes the mouse and the keyboard. A dialog holds all of the program's windows here by itself.
+pub fn enable_window(_hwnd: usize, _enabled: bool) {}
+
+/// Whether the person works in the window with this number: it has the keyboard.
+pub fn window_active(hwnd: usize) -> bool {
+    window_of(hwnd).is_some_and(|window| window.isKeyWindow())
+}
+
 /// Shows (and brings forward) or hides the window with this number.
 pub fn show_window(hwnd: usize, visible: bool) {
     let Some(window) = window_of(hwnd) else { return };

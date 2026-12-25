@@ -208,6 +208,26 @@ impl HostRuntime {
         self.app.display_alerts.get()
     }
 
+    /// This program ends when a macro calls `Application.Quit`: it looks at [`Self::take_quit`]. A page can't end, so
+    /// there `Quit` stays a refusal.
+    pub fn let_macros_quit(&self) {
+        self.app.can_quit.set(true);
+    }
+
+    /// `Application.Quit` of a macro. As in Excel the macro goes on, and the program ends after it. `ask` is whether the
+    /// person is asked about changed workbooks. `false` when this program can't end.
+    pub fn ask_to_quit(&self, ask: bool) -> bool {
+        if self.app.can_quit.get() {
+            self.app.quit_asked.set(Some(ask));
+        }
+        self.app.can_quit.get()
+    }
+
+    /// Whether a macro called `Application.Quit` since the last look, and then whether to ask about changed workbooks.
+    pub fn take_quit(&self) -> Option<bool> {
+        self.app.quit_asked.take()
+    }
+
     /// Tell every subscriber that `actor` changed workbook `workbook`'s selection.
     pub fn announce_selection(&self, actor: Actor, workbook: u64) {
         self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window: 1 });

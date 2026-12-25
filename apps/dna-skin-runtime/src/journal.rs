@@ -14,7 +14,7 @@
 //! time. Uncommitted text comes back as held drafts.
 
 use calc_skin::grid::Key;
-use calc_skin::{Batch, Change, ModelChange, Operation, Selection, Stamp, WorkbookId};
+use calc_skin::{Batch, Change, ModelChange, Operation, Revision, Selection, Stamp, WorkbookId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -683,14 +683,19 @@ impl Recovered {
 
     /// The steps to send to a workbook freshly opened as `now`, in order. The workbook's new
     /// identity replaces the one the steps were recorded against, and a step's check against
-    /// the selection sequence is dropped: the selection is not replayed.
+    /// the selection sequence is dropped: the selection is not replayed. The revisions count from
+    /// the one that the workbook had as it opened: a macro can have changed it before.
     pub fn plan(&self, now: Stamp) -> Vec<Planned> {
         let rebase = |workbook: WorkbookId| if workbook == self.opened.workbook { now.workbook } else { workbook };
+        let from_now = |at: Revision, opened: Revision, now: Revision| Revision(at.0.saturating_sub(opened.0) + now.0);
+        let model = |at: Revision| from_now(at, self.opened.model, now.model);
+        let view = |at: Revision| from_now(at, self.opened.view, now.view);
         let mut plan = Vec::new();
         for entry in &self.entries {
             let step = match entry.step.clone() {
                 Step::Commit(mut batch) => {
                     batch.workbook = batch.workbook.map(rebase);
+                    batch.base = batch.base.map(model);
                     batch.selection_seq = None;
                     for change in &mut batch.changes {
                         if let Change::Model(
@@ -698,6 +703,7 @@ impl Recovered {
                         ) = change
                         {
                             expected.workbook = rebase(expected.workbook);
+                            expected.model = model(expected.model);
                         }
                     }
                     Step::Commit(batch)
@@ -729,7 +735,12 @@ impl Recovered {
             };
             plan.push(Planned {
                 step,
-                after: Stamp { workbook: rebase(entry.after.workbook), ..entry.after },
+                after: Stamp {
+                    workbook: rebase(entry.after.workbook),
+                    model: model(entry.after.model),
+                    view: view(entry.after.view),
+                    ..entry.after
+                },
             });
         }
         plan
@@ -1026,6 +1037,12 @@ mod tests {
         let again = only(&text).unwrap();
         assert_eq!((again.opened, again.entries.len()), (stamp(2, 0), 2));
         assert_eq!(again.plan(stamp(7, 0))[0].after, stamp(7, 1));
+        // A macro had changed the workbook twice before the person's window opened on it.
+        writer.opened("Changed.xlsx", &[4], stamp(9, 2), false);
+        writer.committed(&enter(1, 9, 2, at, "5"), stamp(9, 3));
+        let plan = only(&current(&store)).unwrap().plan(stamp(2, 0));
+        let Step::Commit(batch) = &plan[0].step else { panic!("a commit") };
+        assert_eq!((batch.base, plan[0].after), (Some(Revision(0)), stamp(2, 1)));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -129,12 +129,22 @@ impl MacroSession {
     /// Changes to what this window knows of the macros of the workbook it shows next: `held` from when it last showed it.
     /// The program's default macro security stays. Answers what it knew of the workbook that leaves.
     pub(super) fn change_workbook(&mut self, held: Option<Self>) -> Self {
-        let mut now = held.unwrap_or_else(|| Self { choices: self.choices.beside(), ..Self::default() });
+        let mut now = held.unwrap_or_else(|| self.beside());
         now.carrier = self.carrier;
         now.policy = now.policy.under(self.policy);
         now.pending = self.pending.take();
         now.epoch = self.epoch.max(now.epoch) + 1;
         std::mem::replace(self, now)
+    }
+
+    /// For another open workbook, of which nothing is known yet.
+    pub(super) fn beside(&self) -> Self {
+        Self {
+            carrier: self.carrier,
+            policy: self.policy.for_any_file(),
+            choices: self.choices.beside(),
+            ..Self::default()
+        }
     }
 
     fn reset_project(&mut self) {
@@ -316,7 +326,7 @@ impl State {
     /// Whether other workbooks' macros reach this one through the runtime: in a page, and in a program whose window
     /// shows one of several.
     fn has_scope(&self) -> bool {
-        self.macros.page() || self.macros.desktop() && self.shelf.follows()
+        self.macros.page() || self.macros.desktop() && self.shelf.knows_others()
     }
 
     /// Give the workbook a VBA scope of its own in the runtime, before any project of its file runs, so the macros of an
