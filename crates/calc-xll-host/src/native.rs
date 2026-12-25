@@ -84,6 +84,7 @@ pub(crate) struct State {
     pub status: Option<Rc<dyn crate::StatusSink>>,
     pub xl_set: Option<Rc<crate::XlSetHandler>>,
     pub xlc: Option<Rc<crate::XlcHandler>>,
+    pub worksheet: Option<Rc<crate::WorksheetHandler>>,
     /// Answers the commands of an add-in that opens or closes, and those that wait for it.
     pub opening: Option<Rc<crate::XlcHandler>>,
     pub early: Vec<(i32, Vec<CalcValue>)>,
@@ -152,6 +153,7 @@ impl XllHost {
                 status: None,
                 xl_set: None,
                 xlc: None,
+                worksheet: None,
                 opening: None,
                 early: Vec::new(),
                 workbook: None,
@@ -606,6 +608,11 @@ impl XllHost {
         }
         state.xlc = Some(handler);
         Ok(())
+    }
+    /// Connect the worksheet functions that registered macros call to their owning workbook, as
+    /// [`Self::set_xlc_handler`] does for commands. Without one they see values only, and no clock.
+    pub fn set_worksheet_handler(&self, handler: Rc<crate::WorksheetHandler>) {
+        self.state.borrow_mut().worksheet = Some(handler);
     }
     /// The workbook registered macros work on while they run, or none. It takes their `xlSet` too, before
     /// [`Self::set_xl_set_handler`]'s handler. Returns the one before.

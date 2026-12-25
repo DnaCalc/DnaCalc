@@ -183,7 +183,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         ViewCommand::new(view, id, label, &[], move |_| {
             let at = session.active().ok_or("Select a cell of a PivotTable.")?;
             let stamp = session.stamp().ok_or("Open the workbook first.")?;
-            session.submit(model_batch(stamp, pivot_sort::LABEL, ModelChange::SortPivotFrom { at, descending }));
+            session.submit(model_batch(stamp, pivot_sort::LABEL, ModelChange::SortPivotFrom { at, descending, across: false }));
             Ok(())
         })
         .when("mode:ready && writable")

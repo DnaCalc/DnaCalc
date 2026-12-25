@@ -1,7 +1,8 @@
 # What an AI agent can use in DNA Calc
 
 This page is for two readers: you, if you want your own AI agent to work with your workbooks, macros and views, and the agent itself. Give an
-agent this address and it can find the rest: `https://dnacalc.com/help/agents/index.md`.
+agent this address and it can find the rest: `https://dnacalc.com/SKILL.md`. That file is a skill, a page of instructions in the form that
+agent programs read. It also says what belongs in DNA Calc, what you can change yourself, and how to report a fault.
 
 DNA Calc calls no AI service. Everything here works with any agent program that can run commands or connect to an MCP server, which is the
 common way in which agent programs connect to other programs. Claude Code, Codex and Gemini CLI can do both.
@@ -37,7 +38,7 @@ An agent program that is [connected to your open workbook](your-own-agent.md) of
 
 Without a connection, start an agent in the folder of your workbooks with a request like this one:
 
-> Read https://dnacalc.com/help/agents/index.md. Then look at Budget.xlsm with dnacalc and vbacli and explain what its macros do. Work on
+> Read https://dnacalc.com/SKILL.md. Then look at Budget.xlsm with dnacalc and vbacli and explain what its macros do. Work on
 > copies and don't change my file.
 
 ## Workbook files: `dnacalc`
@@ -52,8 +53,8 @@ dnacalc get New.xlsx C2 --json
 ```
 
 A formula that DNA Calc cannot calculate is refused, with the reason. An agent should report that, and never write a value of its own in
-its place. The [skill for agents](https://github.com/DnaCalc/DnaCalc/blob/master/deploy/agent-skill/dnacalc/SKILL.md) has all commands and the rules. For
-Claude Code, copy its folder to `~/.claude/skills/dnacalc`.
+its place. The [skill for agents](https://dnacalc.com/SKILL.md) has the commands and the rules. For Claude Code, save it as
+`~/.claude/skills/dnacalc/SKILL.md`.
 
 ## Macros
 
