@@ -289,7 +289,7 @@ fn normalize_file_answers(
 ) -> std::collections::BTreeMap<String, Option<String>> {
     #[cfg(not(windows))]
     for value in map.values_mut().flatten() {
-        if let Some(canonical) = crate::mounts::canonical_host_path(value) {
+        if let Some(canonical) = calc_host_vba::macro_files::canonical_host_path(value) {
             *value = canonical.to_string_lossy().into_owned();
         }
     }

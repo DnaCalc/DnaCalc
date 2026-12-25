@@ -549,8 +549,6 @@ pub struct HostSession {
     /// The folder that a link's relative address belongs to, for the links that were there before the workbook moved to
     /// another folder. The model and the file it was opened from keep each address as it was.
     link_folders: BTreeMap<String, std::path::PathBuf>,
-    /// The content that is in the workbook's file (`Workbook.Saved`). `None` after `Saved = False`.
-    saved: Option<calc_doc_model::AuthoredRevision>,
     recalc_budget: WorkBudget,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
@@ -886,11 +884,11 @@ impl HostSession {
     }
     /// Whether the workbook has no changes that its file does not have (`Workbook.Saved`).
     pub fn is_saved(&self) -> bool {
-        self.saved == Some(self.host.revision())
+        self.host.is_saved()
     }
     /// Take the workbook as it is now as saved, or as having changes.
     pub fn set_saved(&mut self, saved: bool) {
-        self.saved = saved.then(|| self.host.revision());
+        self.host.saved = saved.then(|| self.host.revision());
     }
     /// Returns the supplied native location, or the workbook name when no location was supplied.
     pub fn file_full_name(&self) -> &str {
@@ -911,7 +909,6 @@ impl HostSession {
             file_location: None,
             file_folder: None,
             link_folders: BTreeMap::new(),
-            saved: Some(host.loaded().model().revision()),
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),

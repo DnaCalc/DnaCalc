@@ -81,9 +81,13 @@ dnacalc run book.xlsm --all --macro-level guarded      # every macro that needs 
 dnacalc portability book.xlsm                          # what in its VBA depends on Windows
 ```
 
-VBA that needs Windows does not run: `Declare` of a Windows library, `CreateObject` of a program such as Word, and ActiveX
-controls other than the usual ones of a form. Files are named with Windows paths in most macros. `dnacalc --mounts` takes a file that
-says which folder here stands for which Windows path.
+VBA that needs Windows itself does not run: `CreateObject` of a program such as Word, and ActiveX controls other than the usual ones
+of a form.
+
+A macro on Linux finds files under their own paths, such as `/home/ann/book.xlsm`. Many macros were written for Windows and expect
+`C:\` or call a function of Windows. For those, turn on **Windows compatibility**: a check box in the bar above the cells, or
+`--windows-compatibility` on the command line. DNA Calc then shows the macro Windows paths and stands in for about 60 functions of Windows.
+It gives the macro no extra rights. [Windows compatibility](../user/macros.md#windows-compatibility) says what differs, and when to leave it off.
 
 ## 4. Add-ins
 
