@@ -70,11 +70,11 @@ fn pane(session: Session, id: SurfaceId, title: Memo<String>, width: f64) -> imp
     let place = PanePlace::new(width, sizing, Callback::new(tell));
     let show_web = move |id: &str, content: Result<Content, String>| {
         let control = id.to_owned();
-        let said = Callback::new(move |text: Option<String>| match text {
+        let said = move |text: Option<String>| match text {
             Some(text) if control.is_empty() => tell(json!({ "event": "message", "text": text })),
             Some(text) => tell(json!({ "event": "message", "id": control, "text": text })),
             None => to_sheet(),
-        });
+        };
         match content.and_then(|content| WebPage::new(content, said)) {
             Ok(page) => {
                 failed.set(None);

@@ -70,12 +70,25 @@ pub fn form(text: &str) -> Result<Form> {
 }
 
 /// The places of a form for web pages, by the ids of their controls, in points from the form's upper left corner.
+/// One that isn't shown now is left out.
 pub fn webs(text: &str) -> Result<Vec<(String, Place)>> {
     let json: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    let controls = json["controls"].as_array().into_iter().flatten().filter(|entry| entry["kind"] == "web");
-    let webs = controls.filter(|entry| entry["shown"] != false).map(|entry| {
+    let controls: Vec<&Json> = json["controls"].as_array().into_iter().flatten().collect();
+    let webs = controls.iter().filter(|entry| entry["kind"] == "web" && entry["shown"] != false).map(|entry| {
         let id = name(entry)?;
-        let made = known(entry, &["id", "kind", "place", "shown"]).and_then(|()| place(entry));
+        let made = known(entry, &["id", "kind", "place", "parent", "shown", "enabled", "tip", "bold"]).and_then(|()| {
+            let mut at = place(entry)?;
+            let mut parent = words(entry, "parent")?;
+            // A group stands before what is in it, so this ends.
+            for group in controls.iter().rev().skip_while(|other| !std::ptr::eq(**other, *entry)) {
+                if !parent.is_empty() && group["id"] == *parent {
+                    let corner = place(group)?;
+                    (at.x, at.y) = (at.x + corner.x, at.y + corner.y);
+                    parent = words(group, "parent")?;
+                }
+            }
+            if parent.is_empty() { Ok(at) } else { Err(format!("no group {parent} stands before it")) }
+        });
         Ok((id.clone(), made.map_err(|why| format!("{id}: {why}"))?))
     });
     webs.collect()
@@ -231,6 +244,10 @@ mod tests {
             { "id": "other", "kind": "web", "place": [0, 20, 90, 70], "shown": false } ] }"#;
         assert_eq!(form(text).unwrap().controls.len(), 1);
         assert_eq!(webs(text).unwrap(), [("view".to_owned(), Place { x: 0., y: 20., w: 90., h: 70. })]);
+        let grouped = r#"{ "controls": [
+            { "id": "box", "kind": "group", "place": [5, 6, 80, 80] },
+            { "id": "view", "kind": "web", "place": [1, 2, 9, 9], "parent": "box" } ] }"#;
+        assert_eq!(webs(grouped).unwrap(), [("view".to_owned(), Place { x: 6., y: 8., w: 9., h: 9. })]);
         let wrong = r#"{ "controls": [{ "id": "view", "kind": "web", "page": "x" }] }"#;
         assert_eq!(webs(wrong).unwrap_err(), "view: there is no page");
     }

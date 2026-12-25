@@ -5,7 +5,10 @@ use crate::interfaces::ICustomTaskPaneConsumer;
 use windows::core::IUnknown;
 
 /// `MsoCTPDockPosition`.
-pub const DOCK_RIGHT: i32 = 2;
+const DOCK_LEFT: i32 = 0;
+const DOCK_TOP: i32 = 1;
+const DOCK_RIGHT: i32 = 2;
+const DOCK_BOTTOM: i32 = 3;
 
 /// Where a pane is. `dock` is `MsoCTPDockPosition` and `restrict` `MsoCTPDockPositionRestrict`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +118,8 @@ impl Office {
         let place = self.pane(target)?.place.get();
         Ok(match call.member.name.as_str() {
             "Visible" => AutoValue::Bool(place.visible),
+            "Width" if matches!(place.dock, DOCK_TOP | DOCK_BOTTOM) => AutoValue::I4(0),
+            "Height" if matches!(place.dock, DOCK_LEFT | DOCK_RIGHT) => AutoValue::I4(0),
             "Width" => AutoValue::I4(place.width),
             "Height" => AutoValue::I4(place.height),
             "DockPosition" => AutoValue::I4(place.dock),
@@ -129,6 +134,9 @@ impl Office {
         let known = |last: i32| if (0..=last).contains(&number) { Ok(number) } else { failure(E_INVALIDARG) };
         match call.member.name.as_str() {
             "Visible" => place.visible = value != 0.0,
+            // A pane at the side has no height of its own, and one at the top or bottom no width.
+            "Width" if matches!(place.dock, DOCK_TOP | DOCK_BOTTOM) => return failure(E_FAIL),
+            "Height" if matches!(place.dock, DOCK_LEFT | DOCK_RIGHT) => return failure(E_FAIL),
             "Width" => place.width = number.max(0),
             "Height" => place.height = number.max(0),
             "DockPosition" => place.dock = known(4)?,

@@ -216,6 +216,9 @@ typedef struct xloper12 {
  *                                 in base64, by its path, and the page finds the others by that. The script is
  *                                 optional and runs before any of the page's own. What such a page posts comes as
  *                                 {"event":"message","id":...,"text":...}.
+ *                                 A text that begins with "!" goes past the page's own script, to and from the one given here:
+ *                                 chrome.webview.library.post(value) sends "!" and the JSON, and "message#id:!" with JSON
+ *                                 calls chrome.webview.library.heard(value), which that script sets.
  *   (name, title, "message#id:" and JSON, command)
  *                                 As "message:", for the page of the control id.
  *   (name, title, "place:" and JSON, command)

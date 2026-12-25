@@ -1,11 +1,12 @@
 // WebView2's control for Windows Forms, over the controls of DnaCalc.Forms: a web control of the pane's form.
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
-using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using DnaCalc.Forms;
 using Microsoft.Web.WebView2.Core;
 
 namespace Microsoft.Web.WebView2.WinForms;
@@ -75,7 +76,7 @@ public class WebView2 : Control, ISupportInitialize
     void Start(CoreWebView2Environment? environment)
     {
         if (core is not null) return;
-        core = new CoreWebView2((kind, text) => SendToPane($"{kind}#{WireId}:{text}"), environment ?? CoreWebView2Environment.CreateAsync().Result);
+        core = new CoreWebView2(Send, environment ?? CoreWebView2Environment.CreateAsync().Result);
         core.NavigationStarting += (_, what) => NavigationStarting?.Invoke(this, what);
         core.SourceChanged += (_, what) => SourceChanged?.Invoke(this, what);
         core.NavigationCompleted += (_, what) => NavigationCompleted?.Invoke(this, what);
@@ -92,11 +93,38 @@ public class WebView2 : Control, ISupportInitialize
     public void GoBack() => core?.GoBack();
     public void GoForward() => core?.GoForward();
 
-    protected internal override void Draw(FormWriter form) => form.Web(this);
+    // What the page has to get when its pane is open and the control has its id: the last page and the messages after it.
+    readonly List<(string Kind, string Text)> waiting = [];
 
-    protected internal override void Happened(string kind, JsonElement what)
+    void Send(string kind, string text)
     {
-        if (kind == "message") core?.Heard(what.GetProperty("text").GetString()!);
-        else base.Happened(kind, what);
+        if (kind == "web") waiting.Clear();
+        waiting.Add((kind, text));
+        if (IsOpen && WireId is not null) Flush();
+    }
+
+    void Flush()
+    {
+        // Sending shows the form first, which comes here again.
+        var sends = waiting.ToArray();
+        waiting.Clear();
+        foreach (var (kind, text) in sends) SendToPane($"{kind}#{WireId}:{text}");
+    }
+
+    protected override void Opened()
+    {
+        // An earlier pane took the page with it.
+        if (waiting.Count == 0) core?.Again();
+    }
+
+    protected override void Draw(FormWriter form)
+    {
+        form.Web(this);
+        Flush();
+    }
+
+    protected override void Happened(FormEvent what)
+    {
+        if (what.Kind == "message") core?.Heard(what.Text);
     }
 }

@@ -62,10 +62,10 @@ impl Drop for Inner {
 
 impl WebPage {
     /// `said` gets what the page posts, or `None` when it gives the keys back. `Err` is for the person.
-    pub(crate) fn new(content: Content, said: Callback<Option<String>>) -> Result<Self, String> {
+    pub(crate) fn new(content: Content, said: impl Fn(Option<String>) + 'static) -> Result<Self, String> {
         let shown = frame_address().zip(MessageChannel::new().ok());
         let (address, channel) = shown.ok_or("This program cannot show an add-in's web page.")?;
-        let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| said.run(event.data().as_string()));
+        let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| said(event.data().as_string()));
         let port = channel.port1();
         port.set_onmessage(Some(receive.as_ref().unchecked_ref()));
         let given = RefCell::new(Some((content.start, content.bytes, channel.port2())));
@@ -89,7 +89,7 @@ impl WebPage {
             let _ = window.post_message_with_transfer(&Array::of2(&start.into(), &bytes), "*", &Array::of1(&other));
         };
         view! {
-            <iframe title=title sandbox="allow-scripts" referrerpolicy="no-referrer" src=address data-dnacalc="add-in-page"
+            <iframe title=title sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" src=address data-dnacalc="add-in-page"
                 on:load=loaded></iframe>
         }
     }

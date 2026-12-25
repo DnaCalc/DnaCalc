@@ -91,10 +91,6 @@ impl AddinPanes {
             }
             None => text(2)?,
         };
-        // Where a pane is to be is not a form. The add-in hears that nothing here places panes.
-        if form.starts_with("place:") {
-            return Err((INVALID_OPER, "xlDnaPane can't place a pane yet".into()));
-        }
         let form = Some(form).filter(|form| !form.is_empty());
         let request = PaneRequest { name, title: text(1)?, form, command: text(3)?, seen: told.seen };
         self.asked.borrow_mut().push(request);

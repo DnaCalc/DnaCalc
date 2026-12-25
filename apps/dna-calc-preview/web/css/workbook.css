@@ -1285,6 +1285,7 @@
 .dna-office-pane h2 { margin: 0; font-size: 1rem; }
 .dna-office-pane iframe { flex: 1 1 auto; min-height: 0; border: 0; background: #fff; }
 .dna-office-pane.is-sizing iframe { pointer-events: none; }
+.dna-office-pane.is-sizing, .dna-office-pane header { user-select: none; -webkit-user-select: none; }
 .dna-office-pane-edge { position: absolute; z-index: 1; inset-block: 0; inset-inline-start: -3px; width: 6px; cursor: ew-resize; touch-action: none; }
 .dna-office-pane-edge:focus-visible { background: var(--dna-accent-ink); }
 .dna-office-pane-form { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; }

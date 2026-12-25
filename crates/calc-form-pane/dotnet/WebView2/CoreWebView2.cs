@@ -162,6 +162,9 @@ public class CoreWebView2
         if (at >= 0) Show(false);
     }
 
+    /// <summary>Give the page to a pane that has just opened.</summary>
+    internal void Again() => Reload();
+
     /// <summary>A page here comes at once, so there is nothing to stop.</summary>
     public void Stop() { }
 
