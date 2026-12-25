@@ -593,6 +593,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             with_axis(axis(*vertical)?.id, &|axis| axis.title.clone_from(title))
         }
         ChartDesign::Axis { vertical, shown } if modern => with_axis(axis(*vertical)?.id, &|axis| axis.deleted = !shown),
+        // The cell it shows already stays its text.
+        ChartDesign::AxisTitle { vertical, title } if title.is_some() && *title == host.shown_axis_title(sheet, axis(*vertical)?) => Ok(Vec::new()),
         ChartDesign::AxisTitle { vertical, title } => {
             chart::prepare_axis_labels(host, sheet, revision, part, axis(*vertical)?.id, Some(title.clone()), None)
         }
@@ -613,7 +615,9 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                     axis(upright)?;
                 }
                 for axis in changed.axes.iter_mut().filter(|axis| Some(axis.id) == id) {
-                    axis.title = title.clone();
+                    if *title != host.shown_axis_title(sheet, axis) {
+                        (axis.title, axis.title_formula) = (title.clone(), None);
+                    }
                 }
             }
             replaced(host, sheet, part, changed)

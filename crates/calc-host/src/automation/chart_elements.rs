@@ -470,6 +470,7 @@ impl WorkbookAutomation {
         let text = self.title_text(target)?;
         let formula = match Self::element_of(target) {
             Some(ChartElement::Title) => self.real_chart(target, |chart| chart.title_formula.clone())?,
+            Some(ChartElement::AxisTitle(kind)) => self.real_chart(target, |chart| axis_of(chart, kind)?.title_formula.clone())?,
             _ => None,
         };
         // A formula that says nothing leaves an empty title (`link_title`).
@@ -490,8 +491,7 @@ impl WorkbookAutomation {
         self.element_shown(target)?;
         let text = text_arg(one(call)?)?;
         match text.strip_prefix('=') {
-            Some(_) if Self::element_of(target) == Some(ChartElement::Title) => self.link_title(target, call, &text)?,
-            Some(_) => return Err(AutoError::not_modelled(format!("{} that shows a cell", call.label()), OWNER)),
+            Some(_) => self.link_title(target, call, &text)?,
             None => return self.invoke_named(&self.titled(target)?, "Text", Put, &[AutoValue::text(&text)]),
         }
         Ok(AutoValue::Empty)
@@ -520,7 +520,13 @@ impl WorkbookAutomation {
         let shown = text_arg(&self.invoke_named(&cell, "Text", Get, &[])?)?;
         let plain = name.chars().enumerate().all(|(at, c)| c.is_alphanumeric() && !(at == 0 && c.is_ascii_digit()) || c == '_');
         let formula = if plain { format!("{name}!{address}") } else { format!("'{}'!{address}", name.replace('\'', "''")) };
+        let element = Self::element_of(target);
         self.change_chart(target, call, |chart| {
+            if let Some(ChartElement::AxisTitle(kind)) = element {
+                let axis = super::chart_axes::axis_mut(chart, kind).ok_or_else(bad)?;
+                (axis.title, axis.title_formula) = (Some(shown.clone()), Some(formula.clone()));
+                return Ok(());
+            }
             chart.title = Some(shown.clone());
             chart.title_formula = Some(formula.clone());
             chart.auto_title_deleted = false;

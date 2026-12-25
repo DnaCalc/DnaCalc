@@ -958,6 +958,7 @@ impl HostState {
                     })
                     .cloned()
                     .map(|mut axis| {
+                        axis.title = self.shown_axis_title(sheet, &axis);
                         axis.line_color = axis.line_color.take().or_else(|| resolved(&axis.paint.line));
                         if matches!(axis.kind.as_str(), "catAx" | "dateAx") && (axis.number_format.is_none() || axis.auto) {
                             let format = chart.plots.iter().filter(|plot| plot.axis_ids.contains(&axis.id))
@@ -1072,15 +1073,20 @@ impl HostState {
 
     /// The chart's title as it shows: its own, or the automatic one.
     pub fn shown_chart_title(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<String> {
-        self.linked_title(sheet, chart)
+        self.linked_title(sheet, chart.title_formula.as_ref())
             .or_else(|| chart.title.clone())
             .or_else(|| chart.title_series().map(|series| self.series_display_name(sheet, series, series.index as usize)))
             .or_else(|| chart.automatic_title().then(|| "Chart Title".into()))
     }
 
+    /// The title of an axis as it shows.
+    pub fn shown_axis_title(&self, sheet: SheetId, axis: &calc_doc_model::ChartAxis) -> Option<String> {
+        self.linked_title(sheet, axis.title_formula.as_ref()).or_else(|| axis.title.clone())
+    }
+
     /// The text of the cell a linked title shows as it is now; `None` for another title and a cell that cannot be read.
-    fn linked_title(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<String> {
-        let source = ChartData { formula: Some(chart.title_formula.clone()?), ..ChartData::default() };
+    fn linked_title(&self, sheet: SheetId, formula: Option<&String>) -> Option<String> {
+        let source = ChartData { formula: Some(formula?.clone()), ..ChartData::default() };
         let origin = CellKey::new(sheet, 1, 1).ok()?;
         let read = self.source_values(&source, origin, None);
         (!read.stored).then(|| match read.values.into_iter().flatten().next() {
@@ -2861,7 +2867,7 @@ pub(crate) fn prepare_axis_labels(
         .find(|a| a.id == id)
         .ok_or("The axis identity changed; reopen its controls (dc-zjsg)")?;
     if let Some(title) = title {
-        axis.title = title;
+        (axis.title, axis.title_formula) = (title, None);
     }
     if let Some(format) = number_format {
         axis.number_format = format;

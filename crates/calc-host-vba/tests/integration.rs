@@ -32,5 +32,7 @@ mod ordinary_macros;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "table_changes.rs"]
 mod table_changes;
+#[path = "pivot_answers.rs"]
+mod pivot_answers;
 #[path = "table_follow.rs"]
 mod table_follow;
