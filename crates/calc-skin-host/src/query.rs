@@ -2541,7 +2541,9 @@ fn print_preview(
         }
     }
     for drawing in &drawings {
-        let printable = drawing.frame.is_some() && if drawing.kind == DrawingKind::Picture {
+        let printable = drawing.frame.is_some() && if drawing.slicer.is_some() {
+            true
+        } else if drawing.kind == DrawingKind::Picture {
             drawing.geometry.as_deref() == Some("rect")
                 && drawing.picture.as_ref().is_some_and(|picture| picture.data_url.is_some())
         } else {

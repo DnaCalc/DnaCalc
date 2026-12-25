@@ -21,6 +21,7 @@ mod checkboxes;
 mod conditional_bars;
 pub(crate) mod pivot;
 pub(crate) mod shapes;
+mod slicers;
 mod sparkline;
 pub(crate) mod controls;
 mod controls_edit;

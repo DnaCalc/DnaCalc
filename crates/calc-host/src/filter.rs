@@ -1036,7 +1036,9 @@ pub(crate) fn apply(
                 let date = value.as_number().filter(|_| !groups.is_empty() && dated(host, at)).and_then(|number| menu::date_parts(host, number));
                 date.is_some_and(|date| (1..=date.len()).any(|length| groups.contains(&date[..length])))
             };
-            if !(if text.is_empty() { *blank } else { texts.contains(&text.to_lowercase()) || grouped() }) {
+            // The list names a text without the spaces at its end (see `read_filter_values`).
+            let trimmed = || matches!(value.core_ref(), CoreRef::Text(_)) && texts.contains(&text.trim_end_matches(' ').to_lowercase());
+            if !(if text.is_empty() { *blank } else { texts.contains(&text.to_lowercase()) || trimmed() || grouped() }) {
                 hidden.insert(row);
                 break;
             }
@@ -1111,6 +1113,13 @@ pub fn filter_header_area(host: &HostState, at: CellKey) -> Option<GridArea> {
     filter_on_header(host, at).map(|(filter, _)| filter.area)
 }
 
+/// The filter that a slicer would begin in the table without one whose header is `at`, and that table's part.
+fn slicer_filter(host: &HostState, at: CellKey) -> Option<(GridArea, &str)> {
+    let table = host.model().definitions().tables().iter()
+        .find(|table| table.sheet == at.sheet() && table.filter.is_none() && table.area.contains(at))?;
+    crate::slicers::filters_column(host, at).then(|| table_filter_area(table)).flatten().map(|area| (area, table.part.as_str()))
+}
+
 /// Prepare a worksheet or table's value choices through the existing AutoFilter command.
 pub fn prepare_filter_header(
     host: &HostState,
@@ -1122,7 +1131,15 @@ pub fn prepare_filter_header(
     if clear {
         return prepare_filter_criteria(host, at, None);
     }
-    let (filter, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
+    let begun;
+    let (filter, table) = match (filter_on_header(host, at), slicer_filter(host, at)) {
+        (Some(held), _) => held,
+        (None, Some((area, table))) => {
+            begun = AutoFilter::new(area);
+            (&begun, Some(table))
+        }
+        (None, None) => return Err("Select an AutoFilter header first".into()),
+    };
     let listed = collect_filter_values(host, filter, table, at.column())?;
     prepare_filter_criteria(host, at, Some(menu::chosen_criteria(&listed.values, values, blank)))
 }
@@ -1167,11 +1184,12 @@ pub fn filter_values_for(
     Ok((options.values.into_iter().map(|value| (value.text, value.chosen)).collect(), options.blank))
 }
 
-struct FilterValues {
+pub(crate) struct FilterValues {
     /// As Excel lists them: numbers by size, then texts, logical values and errors.
-    values: Vec<FilterValue>,
-    blank: bool,
-    has_blank: bool,
+    pub(crate) values: Vec<FilterValue>,
+    pub(crate) blank: bool,
+    pub(crate) has_blank: bool,
+    pub(crate) blank_has_data: bool,
     content: ColumnContent,
 }
 
@@ -1181,8 +1199,14 @@ fn collect_filter_values(
     table: Option<&str>,
     column: u32,
 ) -> Result<FilterValues, String> {
-    let sheet = f.area.sheet();
     validate_area(host, f.area, table, crate::ProtectedEdit::Filter)?;
+    read_filter_values(host, f, column, false)
+}
+
+/// As [`collect_filter_values`], also on a protected sheet. With `others` a value tells whether the filters of the other
+/// columns leave a row with it.
+pub(crate) fn read_filter_values(host: &HostState, f: &AutoFilter, column: u32, others: bool) -> Result<FilterValues, String> {
+    let sheet = f.area.sheet();
     if !(f.area.first().column()..=f.area.last().column()).contains(&column) {
         return Err(refusal("column is outside its range"));
     }
@@ -1197,6 +1221,14 @@ fn collect_filter_values(
     } else {
         BTreeSet::new()
     };
+    let elsewhere = if others {
+        let mut others = f.clone();
+        others.columns.remove(&column);
+        apply(host, &others, host.styles(), DetachedReadPolicy::DisplayedValues)?
+    } else {
+        BTreeSet::new()
+    };
+    let mut blank_has_data = false;
     let mut blank = match f.columns.get(&column) {
         Some(FilterCriteria::Values { blank, .. } | FilterCriteria::Dates { blank, .. }) => *blank,
         Some(
@@ -1209,15 +1241,23 @@ fn collect_filter_values(
         ) => false,
         None => true,
     };
-    // A filter does not tell small letters from capitals, so one entry stands for both.
+    // A filter does not tell small letters from capitals, so one entry stands for both. Nor does it regard spaces at
+    // the end of a text: Excel's slicer has one button for "x" and "x " (16.0.20625, 25 December 2026, dc-p1ef1.11).
     let mut values: BTreeMap<(u8, String), (f64, FilterValue)> = BTreeMap::new();
     let mut has_blank = false;
     let mut timed = BTreeSet::new();
     let (mut texts, mut numbers, mut dates) = (0, 0, 0);
     for cell in page.cells() {
         let mut text = filter_value_text(host, cell.at(), cell.value())?;
+        if matches!(cell.value().shown().as_ref().map(|value| value.core_ref()), Some(CoreRef::Text(_))) {
+            let kept = text.trim_end_matches(' ').len();
+            if kept > 0 {
+                text.truncate(kept);
+            }
+        }
         let label = text.clone();
         let chosen = !excluded.contains(&cell.at().row());
+        let has_data = !elsewhere.contains(&cell.at().row());
         if !text.is_empty() {
             let shown = cell.value().shown();
             let mut date = Vec::new();
@@ -1252,14 +1292,18 @@ fn collect_filter_values(
                 }
             };
             match values.entry((kind, text.to_lowercase())) {
-                Entry::Occupied(mut held) => held.get_mut().1.chosen |= chosen,
+                Entry::Occupied(mut held) => {
+                    held.get_mut().1.chosen |= chosen;
+                    held.get_mut().1.has_data |= has_data;
+                }
                 Entry::Vacant(place) => {
-                    place.insert((number, FilterValue { text, label, chosen, date }));
+                    place.insert((number, FilterValue { text, label, chosen, date, has_data }));
                 }
             }
         } else {
             has_blank = true;
             blank |= chosen;
+            blank_has_data |= has_data;
         }
         if values.len() > 10000 {
             return Err(refusal(
@@ -1289,7 +1333,7 @@ fn collect_filter_values(
     } else {
         ColumnContent::Number
     };
-    Ok(FilterValues { values: values.into_iter().map(|(_, (_, value))| value).collect(), blank, has_blank, content })
+    Ok(FilterValues { values: values.into_iter().map(|(_, (_, value))| value).collect(), blank, has_blank, blank_has_data, content })
 }
 
 /// Whether the cell's own font is bold, without its conditional formats.

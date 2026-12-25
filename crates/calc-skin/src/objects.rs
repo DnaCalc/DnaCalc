@@ -194,6 +194,60 @@ pub enum DrawingKind {
     Picture,
     Connector,
     Group,
+    /// Buttons that filter a table ([`DrawingObject::slicer`]). New in 1.81.
+    Slicer,
+}
+
+/// A slicer of a table with its buttons. A click sets the column's filter with `ModelChange::SetColumnFilter` at `header`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SlicerObject {
+    /// None where the slicer has no header.
+    pub caption: Option<String>,
+    /// How many columns its buttons stand in.
+    pub columns: u32,
+    /// The height of a button in EMU.
+    pub row_height: u32,
+    /// It can't be moved or sized by hand.
+    pub locked: bool,
+    /// The header cell of its column, or none where `reason` says why it shows no buttons.
+    pub header: Option<crate::grid::Key>,
+    pub items: Vec<SlicerItem>,
+    /// The column has a filter.
+    pub filtered: bool,
+    pub reason: Option<String>,
+    pub look: SlicerLook,
+}
+
+/// One button of a slicer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlicerItem {
+    /// The value as `SetColumnFilter` takes it; none for the blank cells.
+    pub value: Option<String>,
+    /// What the button says; empty for the blank cells.
+    pub label: String,
+    pub chosen: bool,
+    /// The filters of the other columns leave rows with it.
+    pub has_data: bool,
+}
+
+/// The colors of a slicer, as `RRGGBB`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlicerLook {
+    pub border: String,
+    pub header_line: String,
+    pub header_text: String,
+    /// Chosen buttons with rows and without, then the others with rows and without.
+    pub items: [SlicerItemLook; 4],
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlicerItemLook {
+    pub fill: String,
+    /// The color at the bottom of a button that goes from one to the other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill_to: Option<String>,
+    pub border: String,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -230,6 +284,9 @@ pub struct DrawingObject {
     /// An ActiveX control that works: the file's macros are on. New in 1.61.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<Box<LiveControl>>,
+    /// What a slicer shows. New in 1.81.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slicer: Option<Box<SlicerObject>>,
 }
 
 /// An ActiveX control on a sheet as it is now. It takes input by [`crate::Operation::ControlInput`].
