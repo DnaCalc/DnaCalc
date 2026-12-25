@@ -1504,6 +1504,8 @@ pub enum Action {
     Drag(&'static str, &'static str),
     /// A real pointer drag between two rendered elements while Control is held.
     CtrlDrag(&'static str, &'static str),
+    /// Drag to an element and hold the button there until the check passes.
+    DragHeld(&'static str, &'static str, Check),
     ShiftDrag(&'static str, &'static str),
     RightDrag(&'static str, &'static str),
     /// Drag the existing selection border, with optional Ctrl-copy or Escape cancellation.
@@ -2600,6 +2602,18 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             }
             session.post("/actions", json!({"actions":actions}))?;
             Ok(())
+        }
+        Action::DragHeld(from, to, check) => {
+            let place = |name: &str, duration: u32| -> Result<Value, String> {
+                Ok(json!({"type":"pointerMove","duration":duration,"origin":{"element-6066-11e4-a52e-4f735466cecf":session.element(&select(app,name))?},"x":0,"y":0}))
+            };
+            let mouse = |actions: Value| session.post("/actions", json!({"actions":[
+                {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":actions}
+            ]}));
+            mouse(json!([place(from, 0)?, {"type":"pointerDown","button":0}, place(to, 200)?]))?;
+            let error = wait_for(app, session, check, Duration::from_secs(10));
+            mouse(json!([{"type":"pointerUp","button":0}]))?;
+            error.map_or(Ok(()), Err)
         }
         Action::DragThumb(name, rows, check) => {
             let selector = serde_json::to_string(&select(app, name)).unwrap();

@@ -484,7 +484,7 @@ fn a_binary_save_writes_entered_formulas_of_many_kinds() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_binary_save_writes_dynamic_arrays() {
-    same_as_xml("dynamic-arrays", &|book| {
+    let enter = |book: &mut HostSession| {
         let sheet = first(book);
         let formulas = [
             "=A1:A3*2", "=ROUND(A1:A5,1)", "=B1:B3&\"x\"", "=SUM(IF(A1:A5>1,A1:A5))+0*A1:A2", "=TRANSPOSE(A1:A3)",
@@ -493,7 +493,70 @@ fn a_binary_save_writes_dynamic_arrays() {
         for (row, text) in formulas.iter().enumerate() {
             act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 60 + 10 * row as u32, 8).unwrap(), text: (*text).into() });
         }
-    });
+    };
+    for (file, bytes) in [("features", FEATURES), ("local", LOCAL), ("oracle", ORACLE)] {
+        let filled = same("dynamic-arrays", file, bytes, &enter);
+        // The second workbook calculates by hand.
+        assert_eq!(filled_cells(&filled), if file == "local" { 0 } else { 21 }, "{file}");
+        // One fills fewer cells, one is a plain formula now, one starts a row lower.
+        let changed = same("dynamic-arrays-changed", file, &filled, &|book| {
+            let sheet = first(book);
+            for (row, text) in [(60, "=A1:A2*3"), (70, "=1+1"), (80, "")] {
+                act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, row, 8).unwrap(), text: text.into() });
+            }
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 81, 8).unwrap(), text: "=B1:B3&\"y\"".into() });
+            act(book, SkinIntent::EnterCell { at: CellKey::new(sheet, 62, 8).unwrap(), text: "5".into() });
+            shift(book, sheet, Axis::Rows, AxisChange::Insert, 75, 1);
+        });
+        filled_cells(&changed);
+    }
+}
+
+/// How many cells below row 50 of the first sheet array formulas fill beside their first cells. Each has to be a formula
+/// that names the first cell, and no other cell may name one (MS-XLSB 2.4.6).
+fn filled_cells(package: &[u8]) -> usize {
+    let part = binary_part(package, "xl/worksheets/sheet1.bin");
+    let number = |at: usize| u32::from_le_bytes(part[at..at + 4].try_into().unwrap());
+    let (mut at, mut row, mut cells, mut areas) = (0, 0, Vec::new(), Vec::new());
+    while at < part.len() {
+        let mut variable = |bytes: usize| {
+            let mut value = 0;
+            for place in 0..bytes {
+                let byte = usize::from(part[at]);
+                at += 1;
+                value |= (byte & 0x7F) << (7 * place);
+                if byte < 0x80 {
+                    break;
+                }
+            }
+            value
+        };
+        let (kind, size) = (variable(2), variable(4));
+        match kind {
+            0 => row = number(at),
+            1..=11 => {
+                let value = match kind {
+                    8 => 4 + 2 * number(at + 8) as usize,
+                    9 => 8,
+                    _ => 1,
+                };
+                let tokens = at + 8 + value + 2 + 4;
+                let first = (kind >= 8 && number(tokens - 4) == 5 && part[tokens] == 1).then(|| (number(tokens + 1), number(tokens + 9)));
+                cells.push(((row, number(at)), first));
+            }
+            426 => areas.push([number(at), number(at + 4), number(at + 8), number(at + 12)]),
+            _ => {}
+        }
+        at += size;
+    }
+    let mut filled = 0;
+    for (cell, named) in cells.into_iter().filter(|((row, _), _)| *row >= 50) {
+        let area = areas.iter().find(|area| (area[0]..=area[1]).contains(&cell.0) && (area[2]..=area[3]).contains(&cell.1));
+        let first = area.map(|area| (area[0], area[2]));
+        assert_eq!(named, first, "{cell:?}");
+        filled += usize::from(first.is_some_and(|first| first != cell));
+    }
+    filled
 }
 
 /// A part of an .xlsb file as it is.

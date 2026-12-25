@@ -286,7 +286,7 @@ pub(crate) fn attach_automation(
         let model = workbook.upgrade()
             .ok_or("dc-17spk.17: xlSet workbook disconnected")?;
         if left.get().is_some() && left.get() == model.runtime().active_workbook() {
-            return Err("dc-17spk.17: xlSet after xlcNew in one command is not modelled on Windows".into());
+            return Err("dc-17spk.17: xlSet after another workbook came to the front in one command is not modelled on Windows".into());
         }
         model.xl_set(destination, source).map_err(|error| error.description())
     }))?;
@@ -303,6 +303,11 @@ pub(crate) fn attach_automation(
         }
         ran
     }))?;
+    let workbook = Rc::downgrade(model);
+    addins.native().set_worksheet_handler(Rc::new(move |name, operands| {
+        let model = workbook.upgrade().ok_or("dc-snz.2: the workbook of the add-in's command is closed")?;
+        model.xl_worksheet(name, operands).map_err(|why| why.description())
+    }));
     Ok(())
 }
 

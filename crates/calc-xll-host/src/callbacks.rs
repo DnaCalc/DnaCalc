@@ -1220,10 +1220,18 @@ fn run(
                     format!("dc-snz.2: unsupported C API callback {other}"),
                 )
             })?;
+            let (workbook, handler) = match frame.kind {
+                FrameKind::Macro => (frame.state.borrow().workbook.clone(), frame.state.borrow().worksheet.clone()),
+                _ => (None, None),
+            };
             if let Some(context) = frame.context.as_mut() {
                 context
                     .worksheet_function_for(name, &values, "dc-snz.2")
                     .map_err(err)?
+            } else if let Some(workbook) = workbook {
+                workbook.worksheet(name, &values).map_err(err)?
+            } else if let Some(handler) = handler {
+                handler(name, &values).map_err(err)?
             } else {
                 // Lifecycle callbacks still use the ordinary kernel. Without an
                 // evaluator there are no cell, workbook, random or clock services.

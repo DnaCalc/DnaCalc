@@ -82,6 +82,33 @@ EXPORT int __stdcall Missing(void) {
     put(4, 1, &status);
     return 1;
 }
+/* A5: a number. B5: the sum of A4:A5. C5: whether the clock runs. */
+EXPORT int __stdcall Functions(void) {
+    XLOPER12 half = number(2.5), at, sum, now, late;
+    put(5, 1, &half);
+    at = cell(4, 1);
+    area.reftbl[0].rwLast = 4;
+    Excel12(xlfSum, &sum, 1, &at);
+    put(5, 2, &sum);
+    late = flag(Excel12(xlfNow, &now, 0) == xlretSuccess && now.val.num > 40000);
+    put(5, 3, &late);
+    return 1;
+}
+EXPORT int __stdcall MakeBook(void) {
+    XLOPER12 one = number(1), done;
+    Excel12(xlcNew, &done, 1, &one);
+    return 1;
+}
+/* Closes the workbook that it begins with. A6: the sheet that is in front then. */
+EXPORT int __stdcall CloseBook(void) {
+    XLOPER12 no = flag(0), done, at, name;
+    Excel12(xlcFileClose, &done, 1, &no);
+    at = cell(6, 1);
+    Excel12(xlSheetNm, &name, 1, &at);
+    put(6, 1, &name);
+    Excel12(xlFree, 0, 1, &name);
+    return 1;
+}
 
 static void enter(LPXLOPER12 dll, const char *procedure) {
     XLOPER12 p[4], kind = number(2), id;
@@ -100,9 +127,11 @@ EXPORT int __stdcall xlAutoOpen(void) {
     XLOPER12 dll, none, name, time = number(40000.5), done;
     Excel12(xlGetName, &dll, 0);
     enter(&dll, "InNewBook"); enter(&dll, "Calculated"); enter(&dll, "AtTime"); enter(&dll, "Missing");
+    enter(&dll, "Functions"); enter(&dll, "MakeBook"); enter(&dll, "CloseBook");
     Excel12(xlFree, 0, 1, &dll);
     key("^+n", "InNewBook");
     key("^+m", "Missing");
+    key("^+f", "Functions"); key("^+b", "MakeBook"); key("^+q", "CloseBook");
     none.xltype = xltypeMissing;
     ascii(&name, "Calculated");
     Excel12(xlcOnRecalc, &done, 2, &none, &name);
