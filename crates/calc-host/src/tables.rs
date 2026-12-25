@@ -169,16 +169,17 @@ fn header_names(
     // Names are made in two passes, as Excel makes them (m7-names): headers with text first, a repeated
     // name taking the smallest number from 2 that is free; then each blank header, which is `Column` and
     // the smallest number from 1 that no other header has, in column order.
-    // A column that has a name already, by its place in `area`, keeps it.
+    // A column that has a name already, by its place in `area`, keeps it, unless a new column before it has that name
+    // (Excel 16.0.20625, fixtures/tables/names.tsv).
     let mut used = BTreeSet::new();
     let mut names: Vec<Option<String>> = Vec::new();
-    if !existing.iter().flatten().all(|name| used.insert(fold_workbook_name(name))) {
+    let held: BTreeSet<_> = existing.iter().flatten().map(|name| fold_workbook_name(name)).collect();
+    if held.len() != existing.iter().flatten().count() {
         return Err(refusal("Existing table column names must be unique"));
     }
     for i in 0..area.column_count() {
         let name = if let Some(Some(name)) = existing.get(i as usize) {
-            names.push(Some(name.clone()));
-            continue;
+            name.clone()
         } else {
             cell_text(
                 host,
@@ -199,7 +200,7 @@ fn header_names(
         let original = name.clone();
         let mut name = name;
         let mut n = 2;
-        while !used.insert(fold_workbook_name(&name)) {
+        while name != original && held.contains(&fold_workbook_name(&name)) || !used.insert(fold_workbook_name(&name)) {
             let suffix = n.to_string();
             let limit = 255 - suffix.len();
             let prefix = original
@@ -1181,11 +1182,28 @@ pub(crate) fn prepare(
                         let mut free = calc_doc_model::FreeColumnNames::new(places.iter().flatten().map(|place| &old.columns[*place]));
                         places.iter().map(|place| place.map_or_else(|| free.take(), |place| old.columns[place].clone())).collect()
                     };
-                    table.column_formulas = replaced(&places, &old.column_formulas, Clone::clone);
+                    // Formulas follow a column that gets another name, and lose one that leaves (Excel 16.0.20625).
+                    let now: BTreeMap<String, Option<String>> = (0..old.columns.len()).filter_map(|place| {
+                        let name = places.iter().position(|held| *held == Some(place)).map(|index| table.columns[index].clone());
+                        (name.as_ref() != Some(&old.columns[place])).then(|| (fold_workbook_name(&old.columns[place]), name))
+                    }).collect();
+                    let follow = |at: Option<CellKey>, source: &str| {
+                        let inside = at.is_some_and(|at| old.area.contains(at));
+                        calc_fml::reference::change_table_columns(source, &old.display_name, inside, &|name| now.get(&fold_workbook_name(name)).cloned())
+                            .map(|next| next.unwrap_or_else(|| source.to_owned()))
+                            .map_err(refusal)
+                    };
+                    if !now.is_empty() {
+                        rename_references(host, &mut tables, &follow, &mut edits)?;
+                    }
+                    table.column_formulas = replaced(&places, &tables[index].column_formulas, Clone::clone);
                     table.column_formats = replaced(&places, &old.column_formats, Clone::clone);
                     table.column_ids = places.iter().map(|place| place.map_or(0, |place| old.column_ids[place])).collect();
                     // A total row that shows has the formulas as they read now.
-                    table.totals_formulas = places.iter().map(|place| host.model().totals_formula(&old, (*place)?)).collect();
+                    table.totals_formulas = places.iter().map(|place| {
+                        let at = CellKey::new(old.sheet, old.area.last().row(), old.area.first().column() + (*place)? as u32).ok()?;
+                        Some(follow(Some(at), &host.model().totals_formula(&old, (*place)?)?))
+                    }).map(Option::transpose).collect::<Result<_, _>>()?;
                     table.totals_functions = replaced(&places, &old.totals_functions, Clone::clone);
                     table.totals_labels = replaced(&places, &old.totals_labels, Clone::clone);
                     table.sorted = old.sorted.iter().filter_map(|(column, down)| {
@@ -1201,7 +1219,7 @@ pub(crate) fn prepare(
                     }
                     if table.header_rows > 0 {
                         for (i, name) in table.columns.iter().enumerate() {
-                            if places[i].is_none() {
+                            if places[i].is_none_or(|place| old.columns[place] != *name) {
                                 edits.push(CellEdit::Set {
                                     at: CellKey::new(
                                         table.sheet,

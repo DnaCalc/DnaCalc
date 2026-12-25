@@ -414,6 +414,22 @@ fn dc_971p_40__an_entry_and_the_audit_judge_a_range_alike() {
     }
 }
 
+/// A condition that gives an error allows nothing, at entry as in the audit (Excel 16.0.20625, 25 December 2026).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn dc_971p_40__a_condition_that_gives_an_error_allows_nothing() {
+    for (formula, allowed) in [("1/A3", false), ("FALSE", false), ("A3&gt;1", false), ("TRUE", true)] {
+        let mut book = book(&format!(r#"<dataValidations count="1"><dataValidation type="custom" allowBlank="1" showErrorMessage="1" sqref="B3"><formula1>{formula}</formula1></dataValidation></dataValidations>"#));
+        put(&mut book, &[("A3", "0")]);
+        let cell = at(&book, "B3");
+        let seven = CellEdit::Set { at: cell, input: CellInput::Number(calc_doc_model::FiniteNumber::new(7.).unwrap()) };
+        edit(&mut book, vec![seven]);
+        assert_eq!(rules(&book, "B3"), if allowed { "-yes" } else { "-no" }, "{formula}");
+        assert_eq!(book.dispatch(SkinIntent::EnterCell { at: cell, text: "5".into() }).accepted(), allowed, "{formula}");
+        assert_eq!(shown(&book, "B3"), if allowed { "5" } else { "7" }, "{formula}");
+    }
+}
+
 /// Reapply filters a table again and sorts what it shows as it was sorted last, in one step.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]

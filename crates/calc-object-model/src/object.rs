@@ -188,8 +188,10 @@ pub enum Paint {
     Area,
     /// The plot area.
     Plot,
-    /// A series (place across the plots).
+    /// A series, by its key (`WorkbookAutomation::series_key`: its number in the chart).
     Series(u32),
+    /// One point of a series: the series' key and the point, from zero. (dc-3zb90)
+    Point(u32, u32),
 }
 
 /// How far down `Format.Fill.ForeColor` a [`ReportItem::ChartPaint`] object is. (dc-oxh8w.31)
@@ -199,10 +201,14 @@ pub enum PaintLevel {
     Interior,
     /// `Format` (`ChartFormat`).
     Format,
-    /// `Format.Fill` (`ChartFillFormat`).
+    /// `Format.Fill` (`FillFormat`).
     Fill,
     /// `Format.Fill.ForeColor` (`ColorFormat`).
     ForeColor,
+    /// `Format.Line` (`LineFormat`). (dc-3zb90)
+    Line,
+    /// `Format.Line.ForeColor` (`ColorFormat`). (dc-3zb90)
+    LineColor,
 }
 
 /// Which fields of a PivotTable a [`ReportItem::PivotFields`] holds.
@@ -381,13 +387,28 @@ pub enum ReportItem {
     SeriesCollection(String),
     /// All series of a chart including filtered ones (`Chart.FullSeriesCollection`, dc-oxh8w.3), by chart part.
     FullSeriesCollection(String),
-    /// One series of a chart (chart part, zero-based place across the plots).
+    /// One series of a chart (chart part, and the series' key: its number in the chart, which stays when it moves to
+    /// another plot).
     Series(String, u32),
-    /// The interior (fill) of one series (chart part, place across the plots). (dc-oxh8w.19)
+    /// The chart groups of a chart, those of the named kind or all (`Chart.ChartGroups`, `Chart.ColumnGroups`). (dc-3zb90)
+    ChartGroups(String, Option<&'static str>),
+    /// One chart group, or one of its lines and bars, which the interface tells (chart part, plot). (dc-3zb90)
+    ChartGroup(String, u32),
+    /// The points of a series (chart part, series' key). (dc-3zb90)
+    Points(String, u32),
+    /// One point (chart part, series' key, zero-based point). (dc-3zb90)
+    Point(String, u32, u32),
+    /// The trendlines of a series (chart part, series' key). (dc-3zb90)
+    Trendlines(String, u32),
+    /// One trendline (chart part, series' key, zero-based place). (dc-3zb90)
+    Trendline(String, u32, u32),
+    /// The error bars of a series (chart part, series' key). (dc-3zb90)
+    ErrorBars(String, u32),
+    /// The interior (fill) of one series (chart part, series' key). (dc-oxh8w.19)
     SeriesInterior(String, u32),
-    /// The data labels of one series (chart part, place across the plots). (dc-oxh8w.18)
+    /// The data labels of one series (chart part, series' key). (dc-oxh8w.18)
     DataLabels(String, u32),
-    /// The label of one point of a series (chart part, place across the plots, zero-based point). (dc-oxh8w.29)
+    /// The label of one point of a series (chart part, series' key, zero-based point). (dc-oxh8w.29)
     DataLabel(String, u32, u32),
     /// The chart area of a chart (chart part). (dc-oxh8w.31)
     ChartArea(String),
@@ -395,7 +416,7 @@ pub enum ReportItem {
     PlotArea(String),
     /// The `Border` of the chart area (`false`) or the plot area (`true`) of a chart (chart part). (dc-oxh8w.61)
     ChartBorder(String, bool),
-    /// The outline of a series (dc-oxh8w.67): the chart part and the series' place.
+    /// The outline of a series (dc-oxh8w.67): the chart part and the series' key.
     SeriesBorder(String, u32),
     /// The `Interior`, `Format`, `Format.Fill` or `Format.Fill.ForeColor` of the chart area, the plot area or a series.
     /// (dc-oxh8w.31)

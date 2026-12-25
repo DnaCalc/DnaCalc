@@ -79,7 +79,9 @@ mod range_end;
 mod range_edits;
 mod range_facts;
 mod range_rules;
+mod chart_groups;
 mod chart_parts;
+mod chart_points;
 mod drawing_facts;
 pub(crate) use drawing_facts::auto_shape_name;
 pub(crate) mod small_objects;
@@ -569,6 +571,8 @@ impl WorkbookAutomation {
         Self::register_small_objects(&mut handlers);
         Self::register_drawing_facts(&mut handlers);
         Self::register_chart_parts(&mut handlers);
+        Self::register_chart_groups(&mut handlers);
+        Self::register_chart_points(&mut handlers);
         Self::register_saving(&mut handlers);
         Self::register_sort_object(&mut handlers);
         Self::register_table_facts(&mut handlers);

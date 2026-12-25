@@ -266,6 +266,34 @@ pub fn lose_table(text: &str, name: &str) -> Option<String> {
     })
 }
 
+/// `text` after columns of `table` got another name or left it. `now` gives a column's new name, `Some(None)` where it is
+/// gone, which makes the whole reference `#REF!`, and `None` where it stays. A formula in the table (`inside`) may leave
+/// the table's name out. `None` when nothing changes; a selector with a workbook or sheet before the table is refused.
+pub fn change_table_columns(
+    text: &str,
+    table: &str,
+    inside: bool,
+    now: &dyn Fn(&str) -> Option<Option<String>>,
+) -> Result<Option<String>, &'static str> {
+    let changed = |token: &str| {
+        let mut parsed = parse(token).filter(|parsed| parsed.table.as_deref().map_or(inside, |name| same_name(name, table)))?;
+        let found: Vec<_> = parsed.columns.iter().map(|column| now(column)).collect();
+        if found.iter().all(Option::is_none) {
+            return None;
+        }
+        for (column, found) in parsed.columns.iter_mut().zip(found) {
+            match found {
+                Some(None) => return Some("#REF!".to_owned()),
+                Some(Some(name)) => *column = name,
+                None => {}
+            }
+        }
+        Some(spelling(&parsed))
+    };
+    qualified_table(text, &|token| changed(token).is_some())?;
+    Ok(respell(text, &mut |token| changed(token)))
+}
+
 /// `text` with each reference to `table` written as the absolute cells it stands for, as its formulas say after Convert
 /// to Range. `at` is the formula's own cell: the row of `#This Row`, and the cell that may leave the table's name out.
 /// Another worksheet's formula, or one without a cell, gets `sheet` in front, which ends in `!`.

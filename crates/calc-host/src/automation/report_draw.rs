@@ -141,6 +141,9 @@ fn literal_series_source(
     }))
 }
 
+/// Marks the key of a series as its place in the chart and not its own number.
+const BY_PLACE: u32 = 1 << 31;
+
 impl WorkbookAutomation {
     // --- charts ---------------------------------------------------------------------------------
 
@@ -158,6 +161,13 @@ impl WorkbookAutomation {
                     | ReportItem::Series(part, _)
                     | ReportItem::DataLabels(part, _)
                     | ReportItem::DataLabel(part, ..)
+                    | ReportItem::ChartGroups(part, _)
+                    | ReportItem::ChartGroup(part, _)
+                    | ReportItem::Points(part, _)
+                    | ReportItem::Point(part, ..)
+                    | ReportItem::Trendlines(part, _)
+                    | ReportItem::Trendline(part, ..)
+                    | ReportItem::ErrorBars(part, _)
                     | ReportItem::ChartArea(part)
                     | ReportItem::PlotArea(part)
                     | ReportItem::ChartPaint(part, ..)
@@ -621,37 +631,8 @@ impl WorkbookAutomation {
         let kind = self
             .real_chart(target, |c| {
                 let plot = c.plots.first()?;
-                let marks = plot.markers
-                    && plot.series.iter().any(|series| series.marker.as_ref().is_none_or(|marker| marker.symbol.as_deref() != Some("none")));
-                let stacked =
-                    matches!(plot.grouping.as_deref(), Some("stacked" | "percentStacked"));
-                if plot.grouping.as_deref() == Some("percentStacked") {
-                    return Some(match (plot.kind.as_str(), plot.bar_direction.as_deref()) {
-                        ("barChart", Some("bar")) => 59,
-                        ("barChart", _) => 53,
-                        ("lineChart", _) => if marks { 67 } else { 64 },
-                        ("areaChart", _) => 77,
-                        _ => 0,
-                    });
-                }
-                Some(
-                    match (plot.kind.as_str(), plot.bar_direction.as_deref(), stacked) {
-                        ("barChart", Some("bar"), false) => 57,
-                        ("barChart", Some("bar"), true) => 58,
-                        ("barChart", _, false) => 51,
-                        ("barChart", _, true) => 52,
-                        ("lineChart", _, false) => if marks { 65 } else { 4 },
-                        ("lineChart", _, true) => if marks { 66 } else { 63 },
-                        ("areaChart", _, false) => 1,
-                        ("areaChart", _, true) => 76,
-                        ("pieChart", _, _) => 5,
-                        ("doughnutChart", _, _) => -4120,
-                        ("scatterChart", _, _) => -4169,
-                        _ => 0,
-                    },
-                )
+                super::chart_groups::plot_type(plot, plot.series.iter().any(|series| super::chart_groups::marks(plot, series)))
             })?
-            .filter(|k| *k != 0)
             .ok_or_else(|| AutoError::not_modelled("Chart.ChartType of this chart", CHARTS))?;
         Ok(AutoValue::I4(kind))
     }
@@ -689,6 +670,20 @@ impl WorkbookAutomation {
             None => xl,
         };
         let (kind, stacked) = chart_kind(xl)?;
+        // Between bars, slices and points, and for a chart of several plots, the chart is made anew from its cells.
+        let family = |kind: &str| match kind {
+            "pie" | "doughnut" | "pieChart" | "doughnutChart" => 1,
+            "scatter" | "scatterChart" => 2,
+            "column" | "bar" | "line" | "area" | "barChart" | "lineChart" | "areaChart" => 0,
+            _ => 3,
+        };
+        let apart = self.real_chart(target, |c| {
+            !matches!(c.plots.as_slice(), [plot] if family(&plot.kind) == family(kind)) || family(kind) == 1 && c.plots[0].series.len() > 1
+        })?;
+        if apart && self.real_chart(target, |c| c.plots.iter().any(|plot| !plot.series.is_empty()))? {
+            let kind = if stacked { format!("{kind}-stacked") } else { kind.to_owned() };
+            return self.design_chart(target, call, &[crate::ChartDesign::Kind(kind)]);
+        }
         let (_, sheet, _) = Self::report_key(target)?;
         let part = Self::chart_token(target)?;
         self.command(call, |s| {
@@ -890,10 +885,17 @@ impl WorkbookAutomation {
         target: &ObjectRef,
         full: bool,
     ) -> Result<Vec<(usize, calc_doc_model::ChartSeries)>, AutoError> {
+        // A chart group's collection holds its own.
+        let group = match &target.key {
+            ObjectKey::Report { item: ReportItem::ChartGroup(_, plot), .. } => Some(*plot as usize),
+            _ => None,
+        };
         self.real_chart_in(target, |host, sheet, chart| {
             let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
             let layouts = host.chart_source_layouts(chart.plot_visible_only);
-            chart.plots.iter().flat_map(|plot| &plot.series).enumerate()
+            chart.plots.iter().enumerate().flat_map(|(at, plot)| plot.series.iter().map(move |series| (at, series))).enumerate()
+                .filter(|(_, (at, _))| group.is_none_or(|group| group == *at))
+                .map(|(place, (_, series))| (place, series))
                 .filter(|(_, series)| {
                     (full || !series.filtered)
                         && host.series_source_visible(series, origin, layouts.as_ref())
@@ -965,7 +967,8 @@ impl WorkbookAutomation {
                 .and_then(|index| index.checked_sub(1))
                 .and_then(|index| series.get(index).map(|(place, _)| *place)),
         }.ok_or_else(|| AutoError::excel(1004, "Parameter not valid"))?;
-        Ok(report(workbook, sheet, "Series", ReportItem::Series(part, place as u32)))
+        let key = self.real_chart(target, |chart| Self::series_key(chart, place))?;
+        Ok(report(workbook, sheet, "Series", ReportItem::Series(part, key)))
     }
     pub(super) fn series_is_filtered(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
@@ -994,7 +997,29 @@ impl WorkbookAutomation {
     fn excel_reference(canonical: &str) -> String {
         crate::chart::excel_reference(canonical)
     }
-    fn series_place(target: &ObjectRef) -> Result<usize, AutoError> {
+    /// What a macro holds a series by: its own number in the chart (`c:idx`), which stays when the series moves to
+    /// another plot. In a chart whose file gives two series one number, the place says which.
+    pub(super) fn series_key(chart: &calc_doc_model::Chart, place: usize) -> u32 {
+        let index = |at: usize| chart.plots.iter().flat_map(|plot| &plot.series).nth(at).map(|series| series.index);
+        match index(place) {
+            Some(own) if own < BY_PLACE && chart.plots.iter().flat_map(|plot| &plot.series).filter(|series| series.index == own).count() == 1 => own,
+            _ => BY_PLACE | place as u32,
+        }
+    }
+
+    /// The place, counted over all plots, of the series a macro holds by `key`.
+    pub(super) fn series_place(chart: &calc_doc_model::Chart, key: u32) -> Result<usize, AutoError> {
+        let gone = || AutoError::excel(424, "Object required");
+        let mut series = chart.plots.iter().flat_map(|plot| &plot.series);
+        if key & BY_PLACE != 0 {
+            let place = (key & !BY_PLACE) as usize;
+            return series.nth(place).map(|_| place).ok_or_else(gone);
+        }
+        series.position(|series| series.index == key).ok_or_else(gone)
+    }
+
+    /// The key of the series an object denotes or belongs to.
+    pub(super) fn held_series(target: &ObjectRef) -> Result<u32, AutoError> {
         let ObjectKey::Report {
             item:
                 ReportItem::Series(_, place)
@@ -1002,16 +1027,21 @@ impl WorkbookAutomation {
                 | ReportItem::DataLabel(_, place, _)
                 | ReportItem::SeriesInterior(_, place)
                 | ReportItem::SeriesBorder(_, place)
-                | ReportItem::ChartPaint(_, calc_object_model::Paint::Series(place), _),
+                | ReportItem::Points(_, place)
+                | ReportItem::Point(_, place, _)
+                | ReportItem::Trendlines(_, place)
+                | ReportItem::Trendline(_, place, _)
+                | ReportItem::ErrorBars(_, place)
+                | ReportItem::ChartPaint(_, calc_object_model::Paint::Series(place) | calc_object_model::Paint::Point(place, _), _),
             ..
         } = &target.key
         else {
             return Err(geometry::type_mismatch());
         };
-        Ok(*place as usize)
+        Ok(*place)
     }
 
-    fn series_location(
+    pub(super) fn series_location(
         chart: &calc_doc_model::Chart,
         mut place: usize,
     ) -> Result<(usize, usize), AutoError> {
@@ -1028,8 +1058,9 @@ impl WorkbookAutomation {
         &self,
         target: &ObjectRef,
     ) -> Result<(usize, calc_doc_model::ChartSeries), AutoError> {
-        let place = Self::series_place(target)?;
+        let key = Self::held_series(target)?;
         self.real_chart(target, |chart| {
+            let place = Self::series_place(chart, key)?;
             let (plot, index) = Self::series_location(chart, place)?;
             Ok((place, chart.plots[plot].series[index].clone()))
         })?
@@ -1047,14 +1078,14 @@ impl WorkbookAutomation {
     pub(super) fn series_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let (place, series) = self.series_at(target)?;
-        let part = |source: Option<&calc_doc_model::ChartData>, allow_literal: bool| {
+        let part = |source: Option<&calc_doc_model::ChartData>, named: bool| {
             let Some(data) = source else {
                 return String::new();
             };
             if let Some(formula) = &data.formula {
                 return Self::excel_reference(formula);
             }
-            if !allow_literal || data.cache.is_empty() {
+            if data.cache.is_empty() {
                 return String::new();
             }
             let points = data
@@ -1070,15 +1101,16 @@ impl WorkbookAutomation {
                     })
                 })
                 .collect::<Option<Vec<_>>>();
+            // A name in words stands without the braces of an array.
             points
-                .map(|points| format!("{{{}}}", points.join(",")))
+                .map(|points| if named { points.join(",") } else { format!("{{{}}}", points.join(",")) })
                 .unwrap_or_default()
         };
         Ok(AutoValue::text(&format!(
             "=SERIES({},{},{},{})",
-            part(series.name.as_ref(), false),
-            part(series.categories.as_ref(), true),
-            part(series.values.as_ref(), true),
+            part(series.name.as_ref(), true),
+            part(series.categories.as_ref(), false),
+            part(series.values.as_ref(), false),
             place + 1
         )))
     }
@@ -1086,8 +1118,9 @@ impl WorkbookAutomation {
     /// one-dimensional, 1-based array; a series without the data answers Empty.
     fn series_points(&self, target: &ObjectRef, call: &Call<'_>, values: bool) -> Reply {
         no_args(call)?;
-        let place = Self::series_place(target)?;
+        let key = Self::held_series(target)?;
         let result = self.real_chart_in(target, |host, sheet, chart| {
+            let place = Self::series_place(chart, key)?;
             let (plot, index) = Self::series_location(chart, place)?;
             let series = &chart.plots[plot].series[index];
             let data = if values { &series.values } else { &series.categories };
@@ -1198,8 +1231,9 @@ impl WorkbookAutomation {
     }
     pub(super) fn series_plot_order(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let place = Self::series_place(target)?;
+        let key = Self::held_series(target)?;
         self.real_chart_in(target, |host, sheet, chart| {
+            let place = Self::series_place(chart, key)?;
             let (plot, index) = Self::series_location(chart, place)?;
             let series = &chart.plots[plot].series;
             let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
@@ -1905,6 +1939,9 @@ impl WorkbookAutomation {
     }
     fn colour_child(&self, target: &ObjectRef, call: &Call<'_>, line: bool) -> Reply {
         no_args(call)?;
+        if Self::chart_paint_of(target).is_some() {
+            return self.paint_next(target, call);
+        }
         let (workbook, sheet, item) = Self::report_key(target)?;
         if let ReportItem::ShapeTextColour(_) = item {
             return Ok(report(workbook, sheet, "ColorFormat", item));
@@ -1926,6 +1963,9 @@ impl WorkbookAutomation {
     pub(super) fn colour_rgb(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if let Some(paint) = Self::paint_of(target) {
             return self.paint_color(target, call, paint);
+        }
+        if Self::chart_paint_of(target).is_some() {
+            return self.chart_line_get(target, call);
         }
         if let Some(reply) = self.text_colour_member(target, call) {
             return reply;
@@ -1963,6 +2003,9 @@ impl WorkbookAutomation {
         if let Some(paint) = Self::paint_of(target) {
             return self.paint_put_color(target, call, paint);
         }
+        if Self::chart_paint_of(target).is_some() {
+            return self.chart_line_put(target, call);
+        }
         if let Some(reply) = self.text_colour_member(target, call) {
             return reply;
         }
@@ -1999,6 +2042,9 @@ impl WorkbookAutomation {
         })
     }
     pub(super) fn line_weight(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if Self::chart_paint_of(target).is_some() {
+            return self.chart_line_get(target, call);
+        }
         no_args(call)?;
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |s, sheet, _| {
@@ -2021,6 +2067,9 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn line_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if Self::chart_paint_of(target).is_some() {
+            return self.chart_line_get(target, call);
+        }
         no_args(call)?;
         let id = Self::shape_id_of(target)?;
         self.read_host(target, |session, sheet, _| {
@@ -2031,6 +2080,9 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn line_put_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if Self::chart_paint_of(target).is_some() {
+            return self.chart_line_put(target, call);
+        }
         let id = Self::shape_id_of(target)?;
         let visible = drawing_visible_argument(call)?;
         let (_, sheet, _) = Self::report_key(target)?;
@@ -2053,6 +2105,9 @@ impl WorkbookAutomation {
     }
 
     pub(super) fn line_put_weight(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if Self::chart_paint_of(target).is_some() {
+            return self.chart_line_put(target, call);
+        }
         let id = Self::shape_id_of(target)?;
         let weight = number(call.args.last().ok_or_else(geometry::bad_count)?)?;
         if !(0.0..=1584.0).contains(&weight) {
@@ -2315,7 +2370,7 @@ impl WorkbookAutomation {
 }
 
 /// Whether `value` is a member of `XlChartType`.
-fn is_xl_chart_type(value: i64) -> bool {
+pub(super) fn is_xl_chart_type(value: i64) -> bool {
     matches!(value, 1 | 4 | 5 | 15 | 51..=123 | 140)
         || matches!(
             value,

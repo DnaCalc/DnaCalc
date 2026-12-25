@@ -3240,7 +3240,7 @@ fn dc_b4k8c_a_report_filters_cell_holds_a_numeric_item_as_a_number() {
 #[test]
 /// Native-only: opens the Excel-saved workbook file of the fixture set.
 fn dc_p1ef1_10__a_pivot_follows_its_table_to_another_name_and_into_a_range() {
-    // Not compared with Excel yet: dc-p1ef1, table-names.ps1.
+    // As in Excel 16.0.20625 (fixtures/tables/names.tsv, A).
     let table = |book: &mut HostSession, change: calc_host::TableChange| {
         let revision = book.host().revision().get();
         let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table { revision, change }));

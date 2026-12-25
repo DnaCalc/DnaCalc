@@ -9,7 +9,7 @@ use crate::WorkbookCommand;
 use calc_object_model::{Paint, PaintLevel, ReportItem};
 
 /// The BGR number VBA uses for a six-digit RGB colour.
-fn bgr(rgb: &str) -> Option<i32> {
+pub(super) fn bgr(rgb: &str) -> Option<i32> {
     let rgb = u32::from_str_radix(rgb, 16).ok()?;
     let (r, g, b) = ((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
     Some((r | (g << 8) | (b << 16)) as i32)
@@ -18,14 +18,14 @@ fn bgr(rgb: &str) -> Option<i32> {
 impl WorkbookAutomation {
     pub(super) fn series_interior(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let (place, _) = self.series_at(target)?;
+        self.series_at(target)?;
         let part = Self::chart_token(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         Ok(report(
             workbook,
             sheet,
             "Interior",
-            ReportItem::SeriesInterior(part, place as u32),
+            ReportItem::SeriesInterior(part, Self::held_series(target)?),
         ))
     }
 
@@ -41,7 +41,14 @@ impl WorkbookAutomation {
                 item: ReportItem::PlotArea(_),
                 ..
             } => Paint::Plot,
-            _ => Paint::Series(self.series_at(target)?.0 as u32),
+            ObjectKey::Report {
+                item: ReportItem::Point(_, key, point),
+                ..
+            } => Paint::Point(*key, *point),
+            _ => {
+                self.series_at(target)?;
+                Paint::Series(Self::held_series(target)?)
+            }
         };
         self.paint_child(target, paint, PaintLevel::Format, "ChartFormat")
     }
@@ -51,12 +58,110 @@ impl WorkbookAutomation {
         no_args(call)?;
         let paint = match &target.key {
             ObjectKey::Report {
+                item: ReportItem::Point(_, key, point),
+                ..
+            } => Paint::Point(*key, *point),
+            ObjectKey::Report {
                 item: ReportItem::PlotArea(_),
                 ..
             } => Paint::Plot,
             _ => Paint::Area,
         };
         self.paint_child(target, paint, PaintLevel::Interior, "Interior")
+    }
+
+    /// `ChartFormat.Line`. (dc-3zb90)
+    pub(super) fn paint_line(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        match Self::chart_paint_of(target) {
+            Some((Paint::Point(..), _)) => Err(AutoError::not_modelled("the line of one point", super::chart_groups::OWNER)),
+            Some((paint, PaintLevel::Format)) => self.paint_child(target, paint, PaintLevel::Line, "LineFormat"),
+            _ => Err(geometry::type_mismatch()),
+        }
+    }
+
+    /// The chart paint an object is a part of, and which part.
+    pub(super) fn chart_paint_of(target: &ObjectRef) -> Option<(Paint, PaintLevel)> {
+        match &target.key {
+            ObjectKey::Report { item: ReportItem::ChartPaint(_, paint, level), .. } => Some((*paint, *level)),
+            _ => None,
+        }
+    }
+
+    /// The `Border` that is the same outline as a `Format.Line`.
+    fn line_border(target: &ObjectRef) -> Result<ObjectRef, AutoError> {
+        let (part, (workbook, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
+        let item = match Self::chart_paint_of(target) {
+            Some((Paint::Series(key), _)) => ReportItem::SeriesBorder(part, key),
+            Some((paint @ (Paint::Area | Paint::Plot), _)) => ReportItem::ChartBorder(part, paint == Paint::Plot),
+            _ => return Err(geometry::type_mismatch()),
+        };
+        Ok(object("Border", ObjectKey::Report { workbook, sheet, item }))
+    }
+
+    /// `Format.Line.Visible`, `.Weight`, `.DashStyle` and `.ForeColor.RGB` of a series, the chart area or the plot area.
+    pub(super) fn chart_line_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let border = self.border_state(&Self::line_border(target)?)?;
+        let member = call.member.name.as_str();
+        let unstated = || AutoError::not_modelled(format!("LineFormat.{member} of a line in the chart's own style"), "dc-yship");
+        match member {
+            "Visible" => Ok(AutoValue::I4(if border.none { 0 } else { -1 })),
+            "Weight" => border.width.map(|width| AutoValue::R4((f64::from(width) / 12700.) as f32)).ok_or_else(unstated),
+            "RGB" => match border.color.as_deref().and_then(bgr) {
+                Some(color) => Ok(AutoValue::I4(color)),
+                None => match Self::chart_paint_of(target) {
+                    // The line of a line chart has the color of its series.
+                    Some((paint @ Paint::Series(_), _)) if self.is_line(target)? => self.paint_color(target, call, paint),
+                    _ => Err(unstated()),
+                },
+            },
+            "DashStyle" => {
+                let dash = border.dash.as_deref().unwrap_or("solid");
+                super::drawing_facts::DASHES.iter().find(|(_, name)| *name == dash).map(|(number, _)| AutoValue::I4(*number)).ok_or_else(unstated)
+            }
+            _ => Err(geometry::type_mismatch()),
+        }
+    }
+
+    fn is_line(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        let (plot, _) = self.series_plot(target)?;
+        self.real_chart(target, |chart| matches!(chart.plots[plot].kind.as_str(), "lineChart" | "scatterChart" | "radarChart"))
+    }
+
+    pub(super) fn chart_line_put(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let value = super::chart_parts::one(call)?;
+        let bad = || AutoError::excel(-2147024809, "The specified value is out of range.");
+        let line = Self::line_border(target)?;
+        let mut border = self.border_state(&line)?;
+        match call.member.name.as_str() {
+            "Visible" => {
+                border.none = match geometry::integer(value)? {
+                    0 => true,
+                    -1 | 1 => false,
+                    _ => return Err(bad()),
+                };
+            }
+            "Weight" => {
+                let points = super::report_draw::number(value)?;
+                if !(0.0..=1584.0).contains(&points) {
+                    return Err(bad());
+                }
+                border.width = Some((points * 12700.).round() as u32);
+            }
+            "DashStyle" => {
+                let asked = geometry::integer(value)?;
+                let dash = super::drawing_facts::DASHES.iter().find(|(number, _)| i64::from(*number) == asked).ok_or_else(bad)?.1;
+                border.dash = Some(dash.to_owned());
+            }
+            "RGB" => {
+                let color = u32::try_from(geometry::integer(value)?).ok().filter(|color| *color <= 0xFF_FF_FF).ok_or_else(bad)?;
+                border.color = Some(format!("{:02X}{:02X}{:02X}", color & 0xFF, (color >> 8) & 0xFF, color >> 16));
+                border.none = false;
+            }
+            _ => return Err(geometry::type_mismatch()),
+        }
+        self.put_border(&line, call, border)
     }
 
     fn paint_child(
@@ -83,11 +188,15 @@ impl WorkbookAutomation {
             ObjectKey::Report {
                 item: ReportItem::ChartPaint(_, paint, PaintLevel::Format),
                 ..
-            } => self.paint_child(target, *paint, PaintLevel::Fill, "ChartFillFormat"),
+            } => self.paint_child(target, *paint, PaintLevel::Fill, "FillFormat"),
             ObjectKey::Report {
                 item: ReportItem::ChartPaint(_, paint, PaintLevel::Fill),
                 ..
             } => self.paint_child(target, *paint, PaintLevel::ForeColor, "ColorFormat"),
+            ObjectKey::Report {
+                item: ReportItem::ChartPaint(_, paint, PaintLevel::Line),
+                ..
+            } => self.paint_child(target, *paint, PaintLevel::LineColor, "ColorFormat"),
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -137,17 +246,21 @@ impl WorkbookAutomation {
         no_args(call)?;
         let part = Self::chart_token(target)?;
         let color = match paint {
-            Paint::Series(place) => self.read_host(target, |s, sheet, _| {
+            Paint::Series(_) => {
+                let (place, _) = self.series_at(target)?;
+                self.read_host(target, |s, sheet, _| {
                 let view = s.host().chart_view_by_part(sheet, &part, true);
                 Ok(view
                     .and_then(|c| {
                         c.plots
                             .into_iter()
                             .flat_map(|p| p.series)
-                            .nth(place as usize)
+                            .nth(place)
                     })
                     .map(|s| s.color))
-            })?,
+                })?
+            }
+            Paint::Point(_, point) => self.point_color(target, point)?,
             Paint::Area => self.real_chart(target, |c| {
                 Some(c.area_fill.clone().unwrap_or_else(|| "FFFFFF".into()))
             })?,
@@ -234,6 +347,9 @@ impl WorkbookAutomation {
                     })
                 })
             }
+            Paint::Point(key, point) => self.change_chart(target, call, |chart| {
+                super::chart_points::paint_point(chart, key, point, &fill)
+            }),
             Paint::Area | Paint::Plot => self.command(call, |s| {
                 Ok(WorkbookCommand::ChartAreaStyle {
                     sheet,
@@ -286,14 +402,14 @@ impl WorkbookAutomation {
     /// `Series.Border`: the outline of the series (a bar's border, a line's line).
     pub(super) fn series_border(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let (place, _) = self.series_at(target)?;
+        self.series_at(target)?;
         let part = Self::chart_token(target)?;
         let (workbook, sheet, _) = Self::report_key(target)?;
         Ok(report(
             workbook,
             sheet,
             "Border",
-            ReportItem::SeriesBorder(part, place as u32),
+            ReportItem::SeriesBorder(part, Self::held_series(target)?),
         ))
     }
 
@@ -490,6 +606,11 @@ impl WorkbookAutomation {
                 ));
             }
         }
+        self.put_border(target, call, border)
+    }
+
+    /// Gives the outline a `Border` object of a chart denotes this look.
+    fn put_border(&self, target: &ObjectRef, call: &Call<'_>, border: calc_doc_model::ChartBorder) -> Reply {
         let part = Self::chart_token(target)?;
         let (_, sheet, _) = Self::report_key(target)?;
         if matches!(

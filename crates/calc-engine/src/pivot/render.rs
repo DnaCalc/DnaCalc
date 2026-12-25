@@ -25,6 +25,15 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
         !field.sort_at.is_empty() || (on("outline") && on("subtotalTop")
             && axis::CUSTOM_SUBTOTALS.iter().filter(|(flag, ..)| truthy(field.attributes.get(*flag), false)).count() == 1)
     });
+    // Items without records stay in the lists of their fields. Two axes of one field each were measured with them.
+    if let Some((bare, used)) = retained::without(table, cache) {
+        if !one_line && let Ok(layout) = measured(table, cache, snapshot) {
+            return Ok(layout);
+        }
+        let mut layout = self::layout(&bare, &used)?;
+        retained::restore(table, cache, &mut layout);
+        return Ok(layout);
+    }
     let mut layout = match if one_line { plain::layout(table, cache, snapshot) } else { measured(table, cache, snapshot) } {
         Ok(layout) => layout,
         // What the measured shapes leave is laid out field by field.

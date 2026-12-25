@@ -2774,6 +2774,10 @@ fn prepare_one(
                     let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
                     allowed(held.host(), table.area, calc_host::ProtectedEdit::Sheet)?;
                     allowed(held.host(), GridArea::cell(to), calc_host::ProtectedEdit::Sheet)?;
+                    // A move writes over its first cell, about which Excel asks a person first.
+                    if held.host().model().cell(to).is_some() && !table.area.contains(to) {
+                        return Err(invalid("There is already data in the first cell of the PivotTable's new place. Clear or move it first"));
+                    }
                     edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotMove {
                         sheet: at.sheet(),
                         revision: held.host().revision().get(),
