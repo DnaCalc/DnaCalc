@@ -1,0 +1,16 @@
+Play:53 GetDocument 14
+Play:129 FormulaGoto 
+Play:130 Selection
+Play:131 ActiveCell
+Play:134 GetWindow 13
+Play:135 GetWindow 14
+Play:198 Selection
+Play:199 ActiveCell
+Play:218 Selection
+Play:219 ActiveCell
+Play:237 SelectSpecial 13
+Play:241 SelectSpecial 14
+Play:362 GetCell 16 [play.xlsx]Play!R2C2
+Play:366 GetCell 16 [play.xlsx]Play!R2C2
+Play:368 GetCell 16 [play.xlsx]Play!R2C2
+Names:492 GetName "!Area"
