@@ -35,7 +35,8 @@
 //!
 //! 7. Then Excel-DNA and xlOil are built for Linux from their public sources with their samples, and the
 //!    tests of recompiled add-ins run, which a plain `cargo test` leaves out (migration/linux-addins.sh).
-//!    That has a column of its own and publishes nothing.
+//!    That has a column of its own and publishes nothing. It downloads .NET and the sources, so a file
+//!    ~/nightly-build/addins.hold, whose first line says why, keeps it off.
 //!
 //! A red night files nothing here: the morning loose-ends run reads the line (AGENTS.md, "Red
 //! master").
@@ -484,6 +485,9 @@ fn libraries(root: &Path, dir: &Path) -> Result<String, String> {
 
 /// Builds the add-in libraries for Linux with their samples, and runs the tests that need them.
 fn addins(root: &Path, dir: &Path, log: &Path) -> Result<String, String> {
+    if let Ok(why) = fs::read_to_string(dir.join("addins.hold")) {
+        return Ok(format!("did not run: held: {}", why.lines().next().unwrap_or_default()));
+    }
     let free = free_gb()?;
     if free < ADDINS_FREE_GB {
         return Ok(format!(

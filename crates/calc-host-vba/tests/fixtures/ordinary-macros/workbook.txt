@@ -304,3 +304,23 @@ r = "ok": Application.Speech.Speak "", True
 Call Seed: Rows("3:4").Hidden = True: Cells.EntireRow.Hidden = False: r = Rows(3).Hidden & "/" & Cells.EntireRow.Count
 # sheets_delete_two | 1/Data
 Application.DisplayAlerts = False: Sheets(Array("Results", "Spare")).Delete: r = Sheets.Count & "/" & Sheets(1).Name
+# commandbars_shortcuts | False/True/Worksheet Menu Bar
+Application.CommandBars("Ply").Enabled = False: r = Application.CommandBars("Ply").Enabled: Application.CommandBars("Ply").Enabled = True: r = r & "/" & Application.CommandBars("Ply").Enabled & "/" & Application.CommandBars.ActiveMenuBar.Name
+# app_protectedviews | 0/0/True/9
+Dim n, w: For Each w In Application.ProtectedViewWindows: n = n + 1: Next: r = Application.ProtectedViewWindows.Count & "/" & CLng(n) & "/" & (Application.ActiveProtectedViewWindow Is Nothing): On Error Resume Next: Set w = Application.ProtectedViewWindows(1): r = r & "/" & Err.Number
+# wb_customprops_in_a_cell | 1.2/Plan/1
+ThisWorkbook.CustomDocumentProperties.Add "Version", False, 4, "1.2": ThisWorkbook.BuiltinDocumentProperties("Title").Value = "Plan"
+Range("A1").Formula = "=Stated(""Version"")": r = Range("A1").Value
+# wb_customprops_in_a_reopened_file | 7/Report/1
+Dim wb, p: p = ThisWorkbook.Path & "\stated.xlsm": ThisWorkbook.CustomDocumentProperties.Add "Build", False, 1, 7: ThisWorkbook.BuiltinDocumentProperties("Title").Value = "Report"
+Range("A1").Formula = "=Stated(""Build"")": ThisWorkbook.SaveCopyAs p: Set wb = Workbooks.Open(p): Application.CalculateFull: r = wb.Worksheets("Data").Range("A1").Value: wb.Close False
+# wb_customprops_number_in_text | 1/4
+Dim d: Set d = ThisWorkbook.CustomDocumentProperties: d.Add "Status", False, 4, "2": ThisWorkbook.CustomDocumentProperties("Status") = 1: r = d("Status").Value & "/" & d("Status").Type
+# commandbars_menu_of_popup | 2/Second
+Dim p As CommandBarControl: Set p = Application.CommandBars.ActiveMenuBar.Controls.Add(Type:=msoControlPopup, Temporary:=True): p.Caption = "Tasks"
+p.CommandBar.Controls.Add(Type:=msoControlButton, ID:=1).Caption = "First": p.CommandBar.Controls.Add(Type:=msoControlButton).Caption = "Second": r = p.Controls.Count & "/" & p.Controls(2).Caption: p.Delete
+# app_text_of_a_date | 05 Jan 2024/2.50/45322/True
+Dim d As Date, v: d = DateSerial(2024, 1, 5): v = d
+r = Application.Text(d, "dd mmm yyyy") & "/" & WorksheetFunction.Text(CCur(2.5), "0.00") & "/" & WorksheetFunction.EoMonth(v, 0) & "/" & (WorksheetFunction.Max(v, 3) = CDbl(d))
+# constants_by_enumeration | 2/2/2/-4108/-1/-1/6
+r = XlSheetVisibility.xlSheetVeryHidden & "/" & Excel.xlSheetVeryHidden & "/" & Excel.XlSheetVisibility.xlSheetVeryHidden & "/" & Constants.xlCenter & "/" & MsoTriState.msoTrue & "/" & Office.MsoTriState.msoTrue & "/" & VbMsgBoxResult.vbYes

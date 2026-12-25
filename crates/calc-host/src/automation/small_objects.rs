@@ -80,6 +80,19 @@ impl WorkbookAutomation {
         for member in ["Item", "_Default"] {
             handlers.on("RecentFiles", member, Get, |_, _, _| Err(subscript()));
         }
+        // Every file opens for editing, so there is never a Protected View window.
+        handlers.on("Application", "ProtectedViewWindows", Get, |m, t, c| {
+            no_args(c)?;
+            m.with_app_target(t, |_| Ok(AutoValue::Object(object("ProtectedViewWindows", ObjectKey::Application))))
+        });
+        handlers.on("Application", "ActiveProtectedViewWindow", Get, |_, _, c| no_args(c).map(|()| AutoValue::Empty));
+        handlers.on("ProtectedViewWindows", "Count", Get, |_, _, c| no_args(c).map(|()| AutoValue::I4(0)));
+        for member in ["Item", "_Default"] {
+            handlers.on("ProtectedViewWindows", member, Get, |_, _, _| Err(subscript()));
+        }
+        for member in ["Application", "Parent"] {
+            handlers.on("ProtectedViewWindows", member, Get, |m, _, c| no_args(c).map(|()| AutoValue::Object(m.application())));
+        }
         handlers.on("Speech", "Speak", Method, |_, _, c| match c.arg(0) {
             AutoValue::Text(_) if c.args.len() <= 4 => Ok(AutoValue::Empty),
             _ => Err(geometry::type_mismatch()),
@@ -348,12 +361,12 @@ impl WorkbookAutomation {
         handlers.on("DocumentProperties", "Count", Get, |m, t, c| {
             no_args(c)?;
             let ObjectKey::BookPart { part: BookPart::Properties(custom), .. } = t.key else { return Err(geometry::type_mismatch()) };
-            m.with_properties(t, c, |properties| Ok(AutoValue::I4(if custom { properties.custom.len() } else { BUILT_IN.len() } as i32)))
+            m.with_properties(t, |properties| Ok(AutoValue::I4(if custom { properties.custom.len() } else { BUILT_IN.len() } as i32)))
         });
         handlers.on("DocumentProperties", "Item", Get, |m, t, c| {
             let ObjectKey::BookPart { workbook, part: BookPart::Properties(custom) } = t.key else { return Err(geometry::type_mismatch()) };
             let index = c.arg(0);
-            m.with_properties(t, c, |properties| {
+            m.with_properties(t, |properties| {
                 let names: Vec<&str> = if custom { properties.custom.iter().map(|held| held.name.as_str()).collect() } else { BUILT_IN.to_vec() };
                 let at = match index {
                     AutoValue::Text(name) => {
@@ -369,13 +382,13 @@ impl WorkbookAutomation {
         for member in ["Name", "Value", "Type", "LinkToContent"] {
             handlers.on("DocumentProperty", member, Get, |m, t, c| {
                 let ObjectKey::BookPart { part: BookPart::Property(custom, at), .. } = t.key else { return Err(geometry::type_mismatch()) };
-                m.with_properties(t, c, |properties| document_property(properties, custom, at as usize, &c.member.name))
+                m.with_properties(t, |properties| document_property(properties, custom, at as usize, &c.member.name))
             });
         }
         handlers.on("DocumentProperty", "Value", InvokeKind::Put, |m, t, c| {
             let ObjectKey::BookPart { part: BookPart::Property(custom, at), .. } = t.key else { return Err(geometry::type_mismatch()) };
             let [value] = c.args.as_slice() else { return Err(geometry::bad_count()) };
-            m.change_properties(t, c, |properties| {
+            m.change_properties(t, |properties| {
                 if custom {
                     let held = properties.custom.get_mut(at as usize).ok_or_else(|| AutoError::excel(424, "Object required"))?;
                     // The property keeps its type, and the value is converted to it.
@@ -414,7 +427,7 @@ impl WorkbookAutomation {
                 4 => calc_doc::PropertyKind::Text,
                 _ => return Err(AutoError::excel(5, "Invalid procedure call or argument")),
             };
-            m.change_properties(t, c, |properties| {
+            m.change_properties(t, |properties| {
                 if properties.custom.iter().any(|held| held.name.eq_ignore_ascii_case(&name)) {
                     return Err(AutoError::excel(-2_147_467_259, "Automation error\nUnspecified error"));
                 }
@@ -427,7 +440,7 @@ impl WorkbookAutomation {
         handlers.on("DocumentProperty", "Delete", InvokeKind::Method, |m, t, c| {
             no_args(c)?;
             let ObjectKey::BookPart { part: BookPart::Property(custom, at), .. } = t.key else { return Err(geometry::type_mismatch()) };
-            m.change_properties(t, c, |properties| {
+            m.change_properties(t, |properties| {
                 if !custom || at as usize >= properties.custom.len() {
                     return Err(AutoError::excel(-2_147_467_259, "Automation error\nUnspecified error"));
                 }
@@ -437,19 +450,22 @@ impl WorkbookAutomation {
         });
     }
 
-    fn with_properties(&self, target: &ObjectRef, call: &Call<'_>, read: impl Fn(&calc_doc::DocumentProperties) -> Reply) -> Reply {
-        self.with_target(target, |access, _| {
-            let properties = Self::session_of(access, call)?.host().document_properties()
-                .map_err(|why| AutoError::not_modelled(format!("The document properties of this file: {why}"), RANGES))?;
+    fn with_properties(&self, target: &ObjectRef, read: impl Fn(&calc_doc::DocumentProperties) -> Reply) -> Reply {
+        self.with_target(target, |access, meta| {
+            let properties = match access {
+                Access::Session(session, _) => session.host().document_properties(),
+                Access::Invocation(_) => meta.document_properties.read(),
+            }
+            .map_err(|why| AutoError::not_modelled(format!("The document properties of this file: {why}"), RANGES))?;
             read(&properties)
         })
     }
 
     fn change_properties(
-        &self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut calc_doc::DocumentProperties) -> Reply,
+        &self, target: &ObjectRef, change: impl Fn(&mut calc_doc::DocumentProperties) -> Reply,
     ) -> Reply {
         let changed = std::cell::RefCell::new(None);
-        self.with_properties(target, call, |properties| {
+        self.with_properties(target, |properties| {
             let mut properties = properties.clone();
             let reply = change(&mut properties)?;
             *changed.borrow_mut() = Some(properties);
@@ -621,7 +637,13 @@ impl WorkbookAutomation {
 fn property_text(kind: calc_doc::PropertyKind, value: &AutoValue) -> Result<String, AutoError> {
     use calc_doc::PropertyKind;
     Ok(match kind {
-        PropertyKind::Text => text_of(value)?,
+        // A text property that is given a number keeps the number's text.
+        PropertyKind::Text => match value {
+            AutoValue::I2(_) | AutoValue::I4(_) | AutoValue::R4(_) | AutoValue::R8(_) => {
+                super::report_draw::number(value)?.to_string()
+            }
+            _ => text_of(value)?,
+        },
         PropertyKind::YesNo => geometry::boolean(value)?.to_string(),
         PropertyKind::Number => super::report_draw::number(value)?.to_string(),
         PropertyKind::Date => date_text(super::report_draw::number(value)?),

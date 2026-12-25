@@ -11,6 +11,7 @@ use calc_skin::{
 use dna_skin_runtime::assistant::{self, EXAMPLES, Facts, Offer, Place, Reading};
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, Region};
 use leptos::prelude::*;
+use leptos::wasm_bindgen::{JsValue, closure::Closure};
 use serde_json::json;
 use std::collections::BTreeSet;
 
@@ -525,12 +526,38 @@ fn offered(session: Session, agent: Memo<AgentChat>, source: Source, fate: RwSig
     }
 }
 
+/// What a person pastes in a terminal, whichever shell it runs. The address is new at each opening, so the entry of the
+/// last one goes first; where there is none, that line says so and the next ones still run.
+fn claude_code(address: &str) -> String {
+    format!(
+        "claude mcp remove dnacalc\nclaude mcp add --transport http dnacalc \"{address}\"\n\
+         claude \"Work with me in the workbook I have open in DNA Calc. Look at it, then wait for my messages in its chat.\""
+    )
+}
+
+/// Text to take along: selected when it gets the focus, and copied by its button.
+fn to_copy(name: &'static str, label: &'static str, text: String, rows: u32) -> impl IntoView {
+    let copied = RwSignal::new(false);
+    let taken = text.clone();
+    view! {
+        <textarea readonly=true rows=rows data-dnacalc=name aria-label=label prop:value=text
+            on:focus=move |event| { let field: web_sys::HtmlTextAreaElement = event_target(&event); field.select(); }></textarea>
+        <button type="button" data-copies=name on:click=move |_| {
+            let written = Closure::once(move |_: JsValue| copied.set(true));
+            let refused = Closure::once(move |_: JsValue| copied.set(false));
+            let _ = window().navigator().clipboard().write_text(&taken).then2(&written, &refused);
+            written.forget();
+            refused.forget();
+        }>{move || if copied.get() { "Copied" } else { "Copy" }}</button>
+    }
+}
+
 /// Lets the person's own agent in to this workbook, and says whether it is there.
 fn door(session: Session, agent: Memo<AgentChat>) -> impl IntoView {
     let admit = move |admit: bool| session.operate(Operation::AdmitAgent { admit }, None);
     let open = Memo::new(move |_| agent.with(|agent| agent.door.clone()));
     let presence = move || agent.with(|agent| match &agent.agent {
-        None => "Waiting for your agent. Give this address to it as an MCP server.".to_owned(),
+        None => "Waiting for your agent.".to_owned(),
         Some(name) if agent.listening => format!("{name} is connected and listening."),
         Some(name) => format!("{name} is connected. It is working, or has stopped listening."),
     });
@@ -542,12 +569,16 @@ fn door(session: Session, agent: Memo<AgentChat>) -> impl IntoView {
                 }.into_any(),
                 AgentDoor::Closed => view! {
                     <button type="button" data-dnacalc="agent-connect" on:click=move |_| admit(true)>"Connect your agent"</button>
-                    <small>"It can read this whole workbook and offer changes. You accept each one."</small>
+                    <small>"It can read this whole workbook, its macros too, and offer changes. You accept each one."</small>
                 }.into_any(),
                 AgentDoor::Open { address } => view! {
                     <p role="status" data-dnacalc="agent-presence">{presence}</p>
-                    <input type="text" readonly=true data-dnacalc="agent-address" aria-label="Address for your agent" prop:value=address
-                        on:focus=move |event| { let field: web_sys::HtmlInputElement = event_target(&event); field.select(); }/>
+                    <Show when=move || agent.with(|agent| agent.agent.is_none())>
+                        <small>"With Claude Code, paste this in a terminal. The last line starts it:"</small>
+                        {to_copy("agent-command", "Lines that connect Claude Code", claude_code(&address), 3)}
+                        <small>"With another agent program, add this address as an MCP server over HTTP:"</small>
+                        {to_copy("agent-address", "Address for your agent", address.clone(), 1)}
+                    </Show>
                     <button type="button" data-dnacalc="agent-disconnect" on:click=move |_| admit(false)>"Disconnect"</button>
                 }.into_any(),
             }}
@@ -558,6 +589,15 @@ fn door(session: Session, agent: Memo<AgentChat>) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native-only: plain text, the same on every target.
+    #[test]
+    fn dc_uzzx8__the_lines_for_claude_code_hold_no_quote_a_shell_reads_its_own_way() {
+        let lines = claude_code("http://127.0.0.1:8123/agent/abc");
+        assert_eq!(lines.lines().count(), 3);
+        assert!(lines.contains("dnacalc \"http://127.0.0.1:8123/agent/abc\"\n"), "{lines}");
+        assert!(!lines.contains(['$', '`', '\'', '!', '%', '\\']), "{lines}");
+    }
 
     /// Native-only: it reads how a reactive owner ends its signals, which is the same on every target.
     #[test]

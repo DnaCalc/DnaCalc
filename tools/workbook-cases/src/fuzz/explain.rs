@@ -33,13 +33,13 @@ pub(crate) struct Area {
 }
 
 impl Area {
-    fn rows(&self) -> usize {
+    pub fn rows(&self) -> usize {
         (self.last.0 - self.first.0 + 1) as usize
     }
-    fn columns(&self) -> usize {
+    pub fn columns(&self) -> usize {
         (self.last.1 - self.first.1 + 1) as usize
     }
-    fn meets(&self, other: &Area) -> bool {
+    pub fn meets(&self, other: &Area) -> bool {
         self.sheet == other.sheet
             && self.first.0.max(other.first.0) <= self.last.0.min(other.last.0)
             && self.first.1.max(other.first.1) <= self.last.1.min(other.last.1)
@@ -68,6 +68,8 @@ pub(crate) struct Facts {
     pub hidden: Vec<(usize, u32, bool)>,
     /// Array formulas entered over a range and data tables, whose cells do not follow from their own text.
     pub fixed: Vec<Area>,
+    /// The cells each spilling formula filled when the workbook's file was saved, or its own cell.
+    pub filled: Vec<Area>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1448,14 +1450,26 @@ pub(crate) fn settled(state: &State) -> bool {
 
 /// The first formula of `state` whose value is not what its text says, with both values, and how many were
 /// judged. `kind` is the function or operator the formula is made of.
-pub(crate) fn unexplained(state: &State) -> (usize, Option<(String, String)>) {
+///
+/// With `only`, the formulas in these cells alone, which were calculated just now from what the other cells show,
+/// also where that is out of date.
+pub(crate) fn unexplained(
+    state: &State,
+    only: Option<&[Area]>,
+) -> (usize, Option<(String, String)>) {
     let mut judged = 0;
     for (index, sheet) in state.book.sheets.iter().enumerate() {
         for (at, cell) in &sheet.cells {
             let Some(formula) = cell
                 .formula
                 .as_deref()
-                .filter(|_| cell.standing == Standing::Calculated)
+                .filter(|_| match (&cell.standing, only) {
+                    (Standing::Calculated, None) => true,
+                    (Standing::Calculated | Standing::Held(_), Some(only)) => {
+                        (only.iter()).any(|area| area.sheet == index && area.holds(*at))
+                    }
+                    _ => false,
+                })
             else {
                 continue;
             };

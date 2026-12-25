@@ -13,10 +13,25 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[path = "../../calc-doc/tests/cdoc_m1_1_support/mod.rs"]
+#[allow(dead_code)]
+mod support;
+#[path = "../../calc-doc/tests/cdoc_m1_1_support/vba_project.rs"]
+#[allow(dead_code)]
+mod vba_project;
+
+const MACROS: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
+const GUIDE: &str = include_str!("../../../docs/user/agents.md");
+const DOOR_GUIDE: &str = include_str!("../../../docs/user/your-own-agent.md");
+
 const BUDGET: Budget = Budget { cells: 65_536, nodes: 65_536, edges: 65_536, bytes: 4 * 1024 * 1024, millis: 1_000 };
 
 fn workbook() -> (SkinHost, Connection) {
-    let session = HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions {
+    opened(blank_package())
+}
+
+fn opened(package: Vec<u8>) -> (SkinHost, Connection) {
+    let session = HostSession::open(Arc::new(MemorySource::new(package)), &OpenPolicy::default(), HostOptions {
         locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default()
     }).unwrap();
     let host = SkinHost::new(session);
@@ -281,7 +296,7 @@ fn dc_uzzx8__both_generations_of_the_protocol_are_spoken() {
     assert_eq!(chat(&person).agent.as_deref(), Some("older"));
     assert_eq!(host.agent_message(&plain(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })), true), AgentReply::Accepted);
     let (_, tools) = sent(&host, &plain(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })), true);
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 5);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 6);
     assert!(tools["result"].get("resultType").is_none());
 
     let (_, found) = sent(&host, &message("server/discover", json!({})), true);
@@ -298,5 +313,51 @@ fn dc_uzzx8__both_generations_of_the_protocol_are_spoken() {
     assert_eq!(fault(&later), (400, -32022));
     assert_eq!(fault(&message("resources/list", json!({}))), (404, -32601));
     assert_eq!(fault(&message("tools/call", json!({ "name": "delete_everything" }))), (200, -32602));
+
+    // The ready-made requests, which the guide for agents names one by one.
+    assert_eq!(hello["result"]["capabilities"], json!({ "tools": {}, "prompts": {} }));
+    let (_, older) = sent(&host, &plain(json!({ "jsonrpc": "2.0", "id": 2, "method": "prompts/list" })), true);
+    let (_, listed) = sent(&host, &message("prompts/list", json!({})), true);
+    assert_eq!(older["result"]["prompts"], listed["result"]["prompts"]);
+    assert_eq!((&listed["result"]["cacheScope"], &listed["result"]["resultType"]), (&json!("private"), &json!("complete")));
+    for prompt in listed["result"]["prompts"].as_array().unwrap() {
+        let name = prompt["name"].as_str().unwrap();
+        assert!(GUIDE.contains(&format!("| `{name}` | {} |", prompt["title"].as_str().unwrap())), "docs/user/agents.md does not name {name}");
+        let (_, asked) = sent(&host, &message("prompts/get", json!({ "name": name, "arguments": { "goal": "add a tax" } })), true);
+        let text = asked["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+        assert_eq!(text.ends_with("What I want: add a tax"), prompt.get("arguments").is_some(), "{text}");
+    }
+    let list = sent(&host, &message("tools/list", json!({})), true).1;
+    for tool in list["result"]["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        assert!(DOOR_GUIDE.contains(&format!("| `{name}` |")), "docs/user/your-own-agent.md does not name {name}");
+    }
+    assert_eq!(fault(&message("prompts/get", json!({ "name": "format_my_disk" }))), (200, -32602));
     assert_eq!(fault(&AgentMessage { body: "{".into(), ..AgentMessage::default() }), (400, -32700));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_uzzx8__an_agent_reads_the_macros_and_nothing_runs() {
+    let code = "Public total As Double\n\nPrivate Static Sub Fill(rows As Long)\n    Set cell = Range(\"A1\")\n    cell.Value = 1\nEnd Sub\n\n\
+        Property Get Rate() As Double\nEnd Property\nProperty Let Rate(value As Double)\nEnd Property\n";
+    let (host, person) = opened(vba_project::minimal_control(&vba_project::replace_sources(MACROS, &[
+        ("Module1", code), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", ""),
+    ])));
+    doors(&host);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    let all = tool(&host, "read_macros", json!({})).unwrap();
+    assert_eq!(all["macro_security"], "Off");
+    let module = all["modules"].as_array().unwrap().iter().find(|module| module["module"] == "Module1").unwrap();
+    assert_eq!(module["procedures"], json!(["Fill", "Rate"]), "{all}");
+    let read = tool(&host, "read_macros", json!({ "module": "module1" })).unwrap();
+    assert_eq!(read["module"], "Module1");
+    let read = read["code"].as_str().unwrap();
+    assert!(read.contains("cell.Value = 1") && !read.contains("Attribute VB_Name"), "{read}");
+    assert!(tool(&host, "read_macros", json!({ "module": "Nowhere" })).unwrap_err().contains("There is no module Nowhere"));
+
+    let (host, person) = workbook();
+    doors(&host);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    assert_eq!(tool(&host, "read_macros", json!({})).unwrap()["note"], "This workbook has no macros.");
 }

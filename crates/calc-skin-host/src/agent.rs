@@ -5,6 +5,7 @@
 //! A carrier that can take a local connection offers addresses with [`SkinHost::offer_agent_door`] and hands each
 //! message to [`SkinHost::agent_message`]. The protocol itself is in [`protocol`].
 
+mod prompts;
 pub(crate) mod protocol;
 mod tools;
 
