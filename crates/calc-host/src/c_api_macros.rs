@@ -131,24 +131,22 @@ impl MacroWorkbook for AddinWorkbook {
         measured_xlc(self.model.as_ref(), function, operands)
     }
     fn look(&self, function: i32, operands: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
-        use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER, XLF_GET_CELL, XLF_SELECTION};
+        use calc_xll_values::{FAILED, INVALID_COUNT, XLF_SELECTION, is_information};
         let failed = |why: calc_object_model::AutoError| (FAILED, why.description());
-        if function != XLF_GET_CELL {
-            if !operands.is_empty() {
-                return Err((INVALID_COUNT, "ACTIVE.CELL and SELECTION take no arguments".into()));
-            }
-            return self.model.xl_selected(function == XLF_SELECTION).map(CalcValue::reference).map_err(failed);
+        if is_information(function) {
+            return self.model.xl_information(function, operands).map_err(failed)?;
         }
-        let at = match operands {
-            [_] => self.model.xl_selected(false).map_err(failed)?,
-            [_, reference] => reference.as_reference().cloned().ok_or((INVALID_OPER, "GET.CELL takes a reference".into()))?,
-            _ => return Err((INVALID_COUNT, "GET.CELL takes one or two arguments".into())),
-        };
-        match operands[0].as_number() {
-            // 48: whether the cell holds a formula.
-            Some(48.) => self.model.xl_holds_formula(at.areas()[0].first()).map(CalcValue::logical).map_err(failed),
-            _ => Err((INVALID_FUNCTION, "dc-sn1ea: GET.CELL knows item 48 only".into())),
+        if !operands.is_empty() {
+            return Err((INVALID_COUNT, "ACTIVE.CELL and SELECTION take no arguments".into()));
         }
+        if self.model.xl_chart_is_active().map_err(failed)? {
+            // Excel answers the word for the selection, and for the active cell that of the worksheet that was last in front.
+            return match function {
+                XLF_SELECTION => Ok(CalcValue::text(calc_value::ExcelText::from_interop_assignment("Chart"))),
+                _ => Err((FAILED, "dc-9x1fr: ACTIVE.CELL while a chart sheet is active is not modelled".into())),
+            };
+        }
+        self.model.xl_selected(function == XLF_SELECTION).map(CalcValue::reference).map_err(failed)
     }
     fn object(&self, operands: &[CalcValue]) -> CalcValue {
         self.objects.call(self.model.as_ref(), operands)

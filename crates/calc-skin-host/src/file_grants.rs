@@ -64,7 +64,10 @@ impl State {
         let placement = Placement::in_runtime(&self.runtime, self.workbook);
         match &self.macros.files {
             Some(granted) => placement.with_files(FileSession::from_host(granted.files.host_services())),
-            None => placement,
+            None => match &self.macros.own_files {
+                Some(Ok(files)) => placement.with_files(files.clone()),
+                _ => placement,
+            },
         }
     }
 

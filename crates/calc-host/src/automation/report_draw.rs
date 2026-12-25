@@ -489,6 +489,7 @@ impl WorkbookAutomation {
 
     fn select_embedded_chart(&self, target: &ObjectRef, activate: bool) -> Reply {
         let part = Self::chart_token(target)?;
+        self.runtime().app.selected_drawing.borrow_mut().take();
         let (workbook, sheet, _) = Self::report_key(target)?;
         self.with_write(|session| {
             let meta = self.metadata()?;
@@ -1564,6 +1565,7 @@ impl WorkbookAutomation {
         geometry_name: &str,
         rect: [f64; 4],
         flips: (bool, bool),
+        base_name: Option<&str>,
     ) -> Reply {
         let (workbook, sheet, _) = Self::report_key(target)?;
         let [left, top, width, height] = rect;
@@ -1576,7 +1578,8 @@ impl WorkbookAutomation {
         }
         let mut id = None;
         self.command(call, |s| {
-            id = Some(s.host().next_drawing_id(sheet));
+            let next = s.host().next_drawing_id(sheet);
+            id = Some(next);
             Ok(WorkbookCommand::Shape {
                 sheet,
                 revision: s.host().revision().get(),
@@ -1588,7 +1591,7 @@ impl WorkbookAutomation {
                     width: Points::new(width),
                     height: Points::new(height),
                     flips,
-                    name: None,
+                    name: base_name.map(|name| format!("{name} {}", next - 1)),
                 },
             })
         })?;
@@ -1620,6 +1623,7 @@ impl WorkbookAutomation {
             geometry_name,
             rect,
             (false, false),
+            super::drawing_facts::macro_shape_name(asked),
         )
     }
     /// `Shapes.AddTextbox(Orientation, Left, Top, Width, Height)`: horizontal text boxes.
@@ -1638,6 +1642,7 @@ impl WorkbookAutomation {
             "rect",
             rect,
             (false, false),
+            None,
         )
     }
     /// A line from (x1, y1) to (x2, y2): its rectangle is the corners', flipped as drawn.
@@ -1651,26 +1656,28 @@ impl WorkbookAutomation {
     /// `Shapes.AddLine(BeginX, BeginY, EndX, EndY)`.
     pub(super) fn shapes_add_line(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let (rect, flips) = Self::line_rect(Self::rect_args(call, 0)?);
-        self.add_shape(target, call, ShapeKind::Connector, "line", rect, flips)
+        self.add_shape(target, call, ShapeKind::Connector, "line", rect, flips, None)
     }
-    /// `Shapes.AddConnector(Type, BeginX, BeginY, EndX, EndY)`: straight connectors; elbow and
-    /// curved ones need their adjust handles (dc-zjsg.5).
+    /// `Shapes.AddConnector(Type, BeginX, BeginY, EndX, EndY)`: straight, elbow and curved.
+    /// The adjust handles are dc-zjsg.5.
     pub(super) fn shapes_add_connector(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let (rect, flips) = Self::line_rect(Self::rect_args(call, 1)?);
-        if geometry::integer(call.arg(0))? != 1 {
-            return Err(AutoError::not_modelled(
-                "Shapes.AddConnector elbow and curved connectors",
-                "dc-zjsg.5",
-            ));
-        }
-        // Excel names it "Straight Arrow Connector N" and saves `straightConnector1` (Q0, Q1).
+        // Excel names the straight one "Straight Arrow Connector N" and saves `straightConnector1` (Q0, Q1), and the
+        // elbow "Elbow Connector N"; the curved one is by the same rule.
+        let (geometry_name, name) = match geometry::integer(call.arg(0))? {
+            1 => ("straightConnector1", None),
+            2 => ("bentConnector3", Some("Elbow Connector")),
+            3 => ("curvedConnector3", Some("Curved Connector")),
+            _ => return Err(AutoError::excel(-2147024809, "The specified value is out of range.")),
+        };
         self.add_shape(
             target,
             call,
             ShapeKind::Connector,
-            "straightConnector1",
+            geometry_name,
             rect,
             flips,
+            name,
         )
     }
     /// The chart part when the shape object is a chart in `Shapes`.

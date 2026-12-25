@@ -9,8 +9,8 @@ matter whether it was built for .NET Framework or .NET?
 1. **As it is: yes, for most of what functions do.** The files a Windows build makes were put beside our native host, renamed to
    `<name>.xll`, with our `ExcelDna.Integration`, `Loader` and `ManagedHost` in place of the Windows ones.
 2. **.NET Framework or .NET: it hardly matters.** Excel-DNA's own samples (commit `ba5732c7`), compiled with the official Windows
-   packages and run against `../samples.json`: 17 of 20 work as `net472`, 19 of 22 as `net6.0-windows`. The rest fail when
-   recompiled too: `RtdPerformance` (two, their projects register no function) and `GetInfoFunctions` (`GET.CELL`).
+   packages and run against `../samples.json`: 17 of 20 work as `net472`, 19 of 22 as `net6.0-windows`. The rest failed when
+   recompiled too: `RtdPerformance` (two, their projects register no function) and `GetInfoFunctions` (`GET.CELL`, there since).
    `WldMr.Excel.Functions` 1.3.3 from NuGet (F#, `net48` and `net6.0-windows`) gives the same answers from both.
 3. **Beforehand: `check/` tells most of it**, without running the add-in. It follows the calls from each function and names
    what isn't there. It doesn't see what is found by name at run time, or what our C API lacks.

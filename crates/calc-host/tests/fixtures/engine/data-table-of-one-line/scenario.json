@@ -1,0 +1,34 @@
+{
+  "case": "data-table-of-one-line",
+  "description": "Whether a data table can be made of one column or one row",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "data-table",
+      "S!B3:B5",
+      null,
+      "S!F2"
+    ],
+    [
+      "data-table",
+      "S!B8:D8",
+      "S!F2",
+      null
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "C3": "=SEQUENCE(2)",
+          "B3": 1,
+          "B4": 2
+        }
+      }
+    ]
+  }
+}

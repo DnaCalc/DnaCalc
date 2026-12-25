@@ -511,5 +511,6 @@ Add a line for each step you did: date, macOS version, Mac model, commit, what y
 |---|---|---|---|---|
 | 2026-12-24 | section 4, steps 1 and 2 | Linux, emulated ARM | see history | all tests pass; 52,409 questions, no bit differs |
 | 2026-12-24 | type check (section 6) | Linux | see history | `dna-calc-desktop` with its window and `dnacalc` with its tests pass |
+| 2026-12-25 | type check (section 6) | Linux | ed2c9da14 | the same two pass |
 
 The project's own work item is dc-17spk.23. Commit messages of its own people begin with it; yours need not.

@@ -83,11 +83,26 @@ impl calcvba_hal::traits::TimeLocaleHal for LocalClock {
 
 /// Whole files, read and written through the facet that VBA's own file statements use, so its mounts and its
 /// policy hold here too.
-pub(crate) struct WholeFiles<'a>(pub &'a dyn FileSystemHal);
+pub(crate) struct WholeFiles<'a> {
+    pub files: &'a dyn FileSystemHal,
+    /// The project may not reach these files at its macro level.
+    pub refused: bool,
+}
+
+/// Whether paths under `policy` have drives and backslashes: a mounted Windows namespace, or Windows compatibility.
+pub(crate) fn uses_windows_paths(policy: &HostPolicy) -> bool {
+    policy.windows_faithful
+        || !policy.windows_drive_roots.is_empty()
+        || !policy.windows_drive_mounts.is_empty()
+        || !policy.windows_unc_roots.is_empty()
+}
 
 impl WholeFiles<'_> {
     /// `path` in full: a relative one starts at the current directory of its drive.
     pub(crate) fn full_path(&self, path: &str) -> String {
+        if let Some(current) = self.current_directory("").filter(|current| current.starts_with('/')) {
+            return Path::new(&current).join(path).to_string_lossy().into_owned();
+        }
         let (drive, rest) = match path.split_once(':') {
             Some((drive, rest)) if drive.len() == 1 => (drive, rest),
             _ => ("", path),
@@ -96,9 +111,7 @@ impl WholeFiles<'_> {
         if rooted && (!drive.is_empty() || rest[1..].starts_with(['\\', '/'])) {
             return path.replace('/', "\\");
         }
-        let current = self.0.cur_dir_variant(Variant::from_string(drive)).ok()
-            .and_then(|directory| directory.as_bstr().map(|text| text.as_str().to_owned()));
-        let Some(current) = current else { return path.to_owned() };
+        let Some(current) = self.current_directory(drive) else { return path.to_owned() };
         let rest = rest.replace('/', "\\");
         if rooted {
             return format!("{}{rest}", current.get(..2).unwrap_or_default());
@@ -106,24 +119,29 @@ impl WholeFiles<'_> {
         format!("{}\\{}", current.trim_end_matches('\\'), rest.trim_start_matches(".\\"))
     }
 
+    fn current_directory(&self, drive: &str) -> Option<String> {
+        let directory = self.files.cur_dir_variant(Variant::from_string(drive)).ok()?;
+        directory.as_bstr().map(|text| text.as_str().to_owned())
+    }
+
     pub(crate) fn exists(&self, path: &str) -> bool {
-        self.0.file_len_variant(Variant::from_string(path)).is_ok()
+        !self.refused && self.files.file_len_variant(Variant::from_string(path)).is_ok()
     }
 
     pub(crate) fn read(&self, path: &str) -> Result<Vec<u8>, String> {
         let handle = self.open(path, OPEN_BINARY | OPEN_READ)?;
         let bytes = self.read_open(&handle);
-        self.0.close_variant(handle).map_err(|error| error.to_string())?;
+        self.files.close_variant(handle).map_err(|error| error.to_string())?;
         bytes
     }
 
     fn read_open(&self, handle: &Variant) -> Result<Vec<u8>, String> {
-        let length = self.0.lof_variant(handle.clone()).map_err(|error| error.to_string())?;
+        let length = self.files.lof_variant(handle.clone()).map_err(|error| error.to_string())?;
         let length = length.as_i32().or_else(|| length.as_i64().and_then(|length| i32::try_from(length).ok()))
             .ok_or("the length of the file is unknown")? as usize;
         let mut bytes = Vec::with_capacity(length);
-        let mut next = |kind: VarType| {
-            self.0.get_record_variant(handle.clone(), Variant::empty(), Variant::from_i32(kind as i32), Variant::from_i32(0))
+        let next = |kind: VarType| {
+            self.files.get_record_variant(handle.clone(), Variant::empty(), Variant::from_i32(kind as i32), Variant::from_i32(0))
                 .map_err(|error| error.to_string())
         };
         while length - bytes.len() >= 8 {
@@ -139,23 +157,26 @@ impl WholeFiles<'_> {
     /// Writes the file anew.
     pub(crate) fn write(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
         let emptied = self.open(path, OPEN_OUTPUT)?;
-        self.0.close_variant(emptied).map_err(|error| error.to_string())?;
+        self.files.close_variant(emptied).map_err(|error| error.to_string())?;
         let handle = self.open(path, OPEN_BINARY)?;
         let items = bytes.iter().copied().map(Variant::from_u8).collect();
         let written = SafeArray::from_typed_variants(VarType::Byte as u16, items)
             .map_err(|_| "not enough memory".to_owned())
             .and_then(|array| {
-                self.0.put_record_variant(handle.clone(), Variant::empty(), Variant::from_safearray(array), Variant::from_i32(0))
+                self.files.put_record_variant(handle.clone(), Variant::empty(), Variant::from_safearray(array), Variant::from_i32(0))
                     .map_err(|error| error.to_string())
             });
-        let closed = self.0.close_variant(handle).map_err(|error| error.to_string());
+        let closed = self.files.close_variant(handle).map_err(|error| error.to_string());
         written.and(closed).map(|_| ())
     }
 
     fn open(&self, path: &str, mode: i32) -> Result<Variant, String> {
-        let number = self.0.free_file_variant(Variant::from_i32(0)).map_err(|error| error.to_string())?;
+        if self.refused {
+            return Err("macros cannot reach files at the macro level Guarded".into());
+        }
+        let number = self.files.free_file_variant(Variant::from_i32(0)).map_err(|error| error.to_string())?;
         let number = number.as_i32().or_else(|| number.as_i16().map(i32::from)).ok_or("no file number is free")?;
-        self.0.open_variant(Variant::from_string(path), Variant::from_i32(number << 16 | mode)).map_err(|error| error.to_string())
+        self.files.open_variant(Variant::from_string(path), Variant::from_i32(number << 16 | mode)).map_err(|error| error.to_string())
     }
 }
 
@@ -169,7 +190,12 @@ const OPEN_READ: i32 = 1 << 4;
 pub struct FileSession {
     host: Arc<dyn HostServices>,
     default_directory: Option<String>,
+    needs_unguarded: bool,
+    host_paths: Option<HostPaths>,
 }
+
+/// The computer's own path of a file that macros name by a Windows path.
+pub type HostPaths = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 impl FileSession {
     #[cfg(not(target_arch = "wasm32"))]
@@ -184,7 +210,30 @@ impl FileSession {
         Self {
             host: HostBuilder::new().profile(profile).policy(policy).build(),
             default_directory: None,
+            needs_unguarded: false,
+            host_paths: None,
         }
+    }
+
+    /// The program around the project keeps a workbook's file under the computer's own path, so macros are shown the
+    /// Windows one and a file they name is translated back by `paths`.
+    pub fn with_host_paths(mut self, paths: HostPaths) -> Self {
+        self.host_paths = Some(paths);
+        self
+    }
+
+    pub(crate) fn host_paths(&self) -> Option<HostPaths> {
+        self.host_paths.clone()
+    }
+
+    /// The whole computer's files rather than folders a person named for macros: a Guarded project reaches none.
+    pub fn for_unguarded_macros(mut self) -> Self {
+        self.needs_unguarded = true;
+        self
+    }
+
+    pub fn needs_unguarded(&self) -> bool {
+        self.needs_unguarded
     }
 
     /// Wrap an already-built portable [`HostServices`] (such as [`VirtualFileSystem::host_services`]).
@@ -192,6 +241,8 @@ impl FileSession {
         Self {
             host,
             default_directory: None,
+            needs_unguarded: false,
+            host_paths: None,
         }
     }
 
@@ -200,7 +251,20 @@ impl FileSession {
         self.host.fs().windows_path_for_host(path)
     }
 
+    /// How macros name the computer's file `path`: by its own path, or by a Windows one where this session has those.
+    pub fn name_of(&self, path: &Path) -> Option<String> {
+        if !cfg!(windows) && !uses_windows_paths(self.host.policy()) {
+            return Some(path.to_string_lossy().into_owned());
+        }
+        self.windows_path(path)
+    }
+
     pub fn set_default_directory(&mut self, directory: String) -> Result<(), String> {
+        if !cfg!(windows) && !uses_windows_paths(self.host.policy()) {
+            // The current directory is the process's own here; the person chose it.
+            self.default_directory = Some(directory);
+            return Ok(());
+        }
         let facet = self.host.fs();
         if let Some((drive, _)) = directory.split_once(':') {
             facet
@@ -229,12 +293,12 @@ impl FileSession {
 
     /// The bytes of the file `path`, which may start at the current directory.
     pub fn read(&self, path: &str) -> Result<Vec<u8>, String> {
-        WholeFiles(self.host.fs()).read(path)
+        WholeFiles { files: self.host.fs(), refused: false }.read(path)
     }
 
     /// Writes the file `path` anew.
     pub fn write(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
-        WholeFiles(self.host.fs()).write(path, bytes)
+        WholeFiles { files: self.host.fs(), refused: false }.write(path, bytes)
     }
 
     pub(crate) fn host(&self) -> Arc<dyn HostServices> {

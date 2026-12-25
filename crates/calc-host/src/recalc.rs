@@ -138,6 +138,7 @@ fn step_inner(
     // A workbook that opened or closed beside this one since its last calculation changes
     // only the calls that name it (dc-snz.9); a recalculation in progress is superseded.
     host.refresh_open_books();
+    host.refresh_macro_functions();
     let mode = host.calc_mode();
     if host.mode_followed.replace(mode) == Some(CalcMode::Manual) && mode != CalcMode::Manual {
         host.resume_requested = true;

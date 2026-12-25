@@ -3072,6 +3072,9 @@ pub enum Operation {
     SetMacroSecurity(crate::MacroSecurity),
     /// A person's approval is limited to this open workbook.
     EnableFileMacros { workbook: WorkbookId },
+    /// Whether the macros of this workbook meet Windows paths and stand-ins for Windows' own functions, on a computer
+    /// without Windows ([`crate::FileMacros::windows_compatibility`]). It gives no right. New in 1.78.
+    SetWindowsCompatibility { workbook: WorkbookId, on: bool },
     RunMacro { approval: u64 },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },

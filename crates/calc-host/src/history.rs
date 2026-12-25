@@ -156,6 +156,11 @@ impl MacroWrites {
         self.shown.take().unwrap_or_default()
     }
 
+    /// Whether a cell may stand elsewhere than before the macro.
+    pub(crate) fn moves_cells(&self) -> bool {
+        self.structure
+    }
+
     fn record(&mut self, edits: &[CellEdit]) {
         for edit in edits {
             let area = match edit {
@@ -399,6 +404,7 @@ fn only_whole(definitions: &calc_doc_model::Definitions, model: &ModelRoot, edit
             }
             // Where rows are hidden by default, what is written in one lists it.
             CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } => hides_rows(at.sheet()),
+            CellEdit::AutoFilter { sheet, .. } => hides_rows(*sheet),
             CellEdit::AxisFormat(edit) => edit.axis() == calc_doc_model::Axis::Rows && hides_rows(edit.sheet()),
             _ => false,
         })
