@@ -2,11 +2,9 @@
 
 use crate::session::{clock_now, file_name, open_with_native, recalculate_with};
 use crate::{Cli, Failure, fail};
-use calc_func::cell_text;
-use calc_func::locale::DateSystem;
-use calc_grid_draw::{Clock, DrawingList, Fonts, PRINTER_DPI, Paper, page, pdf, picture};
-use calc_host::{FormatProfile, SheetVisibility, value::CalcValue};
-use calc_skin::{WorksheetPrint, grid::Sheet, metrics::GridMetrics};
+use calc_grid_draw::{DrawingList, Fonts, PRINTER_DPI, pdf, picture};
+use calc_host::{FormatProfile, SheetVisibility, page_export::PagePart};
+use calc_page_export::Printed;
 use serde_json::{Value, json};
 
 /// The fonts of this computer, with Carlito for one that has neither it nor Calibri.
@@ -14,16 +12,13 @@ pub(crate) fn fonts() -> Result<Fonts, Failure> {
     Fonts::new(calc_platform_desktop::fonts::system("Carlito", &calc_chart_render::FONTS)).map_err(fail)
 }
 
-/// The serial number of a time as a workbook stores it for a note: `2025-11-30T14:05:09.12`, in UTC.
-fn serial(text: &str) -> Option<f64> {
-    let (day, time) = text.trim_end_matches(['Z', 'z']).split_once('T')?;
-    let day: Vec<f64> = day.split('-').map(str::parse).collect::<Result<_, _>>().ok()?;
-    let time: Vec<f64> = time.split(':').map(str::parse).collect::<Result<_, _>>().ok()?;
-    let (&[year, month, day], &[hours, minutes, seconds]) = (day.as_slice(), time.as_slice()) else { return None };
-    // Days since 1 March of the year 0, so that a leap day is the last of its year.
-    let (year, month) = if month > 2. { (year, month - 3.) } else { (year - 1., month + 9.) };
-    let days = 365. * year + (year / 4.).floor() - (year / 100.).floor() + (year / 400.).floor() + ((153. * month + 2.) / 5.).floor() + day - 1.;
-    Some(days - 693_899. + (hours + (minutes + seconds / 60.) / 60.) / 24.)
+/// Lets macros write charts as pictures and sheets as PDF files.
+pub(crate) fn install() {
+    calc_chart_render::install();
+    calc_page_export::install(
+        || Fonts::new(calc_platform_desktop::fonts::system("Carlito", &calc_chart_render::FONTS)),
+        || calc_host_vba::files::native_vba_clock()().unwrap_or_else(clock_now),
+    );
 }
 
 /// Lays out the pages of the workbook at `dpi`. `paint` gets how many pages each sheet has, and the pages in turn.
@@ -40,42 +35,18 @@ fn lay<T>(
     if let (Some(name), true) = (&cli.sheet, sheets.is_empty()) {
         return Err(fail(format!("{}: there is no sheet {name}", cli.book)));
     }
-    let host = calc_skin_host::SkinHost::with_read_only(session, true);
-    let mut printed: Vec<(WorksheetPrint, GridMetrics)> = Vec::new();
+    let mut printed = Vec::new();
     for (id, name) in sheets {
-        let print = host.print_sheet(Sheet::of(id))
-            .map_err(|reason| fail(format!("{name}: {}", dna_skin_runtime::client::refusal_text(reason))))?;
-        let last = print.plan.pages.iter().flat_map(|page| &page.regions).map(|region| region.area.1.2).max();
         // A sheet with nothing on it has no page.
-        let Some(last) = last else { continue };
-        let bands = host.with_session(calc_skin::SelectionCause::Open, |session| {
-            let geometry = calc_host::print_plan::print_geometry(session.host(), id);
-            calc_host::printing::printer_metrics(&geometry, print.plan.scale, last)
-        });
-        printed.push((print, bands));
+        printed.extend(Printed::new(&session, id, &PagePart::Sheet).map_err(|reason| fail(format!("{name}: {reason}")))?);
     }
-    let total: usize = printed.iter().map(|(print, _)| print.plan.page_count()).sum();
-    if total == 0 {
+    if printed.is_empty() {
         return Err(fail(format!("{}: there is nothing to print", cli.book)));
     }
     let fonts = fonts()?;
     let profile = FormatProfile::for_culture(&cli.locale).ok_or_else(|| fail(format!("--locale {:?} is not a culture this build knows", cli.locale)))?;
-    let write = |at: f64, code: &str| cell_text(&profile, DateSystem::System1900, &CalcValue::number(at), code).unwrap_or_default();
-    let clock_code = profile.system_time.unwrap_or("hh:mm:ss").replace(":ss", "");
-    let now = clock_now();
-    let note = |utc: &str| serial(utc).map_or_else(|| utc.to_owned(), |at| format!("{} {}", write(at, profile.short_date_pattern), write(at, &clock_code)));
-    let clock = Clock { date: write(now, profile.short_date_pattern), time: write(now, &clock_code), note: &note };
-    let mut before = 0;
-    let papers: Vec<_> = printed.iter().map(|(print, bands)| {
-        let mut paper = Paper::new(print, bands, &fonts, &clock, dpi);
-        (paper.before, paper.total) = (before, total);
-        before += print.plan.page_count();
-        paper
-    }).collect();
-    let sheets = printed.iter().map(|(print, _)| (print.sheet.clone(), print.plan.page_count())).collect();
-    let mut lists = papers.iter().flat_map(|paper| (0..paper.print.plan.page_count()).map(move |index| (paper, index)))
-        .map(|(paper, index)| page(paper, index).map_err(|reason| format!("{}: {reason}", paper.print.sheet)));
-    paint(sheets, &mut lists)
+    let sheets = printed.iter().map(Printed::sheet).map(|(name, pages)| (name.to_owned(), pages)).collect();
+    calc_page_export::lay(&printed, &fonts, &profile, clock_now(), dpi, |lists| paint(sheets, lists))
 }
 
 pub(crate) fn print(cli: &Cli) -> Result<(Value, u8), Failure> {
@@ -138,12 +109,5 @@ mod tests {
             _ => None,
         }).expect("text");
         assert_eq!((first.text.as_str(), first.size.round(), first.at), ("4", 92., (791., 550.)));
-    }
-
-    #[test]
-    fn the_time_of_a_note_reads_as_a_serial_number() {
-        assert_eq!(super::serial("1900-03-01T12:00:00"), Some(61.5));
-        assert_eq!(super::serial("2024-02-29T06:00:00.00Z"), Some(45_351.25));
-        assert_eq!(super::serial("soon"), None);
     }
 }

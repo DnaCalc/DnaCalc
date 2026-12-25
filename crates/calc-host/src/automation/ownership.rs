@@ -90,6 +90,8 @@ impl WorkbookAutomation {
             ObjectKey::RangeFormat(reference) if class_name(target) == "Hyperlinks" => {
                 self.invoke_named(&object("Range", ObjectKey::Range(reference.clone())), "Worksheet", InvokeKind::Get, &[])
             }
+            // The panes and the view of a window.
+            ObjectKey::BookWindow { .. } => self.with_target(target, |_, _| Ok(AutoValue::Object(object("Window", target.key.clone())))),
             // Formats, characters, validation and errors of cells.
             ObjectKey::RangeFormat(_) | ObjectKey::RangeEdge { .. } | ObjectKey::Characters { .. } => {
                 self.with_range(target, |access, _, range, _| self.acquire(access, range, RangeAxis::Cells))
@@ -97,7 +99,7 @@ impl WorkbookAutomation {
             ObjectKey::Host(_) if class_name(target).starts_with("FileDialog") && class_name(target) != "FileDialog" => {
                 small_objects::picker_owner(target)
             }
-            ObjectKey::Application | ObjectKey::Windows(_) | ObjectKey::MultiThreadedCalculation | ObjectKey::Host(_) => {
+            ObjectKey::Application | ObjectKey::AddIn(_) | ObjectKey::Windows(_) | ObjectKey::MultiThreadedCalculation | ObjectKey::Host(_) => {
                 self.owned_application(target, call)
             }
             _ => Err(AutoError::not_modelled(call.label(), OWNERSHIP)),

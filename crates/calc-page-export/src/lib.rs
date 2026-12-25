@@ -1,0 +1,129 @@
+//! Sheets of an open workbook as pages: laid out as DNA Calc prints them, and written as a PDF for a macro's
+//! `ExportAsFixedFormat` ([`install`]).
+
+use calc_func::cell_text;
+use calc_func::locale::DateSystem;
+pub use calc_grid_draw::Fonts;
+use calc_grid_draw::{Clock, DrawingList, PRINTER_DPI, Paper, page, pdf};
+use calc_host::page_export::{PageExport, PagePart, set_page_exporter};
+use calc_host::value::{CalcValue, SheetId};
+use calc_host::{FormatProfile, HostSession};
+use calc_skin::{Refusal, WorksheetPrint, metrics::GridMetrics};
+use std::cell::RefCell;
+
+/// The serial number of a time as a workbook stores it for a note: `2025-11-30T14:05:09.12`, in UTC.
+fn serial(text: &str) -> Option<f64> {
+    let (day, time) = text.trim_end_matches(['Z', 'z']).split_once('T')?;
+    let day: Vec<f64> = day.split('-').map(str::parse).collect::<Result<_, _>>().ok()?;
+    let time: Vec<f64> = time.split(':').map(str::parse).collect::<Result<_, _>>().ok()?;
+    let (&[year, month, day], &[hours, minutes, seconds]) = (day.as_slice(), time.as_slice()) else { return None };
+    // Days since 1 March of the year 0, so that a leap day is the last of its year.
+    let (year, month) = if month > 2. { (year, month - 3.) } else { (year - 1., month + 9.) };
+    let days = 365. * year + (year / 4.).floor() - (year / 100.).floor() + (year / 400.).floor() + ((153. * month + 2.) / 5.).floor() + day - 1.;
+    Some(days - 693_899. + (hours + (minutes + seconds / 60.) / 60.) / 24.)
+}
+
+fn reason_of(refusal: Refusal) -> String {
+    match refusal {
+        Refusal::Excel { reason } | Refusal::Invalid { reason } => reason,
+        Refusal::NotModelled { what, owner } => format!("{what} is unavailable ({owner})"),
+        other => format!("{other:?}"),
+    }
+}
+
+/// One sheet, ready to be drawn.
+pub struct Printed {
+    print: WorksheetPrint,
+    bands: GridMetrics,
+}
+
+impl Printed {
+    /// The pages of a part of a sheet, or `None` when there is nothing on it.
+    pub fn new(session: &HostSession, sheet: SheetId, part: &PagePart) -> Result<Option<Self>, String> {
+        let print = calc_skin_host::print_pages(session, sheet, part).map_err(reason_of)?;
+        let last = print.plan.pages.iter().flat_map(|page| &page.regions).map(|region| region.area.1.2).max();
+        Ok(last.map(|last| {
+            let geometry = calc_host::print_plan::print_geometry(session.host(), sheet);
+            let bands = calc_host::printing::printer_metrics(&geometry, print.plan.scale, last);
+            Self { print, bands }
+        }))
+    }
+
+    /// The name of the sheet, and how many pages it has.
+    pub fn sheet(&self) -> (&str, usize) {
+        (&self.print.sheet, self.print.plan.page_count())
+    }
+}
+
+/// Draws the pages of `printed`, one after another, at `dpi`. `now` is the date and time that a header can show.
+pub fn lay<T>(
+    printed: &[Printed], fonts: &Fonts, profile: &FormatProfile, now: f64, dpi: f64,
+    paint: impl FnOnce(&mut dyn Iterator<Item = Result<DrawingList, String>>) -> T,
+) -> T {
+    let total = printed.iter().map(|sheet| sheet.sheet().1).sum();
+    let write = |at: f64, code: &str| cell_text(profile, DateSystem::System1900, &CalcValue::number(at), code).unwrap_or_default();
+    let clock_code = profile.system_time.unwrap_or("hh:mm:ss").replace(":ss", "");
+    let note = |utc: &str| serial(utc).map_or_else(|| utc.to_owned(), |at| format!("{} {}", write(at, profile.short_date_pattern), write(at, &clock_code)));
+    let clock = Clock { date: write(now, profile.short_date_pattern), time: write(now, &clock_code), note: &note };
+    let mut before = 0;
+    let papers: Vec<_> = printed.iter().map(|sheet| {
+        let mut paper = Paper::new(&sheet.print, &sheet.bands, fonts, &clock, dpi);
+        (paper.before, paper.total) = (before, total);
+        before += sheet.sheet().1;
+        paper
+    }).collect();
+    let mut lists = papers.iter().flat_map(|paper| (0..paper.print.plan.page_count()).map(move |index| (paper, index)))
+        .map(|(paper, index)| page(paper, index).map_err(|reason| format!("{}: {reason}", paper.print.sheet)));
+    paint(&mut lists)
+}
+
+/// What the program brings: the fonts of its computer, and its clock.
+#[derive(Clone, Copy)]
+struct Program {
+    fonts: fn() -> Result<Fonts, String>,
+    now: fn() -> f64,
+}
+
+static PROGRAM: std::sync::OnceLock<Program> = std::sync::OnceLock::new();
+
+/// Lets macros and programs write sheets as PDF files. `now` is the local time as a serial number of the 1900 system.
+pub fn install(fonts: fn() -> Result<Fonts, String>, now: fn() -> f64) {
+    let _ = PROGRAM.set(Program { fonts, now });
+    set_page_exporter(export);
+}
+
+thread_local!(static FONTS: RefCell<Option<Fonts>> = const { RefCell::new(None) });
+
+fn export(session: &HostSession, wanted: &PageExport) -> Result<Vec<u8>, String> {
+    let program = PROGRAM.get().ok_or("This program has no fonts to print with.")?;
+    let mut printed = Vec::new();
+    for (sheet, part) in &wanted.sheets {
+        printed.extend(Printed::new(session, *sheet, part)?);
+    }
+    let total: usize = printed.iter().map(|sheet| sheet.sheet().1).sum();
+    let (first, last) = (wanted.first.unwrap_or(1).max(1) as usize, wanted.last.map_or(total, |last| last as usize).min(total));
+    if first > last {
+        return Err("There is nothing to print.".into());
+    }
+    let profile = session.host().options().locale.clone()
+        .unwrap_or_else(|| calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs));
+    FONTS.with_borrow_mut(|held| {
+        if held.is_none() {
+            *held = Some((program.fonts)()?);
+        }
+        let fonts = held.as_ref().expect("the fonts are held");
+        lay(&printed, fonts, &profile, (program.now)(), PRINTER_DPI, |pages| {
+            pdf::write(&wanted.title, pages.skip(first - 1).take(last + 1 - first))
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_time_of_a_note_reads_as_a_serial_number() {
+        assert_eq!(super::serial("1900-03-01T12:00:00"), Some(61.5));
+        assert_eq!(super::serial("2024-02-29T06:00:00.00Z"), Some(45_351.25));
+        assert_eq!(super::serial("soon"), None);
+    }
+}
