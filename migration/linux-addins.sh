@@ -40,7 +40,8 @@ dotnet_here() {
 build_exceldna() {
   dotnet_here
   fetch ExcelDna https://github.com/Excel-DNA/ExcelDna.git $EXCELDNA
-  # What the branch `linux` doesn't have yet.
+  # What the branch `linux` doesn't have yet. The files it adds are there from the last build.
+  git -C "$WORK/ExcelDna" clean -qfd
   git -C "$WORK/ExcelDna" apply "$HERE/exceldna-linux/after-93f1228.patch"
   fetch samples https://github.com/Excel-DNA/samples.git $SAMPLES
   export EXCELDNA_SRC=$WORK/ExcelDna EXCELDNA_SAMPLES=$WORK/samples EXCELDNA_OUT=$WORK/exceldna-build

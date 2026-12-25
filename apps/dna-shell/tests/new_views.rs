@@ -330,3 +330,100 @@ fn dc_1eqyi__the_notebook_is_changed_in_place_with_its_keys_and_put_back() {
     assert_eq!(session.view(), notebook);
     assert_eq!(dna_shell::workbook::probe(session)["mode"], "Command");
 }
+
+/// The program's side of an add-in that is there already: it hears the presses.
+struct Pressed(Vec<(String, calc_skin_host::RibbonPress)>);
+
+impl calc_skin_host::AddinProvider for Pressed {
+    fn browse(&mut self) -> Result<Option<calc_skin::AddinSummary>, String> {
+        Ok(None)
+    }
+    fn load(&mut self, _: calc_skin_host::AddinLoad<'_>) -> calc_skin_host::AddinLoaded {
+        unreachable!()
+    }
+    fn unload(&mut self, _: &calc_skin::AddinSummary) -> calc_skin_host::AddinUnloaded {
+        calc_skin_host::AddinUnloaded::Unloaded { notes: Vec::new() }
+    }
+    fn press(&mut self, addin: &calc_skin::AddinSummary, press: &calc_skin_host::RibbonPress, _: calc_skin::WorkbookId) -> Result<(), String> {
+        self.0.push((addin.label.clone(), press.clone()));
+        Ok(())
+    }
+}
+
+/// Native-only: mounts the shell on the real workbook service. An add-in's tab stands on the ribbon with keys of its own, its
+/// group for the Home tab stands there, and both go with the add-in.
+#[test]
+fn dc_gm23w__an_add_ins_buttons_are_on_the_ribbon_while_it_is_loaded() {
+    use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinState, AddinSummary, Invocation as How};
+    use dna_kit::addin_ribbon::{shown, with_addins};
+    let page = start();
+    let session = page.session;
+    let desk = calc_skin_host::AddinDesk::new(calc_skin_host::page_addin_routes());
+    page.host.offer_addins(desk.clone());
+    desk.set(AddinSummary {
+        id: "/home/me/Sales.xll".into(),
+        kind: AddinKind::Xll,
+        label: "Sales".into(),
+        state: AddinState::Loaded,
+        origin: AddinOrigin::File,
+        place: "/home/me/Sales.xll".into(),
+        features: AddinFeatures::default(),
+        approval: None,
+        error: None,
+        notes: Vec::new(),
+    });
+    let xml = r#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs>
+        <tab id="sales" label="Sales"><group id="g" label="Work">
+          <button id="go" label="Go" size="large" onAction="Go"/>
+          <toggleButton id="on" label="Follow" onAction="On"/>
+          <dropDown id="day" label="Day" onAction="Day"><item id="mon" label="Monday"/><item id="tue" label="Tuesday"/></dropDown>
+          <button id="off" label="Not now" enabled="false" onAction="Off"/><button id="gone" label="Hidden" visible="false"/>
+        </group></tab>
+        <tab idMso="TabHome"><group id="mine" label="Mine"><button id="here" label="Here" onAction="Here"/></group></tab>
+        </tabs></ribbon></customUI>"#;
+    let mut ribbon = calc_skin_host::XllRibbon::default();
+    ribbon.show(vec![calc_host::c_api_macros::RibbonText { xml: xml.into(), command: None }]).unwrap();
+    desk.set_ribbon("/home/me/Sales.xll", ribbon.controls());
+    page.settle();
+
+    let home = RibbonProfile::excel().snapshot().tabs[1].clone();
+    let tabs = || with_addins(&RibbonProfile::excel().id, std::slice::from_ref(&home), &shown(session));
+    let [with_group, sales] = tabs().try_into().unwrap();
+    assert_eq!((with_group.id.as_str(), sales.label.as_str()), (home.id.as_str(), "Sales"));
+    let labels: Vec<_> = sales.items.iter().map(|node| node.label.as_str()).collect();
+    assert_eq!(labels, ["Work", "Go", "Follow", "Day", "Not now"]);
+    assert_eq!(with_group.items.last().unwrap().label, "Here");
+
+    // Alt, the tab's key and the button's. The ribbon on the screen gives the session these keys; here none is drawn.
+    let profile = &RibbonProfile::excel().id;
+    let tips = dna_kit::addin_ribbon::tips(std::slice::from_ref(&home), &tabs());
+    session.set_key_tips(session.view(), dna_kit::ribbon::key_tips_with(profile, tips).unwrap());
+    let keys = |label: &str| {
+        let node = sales.items.iter().find(|node| node.label == label).unwrap();
+        ["F10".to_owned(), sales.keytip.clone().unwrap().to_lowercase(), node.keytip.clone().unwrap().to_lowercase()]
+    };
+    let mut heard = Pressed(Vec::new());
+    let mut take = || {
+        page.settle();
+        desk.serve(&mut heard);
+        page.settle();
+        std::mem::take(&mut heard.0).into_iter().map(|(addin, press)| (addin, press.control, press.how)).collect::<Vec<_>>()
+    };
+    let press = |label: &str| {
+        for key in keys(label) {
+            page.press(&key, Focus::Stage);
+            page.settle();
+        }
+    };
+    press("Go");
+    assert_eq!(take(), [("Sales".to_owned(), "0:go".to_owned(), How::Click)]);
+    press("Follow");
+    assert_eq!(take(), [("Sales".to_owned(), "0:on".to_owned(), How::Toggle(true))]);
+    press("Not now");
+    assert_eq!(take(), []);
+
+    desk.ask(AddinCommand::Unload { id: "/home/me/Sales.xll".into() }, calc_skin::MacroPolicy::stored(calc_skin::MacroSecurity::Guarded)).unwrap();
+    take();
+    assert_eq!(shown(session), []);
+    assert_eq!(tabs(), [home]);
+}

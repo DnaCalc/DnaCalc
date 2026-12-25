@@ -1,4 +1,5 @@
 {
+  "add-in.press": "Uses a control that an add-in put on the ribbon. The arguments name the control, and what was chosen or typed.",
   "app.apply-inputs": "Enters every drafted input of the page into the workbook.",
   "app.close-print": "Closes the report's print preview.",
   "app.commit-input": "Enters the draft of the page input named in the argument into its cell.",

@@ -592,10 +592,21 @@ index 9dcacb28..c5d328e8 100644
    typedef __int32 BOOL;			/* Boolean */
    typedef wchar_t XCHAR;			/* Wide Character */
 diff --git a/libs/xlOil_Python/Package/xloil/_core.py b/libs/xlOil_Python/Package/xloil/_core.py
-index fc481106..5f6d0efe 100644
+index fc481106..7315e23f 100644
 --- a/libs/xlOil_Python/Package/xloil/_core.py
 +++ b/libs/xlOil_Python/Package/xloil/_core.py
-@@ -146,7 +146,7 @@ workbooks = _ActiveWorkbooks()
+@@ -71,6 +71,10 @@ except ImportError:
+     sys.modules['xloil_core'] = xloil_core
+    
+ 
++if XLOIL_EMBEDDED and sys.platform != "win32":
++    # dc-gm23w: the ribbon of a host without COM
++    from ._host_ribbon import ExcelGUI, RibbonControl, TaskPaneFrame
++
+ if XLOIL_READTHEDOCS:
+     def _fix_module_for_docs(namespace, target, replace):
+         """
+@@ -146,7 +150,7 @@ workbooks = _ActiveWorkbooks()
  
  """
  

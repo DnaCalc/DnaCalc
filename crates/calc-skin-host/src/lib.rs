@@ -1,6 +1,7 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
 mod addin_macros;
+mod addin_ribbon;
 mod addins;
 mod agent;
 mod application_input;
@@ -64,6 +65,7 @@ mod watched;
 mod wire_session;
 
 pub use addin_macros::AddinMacros;
+pub use addin_ribbon::{RibbonPress, RibbonRun, XllRibbon, ribbon_controls};
 pub use addins::{
     AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
     vba_addin_features, vba_addin_grant,
@@ -214,6 +216,8 @@ struct State {
     panes: office_panes::Panes,
     /// The panes in which C API add-ins show forms.
     form_panes: form_panes::FormPanes,
+    /// What the page shows of the add-ins' ribbons.
+    ribbons: addin_ribbon::ShownRibbons,
     /// Continuations of surfaces that ended while the state was borrowed, run once it is released.
     surface_settled: surfaces::Settled,
     /// The macro paused at a prompt on one of this window's views.
@@ -796,6 +800,7 @@ impl SkinHost {
                 surfaces: Default::default(),
                 panes: Default::default(),
                 form_panes: Default::default(),
+                ribbons: Default::default(),
                 surface_settled: Vec::new(),
                 waiting_macro: None,
                 macro_results: Vec::new(),
@@ -2610,6 +2615,7 @@ impl Connection {
     /// What there is to send: surface messages first, which wait for nothing, then one atomic update. A
     /// connection has one binary publication in flight.
     pub fn next_packets(&self) -> Result<Vec<Packet>, Refusal> {
+        self.show_addin_ribbons();
         let agreed = self.agreement.borrow().clone();
         let mut packets: Vec<Packet> = match (&agreed, self.host.try_borrow_mut()) {
             // Prompts and their cancellation pass while frames are held: with screen updating off, with tiles

@@ -132,7 +132,11 @@ impl Bar {
     }
 
     pub(crate) fn look(self, node: &CommandNode) -> Appearance {
-        let mut look = nodes::appearance(node, &|id| self.reads(&CommandId::from(id)));
+        let own = crate::addin_ribbon::state(node);
+        let mut look = match own {
+            Some(state) if node.kind != NodeKind::Menu => nodes::appearance(node, &move |_| Some(state.clone())),
+            _ => nodes::appearance(node, &|id| self.reads(&CommandId::from(id))),
+        };
         if let Some(checked) = self.checked.with_value(|of| of(node)) {
             look.checked = Reading::Known(checked);
         }
@@ -522,7 +526,8 @@ fn bar_view(
     let invoke = Callback::new(move |id: String| {
         let tree = shown.get_untracked();
         let Some(node) = find(&tree, &id) else { return };
-        let enabled = untrack(|| nodes::appearance(node, &|id| session.command_state(&CommandId::from(id))).enabled);
+        let ready = |id: &str| crate::addin_ribbon::state(node).or_else(|| session.command_state(&CommandId::from(id)));
+        let enabled = untrack(|| nodes::appearance(node, &ready).enabled);
         if enabled && !matches!(node.kind, NodeKind::List | NodeKind::Combo) {
             let args = last.with_untracked(|last| last.get(&node.id).cloned()).unwrap_or_else(|| node.args.clone());
             if let Some(split) = remembering(&tree, &id) {
@@ -543,7 +548,7 @@ fn bar_view(
     let choose = Callback::new(move |(id, value): (String, Value)| {
         let tree = shown.get_untracked();
         if let Some(node) = find(&tree, &id) {
-            run(node, value);
+            run(node, crate::addin_ribbon::chosen(node, value));
         }
         give_back();
     });
@@ -1303,7 +1308,7 @@ fn opening_tab(tabs: &[ViewToolbar]) -> Option<&ViewToolbar> {
 
 /// Draws a view's own ribbon. `id` names the mount. Folded, only the tabs show, and choosing one asks `unfold`.
 pub fn ribbon(session: Session, id: String, tabs: Vec<ViewToolbar>, folded: Signal<bool>, unfold: Callback<()>) -> AnyView {
-    ribbon_with(session, id, tabs, Vec::new(), BTreeMap::new(), folded, unfold)
+    ribbon_with(session, id, Signal::stored(tabs), Vec::new(), BTreeMap::new(), folded, unfold)
 }
 
 /// The contextual sets of a registered ribbon profile, as [`ribbon_with`] draws them.
@@ -1321,20 +1326,19 @@ pub fn profile_steps(profile: &str) -> BTreeMap<String, Vec<fit::Step>> {
 /// ([`Session::selection_targets`]). Selecting such a thing shows the tabs and leaves the person on theirs;
 /// when it is deselected the ribbon is back on the tab it was on before.
 pub fn ribbon_with(
-    session: Session, id: String, tabs: Vec<ViewToolbar>, sets: Vec<ContextTabs>, steps: BTreeMap<String, Vec<fit::Step>>, folded: Signal<bool>,
+    session: Session, id: String, tabs: Signal<Vec<ViewToolbar>>, sets: Vec<ContextTabs>, steps: BTreeMap<String, Vec<fit::Step>>, folded: Signal<bool>,
     unfold: Callback<()>,
 ) -> AnyView {
     let steps = StoredValue::new(steps);
     let state = session.local::<RibbonTabs>().0;
     let lasting = session.local::<RibbonLasting>().0;
-    let opening = opening_tab(&tabs).map(|tab| tab.id.clone()).unwrap_or_default();
-    let tabs = StoredValue::new(tabs);
+    let opening = tabs.with_untracked(|tabs| opening_tab(tabs).map(|tab| tab.id.clone())).unwrap_or_default();
     let sets = StoredValue::new(sets);
     let mount = StoredValue::new(id);
     // The tabs that show their items now: the ribbon's own, and those of the sets whose kind is selected.
     let strip_tabs = Memo::new(move |_| {
         let selected = session.selection_targets();
-        tabs.with_value(|tabs| sets.with_value(|sets| context::strip(tabs, sets, &selected)))
+        tabs.with(|tabs| sets.with_value(|sets| context::strip(tabs, sets, &selected)))
     });
     let known = move |id: &str| strip_tabs.with_untracked(|strip| strip.iter().any(|tab| tab.id == id));
     let shown = Memo::new(move |_| {
@@ -1352,7 +1356,7 @@ pub fn ribbon_with(
     };
     // Every tab with its set's name, own tabs first.
     let every = move || -> Vec<(ViewToolbar, Option<String>)> {
-        let own = tabs.with_value(|tabs| tabs.iter().cloned().map(|tab| (tab, None)).collect::<Vec<_>>());
+        let own = tabs.with(|tabs| tabs.iter().cloned().map(|tab| (tab, None)).collect::<Vec<_>>());
         let brought = sets.with_value(|sets| sets.iter()
             .flat_map(|set| set.tabs.iter().cloned().map(|tab| (tab, Some(set.label.clone())))).collect::<Vec<_>>());
         own.into_iter().chain(brought).collect()
@@ -1412,7 +1416,7 @@ pub fn ribbon_with(
     view! {
         <div class="dna-ribbon" data-dnacalc="ribbon" node_ref=frame data-folded=move || folded.get().to_string()>
             <div class="dna-ribbon-tabs">
-                {tabs.get_value().into_iter().filter_map(|tab| {
+                {tabs.get_untracked().into_iter().filter_map(|tab| {
                     let command = CommandId::from(tab.command?.as_str());
                     Some(view! {
                         <button type="button" data-ribbon-tab=tab.id data-command=command.to_string()

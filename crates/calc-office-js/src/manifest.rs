@@ -30,6 +30,27 @@ pub struct Command {
     pub id: String,
     pub label: String,
     pub action: CommandAction,
+    /// Where its button stands. A command of a context menu has no place on the ribbon.
+    pub on_ribbon: Option<OnRibbon>,
+}
+
+/// A tab, a group or a menu: its id and its label. One of Office's own, such as `TabHome`, has no label.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnRibbon {
+    pub tab: Place,
+    pub group: Place,
+    /// The menu that holds it.
+    pub menu: Option<Place>,
+    /// The address of its picture, the one nearest to 32 pixels.
+    pub icon: Option<String>,
+    /// The title and the text of its tip.
+    pub tip: [String; 2],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,14 +192,27 @@ pub fn load_json(text: &str) -> Result<AddinManifest, String> {
         for ribbon in ext["ribbons"].as_array().into_iter().flatten() {
             for tab in ribbon["tabs"].as_array().into_iter().flatten() {
                 for group in tab["groups"].as_array().into_iter().flatten() {
+                    let place = |of: &Value| Place { id: s(&of["id"]), label: s(&of["label"]) };
+                    let own = |tab: &Value| Place { id: s(&tab["builtInTabId"]), label: String::new() };
+                    let tab = if tab["builtInTabId"].is_string() { own(tab) } else { place(tab) };
                     for control in group["controls"].as_array().into_iter().flatten() {
-                        if let Some(action) =
-                            control["actionId"].as_str().and_then(|id| actions.get(id))
-                        {
+                        let items = control["items"].as_array().into_iter().flatten().map(|item| (item, Some(place(control))));
+                        for (control, menu) in std::iter::once((control, None)).chain(items) {
+                            let Some(action) = control["actionId"].as_str().and_then(|id| actions.get(id)) else { continue };
+                            let icons = control["icons"].as_array().into_iter().flatten();
+                            let icons = icons.filter_map(|icon| Some((icon["size"].as_u64()?, icon["url"].as_str()?.to_owned())));
+                            let tip = &control["supertip"];
                             manifest.commands.push(Command {
                                 id: s(&control["id"]),
                                 label: s(&control["label"]),
                                 action: action.clone(),
+                                on_ribbon: Some(OnRibbon {
+                                    tab: tab.clone(),
+                                    group: place(group),
+                                    menu,
+                                    icon: nearest(icons),
+                                    tip: [s(&tip["title"]), s(&tip["description"])],
+                                }),
                             });
                         }
                     }
@@ -187,6 +221,11 @@ pub fn load_json(text: &str) -> Result<AddinManifest, String> {
         }
     }
     Ok(manifest)
+}
+
+/// The picture whose size is nearest to the one of a large button.
+fn nearest(icons: impl Iterator<Item = (u64, String)>) -> Option<String> {
+    icons.min_by_key(|(size, _)| size.abs_diff(32)).map(|(_, url)| url)
 }
 
 // ---- XML ----
@@ -346,7 +385,7 @@ pub fn load_xml(text: &str) -> Result<AddinManifest, String> {
 
     let mut resources = HashMap::new();
     if let Some(resource_root) = overrides.child("Resources") {
-        for kind in ["Url", "String"] {
+        for kind in ["Url", "String", "Image"] {
             for resource in resource_root.all(kind) {
                 if let Some(id) = resource.attr("id") {
                     resources.insert(id, default(resource));
@@ -395,7 +434,27 @@ pub fn load_xml(text: &str) -> Result<AddinManifest, String> {
     manifest.function_file_url = desktop
         .child("FunctionFile")
         .and_then(|file| resolve(file.attr("resid")));
-    for control in desktop.all("Control") {
+    // A control with where it stands: the ribbon's tab and group, and a menu for its items.
+    let named = |of: &Node| Place {
+        id: of.attr("id").unwrap_or_default().to_owned(),
+        label: resolve(of.child("Label").and_then(|label| label.attr("resid"))).unwrap_or_default(),
+    };
+    let mut controls = Vec::new();
+    for point in desktop.children.iter().filter(|child| child.name == "ExtensionPoint") {
+        let tabs = point.children.iter().filter(|child| matches!(child.name.as_str(), "OfficeTab" | "CustomTab"));
+        let on_ribbon = tabs.flat_map(|tab| tab.all("Group").into_iter().map(move |group| (tab, group)));
+        for (tab, group) in on_ribbon.filter(|_| point.attr("type") == Some("PrimaryCommandSurface")) {
+            for control in group.children.iter().filter(|child| child.name == "Control") {
+                let place = |menu| OnRibbon { tab: named(tab), group: named(group), menu, ..OnRibbon::default() };
+                controls.push((control, Some(place(None))));
+                controls.extend(control.all("Item").into_iter().map(|item| (item, Some(place(Some(named(control)))))));
+            }
+        }
+        if point.attr("type") != Some("PrimaryCommandSurface") {
+            controls.extend(point.all("Control").into_iter().map(|control| (control, None)));
+        }
+    }
+    for (control, on_ribbon) in controls {
         let Some(action) = control.child("Action") else {
             continue;
         };
@@ -424,6 +483,13 @@ pub fn load_xml(text: &str) -> Result<AddinManifest, String> {
             id: control.attr("id").unwrap_or_default().to_string(),
             label,
             action: command,
+            on_ribbon: on_ribbon.map(|place| {
+                let images = control.child("Icon").into_iter().flat_map(|icon| icon.all("Image"));
+                let images = images.filter_map(|image| Some((image.attr("size")?.parse().ok()?, resolve(image.attr("resid"))?)));
+                let tip = control.child("Supertip");
+                let said = |part: &str| resolve(tip.and_then(|tip| tip.child(part)).and_then(|part| part.attr("resid"))).unwrap_or_default();
+                OnRibbon { icon: nearest(images), tip: [said("Title"), said("Description")], ..place }
+            }),
         });
     }
     manifest.task_pane_url = pane.or(manifest.task_pane_url);

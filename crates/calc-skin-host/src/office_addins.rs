@@ -6,7 +6,9 @@
 use calc_doc::{PackageLimits, archive_files};
 use calc_host::{CallableTable, value::CalcValue};
 use calc_js_host::{FunctionsMetadata, JsAddin, JsEngine, JsStreams};
-use calc_office_js::manifest::{self, CommandAction};
+use base64::Engine as _;
+use calc_office_js::manifest::{self, Command, CommandAction, Place};
+use calc_skin::{ActionToken, ContributedControl, SurfaceValue};
 use crate::{OfficePane, SkinHost};
 use std::{collections::BTreeMap, rc::Rc};
 
@@ -35,12 +37,15 @@ struct Pages {
     files: Rc<BTreeMap<String, Vec<u8>>>,
     /// Label, page, and the function of the page that a command runs.
     open: Vec<(String, String, Option<String>)>,
+    ribbon: Vec<ContributedControl>,
 }
 
 /// What a load gives the workbooks and the person.
 pub struct OfficeGives {
     pub functions: Vec<String>,
     pub commands: Vec<String>,
+    /// Its buttons, for [`crate::AddinDesk::set_ribbon`]. A press names the command.
+    pub ribbon: Vec<ContributedControl>,
     pub notes: Vec<String>,
 }
 
@@ -106,8 +111,9 @@ impl OfficeAddins {
             scripts.push(addin);
         }
         let commands = package.pages.iter().flat_map(|pages| &pages.open).map(|(label, ..)| label.clone()).collect();
+        let ribbon = package.pages.as_ref().map(|pages| pages.ribbon.clone()).unwrap_or_default();
         self.loaded.push(LoadedOfficeAddin { id: id.into(), scripts, pages: package.pages });
-        Ok(OfficeGives { functions: names, commands, notes: package.notes })
+        Ok(OfficeGives { functions: names, commands, ribbon, notes: package.notes })
     }
 
     /// The pane or the command the person asked for.
@@ -295,7 +301,7 @@ impl Package {
         if manifest.on_sheet {
             notes.push("It is made to sit on the sheet, and is shown beside it here.".into());
         }
-        let pages = (!open.is_empty()).then(|| Pages { title: manifest.name.clone(), files: Rc::default(), open });
+        let pages = (!open.is_empty()).then(|| Pages { title: manifest.name.clone(), files: Rc::default(), open, ribbon: ribbon(&manifest.commands, files, folder) });
         Ok(Self { scripts, pages, notes })
     }
 
@@ -317,6 +323,69 @@ impl Package {
         };
         Ok(Self { scripts: vec![script], pages: None, notes: Vec::new() })
     }
+}
+
+/// The tabs with the add-in's buttons. A picture that the .zip lacks is left out: the button works without it.
+fn ribbon(commands: &[Command], files: &BTreeMap<String, Vec<u8>>, folder: &str) -> Vec<ContributedControl> {
+    fn held<'a>(within: &'a mut Vec<ContributedControl>, kind: &str, place: &Place) -> &'a mut ContributedControl {
+        let at = within.iter().position(|one| one.kind == kind && one.id == place.id).unwrap_or_else(|| {
+            let name = if place.label.is_empty() { ("idMso", &place.id) } else { ("label", &place.label) };
+            within.push(ContributedControl {
+                id: place.id.clone(),
+                kind: kind.into(),
+                props: [(name.0.to_owned(), SurfaceValue::Text(name.1.clone()))].into(),
+                action: None,
+                children: Vec::new(),
+            });
+            within.len() - 1
+        });
+        &mut within[at]
+    }
+    let picture = |url: &String| {
+        let name = resource(files, folder, url).ok()?;
+        let kind = match name.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+            "png" => "png",
+            "jpg" | "jpeg" => "jpeg",
+            "gif" => "gif",
+            "svg" => "svg+xml",
+            _ => return None,
+        };
+        let bytes = files.get(&name)?;
+        Some(format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    };
+    let mut tabs = Vec::new();
+    for command in commands {
+        let Some(on) = &command.on_ribbon else { continue };
+        let group = held(&mut held(&mut tabs, "tab", &on.tab).children, "group", &on.group);
+        let mut props = BTreeMap::from([("label".to_owned(), SurfaceValue::Text(command.label.clone()))]);
+        let mut say = |name: &str, text: Option<String>| {
+            if let Some(text) = text.filter(|text| !text.is_empty()) {
+                props.insert(name.to_owned(), SurfaceValue::Text(text));
+            }
+        };
+        let [title, tip] = on.tip.clone();
+        say("screentip", Some(title));
+        say("supertip", Some(tip));
+        say("image", on.icon.as_ref().and_then(picture));
+        say("size", on.menu.is_none().then(|| "large".to_owned()));
+        let button = ContributedControl {
+            id: command.id.clone(),
+            kind: "button".into(),
+            props,
+            action: Some(ActionToken(command.label.clone())),
+            children: Vec::new(),
+        };
+        let siblings = match &on.menu {
+            Some(menu) => {
+                let menu = held(&mut group.children, "menu", menu);
+                menu.props.insert("size".into(), SurfaceValue::Text("large".into()));
+                &mut menu.children
+            }
+            None => &mut group.children,
+        };
+        siblings.push(button);
+    }
+    tabs
 }
 
 /// The archive's name of a file the manifest names. A published add-in names its files by their web addresses. Such a

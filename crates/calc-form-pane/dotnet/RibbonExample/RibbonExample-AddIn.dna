@@ -1,0 +1,4 @@
+<DnaLibrary Name="RibbonExample" RuntimeVersion="v6.0">
+  <ExternalLibrary Path="RibbonExample.dll" LoadFromBytes="true" Pack="true" />
+  <Image Name="trend" Path="trend.png" Pack="true" />
+</DnaLibrary>

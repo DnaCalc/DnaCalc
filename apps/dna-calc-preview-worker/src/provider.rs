@@ -3,7 +3,7 @@
 use crate::{OfficeAddins, XllAddins};
 use calc_host::CallableTable;
 use calc_skin::{AddinFeatures, AddinKind, AddinSummary, MacroPolicy, MacroSecurity, WorkbookId};
-use calc_skin_host::{AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, PageAddins, SkinHost};
+use calc_skin_host::{AddinDesk, AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, PageAddins, RibbonPress, SkinHost};
 
 /// Loads what a page sends: Office Add-ins and rebuilt C API add-ins here, everything else as [`PageAddins`].
 pub(crate) struct WorkerAddins<'a> {
@@ -12,6 +12,7 @@ pub(crate) struct WorkerAddins<'a> {
     pub page: PageAddins<'a>,
     pub macros: &'a AddinMacros,
     pub host: &'a SkinHost,
+    pub desk: &'a AddinDesk,
 }
 
 /// The functions of the add-ins that run in Workers.
@@ -86,6 +87,7 @@ impl AddinProvider for WorkerAddins<'_> {
         let loaded = match kind {
             AddinKind::Xll => self.xll.load(id, &load.addin.place, bytes, beside),
             _ => self.office.load(id, bytes, beside).map(|gives| {
+                self.desk.set_ribbon(id, gives.ribbon);
                 (AddinFeatures::of(gives.functions, false).with_commands(gives.commands), gives.notes)
             }),
         };
@@ -94,7 +96,11 @@ impl AddinProvider for WorkerAddins<'_> {
             Err(why) => return AddinLoaded::Failed(why),
         };
         match self.publish() {
-            Ok(()) => AddinLoaded::Loaded { features, notes },
+            Ok(()) => {
+                let mut notes = notes;
+                notes.extend(self.xll.show_ribbon(&load.addin.id, self.desk).err());
+                AddinLoaded::Loaded { features, notes }
+            }
             Err(why) => {
                 self.take(load.addin);
                 AddinLoaded::Failed(why)
@@ -111,7 +117,16 @@ impl AddinProvider for WorkerAddins<'_> {
             return self.host.open_office_pane(pane);
         }
         let xll = self.xll.get(&addin.id).ok_or("The add-in is not loaded.")?;
-        self.macros.run(self.host, Some(&addin.id), command, |workbook| xll.run(command, workbook.as_ref()))
+        let ran = self.macros.run(self.host, Some(&addin.id), command, |workbook| xll.run(command, workbook.as_ref()));
+        self.xll.show_ribbon(&addin.id, self.desk).and(ran)
+    }
+
+    fn press(&mut self, addin: &AddinSummary, press: &RibbonPress, workbook: WorkbookId) -> Result<(), String> {
+        if addin.kind == AddinKind::Office {
+            return self.run(addin, &press.control, workbook);
+        }
+        let command = self.xll.pressed(&addin.id, press)?;
+        self.run(addin, &command, workbook)
     }
 
     fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded {

@@ -905,7 +905,12 @@ fn key_tree(tips: Vec<Tip>) -> KeyTree {
 
 /// The key tips of a registered profile, by its keymap profile name.
 pub fn key_tips(profile: &str) -> Option<Arc<KeyTree>> {
-    RibbonProfile::resolved(profile).map(|resolved| Arc::new(key_tree(resolved.tips())))
+    key_tips_with(profile, Vec::new())
+}
+
+/// [`key_tips`], with `more` that stand on the ribbon beside the profile's own.
+pub fn key_tips_with(profile: &str, more: Vec<Tip>) -> Option<Arc<KeyTree>> {
+    RibbonProfile::resolved(profile).map(|resolved| Arc::new(key_tree(resolved.tips().into_iter().chain(more).collect())))
 }
 
 #[cfg(test)]

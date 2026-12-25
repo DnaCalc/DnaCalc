@@ -24,6 +24,11 @@ pub(crate) static XLOIL_0221_REMOVED: AtomicBool = AtomicBool::new(false);
 pub(crate) static XLOIL_0221_CLEANED: AtomicBool = AtomicBool::new(false);
 pub(crate) static XLOIL_DELAY_RELEASES: AtomicUsize = AtomicUsize::new(0);
 
+/// A path as add-ins are told apart by it.
+pub(crate) fn whole(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+}
+
 #[derive(Clone, Debug)]
 pub struct RegistrationInfo {
     pub id: u64,
@@ -91,6 +96,10 @@ pub(crate) struct State {
     pub values_only: bool,
     /// This state is a calculation thread's (a thread-safe call on the pool), not the owner's.
     pub calculation_thread: bool,
+    /// What the add-ins have on the ribbon, by the add-in's file.
+    pub ribbons: BTreeMap<PathBuf, AddinRibbon>,
+    /// Counts the changes of `ribbons`.
+    pub ribbon_revision: u64,
     /// On a calculation thread: the call asked xlfRtd, which Excel refuses there (dc-8lrg4).
     pub rtd_refused_on_calculation_thread: bool,
 }
@@ -149,6 +158,8 @@ impl XllHost {
                 values_only: false,
                 calculation_thread: false,
                 rtd_refused_on_calculation_thread: false,
+                ribbons: BTreeMap::new(),
+                ribbon_revision: 0,
             })),
         }
     }
@@ -257,6 +268,9 @@ impl XllHost {
             state.names.retain(|_, n| *n != id);
         }
         state.modules.retain(|m| m.handle != module.handle);
+        if state.ribbons.remove(&whole(&module.path)).is_some() {
+            state.ribbon_revision += 1;
+        }
         state
             .events
             .retain(|(owner, _), _| *owner != module.handle as usize);
@@ -527,6 +541,18 @@ impl XllHost {
     /// [`Self::set_xl_set_handler`]'s handler. Returns the one before.
     pub fn set_macro_workbook(&self, workbook: Option<Rc<dyn MacroWorkbook>>) -> Option<Rc<dyn MacroWorkbook>> {
         std::mem::replace(&mut self.state.borrow_mut().workbook, workbook)
+    }
+    /// What the add-in at `path` has on the ribbon.
+    pub fn ribbon(&self, path: &Path) -> Vec<RibbonText> {
+        self.state.borrow().ribbons.get(&whole(path)).map(AddinRibbon::texts).unwrap_or_default()
+    }
+    /// Keep what the person did on the ribbon of the add-in at `path`, for the command that hears of it.
+    pub fn tell_ribbon(&self, path: &Path, event: String) {
+        self.state.borrow_mut().ribbons.entry(whole(path)).or_default().tell(event);
+    }
+    /// Counts the changes of what the add-ins have on the ribbon.
+    pub fn ribbon_revision(&self) -> u64 {
+        self.state.borrow().ribbon_revision
     }
     pub fn live_callback_allocations(&self) -> usize {
         self.state.borrow().allocations.lock().unwrap().len()
