@@ -14,6 +14,9 @@ pub struct ControlFace<'a> {
     pub max: i64,
     /// A button's font and the place of its caption.
     pub look: Option<&'a crate::CaptionLook>,
+    /// The items chosen in a list that allows several, from 1.
+    pub chosen: Option<&'a [u32]>,
+    pub disabled: bool,
 }
 
 fn escape(text: &str) -> String {
@@ -67,7 +70,7 @@ pub fn control_markup(c: ControlFace<'_>, w: f64, h: f64, zoom: f64) -> String {
             let row = 15.0 * zoom;
             let _ = write!(out, "<div style=\"position:absolute;inset:0;box-sizing:border-box;border:{}px solid #000;background:#fff;overflow:hidden;font-size:{font}px;{FONT}\">", (2.0 * zoom).round().max(1.0));
             for (i, item) in c.items.iter().enumerate() {
-                let on = c.selected == Some(i);
+                let on = c.chosen.map_or(c.selected == Some(i), |chosen| chosen.contains(&(i as u32 + 1)));
                 let _ = write!(out, "<div data-act=\"item\" data-index=\"{i}\" style=\"height:{row}px;line-height:{row}px;padding:0 {}px;{}cursor:pointer\">{}</div>", 2.0 * zoom, if on { "background:#0078D7;color:#fff;" } else { "" }, escape(item));
             }
             out.push_str("</div>");
@@ -117,6 +120,9 @@ pub fn control_markup(c: ControlFace<'_>, w: f64, h: f64, zoom: f64) -> String {
         _ => {
             let _ = write!(out, "<div style=\"position:absolute;inset:0;box-sizing:border-box;border:1px solid #ADADAD;font-size:{font}px;{FONT}\">{caption}</div>");
         }
+    }
+    if c.disabled {
+        return format!("<div style=\"position:absolute;inset:0;filter:grayscale(1);opacity:.55;pointer-events:none\">{out}</div>");
     }
     out
 }

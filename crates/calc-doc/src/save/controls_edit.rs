@@ -10,7 +10,7 @@
 use super::{
     SaveRefusal,
     author::Changes,
-    controls::{AFTER_CONTROLS, check, control_unit, controls_element, div_side, escape, first_buttons, quoted, vml_anchor, vml_points, vml_shape, vml_side, vml_text},
+    controls::{AFTER_CONTROLS, check, chosen, control_unit, controls_element, div_side, escape, first_buttons, item_list, quoted, vml_anchor, vml_points, vml_shape, vml_side, vml_text},
     parts,
     reader::Reader,
     text::{RawTag, Splice},
@@ -121,6 +121,8 @@ fn property_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static 
     put(before.flat != after.flat, "noThreeD", flag(after.flat));
     put(before.look.across != after.look.across, "textHAlign", after.look.across.clone());
     put(before.look.down != after.look.down, "textVAlign", after.look.down.clone());
+    put(before.list.choice != after.list.choice, "seltype", after.list.choice.clone());
+    put(before.list.chosen != after.list.chosen, "multiSel", Some(chosen(after)).filter(|chosen| !chosen.is_empty()));
     out
 }
 
@@ -207,6 +209,9 @@ fn vml_changes(before: &FormControl, after: &FormControl) -> Vec<(&'static str, 
     put(before.locked != after.locked, "Locked", (!after.locked).then(|| "False".to_owned()));
     put(before.look.across != after.look.across, "TextHAlign", after.look.across.as_deref().map(vml_side));
     put(before.look.down != after.look.down, "TextVAlign", after.look.down.as_deref().map(vml_side));
+    put(before.list.choice != after.list.choice, "SelType", Some(vml_side(after.list.choice.as_deref().unwrap_or("single"))));
+    put(before.list.chosen != after.list.chosen, "MultiSel", Some(chosen(after)).filter(|chosen| !chosen.is_empty()));
+    put(before.disabled != after.disabled, "Disabled", flag(after.disabled));
     out
 }
 
@@ -421,6 +426,9 @@ pub(super) fn edit(
                 if old.locked != new.locked {
                     changes.push(("locked", (!new.locked).then_some("0")));
                 }
+                if old.disabled != new.disabled {
+                    changes.push(("disabled", new.disabled.then_some("1")));
+                }
                 if !changes.is_empty() {
                     edits.push(retag(source, properties, &changes));
                 }
@@ -505,8 +513,13 @@ pub(super) fn edit(
             let prefix = String::from_utf8_lossy(&tag.qualified_name()[..tag.qualified_name().iter().position(|&b| b == b':').map_or(0, |c| c + 1)])
                 .into_owned();
             let changes = vml_changes(old, new);
-            if !changes.is_empty() && tag.is_empty() {
+            if (!changes.is_empty() || old.list.items != new.list.items) && tag.is_empty() {
                 return Err(refuse(vml_name, "A stored control's client data is empty"));
+            }
+            if old.list.items != new.list.items {
+                vml_edits.extend(data.children.iter().filter(|c| c.element.name.local == "ListItem").map(|item| (unit_range(item), Vec::new())));
+                let items: String = new.list.items.iter().map(|item| format!("<{prefix}ListItem>{}</{prefix}ListItem>", escape(item))).collect();
+                vml_edits.push(((data.end_tag.0, data.end_tag.0), items.into_bytes()));
             }
             for (name, value) in changes {
                 for existing in data.children.iter().filter(|c| c.element.name.local == name) {
@@ -616,7 +629,8 @@ pub(super) fn edit(
     // The ctrlProp parts.
     for (path, old, new) in property_parts {
         let changes = property_changes(old, new);
-        if changes.is_empty() {
+        let relisted = old.list.items != new.list.items;
+        if changes.is_empty() && !relisted {
             continue;
         }
         let part = parts::current_part(package, out, &path, b"")?;
@@ -626,7 +640,23 @@ pub(super) fn edit(
         };
         let tag = RawTag::parse(&part.bytes()[span.0..span.1]);
         let refs: Vec<(&str, Option<&str>)> = changes.iter().map(|(n, v)| (*n, v.as_deref())).collect();
-        let bytes = apply(part.bytes(), vec![(span, tag.rebuilt(&refs, tag.is_empty()))]);
+        let mut part_edits = Vec::new();
+        if relisted {
+            let items = item_list(new);
+            let root = tree(&part).map_err(|_| refuse(&path, "A stored control's properties part is not read"))?;
+            part_edits.extend(root.children.iter().filter(|child| child.element.name.local == "itemLst").map(|list| (unit_range(list), Vec::new())));
+            if tag.is_empty() {
+                let name = String::from_utf8_lossy(tag.qualified_name()).into_owned();
+                let whole = [tag.rebuilt(&refs, false), items.into_bytes(), format!("</{name}>").into_bytes()].concat();
+                part_edits.push((span, whole));
+            } else {
+                part_edits.push((span, tag.rebuilt(&refs, false)));
+                part_edits.push(((root.end_tag.0, root.end_tag.0), items.into_bytes()));
+            }
+        } else {
+            part_edits.push((span, tag.rebuilt(&refs, tag.is_empty())));
+        }
+        let bytes = apply(part.bytes(), part_edits);
         parts::put_part(package, out, &path, bytes);
     }
 

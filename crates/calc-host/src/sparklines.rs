@@ -337,6 +337,9 @@ impl HostState {
         let shown = self.displayed_form_controls(sheet);
         let control = shown.iter().find(|shown| shown.view.control.id == id)?;
         let own = &control.view.control;
+        if own.disabled {
+            return Some(Vec::new());
+        }
         // MS-XLSX 2.6.65 gives the defaults.
         let (min, max) = (own.min.unwrap_or(0), own.max.unwrap_or(100));
         let moved = |by: i64, step: i64| control.value.saturating_add(by.signum() * step).clamp(min, max.max(min));
@@ -347,6 +350,18 @@ impl HostState {
         let state = match (own.kind.as_str(), used) {
             ("CheckBox", ControlUse::Press) => State::Checked(control.checked != "Checked"),
             ("Radio", ControlUse::Press) => State::Number(control.position as i64),
+            // Several may be chosen: the item is added to them or taken from them, and the linked cell stays as it is.
+            ("List", ControlUse::Choose(item)) if own.list.choice.is_some() && (1..=control.view.items.len()).contains(&(item as usize)) => {
+                let mut controls = self.model().definitions().controls(sheet).to_vec();
+                let own = controls.iter_mut().find(|other| other.id == id)?;
+                if own.list.chosen.contains(&item) {
+                    own.list.chosen.retain(|chosen| *chosen != item);
+                } else {
+                    own.list.chosen.push(item);
+                    own.list.chosen.sort_unstable();
+                }
+                return Some(vec![crate::CellEdit::Controls { sheet, controls }]);
+            }
             ("List" | "Drop", ControlUse::Choose(item)) if (1..=control.view.items.len()).contains(&(item as usize)) => {
                 State::Number(i64::from(item))
             }
@@ -480,7 +495,7 @@ impl HostState {
                             })
                             .collect()
                     })
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| control.list.items.clone());
                 FormControlView {
                     control: control.clone(),
                     link,

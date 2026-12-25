@@ -52,7 +52,7 @@ pub(super) fn check(sheet: &str, control: &FormControl, stored: Option<&FormCont
         }
         unchanged!(value => None, min => None, max => None, increment => None, page => None, horizontal => false,
             checked => None, range => None, selected => None, drop_lines => None, caption => None, link => None,
-            look => Default::default());
+            look => Default::default(), list => Default::default());
     }
     check_fields(sheet, control, &probe)
 }
@@ -89,6 +89,9 @@ fn check_fields(sheet: &str, whole: &FormControl, control: &FormControl) -> Resu
     if (control.range.is_some() || control.selected.is_some()) && !listed {
         return Err(refuse(sheet, format!("A {kind} form control has no input range or selection")));
     }
+    if control.list != Default::default() && !listed || (control.list.choice.is_some() || !control.list.chosen.is_empty()) && kind != "List" {
+        return Err(refuse(sheet, format!("A {kind} form control has no such list of items")));
+    }
     if control.drop_lines.is_some() && kind != "Drop" {
         return Err(refuse(sheet, "Only a combo box has drop-down lines"));
     }
@@ -116,6 +119,7 @@ fn check_fields(sheet: &str, whole: &FormControl, control: &FormControl) -> Resu
     for text in [Some(&control.name), control.caption.as_ref(), control.link.as_ref(), control.range.as_ref(), control.macro_name.as_ref(), control.look.font.as_ref().map(|font| &font.face)]
         .into_iter()
         .flatten()
+        .chain(&control.list.items)
     {
         if !super::shapes::valid_text(text) {
             return Err(refuse(sheet, "A form control's text holds a character a file cannot"));
@@ -233,8 +237,32 @@ pub(crate) fn control_prop(control: &FormControl, first: bool) -> String {
             out.push_str(&format!(" {name}={}", quoted(side)));
         }
     }
-    out.push_str("/>");
+    if let Some(choice) = &control.list.choice {
+        out.push_str(&format!(" seltype={}", quoted(choice)));
+    }
+    if !control.list.chosen.is_empty() {
+        out.push_str(&format!(" multiSel=\"{}\"", chosen(control)));
+    }
+    if control.list.items.is_empty() {
+        out.push_str("/>");
+    } else {
+        out.push_str(&format!(">{}</formControlPr>", item_list(control)));
+    }
     out
+}
+
+/// The numbers of the chosen items as a file lists them.
+pub(super) fn chosen(control: &FormControl) -> String {
+    control.list.chosen.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
+}
+
+/// The `itemLst` of a control's own items; nothing without any.
+pub(super) fn item_list(control: &FormControl) -> String {
+    if control.list.items.is_empty() {
+        return String::new();
+    }
+    let items: String = control.list.items.iter().map(|item| format!("<item val={}/>", quoted(item))).collect();
+    format!("<itemLst xmlns=\"{X14}\">{items}</itemLst>")
 }
 
 pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
@@ -263,7 +291,18 @@ pub(crate) fn vml_shape(control: &FormControl, first: bool) -> String {
     }
     if let Some(selected) = control.selected {
         data.push_str(&format!("<x:Sel>{selected}</x:Sel>"));
-        data.push_str("<x:SelType>Single</x:SelType>");
+    }
+    for item in &control.list.items {
+        data.push_str(&format!("<x:ListItem>{}</x:ListItem>", escape(item)));
+    }
+    if !control.list.chosen.is_empty() {
+        data.push_str(&format!("<x:MultiSel>{}</x:MultiSel>", chosen(control)));
+    }
+    if control.selected.is_some() || control.list.choice.is_some() {
+        data.push_str(&format!("<x:SelType>{}</x:SelType>", vml_side(control.list.choice.as_deref().unwrap_or("single"))));
+    }
+    if control.disabled {
+        data.push_str("<x:Disabled/>");
     }
     if control.kind == "Drop" {
         data.push_str("<x:DropStyle>Combo</x:DropStyle>");
@@ -479,9 +518,10 @@ pub(crate) fn control_markup(control: &FormControl, id: &str) -> String {
     let (cell_anchor, _) = anchor(control);
     let print = if control.prints { "" } else { " print=\"0\"" };
     let locked = if control.locked { "" } else { " locked=\"0\"" };
+    let disabled = if control.disabled { " disabled=\"1\"" } else { "" };
     let macro_attribute = control.macro_name.as_ref().map(|m| format!(" macro={}", quoted(&file_macro(m)))).unwrap_or_default();
     format!(
-        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}{locked}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
+        "<mc:AlternateContent xmlns:mc=\"{MC}\"><mc:Choice xmlns:x14=\"{X14}\" Requires=\"x14\"><control xmlns:r=\"{REL_ATTR}\" shapeId=\"{sid}\" r:id=\"{id}\" name={n}><controlPr defaultSize=\"0\" autoPict=\"0\"{macro_attribute}{print}{locked}{disabled}>{cell_anchor}</controlPr></control></mc:Choice></mc:AlternateContent>",
         sid = control.id,
         n = quoted(&control.name),
     )

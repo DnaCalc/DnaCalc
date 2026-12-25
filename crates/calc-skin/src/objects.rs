@@ -418,6 +418,14 @@ pub struct FormControlObject {
     /// ADDED in contract minor 85.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_look: Option<CaptionLook>,
+    /// The items chosen in a list that allows several, from 1; `selected` says nothing there.
+    /// ADDED in contract minor 85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<Vec<u32>>,
+    /// It can't be used, and is drawn grey.
+    /// ADDED in contract minor 85.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
 }
 
 /// The font and place of a button's caption.

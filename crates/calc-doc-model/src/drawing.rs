@@ -589,8 +589,23 @@ pub struct FormControl {
     pub prints: bool,
     /// `controlPr locked` (true when absent): it can't be used while the sheet is protected.
     pub locked: bool,
+    /// `controlPr disabled`: it can't be used.
+    pub disabled: bool,
     /// How the caption is written.
     pub look: ControlLook,
+    /// What a list or combo box shows and how much of it can be chosen.
+    pub list: ControlList,
+}
+
+/// The items a list or combo box holds itself, and the choice of several.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ControlList {
+    /// `itemLst`: the items of a control without an input range.
+    pub items: Vec<String>,
+    /// `seltype` where more than one item can be chosen: `multi` or `extended`.
+    pub choice: Option<String>,
+    /// `multiSel`: the items chosen in such a list, from 1.
+    pub chosen: Vec<u32>,
 }
 
 /// The font and place of a form control's caption. Only a button's caption has a font of its own; the other controls

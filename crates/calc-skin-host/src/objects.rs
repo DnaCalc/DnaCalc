@@ -186,7 +186,9 @@ pub(crate) fn worksheet_objects(
                 min: control.min,
                 max: control.max,
                 increment: control.increment,
-                has_macro: control.macro_name.is_some(),
+                has_macro: control.macro_name.is_some() && !control.disabled,
+                chosen: control.list.choice.is_some().then_some(control.list.chosen),
+                disabled: control.disabled,
                 caption_look: (control.kind == "Button" && control.look != Default::default()).then(|| CaptionLook {
                     font: control.look.font.map(|font| CaptionFont {
                         face: font.face,

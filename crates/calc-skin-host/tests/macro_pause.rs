@@ -1645,7 +1645,9 @@ fn a_click_runs_the_macro_of_an_object() {
         macro_name: Some(assigned.into()),
         prints: true,
         locked: true,
+        disabled: false,
         look: Default::default(),
+        list: Default::default(),
     };
     let controls = vec![control(1, "Go", "Button", "[0]!Clicked"), control(3, "Tick", "CheckBox", "Quick"), control(5, "Lost", "Button", "[0]!Gone"),
         control(7, "Add", "Button", "[0]!'Named 4, \"by \"'"), control(9, "Few", "Button", "[0]!'Named 4'"), control(11, "Kept", "Button", "[0]!_xludf.Quick")];

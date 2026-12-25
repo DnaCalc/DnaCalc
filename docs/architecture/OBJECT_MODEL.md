@@ -702,10 +702,24 @@ Not compared with Excel yet; the questions are in `/mnt/project-files/object-mod
   setting a part is error 1004. A text with phonetic guides refuses, since they would be lost.
 - `WorkbookCell::pieces` (1.85) gives a view the text in pieces, each with its whole look. The worksheet, the printed page and the
   PDF draw them, and raised and lowered letters too, also where the whole cell has them. A row does not grow by itself for a
-  larger letter in a part of a text.
+  larger letter in a part of a text. An `.xlsb` file gets a rich-string record, and a cell style gives the text one look again.
 - `Insert` and `Delete` of several areas work from the last to the first; areas that overlap are error 1004. `Intersect` meets every
   area of each range with every area of the next. `Range.ListObject` is the table of the first cell. A sort from left to right
   refuses merged cells, tables, arrays, notes and links in the range. None of these is compared with Excel yet.
+
+## 10s. Forms controls: fonts, lists and what is off (dc-3zb90)
+
+- Only a button's caption has a font and a place (`ControlLook`). The hidden shape in the sheet's drawing says them, then the
+  legacy drawing's `font` element; `textHAlign` and `textVAlign` of the ctrlProp part come before the shape's own. Excel draws a
+  button by that shape even where nothing else in the file says a font. A caption keeps one font: a changed one replaces the parts.
+  The page wraps a caption, the PDF does not. The font element that this program writes for a button without one has the colour
+  `auto`, which no other font here has.
+- A list or combo box without an input range holds its own items (`ControlList`, `itemLst`): `AddItem`, `RemoveItem`,
+  `RemoveAllItems` and `List` change them, and take the input range away. `MultiSelect` and `Selected` choose several, stored in
+  `multiSel`; the linked cell then stays as it is. `Enabled` is `controlPr disabled`: the control is grey and does nothing.
+- `CommentThreaded.Delete` removes the thread, or the one reply it is called on. `Range.Clear`, `ClearComments` and `ClearNotes`
+  remove threads as well as notes; whether Excel's `ClearNotes` does is still to be asked.
+- `ThisWorkbook.Close` names the workbook to the program by the number of its open file, not by the one Automation uses.
 
 ## 11. Open items
 

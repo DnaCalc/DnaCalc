@@ -415,6 +415,8 @@ pub(super) fn control_face(c: &calc_skin::FormControlObject, width: f64, height:
         min: c.min.unwrap_or(0),
         max: c.max.unwrap_or(100),
         look: c.caption_look.as_ref(),
+        chosen: c.chosen.as_deref(),
+        disabled: c.disabled,
     }, width, height, scale)
 }
 

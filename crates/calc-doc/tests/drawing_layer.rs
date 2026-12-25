@@ -1484,7 +1484,9 @@ fn scroll_bar() -> calc_doc::model::FormControl {
         macro_name: None,
         prints: true,
         locked: true,
+        disabled: false,
         look: Default::default(),
+        list: Default::default(),
     }
 }
 
@@ -1537,7 +1539,9 @@ fn plain_control(id: u32, kind: &str, from: (u32, u32), to: (u32, u32)) -> calc_
         macro_name: None,
         prints: true,
         locked: true,
+        disabled: false,
         look: Default::default(),
+        list: Default::default(),
     }
 }
 

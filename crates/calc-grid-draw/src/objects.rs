@@ -333,7 +333,7 @@ fn control_svg(c: &FormControlObject, w: f64, h: f64) -> String {
         }
         "List" => {
             let rows = c.items.iter().enumerate().take_while(|(index, _)| 2. + 15. * (*index as f64) < h).map(|(index, item)| {
-                let (y, on) = (2. + 15. * index as f64, c.selected == Some(index));
+                let (y, on) = (2. + 15. * index as f64, c.chosen.as_ref().map_or(c.selected == Some(index), |chosen| chosen.contains(&(index as u32 + 1))));
                 let bar = if on { rect(2., y, w - 4., 15., "#0078D7") } else { String::new() };
                 bar + &text(4., y + 7.5, item, if on { "#FFFFFF" } else { "#000000" })
             }).collect::<String>();
@@ -373,5 +373,5 @@ fn control_svg(c: &FormControlObject, w: f64, h: f64) -> String {
         "Label" => text(0., 6.5, caption, "#000000"),
         _ => framed(0., 0., w, h, 1., "none", "#ADADAD") + &text(1., 7.5, caption, "#000000"),
     };
-    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\"><svg width=\"{w}\" height=\"{h}\">{body}</svg></svg>")
+    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\"><svg width=\"{w}\" height=\"{h}\"{}>{body}</svg></svg>", if c.disabled { " opacity=\"0.55\"" } else { "" })
 }

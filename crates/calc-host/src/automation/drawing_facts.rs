@@ -9,7 +9,7 @@ use super::shape_looks::{style_fill, text_colour};
 use super::*;
 use crate::{CellEdit, ControlUse, Points, SessionCommand, ShapeChange, ShapeOrder, WorkbookCommand};
 use InvokeKind::{Get, Method, Put};
-use calc_doc_model::{ChartAnchor, ControlFont, ControlLook, FormControl, Shape, ShapeBody, ShapeColour, ShapeKind};
+use calc_doc_model::{ChartAnchor, ControlFont, ControlList, ControlLook, FormControl, Shape, ShapeBody, ShapeColour, ShapeKind};
 use calc_object_model::{ControlClass, Handler, ReportItem};
 
 const SHAPES: &str = "dc-zjsg";
@@ -1064,16 +1064,134 @@ impl WorkbookAutomation {
                         .ok_or_else(|| AutoError::excel(1004, "Unable to get the List property of the class"))
                 });
             }
-            for member in ["AddItem", "RemoveItem"] {
-                on(class, member, Method, |_, _, c| Err(AutoError::not_modelled(format!("{}: a list without an input range", c.label()), SHAPES)));
+            on(class, "List", Put, |m, t, c| m.control_put_items(t, c));
+            on(class, "AddItem", Method, |m, t, c| {
+                if !(1..=2).contains(&c.args.len()) {
+                    return Err(geometry::bad_count());
+                }
+                let text = text_arg(c.arg(0))?;
+                let at = if c.arg(1).is_missing() { None } else { Some(geometry::integer(c.arg(1))?) };
+                m.change_items(t, c, |items| {
+                    let at = match at {
+                        None => items.len(),
+                        Some(at) => usize::try_from(at - 1).ok().filter(|at| *at <= items.len()).ok_or_else(|| Self::list_failed(c))?,
+                    };
+                    items.insert(at, text.clone());
+                    Ok(())
+                })
+            });
+            on(class, "RemoveItem", Method, |m, t, c| {
+                if !(1..=2).contains(&c.args.len()) {
+                    return Err(geometry::bad_count());
+                }
+                let at = geometry::integer(c.arg(0))?;
+                let count = if c.arg(1).is_missing() { 1 } else { geometry::integer(c.arg(1))? };
+                let id = m.control_only(t)?;
+                m.read_host(t, |session, sheet, _| match Self::control_of(session, sheet, id)?.range {
+                    Some(_) => Err(Self::list_failed(c)),
+                    None => Ok(()),
+                })?;
+                m.change_items(t, c, |items| {
+                    let first = usize::try_from(at - 1).ok().filter(|at| *at < items.len()).ok_or_else(|| Self::list_failed(c))?;
+                    let count = usize::try_from(count).ok().filter(|count| *count > 0).ok_or_else(|| Self::list_failed(c))?;
+                    items.drain(first..(first + count).min(items.len()));
+                    Ok(())
+                })
+            });
+            if matches!(class, "ControlFormat" | "ListBox") {
+                on(class, "MultiSelect", Get, |m, t, c| {
+                    no_args(c)?;
+                    let id = m.control_only(t)?;
+                    // xlNone, xlSimple and xlExtended.
+                    m.read_host(t, |session, sheet, _| Ok(AutoValue::I4(match Self::control_of(session, sheet, id)?.list.choice.as_deref() {
+                        Some("multi") => -4154,
+                        Some(_) => 3,
+                        None => -4142,
+                    })))
+                });
+                on(class, "MultiSelect", Put, |m, t, c| {
+                    let choice = match geometry::integer(one(c)?)? {
+                        -4142 => None,
+                        -4154 => Some("multi".to_owned()),
+                        3 => Some("extended".to_owned()),
+                        _ => return Err(Self::list_failed(c)),
+                    };
+                    let id = m.control_only(t)?;
+                    m.change_control(t, c, id, |control| {
+                        if control.kind != "List" {
+                            return Err(Self::list_failed(c));
+                        }
+                        if control.list.choice.is_none() != choice.is_none() {
+                            (control.selected, control.list.chosen) = (None, Vec::new());
+                        }
+                        control.list.choice.clone_from(&choice);
+                        Ok(())
+                    })
+                });
             }
+            for kind in [Get, Method] {
+                on(class, "Selected", kind, |m, t, c| {
+                    let chosen = m.control_chosen(t)?;
+                    if c.arg(0).is_missing() {
+                        return Ok(AutoValue::Array(Box::new(AutoArray::vector(1, chosen.into_iter().map(AutoValue::Bool).collect()))));
+                    }
+                    let at = usize::try_from(geometry::integer(c.arg(0))? - 1).ok();
+                    at.and_then(|at| chosen.get(at)).map(|on| AutoValue::Bool(*on)).ok_or_else(|| Self::list_failed(c))
+                });
+            }
+            on(class, "Selected", Put, |m, t, c| {
+                let chosen = m.control_chosen(t)?;
+                let (at, on) = match c.args.as_slice() {
+                    [at, on] => (geometry::integer(at)?, truth(on)?),
+                    _ => return Err(AutoError::not_modelled(format!("{} of every item at once", c.label()), SHAPES)),
+                };
+                let at = u32::try_from(at).ok().filter(|at| (1..=chosen.len()).contains(&(*at as usize))).ok_or_else(|| Self::list_failed(c))?;
+                let id = m.control_only(t)?;
+                let several = m.read_host(t, |session, sheet, _| Ok(Self::control_of(session, sheet, id)?.list.choice.is_some()))?;
+                if !several {
+                    return match on {
+                        true => m.control_put_value(t, c, id, &AutoValue::I4(at as i32)),
+                        false if chosen[at as usize - 1] => Err(AutoError::not_modelled(format!("{} = False of a list of one choice", c.label()), SHAPES)),
+                        false => Ok(AutoValue::Empty),
+                    };
+                }
+                m.change_control(t, c, id, |control| {
+                    control.list.chosen.retain(|chosen| *chosen != at);
+                    if on {
+                        control.list.chosen.push(at);
+                        control.list.chosen.sort_unstable();
+                    }
+                    Ok(())
+                })
+            });
             on(class, "RemoveAllItems", Method, |m, t, c| {
                 no_args(c)?;
                 let id = m.control_only(t)?;
                 m.change_control(t, c, id, |control| {
                     (control.range, control.selected) = (None, None);
+                    (control.list.items, control.list.chosen) = (Vec::new(), Vec::new());
                     Ok(())
                 })
+            });
+        }
+        for class in DRAWING_CLASSES.into_iter().filter(|class| *class != "ChartObject").chain(["ControlFormat"]) {
+            on(class, "Enabled", Get, |m, t, c| {
+                no_args(c)?;
+                match Self::drawn(t)? {
+                    Drawn::Control(id) => m.read_host(t, |session, sheet, _| Ok(AutoValue::Bool(!Self::control_of(session, sheet, id)?.disabled))),
+                    _ => m.read_host(t, |_, _, _| Ok(AutoValue::Bool(true))),
+                }
+            });
+            on(class, "Enabled", Put, |m, t, c| {
+                let on = truth(one(c)?)?;
+                match Self::drawn(t)? {
+                    Drawn::Control(id) => m.change_control(t, c, id, |control| {
+                        control.disabled = !on;
+                        Ok(())
+                    }),
+                    _ if on => Ok(AutoValue::Empty),
+                    _ => Err(AutoError::not_modelled(format!("{} = False of a drawing object", c.label()), SHAPES)),
+                }
             });
         }
         on("ControlFormat", "PrintObject", Get, |m, t, c| {
@@ -1414,6 +1532,10 @@ impl WorkbookAutomation {
         no_args(call)?;
         match Self::drawn(target)? {
             Drawn::Control(id) => self.read_host(target, |session, sheet, _| {
+                if Self::control_of(session, sheet, id)?.kind == "Drop" {
+                    let shown = session.host().displayed_form_controls(sheet).into_iter().find(|shown| shown.view.control.id == id);
+                    return Ok(AutoValue::text(&shown.and_then(|shown| shown.view.items.get(shown.selected?).cloned()).unwrap_or_default()));
+                }
                 Ok(AutoValue::text(Self::control_of(session, sheet, id)?.caption.as_deref().unwrap_or_default()))
             }),
             _ => Ok(AutoValue::text(&self.shape_text(target)?)),
@@ -1817,10 +1939,76 @@ impl WorkbookAutomation {
                 } else {
                     ControlLook::default()
                 },
+                disabled: false,
+                list: ControlList::default(),
             });
             Ok(vec![CellEdit::Controls { sheet, controls }])
         })?;
         added.ok_or_else(gone)
+    }
+
+    /// A list's member that Excel refuses.
+    fn list_failed(call: &Call<'_>) -> AutoError {
+        let doing = if call.member.invoke == Get { "get" } else { "set" };
+        AutoError::excel(1004, format!("Unable to {doing} the {} property of the class", call.member.name))
+    }
+
+    /// Which items of a list are chosen.
+    fn control_chosen(&self, target: &ObjectRef) -> Result<Vec<bool>, AutoError> {
+        let id = self.control_only(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let shown = session.host().displayed_form_controls(sheet).into_iter().find(|shown| shown.view.control.id == id).ok_or_else(gone)?;
+            let list = &shown.view.control.list;
+            Ok((0..shown.view.items.len()).map(|at| match list.choice {
+                Some(_) => list.chosen.contains(&(at as u32 + 1)),
+                None => shown.selected == Some(at),
+            }).collect())
+        })
+    }
+
+    /// A change to the items of a list or combo box. One that had an input range loses it, and starts without items.
+    fn change_items(&self, target: &ObjectRef, call: &Call<'_>, change: impl Fn(&mut Vec<String>) -> Result<(), AutoError>) -> Reply {
+        let id = self.control_only(target)?;
+        self.change_control(target, call, id, |control| {
+            if !matches!(control.kind.as_str(), "List" | "Drop") {
+                return Err(Self::list_failed(call));
+            }
+            control.range = None;
+            change(&mut control.list.items)?;
+            let count = control.list.items.len();
+            control.selected = control.selected.filter(|at| usize::try_from(*at).is_ok_and(|at| at <= count));
+            control.list.chosen.retain(|at| *at as usize <= count);
+            Ok(())
+        })
+    }
+
+    /// `List = Array(...)`, or `List(3) = "x"`.
+    fn control_put_items(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        match call.args.as_slice() {
+            [AutoValue::Array(array)] => {
+                let items = array.values.iter().map(text_arg).collect::<Result<Vec<_>, _>>()?;
+                self.change_items(target, call, |held| {
+                    held.clone_from(&items);
+                    Ok(())
+                })
+            }
+            [value] => {
+                let text = text_arg(value)?;
+                self.change_items(target, call, |held| {
+                    *held = vec![text.clone()];
+                    Ok(())
+                })
+            }
+            [at, value] => {
+                let (at, text) = (geometry::integer(at)?, text_arg(value)?);
+                self.change_items(target, call, |held| {
+                    let item = usize::try_from(at - 1).ok().and_then(|at| held.get_mut(at)).ok_or_else(|| Self::list_failed(call))?;
+                    item.clone_from(&text);
+                    Ok(())
+                })
+            }
+            _ => Err(geometry::bad_count()),
+        }
     }
 
     fn control_items(&self, target: &ObjectRef) -> Result<Vec<String>, AutoError> {
@@ -1883,7 +2071,10 @@ impl WorkbookAutomation {
             let whole = || geometry::integer(value).and_then(|number| if (0..=30_000).contains(&number) { Ok(Some(number)) } else { Err(refused()) });
             match member {
                 "LinkedCell" if !matches!(control.kind.as_str(), "Button" | "GBox" | "Label") => control.link = reference()?,
-                "ListFillRange" if list => control.range = reference()?,
+                "ListFillRange" if list => {
+                    control.range = reference()?;
+                    control.list.items.clear();
+                }
                 "Min" if ranged => control.min = whole()?,
                 "Max" if ranged => control.max = whole()?,
                 "SmallChange" if ranged => control.increment = whole()?,

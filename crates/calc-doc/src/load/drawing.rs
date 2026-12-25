@@ -10,7 +10,7 @@ use super::{Events, LoadError, read_xml};
 use crate::opc::Package;
 use crate::xml::XmlEvent;
 use calc_doc_model::{
-    ChartAnchor, ChartShape, ChartShapeEnd, ControlFont, ControlLook, CustomGeometry, DrawingNode, DrawingPoint, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, ShapePattern, ShapeStyle,
+    ChartAnchor, ChartShape, ChartShapeEnd, ControlFont, ControlList, ControlLook, CustomGeometry, DrawingNode, DrawingPoint, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, ShapePattern, ShapeStyle,
     ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeShadow,
     PictureMedia, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapePicture, ShapeTextRun, SheetShapes,
 };
@@ -246,6 +246,16 @@ fn vml_controls(package: &Package, sheet_part: &str) -> Vec<VmlControl> {
     shapes
 }
 
+/// Whether a list of the selection type `kind` lets several items be chosen.
+fn several(kind: &str) -> bool {
+    matches!(kind, "multi" | "extended")
+}
+
+/// The numbers of the items chosen in a list, which commas part.
+fn numbers(text: &str) -> Vec<u32> {
+    text.split(',').filter_map(|number| number.trim().parse().ok()).collect()
+}
+
 /// The font of a button's caption, by the hidden shape Excel writes for the button.
 fn shape_font(body: &ShapeBody) -> Option<ControlFont> {
     Some(ControlFont {
@@ -358,10 +368,16 @@ fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, h
         macro_name: text("FmlaMacro"),
         prints: data.child("PrintObject").is_none() || flag("PrintObject"),
         locked: data.child("Locked").is_none() || flag("Locked"),
+        disabled: flag("Disabled"),
         look: ControlLook {
             font: None,
             across: text("TextHAlign").map(|side| side.to_ascii_lowercase()),
             down: text("TextVAlign").map(|side| side.to_ascii_lowercase()),
+        },
+        list: ControlList {
+            items: data.children.iter().filter(|child| child.local == "ListItem").map(|item| item.text.clone()).collect(),
+            choice: text("SelType").map(|kind| kind.to_ascii_lowercase()).filter(|kind| several(kind)),
+            chosen: text("MultiSel").map(|chosen| numbers(&chosen)).unwrap_or_default(),
         },
     })
 }
@@ -583,10 +599,17 @@ fn form_controls(package: &Package, relationships: Option<&crate::opc::Relations
             macro_name: properties.attribute("macro").map(str::to_owned),
             prints: !matches!(properties.attribute("print"), Some("0" | "false")),
             locked: !matches!(properties.attribute("locked"), Some("0" | "false")),
+            disabled: properties.flag("disabled"),
             look: ControlLook {
                 font: None,
                 across: pr.attribute("textHAlign").map(str::to_ascii_lowercase),
                 down: pr.attribute("textVAlign").map(str::to_ascii_lowercase),
+            },
+            list: ControlList {
+                items: pr.child("itemLst").into_iter().flat_map(|list| &list.children)
+                    .filter_map(|item| item.attribute("val")).map(str::to_owned).collect(),
+                choice: pr.attribute("seltype").map(str::to_ascii_lowercase).filter(|kind| several(kind)),
+                chosen: pr.attribute("multiSel").map(numbers).unwrap_or_default(),
             },
         });
     }

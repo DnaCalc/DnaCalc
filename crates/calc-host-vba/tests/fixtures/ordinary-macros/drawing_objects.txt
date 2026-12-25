@@ -80,3 +80,23 @@ b.HorizontalAlignment = xlLeft
 With ActiveSheet.Shapes(1).TextFrame.Characters
   r = .Font.Name & "|" & .Font.Size & "|" & .Font.Bold & "|" & .Font.Color & "|" & .Font.ColorIndex & "|" & .Font.FontStyle & "|" & .Font.Underline & "|" & ActiveSheet.Shapes(1).TextFrame.HorizontalAlignment & "|" & .Text
 End With
+# a combo box filled by a macro | 0 3|b|c|a,c|c|1
+Dim d As Object: Set d = ActiveSheet.DropDowns.Add(10, 10, 100, 20)
+r = d.ListCount
+d.AddItem "a": d.AddItem "c": d.AddItem "b", 2
+r = r & " " & d.ListCount & "|" & d.List(2)
+d.ListIndex = 3: r = r & "|" & d.Text
+d.RemoveItem 2: r = r & "|" & Join(d.List, ",")
+r = r & "|" & d.List(d.ListCount): d.List = Array("only"): r = r & "|" & d.ListCount
+# a list box with several items chosen, in a file | 1 3|False|True:False:True|2|Name|0 False
+Dim b, p, l, s: p = ThisWorkbook.Path & "\lists.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False
+Set l = b.Sheets(1).ListBoxes.Add(10, 10, 100, 80): l.Name = "Pick"
+l.List = Array("x", "y & <z>", "Name"): l.MultiSelect = xlSimple: l.Selected(1) = True: l.Selected(3) = True: l.Enabled = False
+For Each s In Array(1, 2, 3)
+  If l.Selected(s) Then r = r & s & " "
+Next
+r = Trim(r): b.SaveAs p, 51: b.Close False: Set b = Workbooks.Open(p): Set l = b.Sheets(1).ListBoxes("Pick")
+r = r & "|" & l.Enabled & "|" & l.Selected(1) & ":" & l.Selected(2) & ":" & l.Selected(3)
+l.RemoveItem 1: l.Enabled = True: b.Save: b.Close False: Set b = Workbooks.Open(p): Set l = b.Sheets(1).ListBoxes(1)
+r = r & "|" & l.ListCount & "|" & l.List(2): l.RemoveAllItems: b.Save: b.Close False: Set b = Workbooks.Open(p): Set l = b.Sheets(1).ListBoxes(1)
+r = r & "|" & l.ListCount & " " & (l.MultiSelect = xlNone): b.Close False
