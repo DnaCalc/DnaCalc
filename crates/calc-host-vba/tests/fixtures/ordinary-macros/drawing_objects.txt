@@ -100,3 +100,39 @@ r = r & "|" & l.Enabled & "|" & l.Selected(1) & ":" & l.Selected(2) & ":" & l.Se
 l.RemoveItem 1: l.Enabled = True: b.Save: b.Close False: Set b = Workbooks.Open(p): Set l = b.Sheets(1).ListBoxes(1)
 r = r & "|" & l.ListCount & "|" & l.List(2): l.RemoveAllItems: b.Save: b.Close False: Set b = Workbooks.Open(p): Set l = b.Sheets(1).ListBoxes(1)
 r = r & "|" & l.ListCount & " " & (l.MultiSelect = xlNone): b.Close False
+# every check box off at once | 1 1|-4146 -4146 -4146|False|0
+ActiveSheet.CheckBoxes.Add 10, 10, 80, 20: ActiveSheet.CheckBoxes.Add 10, 40, 80, 20
+ActiveSheet.CheckBoxes.Value = xlOn: r = ActiveSheet.CheckBoxes(1).Value & " " & ActiveSheet.CheckBoxes(2).Value
+ActiveSheet.CheckBoxes.Value = xlOff: r = r & "|" & ActiveSheet.CheckBoxes(1).Value & " " & ActiveSheet.CheckBoxes(2).Value & " " & ActiveSheet.CheckBoxes.Value
+ActiveSheet.CheckBoxes.Visible = False: r = r & "|" & ActiveSheet.CheckBoxes(2).Visible
+ActiveSheet.CheckBoxes.Delete: r = r & "|" & ActiveSheet.CheckBoxes.Count
+# text boxes and rectangles by their collections | 2 1|Hello|TextBox Rectangle|Rectangle Hello|0 1
+Dim t As Object, x As Object
+Set t = ActiveSheet.TextBoxes.Add(10, 10, 80, 20): t.Text = "Hello": ActiveSheet.TextBoxes.Add 10, 40, 80, 20
+Set x = ActiveSheet.Rectangles.Add(10, 70, 80, 20): ActiveSheet.Shapes.AddShape msoShapeOval, 1, 1, 9, 9
+r = ActiveSheet.TextBoxes.Count & " " & ActiveSheet.Rectangles.Count & "|" & ActiveSheet.TextBoxes(1).Text & "|" & TypeName(t) & " " & TypeName(x)
+r = r & "|" & TypeName(ActiveSheet.DrawingObjects(x.Name)) & " " & ActiveSheet.DrawingObjects(1).Caption
+For Each x In ActiveSheet.TextBoxes: x.Text = "": Next
+ActiveSheet.TextBoxes.Delete: r = r & "|" & ActiveSheet.TextBoxes.Count & " " & ActiveSheet.Rectangles.Count
+# the looks of several shapes at once | 255 255|16711680 3|x x|False|ShapeRange
+With ActiveSheet.Shapes
+.AddShape(1, 10, 10, 40, 20).Name = "a": .AddShape(9, 60, 10, 40, 20).Name = "b"
+With .Range(Array("a", "b"))
+.Fill.ForeColor.RGB = vbRed: .Line.ForeColor.RGB = vbBlue: .Line.Weight = 3: .TextFrame2.TextRange.Text = "x": .TextFrame2.TextRange.Font.Bold = msoTrue
+r = ActiveSheet.Shapes("a").Fill.ForeColor.RGB & " " & ActiveSheet.Shapes("b").Fill.ForeColor.RGB & "|" & .Line.ForeColor.RGB & " " & .Line.Weight
+r = r & "|" & ActiveSheet.Shapes("a").TextFrame2.TextRange.Text & " " & ActiveSheet.Shapes("b").TextFrame.Characters.Text
+.Line.Visible = msoFalse: r = r & "|" & CBool(ActiveSheet.Shapes("b").Line.Visible) & "|" & TypeName(.Fill.Parent)
+End With
+End With
+# several sheets hidden at once | 0 0 -1|-1
+Sheets.Add.Name = "a": Sheets.Add.Name = "b"
+Sheets(Array("a", "b")).Visible = False: r = Sheets("a").Visible & " " & Sheets("b").Visible & " " & Sheets(3).Visible
+Sheets(Array("a", "b")).Visible = True: r = r & "|" & Sheets(Array("a", "b")).Visible
+# shapes drawn from points | 5 138|10 20 100 50|2|Freeform: Shape 2|5 30 40|5
+Dim p(1 To 4, 1 To 2) As Single, s As Shape, b As FreeformBuilder
+p(1, 1) = 10: p(1, 2) = 20: p(2, 1) = 110: p(2, 2) = 20: p(3, 1) = 60: p(3, 2) = 70: p(4, 1) = 10: p(4, 2) = 20
+Set s = ActiveSheet.Shapes.AddPolyline(p): r = s.Type & " " & s.AutoShapeType & "|" & s.Left & " " & s.Top & " " & s.Width & " " & s.Height
+Set b = ActiveSheet.Shapes.BuildFreeform(msoEditingCorner, 100, 100)
+b.AddNodes msoSegmentLine, msoEditingAuto, 130, 100: b.AddNodes msoSegmentCurve, msoEditingCorner, 130, 120, 120, 140, 100, 140
+Set p2 = b.ConvertToShape: r = r & "|" & ActiveSheet.Shapes.Count & "|" & s.Name & "|" & p2.Type & " " & p2.Width & " " & p2.Height
+r = r & "|" & ActiveSheet.Shapes.AddCurve(p).Type

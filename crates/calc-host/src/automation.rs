@@ -110,6 +110,9 @@ mod chart_parts;
 mod chart_points;
 mod drawing_facts;
 mod drawing_objects;
+pub(crate) mod freeforms;
+mod object_sets;
+mod scenarios;
 mod built_in_dialogs;
 pub(crate) use drawing_facts::auto_shape_name;
 pub(crate) mod small_objects;
@@ -630,6 +633,9 @@ impl WorkbookAutomation {
         Self::register_everyday(&mut handlers);
         Self::register_threads(&mut handlers);
         Self::register_drawing_objects(&mut handlers);
+        Self::register_object_sets(&mut handlers);
+        Self::register_scenarios(&mut handlers);
+        Self::register_freeforms(&mut handlers);
         Self::register_shape_links(&mut handlers);
         Self::register_sought_formats(&mut handlers);
         Self::register_object_clipboard(&mut handlers);
@@ -2233,6 +2239,9 @@ impl ObjectModel for WorkbookAutomation {
             return answer;
         }
         if let Some(answer) = self.note_member(target, call) {
+            return answer;
+        }
+        if let Some(answer) = self.shapes_part_member(target, call) {
             return answer;
         }
         if let Some(answer) = self.shape_link_member(target, call) {

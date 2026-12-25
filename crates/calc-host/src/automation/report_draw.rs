@@ -2303,6 +2303,8 @@ impl WorkbookAutomation {
                     (ShapeKind::Picture, _) => 13,
                     (ShapeKind::Group, _) => 6,
                     (ShapeKind::Connector, Some("line")) => 9,
+                    // msoFreeform
+                    (ShapeKind::Shape, None) if shape.custom_geometry.is_some() => 5,
                     // msoCallout: the callouts with a line, not the speech bubbles.
                     (_, Some(preset)) if ["allout1", "allout2", "allout3"].iter().any(|end| preset.ends_with(end)) => 2,
                     _ => 1,
@@ -2345,6 +2347,8 @@ impl WorkbookAutomation {
             Ok(AutoValue::I4(
                 match (shape.kind, shape.geometry.as_deref()) {
                     (ShapeKind::Connector, _) => -2,
+                    // msoShapeNotPrimitive
+                    (_, None) if shape.custom_geometry.is_some() => 138,
                     (_, None) => 1,
                     (_, Some(other)) => {
                         if let Some((number, _, _)) = super::drawing_facts::AUTO_SHAPES.iter().find(|(_, preset, _)| *preset == other) {

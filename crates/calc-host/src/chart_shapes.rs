@@ -124,7 +124,7 @@ impl HostState {
 fn ids(change: &mut ShapeChange) -> Vec<&mut u32> {
     use ShapeChange as C;
     match change {
-        C::Add { .. } | C::AddSlicer { .. } | C::AddPicture { .. } | C::Paste { .. } | C::InChart { .. } => Vec::new(),
+        C::Add { .. } | C::AddFreeform { .. } | C::AddSlicer { .. } | C::AddPicture { .. } | C::Paste { .. } | C::InChart { .. } => Vec::new(),
         C::Group { ids } => ids.iter_mut().collect(),
         C::Connect { id, shape, .. } => vec![id, shape],
         C::TextLink { id, .. } | C::Delete { id } | C::Name { id, .. } | C::Visibility { id, .. } | C::Description { id, .. }

@@ -56,6 +56,34 @@ impl WorkbookAutomation {
             m.invoke_named(t, "ScrollRow", InvokeKind::Put, &[AutoValue::I4(to.0)])?;
             m.invoke_named(t, "ScrollColumn", InvokeKind::Put, &[AutoValue::I4(to.1)])
         });
+        // The visible names with what they stand for, in two columns from the first cell on.
+        handlers.on("Range", "ListNames", Method, |m, t, c| {
+            no_args(c)?;
+            let object = |of: &ObjectRef, member: &str, kind, args: &[AutoValue]| match m.invoke_named(of, member, kind, args)? {
+                AutoValue::Object(object) => Ok(object),
+                _ => Err(busy()),
+            };
+            let sheet = object(t, "Worksheet", Get, &[])?;
+            let names = object(&object(&sheet, "Parent", Get, &[])?, "Names", Get, &[])?;
+            let count = geometry::integer(&m.invoke_named(&names, "Count", Get, &[])?)? as i32;
+            let mut rows = Vec::new();
+            for at in 1..=count {
+                let name = object(&names, "Item", Method, &[AutoValue::I4(at)])?;
+                if matches!(m.invoke_named(&name, "Visible", Get, &[])?, AutoValue::Bool(true)) {
+                    let text = |member: &str| Ok::<_, AutoError>(m.invoke_named(&name, member, Get, &[])?.as_text().unwrap_or_default());
+                    rows.push((text("Name")?, text("RefersTo")?));
+                }
+            }
+            rows.sort_by_key(|(name, _)| name.to_lowercase());
+            let first = object(t, "Cells", Get, &[AutoValue::I4(1), AutoValue::I4(1)]).or_else(|_| object(t, "Item", Get, &[AutoValue::I4(1), AutoValue::I4(1)]))?;
+            for (at, (name, refers)) in rows.into_iter().enumerate() {
+                for (column, words) in [name, format!("'{refers}")].into_iter().enumerate() {
+                    let cell = object(&first, "Offset", Get, &[AutoValue::I4(at as i32), AutoValue::I4(column as i32)])?;
+                    m.invoke_named(&cell, "Value", InvokeKind::Put, &[AutoValue::text(&words)])?;
+                }
+            }
+            Ok(AutoValue::Bool(true))
+        });
         // How far the frozen part reaches, in points.
         for member in ["SplitHorizontal", "SplitVertical"] {
             handlers.on("Window", member, Get, |m, t, c| {

@@ -93,6 +93,8 @@ pub(crate) struct AppState {
     pub custom_xml: RefCell<BTreeMap<(u64, String), crate::automation::custom_xml::OpenItem>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
     pub selected_drawing: RefCell<Option<(u64, calc_value::SheetId, calc_object_model::ObjectRef)>>,
+    /// The freeforms that programs are building, by their number: points on the sheet, in points.
+    pub freeforms: RefCell<Vec<Vec<crate::automation::freeforms::Segment>>>,
     /// The second colour a program gave the fill of a shape that shows one, for the gradient it asks for next, by workbook,
     /// sheet and shape.
     pub fill_backs: RefCell<BTreeMap<(u64, calc_value::SheetId, u32), calc_doc_model::ShapeColour>>,
@@ -158,6 +160,7 @@ impl Default for AppState {
             custom_xml: RefCell::default(),
             range_ids: RefCell::default(),
             selected_drawing: RefCell::default(),
+            freeforms: RefCell::default(),
             fill_backs: RefCell::default(),
             sought_formats: RefCell::default(),
             reference_style: Cell::new(ReferenceStyle::A1),

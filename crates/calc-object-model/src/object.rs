@@ -625,8 +625,16 @@ pub enum ReportItem {
     Controls(ControlClass),
     /// Several members of `Shapes` at once (`Shapes.Range`, `Selection.ShapeRange`).
     ShapeRange(Vec<ReportItem>),
+    /// What a member of several shapes gives for all of them (`Shapes.Range(...).Fill.ForeColor`): the shapes, and the
+    /// members from a shape to it.
+    ShapeRangePart(Vec<ReportItem>, Vec<String>),
     /// The colour of the text of the shape with that drawing ID (`Font2.Fill`).
     ShapeTextColour(u32),
+    /// A freeform being built (`Shapes.BuildFreeform`), by its number, and the drawing it is for.
+    Freeform(u32, Box<ReportItem>),
+    /// The worksheet's scenarios, and one of them by its name.
+    Scenarios,
+    Scenario(String),
     /// The worksheet's collection of ActiveX controls and embedded objects.
     OleObjects,
     /// An ActiveX control or embedded object of the worksheet, by its name.

@@ -112,3 +112,14 @@ Dim s: Set s = ActiveSheet.Shapes
 s.AddShape msoShapeRectangle, 10, 10, 30, 20: s.AddShape msoShapeRectangle, 110, 50, 30, 20
 r = s.Range(Array(1, 2)).Duplicate.Count: s.Range(Array(3, 4)).Delete: r = r & "/" & s.Count
 r = r & "/" & ActiveSheet.Shapes.Range(Array(s.Range(Array(1, 2)).Group.Name)).Ungroup.Count
+# scenarios made, shown, changed and deleted | 2|High $B$1:$B$2 True False|100 5|200 5|note|Low 2|7 5|1
+Dim s As Scenario, w As Worksheet
+Set w = ActiveSheet: w.Range("B1").Value = 1: w.Range("B2").Value = 5
+w.Scenarios.Add Name:="High", ChangingCells:=w.Range("B1:B2"), Values:=Array(100, 5), Comment:="note"
+Set s = w.Scenarios.Add("Low", "B1", 200): r = w.Scenarios.Count
+r = r & "|" & w.Scenarios(1).Name & " " & w.Scenarios("high").ChangingCells.Address & " " & w.Scenarios(1).Locked & " " & w.Scenarios(1).Hidden
+w.Scenarios("High").Show: r = r & "|" & w.Range("B1").Value & " " & w.Range("B2").Value
+s.Show: r = r & "|" & w.Range("B1").Value & " " & w.Range("B2").Value
+r = r & "|" & w.Scenarios(1).Comment & "|" & s.Name & " " & s.Index
+s.ChangeScenario w.Range("B1"), Array(7): w.Scenarios("Low").Show: r = r & "|" & w.Range("B1").Value & " " & w.Range("B2").Value
+s.Delete: r = r & "|" & w.Scenarios.Count

@@ -27,6 +27,12 @@ fn encode(records: &[WorksheetScenario]) -> Vec<u8> {
             scenario.inputs.len()
         )
         .unwrap();
+        for (name, words) in [("user", &scenario.user), ("comment", &scenario.comment)] {
+            if let Some(words) = words {
+                write!(bytes, " {name}=").unwrap();
+                xstring_attribute(&words.encode_utf16().collect::<Vec<_>>(), &mut bytes);
+            }
+        }
         flag(&mut bytes, "hidden", scenario.hidden);
         flag(&mut bytes, "locked", scenario.locked);
         bytes.push(b'>');
@@ -70,20 +76,11 @@ fn retained_indices(
             next_source = before.len();
             continue;
         };
-        let Some(original) = before
-            .get(source)
-            .filter(|old| old.source_index == Some(source))
-        else {
+        if before.get(source).is_none_or(|old| old.source_index != Some(source)) {
             return Err(reader.invalid("a scenario no longer matches its opened worksheet record"));
-        };
-        if source < next_source
-            || original.inputs != record.inputs
-            || original.hidden != record.hidden
-            || original.locked != record.locked
-        {
-            return Err(reader.invalid(
-                "reordering scenarios or editing their inputs is unavailable (dc-s2xup)",
-            ));
+        }
+        if source < next_source {
+            return Err(reader.invalid("reordering scenarios is unavailable (dc-s2xup)"));
         }
         retained[source] = Some(position);
         next_source = source + 1;
@@ -129,11 +126,15 @@ fn rewrite_group(
                         .invalid("the worksheet scenario records differ from the opened model"));
                 };
                 match retained[source].map(|index| &after[index]) {
-                    Some(next) if next.name != old.name => {
+                    // Only the name differs: the rest of its record stays as it was.
+                    Some(next) if next.name != old.name && *old == (WorksheetScenario { name: old.name.clone(), ..next.clone() }) => {
                         let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
                         let units = next.name.encode_utf16().collect::<Vec<_>>();
                         replacements
                             .push((span, tag.rebuilt_xstring("name", &units, tag.is_empty())));
+                    }
+                    Some(next) if next != old => {
+                        replacements.push(((span.0, limit), encode(std::slice::from_ref(next))));
                     }
                     Some(_) => {}
                     None => replacements.push(((span.0, limit), Vec::new())),

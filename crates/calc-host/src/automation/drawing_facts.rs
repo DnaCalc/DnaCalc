@@ -287,7 +287,7 @@ fn class_interface(class: ControlClass) -> &'static str {
 }
 
 /// The collections of `Worksheet` with the interface each gives.
-const COLLECTIONS: [(&str, ControlClass); 9] = [
+pub(super) const COLLECTIONS: [(&str, ControlClass); 9] = [
     ("Buttons", ControlClass::Button),
     ("CheckBoxes", ControlClass::CheckBox),
     ("DropDowns", ControlClass::DropDown),
@@ -924,6 +924,9 @@ impl WorkbookAutomation {
                 no_args(c)?;
                 match m.ranged(t)?.as_slice() {
                     [shape] => m.invoke_named(shape, &c.member.name, Get, &[]),
+                    [_, ..] if matches!(c.member.name.as_str(), "Fill" | "Line" | "TextFrame" | "TextFrame2" | "Shadow" | "PictureFormat") => {
+                        m.part_of_shapes(t, &c.member.name)
+                    }
                     _ => Err(AutoError::not_modelled(format!("{} of several shapes", c.label()), SHAPES)),
                 }
             });

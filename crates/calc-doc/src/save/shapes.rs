@@ -7,6 +7,7 @@
 
 use super::{SaveRefusal, text::attribute_value};
 use calc_doc_model::{
+    CustomGeometry, GeometryCommand, GeometryPoint,
     ChartAnchor, DrawingPoint, LineEnd, Shape, ShapeColour, ShapeFill, ShapeGradient, ShapeKind, ShapeShadow,
     ShapeLine, ShapeLink,
 };
@@ -437,6 +438,57 @@ pub(crate) fn in_chart(shape: &Shape, media: &MediaRels) -> Result<Vec<u8>, Save
 }
 
 /// One object's element (`xdr:sp`, `xdr:cxnSp` or `xdr:grpSp`), a group's children inside it.
+/// `a:custGeom`: a shape's own paths, with its guides and the places where connectors hold on.
+fn own_geometry(geometry: &CustomGeometry) -> String {
+    let quoted = |text: &str| {
+        let mut out = Vec::new();
+        attribute_value(text, &mut out);
+        String::from_utf8(out).expect("attributes are UTF-8")
+    };
+    let list = |name: &str, guides: &[(String, String)]| {
+        let guides: String = guides.iter().map(|(name, formula)| format!("<a:gd name={} fmla={}/>", quoted(name), quoted(formula))).collect();
+        if guides.is_empty() { format!("<a:{name}/>") } else { format!("<a:{name}>{guides}</a:{name}>") }
+    };
+    let point = |(x, y): &GeometryPoint| format!("<a:pt x={} y={}/>", quoted(x), quoted(y));
+    let sites: String = geometry.sites.iter()
+        .map(|(x, y)| format!("<a:cxn ang=\"0\"><a:pos x={} y={}/></a:cxn>", quoted(x), quoted(y))).collect();
+    let sites = if sites.is_empty() { "<a:cxnLst/>".to_owned() } else { format!("<a:cxnLst>{sites}</a:cxnLst>") };
+    let [l, t, r, b] = geometry.text_rect.clone().unwrap_or_else(|| ["l", "t", "r", "b"].map(str::to_owned)).map(|side| quoted(&side));
+    let mut paths = String::new();
+    for path in &geometry.paths {
+        paths.push_str("<a:path");
+        for (name, side) in [("w", path.width), ("h", path.height)] {
+            if let Some(side) = side {
+                paths.push_str(&format!(" {name}=\"{side}\""));
+            }
+        }
+        if let Some(fill) = &path.fill {
+            paths.push_str(&format!(" fill={}", quoted(fill)));
+        }
+        if !path.stroke {
+            paths.push_str(" stroke=\"0\"");
+        }
+        paths.push('>');
+        for command in &path.commands {
+            paths.push_str(&match command {
+                GeometryCommand::Move(to) => format!("<a:moveTo>{}</a:moveTo>", point(to)),
+                GeometryCommand::Line(to) => format!("<a:lnTo>{}</a:lnTo>", point(to)),
+                GeometryCommand::Arc([w, h, from, sweep]) => {
+                    format!("<a:arcTo wR={} hR={} stAng={} swAng={}/>", quoted(w), quoted(h), quoted(from), quoted(sweep))
+                }
+                GeometryCommand::Quad(points) => format!("<a:quadBezTo>{}</a:quadBezTo>", points.iter().map(point).collect::<String>()),
+                GeometryCommand::Cubic(points) => format!("<a:cubicBezTo>{}</a:cubicBezTo>", points.iter().map(point).collect::<String>()),
+                GeometryCommand::Close => "<a:close/>".to_owned(),
+            });
+        }
+        paths.push_str("</a:path>");
+    }
+    format!(
+        "<a:custGeom>{}{}<a:ahLst/>{sites}<a:rect l={l} t={t} r={r} b={b}/><a:pathLst>{paths}</a:pathLst></a:custGeom>",
+        list("avLst", &geometry.adjust), list("gdLst", &geometry.guides),
+    )
+}
+
 fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElement<'_>, out: &mut Vec<u8>) -> Result<(), SaveRefusal> {
     if let Some(element) = stored(shape) {
         out.extend(element?);
@@ -525,8 +577,11 @@ fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElemen
         adjust.push_str(&format!("<a:gd name=\"{name}\" fmla=\"val {value}\"/>"));
     }
     let avlst = if adjust.is_empty() { "<a:avLst/>".to_owned() } else { format!("<a:avLst>{adjust}</a:avLst>") };
-    let mut properties =
-        format!("<xdr:spPr>{xfrm}<a:prstGeom prst=\"{geometry}\">{avlst}</a:prstGeom>").into_bytes();
+    let geometry = match &shape.custom_geometry {
+        Some(own) if shape.geometry.is_none() => own_geometry(own),
+        _ => format!("<a:prstGeom prst=\"{geometry}\">{avlst}</a:prstGeom>"),
+    };
+    let mut properties = format!("<xdr:spPr>{xfrm}{geometry}").into_bytes();
     let text_box = shape.kind == ShapeKind::TextBox;
     if text_box && shape.fill == ShapeFill::Style {
         // A text box Excel adds has a white fill and a thin line of the theme's own (Q0).

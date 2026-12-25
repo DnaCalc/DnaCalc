@@ -75,6 +75,21 @@ pub enum ShapeChange {
         /// `None`: Excel's default name for the kind.
         name: Option<String>,
     },
+    /// A new shape drawn from its own paths, its rectangle in points.
+    AddFreeform {
+        /// The paths.
+        geometry: Box<calc_doc_model::CustomGeometry>,
+        /// The horizontal offset from the worksheet’s left edge, in points.
+        left: Points,
+        /// The vertical offset from the worksheet’s top edge, in points.
+        top: Points,
+        /// The rectangle width in points.
+        width: Points,
+        /// The rectangle height in points.
+        height: Points,
+        /// Its name.
+        name: String,
+    },
     /// A new picture of the image `bytes` (`content_type` `image/png`, `image/jpeg`, ...), its rectangle in points
     /// Insert a slicer of its ordinary size with its top left corner at this point.
     AddSlicer {
@@ -1660,6 +1675,22 @@ pub(crate) fn changed(
     let next_id = || next;
     let finite = |v: f64| v.is_finite() && (-1.0e7..=1.0e7).contains(&v);
     match change {
+        ShapeChange::AddFreeform { geometry, left, top, width, height, name } => {
+            let place = (left.get(), top.get(), width.get(), height.get());
+            if ![place.0, place.1, place.2, place.3].into_iter().all(finite) || place.0 < 0.0 || place.1 < 0.0 {
+                return Err(refusal("Use a position and size on the worksheet"));
+            }
+            let anchor = ChartAnchor::Absolute { x: 0, y: 0, width: 0, height: 0 };
+            let mut shape = Shape::new(next_id(), name, ShapeKind::Shape, anchor);
+            shape.geometry = None;
+            shape.custom_geometry = Some(*geometry);
+            shape.lang = Some(host.run_language());
+            set_place(host, sheet, &mut shape, false, place);
+            let from = host.point_at(sheet, place.0, place.1);
+            let to = host.point_at(sheet, place.0 + place.2, place.1 + place.3);
+            shape.anchor = ChartAnchor::TwoCell { from, to };
+            shapes.push(shape);
+        }
         ShapeChange::Add {
             kind,
             geometry,
