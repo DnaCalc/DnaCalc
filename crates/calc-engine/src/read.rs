@@ -543,10 +543,21 @@ pub(crate) struct SnapshotCatalog<'r> {
     unbound: &'r [String],
     /// The sheet names asked for that the catalogue did not hold, when recorded.
     missed: Option<&'r RefCell<Vec<String>>>,
+    tables: Cell<CatalogTables>,
+}
+/// Which tables a catalogue gave.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct CatalogTables {
+    pub(crate) named: bool,
+    /// The table around the formula.
+    pub(crate) own: bool,
 }
 impl<'r> SnapshotCatalog<'r> {
     pub(crate) fn new(root: &'r ModelRoot) -> Self {
-        Self { root, trace: None, unbound: &[], missed: None }
+        Self { root, trace: None, unbound: &[], missed: None, tables: Cell::default() }
+    }
+    pub(crate) fn tables_used(&self) -> CatalogTables {
+        self.tables.get()
     }
     pub(crate) fn traced(
         root: &'r ModelRoot,
@@ -557,6 +568,7 @@ impl<'r> SnapshotCatalog<'r> {
             trace: Some(trace),
             unbound: &[],
             missed: None,
+            tables: Cell::default(),
         }
     }
     /// This catalogue as `formula` sees the workbook: without the sheets its qualifiers named
@@ -796,13 +808,17 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
                 || calc_value::workbook_names_equal(&table.display_name, name)
         });
         match found {
-            Some(table) => TableLookup::Found(table_info(table)),
+            Some(table) => {
+                self.tables.set(CatalogTables { named: true, ..self.tables.get() });
+                TableLookup::Found(table_info(table))
+            }
             None => TableLookup::Unknown,
         }
     }
 
     /// The snapshot's table whose area holds `cell` (L3).
     fn table_containing(&self, cell: CellKey) -> TableLookup {
+        self.tables.set(CatalogTables { own: true, ..self.tables.get() });
         match self
             .root
             .definitions()
@@ -2793,6 +2809,19 @@ impl ReferenceReader for WorkbookReader<'_> {
                 RowHidden::Manual => exclusions.hidden_rows.push(row),
                 RowHidden::Filtered => exclusions.filtered_rows.push(row),
             }
+        }
+        // On a sheet that hides the rows it does not list, only those with something to read matter: what a
+        // spill filled there, or a cell the sheet's list has not caught up with.
+        let definitions = view.inputs.definitions();
+        if definitions.axis_layouts().rows_hidden_by_default(area.sheet()) {
+            let width = u64::from(area.column_count());
+            let mut rows: BTreeSet<u32> =
+                view.inputs.cells(area).into_iter().flatten().map(|(at, _)| at.row()).collect();
+            rows.extend(
+                self.overlays(area).keys().map(|index| area.first().row() + (index / width) as u32),
+            );
+            rows.retain(|row| !definitions.axis_layouts().lists_row(area.sheet(), *row));
+            exclusions.hidden_rows.extend(rows);
         }
         Some(exclusions)
     }
