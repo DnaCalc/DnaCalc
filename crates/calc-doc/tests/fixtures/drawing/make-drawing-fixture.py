@@ -42,13 +42,26 @@ drawing = f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="8" name="Rectangle 7" hidden="1"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="952500" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp>
 </xdr:grpSp><xdr:clientData/></xdr:absoluteAnchor>
 <xdr:twoCellAnchor><xdr:from>{pt(1,0,12,0)}</xdr:from><xdr:to>{pt(4,0,16,0)}</xdr:to>
-<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="9" name="Diagram 8"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"/></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>
+<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="9" name="Diagram 8"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" r:dm="rId2" r:lo="rId3" r:qs="rId4" r:cs="rId5"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>
 </xdr:wsDr>
 '''
 
+# An empty SmartArt diagram: Excel repairs a drawing whose diagram frame names no parts (25 Dec 2026).
+DGM = 'xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+ART = "urn:microsoft.com/office/officeart/2005/8"
+OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+diagram = [
+ ("data", "diagramData", "diagramData", f'''<dgm:dataModel {DGM}><dgm:ptLst><dgm:pt modelId="{{00000000-0000-0000-0000-000000000001}}" type="doc"><dgm:prSet loTypeId="{ART}/layout/process1" qsTypeId="{ART}/quickstyle/simple1" csTypeId="{ART}/colors/accent1_2"/><dgm:spPr/><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></dgm:t></dgm:pt></dgm:ptLst><dgm:cxnLst/><dgm:bg/><dgm:whole/></dgm:dataModel>'''),
+ ("layout", "diagramLayout", "diagramLayout", f'''<dgm:layoutDef {DGM} uniqueId="{ART}/layout/process1"><dgm:layoutNode name="Name0"/></dgm:layoutDef>'''),
+ ("quickStyle", "diagramQuickStyle", "diagramStyle", f'''<dgm:styleDef {DGM} uniqueId="{ART}/quickstyle/simple1"><dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d><dgm:styleLbl name="node0"/></dgm:styleDef>'''),
+ ("colors", "diagramColors", "diagramColors", f'''<dgm:colorsDef {DGM} uniqueId="{ART}/colors/accent1_2"><dgm:styleLbl name="node0"/></dgm:colorsDef>'''),
+]
+DIAGRAM_TYPES = "".join(f'<Override PartName="/xl/diagrams/{name}1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.{kind}+xml"/>' for name, _, kind, _ in diagram)
+DIAGRAM_LINKS = "".join(f'<Relationship Id="rId{2 + at}" Type="{OFFICE}/{link}" Target="../diagrams/{name}1.xml"/>' for at, (name, link, _, _) in enumerate(diagram))
+
 files = {
  "[Content_Types].xml": '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>''',
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>''' + DIAGRAM_TYPES + "</Types>",
  "_rels/.rels": '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>''',
  "xl/workbook.xml": '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -61,8 +74,10 @@ files = {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>''',
  "xl/drawings/drawing1.xml": drawing,
  "xl/drawings/_rels/drawing1.xml.rels": '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>''',
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>''' + DIAGRAM_LINKS + "</Relationships>",
 }
+for name, _, _, text in diagram:
+    files[f"xl/diagrams/{name}1.xml"] = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + text
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
     for name, text in files.items():
         z.writestr(zipfile.ZipInfo(name, (2026, 11, 14, 0, 0, 0)), text.encode(), zipfile.ZIP_DEFLATED)

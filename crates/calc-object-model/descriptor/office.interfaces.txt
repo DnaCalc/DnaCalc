@@ -23,7 +23,6 @@ TextRange2
 FillFormat
 LineFormat
 ColorFormat
-ConnectorFormat
 
 # Application.FileDialog and the workbook's document properties (dc-jiaqa).
 FileDialog
@@ -46,3 +45,51 @@ ThemeEffectScheme
 # The text of a shape (dc-zjsg).
 Font2
 ParagraphFormat2
+
+# Workbook.CustomXMLParts (dc-3zb90): the coclasses, their interfaces and their events.
+CustomXMLParts
+_CustomXMLParts
+_CustomXMLPartsEvents
+CustomXMLPart
+_CustomXMLPart
+_CustomXMLPartEvents
+CustomXMLNode
+CustomXMLNodes
+CustomXMLPrefixMapping
+CustomXMLPrefixMappings
+CustomXMLSchema
+CustomXMLSchemaCollection
+_CustomXMLSchemaCollection
+CustomXMLValidationError
+CustomXMLValidationErrors
+
+# Toolbar combo boxes and task panes (dc-3zb90).
+CommandBarComboBox
+_CommandBarComboBox
+_CommandBarComboBoxEvents
+_CommandBarButtonEvents
+_CommandBarsEvents
+CustomTaskPane
+_CustomTaskPane
+_CustomTaskPaneEvents
+ICTPFactory
+ICustomTaskPaneConsumer
+
+# Shape effects, pictures and paragraph settings (dc-3zb90).
+GlowFormat
+SoftEdgeFormat
+ReflectionFormat
+GradientStop
+GradientStops
+Crop
+PictureEffect
+PictureEffects
+EffectParameter
+EffectParameters
+BulletFormat2
+Ruler2
+RulerLevel2
+RulerLevels2
+TabStop2
+TabStops2
+TextColumn2

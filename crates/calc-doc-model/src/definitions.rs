@@ -90,6 +90,20 @@ pub struct ExternalBook {
     pub defined_names: Vec<ExternalName>,
 }
 
+impl ExternalBook {
+    /// Gives the link another file. Nothing of the new file is cached.
+    pub fn retarget(&mut self, target: String) {
+        self.file_name = target.rsplit(['/', '\\']).next().map(str::to_owned);
+        if self.absolute_target.is_some() {
+            self.absolute_target = Some(target.clone());
+        }
+        self.target = Some(target);
+        for sheet in &mut self.sheets {
+            sheet.cached = false;
+        }
+    }
+}
+
 /// One defined name of an [`ExternalBook`], as its link part lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExternalName {
@@ -1067,15 +1081,7 @@ impl Definitions {
     }
 
     pub(crate) fn retarget_external_book(&mut self, number: u32, target: String) {
-        let book = self.external_books[number as usize - 1].as_mut().expect("validated external book");
-        book.file_name = target.rsplit(['/', '\\']).next().map(str::to_owned);
-        if book.absolute_target.is_some() {
-            book.absolute_target = Some(target.clone());
-        }
-        book.target = Some(target);
-        for sheet in &mut book.sheets {
-            sheet.cached = false;
-        }
+        self.external_books[number as usize - 1].as_mut().expect("validated external book").retarget(target);
     }
 
     /// The number of the book whose link targets the file named `file_name` (`[2]` for the

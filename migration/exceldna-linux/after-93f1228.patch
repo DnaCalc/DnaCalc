@@ -62,7 +62,7 @@ index b6ab888..d4df2ea 100644
                      string name = Path.GetFileName(path);
                      // The host looks for its .dna beside the .xll under the .xll's own name (Windows: the packed resource "__MAIN__").
 diff --git a/Source/ExcelDna.Integration/CApiApplication.cs b/Source/ExcelDna.Integration/CApiApplication.cs
-index 6b2ebdb..3d49dec 100644
+index 6b2ebdb..ef6df2f 100644
 --- a/Source/ExcelDna.Integration/CApiApplication.cs
 +++ b/Source/ExcelDna.Integration/CApiApplication.cs
 @@ -6,7 +6,9 @@ using System;
@@ -75,7 +75,11 @@ index 6b2ebdb..3d49dec 100644
  
  namespace ExcelDna.Integration
  {
-@@ -26,8 +28,10 @@ namespace ExcelDna.Integration
+@@ -23,18 +25,24 @@ namespace ExcelDna.Integration
+         /// and names as Microsoft.Office.Interop.Excel, so that a macro's source stays as it is.</summary>
+         internal static object Library => _library.Value;
+ 
++        static Type _application;
          static readonly Lazy<object> _library = new Lazy<object>(() =>
          {
              const string name = "DnaCalc.Excel";
@@ -88,6 +92,26 @@ index 6b2ebdb..3d49dec 100644
              if (library == null)
              {
                  try { library = Assembly.Load(new AssemblyName(name)); }
+                 catch (IOException) { return null; }
+             }
+             Func<int, object[], object> excel = XlCall.Excel;
+-            return library.GetType("Microsoft.Office.Interop.Excel.Application", true).GetMethod("Connect").Invoke(null, new object[] { excel });
++            _application = library.GetType("Microsoft.Office.Interop.Excel.Application", true);
++            // An add-in that was compiled for Windows needs the object with its own COM interfaces.
++            MethodInfo connect = _application.GetMethod("ConnectAsCom") ?? _application.GetMethod("Connect");
++            return connect.Invoke(null, new object[] { excel });
+         });
+ 
+         /// <summary>The library's events (Application.SheetChange and others) come in a command, which the host runs after they
+@@ -42,7 +50,7 @@ namespace ExcelDna.Integration
+         internal static void RegisterEvents()
+         {
+             if (OperatingSystem.IsWindows() || Library == null) return;
+-            Type application = Library.GetType();
++            Type application = _application;
+             MethodInfo raise = application.GetMethod("RaiseEvents");
+             // A library from before it had events.
+             if (raise == null) return;
 diff --git a/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs b/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs
 index 5506485..83ca598 100644
 --- a/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs

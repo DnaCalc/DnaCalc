@@ -163,6 +163,10 @@ impl EngineState {
                     for column in area.first().column()..=area.last().column() {
                         let at =
                             calc_value::CellKey::new(sheet.id(), row, column).expect("spill cell");
+                        // What was entered there since stands, whatever the spill still shows.
+                        if at != spill.anchor() && inputs.cell(at).is_some() {
+                            continue;
+                        }
                         cells.insert(
                             (row, column),
                             valid.then(|| LinkedValue {
@@ -174,6 +178,20 @@ impl EngineState {
                 }
                 blank_proven &= valid;
             }
+            // A pivot's output covers what its cells hold, as every other reader sees it.
+            let pivots = self.pivot_results();
+            for (at, (value, calculation)) in &pivots.cells {
+                if at.sheet() == sheet.id() {
+                    cells.insert(
+                        (at.row(), at.column()),
+                        Some(LinkedValue {
+                            value: value.clone(),
+                            calculation: Some(calculation.clone()),
+                        }),
+                    );
+                }
+            }
+            blank_proven &= pivots.issues.is_empty();
             // TABLE results and unloaded inputs also occupy cells without ordinary formulas.
             for node in self.nodes().filter(|n| n.anchor().sheet() == sheet.id()) {
                 cells

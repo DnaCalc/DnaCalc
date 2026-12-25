@@ -54,6 +54,8 @@ struct Options {
     xlls: Vec<PathBuf>,
     /// Add-ins of any kind to load for this run, as the Add-ins window loads them.
     addins: Vec<PathBuf>,
+    /// `--windows-compatibility`: for the add-ins above.
+    windows_compatibility: bool,
     debug_port: Option<u16>,
     size: (i32, i32),
     /// Write the WebView2 and WebGPU measurement here and exit.
@@ -93,6 +95,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         deployment: None,
         xlls: Vec::new(),
         addins: Vec::new(),
+        windows_compatibility: false,
         debug_port: None,
         size: (1280, 900),
         probe: None,
@@ -127,6 +130,10 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--deployment" => o.deployment = Some(PathBuf::from(value()?)),
             "--xll" => o.xlls.push(PathBuf::from(value()?)),
             "--addin" => o.addins.push(PathBuf::from(value()?)),
+            "--windows-compatibility" if cfg!(windows) => {
+                return Err("--windows-compatibility is for DNA Calc on other systems: on Windows everything runs as it was built".into());
+            }
+            "--windows-compatibility" => o.windows_compatibility = true,
             "--debug-port" => {
                 o.debug_port = Some(value()?.parse().map_err(|_| "--debug-port needs a port")?)
             }
@@ -911,7 +918,7 @@ Open the download page now?"
     let addin_list =
         crate::addins::Addins::new(runtime.clone(), &addins, vba_addins, &settings, !o.embedding, macro_policy);
     for path in &o.addins {
-        addin_list.load_for_this_run(path, macro_policy)?;
+        addin_list.load_for_this_run(path, o.windows_compatibility, macro_policy)?;
     }
     // Declared after the shell so that it drops first: the add-ins close while their windows exist.
     let app = Rc::new(App {

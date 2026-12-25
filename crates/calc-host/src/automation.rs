@@ -62,6 +62,7 @@ mod chart_labels;
 mod chart_sheets;
 pub(crate) mod find;
 pub(crate) mod formula;
+pub(crate) mod custom_xml;
 mod mutation;
 mod navigation;
 mod ownership;
@@ -577,6 +578,7 @@ impl WorkbookAutomation {
         let _ = Self::register_report(&mut handlers);
         Self::register_pivot_tables(&mut handlers);
         Self::register_pivot_macros(&mut handlers);
+        Self::register_custom_xml(&mut handlers);
         // Printing registers likewise (dc-oxh8w.8).
         let _ = Self::register_print(&mut handlers);
         let _ = Self::register_window(&mut handlers);
@@ -2887,6 +2889,7 @@ impl calc_func::CellReader for SessionCells<'_> {
                 crate::RowHidden::Filtered => left_out.filtered_rows.push(row),
             }
         }
+        left_out.hidden_rows.extend(host.engine.rows_hidden_by_default(host.model(), area));
         Some(left_out)
     }
 }

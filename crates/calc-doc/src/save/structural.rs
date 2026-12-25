@@ -929,7 +929,7 @@ impl<'a, 'r> Pass<'a, 'r> {
 
     /// The sheet's views, the custom ones too: each view's and pane's `topLeftCell`, and each selection's
     /// `activeCell` and `sqref`, moved; a deleted position lands on the position after the
-    /// deleted band, a deleted selection on its active cell.
+    /// deleted band. A selection stays on the same addresses when rows or columns are deleted, as in Excel (25 Dec 2026).
     fn sheet_views(&mut self) -> Result<(), SaveRefusal> {
         let mut depth = 1u32;
         loop {
@@ -970,7 +970,7 @@ impl<'a, 'r> Pass<'a, 'r> {
                         let (row, column) = place(at);
                         changes.push(("topLeftCell", a1(row, column)));
                     }
-                    if main && local == "selection" {
+                    if main && local == "selection" && self.edit.change() == AxisChange::Insert {
                         let active = cell("activeCell").map(place);
                         if let Some((row, column)) = active
                             && Some((row, column)) != cell("activeCell")
@@ -1853,9 +1853,9 @@ impl Pass<'_, '_> {
         }
     }
 
-    /// Every element `local` in `namespace` whose text is a formula (a chart's `c:f`): rewritten
-    /// as a workbook-scoped name's formula.
-    fn texts(&mut self, namespaces: &[&str], local: &str) -> Result<(), SaveRefusal> {
+    /// Every formula of a chart's part ([`CHART_FORMULAS`]): rewritten as a workbook-scoped name's formula.
+    fn chart_formulas(&mut self) -> Result<(), SaveRefusal> {
+        let mut pivot_source = false;
         loop {
             let Some((event, tag)) = self.reader.next()? else {
                 return Ok(());
@@ -1863,16 +1863,40 @@ impl Pass<'_, '_> {
             let XmlEvent::Start(element) = event else {
                 continue;
             };
-            if !namespaces.iter().any(|namespace| element.name.is(namespace, local)) {
+            let pivot = std::mem::take(&mut pivot_source) && element.name.is(CHART_NAMESPACE, "name");
+            pivot_source = element.name.is(CHART_NAMESPACE, "pivotSource");
+            if !pivot && !CHART_FORMULAS.iter().any(|(namespace, local)| element.name.is(namespace, local)) {
                 continue;
             }
             let (text, range) = self.content(tag)?;
-            if let Some(rewritten) = self.rewrite.text(&text, NameScope::Workbook) {
+            let rewritten = if pivot { self.renamed_pivot(&text) } else { self.rewrite.text(&text, NameScope::Workbook) };
+            if let Some(rewritten) = rewritten {
                 let mut bytes = Vec::new();
                 xstring(&rewritten.encode_utf16().collect::<Vec<_>>(), &mut bytes);
                 self.replace(range, &bytes);
             }
         }
+    }
+
+    /// `[Book.xlsx]Sheet!PivotTable`, what a PivotChart is drawn from, with the sheet's new name.
+    fn renamed_pivot(&self, text: &str) -> Option<String> {
+        let StructuralChange::RenameSheet { sheet, name } = &self.rewrite.change else { return None };
+        let old = self.rewrite.root.sheet_by_id(*sheet)?.name().text().to_string_lossy();
+        let (place, table) = text.rsplit_once('!')?;
+        // The name can stand in quotes, together with the book's.
+        let (open, inner, close) = match place.strip_prefix('\'').and_then(|inner| inner.strip_suffix('\'')) {
+            Some(inner) => ("'", inner.replace("''", "'"), "'"),
+            None => ("", place.to_owned(), ""),
+        };
+        let at = inner.rfind(']').map_or(0, |at| at + 1);
+        if !calc_doc_model::value::workbook_names_equal(&inner[at..], &old) {
+            return None;
+        }
+        let mut next = format!("{}{}", &inner[..at], name.text().to_string_lossy());
+        if !open.is_empty() {
+            next = next.replace('\'', "''");
+        }
+        Some(format!("{open}{next}{close}!{table}"))
     }
 }
 
@@ -1887,9 +1911,16 @@ struct Corner {
     range: (usize, usize),
 }
 
-/// The namespaces of a classic chart and of one of Excel 2016's.
-const CHART_NAMESPACES: [&str; 2] =
-    ["http://schemas.openxmlformats.org/drawingml/2006/chart", "http://schemas.microsoft.com/office/drawing/2014/chartex"];
+const CHART_NAMESPACE: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+/// The elements of a chart's part whose text is a formula: those of a classic chart, those of one of Excel 2016's, and
+/// the ones Excel 2013 added in extensions ([MS-ODRAWXML] 2.2.1.2: the range of the data labels, and the whole source
+/// of a filtered series or of filtered points).
+const CHART_FORMULAS: [(&str, &str); 4] = [
+    (CHART_NAMESPACE, "f"),
+    ("http://schemas.microsoft.com/office/drawing/2014/chartex", "f"),
+    (crate::load::chart::FILTER_CHART_NAMESPACE, "f"),
+    (crate::load::chart::FILTER_CHART_NAMESPACE, "sqref"),
+];
 
 /// What a pass over a part other than a worksheet does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1998,7 +2029,7 @@ pub(super) fn chart_pass(
     rewrite: &Rewrite<'_>,
 ) -> Result<Option<Vec<u8>>, SaveRefusal> {
     let mut pass = Pass::new(xml, edit.sheet(), edit, rewrite);
-    pass.texts(&CHART_NAMESPACES, "f")?;
+    pass.chart_formulas()?;
     Ok(applied(xml.bytes(), pass.edits))
 }
 
@@ -2057,42 +2088,71 @@ fn name_changes(base: &ModelRoot, model: &ModelRoot) -> Result<Vec<(Option<Arc<M
     Ok(changes)
 }
 
+/// The sheet renames and removals since the load, as they change what a chart says.
+pub(super) struct SheetNames<'a> {
+    base: &'a ModelRoot,
+    changes: Vec<(Option<Arc<ModelRoot>>, StructuralChange)>,
+    rewriter: &'a dyn FormulaRewriter,
+}
+
+impl<'a> SheetNames<'a> {
+    pub(super) fn new(base: &'a ModelRoot, model: &ModelRoot, rewriter: &'a dyn FormulaRewriter) -> Result<Self, SaveRefusal> {
+        Ok(SheetNames { base, changes: name_changes(base, model)?, rewriter })
+    }
+
+    fn rewrites(&self) -> impl Iterator<Item = Rewrite<'_>> {
+        self.changes.iter().map(|(root, change)| Rewrite {
+            root: root.as_deref().unwrap_or(self.base),
+            rewriter: self.rewriter,
+            change: change.clone(),
+        })
+    }
+
+    /// A chart's part with the names of the sheets as they are now; `None` when none changes.
+    pub(super) fn part(&self, xml: &XmlPart) -> Result<Option<Vec<u8>>, SaveRefusal> {
+        let mut part: Option<XmlPart> = None;
+        for rewrite in self.rewrites() {
+            if let Some(next) = chart_rewrite(part.as_ref().unwrap_or(xml), &rewrite)? {
+                part = Some(xml.with_bytes(next));
+            }
+        }
+        Ok(part.map(|part| part.bytes().to_vec()))
+    }
+
+    /// The chart as it reads in that part.
+    pub(super) fn chart(&self, mut chart: calc_doc_model::Chart) -> calc_doc_model::Chart {
+        for formula in chart.formulas_mut() {
+            for rewrite in self.rewrites() {
+                if let Some(next) = rewrite.text(formula, NameScope::Workbook) {
+                    *formula = next;
+                }
+            }
+        }
+        chart
+    }
+}
+
 /// The chart parts whose series formulas (`c:f`) a sheet rename or removal since the load
 /// rewrites, with their new bytes. Removals go first, against the loaded sheet names, then
 /// renames, a sheet before the one that takes its old name, so that a name always tells one sheet. `current` holds the parts other passes
 /// already rewrote.
 pub(super) fn sheet_charts(
     package: &Package,
-    base: &ModelRoot,
-    model: &ModelRoot,
-    rewriter: &dyn FormulaRewriter,
+    names: &SheetNames<'_>,
     current: &BTreeMap<String, Vec<u8>>,
 ) -> Result<BTreeMap<String, Vec<u8>>, SaveRefusal> {
-    let changes = name_changes(base, model)?;
     let mut out = BTreeMap::new();
     for chart in package
         .parts()
         .iter()
         .filter(|part| part.content_type().is_some_and(|kind| CHART_CONTENT_TYPES.contains(&kind)))
     {
-        let mut part = match current.get(chart.name()) {
-            Some(bytes) => read_part(package, chart.name())?.with_bytes(bytes.clone()),
-            None => read_part(package, chart.name())?,
-        };
-        let mut changed = false;
-        for (root, change) in &changes {
-            let rewrite = Rewrite {
-                root: root.as_deref().unwrap_or(base),
-                rewriter,
-                change: change.clone(),
-            };
-            if let Some(next) = chart_rewrite(&part, &rewrite)? {
-                part = part.with_bytes(next);
-                changed = true;
-            }
+        let mut part = read_part(package, chart.name())?;
+        if let Some(bytes) = current.get(chart.name()) {
+            part = part.with_bytes(bytes.clone());
         }
-        if changed {
-            out.insert(chart.name().to_owned(), part.bytes().to_vec());
+        if let Some(bytes) = names.part(&part)? {
+            out.insert(chart.name().to_owned(), bytes);
         }
     }
     Ok(out)
@@ -2105,7 +2165,7 @@ fn chart_rewrite(xml: &XmlPart, rewrite: &Rewrite<'_>) -> Result<Option<Vec<u8>>
     let unused = AxisEdit::new(SheetId::from_parts(0, 0), Axis::Rows, AxisChange::Insert, 1, 1)
         .expect("a row insertion");
     let mut pass = Pass::new(xml, unused.sheet(), unused, rewrite);
-    pass.texts(&CHART_NAMESPACES, "f")?;
+    pass.chart_formulas()?;
     Ok(applied(xml.bytes(), pass.edits))
 }
 

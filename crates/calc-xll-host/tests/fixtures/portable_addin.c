@@ -81,11 +81,18 @@ static int register_function(LPXLOPER12 dll, const wchar_t *procedure, const wch
     return status == xlretSuccess;
 }
 
+/* "$": Excel may call it from a calculation thread. */
+#ifdef DNA_THREAD_SAFE
+#define ADD_TYPES L"BBB$"
+#else
+#define ADD_TYPES L"BBB"
+#endif
+
 EXPORT int __stdcall xlAutoOpen(void) {
     XLOPER12 dll;
     int ok;
     if (Excel12(xlGetName, &dll, 0) != xlretSuccess) return 0;
-    ok = register_function(&dll, L"DnaPortableAdd", L"BBB", L"DnaPortableAdd") &&
+    ok = register_function(&dll, L"DnaPortableAdd", ADD_TYPES, L"DnaPortableAdd") &&
          register_function(&dll, L"DnaPortableHostSum", L"BBB", L"DnaPortableHostSum") &&
          register_function(&dll, L"DnaPortableGreet", L"QQ", L"DnaPortableGreet");
     Excel12(xlFree, 0, 1, &dll);

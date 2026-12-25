@@ -45,7 +45,11 @@ pub(crate) fn refusal(construct: &'static str) -> NotModeled {
 
 /// What evaluating one data table cell gives.
 pub(crate) enum TableOutcome {
-    Value(CalcValue),
+    Value {
+        value: CalcValue,
+        /// Whether the substitution read a value of another workbook that the file holds.
+        external: bool,
+    },
     Refused(NotModeled),
     /// A cell the substitution reads has yet to be calculated by this recalculation.
     Waits {
@@ -245,9 +249,11 @@ pub(crate) fn evaluate_cell(
     let uncomputed = Cell::new(None);
     // The values the input cells are set to, read as the recalculation stands.
     let mut overrides = BTreeMap::new();
+    let external = Cell::new(false);
     for (input, from) in pairs {
         let mut value = None;
-        WorkbookReader::new(view, &uncomputed).read_area(
+        let mut reader = WorkbookReader::new(view, &uncomputed);
+        reader.read_area(
             calc_fml::ReadRequest::DEPENDENCY,
             GridArea::cell(from),
             &mut |run| {
@@ -259,6 +265,7 @@ pub(crate) fn evaluate_cell(
                 ControlFlow::Continue(())
             },
         );
+        external.set(external.get() || reader.read_external_links());
         if let Some((cell, on)) = uncomputed.get() {
             return TableOutcome::Waits { on, cell };
         }
@@ -286,6 +293,7 @@ pub(crate) fn evaluate_cell(
         memo: RefCell::new(BTreeMap::new()),
         refused: RefCell::new(None),
         uncomputed: &uncomputed,
+        external: &external,
         observe: RefCell::new(observe.map(|(calculation, observer)| TableObserver {
             calculation,
             observer,
@@ -307,8 +315,10 @@ pub(crate) fn evaluate_cell(
         return TableOutcome::Waits { on, cell };
     }
     match outcome {
-        Ok(value) if value.is_empty() => TableOutcome::Value(CalcValue::number(0.0)),
-        Ok(value) => TableOutcome::Value(value),
+        Ok(value) if value.is_empty() => {
+            TableOutcome::Value { value: CalcValue::number(0.0), external: external.get() }
+        }
+        Ok(value) => TableOutcome::Value { value, external: external.get() },
         Err(refused) => TableOutcome::Refused(refused),
     }
 }
@@ -327,6 +337,8 @@ struct WhatIf<'a> {
     /// The first refusal an affected formula gave, which the table cell is refused with.
     refused: RefCell<Option<NotModeled>>,
     uncomputed: &'a Cell<Option<(CellKey, NodeId)>>,
+    /// Set when a read gave a value of another workbook that the file holds.
+    external: &'a Cell<bool>,
     /// The observer shown the evaluation of the table's formula, as the table cell's.
     observe: RefCell<Option<TableObserver<'a>>>,
 }
@@ -368,7 +380,8 @@ impl WhatIf<'_> {
     /// The value of the cell `at` as the recalculation stands, without the substitution.
     fn base_value(&self, at: CellKey) -> Option<CalcValue> {
         let mut value = None;
-        WorkbookReader::new(self.view, self.uncomputed).read_area(
+        let mut reader = WorkbookReader::new(self.view, self.uncomputed);
+        reader.read_area(
             calc_fml::ReadRequest::DEPENDENCY,
             GridArea::cell(at),
             &mut |run| {
@@ -380,7 +393,12 @@ impl WhatIf<'_> {
                 ControlFlow::Continue(())
             },
         );
+        self.note_external(&reader);
         value
+    }
+
+    fn note_external(&self, reader: &WorkbookReader<'_>) {
+        self.external.set(self.external.get() || reader.read_external_links());
     }
 
     /// The value of the affected formula `node` under the substitution.
@@ -452,7 +470,10 @@ impl WhatIf<'_> {
             if let Some(instrument) = instrument.as_mut() {
                 services = services.observed_by(instrument);
             }
-            evaluate(EvalFrame::new(instance, &mut scratch), &mut services)
+            let value = evaluate(EvalFrame::new(instance, &mut scratch), &mut services);
+            drop(services);
+            self.note_external(&host);
+            value
         };
         if taken.is_some() {
             *self.observe.borrow_mut() = taken;
@@ -528,6 +549,7 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         let mut base = WorkbookReader::new(what_if.view, what_if.uncomputed);
         if changed.is_empty() {
             base.read_area(request, area, sink);
+            what_if.note_external(&base);
             return;
         }
         let width = u64::from(area.column_count());
@@ -571,6 +593,7 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         let mut next = 0u64;
         for (index, change) in changed {
             if plain(next, index, sink).is_break() {
+                what_if.note_external(&base);
                 return;
             }
             #[cfg(feature = "growth-counts")]
@@ -584,11 +607,13 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
                 None => sink(CellRun::Missing(1)),
             };
             if flow.is_break() {
+                what_if.note_external(&base);
                 return;
             }
             next = index + 1;
         }
         let _ = plain(next, area.cell_count(), sink);
+        what_if.note_external(&base);
     }
 
     fn is_dynamic_array(&self, anchor: CellKey) -> Option<bool> {
@@ -596,7 +621,10 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
     }
 
     fn spill_extent(&mut self, anchor: CellKey) -> SpillExtent {
-        WorkbookReader::new(self.what_if.view, self.what_if.uncomputed).spill_extent(anchor)
+        let mut reader = WorkbookReader::new(self.what_if.view, self.what_if.uncomputed);
+        let extent = reader.spill_extent(anchor);
+        self.what_if.note_external(&reader);
+        extent
     }
 
     fn subtotal_exclusions(&mut self, area: GridArea) -> Option<calc_fml::SubtotalExclusions> {

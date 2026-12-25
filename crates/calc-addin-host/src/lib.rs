@@ -31,6 +31,9 @@ mod host;
 #[cfg(not(target_arch = "wasm32"))]
 pub use host::{AddinHost, Document, VbaAddinLoad};
 
+#[cfg(target_os = "linux")]
+pub mod windows_addin;
+
 #[cfg(windows)]
 pub use calc_com_host::Projection;
 #[cfg(not(target_arch = "wasm32"))]

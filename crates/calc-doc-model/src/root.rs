@@ -17,6 +17,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// The lineage the next root made by [`ModelRoot::new`] or [`ModelRoot::with_cells`] starts.
 static NEXT_LINEAGE: AtomicU64 = AtomicU64::new(1);
 
+static NEXT_EDITION: AtomicU64 = AtomicU64::new(1);
+
+fn new_edition() -> u64 {
+    NEXT_EDITION.fetch_add(1, Ordering::Relaxed)
+}
+
 fn new_lineage() -> u64 {
     NEXT_LINEAGE.fetch_add(1, Ordering::Relaxed)
 }
@@ -316,6 +322,8 @@ pub struct ModelRoot {
     view_part: Arc<crate::ViewPart>,
     definitions: Arc<Definitions>,
     lineage: u64,
+    /// Which edit made this root ([`ModelRoot::same_edition`]).
+    edition: u64,
 }
 
 impl PartialEq for ModelRoot {
@@ -343,6 +351,7 @@ impl ModelRoot {
             view_part: self.view_part.clone(),
             definitions: self.definitions.clone(),
             lineage: self.lineage,
+            edition: self.edition,
         })
     }
 
@@ -361,6 +370,7 @@ impl ModelRoot {
                     .with_macro_enabled(macro_enabled),
             ),
             lineage: self.lineage,
+            edition: self.edition,
         })
     }
 
@@ -485,6 +495,7 @@ impl ModelRoot {
             view_part: self.view_part.clone(),
             definitions: self.definitions.clone(),
             lineage: self.lineage,
+            edition: self.edition,
         }))
     }
 
@@ -504,6 +515,7 @@ impl ModelRoot {
             view_part: Arc::default(),
             definitions: Arc::default(),
             lineage: new_lineage(),
+            edition: new_edition(),
         }))
     }
 
@@ -570,6 +582,7 @@ impl ModelRoot {
             view_part: Arc::default(),
             definitions: Arc::default(),
             lineage: new_lineage(),
+            edition: new_edition(),
         }))
     }
 
@@ -630,6 +643,17 @@ impl ModelRoot {
         self.lineage == other.lineage
     }
 
+    /// Whether `other` is this root, or this root pinned or with its file's name or its loaded parts filled
+    /// in. Two edits of one root give two roots of the same revision and lineage, but not of the same edition.
+    pub fn same_edition(&self, other: &ModelRoot) -> bool {
+        self.edition == other.edition
+    }
+
+    /// The number of this root's edition, for a holder that cannot keep the root ([`ModelRoot::same_edition`]).
+    pub fn edition(&self) -> u64 {
+        self.edition
+    }
+
     /// The next revision after this one, holding what `earlier` holds: its sheets, cells, layout
     /// and definitions, every page shared with it. This is how an edit no batch inverts (a
     /// structural edit, whose deletions drop cells and references) is undone: the revision before
@@ -660,6 +684,7 @@ impl ModelRoot {
                     .with_macro_enabled(self.definitions.macro_enabled()),
             ),
             lineage: earlier.lineage,
+            edition: new_edition(),
         }))
     }
 
@@ -689,6 +714,7 @@ impl ModelRoot {
             view_part: self.view_part.clone(),
             definitions: Arc::new(definitions),
             lineage: self.lineage,
+            edition: self.edition,
         }))
     }
 
@@ -1428,6 +1454,7 @@ impl ModelRoot {
             view_part,
             definitions,
             lineage: self.lineage,
+            edition: new_edition(),
         }))
     }
 
@@ -1493,6 +1520,7 @@ impl ModelRoot {
             view_part: parts.view_part,
             definitions: Arc::new(parts.definitions),
             lineage: self.lineage,
+            edition: new_edition(),
         })
     }
 

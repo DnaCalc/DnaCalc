@@ -542,17 +542,28 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
                 },
             ),
             _ => {
-                // These go on from the finished session and leave it changed.
-                let from = match session.take() {
+                // These go on from the finished session and leave it changed. What is out of date must still be so when a
+                // workbook under manual calculation is saved or a step taken back: the calculation at the end would hide
+                // what was lost.
+                let early = matches!(property, Property::Save | Property::Undo)
+                    && own_steps < case.steps.len();
+                let from = match session.take_if(|_| !early) {
                     Some(session) => Ok(session),
-                    None => guarded(|| run(case, Way::default())).map(|run| run.session),
+                    None => guarded(|| {
+                        let mut case = case.clone();
+                        case.steps
+                            .truncate(if early { own_steps } else { case.steps.len() });
+                        run(&case, Way::default())
+                    })
+                    .map(|run| run.session),
                 };
+                let states = &states[..if early { own_steps + 1 } else { states.len() }];
                 from.and_then(|from| {
                     guarded(AssertUnwindSafe(|| match property {
-                        Property::Save => checker.save(from, &states),
-                        Property::Undo => checker.undo(from, &states),
-                        Property::ThereAndBack => checker.there_and_back(from, &states),
-                        _ => checker.reentry(from, &states),
+                        Property::Save => checker.save(from, states),
+                        Property::Undo => checker.undo(from, states),
+                        Property::ThereAndBack => checker.there_and_back(from, states),
+                        _ => checker.reentry(from, states),
                     }))
                 })
             }
@@ -653,6 +664,8 @@ fn lost_value(before: &State, now: &State, then: &State) -> Option<String> {
             return Some(format!("{}!{} shows no value", sheet.name, cell_name(*at)));
         }
         if then.circular
+            // Under automatic calculation what was out of date is calculated.
+            || then.book.manual != now.book.manual
             // A sheet that only has its name back was there to be calculated.
             || before.book.sheets.len() >= now.book.sheets.len()
             || before
@@ -676,6 +689,82 @@ fn lost_value(before: &State, now: &State, then: &State) -> Option<String> {
                     sheet.name,
                     cell_name(*at)
                 ));
+            }
+        }
+    }
+    None
+}
+
+/// Steps that move cells, so that what a cell shows after them is another cell's, or write formulas that read the same in
+/// other words.
+fn moves_cells(step: &[Value]) -> bool {
+    let op = step.first().and_then(Value::as_str).unwrap_or_default();
+    [
+        "insert-",
+        "delete-",
+        "cut",
+        "sort",
+        "move-",
+        "table-",
+        "shift",
+        "copy-sheet",
+        "subtotal",
+        "rename-",
+        "name",
+    ]
+    .iter()
+    .any(|start| op.starts_with(start))
+}
+
+/// A cell that shows after an undo or redo what it showed neither just before that, in `before`, nor in `then`, the state
+/// it goes back to, and a constant that changed though the step in between did not write it: it is the same in `sides`, the
+/// states around the step when it was first taken. Holds under every calculation mode, where the values of `then` itself
+/// hold only until the next calculation.
+fn strange(
+    before: &State,
+    now: &State,
+    then: &State,
+    sides: [&State; 2],
+    values: bool,
+) -> Option<(&'static str, String)> {
+    fn sheet_of<'a>(state: &'a State, name: &str) -> Option<&'a crate::scenario::DnaSheet> {
+        state.book.sheets.iter().find(|sheet| sheet.name == name)
+    }
+    for sheet in &now.book.sheets {
+        let (Some(was), Some(old)) = (sheet_of(before, &sheet.name), sheet_of(then, &sheet.name))
+        else {
+            continue;
+        };
+        let sides = sides.map(|side| sheet_of(side, &sheet.name));
+        let places: std::collections::BTreeSet<_> =
+            sheet.cells.keys().chain(old.cells.keys()).collect();
+        for at in places {
+            let cells = [&sheet.cells, &was.cells, &old.cells].map(|cells| cells.get(at));
+            let shown = |cell: Option<&DnaCell>| cell.and_then(|cell| cell.value.clone());
+            let constant = |cell: Option<&DnaCell>| {
+                shown(cell.filter(|cell| cell.standing == Standing::Constant))
+            };
+            let [value, just, long] = cells.map(shown);
+            let place = format!("{}!{}", sheet.name, cell_name(*at));
+            if let [Some(one), Some(other)] = sides {
+                let (kept, next) = (constant(one.cells.get(at)), constant(other.cells.get(at)));
+                if kept.is_some() && kept == next && constant(cells[1]) != constant(cells[0]) {
+                    let detail = format!("{place} holds {value:?}, and {just:?} just before");
+                    return Some(("changes a constant of another step", detail));
+                }
+            }
+            // A formula that was another one just before shows what it did when it last stood there.
+            let formula = |cell: Option<&DnaCell>| cell.and_then(|cell| cell.formula.clone());
+            let same = formula(cells[0]) == formula(cells[1]);
+            // What it brings back can block a spill that a calculation since then made.
+            let blocked = value.as_deref() == Some(super::run::SPILL)
+                && cells[1].is_some_and(|cell| cell.spill.is_some())
+                || value.is_none() && cells[1].is_some_and(|cell| cell.anchor.is_some());
+            if values && value != long && !(same && value == just) && !blocked {
+                let detail = format!(
+                    "{place} shows {value:?}, {just:?} just before and {long:?} when it was last so"
+                );
+                return Some(("shows a value from elsewhere", detail));
             }
         }
     }
@@ -823,6 +912,18 @@ impl Checker<'_> {
             }
             let after = texts(&states[k]);
             let (step, facts) = (&self.case.steps[k - 1], &states[k - 1].facts);
+            // A table that would lose all its data rows keeps one, so other rows go than the step names.
+            if step[0] == "delete-rows"
+                && let (Some(first), Some(count)) = (step[2].as_u64(), step[3].as_u64())
+                && facts.tables.iter().any(|table| {
+                    let top = u64::from(table.area.first.0 + table.headers);
+                    let bottom = u64::from(table.area.last.0 - table.totals);
+                    first <= top && bottom < first + count
+                })
+            {
+                before = after;
+                continue;
+            }
             let mut fixed = facts.fixed.clone();
             // A formula entered in a table's column can become that of the whole column.
             if entered(step, &states[k - 1]).is_some_and(|cells| !cells.is_empty()) {
@@ -845,6 +946,13 @@ impl Checker<'_> {
     /// Takes the later steps within one macro, then undoes the macro. The first ones go before it, so that under manual
     /// calculation some values are out of date by then, and must come back so.
     fn whole_macro(&mut self, states: &[State]) -> Result<(), Failure> {
+        self.in_one_run(states, false)?;
+        self.in_one_run(states, true)
+    }
+
+    /// [`Self::whole_macro`] of a macro, or of an add-in's command, which an ordinary Undo takes back when it wrote cells
+    /// alone.
+    fn in_one_run(&mut self, states: &[State], addin: bool) -> Result<(), Failure> {
         let case = self.case;
         // A macro has no undo of its own, and a step that is refused would end it.
         let whole = |step: &Vec<Value>| step[0] != "undo" && step[0] != "redo";
@@ -872,12 +980,17 @@ impl Checker<'_> {
             for step in &case.steps[..split] {
                 let _ = take(session, step, &mut drive);
             }
-            session.with_macro_history("macro:fuzz".to_owned(), "Fuzz", |session| {
+            let run = |session: &mut HostSession| {
                 for step in &case.steps[split..ends] {
                     // Refused here as it was in the plain run, which judges it.
                     let _ = take(session, step, &mut drive);
                 }
-            });
+            };
+            if addin {
+                session.with_addin_history("Fuzz", run);
+            } else {
+                session.with_macro_history("macro:fuzz".to_owned(), "Fuzz", run);
+            }
             let mut seen = vec![state_of(session, drive, None)?];
             // What a macro did is not done again: Excel keeps no redo of it, and neither do we.
             if session.history_depth().0 > before.depth {
@@ -885,7 +998,9 @@ impl Checker<'_> {
                 let restore =
                     SkinIntent::RestoreMacroCheckpoint(entry.ok_or("no entry of the macro")?.id);
                 let mut drive = Drive::default();
-                crate::scenario::send(session, restore, &mut drive)?;
+                if !addin || crate::scenario::send(session, SkinIntent::Undo, &mut drive).is_err() {
+                    crate::scenario::send(session, restore, &mut drive)?;
+                }
                 seen.push(state_of(session, drive, None)?);
             }
             Ok(seen)
@@ -1190,6 +1305,15 @@ impl Checker<'_> {
     fn save(&mut self, mut session: HostSession, states: &[State]) -> Result<(), String> {
         let last = states.last().expect("a state");
         let mut saved: Vec<u8> = Vec::new();
+        if last.book.manual {
+            // Otherwise the save calculates first, and the file holds other values than the cells show.
+            let mut drive = Drive::default();
+            crate::scenario::send(
+                &mut session,
+                SkinIntent::SetCalculateBeforeSave(false),
+                &mut drive,
+            )?;
+        }
         session
             .save(&SavePolicy::default(), &mut saved)
             .map_err(|error| format!("the save failed: {error}"))?;
@@ -1212,6 +1336,8 @@ impl Checker<'_> {
             };
             let except = Except {
                 uncalculated: !calculated,
+                // Under manual calculation the file holds what the cells show.
+                values: except.values && calculated,
                 ..except
             };
             if let Err(difference) = self.alike(last, &state, except) {
@@ -1227,13 +1353,24 @@ impl Checker<'_> {
     fn undo(&mut self, mut session: HostSession, states: &[State]) -> Result<(), String> {
         // The last state seen at each depth of the history; a later branch replaces an earlier one's.
         let mut at_depth: Vec<Option<usize>> = Vec::new();
+        // The step that made each depth.
+        let mut made: Vec<Option<usize>> = Vec::new();
         for (k, state) in states.iter().enumerate() {
             at_depth.resize(state.depth, None);
             at_depth.push(Some(k));
+            made.resize(state.depth + 1, None);
+            if k > 0 && states[k - 1].depth < state.depth {
+                made[state.depth] = Some(k);
+            }
         }
+        // What the workbook showed when it last stood there, an undo included.
+        let mut seen: Vec<Option<State>> = (at_depth.iter())
+            .map(|k| k.map(|k| states[k].clone()))
+            .collect();
         let top = states.last().expect("a state").depth;
         let built = states[0].depth;
         let mut before = states.last().expect("a state").clone();
+        let mut from = top;
         for (intent, depths) in [
             (SkinIntent::Undo, (built..top).rev().collect::<Vec<_>>()),
             (SkinIntent::Redo, (built + 1..=top).collect()),
@@ -1258,6 +1395,17 @@ impl Checker<'_> {
                 let Some(k) = at_depth.get(depth).copied().flatten() else {
                     continue;
                 };
+                if let Some((what, detail)) = &state.overrun {
+                    self.out.failures.push(Failure {
+                        property: Property::Undo,
+                        kind: format!("{word}: {what}"),
+                        detail: format!(
+                            "{word} to the state {}: {detail}",
+                            step_text(self.case, k)
+                        ),
+                    });
+                    return Ok(());
+                }
                 let same_precision = state.displayed_precision == states[k].displayed_precision;
                 if same_precision
                     && !state.unvalued()
@@ -1274,6 +1422,34 @@ impl Checker<'_> {
                     });
                     return Ok(());
                 }
+                // The step taken back or done again, and the state on its other side.
+                let taken = made.get(depth.max(from)).copied().flatten();
+                let then = seen[depth].as_ref().expect("seen with its place");
+                let circular = states.iter().any(|state| state.circular) || state.circular;
+                let judged = taken.filter(|k| {
+                    let step = &self.case.steps[*k - 1];
+                    !circular && !moves_cells(step) && step[0] != "undo" && step[0] != "redo"
+                });
+                if let Some(taken) = judged {
+                    let sides = [&states[taken - 1], &states[taken]];
+                    let values = !states
+                        .iter()
+                        .any(|state| state.unvalued() || state.valueless())
+                        && state.book.manual;
+                    if let Some((kind, detail)) = strange(&before, &state, then, sides, values) {
+                        self.out.failures.push(Failure {
+                            property: Property::Undo,
+                            kind: format!("{word} {kind}"),
+                            detail: format!(
+                                "{word} to the state {}: {detail}",
+                                step_text(self.case, k)
+                            ),
+                        });
+                        return Ok(());
+                    }
+                }
+                seen[depth] = Some(state.clone());
+                from = depth;
                 before = state.clone();
                 // Values are compared where both were calculated: the mode is no part of the history.
                 let values = state.book.manual || states[k].book.manual || !same_precision;

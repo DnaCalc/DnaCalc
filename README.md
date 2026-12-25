@@ -30,6 +30,8 @@ macros and add-ins. Parts of Excel are still missing or differ; the tracker list
 - **On Windows:** the desktop app is a preview.
 - **On the Mac:** not yet offered, and never run there. If you have a Mac, start with
   [docs/plan/MAC_PLAN.md](docs/plan/MAC_PLAN.md): what to install, how to build, what is missing, in which order.
+  Pull requests for the Mac and results of tests on a Mac are welcome, failures too:
+  [how to send them](docs/plan/MAC_PLAN.md#how-to-send-us-what-you-find).
 
 Macros and add-ins do not run until you allow them. You decide how much they may do with one setting,
 [macro security](docs/user/macros.md), and [which add-ins load](docs/user/add-ins.md) depends on the system. If you know Excel,

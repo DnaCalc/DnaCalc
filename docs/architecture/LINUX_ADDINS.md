@@ -3,6 +3,8 @@
 For someone, or an agent, who has an add-in for Excel or wants to write one. An `.xll` made for Windows doesn't load on
 Linux. The same source, built again, does: worksheet functions, functions that answer later, live data, commands, panes.
 Nothing here needs Windows, Excel or Wine.
+This is the portable way: what this page says works stays so. If you only want to try a Windows `.xll` made with Excel-DNA as it is, turn on
+[Windows compatibility](../user/add-ins.md#windows-compatibility), in DNA Calc after 0.2.0. That is best effort, and it changes from version to version.
 
 | You write in | You need | Example |
 |---|---|---|

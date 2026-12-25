@@ -1,21 +1,19 @@
 using System;
-using System.Runtime.InteropServices;
 using ExcelDna.Integration;
 using Microsoft.Office.Interop.Excel;
 using Range = Microsoft.Office.Interop.Excel.Range;
 
-public static class Probe
+public static class WindowsAddIn
 {
-    [ExcelFunction(Description = "Plain")] public static double ProbeAdd(double a, double b) => a + b;
+    [ExcelFunction(Description = "Adds")] public static double WinAdd(double a, double b) => a + b;
 
     // The way most Windows add-ins write a report.
-    [ExcelCommand(Name = "ProbeReport", MenuName = "Probe", MenuText = "Report")]
-    public static void ProbeReport()
+    [ExcelCommand(Name = "WinReport", MenuName = "Windows", MenuText = "Report")]
+    public static void WinReport()
     {
         Application app = (Application)ExcelDnaUtil.Application;
         Worksheet sheet = (Worksheet)app.ActiveSheet;
         Workbook book = app.ActiveWorkbook;
-        Range freed = sheet.Range["A1"]; Marshal.ReleaseComObject(freed);
         sheet.Range["A1"].Value2 = "Item";
         sheet.Range["B1"].Value2 = "Price";
         sheet.Cells[2, 1] = "Tea";
@@ -41,6 +39,19 @@ public static class Probe
         sheet.Activate();
         dynamic late = app;
         late.Range["D6"].Value = "late " + (string)late.ActiveSheet.Name;
-        Marshal.ReleaseComObject(second);
+    }
+
+    // Later changes on any sheet are written down in G1.
+    [ExcelCommand(Name = "WinListen")]
+    public static void WinListen()
+    {
+        Application app = (Application)ExcelDnaUtil.Application;
+        app.SheetChange += Changed;
+        ((Worksheet)app.ActiveSheet).Range["F9"].Value2 = 5.0;
+    }
+
+    static void Changed(object sheet, Range changed)
+    {
+        if (changed.Column != 7) ((Worksheet)sheet).Range["G1"].Value2 = "changed " + changed.Address[false, false];
     }
 }
