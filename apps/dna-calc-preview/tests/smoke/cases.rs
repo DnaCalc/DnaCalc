@@ -3350,8 +3350,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::WriteCast("Budget"),
             Action::UploadDownloadTo("Budget.xlsx", "open-file"),
-            Action::Wait(Check::Text("[data-dnacalc='close-workbook'] h2", "Close SalesNotebook.xlsx?")),
-            Action::Click("[data-command='file.replace-workbook']"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "Budget.xlsx")),
             Action::Click("[data-command='view.notebook']"),
             Action::Click("[data-command='notebook.new-function']"),
@@ -3374,8 +3372,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::WriteCast("SalesBlocked"),
             Action::UploadDownloadTo("SalesBlocked.xlsx", "open-file"),
-            Action::Wait(Check::Text("[data-dnacalc='close-workbook'] h2", "Close Budget.xlsx?")),
-            Action::Click("[data-command='file.replace-workbook']"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "SalesBlocked.xlsx")),
             Action::Click("[data-command='view.notebook']"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "4200")),
@@ -13364,8 +13360,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.save-as']", true)),
             Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("Merged (copy).xlsx", "open-file"),
-            Action::Wait(Check::Text("[data-dnacalc='close-workbook'] h2", "Close Merged.xlsx?")),
-            Action::Click("[data-command='file.replace-workbook']"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "Merged (copy).xlsx")),
             Action::Wait(Check::Text("[data-cell=A1]", "3")),
             Action::Wait(Check::Absent("[data-cell=C1]")),
@@ -17564,8 +17558,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.save-as']", true)),
             Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("PageSetup (copy).xlsx", "open-file"),
-            Action::Wait(Check::Text("[data-dnacalc='close-workbook'] h2", "Close PageSetup.xlsx?")),
-            Action::Click("[data-command='file.replace-workbook']"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "PageSetup (copy).xlsx")),
             Action::Wait(Check::Text("[data-cell=A1]", "3")),
             Action::Click("[data-cell=A1]"),
@@ -18806,8 +18798,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.save-as']", true)),
             Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("RowFit (copy).xlsx", "open-file"),
-            Action::Wait(Check::Text("[data-dnacalc='close-workbook'] h2", "Close RowFit.xlsx?")),
-            Action::Click("[data-command='file.replace-workbook']"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "RowFit (copy).xlsx")),
             Action::Wait(Check::Js("all wrapped lines fit and the next row follows", r#"(() => {
                 const cell = document.querySelector('[data-cell=B3]');
@@ -21537,7 +21527,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.save-as']", true)),
             Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("Book1 (copy).xlsx", "open-file"),
-            Action::Click("[data-command='file.replace-workbook']"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "Book1 (copy).xlsx")),
             Action::Wait(Check::Text("[data-cell=A3]", "3")),
             Action::Click("[data-command='view.notebook']"),
@@ -21884,8 +21873,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.save-as']", true)),
             Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("Book1 (copy).xlsx", "open-file"),
-            // A download leaves the open workbook unsaved.
-            Action::Click("[data-command='file.replace-workbook']"),
             Action::Wait(Check::Js("the copy is open", "__dnaProbe().stamp.model === 0")),
             Action::Click("[data-command='view.app']"),
             Action::Wait(Check::TextContains("[data-page-part=cell-2] output", "28")),
@@ -21924,7 +21911,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.save-as']", true)),
             Action::Click("[data-dnacalc=file-page] [data-command='file.save-as']"),
             Action::UploadDownloadTo("ClassicTable (copy).xlsx", "open-file"),
-            Action::Click("[data-command='file.replace-workbook']"),
             Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicTable (copy).xlsx")),
             Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
             Action::Wait(Check::Text("[data-cell=H5]", "18")),
@@ -23906,6 +23892,21 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-note=B2]", true)),
             Action::Click("[data-cell=A5]"),
             Action::Wait(Check::Rendered("[data-note=B2]", true)),
+            // The box goes where the mouse takes it, its handles change its size, and the arrow keys move it.
+            Action::Drag("[data-note-hold=B2]", "[data-cell=F12]"),
+            Action::Wait(Check::Js("the note stands around F12", "(() => { const at = (name => document.querySelector(name).getBoundingClientRect()); const [note, cell] = [at('[data-note=B2]'), at('[data-cell=F12]')]; window.noteWidth = note.width; return document.querySelector('[data-held]') !== null && Math.abs(note.x + note.width / 2 - cell.x - cell.width / 2) < 4 && Math.abs(note.y + note.height / 2 - cell.y - cell.height / 2) < 4; })()")),
+            Action::Drag("[data-note-handle='1,1']", "[data-cell=I17]"),
+            Action::Wait(Check::Js("the note is larger", "(() => { const at = (name => document.querySelector(name).getBoundingClientRect()); const [note, cell] = [at('[data-note=B2]'), at('[data-cell=I17]')]; window.noteLeft = note.x; return note.width > window.noteWidth + 60 && Math.abs(note.right - cell.x - cell.width / 2) < 4 && Math.abs(note.bottom - cell.y - cell.height / 2) < 4; })()")),
+            Action::Keys("[data-note-hold=B2]", "\u{e014}"),
+            Action::Wait(Check::Js("the note moved right", "Math.abs(document.querySelector('[data-note=B2]').getBoundingClientRect().x - window.noteLeft - 8) < 1.5")),
+            Action::Keys("[data-note-hold=B2]", "\u{e017}"),
+            Action::Wait(Check::Absent("[data-note]")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Rendered("[data-note=B2]", true)),
+            // It stays in sight when its cell is scrolled away.
+            Action::ScrollTo("grid", 120, 0),
+            Action::Wait(Check::Js("the note stands and its cell is above the window", "(() => { const at = (name => document.querySelector(name).getBoundingClientRect()); const note = at('[data-note=B2]'); const grid = at('[data-dnacalc=grid]'); const cell = document.querySelector('[data-cell=B2]')?.getBoundingClientRect(); return note.bottom > grid.y + 40 && (!cell || cell.bottom < grid.y + 24); })()")),
+            Action::ScrollTo("grid", 0, 0),
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
             Action::Wait(Check::Js("the one note is closed", "document.querySelector('[data-note=B2]') === null")),
@@ -27097,6 +27098,58 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    Case {
+        name: "File, New and Open put workbooks beside the others, Close goes back, and a reload brings every one back",
+        actions: &[
+            Action::Window(1600, 1000),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "first"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "first")),
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.new']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.new']"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book2")),
+            Action::Wait(Check::Text("[data-cell=A3]", "")),
+            Action::WritePlainSession("Beside.xlsx", "A1+A2"),
+            Action::UploadDownloadTo("Beside.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Beside.xlsx")),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "third"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "third")),
+            Action::Wait(Check::Js("a reload loses nothing", "dispatchEvent(new Event('beforeunload', { cancelable: true }))")),
+            Action::Ribbon("w", &["TabView.GroupWindow.WindowSwitchWindowsMenuExcel"]),
+            Action::Wait(Check::Js("the three workbooks are listed", "(() => { \
+                const entries = [...document.querySelectorAll('.dna-bar-menu[data-gallery=windows] [data-node]')]; \
+                if (entries.map(entry => entry.innerText.trim()).join() !== '1 Book1,2 Book2,3 Beside.xlsx') return false; \
+                entries[1].id = 'the-empty'; return true; })()")),
+            Action::Click("#the-empty"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book2")),
+            // It has no changes: it closes without a question.
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.close']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.close']"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Beside.xlsx")),
+            Action::Wait(Check::Text("[data-cell=A3]", "third")),
+            Action::Reload,
+            RECOVERY_WORKBOOK_READY,
+            Action::Wait(Check::Text("recovery-summary", "Unsaved edits recovered in 2 workbooks (2 committed changes, 0 held drafts)")),
+            Action::Click("[data-command='recovery.restore']"),
+            Action::Wait(Check::Text("recovery-outcome-text", "Restored 2 committed changes and 0 held drafts.")),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Beside.xlsx")),
+            Action::Wait(Check::Text("[data-cell=A3]", "third")),
+            Action::Click("[data-command='recovery.dismiss']"),
+            // This one has: Close asks, and the workbook before it comes back.
+            Action::Click("[data-command='file.page']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=file-page] [data-command='file.close']", true)),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.close']"),
+            Action::Wait(Check::Text("[data-dnacalc='close-workbook'] h2", "Close Beside.xlsx?")),
+            Action::Click("[data-command='file.replace-workbook']"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Book1")),
+        ],
+        checks: &[Check::Text("[data-cell=A3]", "first"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// Opens the Inspector panel from the view menu's Panels, unless it is open. Inspector is a panel only, so a
@@ -27109,7 +27162,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 701;
+const DIALOG_CASES: usize = 702;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31742,4 +31795,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("slicers", 698),
     dialog_single_case("switch-windows", 699),
     dialog_single_case("skin-on-canvases", 700),
+    dialog_single_case("workbooks-beside", 701),
 ];

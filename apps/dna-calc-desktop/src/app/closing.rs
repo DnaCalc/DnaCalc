@@ -8,6 +8,16 @@ use super::files::{ShownFile, TITLE};
 use crate::carrier::CloseStep;
 use calc_platform_desktop::dialogs::{self, Buttons, Pressed};
 
+/// What closing a window came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CloseAnswer {
+    Stays,
+    /// The window goes, and others stay open.
+    Closes,
+    /// It was the last one: the program ends.
+    Ends,
+}
+
 impl App {
     /// Whether the window may close (its `WM_CLOSE`): `false` keeps it open.
     pub(super) fn may_close(&self) -> bool {
@@ -17,13 +27,19 @@ impl App {
     /// `Application.Quit` (dc-4ov5z): with `DisplayAlerts` on, the same question as closing the window,
     /// whose Cancel keeps the program running; with it off, the changes are discarded unasked, as
     /// Excel's `Quit` does.
-    pub(super) fn may_quit(&self) -> bool {
-        self.request_close(calc_host::automation::HostRuntime::thread_default().display_alerts())
+    pub(super) fn quits_when_asked(&self) -> bool {
+        let runtime = calc_host::automation::HostRuntime::thread_default();
+        // A macro's request waits until the macro has ended.
+        let by_macro = if runtime.macro_waits() { None } else { runtime.take_quit() };
+        let by_program = super::com::quit_asked().then(|| runtime.display_alerts());
+        let Some(ask) = by_macro.or(by_program) else { return false };
+        self.quit_all(ask)
     }
 
-    fn request_close(&self, ask: bool) -> bool {
+    pub(super) fn request_close(&self, ask: bool) -> bool {
         let step = {
-            let Ok(mut carrier) = self.skin.try_borrow_mut() else { return false };
+            let window = self.window();
+            let Ok(mut carrier) = window.skin.try_borrow_mut() else { return false };
             carrier.request_close(ask, std::time::Instant::now())
         };
         match step {
@@ -35,8 +51,9 @@ impl App {
             // A second explicit Close after an unresponsive page must still
             // offer a way out. Never silently save a partially applied command.
             CloseStep::Unresponsive => {
+                let _others = self.asking();
                 let proceed = !ask || dialogs::message(
-                    self.frame,
+                    self.window().frame,
                     TITLE,
                     "Classic has not confirmed the last commands. Close without saving your changes?",
                     Buttons::YesNo,
@@ -48,22 +65,53 @@ impl App {
     }
 
     pub(super) fn finish_pending_close(&self) -> bool {
-        let ready = self.skin.borrow_mut().take_ready_close();
-        ready.is_some_and(|ask| self.closes(ask))
+        self.open_windows().into_iter().any(|window| {
+            let ready = window.skin.try_borrow_mut().ok().and_then(|mut carrier| carrier.take_ready_close());
+            let _for = self.serving(&window);
+            ready.is_some_and(|ask| self.closes(ask) && self.leave(&window) == CloseAnswer::Ends)
+        })
     }
 
     /// Raises `Workbook_BeforeClose`, whose Cancel keeps the workbook open, then (when `ask`) asks
     /// about a changed workbook, as Excel does in that order.
     pub(super) fn closes(&self, ask: bool) -> bool {
         if !self.confirm_close(ask) {
+            self.stops_quitting();
             return false;
         }
-        if let Some(session) = &self.journal
+        self.record_close(&self.window());
+        true
+    }
+
+    /// Nothing of this window's workbook is to be recovered.
+    pub(super) fn record_close(&self, window: &super::window::Window) {
+        if let Some(session) = &window.journal
             && let Err(why) = session.closed()
         {
             eprintln!("dna-calc-desktop: could not record the clean close: {why}");
         }
-        true
+    }
+
+    /// File, Close with several workbooks open: the one on show closes, after its `Workbook_BeforeClose` and the question
+    /// about its changes, and the one that was active before it comes on show.
+    pub(super) fn close_shown(&self) -> Result<(), String> {
+        if self.before_close_cancelled() == Some(true) {
+            self.post_primary_packets();
+            return Ok(());
+        }
+        let file = self.shown_file().ok_or_else(super::files::busy)?;
+        if !self.keeps_or_drops(&file, || self.save_shown(false)) {
+            return Ok(());
+        }
+        self.with_shown_host(|host| host.close_shown_workbook())
+            .ok_or_else(super::files::busy)?
+            .map_err(|why| match why {
+                calc_skin::Refusal::Invalid { reason } => reason,
+                why => format!("{why:?}"),
+            })?;
+        self.follow_shown_workbook();
+        self.post_primary_packets();
+        Ok(())
     }
 
     fn confirm_close(&self, ask: bool) -> bool {
@@ -75,8 +123,9 @@ impl App {
             return self.others_close(false);
         }
         let Some(file) = self.shown_file() else {
+            let _others = self.asking();
             return dialogs::message(
-                self.frame,
+                self.window().frame,
                 TITLE,
                 "DNA Calc is busy: a calculation or a macro is still running.\n\nClose without saving your changes?",
                 Buttons::YesNo,
@@ -86,9 +135,12 @@ impl App {
         self.keeps_or_drops(&file, || self.save_shown(false)) && self.others_close(true)
     }
 
-    /// Closes the workbooks that macros left open beside the one on show, which nobody sees in this window: each has its
-    /// `Workbook_BeforeClose`, and then (when `ask`) the question about its changes.
+    /// Closes the workbooks that are open beside the one on show, where they have no windows of their own: each has its `Workbook_BeforeClose`, and then (when
+    /// `ask`) the question about its changes.
     fn others_close(&self, ask: bool) -> bool {
+        if self.own_windows.is_some() {
+            return true;
+        }
         let others = self.with_shown_host(|host| host.other_files()).unwrap_or_default();
         others.into_iter().all(|(id, file)| {
             if self.with_shown_host(|host| host.before_other_closes(id)) == Some(true) {
@@ -109,8 +161,9 @@ impl App {
         if !file.unsaved {
             return true;
         }
+        let _others = self.asking();
         match dialogs::message(
-            self.frame,
+            self.window().frame,
             TITLE,
             &format!("Want to save your changes to '{}'?", file.title),
             Buttons::SaveDontSaveCancel,

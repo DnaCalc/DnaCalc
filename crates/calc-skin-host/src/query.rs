@@ -36,6 +36,9 @@ pub(crate) fn capabilities(state: &State) -> Capabilities {
     if matches!(profile.provision(Need::Clipboard), Provision::Native | Provision::Host) {
         supported.push(Capability::ExcelClipboardFormats);
     }
+    if state.shelf.knows_others() {
+        supported.push(Capability::WorkbooksBeside);
+    }
     Capabilities {
         read_only: state.read_only,
         supported,
@@ -952,7 +955,7 @@ fn cell_review(notes: &[&calc_host::ReviewNote], left: &mut usize) -> CellReview
 }
 
 /// The box of a note on the sheet; `None` for a comment, which has none.
-fn note_look(note: &calc_host::ReviewNote) -> Option<calc_skin::NoteLook> {
+pub(crate) fn note_look(note: &calc_host::ReviewNote) -> Option<calc_skin::NoteLook> {
     if note.source.as_ref().is_some_and(calc_host::ReviewSource::threaded) {
         return None;
     }
@@ -1666,7 +1669,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     calc_skin::TableTyping { grow: typing.grow, fill: typing.fill }
                 }),
                 macro_keys: state.runtime.shortcuts(),
-                edited: stamp.model != state.saved_at.model,
+                edited: state.own_entry().unsaved,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
                 macros: host.model().definitions().macro_enabled(),

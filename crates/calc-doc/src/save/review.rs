@@ -1210,7 +1210,13 @@ fn change_note_shapes(
             }
             let numbers = numbers.map(|number| number.to_string()).join(", ");
             let anchored = format!("<Anchor xmlns=\"{EXCEL}\">{numbers}</Anchor>").into_bytes();
+            let stands = |span: &(usize, usize)| {
+                let held = std::str::from_utf8(&source[span.0..span.1]).unwrap_or_default();
+                let held = held.split_once('>').and_then(|(_, rest)| rest.split_once('<')).map_or("", |(text, _)| text);
+                held.split(',').map(str::trim).eq(numbers.split(", "))
+            };
             match anchor {
+                Some(span) if stands(&span) => {}
                 Some(span) => replacements.push((span, anchored)),
                 None => replacements.push(((end, end), anchored)),
             }

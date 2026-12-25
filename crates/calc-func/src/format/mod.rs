@@ -2834,7 +2834,25 @@ pub(crate) fn text(
     {
         return literal_scientific(profile, if magnitude { value.abs() } else { value }, body);
     }
+    let own = sections.for_number(value).ok().and_then(|choice| choice.section);
+    if fraction_rejected(&sections, own, &code_profile) {
+        return Err(Failure::Value);
+    }
     render_text(&code_profile, system, value, code)
+}
+
+/// Whether a number section other than `own` holds a fraction Excel rejects as it reads the code, which makes TEXT
+/// #VALUE! whatever section the value takes (Excel 16.0.20729, 2026-12-25, a space grouping thousands:
+/// TEXT(2128.94,"[Red]???0."""";R 0 ???/???") is #VALUE! as "0 ???/???" is). The section is read without its
+/// condition, which no value is tested against here (r14 t3: TEXT("abc","[>5]0 0/0;@") and "[>5]# ?/?;0;@" are
+/// #VALUE! as "0 0/0;@" is; "[<0]?/?;0;@" is abc as "?/?" is).
+fn fraction_rejected(code: &code::Code, own: Option<usize>, profile: &FormatProfile) -> bool {
+    code.sections.iter().enumerate().any(|(index, section)| {
+        Some(index) != own
+            && section.kind == Some(code::Kind::Number)
+            && section.text.contains('/')
+            && render_text(profile, DateSystem::System1900, 0.0, &section.body) == Err(Failure::Value)
+    })
 }
 
 // Formula TEXT reads host punctuation in its code; cell_text supplies invariant tokens.
@@ -3082,18 +3100,9 @@ pub(crate) fn text_of_text(text: &str, code: &str, profile: &FormatProfile) -> R
     // number route rejects as it reads it rejects the text too. A date section is read whole by
     // the compiler, and a date it could not write is no fault of the code (Excel 16.0.20625, cfr2
     // 03-formatting-numbers-as-text: TEXT("abc","B2[$-040404]yyyy/mm/dd;@") is abc, while the
-    // Taiwan calendar writes no serial below 4384). The section is read without its condition,
-    // which no value is tested against here (r14 t3: TEXT("abc","[>5]0 0/0;@") and
-    // "[>5]# ?/?;0;@" are #VALUE! as "0 0/0;@" is; "[<0]?/?;0;@" is abc as "?/?" is).
-    let text_index = compiled.for_text();
-    for (index, section) in compiled.sections.iter().enumerate() {
-        if Some(index) != text_index
-            && section.kind == Some(code::Kind::Number)
-            && section.text.contains('/')
-            && render_text(&localized, DateSystem::System1900, 0.0, &section.body) == Err(Failure::Value)
-        {
-            return Err(Failure::Value);
-        }
+    // Taiwan calendar writes no serial below 4384).
+    if fraction_rejected(&compiled, compiled.for_text(), &localized) {
+        return Err(Failure::Value);
     }
     write_text(text, &compiled, &localized)
 }
@@ -3307,6 +3316,13 @@ mod tests {
             assert_eq!(t(2.5, code), Err(Failure::Value), "{code}");
         }
         assert_eq!(t(2.5, "0\" \"?/?"), Ok("2 1/2".to_owned()));
+        // A section the value does not take rejects the code too (Excel 16.0.20729, 2026-12-25).
+        assert_eq!(t(2128.94, "[Red]???0.\"\";R 0 ???/???"), Err(Failure::Value));
+        assert_eq!(t(40952.0, "0;0;0 ?/8"), Err(Failure::Value));
+        assert_eq!(t(9.0, "0;?/8"), Ok("9".to_owned()));
+        // Two fields of fractional seconds (Excel 16.0.20729, 2026-12-25).
+        assert_eq!(t(0.123456789, "ss.000 ss.00 ss.0"), Ok("46.667 46.66 46.6".to_owned()));
+        assert_eq!(t(0.99999999, "ss.0 ss.000"), Ok("59.9 59.999".to_owned()));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

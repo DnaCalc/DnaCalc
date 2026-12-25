@@ -19,7 +19,7 @@ use windows_sys::Win32::{
             AdjustWindowRectExForDpi, DPI_HOSTING_BEHAVIOR_MIXED, GetDpiForWindow,
             SetThreadDpiHostingBehavior,
         },
-        Input::KeyboardAndMouse::VK_ESCAPE,
+        Input::KeyboardAndMouse::{EnableWindow, VK_ESCAPE},
         WindowsAndMessaging::*,
     },
 };
@@ -307,6 +307,18 @@ impl Shell {
         unsafe { ShowWindow(self.root, SW_SHOWNOACTIVATE) };
     }
 
+    /// Puts this window a little below and beside `other`, as the next window of a program goes.
+    pub fn step_from(&self, other: usize) {
+        let mut place: RECT = unsafe { std::mem::zeroed() };
+        unsafe {
+            if GetWindowRect(other as HWND, &mut place) != 0 {
+                let step = 26 * GetDpiForWindow(self.root) as i32 / 96;
+                let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+                SetWindowPos(self.root, std::ptr::null_mut(), place.left + step, place.top + step, 0, 0, flags);
+            }
+        }
+    }
+
     /// Sizes the window chain to `width` by `height` client pixels and leaves it hidden: a page
     /// can load in it before anyone shows it ([`show_window`]), as a COM-started program's does.
     pub fn size(&self, width: i32, height: i32) {
@@ -363,6 +375,16 @@ pub fn set_window_title(hwnd: usize, title: &str) {
 /// Whether the window `hwnd` (a handle as [`Shell::hwnd`] gives it) shows.
 pub fn window_visible(hwnd: usize) -> bool {
     unsafe { IsWindowVisible(hwnd as HWND) != 0 }
+}
+
+/// Whether the window takes the mouse and the keyboard: not while a dialog of another window is open.
+pub fn enable_window(hwnd: usize, enabled: bool) {
+    unsafe { EnableWindow(hwnd as HWND, i32::from(enabled)) };
+}
+
+/// Whether the person works in the window `hwnd`: it is the one in the foreground.
+pub fn window_active(hwnd: usize) -> bool {
+    unsafe { GetForegroundWindow() == hwnd as HWND }
 }
 
 /// Shows (and brings forward) or hides the window `hwnd`, from a closure that cannot hold the shell.

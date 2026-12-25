@@ -170,6 +170,8 @@ is `hourly.log` beside it.
 - Culture and separators are recorded with each answer, and kept answers of other settings are left aside.
 - Excel takes the Windows region when it starts. A run names the culture it expects (`--culture`), and answers of
   a worker whose culture or separators differ from the first answer's are set aside, not counted as differences.
+- The separators in force are those of Excel's International list. The Excel updated on 25 December 2026 names a comma
+  for the thousands in `Application.ThousandsSeparator` and works with the space it lists.
 - Excel is asked through its documented interfaces only.
 - When our own code does not end a call within 60 seconds, the program shows the call and ends.
 

@@ -55,6 +55,10 @@ impl Formats {
                     at,
                 )
             });
+        // A file without a styles part: every cell is General.
+        if styles.cell_formats.is_empty() {
+            return Ok(AutoValue::R8(number));
+        }
         let format = styles
             .cell_formats
             .get(style as usize)

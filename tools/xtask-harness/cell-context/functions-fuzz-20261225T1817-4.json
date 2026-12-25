@@ -1,0 +1,5 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20261225T1817-4 0000":{"names":{},"sheets":[{"cells":{},"name":"D"}]},"fuzz-20261225T1817-4 0001":{"names":{},"sheets":[{"cells":{},"name":"D"}]},"fuzz-20261225T1817-4 0002":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=TEXT(0,\",,\")","function":"TEXT","id":"fuzz-20261225T1817-4 0000","layout":"fuzz-20261225T1817-4 0000","layout_sha":"97e961da76c297f480532420531d2940b548b9ceac933c0227555ac35141f6d6"},
+{"at":"D!AC1","formula":"=TEXT(0,\"0 ?/8\")","function":"TEXT","id":"fuzz-20261225T1817-4 0001","layout":"fuzz-20261225T1817-4 0001","layout_sha":"f9544c9abca8faa392d3ade2387a3acc84253d2a13766f43e26de1474049f111"},
+{"at":"D!AC1","formula":"=TEXT(1,\"0-0000/4,\")","function":"TEXT","id":"fuzz-20261225T1817-4 0002","layout":"fuzz-20261225T1817-4 0002","layout_sha":"ef43559786a08841c3a9bbc2ed1988d826b2e0df51419e3ca21e00f092ba0b33"}
+]}

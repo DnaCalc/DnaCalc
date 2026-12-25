@@ -252,7 +252,7 @@ fn an_installed_vsto_addin_connects_with_microsofts_runtime() {
     println!("  buttons {buttons:?}");
     // Its commands are somebody's own, so only the one named here is run.
     let press = std::env::var("VSTO_PRESS").unwrap_or_default();
-    for button in buttons.iter().flatten().filter(|button| button.label == press) {
+    for button in buttons.iter().flatten().filter(|button| !press.is_empty() && button.label == press) {
         let clicked = app.projection.click_ribbon(button.token);
         std::thread::sleep(std::time::Duration::from_millis(200));
         println!("  {press}: {clicked:?} {:?}", answers.take());

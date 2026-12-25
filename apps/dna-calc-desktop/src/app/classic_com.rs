@@ -17,7 +17,7 @@ impl App {
     }
 
     fn try_bind_classic_automation(&self) -> Result<(), String> {
-        let workbook = self.classic_workbook.get().ok_or("Classic's workbook is not open")?;
+        let workbook = self.window().workbook.get().ok_or("Classic's workbook is not open")?;
         let runtime = HostRuntime::thread_default();
         let session = runtime
             .session_of(workbook)
@@ -62,7 +62,7 @@ impl App {
     }
 
     fn try_switch_classic_automation(&self) -> Result<(), String> {
-        let workbook = self.classic_workbook.get().ok_or("Classic's workbook is not open")?;
+        let workbook = self.window().workbook.get().ok_or("Classic's workbook is not open")?;
         let runtime = HostRuntime::thread_default();
         let session = runtime.session_of(workbook).ok_or("the workbook has closed")?;
         let left = self.com.automation.borrow().workbook_identity().ok();
@@ -105,7 +105,7 @@ impl App {
     /// After each message of Classic's page: when it opened another file or renamed, added or
     /// removed a sheet, the object model and the COM registration follow.
     pub(super) fn sync_classic_automation(&self) {
-        let Some(workbook) = self.classic_workbook.get() else {
+        let Some(workbook) = self.window().workbook.get() else {
             return;
         };
         let Some(session) = HostRuntime::thread_default().session_of(workbook) else {
