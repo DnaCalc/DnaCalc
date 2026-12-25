@@ -10,6 +10,7 @@
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
 mod closing;
 mod files;
+mod macro_tools;
 mod manage_addins;
 mod window;
 mod windows;
@@ -250,14 +251,10 @@ struct App {
     settings: PathBuf,
     /// What the person chose for single workbooks.
     chosen_workbooks: Rc<crate::workbooks::ChosenWorkbooks>,
-    /// `--debug-vba`: debug the project of each workbook whose macros the person enabled.
-    debug_vba: bool,
+    /// `--debug-vba`, or the page's command: debug the project of each workbook whose macros the person enabled.
+    debug_vba: Cell<bool>,
     /// Classic's workbook under the VBA debugger (dc-21icn), and the workbook last tried, so a
     /// refusal is reported once.
-    /// `--edit-macros`: the shown workbook's macros in a code editor.
-    edit_macros: bool,
-    macro_editing: RefCell<Option<crate::macro_editing::MacroEditing>>,
-    macro_edit_tried: Cell<Option<calc_skin::WorkbookId>>,
     vba_debugging: RefCell<Option<crate::vba_debug::VbaDebugging>>,
     vba_debug_tried: Cell<Option<calc_skin::WorkbookId>>,
     /// The page's messages that arrived while VBA was stopped and wait for the stopped call to return,
@@ -296,9 +293,12 @@ fn read_open_file(
 /// calculation, external COM calls are turned down meanwhile (RPC_E_CALL_REJECTED), as Excel
 /// rejects them there (dba1's VBE answers D1 a; dc-kimh9); stopped in a macro or event run they
 /// are served, as in Excel.
-fn vba_pump() -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
+fn vba_pump(window: std::rc::Weak<Window>) -> Box<dyn FnMut(crate::vba_debug::Stopped)> {
     let mut told = false;
     Box::new(move |stopped| {
+        if let Some(window) = window.upgrade() {
+            window.show_macro_stop(true);
+        }
         let refusing = com::refuse_calls(stopped, &mut told);
         calc_platform_desktop::pump_window_messages();
         drop(refusing);
@@ -599,53 +599,6 @@ impl App {
         }
     }
 
-    /// With `--edit-macros`: the shown workbook's macros go to a folder for a code editor, and the
-    /// editor's edits come into the workbook. Another file opened in the page ends the editing.
-    fn sync_macro_editing(&self) {
-        let shown = self.window();
-        let (Ok(mut editing), Ok(carrier)) = (self.macro_editing.try_borrow_mut(), shown.skin.try_borrow()) else {
-            return;
-        };
-        let Some(window) = carrier.primary().map(|wire| wire.host()) else {
-            *editing = None;
-            return;
-        };
-        if let Some(current) = editing.as_mut() {
-            if !current.edits(window) {
-                *editing = None;
-            } else {
-                match current.tick(window) {
-                    Ok(crate::macro_editing::Taken::Nothing) => {}
-                    Ok(crate::macro_editing::Taken::Edits) => {
-                        // The debugger holds the code from before: it starts again on the new code.
-                        if let Ok(mut debugging) = self.vba_debugging.try_borrow_mut()
-                            && debugging.take().is_some()
-                        {
-                            if let Err(why) = window.end_vba_debugging() {
-                                eprintln!("dna-calc-desktop: the macros still run as they were: {why}");
-                            }
-                            self.vba_debug_tried.set(None);
-                        }
-                    }
-                    Err(why) => eprintln!("dna-calc-desktop: an edit of the macros is not in the workbook: {why}"),
-                }
-            }
-        }
-        let Some(workbook) = window.workbook_id() else {
-            return;
-        };
-        if editing.is_some() || !self.edit_macros || self.macro_edit_tried.replace(Some(workbook)) == Some(workbook) {
-            return;
-        }
-        match crate::macro_editing::MacroEditing::start(window, crate::macro_editing::service_program().as_deref()) {
-            Ok(started) => {
-                eprintln!("dna-calc-desktop: the workbook's macros, for a code editor: {}", started.project().display());
-                *editing = Some(started);
-            }
-            Err(why) => eprintln!("dna-calc-desktop: --edit-macros: {why}"),
-        }
-    }
-
     /// After a call into Classic's workbook returned: the edits the IDE made go into the workbook's
     /// VBA project; another file opened in the page ends debugging (its agent goes); with
     /// `--debug-vba`, a workbook whose macros run starts it.
@@ -663,7 +616,7 @@ impl App {
             match current.settle(window) {
                 Ok(false) => {}
                 Ok(true) => {
-                    if let Ok(mut editing) = self.macro_editing.try_borrow_mut()
+                    if let Ok(mut editing) = shown.macros.editing.try_borrow_mut()
                         && let Some(editing) = editing.as_mut()
                         && let Err(why) = editing.show(window)
                     {
@@ -680,7 +633,7 @@ impl App {
             return;
         };
         if debugging.is_some()
-            || !self.debug_vba
+            || !self.debug_vba.get()
             || !window.file_macros_enabled()
             || self.vba_debug_tried.replace(Some(workbook)) == Some(workbook)
         {
@@ -688,7 +641,7 @@ impl App {
         }
         // Requests reach the agent on the 8 ms tick (`tick` calls `idle`), so the waker has
         // nothing to post.
-        match crate::vba_debug::VbaDebugging::start(window, std::sync::Arc::new(|| {}), vba_pump()) {
+        match crate::vba_debug::VbaDebugging::start(window, std::sync::Arc::new(|| {}), vba_pump(Rc::downgrade(&shown))) {
             Ok(started) => {
                 eprintln!(
                     "dna-calc-desktop: Debug VBA: attach an IDE to process {} ({})",
@@ -875,6 +828,9 @@ impl App {
             && let Some(debugging) = debugging.as_ref()
         {
             debugging.idle();
+        }
+        for window in self.open_windows() {
+            window.show_macro_stop(false);
         }
         self.tick_server();
         self.sync_macro_editing();
@@ -1133,10 +1089,7 @@ Open the download page now?"
         macro_policy: Cell::new(macro_policy),
         chosen_workbooks: Rc::new(crate::workbooks::ChosenWorkbooks::read(&settings, o.windows_compatibility)),
         settings,
-        debug_vba: o.debug_vba,
-        edit_macros: o.edit_macros,
-        macro_editing: RefCell::new(None),
-        macro_edit_tried: Cell::new(None),
+        debug_vba: Cell::new(o.debug_vba),
         vba_debugging: RefCell::new(None),
         vba_debug_tried: Cell::new(None),
         break_held: RefCell::default(),
