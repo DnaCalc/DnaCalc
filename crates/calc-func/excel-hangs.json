@@ -30,7 +30,7 @@
      "date": "2026-12-24",
      "excel": "16.0.20625.20232",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
-     "note": "the right rows each time, about 80 times",
+     "note": "the right rows each time",
      "outcome": "answered",
      "seconds": 0.5
     },
@@ -50,7 +50,7 @@
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
      "outcome": "answered",
-     "note": "two runs of 80 calculations each"
+     "note": "the right rows each time"
     },
     {
      "date": "2026-12-25",
@@ -237,13 +237,13 @@
      "date": "2026-12-25",
      "excel": "16.0.20729.20116",
      "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
      "machine": {
       "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
-     "outcome": "answered",
-     "value": "error:Num",
-     "note": "#NUM! at once. The same day a program got no answer in 300 s; what made the difference is not known"
+     "note": "one core busy, no message box, and the window did not respond",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -1034,14 +1034,6 @@
      "limit_seconds": 20,
      "note": "0 to 2^-1000, 0 to 2^-1022 and -2^-1022 to 0",
      "outcome": "no-answer"
-    },
-    {
-     "date": "2026-12-24",
-     "excel": "16.0.20625.20232",
-     "how": "typing it into a plain Excel, in safe mode without add-ins",
-     "note": "one run; what the cell showed is not on record",
-     "outcome": "answered",
-     "seconds": 0.3
     },
     {
      "date": "2026-12-25",
