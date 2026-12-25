@@ -9,7 +9,19 @@ DNA Calc for Linux, which follows the theme and the tiles of an Omarchy desktop.
   dnacalc --help           reads, changes and recalculates workbooks from a script
 
 Settings are kept in ~/.config/dnacalc and the window's own data in ~/.local/share/dnacalc/webview.
-Macros start off; choose their level under Macros in the program.
+
+A workbook's VBA macros do not run until you allow them. The setting is called macro security and has
+three levels: Off, where no macro runs and where you start; Guarded, where macros can change the
+workbook but cannot reach your files or other programs; and Unguarded, where they can do anything
+you can. Choose it in the program under View, Macros. https://dnacalc.com/help/macros/
+
+Add-ins written in VBA (.xlam) and Office Add-ins (a zip, or manifest.xml beside its files) load as
+they are: press Alt+Q, type add-ins, press Enter. An .xll file or a COM add-in is a Windows program
+and does not load here, but the source of an .xll add-in can often be built again for Linux.
+https://dnacalc.com/help/add-ins/
+
+In /usr/share/dna-calc: first-addin, an add-in to try and change, and agent-skill, which tells a
+coding agent how to work on workbooks with dnacalc.
 
 DNA Calc is independent software. It is not made, endorsed or supported by Omarchy or its foundation.
 The file copyright is the MIT licence of DNA Calc. THIRD-PARTY-NOTICES.txt lists the notices of ported code and
