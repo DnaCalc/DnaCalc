@@ -175,6 +175,8 @@ pub(crate) fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<Dr
         ShapeKind::Connector => ("connector", "line", true),
         ShapeKind::Group => ("group", "", false),
         ShapeKind::Picture => ("picture", "rect", false),
+        // Its buttons are drawn from what it shows (`DrawingObject::slicer`).
+        ShapeKind::Slicer => return None,
     };
     let mut geometry = shape.geometry.as_deref().unwrap_or(default_geometry);
     // A custom geometry, or a preset the model's own paths do not draw, from its ECMA-376 definition (a picture

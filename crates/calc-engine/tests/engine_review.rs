@@ -158,6 +158,7 @@ fn table(id: u32, name: &str, area: GridArea, columns: &[&str]) -> Table {
         axis_opaque: false,
         column_formats: vec![],
         column_ids: vec![],
+        last_column_id: 0,
         source: None,
         totals_formulas: vec![],
         sorted: vec![],

@@ -16,6 +16,7 @@ pub(super) use super::object_drag::Drawn;
 use super::form_controls::{self, Bars};
 use super::live_controls::{self, Controls, Face};
 use super::object_drag::{self, Grip, HANDLES, Placed};
+use super::slicers;
 
 pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), String> {
     if !matches!(session.mode(), InputMode::Ready | InputMode::Object) {
@@ -177,6 +178,8 @@ enum Visual {
     Shape { drawn: Box<calc_skin::DrawnShape>, images: BTreeMap<u32, String> },
     /// An ActiveX control that works.
     Live(Box<calc_skin::LiveControl>),
+    /// A slicer: its frame, under the buttons ([`slicers::buttons`]).
+    Slicer(Box<calc_skin::SlicerObject>),
 }
 
 impl Visual {
@@ -325,6 +328,16 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
                 description: shape.description.filter(|text| !text.is_empty()).unwrap_or_else(|| shape.name.clone()),
                 title: shape.name,
                 visual: Visual::Live(control),
+                runs: None,
+            }));
+        }
+        if let Some(slicer) = shape.slicer {
+            return Some((shape.layer, PaintedObject {
+                source: SourceRef::Object { sheet, name: shape.name.clone() },
+                bounds: shape.frame?,
+                description: shape.description.filter(|text| !text.is_empty()).unwrap_or_else(|| shape.name.clone()),
+                title: shape.name,
+                visual: Visual::Slicer(slicer),
                 runs: None,
             }));
         }
@@ -571,13 +584,17 @@ pub(super) fn layer(
                 let (left, top) = (placed.x - column.origin, placed.y - row.origin);
                 let (width, height) = (placed.width, placed.height);
                 // What a drag makes of it, in this pane. An object that is turned moves and keeps its size.
-                let movable = control.is_none();
+                let slicer = match &object.visual {
+                    Visual::Slicer(slicer) => Some(&**slicer),
+                    _ => None,
+                };
+                let movable = control.is_none() && slicer.is_none_or(|slicer| !slicer.locked);
                 let locked = picture.is_some();
                 let whole = *placed;
                 let dragged_name = name.clone();
                 let dragged = move || movable.then(|| object_drag::shown(session, sheet, &dragged_name, whole)).flatten()
                     .map(|rect| calc_skin::ObjectRect { x: rect.x - column.origin, y: rect.y - row.origin, ..rect });
-                let (across, down, outlined) = (dragged.clone(), dragged.clone(), dragged);
+                let (across, down, dragged_place, outlined) = (dragged.clone(), dragged.clone(), dragged.clone(), dragged);
                 let handles = (movable && primary && object.visual.degrees() == 0.0).then(|| {
                     let held = name.clone();
                     let chosen = move || session.selection().is_some_and(|selection| selection.target.object_names()
@@ -616,6 +633,10 @@ pub(super) fn layer(
                         view! { <span use:styled=markup/> }.into_any()
                     }
                     Visual::Live(_) => return None,
+                    Visual::Slicer(slicer) => {
+                        let markup = slicers::markup(slicer, layout.scale, false);
+                        view! { <span aria-hidden="true" class="dna-control-face" use:styled=markup/> }.into_any()
+                    }
                     Visual::Control(c) => {
                         let markup = control_face(c, width, height, layout.scale);
                         let pressed = c.clone();
@@ -640,10 +661,17 @@ pub(super) fn layer(
                         move || if let Some(grid) = focus.get_untracked() { let _ = grid.focus(); },
                     )
                 });
+                let buttons = slicer.map(|slicer| {
+                    let (moved, menu_target) = (dragged_place, object.source.clone());
+                    slicers::buttons(session, sheet, &name, slicer, layout.scale, move || moved().map_or([left, top, width, height], |rect| {
+                        if rect.width == width && rect.height == height { [rect.x, rect.y, width, height] } else { [left, top, width, height] }
+                    }), move |event| super::object_menu::on_context(session, &menu_target, event))
+                });
                 let marked = checkbox.or(option).is_some();
                 let class = [
                     Some("dna-sheet-object"), picture.map(|_| "dna-sheet-picture"), checkbox.map(|_| "dna-sheet-checkbox"),
                     shape.then_some("dna-sheet-shape"), runs.map(|_| "dna-sheet-runs"), control.map(|_| "dna-sheet-control"),
+                    slicer.map(|_| "dna-sheet-slicer"),
                 ].into_iter().flatten().collect::<Vec<_>>().join(" ");
                 Some(view! {
                     // No more than 26 attributes and listeners: leptos panics while it draws one more.
@@ -652,7 +680,7 @@ pub(super) fn layer(
                         data-worksheet-shape=shape.then_some(name.clone())
                         data-worksheet-picture=picture.is_some().then_some(name.clone())
                         data-worksheet-control=control.is_some().then_some(name.clone()) title=title
-                        aria-label=(shape || control.is_some()).then(|| object.description.clone())
+                        aria-label=(shape || control.is_some() || slicer.is_some()).then(|| object.description.clone())
                         aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")
                         role=checkbox.map(|_| "checkbox").or(option.map(|_| "radio"))
                         aria-checked=checkbox.or(option).map(|c| (c.checked == "Checked").to_string())
@@ -710,6 +738,7 @@ pub(super) fn layer(
                     })}
                     {handles}
                     {choices}
+                    {buttons}
                 }.into_any())
             }).collect();
             if fragments.is_empty() {
@@ -749,7 +778,11 @@ pub(super) fn target_kinds(objects: &WorksheetObjects, names: &[String]) -> Vec<
             kinds.insert("control");
         }
         for drawing in objects.drawings.iter().filter(|drawing| &drawing.name == name && !controls.contains(&drawing.id)) {
-            kinds.insert(if drawing.kind == DrawingKind::Picture { "picture" } else { "shape" });
+            kinds.insert(match drawing.kind {
+                DrawingKind::Picture => "picture",
+                DrawingKind::Slicer => "slicer",
+                _ => "shape",
+            });
         }
     }
     kinds.into_iter().map(str::to_owned).collect()

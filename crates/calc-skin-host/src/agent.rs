@@ -54,6 +54,17 @@ impl Chat {
         }
     }
 
+    /// The conversation about the workbook that comes on show, or a new one; answers the one about the workbook that
+    /// leaves. The door shuts: it was opened for that workbook.
+    pub(crate) fn change_workbook(&mut self, held: Option<Self>) -> Self {
+        let mut now = held.unwrap_or_default();
+        now.carrier = self.carrier.take();
+        now.last = now.last.max(self.last);
+        now.given = now.last;
+        (now.address, now.agent, now.listening) = (None, None, false);
+        std::mem::replace(self, now)
+    }
+
     /// Another workbook is here now: nothing said about the last one stands, and its agent is outside.
     pub(crate) fn replace_workbook(&mut self) {
         *self = Self { carrier: self.carrier.take(), last: self.last, ..Self::default() };

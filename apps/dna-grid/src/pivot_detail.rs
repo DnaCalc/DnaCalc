@@ -126,11 +126,11 @@ fn widths(grid: &HtmlElement, digit: f64, columns: &PivotDetailColumns) -> Optio
     }).collect())
 }
 
-/// A column's width in pixels: the header with its filter button (19 pixels) or the longest text, and not narrower
+/// A column's width in pixels: the header with the room AutoFit leaves for its filter button (16 pixels) or the longest text, and not narrower
 /// than an ordinary column. With rows below, Excel makes the header's part one pixel wider
 /// (docs/research/show-details-2026-12-23).
 fn column(header: f64, rows: f64, empty: bool) -> f64 {
-    let header = (header.ceil() + 19.).max(64.);
+    let header = (header.ceil() + 16.).max(64.);
     if empty { header } else { (header + 1.).max(rows.ceil()) }
 }
 
@@ -141,9 +141,10 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_b4k8c_a_column_leaves_room_for_the_filter_button() {
-        // Excel 16.0.20625: "Region" takes 47 pixels; a date 73; an ordinary column is 64.
-        assert_eq!(column(47., 31., false), 67.);
-        assert_eq!(column(47., 0., true), 66.);
+        // Excel 16.0.20625: "Quarter" takes 54 pixels and "Amount" 55; a date 73; an ordinary column is 64.
+        assert_eq!(column(54., 31., false), 71.);
+        assert_eq!(column(55., 31., false), 72.);
+        assert_eq!(column(54., 0., true), 70.);
         assert_eq!(column(31., 73., false), 73.);
         assert_eq!(column(31., 20., false), 65.);
         assert_eq!(column(31., 0., true), 64.);

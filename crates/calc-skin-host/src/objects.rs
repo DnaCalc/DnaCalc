@@ -259,6 +259,7 @@ fn drawing(
         ShapeKind::Picture => DrawingKind::Picture,
         ShapeKind::Connector => DrawingKind::Connector,
         ShapeKind::Group => DrawingKind::Group,
+        ShapeKind::Slicer => DrawingKind::Slicer,
     };
     let picture = shape
         .media
@@ -290,6 +291,7 @@ fn drawing(
         layer: 0,
         has_macro: shape.macro_name.is_some(),
         control: None,
+        slicer: shape.slicer.as_deref().map(|slicer| crate::slicers::object(host, slicer, meter)).transpose()?.map(Box::new),
     })
 }
 

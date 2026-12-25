@@ -15,7 +15,7 @@ pub fn selected_table(session: Session) -> Option<TableFacts> {
 }
 
 /// The active cell's table is what the dialog is about.
-fn target(session: Session) -> Result<Target, String> {
+pub(super) fn target(session: Session) -> Result<Target, String> {
     let table = selected_table(session).ok_or("Select a cell of a table.")?;
     let mut target = Target::selection(session)?;
     target.areas = vec![table.area];

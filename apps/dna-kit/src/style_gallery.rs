@@ -1,5 +1,5 @@
-//! The galleries of a ribbon whose entries the workbook gives: Format as Table, PivotTable Styles, Cell Styles, Sparkline Style, Use in Formula and
-//! Circular References. A gallery is a menu with an entry of the gallery's command; while it is open, the workbook's styles or names stand in that entry's place.
+//! The galleries of a ribbon whose entries the workbook gives: Format as Table, PivotTable Styles, Cell Styles, Sparkline Style, Use in Formula,
+//! Circular References and Switch Windows. A gallery is a menu with an entry of the gallery's command; while it is open, the workbook's styles or names stand in that entry's place.
 
 use calc_skin::{StyleChoices, StyleSample};
 use dna_skin_runtime::nodes::{CommandNode, NodeKind};
@@ -13,6 +13,7 @@ pub(crate) enum Gallery {
     Sparklines,
     Names,
     Circular,
+    Windows,
 }
 
 /// Before the picture of a style in a node's icon, which is its samples.
@@ -34,6 +35,7 @@ impl Gallery {
             "grid.sparkline-style" => Some(Self::Sparklines),
             crate::dialogs::paste_name::USE => Some(Self::Names),
             crate::circular::GO => Some(Self::Circular),
+            crate::windows::SWITCH => Some(Self::Windows),
             _ => None,
         }
     }
@@ -46,6 +48,7 @@ impl Gallery {
             Self::Sparklines => "sparklines",
             Self::Names => "names",
             Self::Circular => "circular-references",
+            Self::Windows => "windows",
         }
     }
 }
@@ -71,7 +74,10 @@ pub(crate) fn with_styles(tree: &[CommandNode], gallery: Gallery, styles: &Style
                 }
                 let mark = if styles.chosen.as_ref() == Some(&style.name) { CHOSEN } else { SAMPLES };
                 entries.push(CommandNode {
-                    icon: serde_json::to_string(&style.samples).ok().filter(|_| !style.samples.is_empty()).map(|samples| format!("{mark}{samples}")),
+                    icon: match style.samples.is_empty() {
+                        true => (mark == CHOSEN).then(|| CHOSEN.to_owned()),
+                        false => serde_json::to_string(&style.samples).ok().map(|samples| format!("{mark}{samples}")),
+                    },
                     command: command.clone(),
                     args: Value::String(style.name.clone()),
                     ..CommandNode::of(&format!("{}.style.{}", node.id, style.name), NodeKind::Button, &style.label)
@@ -99,6 +105,7 @@ pub(crate) const TABLE: (f64, f64) = (43.0, 30.0);
 /// A style's picture as an SVG file: a small table, a line with its points, or the name of a cell style in its own look.
 pub(crate) fn picture(node: &CommandNode) -> Option<(&'static str, String)> {
     let icon = node.icon.as_deref()?;
+    // An entry without samples is only marked as the one that is there now.
     let samples: Vec<StyleSample> = serde_json::from_str(icon.strip_prefix(CHOSEN).or_else(|| icon.strip_prefix(SAMPLES))?).ok()?;
     let file = |inside: String| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="70" viewBox="0 0 50 35" shape-rendering="crispEdges">{inside}</svg>"#);
     let paper = r##"<rect width="50" height="35" fill="#ffffff"/>"##;

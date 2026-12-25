@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "bc6445050f36ea56",
+      "revision": "9b3fdf59b6deb797",
       "tabs": [
         {
           "command": "file.page",
@@ -3455,16 +3455,13 @@
             },
             {
               "captioned": true,
+              "command": "classic.insert-slicer",
               "icon": "slicer",
               "id": "TabInsert.GroupSlicerInsert.SlicerInsert",
               "keytip": "S F",
               "kind": "button",
               "label": "Slicer...",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "captioned": true,
@@ -6913,6 +6910,24 @@
                 "owner": "dc-sei2d",
                 "reason": "No command is bound to it yet"
               }
+            },
+            {
+              "captioned": true,
+              "children": [
+                {
+                  "args": "",
+                  "command": "shell.switch-window",
+                  "id": "TabView.GroupWindow.WindowSwitchWindowsMenuExcel.Workbook",
+                  "kind": "button",
+                  "label": "This workbook"
+                }
+              ],
+              "icon": "windows-switch",
+              "id": "TabView.GroupWindow.WindowSwitchWindowsMenuExcel",
+              "keytip": "W",
+              "kind": "menu",
+              "label": "Switch Windows",
+              "line": "tall"
             },
             {
               "id": "TabView.GroupMacros",

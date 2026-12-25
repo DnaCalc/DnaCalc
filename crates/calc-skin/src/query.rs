@@ -245,6 +245,9 @@ query!(
     /// The cells that have a comment or a note.
     AllReviewedCells {} => crate::ReviewedCells, |_: &AllReviewedCells| WorkbookQuery::ReviewedCells);
 query!(
+    /// The open workbooks that this window can show.
+    OpenWorkbooksOf {} => crate::OpenWorkbooks, |_: &OpenWorkbooksOf| WorkbookQuery::OpenWorkbooks);
+query!(
     /// The cells that Watch Window follows.
     WatchedCellsOf {} => crate::WatchedCells, |_: &WatchedCellsOf| WorkbookQuery::WatchedCells);
 query!(
