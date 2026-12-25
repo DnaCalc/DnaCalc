@@ -332,7 +332,7 @@ impl FormulaWriter {
             .sheet_names
             .iter()
             .position(|name| name == sheet)?;
-        encode::encode(text, &self.shared.context(Some(u32::try_from(tab).ok()?)))
+        encode::encode(text, &self.shared.context(Some(u32::try_from(tab).ok()?)), encode::Form::Cell)
     }
 
     /// The tokens of `text` as one call of a user function ([`encode::encode_user_call`]) in a

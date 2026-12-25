@@ -4,7 +4,6 @@ use calc_addin_host::Document;
 use calc_doc::{SaveFormat, SavePolicy, SourceModule, SourceModuleKind, SpreadsheetFormat};
 use calc_host::value::CellKey;
 use calc_host::{HostSession, MemorySource, ProjectedValue, ProjectionRequest, SkinIntent};
-use calc_skin::AddinList;
 use calc_skin_host::SkinHost;
 use std::sync::Arc;
 
@@ -311,7 +310,7 @@ fn a_marked_file_and_one_that_ended_the_program_wait_for_the_person() {
     program.browse(&file, MacroSecurity::Off);
     let held = program.only();
     assert_eq!(held.state, AddinState::Held);
-    assert!(held.approval.unwrap().contains("Mark of the Web"));
+    assert!(held.approval.unwrap().contains("coming from the internet"));
     program.ask(AddinCommand::Load { id: held.id.clone(), approved: true }, MacroSecurity::Off).unwrap();
     assert_eq!(program.only().state, AddinState::Loaded);
     drop(program);
@@ -661,6 +660,8 @@ struct RibbonPage<'a> {
     pages: std::cell::Cell<usize>,
     /// Those that are open, with their titles.
     panes: RefCell<BTreeMap<calc_skin::SurfaceId, (u64, u64, String)>>,
+    /// What the add-ins gave the panes since the test last looked.
+    posted: RefCell<Vec<String>>,
 }
 
 #[cfg(unix)]
@@ -672,7 +673,7 @@ impl<'a> RibbonPage<'a> {
         program.host.offer_addins(program.addins().desk.clone());
         let page = program.host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
         page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
-        Self { program, page, shown: RefCell::default(), pages: std::cell::Cell::new(0), panes: RefCell::default() }
+        Self { program, page, shown: RefCell::default(), pages: std::cell::Cell::new(0), panes: RefCell::default(), posted: RefCell::default() }
     }
 
     /// Let the program go on for a turn of the window's timer.
@@ -698,6 +699,7 @@ impl<'a> RibbonPage<'a> {
                     shown.remove(&id);
                     self.panes.borrow_mut().remove(&id);
                 }
+                Message::Surface(SurfaceMessage::Posted { text, .. }) => self.posted.borrow_mut().push(text),
                 _ => {}
             }
         }
@@ -789,7 +791,8 @@ fn a_recompiled_excel_dna_add_in_has_its_ribbon() {
     let page = RibbonPage::open(&program);
     program.browse(&samples.join("RibbonExample/bin/packed/RibbonExample.xll"), MacroSecurity::Unguarded);
     page.until("its tab", |page| page.find("Sales").is_some());
-    assert_eq!(program.only().features.commands, ["ExampleMacro"]);
+    // The first is Excel-DNA's own, by which its task panes hear of the person. People are not shown it.
+    assert_eq!(program.only().features.commands, ["_EXCELDNA.PANES", "ExampleMacro"]);
     assert!(page.text("Total", "image").unwrap().starts_with("data:image/png;base64,iVBOR"));
     assert_eq!(page.text("Total", "supertip").as_deref(), Some("Writes the region and a number into the active cell."));
     assert_eq!(page.text("Region", "text").as_deref(), Some("North"));
@@ -969,6 +972,65 @@ fn recompiled_excel_dna_add_ins_show_a_chart_and_a_form() {
     wait("the form", &says("Save order"));
     amount("32");
     wait("the bar beside the form", &says("\"value\":32"));
+}
+
+/// Native-only: an Excel-DNA add-in's custom task pane with a WebView2 in its user control: the page shows the selected cells, what the
+/// page posts is written to a cell, and the page calls an object of the add-in.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build with its samples: EXCELDNA_LINUX_BUILD"]
+fn a_recompiled_excel_dna_add_in_has_a_web_view_in_its_task_pane() {
+    use calc_skin::*;
+    use serde_json::{Value, json};
+    let samples = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD")).join("samples");
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&folder("web-view"), level);
+    let page = RibbonPage::open(&program);
+    program.enter(1, "12");
+    program.enter(2, "=A1*2");
+    program.settle();
+    program.browse(&samples.join("WebViewPane/bin/packed/WebViewPane.xll"), level);
+    let addin = program.only();
+    program.addins().desk.ask_run(addin.id, "WEBVIEW.PANE".into(), program.host.workbook()).unwrap();
+    page.until("its pane", |page| page.panes.borrow().len() == 1);
+    let post = |text: Value| {
+        let (id, (incarnation, revision, _)) = page.panes.borrow().iter().map(|(id, pane)| (*id, pane.clone())).next().unwrap();
+        let request = WorkbookRequest::SurfaceInput { id, incarnation, revision, input: SurfaceInput::Posted(text.to_string()) };
+        let answer = page.page.handle(Packet { envelope: Envelope::new(7, Message::WorkbookRequest(request)), bytes: None });
+        assert!(!matches!(answer.envelope.message, Message::Failure(_)), "{answer:?}");
+    };
+    // What the add-in gives the pane from here on: the head before the first ":", and the rest.
+    let given = |what: &str, wanted: &dyn Fn(&str, &str) -> bool| {
+        let found = RefCell::new(None);
+        page.until(what, |page| {
+            for text in page.posted.borrow_mut().drain(..) {
+                let text: Value = serde_json::from_str(&text).unwrap();
+                let Some((head, rest)) = text["form"].as_str().and_then(|form| form.split_once(':')) else { continue };
+                if found.borrow().is_none() && wanted(head, rest) {
+                    *found.borrow_mut() = Some((head.to_owned(), rest.to_owned()));
+                }
+            }
+            found.borrow().is_some()
+        });
+        found.take().unwrap()
+    };
+    post(json!({ "ready": true }));
+    let (head, content) = given("the page", &|head, _| head.starts_with("web#"));
+    let (view, content) = (&head[4..], serde_json::from_str::<Value>(&content).unwrap());
+    assert!(content["files"].as_object().is_some_and(|files| files.len() == 1), "{content}");
+    let number = std::cell::Cell::new(0);
+    let say = |text: &str| {
+        number.set(number.get() + 1);
+        post(json!({ "number": number.get(), "event": { "event": "message", "id": view, "text": text } }));
+    };
+    // The page has loaded: the first one of this WebView2.
+    say(r#"!{"loaded":1,"title":""}"#);
+    given("the selected cell", &|head, text| head.starts_with("message#") && text.contains(r#""address":"A1""#) && text.contains(r#""text":"12""#));
+    say(r#""1 1 30""#);
+    page.until("the cell that the page changed", |page| page.program.shown(2) == "60");
+    given("the page hears of it", &|_, text| text.contains(r#""text":"30""#));
+    say(r#"!{"name":"workbook","path":["Evaluate"],"call":["A1+A2"],"id":1}"#);
+    given("the answer of the add-in's object", &|_, text| text.starts_with('!') && text.contains(r#""value":"90""#));
 }
 
 /// Native-only: a Python file beside a copy of xlOil's .xll, in the program: functions that keep changing, a command
@@ -1165,7 +1227,7 @@ fn a_windows_excel_dna_add_in_loads_with_windows_compatibility() {
     let loaded = program.only();
     assert_eq!((loaded.state, &loaded.error, &loaded.notes), (AddinState::Loaded, &None, &Vec::new()));
     assert_eq!(loaded.features.functions, ["WinAdd"]);
-    assert_eq!(loaded.features.commands[1..], ["WinListen", "WinReport"], "after the add-in's own for events");
+    assert_eq!(loaded.features.commands[1..], ["_EXCELDNA.PANES", "WinListen", "WinReport"], "after the add-in's own for events");
     let now = AddinCommand::WindowsCompatibility { id: refused.id.clone(), on: false };
     assert!(program.ask(now, level).is_err(), "it is loaded");
     program.enter(1, "=WinAdd(2,3)");
@@ -1239,7 +1301,39 @@ fn a_com_add_in_runs_with_windows_compatibility() {
         assert_eq!(program.shown_at(1, 7), "changed A9", "it no longer listens");
         program.ask(AddinCommand::Load { id, approved: false }, level).unwrap();
         page.until("its tab again", |page| page.find("Report").is_some());
+
+        assert_eq!(program.shown_at(2, 8), "ended at 8");
+        program.enter(9, "9");
+        close_com_addins(&program.native, &program.macros, &program.host, &program.list());
+        assert_eq!(program.shown_at(2, 8), "ended at 9", "{interop}");
     }
+}
+
+/// Some add-ins have only their ribbon in .NET, and pass its control on to a macro of a VBA add-in. The same button reads the add-in's
+/// settings with .NET Framework's System.Configuration, which today's .NET has in a package.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: EXCELDNA_LINUX_BUILD"]
+fn a_com_add_in_passes_its_ribbon_control_to_a_macro() {
+    let build = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+    // SAFETY: the tests that load .NET run one at a time.
+    unsafe { std::env::set_var("DNACALC_EXCEL_DNA", build.join("excel-dna")) };
+    let (folder, level) = (folder("com-macro"), MacroSecurity::Unguarded);
+    let program = Program::start(&folder, level);
+    let page = RibbonPage::open(&program);
+    let macros = folder.join("Asked.xlam");
+    let asked = "Public Function WhoAsked(ByVal control As IRibbonControl) As String\n WhoAsked = control.Id & \"/\" & control.Tag & \"/\" & TypeName(control.Context)\n ActiveSheet.Range(\"F3\").Value = \"the macro\"\nEnd Function\n";
+    std::fs::write(&macros, xlam(asked)).unwrap();
+    program.browse(&macros, level);
+    program.browse(&build.join("com-addins/embed/bin/Release/net472/ReportComAddIn.dll"), level);
+    let id = program.list().addins.into_iter().find(|addin| addin.kind == AddinKind::Com).unwrap().id;
+    program.ask(AddinCommand::WindowsCompatibility { id: id.clone(), on: true }, level).unwrap();
+    program.ask(AddinCommand::Load { id, approved: false }, level).unwrap();
+    page.until("its tab", |page| page.find("Ask").is_some());
+    page.press("Ask", calc_skin::Invocation::Click);
+    page.until("the macro's answer", |page| page.program.shown_at(1, 6) == "btnAsk/today/Window");
+    assert_eq!((program.shown_at(2, 6), program.shown_at(3, 6)), ("0 settings".into(), "the macro".into()));
+    close_com_addins(&program.native, &program.macros, &program.host, &program.list());
 }
 
 /// A COM add-in for today's .NET makes a task pane with Office's calls. Its content is a control of the add-in, by its ProgID. The add-in

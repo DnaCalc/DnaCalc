@@ -213,7 +213,7 @@ fn pane(session: Session, id: SurfaceId, of: Memo<Option<Pane>>) -> AnyView {
                 <button type="button" aria-label="Close the pane" data-dnacalc="office-pane-close" on:click=move |_| close()>"×"</button>
             </header>
             {move || failed.get().map(|why| view! { <p role="alert">{why}</p> })}
-            <iframe title=title sandbox="allow-scripts" referrerpolicy="no-referrer" src=address node_ref=frame on:load=loaded></iframe>
+            <iframe title=title sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" src=address node_ref=frame on:load=loaded></iframe>
         </aside>
     }
     .into_any()

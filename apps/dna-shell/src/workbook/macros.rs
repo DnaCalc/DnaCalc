@@ -1,7 +1,8 @@
 use calc_skin::{FileMacros, MacroReview, MacroRun, MacroSecurity, Operation, WorkbookId};
+use dna_kit::dialogs::macro_security::OPEN as SECURITY;
 use dna_kit::{Invocation, Session};
 use dna_skin_runtime::client::refusal_text;
-use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
+use leptos::prelude::*;
 
 pub(super) use dna_kit::page::REVIEW_MACRO as COMMAND;
 
@@ -13,12 +14,8 @@ pub(super) struct MacroCard {
     report: RwSignal<Option<MacroRun>>,
     busy: RwSignal<bool>,
     error: RwSignal<Option<String>>,
-    /// The workbook the person wants Unguarded, whose file came from the internet or the network: they are asked once more.
-    unblock: RwSignal<Option<WorkbookId>>,
-    /// The person wants to make Unguarded the default, and reads what that means first.
-    warns: RwSignal<bool>,
-    /// "Cancel" of that warning.
-    keeps: NodeRef<leptos::html::Button>,
+    /// The workbook whose bar the person closed without a choice.
+    hidden: RwSignal<Option<WorkbookId>>,
     field: NodeRef<leptos::html::Input>,
 }
 
@@ -31,9 +28,7 @@ impl MacroCard {
             report: RwSignal::new(None),
             busy: RwSignal::new(false),
             error: RwSignal::new(None),
-            unblock: RwSignal::new(None),
-            warns: RwSignal::new(false),
-            keeps: NodeRef::new(),
+            hidden: RwSignal::new(None),
             field: NodeRef::new(),
         };
         session.register(
@@ -54,54 +49,25 @@ impl MacroCard {
         card
     }
 
-    /// The person's level for the open workbook alone, or `None` for the default.
-    fn choose_for_workbook(self, session: Session, level: Option<MacroSecurity>, unblock: bool) {
-        let Some(workbook) = session.stamp().map(|stamp| stamp.workbook) else { return };
+    /// Starts the macros of the open workbook at Guarded, and remembers that for its file.
+    fn run_guarded(self, session: Session, workbook: WorkbookId) {
         if self.busy.get_untracked() || session.mode().editing() {
             return;
         }
-        self.unblock.set(None);
         self.busy.set(true);
-        session.operate_then(Operation::SetWorkbookMacros { workbook, level, unblock }, None, move |result| {
+        let level = Some(MacroSecurity::Guarded);
+        session.operate_then(Operation::SetWorkbookMacros { workbook, level, unblock: false }, None, move |result| {
             self.busy.set(false);
-            match result {
-                Err(why) => session.refuse(why),
-                Ok(_) if self.is_open(session) => {
-                    self.ask(session, self.review.get_untracked().and_then(|review| review.procedure));
-                }
-                Ok(_) => {}
+            if let Err(why) = result {
+                session.refuse(why);
             }
         });
-    }
-
-    /// The buttons of the levels for the open workbook, in the bar and in the panel.
-    fn workbook_levels(self, session: Session, file: &FileMacros) -> impl IntoView + use<> {
-        let level = file.policy.level();
-        let blocked = file.blocked.is_some();
-        let buttons = file.levels.iter().map(|&choice| view! {
-            <button type="button" aria-pressed=(choice == level).to_string() title=choice.meaning()
-                disabled=move || self.busy.get() || session.mode().editing()
-                on:click=move |_| if blocked && choice == MacroSecurity::Unguarded && choice != level {
-                    self.unblock.set(session.stamp().map(|stamp| stamp.workbook));
-                } else {
-                    self.choose_for_workbook(session, Some(choice), false);
-                }>{choice.label()}</button>
-        }).collect_view();
-        view! {
-            <span role="group" aria-label="Macro security of this workbook" data-dnacalc="workbook-macros">{buttons}</span>
-            {file.policy.own().is_some().then(|| view! {
-                <button type="button" data-dnacalc="workbook-macros-default"
-                    disabled=move || self.busy.get() || session.mode().editing()
-                    on:click=move |_| self.choose_for_workbook(session, None, false)>"Use the default"</button>
-            })}
-        }
     }
 
     fn choose_level(self, session: Session, mode: MacroSecurity) {
         if !self.is_open(session) || self.busy.get_untracked() || session.mode().editing() {
             return;
         }
-        self.warns.set(false);
         self.busy.set(true);
         let procedure = self
             .review
@@ -158,12 +124,10 @@ impl MacroCard {
     }
 
     pub(super) fn close(self) -> bool {
-        self.warns.set(false);
         self.workbook.try_update(Option::take).flatten().is_some()
     }
 
     fn ask(self, session: Session, procedure: Option<String>) {
-        self.warns.set(false);
         self.review.set(None);
         self.report.set(None);
         self.error.set(None);
@@ -177,67 +141,85 @@ impl MacroCard {
         });
     }
 
-    fn message_bar(self, session: Session) -> impl IntoView {
+    /// What is said about the macros of the open workbook, above its sheet.
+    pub(super) fn message_bar(self, session: Session) -> impl IntoView {
         move || {
             let file = session.summary()?.file_macros?;
             let workbook = session.stamp()?.workbook;
-            let own_levels = !file.levels.is_empty();
-            let policy = file.policy;
-            let enable = !own_levels && !file.enabled && policy.level() == MacroSecurity::Off
-                && policy.pinned().is_none() && file.blocked.is_none();
-            let status = if file.formulas_only {
-                "It has no macros."
-            } else if file.enabled {
-                "Macros enabled for this workbook."
+            Some(if file.levels.is_empty() {
+                self.page_bar(session, workbook, file).into_any()
             } else {
-                "Macros disabled for this workbook."
-            };
-            let level = if !own_levels {
-                policy.summary()
-            } else if policy.own().is_some() {
-                format!("Macro security of this workbook: {}", policy.level().label())
-            } else if policy.held() {
-                format!("Macro security of this workbook: {}, until you choose", policy.level().label())
-            } else {
-                format!("Macro security of this workbook: {}, the default", policy.level().label())
-            };
-            let blocked = file.blocked.clone().map(|why| why.trim_end_matches('.').to_owned());
-            // What the bar cannot enable for the whole file, the person can still review and run one at a time.
-            let review = !own_levels && !file.enabled && !enable
-                && (file.policy.pinned().is_none() || file.policy.level() != MacroSecurity::Off);
-            Some(view! {
-                <section class="dna-book-review" data-dnacalc="macro-bar" aria-label="Workbook macros">
-                    <span role="status">{level}" · "{status}</span>
-                    {file.blocked.clone().map(|why| view! { <span>{why}</span> })}
-                    {file.changed.map(|level| view! {
-                        <span data-dnacalc="macro-file-changed">{format!(
-                            "You chose {} for this file, and something other than DNA Calc has changed it since. Choose again if you still trust it.",
-                            level.label(),
-                        )}</span>
+                self.file_bar(session, workbook, file)?.into_any()
+            })
+        }
+    }
+
+    /// Asks about a file whose macros do not run because nobody has decided about them, or says why they could not
+    /// start. A decision ends it: the status strip says the level from then on, and opens the same dialog.
+    fn file_bar(self, session: Session, workbook: WorkbookId, file: FileMacros) -> Option<impl IntoView + use<>> {
+        if self.hidden.get() == Some(workbook) {
+            return None;
+        }
+        let undecided = file.policy.own().is_none() && !file.enabled;
+        let from = file.blocked.as_deref().map(|why| format!("{}. ", why.trim_end_matches('.')));
+        let (about, says) = if let Some(why) = &file.error {
+            ("The macros could not start.", why.clone())
+        } else if !undecided {
+            return None;
+        } else if file.formulas_only {
+            ("Some formulas are held back.", format!(
+                "{}Formulas that reach outside this workbook wait until you make it Unguarded.", from.unwrap_or_default(),
+            ))
+        } else if let Some(level) = file.changed {
+            ("Macros are off again.", format!(
+                "You chose {} for this file, and another program has changed it since.", level.label(),
+            ))
+        } else {
+            ("Macros are off.", format!(
+                "{}Guarded lets them work on this workbook and reach nothing else.", from.unwrap_or_default(),
+            ))
+        };
+        let guarded = undecided && !file.formulas_only && file.levels.contains(&MacroSecurity::Guarded);
+        let idle = move || !self.busy.get() && !session.mode().editing();
+        Some(view! {
+            <section class="dna-macro-bar" data-dnacalc="macro-bar" aria-label="Workbook macros">
+                {shield()}
+                <p role="status"><strong>{about}</strong>" "{says}" "
+                    <a href=calc_skin::site::SitePage::MacrosGuide.url() target="_blank" rel="noopener">"What is this?"</a>
+                </p>
+                <span class="dna-macro-bar-choices">
+                    {guarded.then(|| view! {
+                        <button type="button" class="dna-macro-main" data-dnacalc="run-guarded" disabled=move || !idle()
+                            on:click=move |_| self.run_guarded(session, workbook)>"Run Guarded"</button>
                     })}
-                    {own_levels.then(|| self.workbook_levels(session, &file))}
-                    {own_levels.then(|| view! {
-                        <span>{match policy.level() {
-                            MacroSecurity::Unguarded if file.formulas_only => "Its formulas can reach everything you can reach on this computer.",
-                            _ if file.formulas_only => "Its formulas cannot reach outside the workbook. Unguarded lets them.",
-                            MacroSecurity::Unguarded => "Its macros can do anything you can do on this computer.",
-                            MacroSecurity::Guarded => "Its macros can change this workbook, but not reach your files or other programs.",
-                            MacroSecurity::Off => "Guarded lets macros change this workbook, but not reach your files or other programs. Unguarded lets them \
-                                do anything you can do on this computer, so choose it only for code you trust.",
-                        }}</span>
-                        <a href=calc_skin::site::SitePage::MacrosGuide.url() target="_blank" rel="noopener">"About macro security"</a>
-                    })}
-                    <Show when=move || self.unblock.get() == Some(workbook)>
-                        <span role="alert" data-dnacalc="unblock-macros">
-                            {blocked.clone()}". Unguarded lets its macros and formulas do anything you can do on this computer. \
-                            Choose it only if you trust where the file came from. "
-                            <button type="button" data-dnacalc="unblock-macros-yes" disabled=move || self.busy.get() || session.mode().editing()
-                                on:click=move |_| self.choose_for_workbook(session, Some(MacroSecurity::Unguarded), true)>"Make it Unguarded"</button>
-                            " "
-                            <button type="button" on:click=move |_| self.unblock.set(None)>"Cancel"</button>
-                        </span>
-                    </Show>
-                    {file.error.clone().map(|why| view! { <span role="alert">{why}</span> })}
+                    <button type="button" data-command=SECURITY disabled=move || !idle()
+                        on:click=move |_| { let _ = session.command(SECURITY); }>
+                        {if guarded { "More choices…" } else { "Macro security…" }}</button>
+                    <button type="button" class="dna-macro-hide" aria-label="Close" title="Close. The macros stay as they are."
+                        data-dnacalc="macro-bar-close" on:click=move |_| self.hidden.set(Some(workbook))>"×"</button>
+                </span>
+            </section>
+        })
+    }
+
+    /// The bar of a program that keeps no choice for one workbook: a page, or one level for the whole run.
+    fn page_bar(self, session: Session, workbook: WorkbookId, file: FileMacros) -> impl IntoView + use<> {
+        let policy = file.policy;
+        let enable = !file.enabled && policy.level() == MacroSecurity::Off && policy.pinned().is_none() && file.blocked.is_none();
+        let status = if file.enabled { "Macros enabled for this workbook." } else { "Macros disabled for this workbook." };
+        // What the bar cannot enable for the whole file, the person can still review and run one at a time.
+        let review = !file.enabled && !enable && (policy.pinned().is_none() || policy.level() != MacroSecurity::Off);
+        view! {
+            <section class="dna-macro-bar" data-dnacalc="macro-bar" aria-label="Workbook macros">
+                {shield()}
+                <p role="status">
+                    <strong>{status}</strong>" "
+                    {file.blocked.map(|why| view! { <span>{why}" "</span> })}
+                    {file.error.map(|why| view! { <span role="alert">{why}" "</span> })}
+                    {enable.then_some("Only enable code you trust. It can change this workbook, but not reach your files or other programs. ")}
+                    <span class="dna-macro-level">{policy.summary()}</span>
+                </p>
+                <span class="dna-macro-bar-choices">
                     {review.then(|| view! {
                         <button type="button" data-dnacalc="review-file-macro"
                             disabled=move || self.busy.get() || session.mode().editing()
@@ -246,7 +228,7 @@ impl MacroCard {
                             }>"Review a macro…"</button>
                     })}
                     {enable.then(|| view! {
-                        <button type="button" data-dnacalc="enable-file-macros"
+                        <button type="button" class="dna-macro-main" data-dnacalc="enable-file-macros"
                             disabled=move || self.busy.get() || session.mode().editing()
                             on:click=move |_| {
                                 if self.busy.get_untracked() { return; }
@@ -257,35 +239,13 @@ impl MacroCard {
                                     if let Err(why) = result { session.refuse(why); }
                                 });
                             }>"Enable macros for this file"</button>
-                        <span>"Only enable code you trust. It can change this workbook, but not reach your files or other programs."</span>
                     })}
-                    {file.windows_compatibility.map(|on| view! {
-                        <label title="For macros written for Windows. They find drives such as C: and stand-ins for some of Windows' own functions. Without it macros use this computer's own paths. It gives macros no extra rights.">
-                            <input type="checkbox" data-dnacalc="windows-compatibility" prop:checked=on
-                                disabled=move || self.busy.get() || session.mode().editing()
-                                on:change=move |event| {
-                                    let on = event_target_checked(&event);
-                                    self.busy.set(true);
-                                    session.operate_then(Operation::SetWindowsCompatibility { workbook, on }, None, move |result| {
-                                        self.busy.set(false);
-                                        if let Err(why) = result {
-                                            session.refuse(why);
-                                            if let Some(input) = event.target().and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
-                                                input.set_checked(!on);
-                                            }
-                                        }
-                                    });
-                                }/>
-                            "Windows compatibility"
-                        </label>
-                        <a href=format!("{}#windows-compatibility", calc_skin::site::SitePage::MacrosGuide.url())
-                            target="_blank" rel="noopener">"What it does"</a>
-                    })}
-                </section>
-            })
+                </span>
+            </section>
         }
     }
 
+    /// The panel that reviews and runs one macro.
     pub(super) fn mount(self, session: Session) -> impl IntoView {
         let active = move || {
             self.workbook.get().is_some_and(|workbook| {
@@ -294,10 +254,18 @@ impl MacroCard {
                     .is_some_and(|stamp| stamp.workbook == workbook)
             })
         };
+        // The panel opens to be typed in.
+        Effect::new(move |_| if let Some(field) = self.field.get() {
+            let _ = field.focus();
+        });
         view! {
-            {self.message_bar(session)}
             <Show when=active>
-                <section class="dna-book-review" aria-label="Macro review" data-dnacalc="macro-card">
+                <section class="dna-macro-card" aria-label="Macro review" data-dnacalc="macro-card">
+                    <header>
+                        <h2>"Run a macro"</h2>
+                        <button type="button" class="dna-macro-hide" aria-label="Close" title="Close"
+                            on:click=move |_| { self.close(); }>"×"</button>
+                    </header>
                     <form on:submit=move |event: leptos::ev::SubmitEvent| {
                         event.prevent_default();
                         let procedure = self.procedure.get_untracked().trim().to_owned();
@@ -309,79 +277,59 @@ impl MacroCard {
                         }
                     }>
                         <label>
-                            "Procedure"
-                            <input type="text" node_ref=self.field placeholder="Module.Procedure" data-dna-action-field=""
+                            "Name of the macro"
+                            <input type="text" node_ref=self.field placeholder="Module1.Report" data-dna-action-field=""
                                 prop:value=move || self.procedure.get()
                                 on:input=move |event| self.procedure.set(event_target_value(&event))/>
                         </label>
                         <button type="submit" disabled=move || self.busy.get()>"Review"</button>
-                        <button type="button" on:click=move |_| { self.close(); }>"Close"</button>
                     </form>
                     {move || self.review.get().map(|review| {
-                        let default = review.policy.default_level();
-                        // Where a workbook has a level of its own, the other levels are the default's.
-                        let file = session.summary().and_then(|summary| summary.file_macros).filter(|file| !file.levels.is_empty());
-                        let apart = review.available_modes.contains(&MacroSecurity::Unguarded);
-                        let levels = MacroSecurity::ALL.into_iter().map(|mode| {
+                        let level = review.policy.default_level();
+                        // Where Unguarded is offered, or a level is set for the whole run, the dialog has the choices.
+                        let here = !review.available_modes.contains(&MacroSecurity::Unguarded) && review.policy.pinned().is_none();
+                        let levels = MacroSecurity::ALL.into_iter().filter(|_| here).map(|mode| {
                             let available = review.available_modes.contains(&mode);
                             view! {
-                                <button type="button" aria-pressed=(mode == default).to_string()
+                                <button type="button" aria-pressed=(mode == level).to_string() title=mode.meaning()
                                     disabled=move || !available || self.busy.get() || session.mode().editing()
-                                    on:click=move |_| if mode == MacroSecurity::Unguarded && default != mode {
-                                        self.warns.set(true);
-                                        // The panel is low: bring the whole warning into view, down to its buttons.
-                                        request_animation_frame(move || if let Some(cancel) = self.keeps.get_untracked() {
-                                            cancel.scroll_into_view_with_bool(false);
-                                        });
-                                    } else {
-                                        self.choose_level(session, mode);
-                                    }>{mode.label()}</button>
+                                    on:click=move |_| self.choose_level(session, mode)>{mode.label()}</button>
                             }
                         }).collect_view();
                         let reach = review.reach.into_iter().map(|line| view! { <li>{line}</li> }).collect_view();
                         view! {
-                            {file.map(|file| view! {
-                                <h2>"This workbook"</h2>
-                                <div>{self.workbook_levels(session, &file)}</div>
-                                <p>{review.mode.meaning()}</p>
-                            })}
-                            {apart.then(|| view! { <h2>"Default"</h2> })}
-                            <div role="group" aria-label=if apart { "Default macro security" } else { "Macro security" }
-                                data-dnacalc="macro-levels">{levels}</div>
-                            <p data-dnacalc="macro-level-meaning">{default.meaning()}" "
-                                {apart.then_some("The default holds for workbooks and add-ins you have not decided about. ")}
-                                <a href=calc_skin::site::SitePage::MacrosGuide.url() target="_blank" rel="noopener">"About macro security"</a>
-                            </p>
-                            {(apart && default == MacroSecurity::Unguarded).then(|| view! {
-                                <p role="note" data-dnacalc="unguarded-default">{MacroSecurity::UNGUARDED_DEFAULT}</p>
-                            })}
-                            <Show when=move || self.warns.get()>
-                                <div role="alertdialog" aria-label="Make Unguarded the default" data-dnacalc="unguarded-default-ask">
-                                    <p><strong>"Make Unguarded the default?"</strong></p>
-                                    <p>{MacroSecurity::UNGUARDED_DEFAULT}</p>
-                                    <button type="button" data-dnacalc="unguarded-default-yes"
-                                        disabled=move || self.busy.get() || session.mode().editing()
-                                        on:click=move |_| self.choose_level(session, MacroSecurity::Unguarded)>"Make Unguarded the default"</button>
-                                    " "
-                                    <button type="button" node_ref=self.keeps data-dnacalc="unguarded-default-no" on:click=move |_| self.warns.set(false)>"Cancel"</button>
-                                </div>
-                            </Show>
+                            {if here {
+                                view! {
+                                    <div role="group" class="dna-macro-levels" aria-label="Macro security" data-dnacalc="macro-levels">{levels}</div>
+                                    <p class="dna-macro-note" data-dnacalc="macro-level-meaning">{level.meaning()}" "
+                                        <a href=calc_skin::site::SitePage::MacrosGuide.url() target="_blank" rel="noopener">"About macro security"</a>
+                                    </p>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <p class="dna-macro-note" data-dnacalc="macro-level-meaning">
+                                        "Macro security: "<strong>{review.mode.label()}</strong>". "{review.mode.meaning()}" "
+                                        <button type="button" class="dna-macro-link" data-command=SECURITY on:click=move |_| {
+                                            // What was reviewed at one level is reviewed again at another.
+                                            self.close();
+                                            let _ = session.command(SECURITY);
+                                        }>"Change…"</button>
+                                    </p>
+                                }.into_any()
+                            }}
                             {review.procedure.map(|procedure| view! {
-                                <h2>{format!("{} · {procedure}", review.mode.label())}</h2>
+                                <h3>{format!("{procedure} at {}", review.mode.label())}</h3>
                                 {review.blocked.map(|reason| view! { <p role="status">{reason}</p> })}
-                                <h3>"Reach"</h3>
+                                <h3>"What it may reach"</h3>
                                 <ul>{reach}</ul>
-                                <p>{if review.grants.is_empty() {
-                                    "Scoped grants · None".to_owned()
-                                } else {
-                                    format!("Scoped grants · {}", review.grants.join(", "))
-                                }}</p>
-                                <p>"Portability verdict unavailable"</p>
+                                {(!review.grants.is_empty()).then(|| view! {
+                                    <p>{format!("It was given: {}", review.grants.join(", "))}</p>
+                                })}
                                 {review.module_source.map(|source| view! {
-                                    <details open><summary>"VBA module source"</summary><pre>{source}</pre></details>
+                                    <details open><summary>"Its code"</summary><pre>{source}</pre></details>
                                 })}
                                 {review.approval.map(|_| view! {
-                                    <button type="button" data-dnacalc="macro-confirm"
+                                    <button type="button" class="dna-macro-main" data-dnacalc="macro-confirm"
                                         disabled=move || self.busy.get() || session.mode().editing()
                                         on:click=move |_| self.confirm(session)>"Run once"</button>
                                 })}
@@ -427,5 +375,14 @@ impl MacroCard {
                 </section>
             </Show>
         }
+    }
+}
+
+fn shield() -> impl IntoView {
+    view! {
+        <svg class="dna-macro-shield" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+            <path d="M8 1.2 13.8 3v4.6c0 3.5-2.3 5.9-5.8 7.2-3.5-1.3-5.8-3.7-5.8-7.2V3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="M8 4.6v4M8 10.4v1.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
     }
 }

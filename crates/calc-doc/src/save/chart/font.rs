@@ -441,7 +441,7 @@ mod partial_tests {
 }
 
 /// Locate direct chart title/legend and plot-area axis objects by their authored identity.
-fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize, usize)>, SaveRefusal> {
+pub(super) fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize, usize)>, SaveRefusal> {
     let mut reader = Reader::new(xml);
     let mut frames = Vec::<(String, usize, Option<String>, Option<u32>)>::new();
     let mut found = None;
@@ -455,6 +455,8 @@ fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize, usize)>, S
                     && matches!(e.name.local.as_str(), "title" | "legend")
                 {
                     Some(e.name.local.to_string())
+                } else if chart && path == ["chartSpace"] && e.name.local == "chart" {
+                    Some("chart".to_owned())
                 } else if chart
                     && path == ["chartSpace", "chart", "plotArea"]
                     && matches!(
@@ -463,6 +465,12 @@ fn element_span(xml: &XmlPart, target: &str) -> Result<Option<(usize, usize)>, S
                     )
                 {
                     Some("axis:".into())
+                } else if chart
+                    && e.name.local == "title"
+                    && matches!(path.as_slice(), ["chartSpace", "chart", "plotArea", axis] if axis.ends_with("Ax"))
+                {
+                    // An axis states its number before its title.
+                    frames.last().and_then(|axis| axis.3).map(|id| format!("axis-title:{id}"))
                 } else {
                     None
                 };
@@ -653,9 +661,8 @@ pub(super) fn apply_elements(
         let mut patch = None;
         while let Some((event, span)) = reader.next()? {
             if span.0 == wanted.0 {
-                let XmlEvent::Start(e) = event else {
-                    return Err(reader.invalid("Chart text target is not an element"));
-                };
+                // An empty element before it ends at the same place.
+                let XmlEvent::Start(e) = event else { continue };
                 let (end, body) =
                     object_text(&current, &mut reader, span, &e.name.local, new, old)?;
                 patch = Some(((span.0, end), body));

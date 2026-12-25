@@ -98,7 +98,7 @@ async function main() {
     await click('[data-dnacalc="addin-toggle"]');
     await click('[data-dnacalc="addin-open-pane"]:not([hidden])');
     const pane = await find('.dc-office-pane iframe');
-    assert.equal(await execute('return arguments[0].getAttribute("sandbox")', pane), 'allow-scripts');
+    assert.equal(await execute('return arguments[0].getAttribute("sandbox")', pane), 'allow-scripts allow-forms');
     const inPane = () => send('/frame', {id: pane});
     await inPane();
     await find('body[data-ready="true"]');

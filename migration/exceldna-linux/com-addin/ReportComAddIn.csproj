@@ -12,6 +12,7 @@
     <PackageReference Include="ExcelDna.Interop" Version="15.0.1" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="Extensibility" HintPath="$(Extensibility)" Private="false" />
+    <Reference Include="System.Configuration" />
     <EmbeddedResource Include="Ribbon.xml" LogicalName="Ribbon.xml" />
   </ItemGroup>
   <Target Name="NoEmbed" AfterTargets="ResolveAssemblyReferences" Condition="'$(Interop)' != 'embed'">

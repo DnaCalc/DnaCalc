@@ -378,6 +378,9 @@ fn read_chart_xml_within(
         area_border: Default::default(),
         plot_border: Default::default(),
         element_text_complex: Default::default(),
+        element_paint: Default::default(),
+        element_turn: Default::default(),
+        legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
     };
     // The path of local names below chartSpace, and where in a series the reading is.
@@ -400,6 +403,7 @@ fn read_chart_xml_within(
     let mut title_runs = 0;
     let mut title = String::new();
     let mut title_cache: Option<String> = None;
+    let mut legend_entry: Option<u32> = None;
     let mut axis_title_has_field = false;
     let mut axis_tick_position_seen = false;
     let mut axis_number_format_seen = false;
@@ -703,7 +707,9 @@ fn read_chart_xml_within(
                 _ => None,
             };
             if let Some(target) = target {
-                let (style, complex, _) = read_text_style_shape(&mut events)?;
+                let mut turn = None;
+                let (style, complex, _) = read_text_style_shape(&mut events, &mut turn)?;
+                put_turn(&mut chart, &target, turn);
                 if complex {
                     chart.element_text_complex.insert(target.clone());
                 }
@@ -775,6 +781,24 @@ fn read_chart_xml_within(
             }
         }
         read_paint(&mut chart, &names, series_depth, &element, &local, val.as_deref());
+        if in_axis_title && element.name.namespace.as_deref() == Some("http://schemas.openxmlformats.org/drawingml/2006/main") {
+            axis_title_font(&mut chart, &names[6..], &element, &local, val.as_deref());
+        }
+        match (names.as_slice(), local.as_str()) {
+            (["chart", "legend", "legendEntry"], "idx") => legend_entry = val.as_deref().and_then(|val| val.trim().parse().ok()),
+            (["chart", "legend", "legendEntry"], "delete") if !matches!(val.as_deref(), Some("0" | "false")) => {
+                chart.legend_hidden.extend(legend_entry);
+            }
+            (["chart", "title", "tx", "rich"], "bodyPr") => {
+                put_turn(&mut chart, "title", element.attribute("rot").and_then(|rot| rot.parse().ok()));
+            }
+            (["chart", "plotArea", axis, "title", "tx", "rich"], "bodyPr") if axis.ends_with("Ax") => {
+                if let Some(target) = chart.axes.last().map(|axis| format!("axis-title:{}", axis.id)) {
+                    put_turn(&mut chart, &target, element.attribute("rot").and_then(|rot| rot.parse().ok()));
+                }
+            }
+            _ => {}
+        }
         let mut plot = chart.plots.last_mut();
         // The outline of a series (dc-oxh8w.67).
         if names.len() >= 2 && names[names.len() - 2..] == ["ser", "spPr"] && local == "ln" {
@@ -1899,6 +1923,37 @@ fn read_paint(
                 }
                 return;
             }
+            (["chart", "plotArea", axis], "crosses" | "crossesAt" | "tickLblSkip" | "tickMarkSkip" | "majorTimeUnit" | "minorTimeUnit") if axis.ends_with("Ax") => {
+                if let Some(axis) = chart.axes.last_mut() {
+                    let text = val.map(str::to_owned);
+                    let number = || val.and_then(|val| val.trim().parse().ok());
+                    match local {
+                        "crosses" => axis.crosses = text.filter(|place| place != "autoZero"),
+                        "crossesAt" => axis.crosses_at = text,
+                        "tickLblSkip" => axis.label_skip = number(),
+                        "tickMarkSkip" => axis.mark_skip = number(),
+                        "majorTimeUnit" => axis.major_time_unit = text,
+                        _ => axis.minor_time_unit = text,
+                    }
+                }
+                return;
+            }
+            (["chart", "plotArea", axis, "dispUnits"], "builtInUnit" | "custUnit" | "dispUnitsLbl") if axis.ends_with("Ax") => {
+                if let Some(axis) = chart.axes.last_mut() {
+                    match local {
+                        "dispUnitsLbl" => axis.display_unit_label = true,
+                        _ => axis.display_unit = val.map(str::to_owned),
+                    }
+                }
+                return;
+            }
+            (["chart", target @ ("title" | "legend"), "spPr", rest @ ..], _) => {
+                (Some(chart.element_paint.entry((*target).to_owned()).or_default()), rest)
+            }
+            (["chart", "plotArea", axis, "title", "spPr", rest @ ..], _) if axis.ends_with("Ax") => {
+                let target = chart.axes.last().map(|axis| format!("axis-title:{}", axis.id));
+                (target.map(|target| chart.element_paint.entry(target).or_default()), rest)
+            }
             (["chart", "plotArea"], "dTable") => return chart.data_table = Some(Default::default()),
             (["chart", "plotArea", "dTable"], "showHorzBorder" | "showVertBorder" | "showOutline" | "showKeys") => {
                 if let Some(table) = &mut chart.data_table {
@@ -2000,10 +2055,39 @@ fn scheme_colour(events: &mut Events<'_>, element: &XmlElement) -> Result<(Optio
     }
 }
 fn read_text_style(events: &mut Events<'_>) -> Result<calc_doc_model::ChartTextStyle, LoadError> {
-    read_text_style_shape(events).map(|(_, _, legacy)| legacy)
+    read_text_style_shape(events, &mut None).map(|(_, _, legacy)| legacy)
 }
+/// One start tag of the text of an axis title, `names` the path to it below `c:rich`: what a run says of its font counts
+/// over the paragraph.
+fn axis_title_font(chart: &mut Chart, names: &[&str], element: &XmlElement, local: &str, val: Option<&str>) {
+    let mut stated = calc_doc_model::ChartTextStyle::default();
+    match (names, local) {
+        (["p", "pPr"], "defRPr") | (["p", "r"], "rPr") => font_attributes(&mut stated, element),
+        (["p", "pPr", "defRPr"] | ["p", "r", "rPr"], "latin") => stated.family = element.attribute("typeface").map(str::to_owned),
+        (["p", "pPr", "defRPr", "solidFill"] | ["p", "r", "rPr", "solidFill"], "srgbClr" | "schemeClr") => {
+            stated.color = val.map(str::to_owned);
+        }
+        _ => return,
+    }
+    if stated != Default::default()
+        && let Some(target) = chart.axes.last().map(|axis| format!("axis-title:{}", axis.id))
+    {
+        merge_font(chart.element_text.entry(target).or_default(), stated);
+    }
+}
+
+/// Keeps how far a text is turned. A chart's title stands level by itself, and -60000000 leaves it to Excel how the
+/// labels of an axis turn.
+fn put_turn(chart: &mut Chart, target: &str, turn: Option<i32>) {
+    if let Some(turn) = turn.filter(|turn| *turn != -60_000_000 && !(target == "title" && *turn == 0)) {
+        chart.element_turn.insert(target.to_owned(), turn);
+    }
+}
+
+/// `turn` receives `a:bodyPr rot`.
 fn read_text_style_shape(
     events: &mut Events<'_>,
+    turn: &mut Option<i32>,
 ) -> Result<
     (
         calc_doc_model::ChartTextStyle,
@@ -2041,6 +2125,9 @@ fn read_text_style_shape(
                 let names = path.iter().map(String::as_str).collect::<Vec<_>>();
                 if names.is_empty() && local == "p" {
                     paragraphs += 1;
+                }
+                if names.is_empty() && local == "bodyPr" {
+                    *turn = e.attribute("rot").and_then(|rot| rot.parse().ok());
                 }
                 if names == ["p"] && local == "r" {
                     runs += 1;

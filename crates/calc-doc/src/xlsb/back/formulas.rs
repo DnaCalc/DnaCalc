@@ -18,9 +18,12 @@ pub(super) struct Formulas<'a> {
 /// What a formula is of, which decides how its references are written.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Place {
-    /// A cell or an array of cells.
     Cell,
-    /// A rule for cells (a shared formula, a condition, a validation): its relative references are offsets.
+    /// An array formula, a dynamic one too.
+    Array,
+    /// A formula that cells share: its relative references are offsets.
+    Shared,
+    /// A rule for cells (a condition, a validation), with offsets as well.
     Rule,
     /// The list of a validation: as a rule, and the formula gives cells.
     List,
@@ -54,12 +57,15 @@ impl Formulas<'_> {
             }
         }
         let context = self.shared.context(self.sheet);
-        let encoded = match place {
-            Place::List | Place::Name => encode::encode_reference(text, &context),
-            _ => encode::encode(text, &context),
+        let form = match place {
+            Place::Cell | Place::Shared => encode::Form::Cell,
+            Place::Array => encode::Form::Array,
+            Place::Rule => encode::Form::Rule,
+            Place::List => encode::Form::List,
+            Place::Name => encode::Form::Name,
         };
-        let mut tokens = (encoded.ok_or_else(|| format!("the formula {text}"))?, Vec::new());
-        if matches!(place, Place::Rule | Place::List) {
+        let mut tokens = (encode::encode(text, &context, form).ok_or_else(|| format!("the formula {text}"))?, Vec::new());
+        if matches!(place, Place::Shared | Place::Rule | Place::List) {
             self.make_relative(&mut tokens, origin).ok_or_else(|| format!("the formula {text}"))?;
         }
         if says(&tokens) { Ok(tokens) } else { Err(format!("the formula {text}, which reads {:?}", self.text(&tokens, origin))) }

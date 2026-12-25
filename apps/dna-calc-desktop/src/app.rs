@@ -15,6 +15,8 @@ mod manage_addins;
 mod classic_com;
 #[cfg(windows)]
 mod com;
+#[cfg(windows)]
+mod native_panes;
 #[cfg(not(windows))]
 #[path = "app/no_com.rs"]
 mod com;
@@ -771,6 +773,8 @@ impl App {
             self.post_to(channel, &control, bytes.as_deref());
         }
         self.follow_shown_workbook();
+        #[cfg(windows)]
+        self.follow_native_panes();
     }
 }
 
@@ -919,7 +923,7 @@ Open the download page now?"
                 sheets: &sheet_refs,
             },
         )?;
-        com = Com::bind(&set, &session, &runtime, provisional_book, o.automation)?;
+        com = Com::bind(&set, &session, &runtime, provisional_book, o.automation, shell.hwnd())?;
         // The add-ins below load before Classic's workbook opens.
         runtime.set_regional_options(&crate::carrier::regional_options());
         runtime.set_wait_pump(move || wait_pump(frame));
@@ -1084,6 +1088,8 @@ Open the download page now?"
     );
     drop(timer);
     let startup_error = app.startup_error.take();
+    #[cfg(not(windows))]
+    app.close_com_addins();
     let shutdown = app.addins.borrow().close_addins();
     drop(app);
     drop(shell);

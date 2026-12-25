@@ -17,6 +17,9 @@ type Span = (usize, usize);
 struct StoredAnchor {
     anchor: ViewAnchor,
     fingerprint: Option<String>,
+    /// What else tells the saved cells: a defined name for them, and what stands around them.
+    by_name: Option<String>,
+    place: Option<String>,
     start: Span,
     whole: Span,
 }
@@ -207,6 +210,8 @@ fn index(xml: &XmlPart, model: &ModelRoot) -> Option<Index> {
                         pending = parse_anchor(&el, model, id).map(|anchor| StoredAnchor {
                             anchor,
                             fingerprint: el.attribute("signature").map(str::to_owned),
+                            by_name: el.attribute("by_name").map(str::to_owned),
+                            place: el.attribute("place").map(str::to_owned),
                             start: span,
                             whole: span,
                         });
@@ -528,6 +533,174 @@ fn fingerprint(area: GridArea, model: &ModelRoot, spelling: FormulaSpelling) -> 
     format!("sha256:{:x}", digest.finalize())
 }
 
+/// The visible defined name that stands for exactly `area`, a name of its own sheet before one of the workbook.
+fn name_of(area: GridArea, model: &ModelRoot) -> Option<String> {
+    let mut found = None;
+    for name in model.definitions().names().iter().filter(|name| !name.hidden) {
+        let own = match name.scope {
+            calc_doc_model::NameScope::Workbook => false,
+            calc_doc_model::NameScope::Sheet(sheet) if sheet == area.sheet() => true,
+            calc_doc_model::NameScope::Sheet(_) => continue,
+        };
+        if (own || found.is_none()) && name_area(&name.formula, model) == Some(area) {
+            found = Some(name.name.clone());
+            if own {
+                break;
+            }
+        }
+    }
+    found
+}
+
+fn name_area(formula: &str, model: &ModelRoot) -> Option<GridArea> {
+    let (sheet, top, left, bottom, right) = super::chart::cache::reference(model, formula)?;
+    GridArea::new(CellKey::new(sheet, top, left).ok()?, CellKey::new(sheet, bottom, right).ok()?).ok()
+}
+
+/// Where the name saved with an anchor stands now, if it still names cells of the anchor's sheet and shape.
+fn named_place(name: &str, saved: GridArea, model: &ModelRoot) -> Option<GridArea> {
+    let named = |scope| {
+        model.definitions().names().iter()
+            .find(|entry| entry.scope == scope && calc_doc_model::value::workbook_names_equal(&entry.name, name))
+    };
+    let entry = named(calc_doc_model::NameScope::Sheet(saved.sheet())).or_else(|| named(calc_doc_model::NameScope::Workbook))?;
+    name_area(&entry.formula, model).filter(|area| {
+        area.sheet() == saved.sheet() && (area.row_count(), area.column_count()) == (saved.row_count(), saved.column_count())
+    })
+}
+
+/// The cells of a row left of `at` that say which row it is: its texts, else all it holds.
+fn row_labels(at: CellKey, model: &ModelRoot) -> Vec<(u32, &CellInput)> {
+    let left = |text: bool| {
+        let Some(area) = (at.column() > 1).then(|| {
+            GridArea::new(CellKey::new(at.sheet(), at.row(), 1).ok()?, CellKey::new(at.sheet(), at.row(), at.column() - 1).ok()?).ok()
+        }).flatten() else {
+            return Vec::new();
+        };
+        model.cells(area).into_iter().flatten()
+            .filter(|(_, cell)| !text || matches!(cell, CellInput::Text(_)))
+            .map(|(cell, input)| (at.column() - cell.column(), input))
+            .collect::<Vec<_>>()
+    };
+    let texts = left(true);
+    if texts.is_empty() { left(false) } else { texts }
+}
+
+/// What tells a cell's place without its own value: the labels of its row, the heading of its column and how far the
+/// row goes on beside it. For a block also its own texts and formulas, so that only its numbers may differ. `None`
+/// where nothing tells the place: such a cell is known by its content alone.
+fn place(area: GridArea, model: &ModelRoot) -> Option<String> {
+    let first = area.first();
+    let beside = |rows: i64, columns: i64| {
+        let row = u32::try_from(i64::from(first.row()) + rows).ok()?;
+        let column = u32::try_from(i64::from(first.column()) + columns).ok()?;
+        model.cell(CellKey::new(first.sheet(), row, column).ok()?)
+    };
+    let labels = row_labels(first, model);
+    // The top of what stands above without a gap: a table's heading, whatever its rows hold.
+    let heading = (1..=i64::from(MAX_HEADING)).map_while(|up| beside(-up, 0)).last()
+        .filter(|cell| matches!(cell, CellInput::Text(_)));
+    if labels.is_empty() {
+        // One value right under its heading. Lower down in a list, a sort would put another one here.
+        let alone = matches!(beside(-1, 0), Some(CellInput::Text(_))) && beside(i64::from(area.row_count()), 0).is_none();
+        if !alone {
+            return None;
+        }
+    }
+    let mut digest = Sha256::new();
+    digest.update(b"dnacalc-view-part-place-v1");
+    digest.update(area.row_count().to_le_bytes());
+    digest.update(area.column_count().to_le_bytes());
+    for (offset, cell) in labels {
+        digest.update([1]);
+        digest.update(offset.to_le_bytes());
+        input(&mut digest, cell, FormulaSpelling::Display);
+    }
+    if let Some(heading) = heading {
+        digest.update([2]);
+        input(&mut digest, heading, FormulaSpelling::Display);
+    }
+    let right = (0..i64::from(MAX_HEADING)).take_while(|on| beside(0, i64::from(area.column_count()) + on).is_some()).count();
+    digest.update([3]);
+    digest.update((right as u64).to_le_bytes());
+    if area.first() != area.last() {
+        for (at, cell) in model.cells(area).into_iter().flatten() {
+            digest.update([4]);
+            digest.update((at.row() - first.row()).to_le_bytes());
+            digest.update((at.column() - first.column()).to_le_bytes());
+            if matches!(cell, CellInput::Text(_) | CellInput::Formula(_)) {
+                input(&mut digest, cell, FormulaSpelling::Display);
+            }
+        }
+    }
+    Some(format!("sha256:{:x}", digest.finalize()))
+}
+
+/// How far `place` looks up and to the right.
+const MAX_HEADING: u32 = 10_000;
+
+/// The one place in `area`'s columns that has what stood around the saved cells. Rows with the same labels can't be told
+/// apart, so then there is none.
+fn same_place(saved: &str, area: GridArea, model: &ModelRoot) -> Option<GridArea> {
+    let first = area.first();
+    let at_row = |row: u32| {
+        let a = CellKey::new(area.sheet(), row, first.column()).ok()?;
+        let b = CellKey::new(area.sheet(), row.checked_add(area.row_count() - 1)?, area.last().column()).ok()?;
+        GridArea::new(a, b).ok()
+    };
+    let found = if place(area, model).as_deref() == Some(saved) {
+        area
+    } else {
+        let rows = model.sheet_cells(area.sheet())?.filter(|(at, _)| at.column() < first.column()).map(|(at, _)| at.row()).collect::<BTreeSet<_>>();
+        if rows.len() > PLACE_ROW_LIMIT {
+            return None;
+        }
+        let mut there = rows.into_iter().filter_map(at_row).filter(|area| place(*area, model).as_deref() == Some(saved));
+        let found = there.next()?;
+        if there.next().is_some() {
+            return None;
+        }
+        found
+    };
+    // Another row with these labels, though with other cells beside it, is no safe ground either.
+    let labels = row_labels(found.first(), model);
+    let twin = !labels.is_empty() && model.sheet_cells(area.sheet())?
+        .filter(|(at, cell)| at.row() != found.first().row() && at.column() + labels[0].0 == first.column() && *cell == labels[0].1)
+        .any(|(at, _)| CellKey::new(area.sheet(), at.row(), first.column()).is_ok_and(|at| row_labels(at, model) == labels));
+    (!twin).then_some(found)
+}
+
+/// How many rows `same_place` searches for cells that moved before it leaves the anchor to a person.
+const PLACE_ROW_LIMIT: usize = 2_000;
+
+/// Where a cells or spill anchor stands in a file that was edited outside DNA Calc (SKIN_ARCHITECTURE 12.2).
+fn reconciled(stored: StoredAnchor, area: GridArea, model: &ModelRoot) -> ViewAnchor {
+    let matches_at = |area| {
+        stored.fingerprint.as_deref().is_some_and(|stored| {
+            stored == fingerprint(area, model, FormulaSpelling::Display)
+                || stored == fingerprint(area, model, FormulaSpelling::Stored)
+        })
+    };
+    let anchor = stored.anchor;
+    if !anchor.spill && let Some(named) = stored.by_name.as_deref().and_then(|name| named_place(name, area, model)) {
+        return ViewAnchor::cells(anchor.id, named);
+    }
+    let around = stored.place.as_deref().and_then(|place| same_place(place, area, model));
+    if around == Some(area) {
+        return anchor;
+    }
+    let moved = match around {
+        Some(moved) => Some(moved),
+        None if matches_at(area) => return anchor,
+        None => match find_elsewhere(model, area, &matches_at) {
+            Found::One(moved) => Some(moved),
+            Found::None | Found::Ambiguous => None,
+        },
+    };
+    moved.filter(|_| !anchor.spill).and_then(|moved| anchor.relocated(moved))
+        .unwrap_or_else(|| ViewAnchor::orphan_saved(anchor.id, anchor.spill, area))
+}
+
 pub(crate) fn read(package: &crate::opc::Package, model: &ModelRoot) -> ViewPart {
     let parts = crate::custom_xml::parts_matching(package, |namespace| {
         namespace
@@ -552,26 +725,10 @@ pub(crate) fn read(package: &crate::opc::Package, model: &ModelRoot) -> ViewPart
                 .as_deref()
                 .is_some_and(|digest| digest == model_digest(model));
             let anchors = index.known.into_values().map(|stored| {
-                let Some(area) = stored.anchor.area() else {
-                    return stored.anchor;
-                };
-                let matches_at = |area| {
-                    stored.fingerprint.as_deref().is_some_and(|stored| {
-                        stored == fingerprint(area, model, FormulaSpelling::Display)
-                            || stored == fingerprint(area, model, FormulaSpelling::Stored)
-                    })
-                };
-                if same_model || matches_at(area) {
-                    return stored.anchor;
-                }
-                // The file was edited outside DNA Calc and the saved address no longer holds the
-                // content: look for it elsewhere on the sheet and never guess (12.2 steps 3, 4).
-                match find_elsewhere(model, area, &matches_at) {
-                    Found::One(moved) if !stored.anchor.spill => stored
-                        .anchor
-                        .relocated(moved)
-                        .unwrap_or_else(|| ViewAnchor::orphan_saved(stored.anchor.id, false, area)),
-                    _ => ViewAnchor::orphan_saved(stored.anchor.id, stored.anchor.spill, area),
+                // An edit outside DNA Calc leaves the saved addresses as they were: never guess (12.2).
+                match stored.anchor.area() {
+                    Some(area) if !same_model => reconciled(stored, area, model),
+                    _ => stored.anchor,
                 }
             });
             let notes = index.known_notes.into_values().map(|stored| stored.note);
@@ -649,6 +806,7 @@ fn anchor_target_name(anchor: &ViewAnchor) -> Option<&str> {
 fn new_anchor(anchor: &ViewAnchor, model: &ModelRoot, out: &mut Vec<u8>) {
     let (sheet, reference) = attribute_fields(anchor, model);
     let signature = anchor.area().map(|area| fingerprint(area, model, FormulaSpelling::Display));
+    let (by_name, place) = evidence(anchor, model);
     let relocated = relocated_from(anchor);
     out.extend_from_slice(b"<anchor");
     for (name, value) in [
@@ -658,6 +816,8 @@ fn new_anchor(anchor: &ViewAnchor, model: &ModelRoot, out: &mut Vec<u8>) {
         ("sheet_key", sheet.as_deref()),
         ("ref", reference.as_deref()),
         ("signature", signature.as_deref()),
+        ("by_name", by_name.as_deref()),
+        ("place", place.as_deref()),
         ("name", anchor_target_name(anchor)),
         ("state", anchor_state(anchor)),
         ("relocated_from", relocated.as_deref()),
@@ -670,6 +830,17 @@ fn new_anchor(anchor: &ViewAnchor, model: &ModelRoot, out: &mut Vec<u8>) {
         }
     }
     out.extend_from_slice(b"/>");
+}
+
+/// The name and the place by which `anchor`'s cells are found again when their content changed elsewhere.
+fn evidence(anchor: &ViewAnchor, model: &ModelRoot) -> (Option<String>, Option<String>) {
+    match anchor.area() {
+        // A relocation that nobody confirmed gets no evidence that would confirm it.
+        Some(area) if anchor.resolution() == calc_doc_model::AnchorResolution::Bound => {
+            ((!anchor.spill).then(|| name_of(area, model)).flatten(), place(area, model))
+        }
+        _ => (None, None),
+    }
 }
 
 fn anchor_kind(anchor: &ViewAnchor) -> &'static str {
@@ -742,7 +913,8 @@ pub(super) fn item(
             continue;
         };
         let signature = anchor.area().map(|area| fingerprint(area, model, FormulaSpelling::Display));
-        if anchor == &stored.anchor && signature == stored.fingerprint {
+        let (by_name, place) = evidence(anchor, model);
+        if anchor == &stored.anchor && signature == stored.fingerprint && by_name == stored.by_name && place == stored.place {
             continue;
         }
         let tag = RawTag::parse(&original[stored.start.0..stored.start.1]);
@@ -759,6 +931,8 @@ pub(super) fn item(
                 ("sheet_key", sheet.as_deref()),
                 ("ref", reference.as_deref()),
                 ("signature", signature.as_deref()),
+                ("by_name", by_name.as_deref()),
+                ("place", place.as_deref()),
             ]);
         }
         splice.replace(stored.start, &tag.rebuilt(&changes, tag.is_empty()));

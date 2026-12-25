@@ -33,6 +33,8 @@ namespace ReportComAddIn
         public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
         {
             _excel.WorkbookBeforeClose -= OnBeforeClose;
+            var sheet = (Excel.Worksheet)_excel.ActiveSheet;
+            sheet.Range["H2"].Value2 = "ended at " + sheet.Range["A9"].Value2;
             _excel = null;
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -81,6 +83,13 @@ namespace ReportComAddIn
             sheet.Range["D5"].Value2 = _excel.CommandBars["Cell"].Name + " bar, " + control.Id;
             _reports++;
             _ribbon.InvalidateControl("btnReport");
+        }
+
+        public void OnAsk(IRibbonControl control)
+        {
+            var sheet = (Excel.Worksheet)_excel.ActiveSheet;
+            sheet.Range["F1"].Value2 = _excel.Run("WhoAsked", control);
+            sheet.Range["F2"].Value2 = System.Configuration.ConfigurationManager.AppSettings.Count + " settings";
         }
 
         public void OnWatch(IRibbonControl control, bool pressed)

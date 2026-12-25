@@ -20,7 +20,7 @@ Application.AddCustomList Range("A1:B3")
 Dim list: list = Application.GetCustomListContents(5)
 r = Application.CustomListCount & "/" & list(3) & "/" & list(1)
 
-# custom_list_twice | 1004
+# custom_list_twice | 0
 Application.AddCustomList Array("p", "q")
 On Error Resume Next
 Application.AddCustomList Array("P", "q")

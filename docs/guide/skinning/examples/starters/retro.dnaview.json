@@ -1083,14 +1083,11 @@
                 "kind": "separator"
               },
               {
+                "command": "macro.security",
                 "id": "tools.macro.security",
                 "kind": "button",
                 "label": "Security…",
-                "mnemonic": "S",
-                "unavailable": {
-                  "owner": "dc-ketl7",
-                  "reason": "DNA Calc does not have this yet."
-                }
+                "mnemonic": "S"
               },
               {
                 "id": "tools.macro.visual-basic-editor",

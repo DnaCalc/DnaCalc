@@ -863,6 +863,9 @@ fn cast_chart(
         plot_border: Default::default(),
         element_text_complex: Default::default(),
         element_text: Default::default(),
+        element_paint: Default::default(),
+        element_turn: Default::default(),
+        legend_hidden: Default::default(),
     }
 }
 

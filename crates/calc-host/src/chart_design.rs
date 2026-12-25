@@ -476,9 +476,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             changed.element_text.insert(format!("axis:{id}"), style);
         }
     }
-    if changed.legend.is_none() {
-        changed.element_text.remove("legend");
-    }
+    crate::chart::forget_removed(&mut changed);
     fit_marks(&mut changed);
     replaced(host, sheet, &held.part, changed)
 }

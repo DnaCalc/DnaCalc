@@ -1666,3 +1666,43 @@ fn a_person_uses_the_controls_on_a_sheet() {
     assert_eq!(bench.cell(4, 1), "6");
     assert_eq!(bench.failures(), Vec::<String>::new());
 }
+
+/// An add-in without VBA runs a macro of the workbook that its command works on. The macro can ask the person nothing: the
+/// add-in's command can't wait for the answer.
+#[test]
+fn an_add_in_runs_a_macro_of_the_workbook_on_show() {
+    use calc_host::value::{CalcValue, ExcelText};
+    let source = format!("{LOG}Public Function Twice(ByVal n As Long) As Long
+ Note \"twice\"
+ Twice = 2 * n
+End Function
+Public Sub Asks()
+ Note \"asks\"
+ MsgBox \"Well?\"
+ Note \"not here\"
+End Sub
+");
+    let bench = Bench::trusted(&source, "", "");
+    let text = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
+    let run = |name: &str, given: &[CalcValue]| {
+        let mut call = vec![CalcValue::number(0.), text("Run"), text("call"), text(""), text(name)];
+        call.extend_from_slice(given);
+        let mut answer = Vec::new();
+        calc_skin_host::AddinMacros::default()
+            .run_unseen(&bench.runtime, &mut bench.session.borrow_mut(), MacroSecurity::Unguarded, "Report", |workbook| {
+                answer = workbook.object(&call).as_array().unwrap().iter_row_major().cloned().collect();
+                Ok(())
+            })
+            .unwrap();
+        answer
+    };
+    assert_eq!(run("Twice", &[CalcValue::number(21.)])[1], CalcValue::number(42.));
+    assert_eq!(run("Module1.Twice", &[CalcValue::number(2.)])[1], CalcValue::number(4.));
+    assert_eq!(bench.column(4), ["twice", "twice"]);
+    assert_eq!(run("Nothing", &[])[1], CalcValue::number(1004.));
+    let asked = run("Asks", &[]);
+    assert_eq!(asked[0], text("x"), "{asked:?}");
+    assert_eq!(bench.column(4)[2..], ["asks"]);
+    bench.restore();
+    assert_eq!(bench.column(4), ["twice", "twice"]);
+}

@@ -128,7 +128,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     };
     if !valid_text(&chart.name)
         || chart.title.as_deref().is_some_and(|s| !valid_text(s))
-        || chart.title_formula.is_some()
+        || chart.title_formula.is_some() && (chart.title.is_none() || modern::is_modern(chart))
         // A chart with a title has not had its automatic title deleted; one without may leave
         // Excel to title a one-series chart with the series' name.
         || chart.auto_title_deleted && chart.title.is_some()
@@ -617,11 +617,13 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         bytes.extend(b"<c:printSettings><c:headerFooter/><c:pageMargins b=\"0.75\" l=\"0.7\" r=\"0.7\" t=\"0.75\" header=\"0.3\" footer=\"0.3\"/><c:pageSetup/></c:printSettings>");
     }
     bytes.extend(b"</c:chartSpace>");
-    font::apply_elements(
-        &crate::xml::XmlPart::new(chart.part.clone(), bytes, crate::xml::XmlLimits::default()),
-        &Default::default(),
-        &chart.element_text,
-    )
+    let part = crate::xml::XmlPart::new(chart.part.clone(), bytes, crate::xml::XmlLimits::default());
+    let bytes = font::apply_elements(&part, &Default::default(), &chart.element_text)?;
+    let (written, whole) = super::details::created(chart, if excel { "out" } else { "none" }, |axis| {
+        let secondary = is_secondary(axis);
+        (!(secondary && axis.kind == "catAx")).then(|| if secondary { "max" } else { "autoZero" }.to_owned())
+    });
+    super::details::apply(&part, bytes, &written, &whole)
 }
 
 fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
@@ -792,6 +794,9 @@ fn empty(part: String) -> Chart {
         area_border: Default::default(),
         plot_border: Default::default(),
         element_text_complex: Default::default(),
+        element_paint: Default::default(),
+        element_turn: Default::default(),
+        legend_hidden: Default::default(),
         kept_formulas: Vec::new(),
         element_text: Default::default(),
     }

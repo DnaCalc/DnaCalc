@@ -379,6 +379,12 @@ pub struct ChartView {
     pub text_style: calc_doc_model::ChartTextStyle,
     /// Text style overrides keyed by chart element.
     pub element_text: std::collections::BTreeMap<String, calc_doc_model::ChartTextStyle>,
+    /// The fill and outline behind the titles and the legend, and how far a text is turned (60000ths of a degree
+    /// clockwise), by the same keys.
+    pub element_paint: std::collections::BTreeMap<String, PaintView>,
+    pub element_turn: std::collections::BTreeMap<String, i32>,
+    /// The entries the legend leaves out, by their number.
+    pub legend_hidden: std::collections::BTreeSet<u32>,
     /// The frame's width and height in points where the sheet now puts it (an automatic value axis fits its major
     /// unit to the chart's height, dc-zjsg.13); `None` where it is not known.
     pub size: Option<(f64, f64)>,
@@ -934,6 +940,9 @@ impl HostState {
                         (key.clone(), font)
                     })
                     .collect(),
+                element_paint: chart.element_paint.iter().map(|(key, paint)| (key.clone(), painted(paint))).collect(),
+                element_turn: chart.element_turn.clone(),
+                legend_hidden: chart.legend_hidden.clone(),
                 body_font: self.theme_typeface(None),
                 text_style: {
                     let mut style = chart.text_style.clone();
@@ -1748,12 +1757,7 @@ pub(crate) fn prepare_properties(
             None
         };
     }
-    if changed.title.is_none() && changed.title_formula.is_none() && !changed.automatic_title() {
-        changed.element_text.remove("title");
-    }
-    if changed.legend.is_none() {
-        changed.element_text.remove("legend");
-    }
+    forget_removed(&mut changed);
     if changed == original {
         return Ok(Vec::new());
     }
@@ -3293,6 +3297,23 @@ pub(crate) const CHART_SHEET_FRAME: calc_doc_model::ChartAnchor =
     };
 
 /// Whether the sheet is a chart sheet.
+/// Drops the looks of a title and a legend that the chart no longer has: a new one begins with Excel's own. (dc-3zb90)
+pub(crate) fn forget_removed(chart: &mut calc_doc_model::Chart) {
+    let mut gone: Vec<String> = chart.axes.iter().filter(|axis| axis.title.is_none()).map(|axis| format!("axis-title:{}", axis.id)).collect();
+    if chart.title.is_none() && chart.title_formula.is_none() && !chart.automatic_title() {
+        gone.push("title".into());
+    }
+    if chart.legend.is_none() {
+        gone.push("legend".into());
+        chart.legend_hidden.clear();
+    }
+    for part in gone {
+        chart.element_text.remove(&part);
+        chart.element_paint.remove(&part);
+        chart.element_turn.remove(&part);
+    }
+}
+
 pub(crate) fn is_chart_sheet(host: &HostState, sheet: SheetId) -> bool {
     host.model()
         .sheet_by_id(sheet)
@@ -3922,6 +3943,7 @@ pub(crate) fn secondary_axes() -> [calc_doc_model::ChartAxis; 2] {
             kind: "valAx".into(),
             position: Some("r".into()),
             cross_between: Some("between".into()),
+            crosses: Some("max".into()),
             ..Default::default()
         },
         calc_doc_model::ChartAxis {
@@ -4218,7 +4240,7 @@ pub(crate) fn assemble(
     charts.push(Chart {
         edit_as: None,
         kept_formulas: Vec::new(),
-        looks: calc_doc_model::ChartLooks { titled, na_as_blank: true, ..Default::default() },
+        looks: calc_doc_model::ChartLooks { titled, title_bold: macro_made && !modern, na_as_blank: true, ..Default::default() },
         part,
         name,
         description: None,
@@ -4259,6 +4281,9 @@ pub(crate) fn assemble(
         area_border,
         plot_border: Default::default(),
         element_text_complex: Default::default(),
+        element_paint: Default::default(),
+        element_turn: Default::default(),
+        legend_hidden: Default::default(),
     });
     host.loaded()
         .check_chart_set_on(sheet, &charts, is_chart_sheet(host, sheet))

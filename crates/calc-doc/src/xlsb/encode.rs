@@ -52,7 +52,7 @@ const VERIFIED: &[(u16, &str)] = &[
     (27, "v"), // ROUND
     (28, "vx"), // LOOKUP
     (29, "vx"), // INDEX
-    (30, ""), // REPT
+    (30, "v"), // REPT
     (31, "v"), // MID
     (32, "v"), // LEN
     (33, ""), // VALUE
@@ -71,6 +71,7 @@ const VERIFIED: &[(u16, &str)] = &[
     (46, ""), // VAR
     (47, "rx"), // DVAR
     (48, "v"), // TEXT
+    (49, "x"), // LINEST
     (55, "x"), // RETURN
     (56, "v"), // PV
     (57, ""), // FV
@@ -97,6 +98,7 @@ const VERIFIED: &[(u16, &str)] = &[
     (78, "vr"), // OFFSET
     (81, ""), // ARGUMENT
     (82, "v"), // SEARCH
+    (83, "v"), // TRANSPOSE
     (86, "v"), // TYPE
     (97, ""), // ATAN2
     (98, ""), // ASIN
@@ -146,7 +148,7 @@ const VERIFIED: &[(u16, &str)] = &[
     (195, "rx"), // DSTDEVP
     (196, "rx"), // DVARP
     (197, ""), // TRUNC
-    (198, ""), // ISLOGICAL
+    (198, "v"), // ISLOGICAL
     (199, "rx"), // DCOUNTA
     (205, ""), // FINDB
     (206, ""), // SEARCHB
@@ -454,6 +456,7 @@ const VERIFIED_FUTURE: &[(&str, &str)] = &[
     ("_xlfn.RRI", ""),
     ("_xlfn.SEC", ""),
     ("_xlfn.SECH", ""),
+    ("_xlfn.SEQUENCE", "v"),
     ("_xlfn.SKEW.P", ""),
     ("_xlfn.STDEV.P", "x"),
     ("_xlfn.STDEV.S", ""),
@@ -483,8 +486,9 @@ const REFERENCE_RESULTS: &[u16] = &[1, 29, 78, 100, 148];
 /// The functions Excel marks volatile with a leading PtgAttrSemi.
 const VOLATILE: &[u16] = &[63, 74, 78, 125, 148, 221, 244, 464];
 
-/// The functions whose value parameters Excel writes in array class (MMULT, SUMPRODUCT, INTERCEPT, SLOPE).
-const ARRAY_PARAMETERS: &[u16] = &[165, 228, 311, 315];
+/// The functions whose value parameters Excel writes in array class (TRANSPOSE, MMULT, SUMPRODUCT,
+/// INTERCEPT, SLOPE).
+const ARRAY_PARAMETERS: &[u16] = &[83, 165, 228, 311, 315];
 
 /// The future functions whose result may be a reference.
 const FUTURE_REFERENCE_RESULTS: &[&str] = &["_xlfn.XLOOKUP"];
@@ -511,16 +515,38 @@ impl Class {
     }
 }
 
-/// The tokens (rgce) of `text`, a cell formula without its `=` as the converted workbook holds
-/// it, on the sheet `context.sheet`; `None` when the formula holds anything the encoder does not
-/// write. No formula the encoder writes needs extra data (rgcb).
-pub(crate) fn encode(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
-    encode_as(text, context, Class::Value)
+/// What a formula is for, which decides the classes of its tokens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// A cell's formula, a shared one too: it gives one value.
+    Cell,
+    /// An array formula, a dynamic one too: what takes one value takes every value of an array.
+    Array,
+    /// A defined name.
+    Name,
+    /// The condition of a conditional format.
+    Condition,
+    /// The condition or limit of a validation.
+    Rule,
+    /// The source of a list of allowed entries, which gives cells.
+    List,
 }
 
-/// As [`encode`], of a formula that gives cells: the source of a list of allowed entries.
-pub(super) fn encode_reference(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
-    encode_as(text, context, Class::Reference)
+impl Form {
+    /// The class of the whole formula.
+    fn class(self) -> Class {
+        match self {
+            Form::Cell | Form::Array | Form::Condition | Form::Rule => Class::Value,
+            Form::Name | Form::List => Class::Reference,
+        }
+    }
+}
+
+/// The tokens (rgce) of `text`, a formula without its `=` as the converted workbook holds
+/// it, on the sheet `context.sheet`; `None` when the formula holds anything the encoder does not
+/// write. No formula the encoder writes needs extra data (rgcb).
+pub(crate) fn encode(text: &str, context: &Context<'_>, form: Form) -> Option<Vec<u8>> {
+    encode_noting(text, context, form, &std::cell::RefCell::default())
 }
 
 /// What the workbook part has to list before a formula can name it.
@@ -535,22 +561,18 @@ pub(super) enum Missing {
 }
 
 /// What the first part of `text` that can't be written lacks in the workbook part.
-pub(super) fn missing(text: &str, context: &Context<'_>, class: Class) -> Option<Missing> {
+pub(super) fn missing(text: &str, context: &Context<'_>, form: Form) -> Option<Missing> {
     let lacks = std::cell::RefCell::default();
-    match encode_noting(text, context, class, &lacks) {
+    match encode_noting(text, context, form, &lacks) {
         Some(_) => None,
         None => lacks.into_inner(),
     }
 }
 
-fn encode_as(text: &str, context: &Context<'_>, class: Class) -> Option<Vec<u8>> {
-    encode_noting(text, context, class, &std::cell::RefCell::default())
-}
-
 fn encode_noting(
     text: &str,
     context: &Context<'_>,
-    class: Class,
+    form: Form,
     missing: &std::cell::RefCell<Option<Missing>>,
 ) -> Option<Vec<u8>> {
     if context.layout != Layout::Xlsb {
@@ -560,11 +582,14 @@ fn encode_noting(
     if !parsed.diagnostics().is_empty() || !spaces_admitted(&parsed) {
         return None;
     }
+    let class = form.class();
     let mut encoder = Encoder {
         context,
         volatile: false,
         classed: 0,
         spaced: Vec::new(),
+        form,
+        arrays: form.class() == Class::Reference,
         missing,
     };
     let body = encoder.lower(parsed.expression()?, class)?;
@@ -611,6 +636,8 @@ pub(crate) fn encode_user_call(text: &str, context: &Context<'_>) -> Option<Vec<
         volatile: false,
         classed: 0,
         spaced: Vec::new(),
+        form: Form::Cell,
+        arrays: false,
         missing: &missing,
     };
     let index = encoder.name_index(name.text())?;
@@ -639,6 +666,10 @@ struct Encoder<'a> {
     classed: usize,
     /// Where the tokens start whose leading spaces were written (PtgAttrSpace).
     spaced: Vec<usize>,
+    form: Form,
+    /// Whether values are arrays where the encoder is, in a formula that is not a cell's: they are in what a
+    /// parameter that takes references holds, up to the values INDEX, OFFSET and INDIRECT take.
+    arrays: bool,
     /// What a formula that can't be written lacks.
     missing: &'a std::cell::RefCell<Option<Missing>>,
 }
@@ -902,6 +933,19 @@ impl Encoder<'_> {
         u32::try_from(at + 1).ok()
     }
 
+    /// The class an operator's operand is written in: a value, or an array where arrays are taken.
+    fn operand_class(&self, want: Class) -> Class {
+        if want == Class::Array || self.arrays { Class::Array } else { Class::Value }
+    }
+
+    /// The tokens of an argument in `class`, where the values in it are arrays or not (`arrays`).
+    fn argument(&mut self, node: &SyntaxNode, class: Class, arrays: bool) -> Option<Vec<u8>> {
+        let outer = std::mem::replace(&mut self.arrays, arrays && self.form != Form::Cell);
+        let out = self.lower(node, class);
+        self.arrays = outer;
+        out
+    }
+
     fn lower(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         match node.kind() {
             SyntaxKind::NumberLiteralExpr => {
@@ -981,9 +1025,6 @@ impl Encoder<'_> {
                     return None;
                 };
                 let xti = self.qualifier_xti(qualifier)?;
-                if want == Class::Array && !shown(false, || "@3d Array".to_owned()) {
-                    return None;
-                }
                 self.classed += 1;
                 let mut out = self.spaces(qualifier);
                 out.push(want.bits() | 0x1A);
@@ -992,7 +1033,11 @@ impl Encoder<'_> {
                 out.extend_from_slice(&column_bytes(column, column_relative, row_relative));
                 Some(out)
             }
-            SyntaxKind::RangeExpr => self.area(node, want),
+            SyntaxKind::RangeExpr => match self.area(node, want) {
+                None if self.form == Form::Name && want == Class::Reference => self.joined(node),
+                area => area,
+            },
+            SyntaxKind::UnionExpr if self.form == Form::Name && want == Class::Reference => self.joined(node),
             SyntaxKind::GroupingExpr => {
                 let mut out = self.lower(node.child_nodes().next()?, want)?;
                 out.extend(self.blanks(first_token(node)?, 2));
@@ -1018,14 +1063,14 @@ impl Encoder<'_> {
                     TokenKind::Minus => 0x13,
                     _ => return None,
                 };
-                let mut out = self.lower(operand, operand_class(want))?;
+                let mut out = self.lower(operand, self.operand_class(want))?;
                 out.extend(self.spaces(operator));
                 out.push(code);
                 Some(out)
             }
             SyntaxKind::PostfixExpr => {
                 let percent = token_of(node, TokenKind::Percent)?;
-                let mut out = self.lower(node.child_nodes().next()?, operand_class(want))?;
+                let mut out = self.lower(node.child_nodes().next()?, self.operand_class(want))?;
                 out.extend(self.spaces(percent));
                 out.push(0x14);
                 Some(out)
@@ -1037,8 +1082,8 @@ impl Encoder<'_> {
                     SyntaxChild::Token(token) => Some((token, binary_code(token.kind())?)),
                     _ => None,
                 })?;
-                let mut out = self.lower(left, operand_class(want))?;
-                out.extend(self.lower(right, operand_class(want))?);
+                let mut out = self.lower(left, self.operand_class(want))?;
+                out.extend(self.lower(right, self.operand_class(want))?);
                 out.extend(self.spaces(operator));
                 out.push(code);
                 Some(out)
@@ -1049,6 +1094,43 @@ impl Encoder<'_> {
     }
 
     /// `A1:B2`, `A:A`, `1:1` and their sheet-qualified forms (the qualifier on the first corner).
+    /// Cells that a name joins, `Sheet!$A:$B,Sheet!$1:$2` or `Sheet!$A$1:INDEX(...)`: PtgMemFunc with the size of
+    /// the operands and their PtgUnion or PtgRange tokens.
+    fn joined(&mut self, node: &SyntaxNode) -> Option<Vec<u8>> {
+        let inner = self.join(node)?;
+        let mut out = vec![Class::Reference.bits() | 0x09];
+        out.extend_from_slice(&u16::try_from(inner.len()).ok()?.to_le_bytes());
+        out.extend(inner);
+        Some(out)
+    }
+
+    fn join(&mut self, node: &SyntaxNode) -> Option<Vec<u8>> {
+        let (join, code) = match node.kind() {
+            SyntaxKind::UnionExpr => (TokenKind::Comma, 0x10),
+            SyntaxKind::RangeExpr => {
+                if let Some(area) = self.area(node, Class::Reference) {
+                    return Some(area);
+                }
+                (TokenKind::Colon, 0x11)
+            }
+            _ => return self.lower(node, Class::Reference),
+        };
+        let mut operands = node.child_nodes();
+        let (left, right) = (operands.next()?, operands.next()?);
+        if operands.next().is_some() {
+            return None;
+        }
+        let sign = node.children().iter().find_map(|child| match child {
+            SyntaxChild::Token(token) if token.kind() == join => Some(token),
+            _ => None,
+        })?;
+        let mut out = self.join(left)?;
+        out.extend(self.join(right)?);
+        out.extend(self.spaces(sign));
+        out.push(code);
+        Some(out)
+    }
+
     fn area(&mut self, node: &SyntaxNode, want: Class) -> Option<Vec<u8>> {
         let mut sides = node.child_nodes();
         let (first, last) = (sides.next()?, sides.next()?);
@@ -1144,7 +1226,9 @@ impl Encoder<'_> {
             Class::Reference if rows == THIS_ROW => 0x0200,
             Class::Reference => 0,
             Class::Value => 0x0400,
-            Class::Array => return None,
+            Class::Array if rows == THIS_ROW && kind == 1 => 0x0600,
+            Class::Array if rows == THIS_ROW => return None,
+            Class::Array => 0x0800,
         };
         let xti = self.own_xti(table.tab?)?;
         let flags = class | kind | rows << 2 | u16::from(bracket_space) << 7 | u16::from(comma_space) << 8;
@@ -1176,13 +1260,16 @@ impl Encoder<'_> {
             .iter()
             .find(|(name, ..)| name.eq_ignore_ascii_case(spelling))
             .copied()?;
+        // The classes of what it takes follow no rule we know where values are arrays.
+        if self.form != Form::Cell && spelling.eq_ignore_ascii_case("_xlfn.IFS") {
+            return None;
+        }
         let reference = FUTURE_REFERENCE_RESULTS.iter().any(|name| name.eq_ignore_ascii_case(spelling));
         let verified = VERIFIED_FUTURE
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(spelling))
             .map(|(_, kinds)| kinds.as_bytes());
         if !shown(verified.is_some(), || spelling.to_owned())
-            || !shown(want == Class::Value || reference, || format!("@future {want:?}"))
         {
             return None;
         }
@@ -1199,19 +1286,25 @@ impl Encoder<'_> {
             })?;
             let place = match kind {
                 b'r' | b'x' => Class::Reference,
+                _ if self.arrays => Class::Array,
                 _ => Class::Value,
             };
             let classed = self.classed;
             if argument.kind() == SyntaxKind::OmittedArgExpr {
                 out.extend(self.omitted(node.child_nodes().next()?, argument));
             } else {
-                out.extend(self.lower(argument, place)?);
+                out.extend(self.argument(argument, place, self.arrays || place != Class::Value)?);
             }
             if self.classed != classed && !shown(verified.contains(&kind), || format!("{spelling} {}", kind as char)) {
                 return None;
             }
         }
-        let class = if want == Class::Reference && !reference { Class::Value } else { want };
+        let class = match want {
+            Class::Reference if reference => want,
+            Class::Reference if self.arrays => Class::Array,
+            Class::Reference => Class::Value,
+            _ => want,
+        };
         out.extend(self.close_spaces(node.child_nodes().next()?)?);
         out.extend_from_slice(&[class.bits() | 0x02, u8::try_from(arguments.len() + 1).ok()?, 0xFF, 0x00]);
         Some(out)
@@ -1241,7 +1334,7 @@ impl Encoder<'_> {
             if argument.kind() == SyntaxKind::OmittedArgExpr {
                 out.extend(self.omitted(node.child_nodes().next()?, argument));
             } else {
-                out.extend(self.lower(argument, Class::Reference)?);
+                out.extend(self.argument(argument, Class::Reference, true)?);
             }
         }
         out.extend(self.close_spaces(node.child_nodes().next()?)?);
@@ -1280,9 +1373,8 @@ impl Encoder<'_> {
             .copied()?;
         let class = match want {
             Class::Reference if REFERENCE_RESULTS.contains(&index) => Class::Reference,
+            Class::Reference if self.arrays => Class::Array,
             Class::Reference => Class::Value,
-            // No Excel file showed a function call in array class.
-            Class::Array if !shown(false, || "@call Array".to_owned()) => return None,
             Class::Array => Class::Array,
             Class::Value => Class::Value,
         };
@@ -1302,11 +1394,17 @@ impl Encoder<'_> {
         }
         self.classed += 1;
         let mut parts = Vec::with_capacity(arguments.len());
+        // What INDEX, OFFSET and INDIRECT take is one value again.
+        let arrays = match index {
+            IF | CHOOSE | IFERROR if self.form != Form::Cell => true,
+            _ if REFERENCE_RESULTS.contains(&index) => false,
+            _ => self.arrays || class == Class::Array || ARRAY_PARAMETERS.contains(&index),
+        };
         for (argument, kind) in arguments.iter().zip(&kinds) {
             let place = match kind {
                 b'r' => Class::Reference,
                 b'x' => Class::Reference,
-                _ if class == Class::Array || ARRAY_PARAMETERS.contains(&index) => Class::Array,
+                _ if arrays || (matches!(index, IF | CHOOSE) && class == Class::Array) => Class::Array,
                 // What a future function gives by reference, IFERROR takes as an array.
                 _ if index == IFERROR && gives_reference(argument) => Class::Array,
                 _ => Class::Value,
@@ -1315,7 +1413,7 @@ impl Encoder<'_> {
             parts.push(if argument.kind() == SyntaxKind::OmittedArgExpr {
                 self.omitted(list, argument)
             } else {
-                self.lower(argument, place)?
+                self.argument(argument, place, arrays || matches!(kind, b'r' | b'x'))?
             });
             if self.classed != classed
                 && !shown(verified.contains(kind), || format!("{} {}", name.text(), *kind as char))
@@ -1436,15 +1534,6 @@ fn gives_reference(node: &SyntaxNode) -> bool {
             .is_some_and(|name| FUTURE_REFERENCE_RESULTS.iter().any(|other| other.eq_ignore_ascii_case(name.text())))
 }
 
-/// The class an operator's operand is written in: a value, or an array inside an array place.
-fn operand_class(want: Class) -> Class {
-    if want == Class::Array {
-        Class::Array
-    } else {
-        Class::Value
-    }
-}
-
 fn binary_code(kind: TokenKind) -> Option<u8> {
     Some(match kind {
         TokenKind::Plus => 0x03,
@@ -1509,17 +1598,18 @@ pub(crate) mod tests {
     }
 
     /// Called by the reader for each cell formula it decodes (test builds only).
-    pub(crate) fn observe(text: &str, rgce: &[u8], rgcb: &[u8], context: &super::Context<'_>) {
+    pub(crate) fn observe(form: super::Form, text: &str, rgce: &[u8], rgcb: &[u8], context: &super::Context<'_>) {
         OBSERVED.with(|held| {
-            if let Some(held) = held.borrow_mut().as_mut() {
-                held.push((text.to_owned(), rgce.to_vec(), rgcb.is_empty(), super::encode(text, context)));
+            if form == super::Form::Cell
+                && let Some(held) = held.borrow_mut().as_mut() {
+                held.push((text.to_owned(), rgce.to_vec(), rgcb.is_empty(), super::encode(text, context, super::Form::Cell)));
             }
         });
         let new = TRIAL.with(|held| {
             held.borrow_mut().as_mut().is_some_and(|trial| {
                 trial.parts.clear();
-                let shape = text.chars().filter(|c| !c.is_ascii_digit()).collect();
-                let count = trial.shapes.entry(shape).or_default();
+                let shape: String = text.chars().filter(|c| !c.is_ascii_digit()).collect();
+                let count = trial.shapes.entry(format!("{form:?} {shape}")).or_default();
                 *count += 1;
                 *count <= 2
             })
@@ -1527,14 +1617,42 @@ pub(crate) mod tests {
         if !new {
             return;
         }
-        let mine = super::encode(text, context);
+        let mine = super::encode(text, context, form);
+        // A rule's relative references are offsets: only their classes are compared.
+        let bare = |tokens: &[u8]| -> Vec<u8> {
+            let mut out = tokens.to_vec();
+            let mut marks = Vec::new();
+            let _ = super::super::formula::print_marked(tokens, rgcb, context, super::super::formula::Origin::default(), Some(&mut marks));
+            for at in marks {
+                let (size, three) = match out[at] & 0x1F {
+                    0x04 | 0x0C => (6, 0),
+                    0x05 | 0x0D => (12, 0),
+                    0x1A => (6, 2),
+                    0x1B => (12, 2),
+                    _ => continue,
+                };
+                if out[at] & 0x1F < 0x10 {
+                    out[at] &= !0x08;
+                }
+                out[at + 1 + three..at + 1 + three + size].fill(0);
+            }
+            out
+        };
+        let relative = !matches!(form, super::Form::Cell | super::Form::Array);
+        let (excel, mine) = match relative {
+            true => (bare(rgce), mine.map(|mine| bare(&mine))),
+            false => (rgce.to_vec(), mine),
+        };
         let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
         TRIAL.with(|held| {
             if let Some(trial) = held.borrow_mut().as_mut() {
-                let parts = trial.parts.iter().map(String::as_str).collect::<Vec<_>>().join("|");
+                let mut parts = trial.parts.iter().map(String::as_str).collect::<Vec<_>>().join("|");
+                if form != super::Form::Cell {
+                    parts = format!("@{form:?} form|{parts}");
+                }
                 let mine = mine.map_or_else(|| "NONE".to_owned(), |mine| hex(&mine));
                 let text = text.replace(['\n', '\r', '\t'], "~");
-                trial.lines.push(format!("{parts}\t{text}\t{}\t{mine}\t{}", hex(rgce), rgcb.len()));
+                trial.lines.push(format!("{parts}\t{text}\t{}\t{mine}\t{}", hex(&excel), rgcb.len()));
             }
         });
     }
@@ -1613,6 +1731,39 @@ pub(crate) mod tests {
             .step_by(2)
             .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
             .collect()
+    }
+
+    /// The classes of the tokens of array formulas, names and rules, as Excel wrote the same formulas over other cells
+    /// in other workbooks: arrays in what takes references, one value in what INDEX, OFFSET and INDIRECT take.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn arrays_names_and_rules_have_the_classes_excel_wrote() {
+        use super::Form::{Array, Condition, List, Name};
+        let features = writer(include_bytes!("../../tests/fixtures/dc_5sr/features.xlsb"));
+        for (form, text, excel) in [
+            (Array, "C2:F2*B3:B5", "45010000000100000002c005c045020000000400000001c001c005"),
+            (
+                Array,
+                "SUM(IF(A1:A5=\"B\",B1:B5))",
+                "65000000000400000000c000c017010042000b190211002500000000040000\
+                 0001c001c0190803002202010019100000",
+            ),
+            (Array, "SUM(ABS(Rate))", "630800000061180019100000"),
+            (Array, "TRANSPOSE(A1:B1)", "65000000000000000000c001c0415300"),
+            (Name, "OFFSET('Other Sheet'!$A$1,0,0,COUNTA('Other Sheet'!$A:$A),1)",
+                "190100003a01000000000000001e00001e00003b010000000000ffff0f00000000004201a9001e010022054e00"),
+            (Name, "'Other Sheet'!$A:$A,'Other Sheet'!$1:$1",
+                "291f003b010000000000ffff0f00000000003b010000000000000000000000ff3f10"),
+            (Condition, "LEFT($H$8,3)=\"IRB\"", "440700000007001e0300420273001703004900520042000b"),
+            (Condition, "AND(LEFT($H$8,2)=\"04\",$H$8=1)",
+                "640700000007001e020062027300170200300034000b640700000007001e01000b42022400"),
+            (List, "INDIRECT(\"l2\"&$C$13)", "190100001702006c003200440c00000002000822019400"),
+        ] {
+            let context = features.shared.context(features.shared.sheet_names.iter().position(|n| n == "Data").map(|n| n as u32));
+            let mine = super::encode(text, &context, form);
+            let mine = mine.map(|mine| mine.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+            assert_eq!(mine.as_deref(), Some(excel), "{text}");
+        }
     }
 
     /// Where Excel writes spaces and line breaks (PtgAttrSpace), as the formulas of other workbooks show it.
@@ -1748,8 +1899,7 @@ pub(crate) mod tests {
 
     /// Future functions as Excel wrote them: PtgName to the workbook's `_xlfn.` name record, the
     /// arguments, PtgFuncVar 255 (features.xlsb F1, local.xlsb B13, oracle.xlsb A29 and A46).
-    /// One the oracle did not verify (FORMULATEXT), one the workbook has no name record of, and
-    /// one in a reference place are refused.
+    /// One the oracle did not verify (FORMULATEXT) and one the workbook has no name record of are refused.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn future_functions_are_written_with_the_tokens_excel_wrote() {
@@ -1771,12 +1921,12 @@ pub(crate) mod tests {
         ] {
             assert_eq!(oracle.tokens(text, "Main"), Some(hex(excel)), "{text}");
         }
-        for text in [
-            "_xlfn.FORMULATEXT([1]Sheet1!D1)",
-            "ISREF(_xlfn.ISFORMULA([1]Sheet1!D1))",
-        ] {
-            assert_eq!(oracle.tokens(text, "Main"), None, "{text}");
-        }
+        assert_eq!(oracle.tokens("_xlfn.FORMULATEXT([1]Sheet1!D1)", "Main"), None);
+        // In the place of a reference it gives its value, as any other function does.
+        assert_eq!(
+            oracle.tokens("ISREF(_xlfn.ISFORMULA([1]Sheet1!D1))", "Main"),
+            Some(hex("23050000003a00000000000003c04202ff00416900"))
+        );
     }
 
     /// Spaces as Excel wrote them (PtgAttrSpace type 0 before an operand or a binary operator) in
@@ -1820,7 +1970,7 @@ pub(crate) mod tests {
                 "5a0a00360000001fc019400001170000194000010b190209001701002d00190810003a0a00360000001fc01908030042030100",
             ),
         ] {
-            assert_eq!(super::encode(text, &context), Some(hex(excel)), "{text}");
+            assert_eq!(super::encode(text, &context, super::Form::Cell), Some(hex(excel)), "{text}");
         }
     }
 

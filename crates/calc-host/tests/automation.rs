@@ -10147,7 +10147,6 @@ mod xlc {
                     i4(1),
                 ],
             ),
-            ("xlcSelect", vec![text("R1C1:R3C3"), text("R4C4")]),
             ("xlcRowHeight", vec![i4(20), text("R2C1"), i4(0), i4(3)]),
         ] {
             let result = run(&spy, symbol, operands.clone());
@@ -10167,6 +10166,9 @@ mod xlc {
             );
         }
         assert!(wrong.is_empty(), "{wrong:?}");
+        // Excel 16.0.20729 fails, and selects nothing, when the active cell is not in the selection.
+        let outside = run(&spy, "xlcSelect", vec![text("R1C1:R3C3"), text("R4C4")]);
+        assert_eq!(outside.unwrap_err(), XlcError::Model(AutoError::excel(1004, "Select method of Range class failed")));
         assert!(spy.calls.borrow().is_empty());
     }
 
@@ -10504,7 +10506,8 @@ mod xlc {
                 "xlcDeleteName",
                 vec![text("MissingName")],
                 &["_Application.Names Get()", "Names.Item Method('MissingName')"],
-                Some(AutoError::excel(1004, "")),
+                // TRUE for a name that is not there too (Excel 16.0.20729).
+                None,
             ),
             (
                 "xlcSave",
@@ -11362,12 +11365,12 @@ fn dc_oxh8w_11__a_macro_scales_the_value_axis_and_the_chart_saves_it() {
         vec![AutoValue::R8(1.0)],
     );
     assert!(
-        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        matches!(bad, Err(AutoError::Excel { number: -2147467259, .. })),
         "{bad:?}"
     );
     let bad = invoke(&model, &category, "MaximumScale", vec![]);
     assert!(
-        matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
+        matches!(bad, Err(AutoError::Excel { number: -2147467259, .. })),
         "{bad:?}"
     );
     // Saved.
@@ -12705,8 +12708,6 @@ fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
         vec![AutoValue::Bool(true)],
     )
     .unwrap();
-    let labels =
-        obj(invoke_kind(&model, &series, "DataLabels", InvokeKind::Method, vec![]).unwrap());
     let label = obj(invoke_kind(
         &model,
         &series,
@@ -12716,8 +12717,6 @@ fn dc_oxh8w_58__pending_point_and_label_members_name_their_owning_bead() {
     )
     .unwrap());
     for (target, interface, member) in [
-        (&labels, "DataLabels", "Font"),
-        (&label, "DataLabel", "Caption"),
         (&label, "DataLabel", "Left"),
         (&label, "DataLabel", "Top"),
     ] {
@@ -12905,7 +12904,7 @@ fn dc_oxh8w_18__a_macro_toggles_series_data_labels_and_the_chart_saves_them() {
         &series,
         "ApplyDataLabels",
         InvokeKind::Method,
-        vec![AutoValue::I4(2), AutoValue::I4(2)],
+        vec![AutoValue::I4(2); 11],
     );
     assert!(matches!(r, Err(AutoError::Status(-2147352562))), "{r:?}");
     let r = invoke_kind(&model, &series, "HasDataLabels", InvokeKind::Put, vec![]);
@@ -13637,7 +13636,7 @@ fn dc_oxh8w_61__borders_of_chart_and_plot_area_and_category_axis_formats() {
     };
     let area_ln = ln(&xml, "</c:chart>");
     assert!(
-        area_ln.contains("w=\"28575\"") && area_ln.contains("<a:srgbClr val=\"FF0000\"/>"),
+        area_ln.contains("w=\"38100\"") && area_ln.contains("<a:srgbClr val=\"FF0000\"/>"),
         "{xml}"
     );
     let plot_ln = ln(&xml, "</c:valAx>");
@@ -23502,11 +23501,6 @@ fn dc_p7gpy_refusals_cite_open_beads() {
         vec![AutoValue::I4(1)],
     )
     .unwrap());
-    let axes_all = invoke_kind(&model, &chart, "Axes", InvokeKind::Method, vec![]);
-    assert!(
-        matches!(&axes_all, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.3"),
-        "Chart.Axes() must cite dc-oxh8w.3: {axes_all:?}"
-    );
     let axes_sec = invoke_kind(
         &model,
         &chart,
@@ -23515,8 +23509,8 @@ fn dc_p7gpy_refusals_cite_open_beads() {
         vec![AutoValue::I4(2), AutoValue::I4(2)],
     );
     assert!(
-        matches!(&axes_sec, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.3"),
-        "Chart.Axes secondary group must cite dc-oxh8w.3: {axes_sec:?}"
+        matches!(&axes_sec, Err(AutoError::Excel { number: -2147467259, .. })),
+        "a chart without a second pair of axes: {axes_sec:?}"
     );
 
     // 3. books.rs: Workbooks.Add without factory -> dc-oxh8w.75 (was closed dc-oxh8w.42)

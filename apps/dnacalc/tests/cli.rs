@@ -344,7 +344,7 @@ fn dialog_workbook(file: &str, source: &str) -> String {
 }
 
 /// The PDFs that a macro writes with `ExportAsFixedFormat` (dc-3zb90): a sheet, a range and the workbook, of 3, 1 and 4
-/// pages, and two pages of the sheet.
+/// pages, two pages of the sheet, and an empty sheet.
 #[test]
 fn a_macro_writes_sheets_as_pdf_files() {
     let folder = PathBuf::from(temp("macro-pdf"));
@@ -371,14 +371,15 @@ End Function"#,
     let (report, code, _) = dnacalc(&[
         "run", &book, "--macro", "WritePdfs", "--arg", &format!("{}/", folder.display()), "--macro-level", "unguarded", "--json",
     ]);
-    assert_eq!((code, &report["result"]["value"]), (0, &serde_json::json!("1004")), "{report}");
+    assert_eq!((code, &report["result"]["value"]), (0, &serde_json::json!("0")), "{report}");
     let pages = |name: &str| {
         let bytes = std::fs::read(folder.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"));
         assert!(bytes.starts_with(b"%PDF-"), "{name}");
         String::from_utf8_lossy(&bytes).split("/Type/Pages/Count ").nth(1).and_then(|rest| rest.split('/').next()?.parse::<u32>().ok())
     };
     assert_eq!((pages("sheet.pdf"), pages("range.pdf"), pages("two.pdf"), pages("book.pdf")), (Some(3), Some(1), Some(2), Some(4)));
-    assert!(!folder.join("nothing.pdf").exists());
+    // An empty sheet is a file of one page (Excel 16.0.20729).
+    assert_eq!(pages("nothing.pdf"), Some(1));
 }
 
 /// Native-only: runs a Linux serve process with a disposable settings directory.

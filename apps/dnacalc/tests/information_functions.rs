@@ -34,14 +34,19 @@ fn same(excel: &str, own: &str) -> bool {
 
 /// What the add-in's command InfoList hears for each question while the sheet at place `active` is active.
 fn answered(book: &[u8], active: usize, rows: &[Vec<&str>]) -> Vec<String> {
+    let front = part_text(book, "xl/workbook.xml");
+    let front = front.replacen("<workbookView ", &format!("<workbookView activeTab=\"{active}\" "), 1);
+    asked_in("info.xlsm", &replace_part(book, "xl/workbook.xml", front.as_bytes()), rows)
+}
+
+/// What InfoList hears in the workbook `book` with the name `name`. A row is a question's name, a function and its operands.
+fn asked_in(name: &str, book: &[u8], rows: &[Vec<&str>]) -> Vec<String> {
     // The add-in reads its questions beside itself, and the workbook keeps its name: Excel's answers have it.
     let addin = native_addin::build_from("information_addin");
     let folder = addin.parent().unwrap();
-    let front = part_text(book, "xl/workbook.xml");
-    let front = front.replacen("<workbookView ", &format!("<workbookView activeTab=\"{active}\" "), 1);
-    let path = folder.join("info.xlsm");
-    std::fs::write(&path, replace_part(book, "xl/workbook.xml", front.as_bytes())).unwrap();
-    let questions: String = rows.iter().map(|row| row[..7].join("\t") + "\n").collect();
+    let path = folder.join(name);
+    std::fs::write(&path, book).unwrap();
+    let questions: String = rows.iter().map(|row| row.join("\t") + "\n").collect();
     std::fs::write(folder.join("questions.tsv"), questions).unwrap();
     let (_, said) = dnacalc(&[
         "run",
@@ -68,7 +73,8 @@ fn a_command_gets_excels_answers() {
     for (index, sheet) in sheets.iter().enumerate().filter(|(_, name)| **name != "Data") {
         let rows: Vec<Vec<&str>> =
             ANSWERS.lines().map(|line| line.split('\t').collect::<Vec<_>>()).filter(|row| row[0].starts_with(&format!("{sheet}:"))).collect();
-        let own = answered(BOOK, index, &rows);
+        let questions: Vec<_> = rows.iter().map(|row| row[..7].to_vec()).collect();
+        let own = answered(BOOK, index, &questions);
         asked += rows.len();
         for (row, answer) in rows.iter().zip(own) {
             if !same(row[7], &answer) {
@@ -99,12 +105,12 @@ fn functions_in_cells_and_defined_names_get_excels_answers() {
     assert!(cells.len() > 5000, "{}", cells.len());
 }
 
-/// What only Microsoft's Excel 4.0 Macro Reference says, and no answer of Excel's shows yet: the colour of the gridlines, a
-/// sheet's stored consolidation, and the formula of a series of the active chart.
+/// The colour of the gridlines, a sheet's stored consolidation, a circular reference, and a text for GET.FORMULA while a chart
+/// is active, as Excel 16.0.20729 answers them. The `link` of a consolidation is from Microsoft's reference alone.
 ///
 /// Native-only: compiles a C add-in and loads it.
 #[test]
-fn what_the_macro_reference_alone_says() {
+fn items_that_the_workbook_of_the_answers_lacks() {
     let settings = part_text(BOOK, "xl/worksheets/sheet2.xml");
     let colored = settings.replacen("<sheetView ", "<sheetView defaultGridColor=\"0\" colorId=\"10\" ", 1);
     let consolidated = colored.replacen(
@@ -115,10 +121,19 @@ fn what_the_macro_reference_alone_says() {
     assert_ne!(colored, consolidated);
     let book = replace_part(BOOK, "xl/worksheets/sheet2.xml", consolidated.as_bytes());
     let row = |name: &'static str, function: &'static str, operand: &'static str| vec![name, function, operand, "", "", "", ""];
-    let said = answered(&book, 1, &[row("gridlines", "187", "12"), row("function", "188", "31"), row("labels", "188", "32"), row("no chart", "106", "\"S1\"")]);
-    assert_eq!(said, ["3", "1", "array 1x3 {TRUE,FALSE,TRUE}", "#VALUE!"]);
+    let said = answered(&book, 1, &[row("gridlines", "187", "12"), row("areas", "188", "30"), row("function", "188", "31"), row("labels", "188", "32"), row("no chart", "106", "\"S1\"")]);
+    assert_eq!(said, ["3", "array 1x1 {\"Data!$A$1:$B$2\"}", "1", "array 1x3 {TRUE,FALSE,TRUE}", "#VALUE!"]);
     let said = answered(BOOK, 3, &[row("series", "106", "\"S1\""), row("no series", "106", "\"S9\"")]);
-    assert_eq!(said, ["\"=SERIES(Data!R1C3,,Data!R2C3:R6C3,1)\"", "#VALUE!"]);
+    assert_eq!(said, ["\"\"", "\"\""]);
+    let [first, second] = ["[play.xlsx]Play!R33C3", "[play.xlsx]Play!R34C4"];
+    let said = asked_in("play.xlsx", COMMANDS_BOOK, &[
+        vec!["one", "32864", "\"=R34C4+1\"", first],
+        vec!["no circle", "188", "84"],
+        vec!["other", "32864", "\"=R33C3+1\"", second],
+        vec!["calculate", "32799"],
+        vec!["circle", "188", "84"],
+    ]);
+    assert_eq!(said, ["TRUE", "#N/A", "TRUE", "TRUE", "sref R34C4:R34C4"]);
 }
 
 /// Native-only: compiles a C add-in and loads it.
@@ -130,11 +145,42 @@ fn a_command_takes_references_to_cells() {
     let rows = [
         vec!["enter", formula, "\"=3+4\"", b60, "", "", ""],
         vec!["entered", "185", "6", b60, "", "", ""],
+        vec!["converted", "241", "\"=RC[-1]+R1C1\"", "FALSE", "TRUE", "", b60],
+        vec!["to R1C1", "241", "\"=A60+$A$1\"", "TRUE", "FALSE", "", b60],
         vec!["select", select, area, c61, "", "", ""],
         vec!["selection", "95", "", "", "", "", ""],
         vec!["active cell", "94", "", "", "", "", ""],
     ];
     let said = answered(BOOK, 0, &rows);
-    assert_eq!(said[..3], ["TRUE", "\"=3+4\"", "TRUE"]);
-    assert!(said[3].ends_with("R60C2:R62C3") && said[4].ends_with("R61C3:R61C3"), "{said:?}");
+    assert_eq!(said[..5], ["TRUE", "\"=3+4\"", "\"=A60+$A$1\"", "\"=RC[-1]+R1C1\"", "TRUE"]);
+    assert!(said[5].ends_with("R60C2:R62C3") && said[6].ends_with("R61C3:R61C3"), "{said:?}");
+}
+
+const COMMANDS_BOOK: &[u8] = include_bytes!("../../../crates/calc-host/tests/fixtures/information/play.xlsx");
+const COMMANDS: &str = include_str!("../../../crates/calc-host/tests/fixtures/information/commands.tsv");
+const COMMANDS_THAT_DIFFER: &str = include_str!("../../../crates/calc-host/tests/fixtures/information/commands-that-differ.txt");
+
+/// Excel's own commands (`xlc...`), each followed by questions that show what it did. All run in one workbook, one after
+/// the other, as Excel was asked.
+///
+/// Native-only: compiles a C add-in and loads it.
+#[test]
+fn commands_do_what_excels_commands_do() {
+    let different: HashSet<&str> = COMMANDS_THAT_DIFFER.lines().collect();
+    let mut wrong = Vec::new();
+    let mut seen = HashSet::new();
+    for scene in ["Play:", "Names:"] {
+        let rows: Vec<Vec<&str>> =
+            COMMANDS.lines().filter(|line| line.starts_with(scene)).map(|line| line.split('\t').collect()).collect();
+        let questions: Vec<_> = rows.iter().map(|row| row[..12].to_vec()).collect();
+        for (row, answer) in rows.iter().zip(asked_in("play.xlsx", COMMANDS_BOOK, &questions)) {
+            seen.insert(row[0]);
+            if same(row[12], &answer) == different.contains(row[0]) {
+                wrong.push(format!("{}: Excel {} and here {answer}", row[0], row[12]));
+            }
+        }
+    }
+    assert_eq!(seen.len(), 279);
+    assert!(different.is_subset(&seen), "a name in the list is no question");
+    assert!(wrong.is_empty(), "{} answers are not as expected:\n{}", wrong.len(), wrong.join("\n"));
 }

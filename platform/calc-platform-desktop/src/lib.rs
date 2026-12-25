@@ -54,6 +54,8 @@ mod shell;
 #[cfg(windows)]
 mod startup_paint;
 #[cfg(windows)]
+mod task_pane;
+#[cfg(windows)]
 mod timer_watch;
 #[cfg(windows)]
 mod webview;
@@ -75,6 +77,8 @@ pub use shell::{
     CloseHandler, ObjectHandler, Placement, Shell, client_size, placement_of, pump_pending,
     pump_window_messages, set_window_title, show_window, window_visible,
 };
+#[cfg(windows)]
+pub use task_pane::TaskPane;
 #[cfg(windows)]
 pub use timer_watch::TimerWatch;
 #[cfg(windows)]

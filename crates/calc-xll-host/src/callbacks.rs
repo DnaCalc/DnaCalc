@@ -43,6 +43,8 @@ pub(crate) struct Frame<'a> {
     /// Set when a callback answered status 64 (`xlretUncalced`) in this attempt: the attempt's
     /// return is discarded (answer 13 B.5), and from then on only xlFree is served.
     pub uncalced: bool,
+    /// The sheet that was active when a command began. References without a sheet mean it (Excel 16.0.20729).
+    pub began: Option<calc_value::SheetId>,
     /// The C API calls made in this frame, when its call is recorded (dc-svxa0), and how many
     /// came after the listed ones.
     pub stage: Option<(Vec<crate::stage::CallbackCrossing>, u64)>,
@@ -60,6 +62,7 @@ impl Frame<'_> {
             rtd_subscriptions: BTreeSet::new(),
             transient: Vec::new(),
             uncalced: false,
+            began: None,
             stage: None,
         }
     }
@@ -82,6 +85,7 @@ impl Frame<'_> {
             rtd_subscriptions: BTreeSet::new(),
             transient: Vec::new(),
             uncalced: false,
+            began: None,
             stage: None,
         }
     }
@@ -581,10 +585,11 @@ unsafe fn publish(
             });
         }
     }
-    // On the active sheet Excel gives both without a sheet.
-    if matches!(function, XLF_ACTIVE_CELL | XLF_SELECTION)
+    // On the active sheet Excel gives both without a sheet, until a command goes to another one.
+    if matches!(function, XLF_ACTIVE_CELL | XLF_SELECTION | calc_xll_values::XLF_GET_DOCUMENT)
         && let Some([area]) = value.as_reference().map(|own| own.areas())
         && frame.state.borrow().workbook.as_ref().and_then(|own| own.active_sheet()) == Some(area.sheet())
+        && frame.began.is_none_or(|began| began == area.sheet())
     {
         return Ok(XlOper12 {
             value: XlValue12 {
@@ -763,6 +768,11 @@ unsafe fn answer(
             frame.uncalced = true;
             CallbackReply::uncalced()
         }
+        // One of Excel's commands with too many operands (16.0.20729): the status and #VALUE!.
+        Err((INVALID_COUNT, why)) if frame.kind == FrameKind::Macro && function & XL_COMMAND != 0 => CallbackReply {
+            write: ResultWrite::Error(15),
+            ..CallbackReply::refused(INVALID_COUNT, why)
+        },
         Err((code, why)) => CallbackReply::refused(code, why),
     }
 }
@@ -848,20 +858,25 @@ fn run(
             CalcValue::logical(true)
         }
         XLC_MESSAGE => {
-            if !(1..=2).contains(&args.len()) {
+            // A macro may leave out both operands, and a text in place of the first one fails (Excel 16.0.20729).
+            let in_macro = frame.kind == FrameKind::Macro;
+            if args.len() > 2 || (args.is_empty() && !in_macro) {
                 return Err((INVALID_COUNT, "MESSAGE expects one or two arguments".into()));
             }
-            let show = values[0]
-                .as_logical()
-                .unwrap_or_else(|| values[0].as_number().is_some_and(|n| n != 0.));
+            if in_macro && values.first().is_some_and(|show| show.as_text().is_some()) {
+                return Err((FAILED, "MESSAGE takes a logical value first".into()));
+            }
+            let show = values.first().is_some_and(|show| {
+                show.as_logical().unwrap_or_else(|| show.as_number().is_some_and(|n| n != 0.))
+            });
             let message = if show { values.get(1).map(text).transpose()? } else { None };
             let sink = frame.state.borrow().status.clone();
             if let Some(sink) = sink {
                 sink.set_status_bar(message);
             }
             // Excel 16.0.20527 answers FALSE in a `#` function (x13) and TRUE
-            // during xlw's xlAutoOpen (X3).
-            CalcValue::logical(frame.kind == FrameKind::Lifecycle)
+            // during xlw's xlAutoOpen (X3) and in a macro (16.0.20729).
+            CalcValue::logical(matches!(frame.kind, FrameKind::Lifecycle | FrameKind::Macro))
         }
         XLF_ACTIVE_CELL | XLF_SELECTION
             if frame.kind == FrameKind::Macro && frame.state.borrow().workbook.is_some() =>
