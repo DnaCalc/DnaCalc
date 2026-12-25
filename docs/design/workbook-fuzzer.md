@@ -60,7 +60,8 @@ The rules of `written` are Excel's: a test asks them of every step in Excel's re
 (`excel_keeps_these_rules`; other folders of answers can be named in `WORKBOOK_FUZZ_EXCEL`).
 
 What Excel itself leaves open is not compared: arrays that contend for the same cells, circular references, and
-arrays that feed themselves. These are counted as `left_out`.
+arrays that feed themselves. These are counted as `left_out`. A formula that DNA Calc takes for circular where nothing can
+feed itself is a finding of `settled` (`no_circle`).
 
 ## How it searches
 
@@ -68,6 +69,9 @@ arrays that feed themselves. These are counted as `left_out`.
   things meet: ranges overlap, spills hit constants, a deleted row holds a precedent. A new case draws from some 30% of the
   kinds of step, so that those it has meet each other. Some columns are 17 to 44 rows long, where lookups keep an index
   and sums share a walk.
+- **Aiming.** A step is taken at a cell that a formula reads (a quarter of the time), at the place of the step before (a
+  fifth), or anywhere; and now and then a formula is typed again as it was. What takes two steps on the same cells, such as
+  a row deleted and then its sheet, comes together seldom when steps are strewn.
 - **Manual calculation.** A quarter of the cases run some of their steps under manual calculation, so that values stay
   out of date through many edits.
 - **Learning.** Each kind of formula, step or change is an arm. The share of the next cases an arm gets

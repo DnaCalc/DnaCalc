@@ -258,7 +258,7 @@ const STEPS: [(&str, u32); 56] = [
     ("fill-right", 2),
     ("sort", 3),
     ("add-sheet", 1),
-    ("delete-sheet", 1),
+    ("delete-sheet", 2),
     ("rename-sheet", 2),
     ("move-sheet", 2),
     ("name", 3),
@@ -347,6 +347,8 @@ struct Maker<'a> {
     reads: Vec<(String, At)>,
     /// Where the last step was taken.
     last: Option<(String, At)>,
+    /// How many references in a hundred stay on their own sheet.
+    home: usize,
     /// Precision is as displayed: a number format then changes values.
     precise: bool,
     /// The kinds of formula and step this case is made around.
@@ -451,7 +453,7 @@ impl Maker<'_> {
 
     /// The sheet part of a reference: most stay on their own sheet.
     fn on(&mut self) -> String {
-        if self.sheets.len() < 2 || self.rng.percent(75) {
+        if self.sheets.len() < 2 || self.rng.percent(self.home) {
             return String::new();
         }
         let sheet = self.sheet();
@@ -1255,6 +1257,7 @@ pub(crate) fn make(arm: &str, held: Option<(&Case, &Case)>, rng: &mut Rng) -> Ca
         formulas: Vec::new(),
         reads: Vec::new(),
         last: None,
+        home: 75,
         precise: false,
         form: arm
             .strip_prefix("new/formula/")
@@ -1268,6 +1271,14 @@ pub(crate) fn make(arm: &str, held: Option<(&Case, &Case)>, rng: &mut Rng) -> Ca
         maker.tall = 17 + maker.rng.below(28) as u32;
     } else if maker.rng.percent(25) {
         maker.shared = Some(maker.range());
+    }
+    // In some cases most formulas read another sheet, in all those made around what is done to a sheet.
+    if matches!(
+        maker.step,
+        Some("add-sheet" | "delete-sheet" | "rename-sheet" | "move-sheet")
+    ) || maker.rng.percent(20)
+    {
+        maker.home = 30;
     }
     let formats = matches!(maker.step, Some("number-format" | "displayed-precision"));
     maker.precise = maker.rng.percent(if formats { 80 } else { 4 });
@@ -1417,6 +1428,7 @@ fn maker_after<'a>(case: &Case, steps: usize, rng: &'a mut Rng) -> Maker<'a> {
         formulas,
         reads,
         last,
+        home: 75,
         precise: case.steps[..steps]
             .iter()
             .any(|step| step[0] == "displayed-precision"),
