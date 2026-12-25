@@ -41,7 +41,11 @@ impl WorkbookAutomation {
         handlers.on("PivotTable", "Location", Get, Self::pivot_location);
         handlers.on("PivotTable", "Location", Put, Self::put_pivot_location);
         handlers.on("PivotTable", "TableRange1", Get, |model, target, call| model.pivot_range(target, call, |table| table.area));
-        handlers.on("PivotTable", "TableRange2", Get, |model, target, call| model.pivot_range(target, call, crate::pivot::output_extent));
+        handlers.on("PivotTable", "TableRange2", Get, |model, target, call| model.pivot_range(target, call, |table| {
+            // With fields in the filters alone it is they (Excel 16.0.20729, dc-2y7n7.1).
+            let alone = table.row_fields.is_empty() && table.column_fields.is_empty() && table.data_fields.is_empty();
+            super::pivot_macros::page_range(table).filter(|_| alone).unwrap_or_else(|| crate::pivot::output_extent(table))
+        }));
         handlers.on("PivotCache", "Refresh", Method, Self::pivot_refresh);
     }
 

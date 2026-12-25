@@ -1,0 +1,15 @@
+{
+ "about": "NetOffice's own Excel samples as COM add-ins, for DNA Calc on Windows only (dc-17spk.9). build.py fetches and builds them; crates/calc-com-host/tests/addins.rs connects each one. Nothing of theirs is in this repository.",
+ "repository": "https://github.com/NetOfficeFw/Samples",
+ "commit": "09c2f5354bc3edbea71ed00f9198a9244e411a81",
+ "licence": "MIT",
+ "projects": [
+  "Excel/02 NetOffice Excel COMAddin Sample/01 Simple/01 Simple.csproj",
+  "Excel/02 NetOffice Excel COMAddin Sample/02 Ribbons And Panes/02 Ribbons and Panes.csproj",
+  "Excel/02 NetOffice Excel COMAddin Sample/03 Troubleshooting and Diagnostics/03 Troubleshooting and Diagnostics.csproj",
+  "Excel/02 NetOffice Excel COMAddin Sample/07 Tweaks/07 Tweaks.csproj",
+  "Excel/03 IDTExtensibility2 Excel Sample/ClassicUI/IDTExtensibility2 - ClassicUI.csproj",
+  "Excel/03 IDTExtensibility2 Excel Sample/RibbonUI/IDTExtensibility2 - RibbonUI.csproj",
+  "Excel/03 IDTExtensibility2 Excel Sample/TaskPane/IDTExtensibility2 - Taskpane.csproj"
+ ]
+}
