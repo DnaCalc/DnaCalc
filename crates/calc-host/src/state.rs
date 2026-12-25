@@ -241,6 +241,13 @@ pub struct HostState {
     /// selects; the workbook's active sheet and its A1 stand in until then.
     pub(crate) user_view: Option<calc_func::UserView>,
     pub(crate) rtd_connected: crate::recalc::ConnectedQueue,
+    /// The application's calculation mode, one for all its workbooks (`Application.Calculation`, dc-6jt0v); `None`
+    /// in a workbook that no application holds, which goes by its own.
+    pub(crate) application_mode: std::cell::RefCell<std::rc::Rc<std::cell::Cell<Option<CalcMode>>>>,
+    /// The mode this workbook was last calculated or set under: what tells that it left Manual.
+    pub(crate) mode_followed: Option<CalcMode>,
+    /// The workbook left Manual calculation since it was last calculated.
+    pub(crate) resume_requested: bool,
     /// Every RTD value admitted since the owner last asked, in admission order.
     pub(crate) rtd_admissions: Vec<crate::RtdAdmission>,
     pub(crate) rtd_receipts:
@@ -739,9 +746,7 @@ impl HostState {
                 .chain(sheet.value_caches().filter_map(|(row, column, cache)| {
                     let at = CellKey::new(sheet.id(), row, column)
                         .expect("a loaded cell is on the grid");
-                    (model.definitions().array_containing(at).is_some()
-                        && model.definitions().unloaded(at).is_none())
-                    .then(|| (at, cache.clone()))
+                    crate::project::keeps_saved_value(&model, at).then(|| (at, cache.clone()))
                 }))
         });
         let caches: Vec<_> = caches.collect();
@@ -827,6 +832,9 @@ impl HostState {
             observe_requested_calculation: false,
             calculation_source: None,
             calculation_cancelled: false,
+            application_mode: Default::default(),
+            mode_followed: None,
+            resume_requested: false,
             calc_events: Vec::new(),
             published: None,
             last_failure: None,
@@ -1089,7 +1097,7 @@ impl HostState {
             || !self.calculation_cancelled
                 && self.calc_mode() != CalcMode::Manual
                 && self.last_failure.is_none()
-                && self.engine.needs_recalc(&self.model)
+                && (self.engine.needs_recalc(&self.model) || self.resumes())
     }
     /// How much of the calculation in progress is done, in percent of its formulas; `None` while none runs. One that
     /// only waits for an outside answer does not run.
@@ -1101,11 +1109,13 @@ impl HostState {
     /// `Application.CalculationState` (XlCalculationState): 2 (xlPending) while a recalculation
     /// waits or dirty formulas remain (including manual mode, after cancel, or after a failure);
     /// also after any calculation with iteration on while a cycle stands, until a calculation with
-    /// iteration off (dc-qyaoq); 0 (xlDone) otherwise (dc-oxh8w.40, dc-y7tqj).
+    /// iteration off (dc-qyaoq); 0 (xlDone) otherwise (dc-oxh8w.40, dc-y7tqj). A data table that waits under
+    /// Automatic Except Tables, and a reader on another sheet after the calculation of one, are pending too (Excel
+    /// 16.0.20625, dc-r6wjb).
     pub fn calculation_state(&self) -> i32 {
         let has_dirty = self.work.is_none()
             && self.pinned_calculations.get() == 0
-            && self.engine.needs_recalc_for_state(&self.model);
+            && (self.engine.needs_recalc_for_state(&self.model) || self.engine.formulas_wait());
         if self.has_pending_calculation() || has_dirty || self.engine.iterated_cycles_pending() {
             2
         } else {
@@ -1150,10 +1160,44 @@ impl HostState {
     /// one. [`CalcMode::AutomaticExceptTables`] recalculates as [`CalcMode::Automatic`] does,
     /// except that the cells of what-if data tables, and the formulas that read only through
     /// them, wait for a recalculation asked for (L3, dc-m3u).
+    ///
+    /// A workbook of an application follows the application's mode ([`HostState::own_calc_mode`] is its own).
     pub fn calc_mode(&self) -> CalcMode {
+        self.application_mode.borrow().get().unwrap_or_else(|| self.own_calc_mode())
+    }
+
+    /// The mode the workbook's file is saved with. Excel 16.0.20625 (dc-6jt0v): the first workbook opened sets the
+    /// application's mode, and the others follow it but keep their own in their files until the mode is set.
+    pub fn own_calc_mode(&self) -> CalcMode {
         self.options
             .calc_mode
             .unwrap_or_else(|| self.loaded.calc_mode())
+    }
+
+    /// Sets the workbook's own mode (`None`: its file's), which is the application's too.
+    pub(crate) fn set_calc_mode(&mut self, mode: Option<CalcMode>) {
+        self.options.calc_mode = mode;
+        let own = self.own_calc_mode();
+        let shared = self.application_mode.borrow();
+        if shared.get().is_some() {
+            shared.set(Some(own));
+        }
+    }
+
+    /// Whether the workbook left Manual calculation and has formulas that every calculation calculates: cycles, which
+    /// Excel never holds as calculated with iteration on (Excel 16.0.20625.20108, engine case manual-iteration, state
+    /// 22; dc-t6eye), and volatile ones, as INFO("recalc").
+    pub(crate) fn resumes(&self) -> bool {
+        (self.resume_requested
+            || self.mode_followed == Some(CalcMode::Manual) && self.calc_mode() != CalcMode::Manual)
+            && self.engine.always_calculates(&self.model)
+    }
+
+    /// Whether a value shown waits for a calculation, one that nothing has asked for included: another sheet's after
+    /// the calculation of one, a data table's while tables wait, or one whose function has not answered yet.
+    /// [`HostState::calculation_state`] is Excel's narrower answer.
+    pub fn values_wait(&self) -> bool {
+        self.work.is_some() || self.engine.formulas_wait()
     }
 
     /// Whether the value the file saved for the formula at `at` waits for a calculation. Excel 16.0.20625 opening

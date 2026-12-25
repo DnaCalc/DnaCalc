@@ -2171,7 +2171,21 @@ impl WorkbookPort for Connection {
                 return Ok(before);
             }
         };
-        dispatch(&mut state, intent)
+        // These are the application's commands: they act on every open workbook.
+        let application = matches!(
+            intent,
+            SkinIntent::Recalculate
+                | SkinIntent::Rebuild
+                | SkinIntent::SetCalcMode(_)
+                | SkinIntent::Calculate { scope: calc_host::CalcScope::Workbook, .. }
+        );
+        let beside = application.then(|| intent.clone());
+        let stamp = dispatch(&mut state, intent)?;
+        if let Some(command) = beside {
+            let clock = state.wall_clock.and_then(|source| source());
+            state.runtime.calculate_beside(state.workbook, &command, clock);
+        }
+        Ok(stamp)
     }
 
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {

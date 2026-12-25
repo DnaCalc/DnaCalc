@@ -6940,9 +6940,9 @@ fn contract_paste_cut_drops_overwritten_scope_locations_before_undo() {
                 .iter()
                 .any(|e| matches!(e,CalcEvent::Completed(c) if c.scope == expected))
         );
-        for address in ["A1", "B1", "C1"] {
-            assert!(calculated(book.host(), at(s, address)).is_none());
-        }
+        // What the undo put back shows its value when the calculation has ended, as it does at once when none runs.
+        let shown = ["A1", "B1", "C1"].map(|address| calculated(book.host(), at(s, address)).and_then(|v| v.as_number()));
+        assert_eq!(shown, [Some(1.0), Some(2.0), overlapping.then_some(3.0)]);
     }
 }
 

@@ -556,6 +556,9 @@ pub struct HostSession {
     sheet_keys: BTreeSet<crate::SheetKey>,
     /// Formulas that the running command entered under Manual calculation ([`Self::show_entered`]).
     unshown: Vec<CellKey>,
+    /// Those entered while another calculation ran, by formula, with how many steps could be undone then: they are
+    /// calculated when it ends, unless their step was undone.
+    owed: BTreeMap<calc_doc_model::value::NodeId, usize>,
     /// The PivotTables that the last step laid out and whose columns take the width of their texts: the page that shows
     /// them measures these.
     pivot_fit: Option<PivotFit>,
@@ -915,6 +918,7 @@ impl HostSession {
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             unshown: Vec::new(),
+            owed: BTreeMap::new(),
             pivot_fit: None,
             replacing: BTreeSet::new(),
             moved: false,
@@ -2453,6 +2457,9 @@ impl HostSession {
                     )
                 }
             }
+            SkinIntent::CalculateRange { areas } if self.divides_array(&areas) => {
+                Err(IntentError::Workbook("You can't calculate part of an array".into()))
+            }
             SkinIntent::CalculateRange { areas } => self.request_calculation(
                 calc_engine::CalcScope::Range(areas),
                 calc_engine::EvalSelection::ForceAll,
@@ -2466,17 +2473,13 @@ impl HostSession {
                 if self.host.calc_mode() != mode {
                     self.host.revoke_calculation_handles();
                 }
-                let leaving_manual = self.host.calc_mode() == CalcMode::Manual;
-                self.host.options.calc_mode = Some(mode);
-                if mode != CalcMode::Manual {
+                self.host.mode_followed.get_or_insert(self.host.calc_mode());
+                self.host.set_calc_mode(Some(mode));
+                if mode == CalcMode::Manual {
+                    self.host.mode_followed = Some(mode);
+                } else {
                     // What was cancelled, by an interrupt or a new file name, is calculated now (dc-v3ikr.18).
                     self.host.calculation_cancelled = false;
-                    // With iteration on Excel never holds a cycle as calculated, so leaving
-                    // manual calculation calculates the cycles again whatever was edited
-                    // (Excel 16.0.20625.20108, engine case manual-iteration, state 22; dc-t6eye).
-                    if leaving_manual && self.host.model().definitions().iteration().enabled() {
-                        calculate(&mut self.host);
-                    }
                     self.recalculate(&mut receipt);
                 }
                 Ok(())
@@ -2572,6 +2575,28 @@ impl HostSession {
         calculate_full(&mut self.host);
         self.recalculate(receipt);
         Ok(())
+    }
+
+    /// Whether `areas` hold some cells of an array formula entered over a range and not others. Excel refuses the
+    /// calculation of the range then, and calculates none of it (engine case legacy-arrays, state 11; dc-kr876).
+    fn divides_array(&self, areas: &[GridArea]) -> bool {
+        let holds = |at| areas.iter().any(|area| area.contains(at));
+        let meets = |a: GridArea, b: GridArea| {
+            let (from, to, first, last) = (a.first(), a.last(), b.first(), b.last());
+            a.sheet() == b.sheet()
+                && from.row() <= last.row() && first.row() <= to.row()
+                && from.column() <= last.column() && first.column() <= to.column()
+        };
+        self.host.model.definitions().arrays().any(|array| {
+            let area = array.area();
+            matches!(array.kind(), calc_doc_model::ArrayKind::Legacy)
+                && areas.iter().any(|asked| meets(*asked, area))
+                && !areas.iter().any(|asked| asked.contains(area.first()) && asked.contains(area.last()))
+                && !(area.first().row()..=area.last().row()).all(|row| {
+                    (area.first().column()..=area.last().column())
+                        .all(|column| holds(CellKey::new(area.sheet(), row, column).expect("a cell of the array")))
+                })
+        })
     }
 
     fn request_calculation(
@@ -3598,9 +3623,14 @@ impl HostSession {
         if moved {
             replacing.extend(self.spills_over_content());
         }
+        self.collapse_spills(replacing.into_iter().collect(), receipt);
+        self.show_formulas(entered, receipt);
+    }
+
+    /// Calculates `entered`, each alone. One that reads another of them has a value only after it.
+    fn show_formulas(&mut self, mut entered: Vec<CellKey>, receipt: &mut IntentReceipt) {
         entered.sort();
         entered.dedup();
-        self.collapse_spills(replacing.into_iter().collect(), receipt);
         let mut left = usize::MAX;
         loop {
             // The value of the formula that stood there before is not the entered one's.
@@ -3618,6 +3648,11 @@ impl HostSession {
     fn collapse_spills(&mut self, anchors: Vec<CellKey>, receipt: &mut IntentReceipt) {
         self.unshown.extend(&anchors);
         anchors.iter().for_each(|at| drop(self.replacing.remove(at)));
+        if self.host.work.is_some() {
+            let steps = self.history.undo_depth();
+            self.owed.extend(anchors.iter().filter_map(|at| Some((self.host.engine.node_at(*at)?, steps))));
+            return;
+        }
         for anchor in anchors {
             let budget = self.recalc_budget;
             self.recalc_budget = WorkBudget::UNLIMITED;
@@ -4355,7 +4390,7 @@ impl HostSession {
                         self.restore_history_model(model, saved.way, None, [&saved.deleted, &step.taken], receipt)
                     })
                     .map(|()| {
-                        self.host.options.calc_mode = saved.calc_mode;
+                        self.host.set_calc_mode(saved.calc_mode);
                         self.set_workbook_events_enabled(saved.enable_events);
                         self.set_screen_updating(saved.screen_updating);
                     })
@@ -4372,6 +4407,8 @@ impl HostSession {
         let shown = step.before.clone();
         if checkpoint.is_none() {
             self.history.undone(step);
+            let steps = self.history.undo_depth();
+            self.owed.retain(|_, made| *made < steps);
         }
         self.show_quietly(shown, receipt);
         self.after_commit(receipt, None);
@@ -4516,6 +4553,24 @@ impl HostSession {
         let (progress, deltas) = self.advance_observed(self.recalc_budget, &mut Unobserved);
         receipt.deltas += deltas;
         receipt.recalc = Some(progress);
+        self.show_owed(receipt);
+    }
+
+    /// Calculates the formulas entered while the calculation that has just ended ran, unless it did.
+    fn show_owed(&mut self, receipt: &mut IntentReceipt) {
+        if self.owed.is_empty() || self.host.work.is_some() {
+            return;
+        }
+        let owed = std::mem::take(&mut self.owed);
+        if self.host.calc_mode() != CalcMode::Manual {
+            return;
+        }
+        let engine = &self.host.engine;
+        let cells = owed.into_keys().filter_map(|node| Some(engine.node(node)?.anchor()));
+        let cells: Vec<_> = cells.filter(|at| engine.calculation_required_at(*at)).collect();
+        // A spill entered into still has its old values, which show_formulas takes for its result.
+        self.collapse_spills(cells.clone(), receipt);
+        self.show_formulas(cells, receipt);
     }
 
     /// Advances the workbook's calculation by one step under `budget`, reporting reads to

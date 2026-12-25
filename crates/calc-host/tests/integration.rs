@@ -77,6 +77,8 @@ mod sheet_copy;
 mod sheet_move_refs;
 #[path = "manual_range_ops.rs"]
 mod manual_range_ops;
+#[path = "manual_calculation.rs"]
+mod manual_calculation;
 #[path = "manual_entry.rs"]
 mod manual_entry;
 #[path = "manual_spill_collapse.rs"]

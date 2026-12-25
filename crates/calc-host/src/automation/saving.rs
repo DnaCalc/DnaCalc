@@ -182,6 +182,10 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
     } else {
         session.save_without_after_event(&policy, &mut bytes)
     };
+    if outcome.is_ok() && session.host().calculate_before_save() && session.calc_mode() == crate::CalcMode::Manual {
+        // The calculation before a save is the application's (probe P06).
+        runtime.calculate_beside(id, &crate::SkinIntent::Recalculate, None);
+    }
     if let Err(why) = outcome {
         if !matches!(why, crate::SaveFailed::Cancelled) && how != "SaveCopyAs" {
             session.notify_after_save(false);

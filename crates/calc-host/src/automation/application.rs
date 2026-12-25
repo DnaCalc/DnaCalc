@@ -801,8 +801,10 @@ impl WorkbookAutomation {
     }
 
     /// Setting a mode other than Manual recalculates, as Excel does on leaving manual mode.
+    /// The mode is every open workbook's.
     fn put_calculation(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        self.mutate(target, call, |_, _| {
+        let mut set = None;
+        let reply = self.mutate(target, call, |_, _| {
             if call.args.len() != 1 {
                 return Err(AutoError::excel(
                     1004,
@@ -820,8 +822,13 @@ impl WorkbookAutomation {
                     ));
                 }
             };
+            set = Some(mode);
             Ok(SessionCommand::SetCalcMode(mode))
-        })
+        })?;
+        if let (Some(mode), Ok(own)) = (set, self.metadata()) {
+            self.runtime().calculate_beside(own.workbook, &crate::SkinIntent::SetCalcMode(mode), None);
+        }
+        Ok(reply)
     }
 
     fn get_caption(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {

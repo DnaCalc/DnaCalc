@@ -1658,9 +1658,7 @@ pub(crate) fn restore_package_source(
                 })
                 .chain(sheet.value_caches().filter_map(|(r, c, cache)| {
                     let at = CellKey::new(sheet.id(), r, c).unwrap();
-                    (earlier.definitions().array_containing(at).is_some()
-                        && earlier.definitions().unloaded(at).is_none())
-                    .then(|| (at, cache.clone()))
+                    crate::project::keeps_saved_value(earlier, at).then(|| (at, cache.clone()))
                 }))
         })
         .collect();

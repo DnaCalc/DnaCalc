@@ -250,20 +250,15 @@ pub(crate) fn resolve(host: &HostState, color: &StyleColor) -> Option<LookColor>
     look::resolve_color(color, host.theme_colours())
 }
 
-/// The value a rule reads of a cell: its literal, or its formula's calculated or file-cached
-/// value; `None` for a blank cell, and for a formula with no value (refused or stale).
+/// The value a rule, a chart or a sparkline reads of a cell: the one the cell shows, also while it waits for a
+/// calculation; `None` for a blank cell, and for a formula with no value.
 pub(crate) fn cell_value(host: &HostState, at: CellKey) -> Option<CalcValue> {
     let page = project(host, &ProjectionRequest { cells: vec![at] }).ok()?;
     projected_value(page.cells().first()?.value())
 }
 
 pub(crate) fn projected_value(value: &ProjectedValue) -> Option<CalcValue> {
-    match value {
-        ProjectedValue::Literal(value) => Some(value.clone()),
-        ProjectedValue::Calculated { value, .. } => Some(value.clone()),
-        ProjectedValue::FileCached(cache) => Some(cache.value().to_value()),
-        _ => None,
-    }
+    value.shown().map(std::borrow::Cow::into_owned)
 }
 
 /// The address of a cell as a relative A1 reference (`B3`).

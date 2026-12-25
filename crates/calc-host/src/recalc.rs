@@ -138,6 +138,10 @@ fn step_inner(
     // A workbook that opened or closed beside this one since its last calculation changes
     // only the calls that name it (dc-snz.9); a recalculation in progress is superseded.
     host.refresh_open_books();
+    let mode = host.calc_mode();
+    if host.mode_followed.replace(mode) == Some(CalcMode::Manual) && mode != CalcMode::Manual {
+        host.resume_requested = true;
+    }
     let force = std::mem::take(&mut host.full_calculate_requested);
     let mut work = match host.work.take() {
         Some(work)
@@ -210,11 +214,17 @@ fn step_inner(
         None => {
             let current = host.model.revision();
             let requested = std::mem::take(&mut host.calculate_requested);
+            // Tables that wait for an explicit calculation go on waiting.
+            let resumes = host.resumes();
+            if mode != CalcMode::Manual {
+                host.resume_requested = false;
+            }
             // Excel raises its calculation events after a write once the workbook has a formula: the
             // Excel-DNA trace's value write on an empty sheet (A1 = 7) raises none, and each later
             // value write raises AfterCalculate (before its SheetChange), as the xlOil run's reads
             // count (5, 8, 11, 12, 13, 16). A workbook with no formula has no calculation to run.
             let current_demanded = requested
+                || resumes
                 || (host.published != Some(current)
                     && host
                         .sheets()
@@ -228,7 +238,7 @@ fn step_inner(
                 if host.calc_mode() == CalcMode::Manual {
                     return HostProgress::Manual;
                 }
-                if host.published == Some(current) && !host.engine.needs_recalc(&host.model) {
+                if host.published == Some(current) && !resumes && !host.engine.needs_recalc(&host.model) {
                     return HostProgress::Current;
                 }
             }
