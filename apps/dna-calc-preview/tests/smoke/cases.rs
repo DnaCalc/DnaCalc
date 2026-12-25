@@ -27148,6 +27148,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "Guarded is chosen",
                 "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
             )),
+            // A page's buttons work once the person has read and run a macro of the file.
+            Action::Into("[data-dnacalc=macro-card] input", "ParityCases.Pressed"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Sub Pressed()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
             Action::Wait(Check::Js(
                 "one object of the group runs a macro",
                 "document.querySelectorAll('[data-worksheet-shape=Both] [data-runs]').length === 1",
