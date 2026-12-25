@@ -31,6 +31,8 @@ mod fetch;
 mod office;
 mod agent_door;
 mod carrier;
+#[cfg(all(not(windows), any(feature = "window", test)))]
+mod compatibility;
 #[cfg(all(target_os = "linux", any(feature = "window", test)))]
 mod desktop_look;
 #[cfg(any(windows, feature = "window", test))]
@@ -308,6 +310,8 @@ usage: dna-calc [workbook] [options]
   --macros <level>    off, guarded or unguarded, for this run instead of the level chosen in the program
   --addin <file>      load an add-in for this run (repeatable): .xlam or .xla, an Office Add-in's .zip or manifest,
                       or a .so or .xll built for Linux, which needs --macros unguarded
+  --windows-compatibility
+                      for this run, macros written for Windows find Windows paths and stand-ins for Windows' own calls
   --size <w>x<h>      the size of the window
   --debug-vba         let an IDE debug the workbook's macros
   --version, --help";

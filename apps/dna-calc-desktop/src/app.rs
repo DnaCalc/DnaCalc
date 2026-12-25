@@ -84,6 +84,8 @@ struct Options {
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
     debug_vba: bool,
+    /// `--windows-compatibility`: macros of this run meet Windows paths and calls, off Windows.
+    windows_compatibility: bool,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
@@ -107,6 +109,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         trust_macros: false,
         macros: None,
         debug_vba: false,
+        windows_compatibility: false,
     };
     let mut args = args.iter().enumerate();
     while let Some((position, arg)) = args.next() {
@@ -138,6 +141,8 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
             "--debug-vba" => o.debug_vba = true,
+            #[cfg(not(windows))]
+            "--windows-compatibility" => o.windows_compatibility = true,
             "--macros" => {
                 let text = value()?;
                 o.macros = Some(
@@ -226,6 +231,8 @@ struct App {
     /// per-user folder the person's choice is stored in (never a level the flag or the variable pins).
     macro_policy: Cell<calc_macro_security::MacroPolicy>,
     settings: PathBuf,
+    #[cfg(not(windows))]
+    compatible_workbooks: Rc<crate::compatibility::CompatibleWorkbooks>,
     /// `--debug-vba`: debug the project of each workbook whose macros the person enabled.
     debug_vba: bool,
     /// Classic's workbook under the VBA debugger (dc-21icn), and the workbook last tried, so a
@@ -361,6 +368,8 @@ impl App {
             wire.host().set_external_functions(functions)?;
         }
         wire.host().offer_addins(self.addin_list.desk.clone());
+        #[cfg(not(windows))]
+        wire.host().offer_windows_compatibility(self.compatible_workbooks.clone());
         wire.host().start_file_macros(calc_skin_host::MacroCarrier::Desktop, self.macro_policy.get(), origin)
             .map_err(|why| format!("Classic macro policy: {why:?}"))?;
         Ok(wire)
@@ -937,6 +946,8 @@ Open the download page now?"
         rtd,
         opening: RefCell::new(opening),
         macro_policy: Cell::new(macro_policy),
+        #[cfg(not(windows))]
+        compatible_workbooks: Rc::new(crate::compatibility::CompatibleWorkbooks::read(&settings, o.windows_compatibility)),
         settings,
         debug_vba: o.debug_vba,
         vba_debugging: RefCell::new(None),

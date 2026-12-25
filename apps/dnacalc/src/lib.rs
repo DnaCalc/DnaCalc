@@ -16,8 +16,9 @@
 //! ```
 //!
 //! Options on workbook commands: `--json` (one JSON document on stdout), `--macro-level
-//! off|guarded|unguarded` (default `off`). Guarded uses the configured file mounts on Linux
-//! and macOS. The level controls the policy for other outside capabilities. `diff` takes `--cells`
+//! off|guarded|unguarded` (default `off`). On Linux and macOS macros name files as the
+//! computer does, or as Windows does with `--windows-compatibility`; at the level guarded they reach only folders given
+//! with `--mounts`. The level controls the policy for other outside capabilities. `diff` takes `--cells`
 //! to list the per-cell rows in text mode (JSON always has them). Supply repeatable `--addin FILE`
 //! to `run`, `recalc`, `diff`, `get`, `set`, `print` or `serve`.
 //!
@@ -105,7 +106,11 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                          the report counts the cells that got no answer. After an add-in's command it is how long
                          the program takes the macros that the command's tasks queue later (default 0).
          --locale <culture>  the regional settings of the workbook (default en-US; Excel's are not read; serve: see above)
-         --mounts <file>  Windows path mounts on macOS and Linux (default $XDG_CONFIG_HOME/dnacalc/mounts.toml).
+         --windows-compatibility  for macros written for Windows, on macOS and Linux: they find Windows paths and stand-ins
+                         for some of Windows' own functions. Without it they use this computer's own paths. It gives no right.
+         --mounts <file>  the folders that stand for Windows paths, on macOS and Linux; macros then find Windows paths, and
+                          reach these folders at the level guarded too. With --windows-compatibility alone the file is
+                          $XDG_CONFIG_HOME/dnacalc/mounts.toml, where there is one.
                           Each [[mount]] has windows, host and optional mode (read or read-write).
          NOW and TODAY read this machine's clock (UTC)
 A cell is A1 or Sheet1!A1 (the first sheet when unqualified).
@@ -155,6 +160,7 @@ pub(crate) struct Cli {
     pub(crate) portability_host: Option<String>,
     pub(crate) dialog_answers: Option<String>,
     pub(crate) mounts: Option<String>,
+    pub(crate) windows_compatibility: bool,
     pub(crate) addins: Vec<String>,
     /// The seconds a calculation waits for add-ins that answer later.
     pub(crate) wait: Option<f64>,
@@ -189,6 +195,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         portability_host: None,
         dialog_answers: None,
         mounts: None,
+        windows_compatibility: false,
         addins: Vec::new(),
         wait: None,
         sandbox: false,
@@ -244,6 +251,7 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
                     .ok_or_else(|| fail(format!("--dpi {text:?}: expected a number from 36 to 1200")))?);
             }
             "--answers" if cli.command == "run" => cli.dialog_answers = Some(value("a JSON file")?),
+            "--windows-compatibility" => cli.windows_compatibility = true,
             "--mounts" => cli.mounts = Some(value("a TOML file")?),
             "--wait" if matches!(cli.command.as_str(), "run" | "recalc" | "diff" | "get" | "set" | "print") => {
                 let text = value("a number of seconds")?;

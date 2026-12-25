@@ -133,6 +133,11 @@ pub trait AutomationHost: ApplicationHost {
         None
     }
 
+    /// `Application.PathSeparator`: a backslash, except where macros name files as Linux does.
+    fn path_separator(&self) -> &'static str {
+        "\\"
+    }
+
     /// The configured starting directory in the workbook's Windows persona.
     fn default_file_path(&self) -> Option<&str> {
         None
@@ -917,7 +922,7 @@ impl WorkbookAutomation {
         self.runtime().with_book(workbook, |book| {
             book.is_addin_package = session.host().loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
             if !session_name.is_empty() {
-                book.full_name = session_name.to_owned();
+                book.full_name = self.host.workbook_files().map_or_else(|| session_name.to_owned(), |files| files.shown_path(session_name));
             }
             book.active = active;
             book.view = Some(view);

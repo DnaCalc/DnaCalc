@@ -32,7 +32,6 @@ calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../../tools/calc-verdict" }
 serde_json = "=1.0.154"
 serde = { version = "=1.0.229", features = ["derive"] }
-toml = "=1.1.8"
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
 base64 = "=0.22.1"
 getrandom = "=0.4.3"
