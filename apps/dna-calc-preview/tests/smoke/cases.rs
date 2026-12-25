@@ -26438,12 +26438,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                  const at = text => all.indexOf(text); \
                  return at('Retro Grid') === at('Grid') + 1 && at('Board') === at('Grid') + 2 && at('App builder') > at('Model map') \
                     && !!menu.querySelector('[role=separator]') && !all.includes('Views') && !all.includes('Apps in this workbook') && !all.includes('App') \
-                    && !all.some(text => /^(Ctrl\\+Alt|Alt\\+Shift)\\+\\d$/.test(text)) && at('Panels') > at('Side by side with') && at('Customize') > at('Panels'); })()")),
+                    && !all.some(text => /^(Ctrl\\+Alt|Alt\\+Shift)\\+\\d$/.test(text)) && at('Panels') > at('Side by side with') && at('Customize…') > at('Panels'); })()")),
             Action::Click("[data-node='views.custom.retro']"),
             Action::Wait(Check::Rendered("[data-node='window']", true)),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
-            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
             Action::Wait(Check::Js("the Window menu is taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
@@ -26614,7 +26614,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the Model map is on show", "window.__dnaProbe().view === 'map' && !!document.querySelector('[data-dnacalc=model-map]')")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
-            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
             Action::Wait(Check::Js("three of its five tools are taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
@@ -26642,7 +26642,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                  && !!document.querySelector(\"[data-command='map.inventory']\")")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
-            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.copy']"),
             Action::Click("[data-command='studio.try-on']"),
             Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
@@ -26667,7 +26667,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WaitWorkbook(Check::TextContains("[title='scopeTotal']", "4667700")),
             Action::Click("[data-node='views']"),
             Action::Click("[data-node='views.customize']"),
-            Action::Wait(Check::Absent("[data-node='views.undo']")),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
             Action::Click("[data-node='views.edit']"),
             Action::Wait(Check::Js("four of its six tools are taken out by hand", r#"(() => {
                 const field = document.querySelector('[data-dnacalc=skin-source]');
@@ -27273,6 +27273,97 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("mode", "Ready"),
         ],
     },
+    // Govert, 25 Dec 2026: "Once it is shown, customization studio cannot be resized or hidden".
+    Case {
+        name: "Customize and the text of the colors are made wider at their edge, and close with a button and with Escape",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Rendered("customize", true)),
+            Action::Drag("customize-edge", "[data-cell=D5]"),
+            Action::Wait(Check::Js("Customize followed the pointer to D5", r#"(() => {
+                const cell = document.querySelector('[data-cell=D5]').getBoundingClientRect();
+                const panel = document.querySelector('.dna-customize').getBoundingClientRect();
+                return panel.width > 340 && (Math.abs(panel.left - cell.left - cell.width / 2) < 12 || panel.width >= innerWidth * 0.6 - 2);
+            })()"#)),
+            Action::Keys("customize-edge", "\u{e014}\u{e014}"),
+            Action::Wait(Check::Js("the arrow keys made it narrower", r#"(() => {
+                const edge = Number(document.querySelector('[data-dnacalc=customize-edge]').getAttribute('aria-valuenow'));
+                return Math.abs(document.querySelector('.dna-customize').getBoundingClientRect().width - edge) < 1;
+            })()"#)),
+            Action::Click("customize-close"),
+            Action::Wait(Check::Absent("customize")),
+            // The text takes the panel's place. Escape in its field closes it, where the sheet doesn't have the keys.
+            Action::Click("[data-command='studio.open']"),
+            Action::Into("skin-source", "kept"),
+            Action::Wait(Check::Absent("customize")),
+            Action::Drag("studio-edge", "[data-cell=C5]"),
+            Action::Wait(Check::Js("the text followed the pointer to C5",
+                "document.querySelector('[data-dnacalc=skin-studio]').getBoundingClientRect().width > 540")),
+            Action::Keys("skin-source", "\u{e00c}"),
+            Action::Wait(Check::Absent("skin-studio")),
+            Action::Click("[data-command='studio.open']"),
+            Action::Wait(Check::Value("skin-source", "kept")),
+            // Its own button is at the top, in sight however long the text is.
+            Action::Wait(Check::Js("Close is in sight at the top", r#"(() => {
+                const panel = document.querySelector('[data-dnacalc=skin-studio]').getBoundingClientRect();
+                const close = document.querySelector("[data-command='studio.close']").getBoundingClientRect();
+                return close.top >= panel.top && close.bottom < panel.top + 60 && close.right <= panel.right;
+            })()"#)),
+            Action::Click("[data-command='studio.close']"),
+            Action::Wait(Check::Absent("skin-studio")),
+            // With the keys in the sheet Escape closes Customize too.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Rendered("customize", true)),
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Absent("customize")),
+        ],
+        checks: &[Check::Value("name-box", "B3"), Check::Js("no cell changed", "window.__dnaProbe().stamp.model === 0"), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Customize changes the colors, a ribbon tab, the top left buttons and the formula bar at once, makes a view of it, and takes it all back",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Rendered("[data-ribbon-tab='m']", true)),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.customize']"),
+            Action::Wait(Check::Js("there is nothing to undo", "document.querySelector(\"[data-node='views.undo']\").disabled")),
+            Action::Click("customize-color-cockpit-dark"),
+            Action::Wait(Check::Attr("frame", "data-dna-theme", "cockpit-dark")),
+            Action::Click("[data-dnacalc='customize-tab-TabFormulas']"),
+            Action::Wait(Check::Absent("[data-ribbon-tab='m']")),
+            Action::Click("[data-dnacalc='customize-quick-file.new']"),
+            Action::Wait(Check::Js("New stands at the top left", "JSON.stringify(window.__dnaProbe().quick_access).includes('file.new')")),
+            Action::Click("customize-bar-formula-bar"),
+            Action::Wait(Check::Rendered("name-box", false)),
+            Action::Click("customize-bar-formula-bar"),
+            Action::Wait(Check::Rendered("name-box", true)),
+            // A view of the person's own, which has the ribbon as it is now.
+            Action::Into("customize-name", "My desk"),
+            Action::Click("customize-make"),
+            Action::Wait(Check::Js("the new view is on show", "window.__dnaProbe().view === 'custom.my-desk'")),
+            Action::Wait(Check::Rendered("[data-ribbon-tab='h']", true)),
+            Action::Wait(Check::Absent("[data-ribbon-tab='m']")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.classic']"),
+            Action::Wait(Check::Js("the grid is back", "window.__dnaProbe().view === 'classic'")),
+            Action::Click("[data-node='views.undo']"),
+            Action::Wait(Check::Js("the colors are the computer's again", "!document.querySelector('[data-dnacalc=frame]').hasAttribute('data-dna-theme')")),
+            Action::Wait(Check::Js("the tab is ticked again", "document.querySelector(\"[data-dnacalc='customize-tab-TabFormulas']\").checked")),
+            Action::Click("[data-node='views.bring-back']"),
+            Action::Wait(Check::Attr("frame", "data-dna-theme", "cockpit-dark")),
+            Action::Wait(Check::Js("the tab is out again", "!document.querySelector(\"[data-dnacalc='customize-tab-TabFormulas']\").checked")),
+            Action::Click("[data-node='views.undo']"),
+            Action::Wait(Check::Js("all of it is taken back", "document.querySelector(\"[data-node='views.undo']\").disabled")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("the window's saved views are put back", "(localStorage.removeItem('dna.workspace/1'), true)"),
+        ],
+    },
     Case {
         name: "A drag past the edge of the cells scrolls the sheet and takes the selection along, for headings and formulas too",
         actions: &[
@@ -27332,7 +27423,7 @@ const INSPECTOR: Action = Action::Wait(Check::Js("the Inspector panel is open", 
 })()"#));
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 706;
+const DIALOG_CASES: usize = 708;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -31968,6 +32059,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("workbooks-beside", 701),
     dialog_single_case("grouped-buttons", 702),
     dialog_single_case("pivot-group", 703),
-    dialog_single_case("drag-past-the-edge", 704),
-    dialog_single_case("ribbon-tell-us", 705),
+    dialog_single_case("customize-size", 704),
+    dialog_single_case("customize", 705),
+    dialog_single_case("drag-past-the-edge", 706),
+    dialog_single_case("ribbon-tell-us", 707),
 ];

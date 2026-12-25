@@ -94,6 +94,7 @@ fn entries(session: Session, own: bool, place: Option<&str>, profile: &str, fold
     entries.push(position(session, ["Show Quick Access Toolbar Below the Ribbon", "Show Quick Access Toolbar Above the Ribbon"]));
     if let Some(folded) = folded {
         entries.push(CommandNode::separator("toolbar.line"));
+        entries.push(CommandNode::button("toolbar.customize", "Customize…", super::customize::OPEN));
         entries.push(CommandNode::button("toolbar.ribbon", "Customize the Ribbon…", customize_ribbon::COMMAND));
         let label = if folded { "Expand the Ribbon" } else { "Collapse the Ribbon" };
         entries.push(CommandNode::button("toolbar.fold", label, command_bar::FOLD_RIBBON));

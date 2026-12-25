@@ -68,5 +68,5 @@ These are known and not wrong enough to change without a decision.
 
 - **"Classic companion"** in Model map draws a small worksheet inside the map. "Open beside" in the view menu does nearly the same with the real Classic view.
 - **The word "page"** means an App page (`dna.page/1`), the File page, and a panel that shows a page. In the product, say "App page", "File page" and "panel".
-- **"Skin" and "look".** The file format says skin, and earlier plans use skin for a whole view. The product says "Colors and spacing" and "view".
+- **"Skin" and "look".** The file format says skin, and earlier plans use skin for a whole view. The product says "colors" and "view".
 - **"Tool" and "panel".** Both open at the side. A tool keeps its own place, and a panel can move between the right and the bottom. The view menu lists them together because a person has no need of the difference.

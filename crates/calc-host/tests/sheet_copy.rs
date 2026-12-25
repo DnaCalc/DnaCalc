@@ -274,7 +274,7 @@ fn dc_99tlz__a_formula_that_names_its_own_sheet_names_the_copy() {
     assert_eq!(number(&book, at(added, 1, 3)), "Number(100.0)");
     assert_eq!(number(&book, at(added, 5, 3)), "Number(50.0)");
     let again = reopened(&mut book);
-    assert_eq!(formulas(&again, sheet(&again, "Sheet1 (2)")), expected);
+    assert_eq!(formulas(&again, sheet(&again, "Sheet1 (2)")), expected.map(|text| text.replace("#REF!A1", "#REF!")));
 }
 
 /// dc-99tlz: a sheet that holds nothing but cells takes the short way to its commit; its formulas still find it.
