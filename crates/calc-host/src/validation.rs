@@ -528,6 +528,11 @@ impl HostState {
         {
             return None;
         }
+        // Under Manual calculation an entry is compared with the values the cells show, as the drop-down lists them,
+        // before the next calculation (Excel 16.0.20625, dc-agj9n; measured for a list).
+        if self.shows_waiting_values() && validation.kind != "custom" && !matches!(input, Some(CellInput::Formula(_))) {
+            return None;
+        }
         let formula_criteria = if validation.kind == "list" {
             validation
                 .formula1
@@ -835,6 +840,10 @@ impl HostState {
         }
     }
 
+    fn shows_waiting_values(&self) -> bool {
+        self.calc_mode() == calc_doc::CalcMode::Manual
+    }
+
     /// Whether a custom rule entered now for the cell at `at` gives an error, with which Excel's `Validation.Add` refuses it
     /// (Excel 16.0.20625, 25 December 2026).
     pub(crate) fn custom_rule_gives_an_error(&self, rule: &Validation, at: CellKey) -> bool {
@@ -862,12 +871,16 @@ impl HostState {
         let context = match context {
             Some(context) => context,
             None => {
-                owned = DetachedEvaluationContext::new_with_numeric_mode(
-                    &self.engine,
-                    &self.model,
-                    DetachedReadPolicy::CurrentValues,
-                    &self.options.numeric,
-                )
+                owned = if self.shows_waiting_values() {
+                    DetachedEvaluationContext::new(&self.engine, &self.model, DetachedReadPolicy::PublishedValues)
+                } else {
+                    DetachedEvaluationContext::new_with_numeric_mode(
+                        &self.engine,
+                        &self.model,
+                        DetachedReadPolicy::CurrentValues,
+                        &self.options.numeric,
+                    )
+                }
                 .ok()?;
                 &owned
             }

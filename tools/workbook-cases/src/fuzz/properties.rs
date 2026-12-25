@@ -1,7 +1,9 @@
 //! What must hold of every workbook, whatever Excel says of its values. Each property compares the product
 //! with itself, so none needs an Excel answer, and each names a kind of fault it is there to catch.
 
-use super::always::{cuts_an_array, entered, never_taken, no_circle, reasoned, unasked, unowned};
+use super::always::{
+    calculates_a_part, cuts_an_array, entered, never_taken, no_circle, reasoned, unasked, unowned,
+};
 use super::case::Case;
 use super::explain::{Area, Moves, TableFacts, settled, unexplained, unkept};
 use super::run::{
@@ -1199,16 +1201,7 @@ impl Checker<'_> {
                 });
             }
             // The object model says so of a calculation; the ribbon has none of a range.
-            let part = step[0] == "calculate-range"
-                && entered(&[json!("clear"), step[1].clone()], before).is_some_and(|cells| {
-                    (before.facts.arrays.iter()).any(|area| {
-                        cells.iter().any(|cells| {
-                            area.meets(cells)
-                                && !(cells.holds(area.first) && cells.holds(area.last))
-                        })
-                    })
-                });
-            if part && states[k].refused.is_none() {
+            if states[k].refused.is_none() && calculates_a_part(step, before) {
                 return Err(Failure {
                     property: Property::Refusal,
                     kind: "Excel never calculates a part of an array".to_owned(),

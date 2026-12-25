@@ -1136,14 +1136,15 @@ fn dc_971p_49__selection_creation_keeps_imported_frames_and_history() {
     assert_eq!(charts[6].plots[0].series[0].values[0], Some(43.));
     assert!(!charts[6].plots[0].series[0].cached);
     let saved = reopened.host().loaded().snapshot(reopened.host().model());
+    // Only the saved points of the changed cell and of its total differ, as in Excel.
+    let text = |package: &calc_doc::DocumentSnapshot, part: &str| {
+        String::from_utf8(package.package().read_xml(part).unwrap().bytes().to_vec()).unwrap()
+    };
+    let point = |value: &str| format!(r#"<c:pt idx="0"><c:v>{value}</c:v></c:pt>"#);
     for chart in &original {
         assert_eq!(
-            original_package
-                .package()
-                .read_xml(&chart.part)
-                .unwrap()
-                .bytes(),
-            saved.package().read_xml(&chart.part).unwrap().bytes(),
+            text(&original_package, &chart.part).replace(&point("12"), &point("43")).replace(&point("20"), &point("51")),
+            text(&saved, &chart.part),
             "imported chart part {}",
             chart.part
         );

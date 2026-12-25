@@ -60,6 +60,10 @@ impl SkinHost {
         write: impl FnOnce(&[u8]) -> Result<(), String>,
     ) -> Result<bool, String> {
         let name = full_name.rsplit(['/', '\\']).next().unwrap_or(full_name);
+        let (runtime, workbook) = {
+            let state = self.state.borrow();
+            (state.runtime.clone(), state.workbook)
+        };
         let saved = self.with_session(SelectionCause::Open, |session| {
             let mut bytes = Vec::new();
             let policy = SavePolicy {
@@ -72,6 +76,10 @@ impl SkinHost {
                 Err(error) => Err(error.to_string()),
                 Ok(_) => write(&bytes),
             };
+            if written.is_ok() && session.host().calculate_before_save() && session.calc_mode() == CalcMode::Manual {
+                // The calculation before a save is the application's (Excel, probe P06).
+                runtime.calculate_beside(workbook, &SkinIntent::Recalculate, None);
+            }
             session.notify_after_save(written.is_ok());
             written?;
             if session.file_location() != Some(full_name) {

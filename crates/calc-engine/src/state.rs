@@ -1155,6 +1155,20 @@ impl EngineState {
         })
     }
 
+    /// Whether a formula's shown value waits for a calculation, one that has been asked for or not: also a data
+    /// table's cell while tables are deferred, and a reader outside a calculation's sheet or range. The cells of a
+    /// circular reference and their readers do not count, which every calculation calculates again.
+    pub fn formulas_wait(&self) -> bool {
+        let waiting = self.pending.iter().chain(&self.contract.demanded).chain(&self.range_redemand);
+        waiting.into_iter().any(|node| !self.cycle_members.contains(node) && self.node(*node).is_some())
+    }
+
+    /// Whether every calculation has something to calculate, whatever was edited: a formula that reads a volatile
+    /// function, or a cycle while iteration is on.
+    pub fn always_calculates(&self, inputs: &ModelRoot) -> bool {
+        !self.volatile.is_empty() || inputs.definitions().iteration().enabled() && !self.cycle_members.is_empty()
+    }
+
     /// [`EngineState::needs_recalc`] for Application.CalculationState (dc-x8do8): after a calculation
     /// with iteration off, the cycle members and their readers (the cells Excel calculates whenever it
     /// calculates) are pending without making Excel report xlPending, whether after an edit or after
@@ -1329,7 +1343,10 @@ impl EngineState {
     /// holds in the saved chain's order; otherwise the first in cell order. `None` without one, and
     /// after a calculation with iteration on (Excel 16.0.20625, dc-6c98a).
     pub fn circular_reported(&self) -> Option<CellKey> {
-        self.circular_reported.filter(|_| !self.last_calculation_iterated)
+        let named = self.circular_reported.filter(|_| !self.last_calculation_iterated)?;
+        let stands = self.node_at(named).is_some_and(|node| self.cycle_members.contains(&node));
+        // An edit under Manual calculation can take the formula away before the next calculation chooses again.
+        if stands { Some(named) } else { self.circular_cells().first().copied() }
     }
 
     /// Whether formulas bound from now on are traced (dc-dnbcq.1): their evaluation shows the
@@ -2426,6 +2443,7 @@ impl EngineState {
         let mut held_spills = Vec::<Spill>::new();
         let mut cached_arrays = SpillIndex::default();
         let mut anchors = BTreeMap::new();
+        let circular = self.circular_reported.and_then(|at| self.node_at(at));
         for (node, anchor) in moves {
             if self.node(node).is_none() {
                 continue;
@@ -2453,6 +2471,7 @@ impl EngineState {
                 }
             }
         }
+        self.circular_reported = circular.and_then(|node| anchors.get(&node).copied());
         self.by_anchor.clear();
         for (node, at) in anchors {
             if let Some(record) = self

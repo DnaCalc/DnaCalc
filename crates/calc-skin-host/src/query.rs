@@ -1260,7 +1260,9 @@ pub(crate) fn shown_value_for(
         ProjectedValue::Stale(stale) => {
             let cause = if matches!(stale.cause(), calc_host::StaleCause::RecalcFailed | calc_host::StaleCause::InterruptedAsync) {
                 StaleCause::CalcFailed
-            } else if host.calc_mode() == calc_host::CalcMode::Manual {
+            } else if host.calc_mode() == calc_host::CalcMode::Manual
+                || host.calc_mode() == calc_host::CalcMode::AutomaticExceptTables && !host.has_pending_calculation() && host.pending_async().is_empty()
+            {
                 StaleCause::ManualMode
             } else {
                 StaleCause::Calculating
@@ -2174,7 +2176,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 calc_host::CalcMode::Manual => query::CalcMode::Manual,
             },
             // The host reports Excel's CalculationState: 0 is xlDone.
-            activity: if host.calculation_state() == 0 {
+            // It can be that while values wait, as a data table's under Automatic Except Tables.
+            activity: if host.calculation_state() == 0 && !host.values_wait() {
                 query::CalcActivity::Done
             } else {
                 query::CalcActivity::Pending

@@ -1738,6 +1738,22 @@ fn begin_with_scope(
         state.pending.extend(affected);
     }
     let iteration = inputs.definitions().iteration();
+    if iteration.enabled() && !selection.forces_all() && !matches!(scope, CalcScope::Workbook) {
+        // The cycles here go on by themselves: what reads them elsewhere shows an earlier value then.
+        let cycles: BTreeSet<_> = state
+            .cycle_members
+            .iter()
+            .copied()
+            .filter(|node| state.node(*node).is_some() && scope.contains(live_anchor(state, *node)))
+            .collect();
+        if !cycles.is_empty() {
+            let affected = dirty_closure(state, inputs, cycles, &|node| invalidation_areas(state, inputs, node))
+                .members()
+                .to_vec();
+            state.contract.invalidate(affected.iter().copied());
+            state.pending.extend(affected);
+        }
+    }
     let mut roots = match &state.published_mode {
         Some(published) if *published != mode => state.by_anchor.values().copied().collect(),
         _ => {
@@ -4542,14 +4558,14 @@ pub(crate) fn invalidation_areas(
 }
 
 /// The area southeast of a dynamic array's anchor its next result may spill into.
-fn unknown_shape_reach(at: CellKey) -> GridArea {
+pub(crate) fn unknown_shape_reach(at: CellKey) -> GridArea {
     let end = CellKey::new(at.sheet(), calc_value::MAX_ROWS, calc_value::MAX_COLUMNS)
         .expect("the grid corner");
     GridArea::new(at, end).expect("a southeast area")
 }
 
 /// Whether a cell of `area` may hold neither a constant nor a formula, so that a spill can fill it.
-fn may_hold_blank(inputs: &ModelRoot, area: GridArea) -> bool {
+pub(crate) fn may_hold_blank(inputs: &ModelRoot, area: GridArea) -> bool {
     /// Above this many cells an area is taken to hold a blank one without counting.
     const COUNTED: u64 = 1 << 16;
     let count = area.cell_count();
@@ -8735,6 +8751,7 @@ fn evaluate_unstamped(
                 table,
                 formula,
                 shared.table_sets,
+                &|at, value| shared.round_cell_result(at, value),
                 Some((&calculation, &mut *observer)),
             );
             if local.kept_read.get() {
