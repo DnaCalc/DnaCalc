@@ -68,6 +68,8 @@ calc-js-host = { path = "../../crates/calc-js-host" }
 # Debug VBA (dc-21icn): the CalcVBA debug agent in the workbook's project (vba_debug.rs).
 calc-vba-debug = { path = "../../crates/calc-vba-debug" }
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
+# Newer versions of the program (updates.rs, app/update.rs).
+calc-update = { path = "../../platform/calc-update" }
 calc-skin = { path = "../../crates/calc-skin" }
 calc-skin-host = { path = "../../crates/calc-skin-host" }
 serde_json = "=1.0.154"

@@ -61,6 +61,13 @@ an AMD processor. An ULP, a unit in the last place, is the step from one number 
 at 15 digits, but such a difference can grow in later formulas or change what an IF decides. DNA Calc can calculate as either: **File**,
 **Options**, **Processor…**. Choose the one whose results you need to reproduce.
 
+**Updates.** DNA Calc on your computer looks for a newer version of itself when it starts and every few hours, and fetches it while you work.
+When it is ready, a button **Update ready** stands in the title bar. The button shows what is new, and you choose: *Restart now* closes DNA Calc and
+opens your workbooks again in the new version, *When I close DNA Calc* installs it later, and with *Later* everything stays as it is. Nothing is
+installed until you say so, and you are asked about unsaved changes as always. DNA Calc sends nothing about you or your workbooks when it looks.
+To look at once, or to switch looking off, choose **File**, **Options**, **Updates…**. Not every DNA Calc updates itself: one that your
+computer's administrator or a Linux package manager installed only tells you that there is a new version.
+
 **`dnacalc`.** A program without a window, for scripts and for the terminal. It recalculates a workbook, compares the results with the values
 Excel saved, and reads or changes cells. `dnacalc tui book.xlsx` opens a workbook inside a terminal.
 
