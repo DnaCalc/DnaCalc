@@ -70,10 +70,16 @@ pub enum SitePage {
     /// The measurements against Excel.
     Status,
     ClassicGridGuide,
+    /// What DNA Calc has that Excel does not.
+    Help,
+    /// The levels of macro security.
+    MacrosGuide,
+    /// Which add-ins load where.
+    AddinsGuide,
 }
 
 impl SitePage {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 14] = [
         Self::Home,
         Self::Views,
         Self::Automation,
@@ -85,6 +91,9 @@ impl SitePage {
         Self::Download,
         Self::Status,
         Self::ClassicGridGuide,
+        Self::Help,
+        Self::MacrosGuide,
+        Self::AddinsGuide,
     ];
 
     /// The path on the content host, starting and ending with `/`.
@@ -101,6 +110,9 @@ impl SitePage {
             Self::Download => "/download/",
             Self::Status => "/status/",
             Self::ClassicGridGuide => "/help/classic-grid/",
+            Self::Help => "/help/",
+            Self::MacrosGuide => "/help/macros/",
+            Self::AddinsGuide => "/help/add-ins/",
         }
     }
 

@@ -1,0 +1,22 @@
+{
+  "functions": [
+    {
+      "id": "GROSS",
+      "name": "GROSS",
+      "description": "A price with tax",
+      "parameters": [
+        { "name": "price", "type": "number" },
+        { "name": "rate", "type": "number", "optional": true }
+      ],
+      "result": {}
+    },
+    {
+      "id": "CLOCK",
+      "name": "CLOCK",
+      "description": "Counts the seconds since it was entered",
+      "parameters": [],
+      "result": {},
+      "options": { "stream": true }
+    }
+  ]
+}

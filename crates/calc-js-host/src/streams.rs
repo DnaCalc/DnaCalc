@@ -154,6 +154,29 @@ impl RtdConnector for JsStreams {
     }
 }
 
+/// The streams of a program that has another source of live data too, such as native RTD servers.
+#[derive(Debug)]
+pub struct StreamsBeside {
+    pub streams: Rc<JsStreams>,
+    pub others: Rc<dyn RtdConnector>,
+}
+
+impl StreamsBeside {
+    fn of(&self, topic: &TopicKey) -> &dyn RtdConnector {
+        if topic.progid == ADDIN_STREAM_PROVIDER { &*self.streams } else { &*self.others }
+    }
+}
+
+impl RtdConnector for StreamsBeside {
+    fn connect(&self, topic: &TopicKey, caller: CellKey, declared: bool) -> Result<RtdConnection, String> {
+        self.of(topic).connect(topic, caller, declared)
+    }
+
+    fn provisional_pending(&self, topic: &TopicKey, lease: RtdLease, sequence: u64) -> bool {
+        self.of(topic).provisional_pending(topic, lease, sequence)
+    }
+}
+
 /// One formula's reading of a stream.
 #[derive(Debug)]
 struct StreamCall {

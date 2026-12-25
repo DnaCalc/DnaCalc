@@ -126,6 +126,10 @@ query!(
     PivotDetailAt { at: Key } => Option<PivotDetailColumns>,
     |q: &PivotDetailAt| WorkbookQuery::PivotDetail { at: q.at });
 query!(
+    /// The texts that decide the columns of the PivotTables that the last change laid out.
+    PivotColumnsToFit => Vec<crate::PivotColumns>,
+    |_: &PivotColumnsToFit| WorkbookQuery::PivotColumns);
+query!(
     /// The item whose row or column label is at `at`, or nothing for any other cell and where details may not be shown.
     PivotLabelAt { at: Key } => Option<PivotLabel>,
     |q: &PivotLabelAt| WorkbookQuery::PivotLabel { at: q.at });

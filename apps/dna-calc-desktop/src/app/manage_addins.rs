@@ -40,7 +40,7 @@ impl AddinProgram for App {
             self.frame,
             "Browse",
             &[
-                FileFilter { name: "Add-ins", patterns: if cfg!(windows) { "*.xll;*.xlam;*.xla" } else { "*.xll;*.so;*.xlam;*.xla" } },
+                FileFilter { name: "Add-ins", patterns: "*.xll;*.so;*.xlam;*.xla;*.zip;manifest*.xml;manifest*.json" },
                 FileFilter { name: "All files", patterns: "*.*" },
             ],
         )
@@ -54,6 +54,10 @@ impl AddinProgram for App {
 
     fn with_workbook(&self, with: &mut dyn FnMut(&mut calc_host::HostSession)) {
         self.with_shown_host(|host| host.with_session(calc_skin::SelectionCause::Open, with));
+    }
+
+    fn with_page(&self, with: &mut dyn FnMut(&calc_skin_host::SkinHost)) {
+        self.with_shown_host(|page| with(page));
     }
 
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String> {

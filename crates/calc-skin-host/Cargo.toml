@@ -23,6 +23,8 @@ calc-formula-kernel = { path = "../calc-formula-kernel" }
 calc-formula-host = { path = "../calc-formula-host" }
 calc-func = { path = "../calc-func" }
 calc-object-model = { path = "../calc-object-model" }
+# Office Add-ins: their functions, on the engine the program brings.
+calc-js-host = { path = "../calc-js-host", default-features = false }
 # Task panes: the client library the pane's page runs, and its requests for the workbook.
 calc-office-js = { path = "../calc-office-js" }
 calc-skin = { path = "../calc-skin" }

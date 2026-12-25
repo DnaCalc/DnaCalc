@@ -218,7 +218,7 @@ fn unsupported_document_events_refuse_admission_and_inactive_source_stays_inacti
         )
         .unwrap_or_else(|refusal| panic!("{name} is an Excel event: {refusal}"));
     }
-    let (kind, name) = (ModuleKind::Workbook, "Workbook_SyncEvent");
+    let (kind, name) = (ModuleKind::Workbook, "Workbook_Sync");
     {
         let source = format!("Private Sub {name}(ByVal SyncEventType As Long)\nEnd Sub\n");
         let refusal = load_project(

@@ -180,6 +180,14 @@ pub struct CalcArray {
     shape: ArrayShape,
     cells: Arc<[CalcValue]>,
     exposure: ArrayExposure,
+    /// Whether [`holds_reference`] is so of a cell: asked of an array many times, so kept with it.
+    references: bool,
+}
+
+/// Whether `value`, a cell of an array, is a reference, and not one a group's cell holds
+/// ([`CalcValue::group_cell_reference`]).
+fn holds_reference(value: &CalcValue) -> bool {
+    matches!(value.core_ref(), CoreRef::Reference(_)) && !value.is_group_cell_reference()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +215,7 @@ impl CalcArray {
         }
         Some(CalcArray {
             shape,
+            references: cells.iter().any(holds_reference),
             cells: cells.into(),
             exposure: ArrayExposure::Ordinary,
         })
@@ -217,6 +226,7 @@ impl CalcArray {
     pub fn with_cells(&self, cells: Vec<CalcValue>) -> Option<Self> {
         (cells.len() == self.cells.len()).then(|| CalcArray {
             shape: self.shape,
+            references: cells.iter().any(holds_reference),
             cells: cells.into(),
             exposure: self.exposure,
         })
@@ -226,9 +236,17 @@ impl CalcArray {
     pub fn from_scalar(value: CalcValue) -> Self {
         CalcArray {
             shape: ArrayShape { rows: 1, cols: 1 },
+            references: holds_reference(&value),
             cells: Arc::from([value]),
             exposure: ArrayExposure::Ordinary,
         }
+    }
+
+    /// Whether a cell of the array is a reference, as OFFSET and INDIRECT lifted over an array
+    /// give them (dc-b1l); one a group's cell holds is that cell's value and does not count
+    /// ([`CalcValue::group_cell_reference`]).
+    pub const fn holds_references(&self) -> bool {
+        self.references
     }
 
     /// The array of these rows; `None` when there are no rows, a row is empty, or the rows differ

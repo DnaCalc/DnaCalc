@@ -36,6 +36,7 @@ mod picture;
 mod pivot_facts;
 mod pivot_rule;
 mod objects;
+mod office_addins;
 mod office_connection;
 mod form_panes;
 mod office_panes;
@@ -64,7 +65,7 @@ mod wire_session;
 
 pub use addin_macros::AddinMacros;
 pub use addins::{
-    AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, page_addin_routes,
+    AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, guide_says_it_loads, page_addin_routes,
     vba_addin_features, vba_addin_grant,
 };
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
@@ -72,6 +73,7 @@ pub use file::WorkbookFile;
 pub use pace::Pace;
 pub use query::autofit_contents;
 pub use macros::{MacroCarrier, RunningProject};
+pub use office_addins::{LoadedOfficeAddin, OfficeAddins, OfficeEngine, OfficeGives, join_functions};
 pub use office_connection::OfficeConnection;
 pub use office_panes::OfficePane;
 pub use calc_host_vba::FileOrigin;
@@ -1549,7 +1551,7 @@ impl WorkbookPort for Connection {
         let result =
             (|| {
                 self.holds_objects(&state, &request)?;
-                let prepared = batch::prepare(&mut state, &request, copied.as_ref())?;
+                let mut prepared = batch::prepare(&mut state, &request, copied.as_ref())?;
                 let Some(kind) = prepared.preview.kind() else {
                     return Ok(before);
                 };
@@ -1662,8 +1664,26 @@ impl WorkbookPort for Connection {
                     [Change::Model(ModelChange::Enter { at, .. })] => cell(*at).ok(),
                     _ => None,
                 };
-                let blank = entered.map(GridArea::cell).or(prepared.pasted)
-                    .and_then(|area| Some((area, state.session().blank_outside_table(area)?, state.session().before_paste())));
+                let before_paste = state.session().before_paste();
+                let mut room = 0;
+                if let Some(area) = prepared.pasted {
+                    room = state.session_mut().make_room_under_table(area, &entry);
+                }
+                if room > 0 {
+                    scope_changed = true;
+                    let moved = Batch { base: Some(state.stamp().model), ..request.clone() };
+                    prepared = match batch::prepare(&mut state, &moved, copied.as_ref()) {
+                        Ok(prepared) => prepared,
+                        Err(refusal) => {
+                            for _ in 0..room {
+                                state.session_mut().dispatch(calc_host::SkinIntent::Undo);
+                            }
+                            return Err(refusal);
+                        }
+                    };
+                }
+                let joins = entered.map(GridArea::cell).or(prepared.pasted)
+                    .and_then(|area| Some((area, state.session().joins_table(area, entered.is_some())?, state.session().before_paste())));
                 let fill = HistoryEntry { label: "Fill".into(), ..entry.clone() };
                 let growth = HistoryEntry { label: "Table AutoExpansion".into(), ..entry.clone() };
                 let mut receipt = match prepared.change {
@@ -1679,10 +1699,16 @@ impl WorkbookPort for Connection {
                 if let Some(error) = receipt.error {
                     return Err(batch::refusal(error));
                 }
+                if request.changes.iter().all(|change| matches!(change, Change::Model(ModelChange::FitPivotColumns { .. }))) {
+                    state.session_mut().join_pivot_fit();
+                }
                 if let Some(copy) = &prepared.copied {
                     state.session_mut().finish_sheet_copy(copy);
                 }
-                if let Some((area, outside, before)) = blank
+                if room > 0 {
+                    state.session_mut().join_room(room, &before_paste);
+                }
+                if let Some((area, outside, before)) = joins
                     && state.session().any_filled(&outside)
                 {
                     let joined = state.session_mut().join_pasted_rows(area, before, growth.clone(), &mut receipt);

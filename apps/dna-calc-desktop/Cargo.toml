@@ -61,6 +61,8 @@ calc-xll-abi = { path = "../../crates/calc-xll-abi" }
 # The user's region (carrier.rs) on every platform; the add-ins themselves are Windows' only.
 calc-xll-host = { path = "../../crates/calc-xll-host" }
 calc-host = { path = "../../crates/calc-host" }
+# Office Add-ins' functions (office.rs).
+calc-js-host = { path = "../../crates/calc-js-host" }
 # Debug VBA (dc-21icn): the CalcVBA debug agent in the workbook's project (vba_debug.rs).
 calc-vba-debug = { path = "../../crates/calc-vba-debug" }
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }

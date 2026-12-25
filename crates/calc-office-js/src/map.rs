@@ -40,6 +40,7 @@ pub fn lookup(office: &str) -> Option<Mapped> {
         "getUsedRange" | "usedRange" => m("UsedRange"),
         "values" => m("Value2"),
         "formulas" => m("Formula"),
+        "formulasR1C1" => m("FormulaR1C1"),
         "numberFormat" => m("NumberFormat"),
         "text" => m("Text"),
         "address" => Mapped {

@@ -2138,6 +2138,7 @@ fn worksheet(
     let focus = if editable { session.mounted::<autofit::GridElement>().0 } else { NodeRef::new() };
     if editable {
         autofit::automatic_rows(session, focus);
+        autofit::pivot_columns(session, focus);
         autofit::serve_macros(session, focus);
     }
     let content = NodeRef::<leptos::html::Div>::new();

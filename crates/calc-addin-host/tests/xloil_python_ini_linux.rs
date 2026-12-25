@@ -46,7 +46,7 @@ fn the_ini_beside_the_xll_sets_the_log_file_level_and_the_modules_python_loads()
     host.load(&work.join("xloil_py_test.xll")).unwrap();
     let mut names = host.xll_functions()[0].1.clone();
     names.sort();
-    assert_eq!(names, ["PyAdd", "PyExtra", "PyGreet"]);
+    assert_eq!(names, ["PyAdd", "PyExtra", "PyGreet", "xloAttr", "xloAttrObj", "xloImport", "xloPyDebug"]);
     let table = host.callables().unwrap();
     assert_eq!(table.call("PyExtra", &[CalcValue::number(4.)]).unwrap(), CalcValue::number(40.));
     host.close_addins().unwrap();

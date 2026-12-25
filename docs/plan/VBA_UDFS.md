@@ -211,8 +211,9 @@ resolved through CalcVBA's catalogue, which reads the registry's type libraries 
 registry read only), and early-bound calls on those objects go through CalcVBA's Windows COM host,
 interpreter and JIT alike. DNA's own objects never reach platform COM, and a `DnaCalc.*` object DNA
 does not model stays a typed refusal. Browsers have no registry: there the project compiles
-without those references, so code that uses their types does not compile. A reference to another VBA
-project is refused (one project is compiled at a time).
+without those references, so code that uses their types does not compile. One project is
+compiled at a time: a reference to another VBA project, such as the Solver add-in's, is left out, so a procedure that
+uses its names fails when it is called and the others run.
 
 What a UDF sees: Excel forbids a worksheet function to write a cell; a write to a Range (`Value`,
 `Value2`, `Formula`) raises the trappable VBA error 1004, and unhandled it gives `#VALUE!`, both

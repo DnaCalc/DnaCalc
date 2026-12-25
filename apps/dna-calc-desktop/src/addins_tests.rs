@@ -57,6 +57,9 @@ impl AddinProgram for Program {
     fn with_workbook(&self, with: &mut dyn FnMut(&mut HostSession)) {
         self.session(with);
     }
+    fn with_page(&self, with: &mut dyn FnMut(&SkinHost)) {
+        with(&self.host);
+    }
     fn connect_com(&self, progid: &str, connect: bool) -> Result<(), String> {
         self.connected.borrow_mut().push((progid.into(), connect));
         Ok(())
@@ -73,7 +76,7 @@ impl Program {
     fn start(folder: &Path, level: MacroSecurity) -> Self {
         let runtime = HostRuntime::new();
         let blank = Arc::new(MemorySource::new(calc_host::blank_package()));
-        let mut session = HostSession::open(blank, &Default::default(), Default::default()).unwrap();
+        let session = HostSession::open(blank, &Default::default(), Default::default()).unwrap();
         let sheet = session.host().sheets()[0].id();
         let document = Document { workbook: "Book1", active_sheet: Some("Sheet1"), sheets: &[(sheet, "Sheet1")] };
         #[cfg(windows)]
@@ -83,12 +86,13 @@ impl Program {
         #[cfg(not(windows))]
         let mut native = AddinHost::new(&document).unwrap();
         native.enable_async_continuations().unwrap();
-        session.set_rtd_connector(native.enable_rtd().unwrap());
+        let native_data = native.enable_rtd().unwrap();
         let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
         let profile = calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local());
         let host = SkinHost::attach(runtime.clone(), workbook, false, profile).unwrap();
         let policy = MacroPolicy::stored(level);
         let addins = Addins::new(runtime, &native, VbaAddins::default(), folder, true, policy);
+        host.set_rtd_connector(crate::office::beside(&addins.office.borrow(), native_data));
         Self {
             #[cfg(windows)]
             _shell: shell,
@@ -131,6 +135,7 @@ impl Program {
                 session.update_rtd(input.topic, input.lease, input.sequence, input.value);
             }
         });
+        crate::office::tend(&self.addins().office.borrow(), &self.host);
         self.host.advance();
         self.addins().serve(self);
     }
@@ -173,11 +178,15 @@ impl Program {
     }
 
     fn shown(&self, row: u32) -> String {
+        self.shown_at(row, 1)
+    }
+
+    fn shown_at(&self, row: u32, column: u32) -> String {
         self.session(|session| {
-            let at = CellKey::new(session.host().sheets()[0].id(), row, 1).unwrap();
+            let at = CellKey::new(session.host().sheets()[0].id(), row, column).unwrap();
             let page = calc_host::project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
             match page.cells()[0].value() {
-                ProjectedValue::Calculated { value, .. } => value
+                ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => value
                     .as_number()
                     .map(|number| number.to_string())
                     .or_else(|| value.as_text().map(|text| text.to_string_lossy()))
@@ -394,6 +403,82 @@ fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// The files of the browser's test add-in, a manifest in a folder of its own.
+const PROBE: &[u8] = include_bytes!("../../dna-calc-preview/tests/fixtures/office-probe.zip");
+
+/// Native-only: reads an add-in's files and runs its functions in a native engine.
+#[test]
+fn an_office_add_in_loads_from_its_archive_and_from_its_folder() {
+    let folder = folder("office");
+    let archive = folder.join("Probe.zip");
+    std::fs::write(&archive, PROBE).unwrap();
+    let program = Program::start(&folder, MacroSecurity::Guarded);
+    program.enter(1, "=Probe.DOUBLE(21)");
+    program.browse(&archive, MacroSecurity::Off);
+    assert!(program.only().error.unwrap().contains("Guarded"));
+    program.ask(AddinCommand::Load { id: program.only().id, approved: false }, MacroSecurity::Guarded).unwrap();
+    let loaded = program.only();
+    assert_eq!((loaded.state, loaded.kind), (AddinState::Loaded, AddinKind::Office), "{loaded:?}");
+    assert_eq!(loaded.features.functions, ["Probe.DOUBLE"]);
+    assert_eq!(loaded.features.commands, ["Fill from ribbon", "Show Task Pane"]);
+    program.until("it calculates", |program| program.shown(1) == "42");
+    program.ask(AddinCommand::Unload { id: loaded.id.clone() }, MacroSecurity::Guarded).unwrap();
+    program.until("its functions are gone", |program| program.shown(1).contains("Name"));
+    program.ask(AddinCommand::Remove { id: loaded.id }, MacroSecurity::Guarded).unwrap();
+
+    // Named on the command line it is there for this run, and not on the person's list.
+    program.addins().load_for_this_run(&archive, MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
+    program.addins().load_for_this_run(&archive, MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
+    program.until("it calculates", |program| program.shown(1) == "42");
+    let named = program.only();
+    assert_eq!((named.state, named.origin), (AddinState::Loaded, AddinOrigin::Startup));
+    assert!(!std::fs::read_to_string(folder.join("addins.json")).unwrap().contains("Probe.zip"));
+    program.ask(AddinCommand::Unload { id: named.id.clone() }, MacroSecurity::Guarded).unwrap();
+    program.ask(AddinCommand::Remove { id: named.id }, MacroSecurity::Guarded).unwrap();
+
+    // The same add-in where its author works on it, with a folder of packages beside it.
+    let own = folder.join("own");
+    for (name, content) in OfficeAddins::archive(PROBE).unwrap() {
+        let file = own.join(name.rsplit_once("office-addin/").map_or(name.as_str(), |(_, name)| name));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    }
+    let packages = own.join("node_modules/some");
+    std::fs::create_dir_all(&packages).unwrap();
+    for number in 0..1_100 {
+        std::fs::write(packages.join(format!("{number}.js")), "").unwrap();
+    }
+    let manifest = own.join(if own.join("manifest.xml").exists() { "manifest.xml" } else { "manifest.json" });
+    program.browse(&manifest, MacroSecurity::Guarded);
+    assert_eq!(program.only().state, AddinState::Loaded, "{:?}", program.only());
+    program.until("it calculates", |program| program.shown(1) == "42");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Native-only: a native engine runs the add-in's timers and Promises, which the program's tick hands to the workbook.
+#[test]
+fn functions_of_an_office_add_in_answer_later_and_stream() {
+    let folder = folder("office-later");
+    let own = folder.join("Later.zip");
+    let script = "CustomFunctions.associate('SLOW', async x => { await new Promise(done => setTimeout(done, 5)); return x * 2; });
+        CustomFunctions.associate('TICKS', info => { let n = 0; const t = setInterval(() => info.setResult(++n), 3); info.onCanceled = () => clearInterval(t); });";
+    let metadata = r#"{"functions":[{"id":"SLOW","name":"SLOW","parameters":[{"name":"x"}],"result":{}},
+        {"id":"TICKS","name":"TICKS","parameters":[],"result":{},"options":{"stream":true}}]}"#;
+    let files = [("Later.js", script.as_bytes()), ("Later.json", metadata.as_bytes())];
+    std::fs::write(&own, calc_doc::new_archive(&files).unwrap()).unwrap();
+    let program = Program::start(&folder, MacroSecurity::Guarded);
+    program.browse(&own, MacroSecurity::Guarded);
+    assert_eq!(program.only().state, AddinState::Loaded, "{:?}", program.only());
+    program.enter(1, "=Later.SLOW(4)+1");
+    program.enter(2, "=Later.TICKS()");
+    program.until("the Promise answers", |program| program.shown(1) == "9");
+    program.until("the stream goes on", |program| program.shown(2).parse::<f64>().is_ok_and(|ticks| ticks > 3.0));
+    program.enter(2, "");
+    let addins = program.addins();
+    program.until("the stream has ended", |_| addins.office.borrow().streams.is_empty());
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// Native-only: builds and loads a shared library. A person runs its commands from the Add-ins window: one edits the
 /// workbook, one shows a pane whose event the add-in hears, and a file for Windows says that it is one.
 #[cfg(target_os = "linux")]
@@ -507,4 +592,100 @@ fn recompiled_excel_dna_add_ins_show_a_chart_and_a_form() {
     let orders = show("OrderPane", "ORDER.PANE");
     post(&orders, json!({ "ready": true }));
     wait("the form", &says("Save order"));
+}
+
+/// Native-only: a Python file beside a copy of xlOil's .xll, in the program: functions that keep changing, a command
+/// that writes a sheet and hands over work from another thread, an event of the sheet, and unloading and loading again.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the xlOil_Python Linux build: XLOIL_LINUX_BUILD"]
+fn a_python_add_in_follows_the_sheet_and_writes_it() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&folder("python"), level);
+    let origin = calc_host_vba::FileOrigin::Local;
+    program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), origin).unwrap();
+    program.host.offer_addins(program.addins().desk.clone());
+    let until = |row: u32, column: u32, wanted: &str| {
+        let started = Instant::now();
+        loop {
+            program.macros.tell_events(&program.host, &program.addins().desk);
+            let changed = run_queued(&program.native.borrow(), &program.macros, &program.host);
+            if changed {
+                program.addins().registered_again(&program).unwrap();
+            }
+            program.tick();
+            let shown = program.shown_at(row, column);
+            if shown == wanted {
+                return;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "{row},{column}: {shown}, not {wanted}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+
+    // Its own copy of the folder, because the test changes a file of it.
+    let mine = folder("python-kit");
+    for name in ["LiveFunctions.py", "LiveFunctions.xll", "MyFunctions.py", "MyFunctions.xll"] {
+        std::fs::copy(kit.join(name), mine.join(name)).unwrap();
+    }
+    std::os::unix::fs::symlink(kit.join("lib"), mine.join("lib")).unwrap();
+    program.browse(&mine.join("LiveFunctions.xll"), level);
+    program.enter(1, "=TWICE_LATER(21)");
+    program.enter(2, "=COUNT_TO(4)");
+    program.enter(3, "=SHARED_CLOCK(\"clock\")");
+    program.enter(4, "=SHARED_CLOCK(\"clock\")&\"!\"");
+    until(1, 1, "42");
+    until(2, 1, "4");
+    until(3, 1, "clock 3");
+    until(4, 1, "clock 3!");
+
+    let addin = program.only();
+    assert_eq!(addin.features.commands.iter().filter(|name| !name.starts_with('_')).collect::<Vec<_>>(), ["FillSheet"]);
+    program.addins().desk.ask_run(addin.id, "FillSheet".into(), program.host.workbook()).unwrap();
+    // The sheet is a new one before the first.
+    until(4, 2, "6.5");
+    until(6, 1, "from another thread");
+    let price = |column: u32, text: &str| {
+        program.session(|session| {
+            let at = CellKey::new(session.host().sheets()[0].id(), 2, column).unwrap();
+            assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
+        });
+    };
+    price(2, "3");
+    until(2, 3, "changed");
+    until(4, 2, "7");
+
+    // A second Python add-in shares Python with the first, and the first goes on when it is unloaded.
+    program.browse(&mine.join("MyFunctions.xll"), level);
+    program.enter(8, "=GREET(\"DNA\")");
+    until(8, 1, "Hello, DNA!");
+    let second = program.list().addins.into_iter().find(|addin| addin.label == "MyFunctions").unwrap();
+    program.ask(AddinCommand::Unload { id: second.id.clone() }, level).unwrap();
+    let state = |id: &str| program.list().addins.into_iter().find(|addin| addin.id == id).unwrap();
+    assert_eq!(state(&second.id).state, AddinState::NotLoaded, "{:?}", state(&second.id));
+    price(3, "before");
+    price(2, "4");
+    until(2, 3, "changed");
+    program.ask(AddinCommand::Load { id: second.id, approved: false }, level).unwrap();
+    program.enter(9, "=GREET(\"again\")");
+    until(9, 1, "Hello, again!");
+
+    // A file that is saved is loaded again: its new functions are there.
+    let source = std::fs::read_to_string(mine.join("LiveFunctions.py")).unwrap();
+    std::fs::write(mine.join("LiveFunctions.py"), source + "\n@xlo.func\ndef ADDED():\n    return 'new'\n").unwrap();
+    program.enter(10, "=ADDED()");
+    until(10, 1, "new");
+}
+
+/// The help page's table of which add-ins load in this program is what the program offers.
+#[test]
+fn the_help_page_says_which_addins_load_here() {
+    let place = if cfg!(windows) { "Windows app" } else { "Linux app" };
+    let guide = include_str!("../../../docs/user/add-ins.md");
+    for route in routes(cfg!(windows)) {
+        let loads = !matches!(route.way, AddinWay::Refused { .. });
+        let says = calc_skin_host::guide_says_it_loads(guide, route.kind, place);
+        assert_eq!(says, Some(loads), "docs/user/add-ins.md, column {place}, {:?}", route.kind);
+    }
 }

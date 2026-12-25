@@ -61,10 +61,11 @@ nothing runs, which is how DNA Calc starts; Guarded, where macros can work on th
 Unguarded, where they can do whatever you can, as when you enable macros in Excel. [Macros in DNA Calc](../../../docs/user/macros.md) shows
 how to choose.
 
-**Add-ins.** Excel add-ins written in VBA (`.xlam`) load as they are, once macro security is Guarded or Unguarded. An add-in that is a
-Windows program (`.xll` or COM) does not load. The worksheet functions of an `.xll` add-in can often be built again for Linux from its
-source; that includes add-ins made with Excel-DNA, with a version of it that is still in development. In this version, Office Add-ins (the
-kind from Microsoft's store) do not load. [Add-ins in DNA Calc](../../../docs/user/add-ins.md) says which kinds load where.
+**Add-ins.** Excel add-ins written in VBA (`.xlam`) load as they are, at every level of macro security: choosing the add-in is the
+permission. They run as at Guarded, or as at Unguarded if you chose that level. An add-in that is a Windows program (`.xll` or COM) does
+not load. The worksheet functions of an `.xll` add-in can often be built again for Linux from its source; that includes add-ins made with
+Excel-DNA, with a version of it that is still in development. In this version, Office Add-ins (the kind from Microsoft's store) do not
+load. [Add-ins in DNA Calc](../../../docs/user/add-ins.md) says which kinds load where.
 
 ## It also runs in a terminal
 

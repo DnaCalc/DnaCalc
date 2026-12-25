@@ -1,7 +1,10 @@
 # Macro and add-in security modes: names, scope and switches
 
-Status: design note for the owner (dc-oxh8w.7, lane sn1, 2026-11-24). No code. The owner decides the
-name of the first mode.
+Names, 2026-12-24: the setting is called **macro security** and its levels are **Off**, **Guarded** and **Unguarded**, as the
+program shows them. "Held", recommended in section 1, was not taken. The words for people are in
+[docs/user/macros.md](../user/macros.md), and `MacroSecurity::meaning` holds the sentence for each level.
+
+Status: design note for the owner (dc-oxh8w.7, lane sn1, 2026-11-24). No code.
 
 Owner ruling 2026-11-24: no Trust Center and no GPO-based control. The model stays the three levels
 that exist (dc-15dk, `crates/calc-macro-security`; dc-8ovd, `docs/architecture/CODE_EXECUTION_POLICY.md`).
