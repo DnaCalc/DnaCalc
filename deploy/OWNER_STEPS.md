@@ -167,8 +167,7 @@ First time, and again when `deploy/feedback` changes, in a fresh clone on dna-ko
   sudo sh -c 'cat /var/lib/dnacalc-feedback/*.jsonl'                                                  # the reports
 ```
 
-Some reports hold an email address, so the folder is readable by root only; do not copy it into a repository. To delete a report,
-remove its line. To stop taking reports: `sudo systemctl disable --now dnacalc-feedback`.
+Some reports hold an email address, so the folder is readable by root only; do not copy it into a repository. To stop taking reports: `sudo systemctl disable --now dnacalc-feedback`.
 
 **Before dnacalc.com goes behind Cloudflare's proxy** (needs the owner's yes, together with switching the proxy on): install the
 `sites.caddy` that has the `@cloudflare` lines, as in section 1. Without them the receiver takes everybody who comes through one
@@ -178,3 +177,26 @@ receiver itself does not change.
 - First compare the addresses in `sites.caddy` with https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6. If
   Cloudflare has added some, add them, or its visitors from there count as one again.
 - After switching, send one test report as above. It should say `received`.
+
+**When a person asks to have a report deleted.** The About page promises it, and tells them to ask through the same box with the day and
+a few words of the report, or their email address. So look for such requests whenever you read the reports. On dna-koderbot:
+
+```text
+  sudo grep -rniF -- '<their words or address>' /var/lib/dnacalc-feedback/      # file:line:report, their request too
+  sudo systemctl stop dnacalc-feedback                                         # so that no report comes in meanwhile
+  sudo sed -i '<line>d' /var/lib/dnacalc-feedback/<day>.jsonl                   # last line first, when there are several
+  sudo systemctl start dnacalc-feedback
+  sudo grep -rniF -- '<their words or address>' /var/lib/dnacalc-feedback/      # nothing left
+```
+
+Delete the request as well, and only what clearly fits it: if it could mean several reports and there is an address, ask. Then the copies:
+
+- The receiver makes none, and neither its log nor Caddy's configuration for it holds a report's text.
+- Keep it so: whoever copies a report elsewhere (an issue, a note, a backup, the tracker) copies it without the email address and with the
+  time it was received, so that it can be found by that time. Search those places for the time, and delete the text there too.
+- The hosting company very probably copies the whole disk each evening at about 19:10 SAST (seen in the host's log on 2026-12-25, not
+  confirmed). Those copies expire by themselves; the owner can see in the company's control panel how long they are kept. After a
+  restore from one, delete again what was deleted since.
+- A snapshot of the disk made by hand stays until somebody deletes it. Look for one in the control panel, and delete it when it is no
+  longer needed.
+- If a reply was sent, delete the mail that quotes the report.
