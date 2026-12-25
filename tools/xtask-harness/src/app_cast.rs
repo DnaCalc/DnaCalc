@@ -819,6 +819,7 @@ fn cast_chart(
         description: None,
         hidden: false,
         prints: true,
+        locked: true,
         anchor: ChartAnchor::TwoCell {
             from: DrawingPoint { column: from_column, row: from_row, ..DrawingPoint::default() },
             to: DrawingPoint { column: to_column, row: to_row, ..DrawingPoint::default() },
