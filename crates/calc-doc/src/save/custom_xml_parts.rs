@@ -6,12 +6,13 @@ use crate::load::manifest::CUSTOM_XML;
 use crate::opc::Package;
 use std::collections::BTreeSet;
 
-/// Writes what differs between the file's items and `after`, by their IDs. An item that did not change keeps its bytes.
+/// Writes what differs between the file's items and `after`, by their IDs. An item that did not change keeps its bytes; one
+/// that a macro added and never loaded has no XML and is left out.
 pub(super) fn write(package: &Package, workbook: &str, after: &[CustomXmlPart], out: &mut Changes) -> Result<(), SaveRefusal> {
     let held = held_parts(package)
         .map_err(|error| SaveRefusal::Part { part: "customXml".into(), error })?;
     for old in &held {
-        match after.iter().find(|new| new.id == old.part.id) {
+        match after.iter().find(|new| new.id == old.part.id && !new.content.is_empty()) {
             None => remove(package, workbook, old, out)?,
             Some(new) => {
                 if new.content != old.part.content {
@@ -26,7 +27,7 @@ pub(super) fn write(package: &Package, workbook: &str, after: &[CustomXmlPart], 
     let mut used: Vec<u32> = out.added.iter()
         .filter_map(|(name, _)| name.strip_prefix("customXml/item")?.strip_suffix(".xml")?.parse().ok())
         .collect();
-    for new in after.iter().filter(|new| !held.iter().any(|old| old.part.id == new.id)) {
+    for new in after.iter().filter(|new| !new.content.is_empty() && !held.iter().any(|old| old.part.id == new.id)) {
         let n = manifest::free_number_beyond(package, &used);
         used.push(n);
         let files = manifest::new_parts_for(n, new.content.clone(), &new.schemas, &new.id);

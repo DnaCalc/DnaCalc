@@ -169,8 +169,6 @@ impl ObjectKey {
                     | ReportItem::Shapes
                     | ReportItem::Shape(_)
             ),
-            // Whether Excel hands out one object for a node is a question for it (dc-3zb90).
-            ObjectKey::BookPart { part: BookPart::Xml(place), .. } => matches!(place, XmlPlace::Part(_) | XmlPlace::Node(..)),
             _ => false,
         }
     }

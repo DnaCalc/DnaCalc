@@ -93,7 +93,7 @@ pub fn is_xml_name(name: &str) -> bool {
 }
 
 impl XmlTree {
-    /// Reads a document. Text that is only white space is left out, unless `xml:space` keeps it.
+    /// Reads a document. Text that is only white space is kept, as Excel keeps it in a custom XML part (dc-3zb90).
     pub fn parse(bytes: &[u8]) -> Result<XmlTree, XmlError> {
         let mut tree = XmlTree::default();
         tree.load(bytes)?;
@@ -184,7 +184,7 @@ impl XmlTree {
                 }
                 Event::Text(held) => {
                     let value = plain(&held)?.replace("\r\n", "\n");
-                    if open.is_empty() || (value.trim_matches([' ', '\t', '\n', '\r']).is_empty() && !self.keeps_space(&open)) {
+                    if open.is_empty() || value.is_empty() {
                         continue;
                     }
                     XmlNode::new(XmlNodeKind::Text, "", "", &value)
@@ -209,14 +209,6 @@ impl XmlTree {
             Some(parent) => self.nodes[*parent as usize].children.push(id),
             None => top.push(id),
         }
-    }
-
-    fn keeps_space(&self, open: &[u32]) -> bool {
-        open.iter().rev().find_map(|id| {
-            self.node(*id).attributes.iter().map(|at| self.node(*at))
-                .find(|at| at.name == "space" && at.namespace == XML_NAMESPACE)
-                .map(|at| at.value == "preserve")
-        }).unwrap_or(false)
     }
 
     fn push(&mut self, mut node: XmlNode, parent: u32) -> u32 {
@@ -431,8 +423,8 @@ mod tests {
             assert_eq!(tree.xml(DOCUMENT), xml);
         }
         let tree = XmlTree::parse(b"<?xml version=\"1.0\"?>\r\n<a>\r\n <b>t</b>\r\n</a>").unwrap();
-        assert_eq!(tree.xml(DOCUMENT), "<a><b>t</b></a>");
-        assert_eq!(tree.text(tree.root().unwrap()), "t");
+        assert_eq!(tree.xml(DOCUMENT), "<a>\n <b>t</b>\n</a>");
+        assert_eq!(tree.text(tree.root().unwrap()), "\n t\n");
         for bad in ["", "text", "<a>", "<a></b>", "<p:a/>", "<!DOCTYPE a><a/>", "<a>&other;</a>"] {
             assert!(XmlTree::parse(bad.as_bytes()).is_err(), "{bad}");
         }

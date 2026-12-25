@@ -1,9 +1,9 @@
 //! `Workbook.CustomXMLParts` and its parts, nodes and prefixes (dc-3zb90): data that add-ins keep in a workbook.
 //!
 //! A part is read into a tree when a macro first asks for it. A change is written back to the workbook at once and saved
-//! with it; Undo does not take it back. What Microsoft's documentation leaves open, and is to be compared with Excel
-//! (RUN-ON-WINDOWS, dc-3zb90): the three built-in parts and their place at the front, the prefixes `ns0`, `ns1`, ... that
-//! a part starts with, the text nodes in `ChildNodes`, which leave out white space, and the numbers of the errors.
+//! with it; Undo does not take it back. Compared with Excel 16.0 build 20625 on 25 Dec 2026 (CustomXmlQuestions.bas and
+//! custom-xml.tsv, dc-3zb90): the built-in parts, prefixes, white space, error numbers and what a deleted part answers.
+//! The text of an error from the XML or XPath reader is ours, and a cover page's own values are not read.
 use super::*;
 use calc_doc::CustomXmlPart;
 use calc_object_model::{BookPart, XmlPlace};
@@ -29,6 +29,26 @@ const BUILT_IN: [&str; 3] = [
 
 fn failed() -> AutoError {
     AutoError::excel(-2_147_467_259, "Automation error\nUnspecified error")
+}
+
+fn in_use() -> AutoError {
+    AutoError::excel(-536_602_624, "This prefix is already in use and cannot be modified.")
+}
+
+fn no_value() -> AutoError {
+    AutoError::excel(-536_602_612, "You cannot set the NodeValue parameter for element nodes.")
+}
+
+fn kept() -> AutoError {
+    AutoError::excel(-536_602_603, "This custom XML part is required for Office to function properly and cannot be deleted.")
+}
+
+fn no_subtree() -> AutoError {
+    AutoError::excel(-536_602_613, "To add an XML subtree to your document, it must contain valid, well-formed XML.")
+}
+
+fn loaded() -> AutoError {
+    AutoError::excel(-536_602_616, "This custom XML part has already been loaded.")
 }
 
 fn text_arg(call: &Call<'_>, at: usize) -> Result<Option<String>, AutoError> {
@@ -147,9 +167,16 @@ fn starting_prefixes(tree: &XmlTree) -> Vec<(String, String)> {
     found
 }
 
+/// The prefixes a part has when it is loaded, `xml` last.
+fn all_prefixes(tree: &XmlTree) -> Vec<(String, String)> {
+    let mut prefixes = starting_prefixes(tree);
+    prefixes.push(("xml".into(), "http://www.w3.org/XML/1998/namespace".into()));
+    prefixes
+}
+
 fn opened(content: &[u8]) -> Result<OpenItem, AutoError> {
-    let tree = XmlTree::parse(content).map_err(|_| failed())?;
-    let prefixes = starting_prefixes(&tree);
+    let tree = if content.is_empty() { XmlTree::default() } else { XmlTree::parse(content).map_err(|_| failed())? };
+    let prefixes = all_prefixes(&tree);
     Ok(OpenItem { content: content.to_vec(), tree, prefixes })
 }
 
@@ -324,18 +351,19 @@ impl WorkbookAutomation {
             let (_, id) = part_id(t)?;
             m.with_item(t, |_| Ok(AutoValue::Empty))?;
             if BUILT_IN.contains(&id) {
-                return Err(failed());
+                return Err(kept());
             }
             m.change_parts(|parts| parts.retain(|part| part.id != id))
         });
         handlers.on("CustomXMLPart", "LoadXML", Method, |m, t, c| {
             let text = wanted(c, 0)?;
+            m.with_item(t, |item| if item.tree.root().is_some() { Err(loaded()) } else { Ok(AutoValue::Empty) })?;
             if XmlTree::parse(source(&text).as_bytes()).is_err() {
                 return Ok(AutoValue::Bool(false));
             }
             m.change_item(t, |item| {
                 item.tree.load(source(&text).as_bytes()).map_err(|_| failed())?;
-                item.prefixes = starting_prefixes(&item.tree);
+                item.prefixes = all_prefixes(&item.tree);
                 Ok(AutoValue::Bool(true))
             })
         });
@@ -398,7 +426,7 @@ impl WorkbookAutomation {
             m.with_item(t, |item| {
                 match item.prefixes.iter_mut().find(|(held, _)| *held == prefix) {
                     // The prefixes a part starts with are the store's own.
-                    Some((_, held)) if *held != uri && prefix.strip_prefix("ns").is_some_and(|n| n.parse::<u32>().is_ok()) => return Err(failed()),
+                    Some((_, held)) if *held != uri && prefix.strip_prefix("ns").is_some_and(|n| n.parse::<u32>().is_ok()) => return Err(in_use()),
                     Some((_, held)) => held.clone_from(&uri),
                     None => item.prefixes.push((prefix.clone(), uri.clone())),
                 }
@@ -439,13 +467,21 @@ impl WorkbookAutomation {
                 m.with_item(t, |item| {
                     let node = item.tree.node(id);
                     Ok(match c.member.name.as_str() {
-                        "BaseName" => AutoValue::text(&node.name),
+                        "BaseName" => AutoValue::text(match node.kind {
+                            XmlNodeKind::Text => "#text",
+                            XmlNodeKind::CData => "#cdata-section",
+                            XmlNodeKind::Comment => "#comment",
+                            XmlNodeKind::Document => "#document",
+                            _ => &node.name,
+                        }),
                         "NamespaceURI" => AutoValue::text(&node.namespace),
                         "NodeType" => AutoValue::I4(node.kind as i32),
+                        // Of an element Excel gives its XML.
+                        "NodeValue" if matches!(node.kind, XmlNodeKind::Element | XmlNodeKind::Document) => AutoValue::text(&item.tree.xml(id)),
                         "NodeValue" => AutoValue::text(&node.value),
                         "Text" => AutoValue::text(&item.tree.text(id)),
                         "XML" => AutoValue::text(&item.tree.xml(id)),
-                        "XPath" if !item.tree.is_in(id) => return Err(failed()),
+                        "XPath" if !item.tree.is_in(id) => return Err(AutoError::excel(424, "Object required")),
                         "XPath" => AutoValue::text(&path(item, id)),
                         _ => AutoValue::Bool(node.kind == XmlNodeKind::Element && !node.children.is_empty()),
                     })
@@ -458,8 +494,10 @@ impl WorkbookAutomation {
                 m.change_item(t, |item| {
                     let kind = item.tree.node(id).kind;
                     // An element has text and no value of its own.
-                    if kind == XmlNodeKind::Document || (kind == XmlNodeKind::Element && c.member.name == "NodeValue")
-                        || (kind == XmlNodeKind::Comment && (value.contains("--") || value.ends_with('-')))
+                    if kind == XmlNodeKind::Element && c.member.name == "NodeValue" {
+                        return Err(no_value());
+                    }
+                    if kind == XmlNodeKind::Document || (kind == XmlNodeKind::Comment && (value.contains("--") || value.ends_with('-')))
                         || (kind == XmlNodeKind::ProcessingInstruction && value.contains("?>"))
                     {
                         return Err(failed());
@@ -495,7 +533,7 @@ impl WorkbookAutomation {
                         "LastChild" => node.children.last().copied(),
                         "NextSibling" => beside(1),
                         "PreviousSibling" => beside(-1),
-                        _ => node.parent.filter(|parent| *parent != DOCUMENT),
+                        _ => node.parent,
                     })
                 })
             });
@@ -528,7 +566,7 @@ impl WorkbookAutomation {
                 };
                 m.change_item(t, |item| {
                     let id = match (&subtree, &node) {
-                        (Some(text), _) => item.tree.fragment(source(text)).map_err(|_| failed())?,
+                        (Some(text), _) => item.tree.fragment(source(text)).map_err(|_| no_subtree())?,
                         (None, Some(node)) => add_node(&mut item.tree, node.clone()),
                         (None, None) => return Err(failed()),
                     };
@@ -552,8 +590,13 @@ impl WorkbookAutomation {
                 };
                 m.change_item(t, |item| {
                     let gone = child.unwrap_or(held);
-                    // The document keeps its element.
-                    if item.tree.root() == Some(gone) || !item.tree.is_in(gone) || child.is_some_and(|child| item.tree.node(child).parent != Some(held)) {
+                    if item.tree.root() == Some(gone) {
+                        return Err(AutoError::excel(
+                            -2_147_024_809,
+                            "This operation failed because one or more changes made during events were invalid.",
+                        ));
+                    }
+                    if !item.tree.is_in(gone) || child.is_some_and(|child| item.tree.node(child).parent != Some(held)) {
                         return Err(failed());
                     }
                     item.tree.take_out(gone);
@@ -650,8 +693,13 @@ impl WorkbookAutomation {
 
     fn with_item(&self, target: &ObjectRef, work: impl FnOnce(&mut OpenItem) -> Reply) -> Reply {
         let (workbook, id) = part_id(target)?;
-        let part = self.xml_parts(target)?.into_iter().find(|part| part.id == id).ok_or_else(failed)?;
-        self.open_item(workbook, &part, work)
+        if let Some(part) = self.xml_parts(target)?.into_iter().find(|part| part.id == id) {
+            return self.open_item(workbook, &part, work);
+        }
+        // A deleted part can still be read.
+        let runtime = self.runtime();
+        let mut open = runtime.app.custom_xml.borrow_mut();
+        work(open.get_mut(&(workbook, id.to_owned())).ok_or_else(failed)?)
     }
 
     /// Changes the tree of a part and the workbook with it; where the change fails neither is changed.
@@ -699,16 +747,15 @@ impl WorkbookAutomation {
         if !matches!(call.arg(1), AutoValue::Missing | AutoValue::Empty) {
             return Err(AutoError::not_modelled("CustomXMLParts.Add SchemaCollection", XML));
         }
-        let Some(text) = text_arg(call, 0)?.filter(|text| !text.is_empty()) else {
-            return Err(AutoError::not_modelled("CustomXMLParts.Add without XML", XML));
-        };
-        let tree = XmlTree::parse(source(&text).as_bytes()).map_err(|_| failed())?;
+        // A part without XML is loaded later (`LoadXML`).
+        let text = text_arg(call, 0)?.unwrap_or_default();
+        let tree = if text.is_empty() { XmlTree::default() } else { XmlTree::parse(source(&text).as_bytes()).map_err(|_| failed())? };
         let held: Vec<String> = self.xml_parts(target)?.into_iter().map(|part| part.id.to_ascii_uppercase()).collect();
         let namespace = tree.root().map_or(String::new(), |root| tree.node(root).namespace.clone());
         let id = new_id(&text, &held);
         let part = CustomXmlPart {
             id: id.clone(),
-            content: written(&tree),
+            content: if text.is_empty() { Vec::new() } else { written(&tree) },
             schemas: Some(namespace).filter(|uri| !uri.is_empty()).into_iter().collect(),
         };
         self.change_parts(|parts| parts.push(part.clone()))?;
@@ -742,10 +789,10 @@ fn new_id(text: &str, held: &[String]) -> String {
 fn built_in_parts(properties: &calc_doc::DocumentProperties) -> Vec<CustomXmlPart> {
     let element = |name: &str, value: &Option<String>| match value {
         Some(value) => format!("<{name}>{}</{name}>", value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")),
-        None => String::new(),
+        None => format!("<{name}/>"),
     };
     let core = format!(
-        "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">{}</cp:coreProperties>",
+        "<cp:coreProperties xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\">{}</cp:coreProperties>",
         [
             element("dc:creator", &properties.author), element("cp:keywords", &properties.keywords),
             element("dc:description", &properties.description), element("dc:subject", &properties.subject),
@@ -755,9 +802,9 @@ fn built_in_parts(properties: &calc_doc::DocumentProperties) -> Vec<CustomXmlPar
     );
     let extended = format!(
         "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">{}{}</Properties>",
-        element("Manager", &properties.manager), element("Company", &properties.company),
+        element("Company", &properties.company), element("Manager", &properties.manager),
     );
-    let cover = "<CoverPageProperties xmlns=\"http://schemas.microsoft.com/office/2006/coverPageProps\"/>".to_owned();
+    let cover = "<CoverPageProperties xmlns=\"http://schemas.microsoft.com/office/2006/coverPageProps\"><PublishDate/><Abstract/><CompanyAddress/><CompanyPhone/><CompanyFax/><CompanyEmail/></CoverPageProperties>".to_owned();
     BUILT_IN.into_iter().zip([core, extended, cover])
         .map(|(id, content)| CustomXmlPart { id: id.into(), content: content.into_bytes(), schemas: Vec::new() })
         .collect()

@@ -401,8 +401,9 @@ range). `Parent` of `Series` and `DataLabel` is refused until `ChartGroup` and `
 known by its ID (`itemProps`), a node by its number in the part's `calc_xml::XmlTree`. A change is written at once to
 `HostState::custom_xml_parts`, marks the workbook unsaved and is not undone by Undo; the save writes only the parts that
 differ (`calc_doc::save::custom_xml_parts`). DNA Calc's own items (`urn:dnacalc:`) are not listed. Refused: schemas and
-validation (`SchemaCollection`, `Errors`), `Load` from a file, `Add` without XML, changing the three built-in parts, and the
-events. The choices no document settles are at the top of the module and wait for Excel.
+validation (`SchemaCollection`, `Errors`), `Load` from a file, changing the three built-in parts, and the
+events. Compared with Excel's 54 answers of
+25 Dec 2026; a part that is added without XML and never loaded is not saved, which is a guess.
 
 ## 11. Open items
 
