@@ -267,6 +267,9 @@ pub(crate) fn reasoned(step: &[Value], before: &State, why: &str) -> bool {
         || no_such_part(before, why)
         // Excel has no formula that is not calculated, so what it would do with one cannot be asked.
         || why.contains("no current calculated value") && (before.unvalued() || !facts.fixed.is_empty())
+        // A sheet moved to a place that a sheet deleted before left empty.
+        || why.contains("Choose a worksheet position") && op == "move-sheet"
+            && step.get(2).and_then(Value::as_u64).is_some_and(|place| place as usize > sheets.len())
         || why.contains("enable AutoFilter first") && op == "filter-again"
         || why.contains("Input cell reference is not valid") && op == "data-table"
         || why.contains("merge")
