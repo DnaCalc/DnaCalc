@@ -18906,15 +18906,21 @@ fn dc_971p_39__shared_summary_controls_columns_and_seven_levels_round_trip() {
         let r = command(&mut book, change);
         assert!(r.accepted(), "{r:?}");
     }
-    let layout = book.host().model().definitions().axis_layouts();
+    let layout = book.host().model().definitions().axis_layouts().clone();
     assert_eq!(layout.get(s, Axis::Columns, 6).collapsed(), 3);
     let mut bytes = Vec::new();
     book.save(&SavePolicy::default(), &mut bytes).unwrap();
     let mut reopened = session(&bytes);
-    assert_eq!(
-        reopened.host().model().definitions().axis_layouts(),
-        book.host().model().definitions().axis_layouts()
-    );
+    // A saved column always has a width, the sheet's own here: Excel hides one without.
+    for column in 1..=8 {
+        let format = layout.get(s, Axis::Columns, column);
+        let size = if (2..=6).contains(&column) { Some(9.140625) } else { None };
+        assert_eq!(
+            reopened.host().model().definitions().axis_layouts().get(s, Axis::Columns, column),
+            format.with_size(size, false).unwrap(),
+            "column {column}"
+        );
+    }
     assert!(
         command(
             &mut reopened,
