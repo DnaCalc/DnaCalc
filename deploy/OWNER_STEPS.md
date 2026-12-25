@@ -194,4 +194,9 @@ Delete the request as well, and only what clearly fits it: if it could mean seve
 - The receiver makes none, and neither its log nor Caddy's configuration for it holds a report's text.
 - Keep it so: whoever copies a report elsewhere (an issue, a note, a backup, the tracker) copies it without the email address and with the
   time it was received, so that it can be found by that time. Search those places for the time, and delete the text there too.
+- The hosting company very probably copies the whole disk each evening at about 19:10 SAST (seen in the host's log on 2026-12-25, not
+  confirmed). Those copies expire by themselves; the owner can see in the company's control panel how long they are kept. After a
+  restore from one, delete again what was deleted since.
+- A snapshot of the disk made by hand stays until somebody deletes it. Look for one in the control panel, and delete it when it is no
+  longer needed.
 - If a reply was sent, delete the mail that quotes the report.
