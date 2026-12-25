@@ -275,6 +275,8 @@ pub struct HostState {
     /// A calculation that was not asked for and calculated no formula did not run for the
     /// workbook's events (`AfterCalculate`).
     pub(crate) calculation_demanded: bool,
+    /// The calculations that ended and that nobody told the native add-ins of yet.
+    pub(crate) calculation_endings: crate::CalculationEndings,
     /// The serial date and time NOW and TODAY read ([`HostState::set_clock`]); `None` refuses
     /// them.
     pub(crate) clock: Option<f64>,
@@ -818,6 +820,7 @@ impl HostState {
             calculation_interest: Vec::new(),
             full_calculate_requested: false,
             transformed_calculation_scope: None,
+            calculation_endings: Default::default(),
             requested_calculation: None,
             observe_requested_calculation: false,
             calculation_source: None,
@@ -1641,13 +1644,21 @@ impl HostState {
     /// with the worksheet's imported defaults. Structural edits move these same dimensions;
     /// `None` for a sheet the file did not hold.
     pub fn sheet_geometry(&self, sheet: SheetId) -> Option<calc_doc::SheetGeometry> {
+        self.geometry_with(sheet, &self.model.definitions().visible_axis_layouts_for(sheet))
+    }
+
+    /// [`Self::sheet_geometry`] without the rows that only a filter hides.
+    pub(crate) fn own_sheet_geometry(&self, sheet: SheetId) -> Option<calc_doc::SheetGeometry> {
+        self.geometry_with(sheet, &self.model.definitions().axis_layouts().outlined_sheet(sheet))
+    }
+
+    fn geometry_with(&self, sheet: SheetId, layouts: &calc_doc_model::AxisLayouts) -> Option<calc_doc::SheetGeometry> {
         self.model.sheet_by_id(sheet)?;
         let loaded = self.loaded.sheet(sheet).map(|s| s.geometry());
-        let layouts = self.model.definitions().visible_axis_layouts_for(sheet);
         Some(
             loaded
                 .unwrap_or(&calc_doc::SheetGeometry::default())
-                .authored(sheet, &layouts),
+                .authored(sheet, layouts),
         )
     }
 

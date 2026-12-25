@@ -742,7 +742,10 @@ impl<'a> XmlReader<'a> {
                         return Err(self.malformed("a CDATA section outside the document element"));
                     }
                     let position = self.position();
-                    return Ok(Some(XmlEvent::Text(utf8(&data, position)?)));
+                    let text = utf8(&data, position)?;
+                    // Line ends are read here as in other text; references are not.
+                    let text = if text.contains('\r') { text.replace("\r\n", "\n").replace('\r', "\n") } else { text };
+                    return Ok(Some(XmlEvent::Text(text)));
                 }
                 Event::Empty(_) => {
                     return Err(self.malformed("an empty element the reader did not expand"));

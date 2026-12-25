@@ -885,7 +885,7 @@ pub(super) fn finish(
             &plan.new,
             Some(&plan),
             out,
-            structural.map(|edits| (edits, before)),
+            structural.map(|edits| (edits, before, after)),
             caches,
             Moves { moved_in: &moved_in, removed: &removed },
         )?;
@@ -916,7 +916,7 @@ pub(crate) fn add_with(
     new_shapes: &[calc_doc_model::Shape],
     plan: Option<&super::stored::StoredPlan<'_>>,
     out: &mut Changes,
-    structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot)>,
+    structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot, &ModelRoot)>,
     caches: Option<&cache::CacheSource<'_>>,
     moves: Moves<'_>,
 ) -> Result<(), SaveRefusal> {
@@ -1034,7 +1034,7 @@ pub(crate) fn add_with(
         // stores it, then the part goes through the same moves (as a new frame does, `finish_body`).
         let empty_edits = std::collections::BTreeMap::new();
         let edits = shape_edits.unwrap_or(&empty_edits);
-        let moved = structural.filter(|(edits, _)| edits.edits().iter().any(|e| e.sheet() == source.id()));
+        let moved = structural.filter(|(edits, ..)| edits.edits().iter().any(|e| e.sheet() == source.id()));
         match moved {
             Some(_) => {
                 let stored = distinct(super::super::strings::read_part(package, &drawing)?);
@@ -1123,7 +1123,8 @@ pub(crate) fn add_with(
         let mut bytes = if chart.copy_of.is_some() { super::copied::render(package, base, chart)? } else { render(chart)? };
         // A chart of this session is already where the row and column edits moved it.
         let structural = structural.filter(|_| !chart.made);
-        if let Some((edits, before)) = structural {
+        if let Some((edits, _, after)) = structural {
+            // Its formulas name the sheets as they are called now.
             for &edit in edits.edits() {
                 let xml = crate::xml::XmlPart::new(
                     chart.part.clone(),
@@ -1131,7 +1132,7 @@ pub(crate) fn add_with(
                     crate::xml::XmlLimits::default(),
                 );
                 let rewrite = super::super::structural::Rewrite {
-                    root: before,
+                    root: after,
                     rewriter: edits.rewriter.as_ref(),
                     change: calc_doc_model::StructuralChange::Axis(edit),
                 };
@@ -1315,9 +1316,9 @@ fn moved_part(
     mut bytes: Vec<u8>,
     drawing: &str,
     source: &LoadedSheet,
-    structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot)>,
+    structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot, &ModelRoot)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
-    if let Some((edits, before)) = structural {
+    if let Some((edits, before, _)) = structural {
         for &edit in edits.edits().iter().filter(|e| e.sheet() == source.id()) {
             let xml = crate::xml::XmlPart::new(drawing.to_owned(), bytes, crate::xml::XmlLimits::default());
             let rewrite = super::super::structural::Rewrite {
@@ -1336,9 +1337,9 @@ fn finish_body(
     mut body: Vec<u8>,
     drawing: &str,
     source: &LoadedSheet,
-    structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot)>,
+    structural: Option<(&super::super::structural::StructuralEdits, &ModelRoot, &ModelRoot)>,
 ) -> Result<Vec<u8>, SaveRefusal> {
-    if let Some((edits, before)) = structural {
+    if let Some((edits, _, after)) = structural {
         for &edit in edits.edits().iter().filter(|e| e.sheet() == source.id()) {
             let xml = crate::xml::XmlPart::new(
                 drawing.to_owned(),
@@ -1351,7 +1352,7 @@ fn finish_body(
                 crate::xml::XmlLimits::default(),
             );
             let rewrite = super::super::structural::Rewrite {
-                root: before,
+                root: after,
                 rewriter: edits.rewriter.as_ref(),
                 change: calc_doc_model::StructuralChange::Axis(edit),
             };

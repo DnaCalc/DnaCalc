@@ -174,11 +174,12 @@ describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/f
 | The registry | read a settings file beside the add-in, or under `$XDG_CONFIG_HOME` |
 | `[DllImport]` of Windows libraries, `Declare` | .NET's own classes, or a Linux library |
 | COM: `CreateObject`, `to_com()`, `win32com`, COM servers, RTD servers registered in Windows | a class of the add-in itself; `ExcelRtdServer` and `xlo.RtdServer` need no COM here |
+| `Marshal.ReleaseComObject` | `if (Marshal.IsComObject(x)) Marshal.ReleaseComObject(x);`, right on Windows too: off Windows nothing is a COM object |
 | Command bars through `Application.CommandBars` | the ribbon, or `MenuText` |
 | xlOil: `attach_pane` with a Qt or Tk window | the ribbon and commands |
 | WinForms and WPF, in panes and windows | a web page pane or a CalcForms pane |
 | Excel's objects inside a worksheet function, `Range` as its parameter | take the values as the argument. In Excel this is discouraged too |
-| `GET.CELL` and its like inside a worksheet function, also one marked as a macro function | a command, or an argument |
+| `GET.CELL` and its like inside a worksheet function, also one marked as a macro function; in a command only item 48 | Excel's objects in a command (`Range.NumberFormat`, `Range.Font`), or an argument |
 | `Application.Run` of an add-in's command, from an add-in | call your own method |
 | Events of a right click, of a sheet about to be deleted, of a workbook that is activated or has closed | a button on the ribbon |
 | Events that can be stopped, in the web page and in `dnacalc serve` | the app |
@@ -198,6 +199,7 @@ A call that isn't there gives an error in the cell or an exception that names it
 | `libpython3.12.so.1.0: cannot open shared object file` | the Python that is in the file's name is not installed, or is without its library: see section 1 |
 | `You must install or update .NET` | the .NET runtime 10 is not there, or `DOTNET_ROOT` doesn't name its folder |
 | broken text in C | `-fshort-wchar`, see above |
+| your rebuilt add-in still does what it did before | end the program and start it again. An add-in with .NET, live data or functions that answer later stays in memory after it is unloaded, since a thread of its may still run |
 | `#N/A` that stays, from a script | the function hadn't answered: a longer `--wait` |
 
 Two rules that prevent most trouble: a worksheet function only turns its arguments into an answer, and anything that

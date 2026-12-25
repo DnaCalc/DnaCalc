@@ -38,7 +38,7 @@ impl SkinHost {
             name: session.host().model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
             location: session.file_location().map(str::to_owned),
             format: state.save_format.unwrap_or_else(|| session.host().loaded().spreadsheet_format()),
-            unsaved: stamp.model != state.saved_at.model || state.macros.edited,
+            unsaved: stamp.model != state.saved_at.model || !session.is_saved() || state.macros.edited,
         })
     }
 
@@ -59,10 +59,14 @@ impl SkinHost {
         format: SpreadsheetFormat,
         write: impl FnOnce(&[u8]) -> Result<(), String>,
     ) -> Result<bool, String> {
-        let policy = SavePolicy { format: SaveFormat::Spreadsheet(format), ..SavePolicy::default() };
         let name = full_name.rsplit(['/', '\\']).next().unwrap_or(full_name);
         let saved = self.with_session(SelectionCause::Open, |session| {
             let mut bytes = Vec::new();
+            let policy = SavePolicy {
+                format: SaveFormat::Spreadsheet(format),
+                relocation: session.relocation_to(full_name),
+                ..SavePolicy::default()
+            };
             let written = match session.save_without_after_event(&policy, &mut bytes) {
                 Err(SaveFailed::Cancelled) => return Ok(false),
                 Err(error) => Err(error.to_string()),
@@ -75,6 +79,7 @@ impl SkinHost {
                 session.set_file_location(full_name.to_owned());
                 recalculate(session);
             }
+            session.set_saved(true);
             Ok(true)
         });
         if saved == Ok(true) {

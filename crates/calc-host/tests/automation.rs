@@ -26835,3 +26835,31 @@ fn dc_pybuk__a_macro_hides_the_rows_to_the_end_and_shows_them_again() {
     put_font(&model, &all, "Hidden", AutoValue::Bool(false)).unwrap();
     assert_eq!(shown(&model), [true; 3]);
 }
+
+/// What native add-ins hear through `xlEventRegister` (Excel, ASYNC_IN_CELLS.md 2.1): an edit's
+/// calculation, Calculate Now and CalculateFull, not the other `Calculate` methods; and one that
+/// was cancelled.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn native_addins_hear_the_calculations_that_excel_tells_them_of() {
+    let (host, model, _) = blank_report();
+    let heard = || host.session.borrow_mut().take_calculation_endings();
+    let ended = |cancelled, completed| calc_host::CalculationEndings { cancelled, completed };
+    enter(&host, at(&host, 1, 1), "=1+1");
+    while host.session.borrow().has_pending_calculation() {
+        host.session.borrow_mut().advance_calculation();
+    }
+    assert_eq!(heard(), ended(0, 1));
+    let calculate = |object: &ObjectRef, member: &str| {
+        invoke_kind(&model, object, member, InvokeKind::Method, vec![]).unwrap();
+        heard()
+    };
+    let app = model.application();
+    let sheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
+    assert_eq!(calculate(&app, "Calculate"), ended(0, 0));
+    assert_eq!(calculate(&sheet, "Calculate"), ended(0, 0));
+    assert_eq!(calculate(&range(&model, "A1"), "Calculate"), ended(0, 0));
+    assert_eq!(calculate(&app, "CalculateFull"), ended(0, 1));
+    host.session.borrow_mut().cancel_calculation();
+    assert_eq!(heard(), ended(0, 0), "nothing was calculating");
+}

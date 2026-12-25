@@ -898,7 +898,7 @@ fn formula(text: &str) -> CellInput {
     )
 }
 
-fn part_text(package: &[u8], name: &str) -> String {
+pub(super) fn part_text(package: &[u8], name: &str) -> String {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package.to_vec()));
     let document = calc_doc::open(source, &OpenPolicy::default()).expect("the saved package opens");
     String::from_utf8(document.package().read_part(name).expect("the part")).unwrap()
@@ -7000,7 +7000,7 @@ pub(super) fn package_with_part_from(blank: &[u8], name: &str, rewrite: impl Fn(
     package_with_parts_from(blank, name, rewrite, &[])
 }
 // The same retained-source fixture adapter also appends parts for relationship admission cases.
-fn package_with_parts_from(
+pub(super) fn package_with_parts_from(
     blank: &[u8],
     name: &str,
     rewrite: impl Fn(&str) -> String,
@@ -13078,7 +13078,7 @@ fn names_rename_and_scope_history_retain_imported_duplicate_origins_and_attribut
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn names_rename_rewrites_conditional_sources_and_refuses_unowned_validation_sources() {
+fn names_rename_rewrites_conditional_and_validation_sources() {
     use calc_doc_model::NameScope;
     for validation in [false, true] {
         let named = package_with_names(r#"<definedName name="Rate">2</definedName>"#);
@@ -13106,35 +13106,15 @@ fn names_rename_rewrites_conditional_sources_and_refuses_unowned_validation_sour
             name: "YieldRate".into(),
             formula: Some(node.definition().formula.clone()),
         };
-        let revision = book.host().revision();
         let result = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Name(edit)));
-        if validation {
-            assert!(!result.accepted());
-            assert_eq!(book.host().revision(), revision);
-            assert!(
-                result
-                    .error
-                    .unwrap()
-                    .to_string()
-                    .contains("data-validation")
-            );
-        } else {
-            assert!(result.accepted(), "{:?}", result.error);
-            assert_eq!(
-                book.host().model().definitions().conditional_rules(sheet)[0].formulas,
-                vec!["YieldRate>1"]
-            );
-            let mut saved = Vec::new();
-            book.save(&SavePolicy::default(), &mut saved).unwrap();
-            assert_eq!(
-                session(&saved)
-                    .host()
-                    .model()
-                    .definitions()
-                    .conditional_rules(sheet)[0]
-                    .formulas,
-                vec!["YieldRate>1"]
-            );
+        assert!(result.accepted(), "{:?}", result.error);
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        for book in [book, session(&saved)] {
+            let definitions = book.host().model().definitions();
+            assert_eq!(definitions.conditional_rules(sheet)[0].formulas, vec!["YieldRate>1"]);
+            let list = definitions.validations(sheet).first().map(|rule| rule.formula1.as_deref());
+            assert_eq!(list, validation.then_some(Some("YieldRate")));
         }
     }
 }

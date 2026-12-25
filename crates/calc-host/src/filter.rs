@@ -302,9 +302,32 @@ fn criterion_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue
     })
 }
 
-/// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter.
+/// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter. A table sorts the rows that
+/// stay visible once more, as it was sorted last.
 pub fn prepare_filter_reapply(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
-    prepare_filter_at(host, at, FilterChange::Reapply, "reapply")
+    let mut edits = prepare_filter_at(host, at, FilterChange::Reapply, "reapply")?;
+    let tables = host.model().definitions().tables();
+    let Some((table, filter)) = tables
+        .iter()
+        .filter(|table| table.area.contains(at))
+        .find_map(|table| Some((table, table.filter.as_ref()?)))
+    else {
+        return Ok(edits);
+    };
+    let filtered = edits
+        .iter()
+        .find_map(|edit| match edit {
+            CellEdit::Tables(tables) => tables.iter().find(|own| own.part == table.part)?.filter.as_ref(),
+            _ => None,
+        })
+        .unwrap_or(filter)
+        .filtered_rows
+        .clone();
+    let mut sorted = crate::actions::prepare_sort_again(host, table, &filtered)?;
+    // The sort leaves the tables' definitions as they are, but for a sort it remembers, which stays the same here.
+    sorted.retain(|edit| !matches!(edit, CellEdit::Tables(_)));
+    edits.extend(sorted);
+    Ok(edits)
 }
 
 /// Prepares Clear for the table that holds `at`, or else for the worksheet's AutoFilter: the criteria go, the
@@ -1245,6 +1268,13 @@ fn collect_filter_values(
         }
     }
     let mut values: Vec<_> = values.into_iter().collect();
+    // A cell can hold as its text what stands for a date here; the date then gets a text that no other entry has.
+    let typed: BTreeSet<String> = values.iter().filter(|(_, (_, value))| value.date.is_empty()).map(|((_, text), _)| text.clone()).collect();
+    for (_, (_, value)) in values.iter_mut().filter(|(_, (_, value))| !value.date.is_empty()) {
+        while typed.contains(&value.text.to_lowercase()) {
+            value.text.push(' ');
+        }
+    }
     // A day without times is listed whole.
     for (_, (_, value)) in &mut values {
         if value.date.get(..3).is_some_and(|day| !timed.iter().any(|timed| timed == day)) {

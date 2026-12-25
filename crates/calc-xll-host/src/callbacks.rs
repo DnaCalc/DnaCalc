@@ -112,6 +112,10 @@ impl Drop for FrameGuard {
 }
 /// The caller must keep the frame alive and exclusively accessible through callbacks until
 /// the returned guard is dropped. A frame and its guard never leave their owning thread.
+///
+/// A callback has the frame to itself while it is answered ([`dispatch`] withdraws it). When
+/// its answer runs add-in code that may call back in turn, it lends the frame out again with
+/// this function, for as long as that code runs.
 pub(crate) unsafe fn enter(frame: &mut Frame<'_>) -> FrameGuard {
     let ptr = frame as *mut Frame<'_> as *mut Frame<'static>;
     FrameGuard(FRAME.with(|f| f.replace(ptr)))
@@ -187,6 +191,15 @@ pub(crate) struct Pending {
     state: std::rc::Weak<std::cell::RefCell<crate::native::State>>,
     pub entered: bool,
 }
+impl Pending {
+    /// The native entry of an asynchronous function begins. From here an add-in thread may call
+    /// xlAsyncReturn and keep running module code: neither module is freed before process exit.
+    pub fn enter(&mut self, registration: &Registration) {
+        self.entered = true;
+        registration.module.async_issued.set(true);
+        registration.origin.async_issued.set(true);
+    }
+}
 impl Drop for Pending {
     fn drop(&mut self) {
         if let Some(state) = self.state.upgrade() {
@@ -206,7 +219,16 @@ impl Drop for Pending {
         cancel(self.key);
     }
 }
-pub(crate) fn pending() -> Result<Pending, String> {
+/// How a pending call hands its result back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AnswerBy {
+    /// The add-in calls `xlAsyncReturn` with the handle it was given.
+    AsyncReturn,
+    /// The entry returns on a worker of the host's pool. The add-in never sees a handle, so
+    /// an `xlAsyncReturn` that happens to name this key must not settle the call.
+    PoolWorker,
+}
+pub(crate) fn pending(answer: AnswerBy) -> Result<Pending, String> {
     let completion = Arc::new(Completion {
         result: Mutex::new(None),
         ready: Condvar::new(),
@@ -219,10 +241,12 @@ pub(crate) fn pending() -> Result<Pending, String> {
     let key = NEXT_ASYNC
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .map_err(|_| "dc-snz.2: async handle space exhausted")?;
-    asynchronous()
-        .lock()
-        .unwrap()
-        .insert(key, completion.clone());
+    if answer == AnswerBy::AsyncReturn {
+        asynchronous()
+            .lock()
+            .unwrap()
+            .insert(key, completion.clone());
+    }
     Ok(Pending {
         key,
         completion,
@@ -233,12 +257,9 @@ pub(crate) fn pending() -> Result<Pending, String> {
 pub(crate) fn owned_pending(
     state: &Shared,
     registration: &Rc<Registration>,
+    answer: AnswerBy,
 ) -> Result<Pending, String> {
-    let mut pending = pending()?;
-    // From here an add-in thread may call xlAsyncReturn and keep running module code:
-    // neither module is freed before process exit.
-    registration.module.async_issued.set(true);
-    registration.origin.async_issued.set(true);
+    let mut pending = pending(answer)?;
     pending.state = Rc::downgrade(state);
     state.borrow_mut().pending_async.insert(
         pending.key,
@@ -294,10 +315,13 @@ pub unsafe fn dispatch(
             return async_return(args, result);
         }
         FRAME.with(|active| {
-            let ptr = active.get();
+            // Withdrawn while it is answered: add-in code that the answer runs must not get a
+            // second reference to a frame this callback still holds. `enter` lends it again.
+            let ptr = active.replace(std::ptr::null_mut());
             if ptr.is_null() {
                 return FAILED;
             }
+            let _restore = FrameGuard(ptr);
             let frame = &mut *ptr;
             let status = serve(frame, function, args, result);
             if let Some((calls, dropped)) = &mut frame.stage {
@@ -1327,7 +1351,7 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
                 && r.info.type_text == type_text
                 && r.info.name == name
                 && r.info.macro_type == macro_type
-                && r.origin.handle == frame.module.handle
+                && r.origin.handle == frame.origin.handle
         })
         .cloned();
     let id = if let Some(existing) = existing {
@@ -1350,7 +1374,7 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
             signature,
             address,
             module: module.path.clone(),
-            origin: frame.module.path.clone(),
+            origin: frame.origin.path.clone(),
             use_count: 1,
             macro_type,
             docs: registration_docs(values),
@@ -1362,7 +1386,7 @@ fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i
                 info,
                 module,
                 uses: Cell::new(1),
-                origin: frame.module.clone(),
+                origin: frame.origin.clone(),
                 cif,
                 rtd_on_owner: std::cell::Cell::new(false),
                 short: Default::default(),
@@ -1885,7 +1909,7 @@ mod tests {
     /// Native-only: verifies native async handle lifetime and rejection without an XLL process.
     #[test]
     fn dropped_preparation_invalidates_its_handle_without_reuse() {
-        let pending = pending().unwrap();
+        let pending = pending(AnswerBy::AsyncReturn).unwrap();
         let key = pending.key;
         drop(pending);
         let mut h = handle(key);
@@ -1894,13 +1918,13 @@ mod tests {
             unsafe { async_return(&[&mut h, &mut value], std::ptr::null_mut()) },
             INVALID_ASYNC
         );
-        let next = super::pending().unwrap();
+        let next = super::pending(AnswerBy::AsyncReturn).unwrap();
         assert!(next.key > key);
     }
     /// Native-only: only one background completion is admitted, copied, then invalidated.
     #[test]
     fn duplicate_and_completed_async_handles_are_rejected() {
-        let pending = pending().unwrap();
+        let pending = pending(AnswerBy::AsyncReturn).unwrap();
         let key = pending.key;
         let mut h = handle(key);
         let mut value = XlOper12::number(3.);
@@ -1934,7 +1958,7 @@ mod tests {
             } else {
                 result_bytes.fill(0);
             }
-            let request = pending().unwrap();
+            let request = pending(AnswerBy::AsyncReturn).unwrap();
             let mut h = handle(request.key);
             let mut value = XlOper12::number(42.);
             let args = [&mut h as *mut XlOper12, &mut value];
@@ -1980,7 +2004,7 @@ mod tests {
             short: Default::default(),
         });
         let lease = Rc::downgrade(&registration);
-        let mut pending = owned_pending(&host.state, &registration).unwrap();
+        let mut pending = owned_pending(&host.state, &registration, AnswerBy::AsyncReturn).unwrap();
         pending.entered = true;
         let key = pending.key;
         drop(registration);

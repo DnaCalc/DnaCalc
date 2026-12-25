@@ -254,13 +254,59 @@ impl XllHost {
     ) -> Result<Option<T>, String> {
         crate::callbacks::try_with_workbook_context(&self.state, call)
     }
+    /// Whether an add-in gave `xlEventRegister` a function.
+    pub fn hears_calculations(&self) -> bool {
+        !self.state.borrow().events.is_empty()
+    }
+    /// Call the functions that add-ins gave to `xlEventRegister`: a cancelled calculation tells
+    /// them that it was cancelled and then that it ended. Call it between calculations, with
+    /// nothing of a workbook borrowed.
+    pub fn tell_calculations(&self, cancelled: u64, completed: u64) {
+        const ENDED: i32 = 1;
+        const CANCELLED: i32 = 2;
+        for event in (0..cancelled)
+            .flat_map(|_| [CANCELLED, ENDED])
+            .chain((0..completed).map(|_| ENDED))
+        {
+            let told: Vec<_> = {
+                let state = self.state.borrow();
+                let owners = state.modules.iter();
+                owners
+                    .filter_map(|module| {
+                        let address = state.events.get(&(module.handle as usize, event))?;
+                        Some((module.clone(), *address))
+                    })
+                    .collect()
+            };
+            for (module, address) in told {
+                let mut frame = crate::callbacks::Frame::lifecycle(self.state.clone(), module);
+                let guard = unsafe { crate::callbacks::enter(&mut frame) };
+                // ubs:ignore -- an event procedure has this fixed ABI (xlcall.h); its module is leased by the frame.
+                let tell: unsafe extern "system" fn() -> i32 =
+                    unsafe { std::mem::transmute(address) };
+                unsafe { tell() };
+                drop(guard);
+            }
+        }
+    }
     fn remove_module(&self, module: &Rc<Module>) {
         let mut state = self.state.borrow_mut();
         let ids = state
             .registrations
             .iter()
-            .filter_map(|(id, r)| (r.origin.handle == module.handle).then_some(*id))
+            // Its own registrations, and those of other add-ins for its exports.
+            .filter_map(|(id, r)| {
+                (r.origin.handle == module.handle || r.module.handle == module.handle)
+                    .then_some(*id)
+            })
             .collect::<Vec<_>>();
+        // A macro of its that still waits must not run in an add-in loaded later.
+        crate::callbacks::take_macro_posts(|name| {
+            state
+                .names
+                .get(&calc_value::fold_workbook_name(name))
+                .is_some_and(|id| ids.contains(id))
+        });
         for id in ids {
             if let Some(r) = state.registrations.remove(&id) {
                 r.uses.set(0);
@@ -430,7 +476,12 @@ impl XllHost {
         let names = crate::callbacks::take_macro_posts(|name| self.named(name).is_some_and(|info| which(&info)));
         let mut first_error = None;
         for name in &names {
-            if let Err(why) = self.run(name, &[CalcValue::number(0.0)]) {
+            // Excel-DNA's SyncMacro takes one number, which it ignores.
+            let takes_one = self
+                .named(name)
+                .is_some_and(|info| !info.signature.arguments.is_empty());
+            let arguments = [CalcValue::number(0.0)];
+            if let Err(why) = self.run(name, if takes_one { &arguments } else { &[] }) {
                 first_error.get_or_insert(why);
             }
         }

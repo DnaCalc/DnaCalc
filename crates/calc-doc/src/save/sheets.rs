@@ -148,18 +148,9 @@ pub(super) fn workbook(
                 match reader.expect()? {
                     (XmlEvent::Start(child), child_span) => {
                         if child.name.is(MAIN_NAMESPACE, "sheet") {
-                            if let Some(id) = child
-                                .attributes
-                                .iter()
-                                .find(|a| a.name.local == "id")
-                                .map(|a| a.value.clone())
-                            {
-                                let declared = child
-                                    .attributes
-                                    .iter()
-                                    .find(|a| a.name.local == "sheetId")
-                                    .map(|a| a.value.clone());
-                                originals.insert(id, (child_span, declared));
+                            if let Some(id) = crate::load::relationship_attribute(&child, "id") {
+                                let declared = child.attribute("sheetId").map(str::to_owned);
+                                originals.insert(id.to_owned(), (child_span, declared));
                             }
                         }
                         reader.element_end()?;
@@ -210,7 +201,7 @@ pub(super) fn workbook(
         } else if element.name.is(MAIN_NAMESPACE, "definedName") {
             if let Some(index) = element
                 .attribute("localSheetId")
-                .and_then(|s| s.parse::<usize>().ok())
+                .and_then(|s| crate::load::sheet::collapsed(s).parse::<usize>().ok())
             {
                 let destination = base
                     .sheets()
@@ -229,18 +220,27 @@ pub(super) fn workbook(
                 }
             }
         } else if element.name.is(MAIN_NAMESPACE, "workbookView") {
-            // Imported activeTab/firstSheet indexes may point past the new list or at a hidden sheet.
-            let active = model
-                .sheets()
-                .iter()
-                .position(|s| s.visibility() == SheetVisibility::Visible)
-                .unwrap_or(0)
-                .to_string();
+            // The view stays on its sheets, wherever they stand now. An index may point past the list or at a sheet
+            // that is gone or hidden: then the first visible sheet is active, and the tabs start at the first.
+            let place = |name: &str| {
+                let index = match element.attribute(name) {
+                    Some(text) => crate::load::sheet::collapsed(text).parse::<usize>().ok()?,
+                    None => 0,
+                };
+                let id = base.sheets().get(index)?.id();
+                model
+                    .sheets()
+                    .iter()
+                    .position(|s| s.id() == id && s.visibility() == SheetVisibility::Visible)
+            };
+            let visible = || model.sheets().iter().position(|s| s.visibility() == SheetVisibility::Visible);
+            let active = place("activeTab").or_else(visible).unwrap_or(0).to_string();
+            let first = place("firstSheet").filter(|_| element.attribute("firstSheet").is_some()).unwrap_or(0).to_string();
             let tag = RawTag::parse(&xml.bytes()[span.0..span.1]);
             splice.replace(
                 span,
                 &tag.rebuilt(
-                    &[("activeTab", Some(&active)), ("firstSheet", Some("0"))],
+                    &[("activeTab", Some(&active)), ("firstSheet", Some(&first))],
                     tag.is_empty(),
                 ),
             );
@@ -258,7 +258,9 @@ fn only_used_by(package: &Package, sheet: &str, removed: &[&Cow<'_, LoadedSheet>
             let Some(rels) = package.relationships_of(source.as_deref()) else {
                 continue;
             };
+            // A target may spell its part's name with other letter cases.
             for part in rels.items().iter().filter_map(|r| r.resolved.as_deref()) {
+                let part = package.part(part).map_or(part, |part| part.name());
                 if !blocked(part) && seen.insert(part.to_owned()) {
                     open.push(Some(part.to_owned()));
                 }
@@ -275,7 +277,7 @@ fn only_used_by(package: &Package, sheet: &str, removed: &[&Cow<'_, LoadedSheet>
         out.rewritten.iter().chain(added).any(|(name, bytes)| {
             name.ends_with(".rels")
                 && package.relationships_of(Some(sheet)).is_none_or(|own| own.part() != name)
-                && bytes.windows(file.len()).any(|held| held == file)
+                && bytes.windows(file.len()).any(|held| held.eq_ignore_ascii_case(file))
                 && !package.relationships().iter().any(|rels| {
                     rels.part() == name && rels.source().is_some_and(|source| !kept.contains(source))
                 })
