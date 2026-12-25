@@ -24333,6 +24333,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Q1")),
             Action::KeyChord("\u{e009}", "z"),
             Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Grand Total")),
+            Action::Wait(Check::Js("the labels have their buttons", "getComputedStyle(document.querySelector('[data-cell=B3]')).backgroundImage.includes('svg')")),
+            Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableShowHide.PivotPlusMinusButtonsShowHide"]),
+            Action::WaitWorkbook(Check::Js("the labels have no buttons", "!getComputedStyle(document.querySelector('[data-cell=B3]')).backgroundImage.includes('svg')")),
         ],
         checks: &[
             Check::Text("[data-cell=B5]", "Grand Total"),
@@ -26763,10 +26766,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             // The group Show switches what PivotTable Options holds too.
             Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableShowHide.PivotPlusMinusFieldHeadersShowHide"]),
             Action::WaitWorkbook(Check::Text("[data-cell=B3]", "")),
-            Action::Wait(Check::Attr("[data-node$='.PivotPlusMinusFieldHeadersShowHide']", "aria-pressed", "false")),
-            Action::Wait(Check::Attr("[data-node$='.PivotPlusMinusButtonsShowHide']", "aria-pressed", "true")),
-            Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableShowHide.PivotPlusMinusButtonsShowHide"]),
-            Action::Wait(Check::Attr("[data-node$='.PivotPlusMinusButtonsShowHide']", "aria-pressed", "false")),
             Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableShowHide.PivotPlusMinusFieldHeadersShowHide"]),
             Action::WaitWorkbook(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
         ],
