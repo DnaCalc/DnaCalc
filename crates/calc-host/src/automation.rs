@@ -30,6 +30,9 @@ use std::{
 
 const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
+mod addin_list;
+pub use addin_list::{AddinSource, KnownAddin};
+mod app_members;
 mod application;
 pub use application::qualified_address;
 pub use scheduled::seconds_until;
@@ -63,6 +66,7 @@ mod chart_sheets;
 pub(crate) mod find;
 pub(crate) mod formula;
 pub(crate) mod custom_xml;
+mod more_members;
 mod mutation;
 mod navigation;
 mod ownership;
@@ -70,6 +74,7 @@ mod pictures;
 mod pivot_macros;
 mod pivot_tables;
 mod print;
+mod print_files;
 mod program;
 pub use program::{ProgramAutomation, ProgramFiles};
 pub use saving::WorkbookFiles;
@@ -582,6 +587,10 @@ impl WorkbookAutomation {
         Self::register_sort_object(&mut handlers);
         Self::register_table_facts(&mut handlers);
         Self::register_kept(&mut handlers);
+        Self::register_print_files(&mut handlers);
+        Self::register_addin_list(&mut handlers);
+        Self::register_app_members(&mut handlers);
+        Self::register_more_members(&mut handlers);
         Self::register_book_facts(&mut handlers);
         Self::register_clipboard(&mut handlers);
         Self::register_application(&mut handlers);

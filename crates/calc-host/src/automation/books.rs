@@ -263,6 +263,11 @@ impl HostRuntime {
             .is_some_and(|book| book.is_addin_override.unwrap_or(book.is_addin_package))
     }
 
+    /// Whether a workbook's file is an add-in. `Workbook.IsAddin` alone doesn't make one.
+    pub(super) fn is_addin_file(&self, workbook: u64) -> bool {
+        self.book_state.borrow().get(&workbook).is_some_and(|book| book.is_addin_package)
+    }
+
     fn set_is_addin(&self, workbook: u64, hidden: bool) {
         if self.is_addin(workbook) == hidden {
             return;

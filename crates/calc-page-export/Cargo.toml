@@ -1,0 +1,17 @@
+[package]
+name = "calc-page-export"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Sheets of an open workbook laid out as pages and written as a PDF, for a command and for ExportAsFixedFormat."
+
+[package.metadata.dnacalc]
+portability = "portable"
+
+[dependencies]
+calc-func = { path = "../calc-func" }
+calc-grid-draw = { path = "../calc-grid-draw" }
+calc-host = { path = "../calc-host" }
+calc-skin = { path = "../calc-skin" }
+calc-skin-host = { path = "../calc-skin-host" }

@@ -368,6 +368,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             ));
         }
         let has_filters = has_filtered_series(p);
+        let reordered = p.series.iter().any(|series| series.order.is_some());
         let mut filter_extensions = Vec::new();
         for (position, s) in p.series.iter().enumerate() {
             let (series, wrapper) = if s.filtered {
@@ -386,7 +387,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 (&mut bytes, None)
             };
             series.extend(fresh_number("idx", &s.index.to_string()));
-            let order = if has_filters { position } else { s.index as usize };
+            let order = if has_filters && !reordered { position } else { s.order.unwrap_or(s.index) as usize };
             series.extend(fresh_number("order", &order.to_string()));
             series.extend(data_xml_with("tx", s.name.as_ref(), excel));
             let mut line = s.line.clone();

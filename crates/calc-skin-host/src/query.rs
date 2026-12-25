@@ -4,11 +4,12 @@ use crate::{
 };
 use calc_doc_model::{CellInput, SheetKind, SheetVisibility};
 use calc_host::value::{CalcValue, CellKey, CoreValue, GridArea};
-use calc_host::{HostState, ProjectedCell, ProjectedValue, ProjectionRequest, search::{edited_text, entry_text}};
+use calc_host::{HostSession, HostState, ProjectedCell, ProjectedValue, ProjectionRequest, search::{edited_text, entry_text}};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::print::PrintLimits;
 use calc_skin::query::Query;
 use calc_skin::*;
+use crate::sheet_controls::SheetControls;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -992,10 +993,10 @@ fn project_window(
     let areas = interest_areas(state, interest)?;
     let held = state.session(); let host = held.host();
     let page = project_areas(host, &areas, budget)?;
-    Ok(display_window(state, host, areas, &page, budget))
+    Ok(display_window(host, areas, &page, budget))
 }
 
-fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &calc_host::ProjectionPage, budget: Budget) -> CellWindow {
+fn display_window(host: &HostState, areas: Vec<GridArea>, page: &calc_host::ProjectionPage, budget: Budget) -> CellWindow {
     let mut conditional = BTreeMap::new();
     let mut table_looks = BTreeMap::new();
     let pivots = host.model().definitions().pivots();
@@ -1075,7 +1076,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
             let review = reviews.remove(&at).map(|notes| Box::new(cell_review(&notes, &mut review_bytes)));
             let sparkline = sparklines.remove(&at);
             (visible || sparkline.is_some() || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
-                let mut cell = show_cell_with(state.session().host(), projected, style.as_ref(), look.as_ref());
+                let mut cell = show_cell_with(host, projected, style.as_ref(), look.as_ref());
                 cell.hyperlink = hyperlink;
                 cell.review = review;
                 if sparkline.is_some() {
@@ -2358,7 +2359,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 WorkbookQuery::PrintIgnoringArea { .. } => PrintScope::IgnoreArea,
                 _ => PrintScope::Sheet,
             };
-            query::PrintPreviewOf::encode(&print_preview(state, host, *sheet, selected, PrintLimits::PREVIEW, &mut meter)?)?
+            query::PrintPreviewOf::encode(&print_preview(&state.controls, state.session().has_pending_calculation(), host, *sheet, selected, PrintLimits::PREVIEW, &mut meter)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
             let (sheet, selected) = match source {
@@ -2396,14 +2397,32 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
 
 /// A sheet to print to a file, within the limits of one and not of a query from a window.
 pub(crate) fn print_sheet(state: &State, sheet: Sheet) -> Result<WorksheetPrint, Refusal> {
-    let session = state.session();
+    print_part(&state.session(), &state.controls, sheet, PrintScope::Sheet)
+}
+
+/// The pages of a part of a worksheet, for a file of its own (`Worksheet.ExportAsFixedFormat`).
+pub fn print_pages(session: &HostSession, sheet: calc_host::value::SheetId, part: &calc_host::page_export::PagePart) -> Result<WorksheetPrint, Refusal> {
+    use calc_host::page_export::PagePart;
+    let areas: Vec<Area>;
+    let scope = match part {
+        PagePart::Sheet => PrintScope::Sheet,
+        PagePart::IgnoreArea => PrintScope::IgnoreArea,
+        PagePart::Areas(cells) => {
+            areas = cells.iter().copied().map(Area::of).collect();
+            PrintScope::Selection(&areas)
+        }
+    };
+    print_part(session, &SheetControls::default(), Sheet::of(sheet), scope)
+}
+
+fn print_part(session: &HostSession, controls: &SheetControls, sheet: Sheet, scope: PrintScope<'_>) -> Result<WorksheetPrint, Refusal> {
     let none = Budget { cells: 0, nodes: 0, edges: 0, bytes: 0, millis: 0 };
     let mut meter = QueryWork {
         limit: Budget { cells: u64::MAX, nodes: u64::MAX, edges: u64::MAX, bytes: u64::MAX, millis: u64::MAX },
         alternative: "Print a smaller area",
         ..QueryWork::scan(none, "")
     };
-    print_preview(state, session.host(), sheet, PrintScope::Sheet, PrintLimits::FILE, &mut meter)
+    print_preview(controls, session.has_pending_calculation(), session.host(), sheet, scope, PrintLimits::FILE, &mut meter)
 }
 
 enum PrintScope<'a> {
@@ -2454,7 +2473,8 @@ fn leave_values(cell: &mut calc_skin::WorkbookCell) {
 
 /// Held values need a visible warning. Never silently print an incomplete or stale projection.
 fn print_preview(
-    state: &State,
+    controls: &SheetControls,
+    calculating: bool,
     host: &HostState,
     sheet: Sheet,
     scope: PrintScope<'_>,
@@ -2462,7 +2482,7 @@ fn print_preview(
     meter: &mut QueryWork,
 ) -> Result<WorksheetPrint, Refusal> {
     let id = checked_sheet(host, sheet)?;
-    if state.session().has_pending_calculation() {
+    if calculating {
         return Err(invalid("Wait for calculation to finish before printing."));
     }
     let settings = calc_host::print_plan::page_settings(host, id);
@@ -2486,7 +2506,7 @@ fn print_preview(
         (Vec::new(), Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
-        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), &state.controls, meter)?;
+        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), controls, meter)?;
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
@@ -2566,7 +2586,7 @@ fn print_preview(
             _ => return Err(invalid("Calculate or resolve stale, refused or uncalculated formulas before printing.")),
         }
     }
-    let mut cells = display_window(state, host, areas, &page, budget);
+    let mut cells = display_window(host, areas, &page, budget);
     if draft {
         cells.cells.iter_mut().for_each(leave_values);
     }
