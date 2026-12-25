@@ -1,0 +1,21 @@
+# the control behind a shape | CheckBox 1 -4146
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddFormControl(xlCheckBox, 10, 10, 80, 20)
+r = TypeName(s.OLEFormat.Object) & " " & s.OLEFormat.Object.Index & " " & s.OLEFormat.Object.Value
+# a control changed through its shape | 1
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddFormControl(xlCheckBox, 10, 10, 80, 20)
+s.OLEFormat.Object.Value = xlOn
+r = ActiveSheet.CheckBoxes(1).Value
+# the drawing object of a shape | Rectangle
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeRectangle, 10, 10, 80, 20)
+r = TypeName(s.DrawingObject)
+# the drawing object of a chart | ChartObject
+Dim c As ChartObject: Set c = ActiveSheet.ChartObjects.Add(10, 10, 200, 100)
+r = TypeName(ActiveSheet.Shapes(c.Name).DrawingObject)
+# the owner of the format | True
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddFormControl(xlButtonControl, 10, 10, 80, 20)
+r = s.OLEFormat.Parent.Name = s.Name
+# a shape that holds no control | -2147024809
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeOval, 10, 10, 80, 20)
+On Error Resume Next
+Dim o As Object: Set o = s.OLEFormat
+r = Err.Number

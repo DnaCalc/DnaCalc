@@ -74,6 +74,8 @@ pub(crate) struct AppState {
     pub user_name: RefCell<String>,
     /// The custom lists programs added (`Application.AddCustomList`), after Excel's own four.
     pub custom_lists: RefCell<Vec<Vec<String>>>,
+    /// The program shows its own file dialogs for macros.
+    pub file_dialogs_shown: Cell<bool>,
     /// The add-ins that the program lists, and those that macros added to them.
     pub addin_source: RefCell<Option<crate::automation::AddinSource>>,
     pub added_addins: RefCell<Vec<crate::automation::KnownAddin>>,
@@ -143,6 +145,7 @@ impl Default for AppState {
             table_typing: Rc::default(),
             user_name: RefCell::new("User".into()),
             custom_lists: RefCell::default(),
+            file_dialogs_shown: Cell::default(),
             addin_source: RefCell::default(),
             added_addins: RefCell::default(),
             kept: RefCell::default(),

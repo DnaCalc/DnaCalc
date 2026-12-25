@@ -131,6 +131,16 @@ impl WorkbookAutomation {
             return Err(out_of_range());
         }
         let bytes: Arc<[u8]> = bytes.into();
+        let link = linked.then(|| file_url(&self.full_path(&path)));
+        let id = self.put_picture(call, sheet, (left, top), (width, height), facts.content_type, bytes, link)?;
+        Ok(report(workbook, sheet, interface, ReportItem::Shape(id)))
+    }
+
+    /// Puts a picture on `sheet`, places and sizes in points. Its number in the drawing.
+    pub(super) fn put_picture(
+        &self, call: &Call<'_>, sheet: SheetId, (left, top): (f64, f64), (width, height): (f64, f64), content_type: &str,
+        bytes: Arc<[u8]>, link: Option<String>,
+    ) -> Result<u32, AutoError> {
         let mut id = None;
         self.command(call, |session| {
             self.guard_drawing_objects(session, sheet)?;
@@ -144,15 +154,15 @@ impl WorkbookAutomation {
                     top: Points::new(top),
                     width: Points::new(width),
                     height: Points::new(height),
-                    content_type: facts.content_type.into(),
+                    content_type: content_type.into(),
                     bytes: bytes.clone(),
                     description: None,
-                    link: linked.then(|| file_url(&self.full_path(&path))),
+                    link: link.clone(),
                     name: Some(format!("Picture {new}")),
                 },
             })
         })?;
-        Ok(report(workbook, sheet, interface, ReportItem::Shape(id.ok_or_else(busy)?)))
+        id.ok_or_else(busy)
     }
 
     /// `Shapes.AddLabel(Orientation, Left, Top, Width, Height)`: a text box without a fill or a line, as high as its text.

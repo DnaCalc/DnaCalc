@@ -30,6 +30,17 @@ const BUILT_IN: [&str; 30] = [
     "Hyperlink Base", "Number of Characters (with spaces)",
 ];
 
+impl HostRuntime {
+    /// The program shows the file dialogs of its macros itself: it asks for the one that waits, and answers it.
+    pub fn show_file_dialogs(&self) {
+        self.app.file_dialogs_shown.set(true);
+    }
+
+    pub fn shows_file_dialogs(&self) -> bool {
+        self.app.file_dialogs_shown.get()
+    }
+}
+
 fn subscript() -> AutoError {
     AutoError::excel(9, "Subscript out of range")
 }
@@ -253,9 +264,6 @@ impl WorkbookAutomation {
         handlers.on("FileDialog", "Show", Method, |m, t, c| {
             no_args(c)?;
             let kind = picker_of(t)?;
-            if kind == FOLDER_PICKER {
-                return Err(AutoError::not_modelled("FileDialog.Show of the folder picker", RANGES));
-            }
             let state = m.runtime().app.file_dialogs.borrow().get(&kind).cloned().unwrap_or_default();
             let types: Vec<_> = state.filters.iter().map(|(label, patterns)| FileType {
                 label: label.clone(),
@@ -264,11 +272,12 @@ impl WorkbookAutomation {
             let type_index = u32::try_from(state.index).ok().filter(|index| (1..=types.len() as u32).contains(index)).unwrap_or(1);
             let picked = m.host.pick_files(&FileDialog {
                 save: kind == SAVE_AS,
+                folder: kind == FOLDER_PICKER,
                 title: state.title,
                 types,
                 type_index,
-                suggested: (kind == SAVE_AS && !state.initial.is_empty()).then_some(state.initial),
-                multi_select: state.several && kind != SAVE_AS,
+                suggested: Some(state.initial).filter(|initial| !initial.is_empty()),
+                multi_select: state.several && !matches!(kind, SAVE_AS | FOLDER_PICKER),
             })?;
             let shown = picked.as_ref().is_some_and(|paths| !paths.is_empty());
             m.with_picker(t, |_, state| {

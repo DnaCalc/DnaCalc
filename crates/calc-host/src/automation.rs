@@ -108,6 +108,7 @@ mod chart_more;
 mod chart_parts;
 mod chart_points;
 mod drawing_facts;
+mod drawing_objects;
 mod built_in_dialogs;
 pub(crate) use drawing_facts::auto_shape_name;
 pub(crate) mod small_objects;
@@ -621,6 +622,7 @@ impl WorkbookAutomation {
         Self::register_shape_looks(&mut handlers);
         Self::register_everyday(&mut handlers);
         Self::register_threads(&mut handlers);
+        Self::register_drawing_objects(&mut handlers);
         Self::register_shape_links(&mut handlers);
         Self::register_sought_formats(&mut handlers);
         Self::register_object_clipboard(&mut handlers);

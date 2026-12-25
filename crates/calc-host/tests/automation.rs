@@ -14894,11 +14894,11 @@ fn dc_oxh8w_22__chart_export_writes_the_drawn_chart_through_the_host() {
             "{bad:?}"
         );
     }
-    let nothing_installed = export(vec![AutoValue::text("a.png"), AutoValue::text("PNG")]);
-    assert!(
-        matches!(nothing_installed, Err(AutoError::NotModelled { .. })),
-        "{nothing_installed:?}"
-    );
+    // Another test of this program may have installed one already.
+    if chart::chart_exporter().is_none() {
+        let nothing_installed = export(vec![AutoValue::text("a.png"), AutoValue::text("PNG")]);
+        assert!(matches!(nothing_installed, Err(AutoError::NotModelled { .. })), "{nothing_installed:?}");
+    }
     assert!(host.files.borrow().is_empty());
 
     fn stub(
@@ -16199,6 +16199,55 @@ fn dc_oxh8w_23__chart_location_moves_a_chart_between_sheet_and_object() {
         matches!(bad, Err(AutoError::Excel { number: 1004, .. })),
         "{bad:?}"
     );
+}
+
+/// dc-3zb90: `Chart.Paste` puts the picture that `CopyPicture` made into a chart. The shapes that the chart had stay as the
+/// file wrote them, a chart without shapes gets a drawing for them, and both are there when the file is opened again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_3zb90__a_picture_pasted_into_a_chart_is_saved_with_it() {
+    fn stub(_: &HostSession, wanted: &calc_host::page_export::CellPicture) -> Result<Vec<u8>, String> {
+        Ok(format!("{} rows at {}", wanted.cells.last().row() - wanted.cells.first().row() + 1, wanted.dpi).into_bytes())
+    }
+    calc_host::page_export::set_cell_painter(stub);
+    let opened = |bytes: Vec<u8>| {
+        HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap()
+    };
+    let (host, model) = setup_session(opened(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec()));
+    let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    let chart = |name: &str| {
+        let held = obj(invoke_kind(&model, &sheet, "ChartObjects", InvokeKind::Method, vec![AutoValue::text(name)]).unwrap());
+        obj(invoke(&model, &held, "Chart", vec![]).unwrap())
+    };
+    let paste = |name: &str| invoke_kind(&model, &chart(name), "Paste", InvokeKind::Method, vec![]);
+    assert!(paste("3-D Pie").is_err(), "nothing was copied");
+    let cells = obj(invoke_kind(&model, &sheet, "Range", InvokeKind::Get, vec![AutoValue::text("A1:B3")]).unwrap());
+    invoke_kind(&model, &cells, "CopyPicture", InvokeKind::Method, vec![]).unwrap();
+    paste("3-D Pie").unwrap();
+    paste("3-D Column").unwrap();
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).expect("the save is not refused");
+    let document = calc_doc::open(Arc::new(MemorySource::new(bytes.clone())), &OpenPolicy::default()).unwrap();
+    let drawing = String::from_utf8(document.package().read_part("xl/drawings/drawing2.xml").unwrap()).unwrap();
+    let before = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-shapes.xlsx").to_vec();
+    let before = calc_doc::open(Arc::new(MemorySource::new(before)), &OpenPolicy::default()).unwrap();
+    let before = String::from_utf8(before.package().read_part("xl/drawings/drawing2.xml").unwrap()).unwrap();
+    assert!(drawing.starts_with(before.strip_suffix("</c:userShapes>").unwrap()), "{drawing}");
+    let again = opened(bytes);
+    let sheet = again.host().sheets()[0].id();
+    let held = |name: &str| {
+        let charts = again.host().model().definitions().charts(sheet).to_vec();
+        charts.into_iter().find(|chart| chart.name == name).unwrap().shapes
+    };
+    let names = |name: &str| held(name).iter().map(|held| (held.shape.id, held.shape.name.clone())).collect::<Vec<_>>();
+    assert_eq!(names("3-D Pie"), [(2, "Picture 1".to_owned())]);
+    let all = names("3-D Column");
+    assert_eq!(all.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [2, 3, 4, 5]);
+    for name in ["3-D Pie", "3-D Column"] {
+        let last = held(name).pop().unwrap();
+        assert_eq!(last.from, (0, 0));
+        assert_eq!(&last.shape.media.unwrap().image.unwrap().bytes[..], b"3 rows at 192");
+    }
 }
 
 /// dc-oxh8w.48: a chart a file holds moves between sheets and the save keeps it. The file (made by

@@ -761,6 +761,7 @@ fn empty(part: String) -> Chart {
         ..ChartAxis::default()
     };
     Chart {
+        shapes: Vec::new(),
         edit_as: None,
         looks: calc_doc_model::ChartLooks { na_as_blank: true, ..Default::default() },
         part,

@@ -7,7 +7,7 @@ use calc_host::{PictureMedia, ShapePicture};
 
 /// A picture's image kind by its signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Png,
     Jpeg,
     Gif,
@@ -20,7 +20,7 @@ pub(crate) enum Kind {
 
 impl Kind {
     /// The content type the page decodes this kind as, `None` for a kind browsers do not show.
-    pub(crate) fn content_type(self) -> Option<&'static str> {
+    pub fn content_type(self) -> Option<&'static str> {
         Some(match self {
             Kind::Png => "image/png",
             Kind::Jpeg => "image/jpeg",
@@ -48,7 +48,7 @@ impl Kind {
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// The kind of `bytes` by what they start with.
-pub(crate) fn sniff(bytes: &[u8]) -> Option<Kind> {
+pub fn sniff(bytes: &[u8]) -> Option<Kind> {
     if bytes.starts_with(&PNG) {
         Some(Kind::Png)
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -74,7 +74,7 @@ pub(crate) fn sniff(bytes: &[u8]) -> Option<Kind> {
 }
 
 /// The first PNG inside `bytes` (a metafile carrying its bitmap as PNG), up to its `IEND` chunk.
-pub(crate) fn embedded_png(bytes: &[u8]) -> Option<&[u8]> {
+pub fn embedded_png(bytes: &[u8]) -> Option<&[u8]> {
     let mut from = 0;
     while let Some(at) = bytes[from..].windows(8).position(|w| w == PNG) {
         let start = from + at;
@@ -120,7 +120,7 @@ fn metafile_size(kind: Kind, bytes: &[u8]) -> Option<(f64, f64)> {
 
 /// What the page shows of a picture: the bytes with the content type to decode them as, or the label
 /// of the image it cannot decode.
-pub(crate) fn source(media: &ShapePicture) -> Result<(&'static str, Vec<u8>), String> {
+pub fn source(media: &ShapePicture) -> Result<(&'static str, Vec<u8>), String> {
     // The SVG first: Excel keeps it beside the PNG it falls back to.
     for item in [media.svg.as_ref(), media.image.as_ref()].into_iter().flatten() {
         if let Some(found) = decodable(item) {

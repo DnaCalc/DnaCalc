@@ -275,12 +275,19 @@ impl Surfaces {
         let SurfaceBody::FilePrompt(prompt) = &self.admit(connection, id, incarnation, revision)?.request.body else {
             return Err(refused(id, SurfaceFault::WrongType));
         };
-        if content.is_some() != (prompt.kind == FileKind::Open) {
+        if content.is_some() != (prompt.kind != FileKind::SaveAs) {
             return Err(crate::invalid("A file to open has content, and a name to save under has none"));
         }
-        if name.trim().is_empty() || name.ends_with(['.', ' ']) || name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
-            || name.chars().any(char::is_control)
-        {
+        let fits = |name: &str| {
+            !name.trim().is_empty() && !name.ends_with(['.', ' ']) && !name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
+                && !name.chars().any(char::is_control)
+        };
+        // A file of a chosen folder comes with its path in the folder, which has the folder's name in front.
+        let named = match prompt.kind {
+            FileKind::Folder => name.contains('/') && name.split('/').all(fits),
+            FileKind::Open | FileKind::SaveAs => fits(&name),
+        };
+        if !named {
             return Err(crate::invalid("That is not a file name"));
         }
         self.next_grant += 1;

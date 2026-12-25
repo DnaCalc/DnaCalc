@@ -31,7 +31,7 @@ pub(crate) mod address;
 pub(crate) mod chart;
 pub(crate) mod checkboxes;
 mod chartex;
-mod drawing;
+pub(crate) mod drawing;
 pub(crate) mod conditional;
 mod data_model;
 pub use data_model::TextQueryTable;
@@ -792,6 +792,7 @@ impl LoadedWorkbook {
             .iter()
             .find(|old| old.part == chart.part)
         {
+            crate::save::chart::check_inside(&chart.part, &original.shapes, &chart.shapes)?;
             if crate::save::chart::content_changed(original, chart) {
                 crate::save::chart::source(&self.package, &self.model, original, chart)?;
             }
@@ -853,6 +854,7 @@ impl LoadedWorkbook {
         let removed: Vec<String> = left.iter().map(|c| c.part.clone()).collect();
         let mut anchor_edits = Vec::new();
         for (old, new) in stays.iter().copied().zip(kept.iter().copied()).filter(|(old, new)| old != new) {
+            crate::save::chart::check_inside(&new.part, &old.shapes, &new.shapes)?;
             if crate::save::chart::content_changed(old, new) {
                 crate::save::chart::source(&self.package, &self.model, old, new)?;
             }

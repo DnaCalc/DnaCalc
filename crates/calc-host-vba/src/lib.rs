@@ -254,6 +254,10 @@ impl AutomationHost for VbaAutomationHost {
     fn pick_files(&self, dialog: &calc_object_model::FileDialog) -> Result<Option<Vec<String>>, AutoError> {
         match calc_vba::dialog::pick_files(dialog) {
             Some(Ok(DialogReply::Files(paths))) => return Ok(Some(paths)),
+            Some(Ok(DialogReply::OwnFiles(paths))) => {
+                let paths = paths.iter().map(|path| self.translate_picked_path(path)).collect::<Result<_, _>>();
+                return paths.map(Some).map_err(|reason| AutoError::excel(1004, reason));
+            }
             Some(Ok(DialogReply::Cancelled)) => return Ok(None),
             Some(Ok(_)) => return Err(AutoError::excel(1004, "The answer is not a file")),
             // The run waits here, or its caller is told why the dialog cannot be shown.
@@ -272,7 +276,12 @@ impl AutomationHost for VbaAutomationHost {
             None => Err(AutoError::NotAvailableHere {
                 capability: calc_object_model::descriptor::Need::FileDialog,
                 route: Some("DNA Calc desktop"),
-                subject: if dialog.save { "_Application.GetSaveAsFilename" } else { "_Application.GetOpenFilename" }.into(),
+                subject: match (dialog.folder, dialog.save) {
+                    (true, _) => "FileDialog.Show",
+                    (false, true) => "_Application.GetSaveAsFilename",
+                    (false, false) => "_Application.GetOpenFilename",
+                }
+                .into(),
             }),
         }
     }

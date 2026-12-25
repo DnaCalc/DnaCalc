@@ -427,6 +427,15 @@ pub(crate) fn frame(shape: &Shape, remap: &Names, media: &MediaRels, stored: &St
     Ok(out)
 }
 
+/// The element of a new object that lies in a chart, whose drawing has the same elements in a namespace of its own.
+pub(crate) fn in_chart(shape: &Shape, media: &MediaRels) -> Result<Vec<u8>, SaveRefusal> {
+    check(shape)?;
+    let mut out = Vec::new();
+    object(shape, &Names::default(), media, &|_| None, &mut out)?;
+    let text = String::from_utf8(out).expect("the writer writes UTF-8");
+    Ok(text.replace("<xdr:", "<cdr:").replace("</xdr:", "</cdr:").into_bytes())
+}
+
 /// One object's element (`xdr:sp`, `xdr:cxnSp` or `xdr:grpSp`), a group's children inside it.
 fn object(shape: &Shape, remap: &Names, media: &MediaRels, stored: &StoredElement<'_>, out: &mut Vec<u8>) -> Result<(), SaveRefusal> {
     if let Some(element) = stored(shape) {

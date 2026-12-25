@@ -10,7 +10,7 @@ use super::{Events, LoadError, read_xml};
 use crate::opc::Package;
 use crate::xml::XmlEvent;
 use calc_doc_model::{
-    ChartAnchor, CustomGeometry, DrawingNode, DrawingPoint, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, ShapePattern, ShapeStyle,
+    ChartAnchor, ChartShape, ChartShapeEnd, CustomGeometry, DrawingNode, DrawingPoint, FormControl, GeometryCommand, GeometryPath, GeometryPoint, LineEnd, ShapePattern, ShapeStyle,
     ShapeStyleRef, Shape, ShapeBody, ShapeColour, ShapeConnection, ShapeFill, ShapeShadow,
     PictureMedia, ShapeGradient, ShapeKind, ShapeLine, ShapeLink, ShapePicture, ShapeTextRun, SheetShapes,
 };
@@ -556,6 +556,52 @@ fn ole_objects(package: &Package, relationships: Option<&crate::opc::Relationshi
 }
 
 /// The `cNvPr id` and `name` of the object an anchor holds.
+/// The relationship of a chart to the shapes that lie in it.
+pub(crate) const CHART_SHAPES: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartUserShapes";
+
+/// The shapes that lie in the chart of `chart_part`.
+pub(super) fn chart_shapes(package: &Package, chart_part: &str) -> Vec<ChartShape> {
+    let Some(part) = package.relationships_of(Some(chart_part)).and_then(|related| {
+        let held = related.items().iter().find(|item| item.kind == CHART_SHAPES && item.mode == crate::opc::TargetMode::Internal);
+        held?.resolved.clone()
+    }) else {
+        return Vec::new();
+    };
+    let Some(root) = part_tree(package, &part) else { return Vec::new() };
+    let relationships = package.relationships_of(Some(&part));
+    let mut kept = std::collections::BTreeMap::new();
+    let corner = |node: &Node| {
+        let side = |name: &str| {
+            let value = node.child(name)?.text.trim().parse::<f64>().ok().filter(|value| value.is_finite())?;
+            Some((value * 1_000_000.0).round() as i64)
+        };
+        Some((side("x")?, side("y")?))
+    };
+    let anchors = root.children.iter().flat_map(|child| match alternate_content_branch(child) {
+        Some(branch) if child.local == "AlternateContent" => branch.children.iter().collect(),
+        _ => vec![child],
+    });
+    anchors.filter_map(|anchor| {
+        let from = corner(anchor.child("from")?)?;
+        let to = match anchor.local.as_str() {
+            "relSizeAnchor" => {
+                let (x, y) = corner(anchor.child("to")?)?;
+                ChartShapeEnd::Corner(x, y)
+            }
+            "absSizeAnchor" => {
+                let size = anchor.child("ext")?;
+                ChartShapeEnd::Size(size.number("cx")?, size.number("cy")?)
+            }
+            _ => return None,
+        };
+        let object = anchor.children.iter().find(|child| !matches!(child.local.as_str(), "from" | "to" | "ext"))?;
+        let object = alternate_branch(object).unwrap_or(object);
+        let mut shape = object_shape(object, ChartAnchor::Absolute { x: 0, y: 0, width: 0, height: 0 })?;
+        resolve_media(package, relationships, &mut shape, &mut kept);
+        Some(ChartShape { from, to, shape, made: false })
+    }).collect()
+}
+
 fn identity(node: &Node) -> Option<(u32, String)> {
     if node.local == "cNvPr" {
         return Some((node.attribute("id")?.parse().ok()?, node.attribute("name").unwrap_or_default().to_owned()));

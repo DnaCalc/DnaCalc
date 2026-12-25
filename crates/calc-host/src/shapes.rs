@@ -1736,30 +1736,14 @@ pub(crate) fn prepare(
             let id = next_id();
             let from = host.point_at(sheet, left, top);
             let to = host.point_at(sheet, left + width, top + height);
-            let mut shape = Shape::new(
-                id,
-                name.unwrap_or_else(|| format!("Picture {}", id - 1)),
-                ShapeKind::Picture,
-                ChartAnchor::TwoCell { from, to },
-            );
+            let name = name.unwrap_or_else(|| format!("Picture {}", id - 1));
+            let mut shape = picture(id, name, ChartAnchor::TwoCell { from, to }, [left, top, width, height], content_type, bytes);
             // Excel anchors an inserted picture to move with its cells without sizing with them.
             shape.edit_as = Some("oneCell".into());
-            shape.lock_aspect = true;
-            shape.geometry = Some("rect".into());
-            shape.offset = (emu_of(left), emu_of(top));
-            shape.extent = (emu_of(width), emu_of(height));
             shape.description = description;
-            shape.media = Some(calc_doc_model::ShapePicture {
-                image: Some(calc_doc_model::PictureMedia {
-                    part: String::new(),
-                    content_type,
-                    size: bytes.len() as u64,
-                    bytes,
-                }),
-                svg: None,
-                crop: [0; 4],
-                link,
-            });
+            if let Some(media) = &mut shape.media {
+                media.link = link;
+            }
             shapes.push(shape);
         }
         ShapeChange::Delete { id } => {
@@ -2536,4 +2520,18 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
         }
     }
     out
+}
+
+/// A picture as a program puts one on a sheet or in a chart, its place and size in points.
+pub(crate) fn picture(
+    id: u32, name: String, anchor: ChartAnchor, [left, top, width, height]: [f64; 4], content_type: String, bytes: std::sync::Arc<[u8]>,
+) -> Shape {
+    let mut shape = Shape::new(id, name, ShapeKind::Picture, anchor);
+    shape.lock_aspect = true;
+    shape.geometry = Some("rect".into());
+    shape.offset = (emu_of(left), emu_of(top));
+    shape.extent = (emu_of(width), emu_of(height));
+    let image = calc_doc_model::PictureMedia { part: String::new(), content_type, size: bytes.len() as u64, bytes };
+    shape.media = Some(calc_doc_model::ShapePicture { image: Some(image), svg: None, crop: [0; 4], link: None });
+    shape
 }

@@ -785,18 +785,33 @@ impl ModelObject {
         } else {
             values
         };
-        let args = bind_arguments(member, values, names)
-            .map_err(|err| map_auto_error(&*self.model, err))?;
+        // The macro that `Application.Run` starts gets the values themselves, also those the object model has no form for.
+        let handed = match values {
+            [name, given @ ..] if member.name == "Run" && d_is_application(self.object.interface) && names.iter().all(Option::is_none) => {
+                Some((name, given))
+            }
+            _ => None,
+        };
+        let args = match handed {
+            Some((name, given)) => variant_to_auto(name)
+                .map(|name| std::iter::once(name).chain(given.iter().map(|value| variant_to_auto(value).unwrap_or(AutoValue::Foreign(0)))).collect()),
+            None => bind_arguments(member, values, names),
+        };
+        let args = args.map_err(|err| map_auto_error(&*self.model, err))?;
         let call = Call {
             interface: self.object.interface,
             member,
             args,
             lcid: 0,
         };
-        let (result, observation) = self
-            .model
-            .invoke_with_observation(&self.object, &call)
-            .map_err(|err| map_auto_error(&*self.model, err))?;
+        let invoke = || self.model.invoke_with_observation(&self.object, &call).map_err(|err| map_auto_error(&*self.model, err));
+        let (result, observation) = match handed {
+            Some((_, given)) => match crate::run_values::calling(given, invoke) {
+                (Ok(_), Some(returned)) => return Ok(returned),
+                (result, _) => result?,
+            },
+            None => invoke()?,
+        };
         let mut value = if matches!(result, AutoValue::Empty) && returns_object(member) {
             Variant::nothing()
         } else {

@@ -650,6 +650,36 @@ the names and numbers of notes in `Shapes`; the answers of `Placement`, `Line` a
 To ask Excel: what a cell without a fill or with an automatic colour is when a colour is looked for, whether `FindNext` keeps
 the format, `What:=""` with a replacement, the values a new `CellFormat` reads, and `PrintQuality` without an index.
 
+## 10o. Application.Run, file dialogs and the object behind a shape (dc-oxh8w, dc-4bn74, dc-3zb90)
+
+Not compared with Excel yet; the questions are in `/mnt/project-files/object-model-coverage/sheets-objects/`.
+
+- `Application.Run` from VBA hands the values themselves to the macro and back (`calc-vba/src/run_values.rs`): an array
+  keeps its element type, an object its identity, a Single stays a Single. A caller outside VBA gives and gets the object
+  model's values. A parameter of a declared type takes what VBA's own conversion makes of the value, or error 13. The
+  macro gets copies: a change to a `ByRef` parameter doesn't come back.
+- A macro's `GetOpenFilename`, `GetSaveAsFilename` and `FileDialog` show the system's own dialogs in the desktop
+  program (`HostRuntime::show_file_dialogs`), and the macro gets real paths. In the browser the page asks for the files or
+  the folder, and the macro reads the chosen files under the path that it is given.
+- `Shape.OLEFormat.Object` and `Shape.DrawingObject` give the object of the older classes that the shape is, such as a
+  `CheckBox` or a `ChartObject`. A drawn shape has no `OLEFormat`.
+
+## 10p. Pictures of cells and charts, and what lies in a chart (dc-3zb90)
+
+- `Range.CopyPicture`, `ChartObject.CopyPicture` and `Chart.CopyPicture` make a PNG picture. Excel keeps `xlPicture` as lines
+  and text; ours has twice the pixels of the screen for it, and the screen's for `xlBitmap`. Cells are drawn by the painter of the
+  PDF pages (`calc-page-export`, installed with `set_cell_painter`), with grid lines for `xlScreen` where the window shows them.
+  A program without a painter or a chart exporter refuses.
+- The picture is what `Worksheet.Paste` and `Chart.Paste` put down, until cells or objects are copied. It is not on the
+  computer's clipboard.
+- `Chart.Paste` puts the picture into the chart's upper left corner, smaller where the chart is. The usual way to write cells to
+  a picture file works: `CopyPicture`, `ChartObjects.Add` of the same size, `Chart.Paste`, `Chart.Export`. Where Excel puts the
+  picture is not compared yet. `Chart.Paste` of cells or of another chart is refused.
+- `Chart.shapes` of the document model holds what lies in a chart (`c:userShapes`), read from files, drawn over the chart
+  (`calc-chart-render/src/shapes.rs`) and saved (`calc-doc/src/save/chart/inside.rs`): shapes a file holds stay byte for byte, new
+  ones follow them. A changed or moved one is refused.
+- A chart without any series is drawn blank, as Excel draws it.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

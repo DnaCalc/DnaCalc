@@ -360,6 +360,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
     let axes = axes(chart_node.child("plotArea")?, &plot.kind);
     plot.axis_ids = axes.iter().map(|axis| axis.id).collect();
     Some(Chart {
+        shapes: Vec::new(),
         edit_as: None,
         looks: Default::default(),
         part: part.to_owned(),

@@ -73,6 +73,12 @@ mod browser {
         Ok(())
     }
 
+    /// The file's name, or its path from the folder that the person chose, which begins with the folder's name.
+    fn place_of(file: &web_sys::File) -> String {
+        let path = js_sys::Reflect::get(file, &"webkitRelativePath".into()).ok().and_then(|path| path.as_string());
+        path.filter(|path| !path.is_empty()).unwrap_or_else(|| file.name())
+    }
+
     /// Reads every file a file input's `change` event brings, and empties the input so that the same choice counts again.
     fn read_files(event: &web_sys::Event, done: impl FnOnce(Result<Vec<(String, Vec<u8>)>, String>) + 'static) {
         let input: web_sys::HtmlInputElement = event_target(event);
@@ -83,7 +89,7 @@ mod browser {
             let mut read = Vec::new();
             for file in files {
                 match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
-                    Ok(bytes) => read.push((file.name(), js_sys::Uint8Array::new(&bytes).to_vec())),
+                    Ok(bytes) => read.push((place_of(&file), js_sys::Uint8Array::new(&bytes).to_vec())),
                     Err(_) => return done(Err(format!("Could not read {}", file.name()))),
                 }
             }

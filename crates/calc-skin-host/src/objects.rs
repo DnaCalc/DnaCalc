@@ -138,9 +138,9 @@ pub(crate) fn worksheet_objects(
             }
         }
         if shape.kind != ShapeKind::Picture
-            && let Some(mut appearance) = crate::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
+            && let Some(mut appearance) = calc_chart_render::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
         {
-            crate::drawn::name_typeface(&mut appearance, &host.theme_typeface(None));
+            calc_chart_render::drawn::name_typeface(&mut appearance, &host.theme_typeface(None));
             meter.charge_payload(serde_json::to_vec(&appearance).map_or(0, |json| json.len() as u64))?;
             object.appearance = Some(Box::new(appearance));
         }
@@ -316,7 +316,7 @@ fn drawing(
 fn picture(picture: &ShapePicture, description: Option<String>, meter: &mut QueryWork) -> Result<PictureObject, Refusal> {
     let media = picture.image.as_ref().or(picture.svg.as_ref());
     let mut data_url = None;
-    if let Ok((content_type, bytes)) = crate::picture::source(picture) {
+    if let Ok((content_type, bytes)) = calc_chart_render::picture::source(picture) {
         let prefix = format!("data:{content_type};base64,");
         meter.charge_payload(prefix.len() as u64 + 4 * (bytes.len().div_ceil(3) as u64))?;
         data_url = Some(format!("{prefix}{}", STANDARD.encode(bytes)));

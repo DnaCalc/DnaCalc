@@ -6,6 +6,7 @@
 //! their own delivery records (`HostSession::workbook_event_failures`).
 use super::{DialogAnswers, DialogCall, DialogQuestion, DialogReply, SheetId, WorkbookEvents, calcforms};
 use calc_vba::events::{FinishedRun, PausedRun, RunProgress};
+use calc_vba::run_values::Handover;
 use calc_host::automation::{BookTarget, WorkbookAutomation};
 use calc_host::HostSession;
 use calc_host::portability::Need;
@@ -864,7 +865,8 @@ impl WorkbookEvents {
         use calc_object_model::{AutoError, AutoValue};
 
         // The procedure this call started waited for the page. The names below may mean something else by now.
-        if let Some(result) = RunDepth::enter().and_then(|_depth| self.project.resume_procedure(self.max_steps)) {
+        let resume = |_depth| Handover::resume(|| self.project.resume_procedure(self.max_steps));
+        if let Some(result) = RunDepth::enter().and_then(resume) {
             return run_result(name, result);
         }
         let verb = name.trim();
@@ -959,35 +961,17 @@ impl WorkbookEvents {
             Some((AutoValue::Object(object), rest)) if matches!(object.key, ObjectKey::RibbonControl { .. }) => (Some(object), rest),
             _ => (None, arguments),
         };
-        let mut args = Vec::new();
-        for argument in arguments {
-            args.push(match argument {
-                AutoValue::Empty | AutoValue::Null => ProcedureArg::Empty,
-                AutoValue::Missing => ProcedureArg::Missing,
-                AutoValue::Bool(b) => ProcedureArg::Bool(*b),
-                AutoValue::I2(n) => ProcedureArg::Number(f64::from(*n)),
-                AutoValue::I4(n) => ProcedureArg::Number(f64::from(*n)),
-                AutoValue::R4(n) => ProcedureArg::Number(f64::from(*n)),
-                AutoValue::R8(n) => ProcedureArg::Number(*n),
-                AutoValue::Text(t) => ProcedureArg::Text(t.to_string_lossy()),
-                _ => {
-                    return Err(AutoError::not_modelled(
-                        "_Application.Run with an object or array argument",
-                        "dc-oxh8w",
-                    ));
-                }
-            });
-        }
+        let model: Rc<dyn calc_object_model::ObjectModel> = self.automation.clone();
+        let (handover, args) = Handover::take(arguments, &model)?;
         let Some(_depth) = RunDepth::enter() else {
             return Err(AutoError::excel(28, "Out of stack space"));
         };
-        let result = match control {
+        let result = handover.run(|| match control {
             Some(control) => {
-                let model: Rc<dyn calc_object_model::ObjectModel> = self.automation.clone();
                 self.project.run_object_callback(&entry.module, &entry.name, &model, control.clone(), &args, self.max_steps)
             }
             None => self.project.run_procedure_recorded(&entry.module, &entry.name, &args, self.max_steps).0,
-        };
+        });
         run_result(name, result)
     }
 }
@@ -995,18 +979,11 @@ impl WorkbookEvents {
 /// What `Application.Run` of `name` returns.
 fn run_result(
     name: &str,
-    result: Result<ProcedureResult, ProcedureError>,
+    result: Result<Result<calc_object_model::AutoValue, calc_object_model::AutoError>, ProcedureError>,
 ) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
-    use calc_object_model::{AutoError, AutoValue};
+    use calc_object_model::AutoError;
     match result {
-        Ok(ProcedureResult::Empty) => Ok(AutoValue::Empty),
-        Ok(ProcedureResult::Bool(b)) => Ok(AutoValue::Bool(b)),
-        Ok(ProcedureResult::Number(n)) => Ok(AutoValue::R8(n)),
-        Ok(ProcedureResult::Text(t)) => Ok(AutoValue::Text(calc_value::ExcelText::from_utf16_code_units(t.encode_utf16().collect()))),
-        Ok(ProcedureResult::Other(kind)) => Err(AutoError::not_modelled(
-            format!("_Application.Run returning a {kind} value"),
-            "dc-oxh8w",
-        )),
+        Ok(returned) => returned,
         Err(ProcedureError::Runtime { number, description, .. }) => {
             Err(AutoError::excel(number, description))
         }

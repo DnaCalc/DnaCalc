@@ -115,6 +115,7 @@ pub(crate) fn read_charts(
                 chart.hidden = hidden;
                 chart.description = description;
                 (chart.prints, chart.locked) = (prints, locked);
+                chart.shapes = super::drawing::chart_shapes(package, &chart.part);
                 chart
             });
         match chart {
@@ -344,6 +345,7 @@ fn read_chart_xml_within(
         "the document element is not a chart",
     )?;
     let mut chart = Chart {
+        shapes: Vec::new(),
         looks: calc_doc_model::ChartLooks {
             rounded: !budget.older,
             older: budget.older,

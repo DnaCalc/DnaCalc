@@ -827,6 +827,7 @@ fn cast_chart(
         edit_as: None,
         looks: Default::default(),
         drawing_id: None,
+        shapes: Vec::new(),
         made: true,
         copy_of: None,
         lang: None,

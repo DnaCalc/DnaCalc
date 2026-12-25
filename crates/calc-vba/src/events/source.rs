@@ -822,6 +822,8 @@ pub enum ProcedureArg {
     Bool(bool),
     Number(f64),
     Text(String),
+    /// What `Application.Run` hands on ([`Handover`](crate::run_values::Handover)).
+    Held(crate::run_values::HeldValue),
 }
 
 /// What a procedure a host ran by name returned.
@@ -1304,6 +1306,7 @@ impl super::LoadedProject {
                     _ => Variant::from_f64(*n),
                 },
                 ProcedureArg::Text(t) => Variant::from_string(t.as_str()),
+                ProcedureArg::Held(value) => converted(&value.0, parameter)?,
             }))
             .collect::<Result<Vec<_>, _>>()?;
         args.extend(scalars);
@@ -1381,6 +1384,42 @@ impl super::LoadedProject {
 }
 
 
+/// The value for a parameter of a declared type, converted as VBA's own call does it. A `Variant` parameter takes the
+/// value of `Application.Run` with its own kind.
+fn converted(value: &calcvba_runtime::Variant, parameter: &api::Parameter) -> Result<calcvba_runtime::Variant, ProcedureError> {
+    use api::Type as T;
+    use calcvba_runtime::VarType as V;
+    let target = match parameter.ty {
+        T::Byte => V::Byte,
+        T::Integer => V::Integer,
+        T::Long => V::Long,
+        T::Single => V::Single,
+        T::Double => V::Double,
+        T::Currency => V::Currency,
+        T::Date => V::Date,
+        T::Boolean => V::Boolean,
+        T::String | T::FixedString(_) => V::String,
+        T::Variant => return Ok(value.clone()),
+        // An object or an array is taken as it is, and nothing else is one.
+        _ if matches!(value.vtype(), V::Object | V::ArrayVariant | V::Record) => return Ok(value.clone()),
+        _ => return Err(raised(13, "Type mismatch")),
+    };
+    let to = calcvba_runtime::coerce::coerce_to;
+    // Some pairs go by way of a Double.
+    let answer = to(value, target).or_else(|why| match to(value, V::Double) {
+        Ok(number) if target == V::Boolean => Ok(calcvba_runtime::Variant::from_bool(number.as_f64() != Some(0.0))),
+        Ok(number) if target == V::Date => Ok(calcvba_runtime::Variant::from_date_f64(number.as_f64().unwrap_or(0.0))),
+        // A number's text is rounded and checked against the type's limits.
+        Ok(number) => to(&number, V::String).and_then(|text| to(&text, target)),
+        Err(_) => Err(why),
+    });
+    answer.map_err(|why| if why.contains("error: 6") { raised(6, "Overflow") } else { raised(13, "Type mismatch") })
+}
+
+fn raised(number: i32, description: &str) -> ProcedureError {
+    ProcedureError::Runtime { number, description: description.into(), source: "VBAProject".into() }
+}
+
 /// The result of a finished call: a refusal wins over whatever VBA made of it.
 fn finish_call(
     session: &OwnedSession,
@@ -1408,6 +1447,7 @@ fn finish_call(
     if let Some(tag) = value.observation_tag() {
         session.record_observation_tag(tag);
     }
+    crate::run_values::ended(&value);
     Ok(match value.vtype() {
         calcvba_runtime::VarType::Empty => ProcedureResult::Empty,
         calcvba_runtime::VarType::Boolean => {

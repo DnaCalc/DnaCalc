@@ -282,8 +282,10 @@ impl Region<'_> {
     ) {
         // Excel prints them black and one of 600 dots to an inch wide, at every scale. Where a pixel is larger than that,
         // the line takes the share of the ink that it covers.
-        let thick = self.unit().round().max(1.);
-        let color = [(255. * (1. - self.unit().min(1.))).round() as u8; 3];
+        let (thick, color) = match self.paper.screen_grid {
+            Some(color) => ((self.paper.dpi / 96.).round().max(1.), color),
+            None => (self.unit().round().max(1.), [(255. * (1. - self.unit().min(1.))).round() as u8; 3]),
+        };
         let mut run = |down: bool, at: f64, parts: &mut dyn Iterator<Item = (f64, f64, bool)>| {
             let mut open: Option<(f64, f64)> = None;
             let mut lines = Vec::new();

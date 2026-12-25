@@ -1269,6 +1269,7 @@ Defined in `crates/calc-skin/src/surface.rs`.
 |---|---|---|---|---|
 | `Open` |  | 1.1 | surfaces |  |
 | `SaveAs` |  | 1.1 | surfaces |  |
+| `Folder` |  | 1.85 | surfaces | A folder: every file in it is granted under its path from the folder, which begins the path (`Data/2026/a.csv`). |
 
 ### FillAcross
 

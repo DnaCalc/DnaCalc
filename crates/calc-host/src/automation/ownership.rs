@@ -187,7 +187,7 @@ impl WorkbookAutomation {
 
             // Drawings. A shape's frames and formats are held by the shape's key or its number.
             Item::Shape(id) | Item::FormControl(id) => match class {
-                "TextFrame" | "TextFrame2" => ("Shape", item.clone()),
+                "TextFrame" | "TextFrame2" | "OLEFormat" => ("Shape", item.clone()),
                 "Font" if matches!(item, Item::Shape(_)) => ("Characters", item.clone()),
                 "Characters" | "Font" => {
                     (self.read_host(target, |session, sheet, item| Self::drawing_class(session, sheet, item))?, item.clone())

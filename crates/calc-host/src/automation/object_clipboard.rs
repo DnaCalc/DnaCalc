@@ -8,10 +8,16 @@ use calc_object_model::{Handler, ReportItem};
 
 const OWNER: &str = "dc-oxh8w.43";
 
-/// What the last Copy or Cut of an object left, and the workbook it was in.
-pub(crate) struct CopiedObjects {
-    workbook: u64,
-    copy: crate::ObjectCopy,
+/// What the last Copy, Cut or CopyPicture of an object or of cells left.
+pub(crate) enum CopiedObjects {
+    /// Objects, and the workbook they were in.
+    Objects { workbook: u64, copy: crate::ObjectCopy },
+    /// A picture, of this many points in width and height.
+    Picture { bytes: Arc<[u8]>, size: (f64, f64) },
+}
+
+fn class_of(call: &Call<'_>) -> &'static str {
+    calc_object_model::Descriptor::get().ty(call.interface).name.trim_start_matches('_')
 }
 
 fn no_args(call: &Call<'_>) -> Result<(), AutoError> {
@@ -41,6 +47,11 @@ impl WorkbookAutomation {
             ("Cut", |m, t, c| m.copy_object(t, c, true)),
             ("Duplicate", Self::duplicate_object),
         ];
+        handlers.on("Range", "CopyPicture", Method, Self::copy_cells_picture);
+        handlers.on("Chart", "Paste", Method, Self::paste_in_chart);
+        for class in ["ChartObject", "Chart"] {
+            handlers.on(class, "CopyPicture", Method, Self::copy_chart_picture);
+        }
         for class in DRAWING_CLASSES.into_iter().chain(["Shape", "ChartArea"]) {
             for (member, handler) in copying {
                 let described = descriptor.id(class)
@@ -148,9 +159,88 @@ impl WorkbookAutomation {
             self.invoke_named(target, "Delete", Method, &[])?;
         }
         self.runtime().execute_app(self.actor(), AppCommand::ClearMark)?;
-        *self.runtime().app.copied_objects.borrow_mut() = Some(CopiedObjects { workbook, copy });
+        *self.runtime().app.copied_objects.borrow_mut() = Some(CopiedObjects::Objects { workbook, copy });
         let class = calc_object_model::Descriptor::get().ty(target.interface).name.as_str();
         Ok(if class == "Shape" { AutoValue::Empty } else { AutoValue::Bool(true) })
+    }
+
+    /// Whether the picture looks as on the screen, and its pixels to an inch. A picture that Excel would keep as lines and
+    /// text gets twice the pixels of the screen, so that it can be made larger.
+    fn picture_look(call: &Call<'_>, printer: bool) -> Result<(bool, u32), AutoError> {
+        let choice = |index: usize, by_default: i64| match call.arg(index) {
+            AutoValue::Missing => Ok(by_default),
+            given => geometry::integer(given),
+        };
+        let failed = || AutoError::excel(1004, format!("CopyPicture method of {} class failed", class_of(call)));
+        // XlPictureAppearance: xlScreen, xlPrinter. XlCopyPictureFormat: xlPicture, xlBitmap.
+        let screen = match choice(0, if printer { 2 } else { 1 })? { 1 => true, 2 => false, _ => return Err(failed()) };
+        let dpi = match choice(1, -4147)? { -4147 => 192, 2 => 96, _ => return Err(failed()) };
+        if call.args.len() > 3 { Err(geometry::bad_count()) } else { Ok((screen, dpi)) }
+    }
+
+    fn hold_picture(&self, bytes: Vec<u8>, size: (f64, f64)) -> Reply {
+        self.runtime().execute_app(self.actor(), AppCommand::ClearMark)?;
+        *self.runtime().app.copied_objects.borrow_mut() = Some(CopiedObjects::Picture { bytes: bytes.into(), size });
+        Ok(AutoValue::Bool(true))
+    }
+
+    /// `Range.CopyPicture(Appearance, Format)`.
+    fn copy_cells_picture(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let (screen, dpi) = Self::picture_look(call, false)?;
+        let painter = crate::page_export::cell_painter().ok_or_else(|| failed(call, "this program cannot draw cells"))?;
+        let mut drawn = None;
+        self.with_range(target, |access, _, range, _| {
+            let session = Self::session_of(access, call)?;
+            let [cells] = range.areas() else { return Err(AutoError::excel(1004, "CopyPicture method of Range class failed")) };
+            let (cells, host) = (*cells, session.host());
+            let corner = |row: u32, column: u32| host.cell_corner(cells.sheet(), row, column);
+            let (from, to) = (corner(cells.first().row(), cells.first().column()), corner(cells.last().row() + 1, cells.last().column() + 1));
+            let picture = crate::page_export::CellPicture { sheet: cells.sheet(), cells, screen, dpi };
+            let bytes = painter(session, &picture).map_err(|why| AutoError::excel(1004, format!("CopyPicture method of Range class failed: {why}")))?;
+            // One pixel more than the cells: the line at their end.
+            drawn = Some((bytes, (to.0 - from.0 + 0.75, to.1 - from.1 + 0.75)));
+            Ok(AutoValue::Empty)
+        })?;
+        let (bytes, size) = drawn.ok_or_else(busy)?;
+        self.hold_picture(bytes, size)
+    }
+
+    /// `ChartObject.CopyPicture` and `Chart.CopyPicture`.
+    fn copy_chart_picture(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        Self::picture_look(call, true)?;
+        let exporter = crate::chart::chart_exporter().ok_or_else(|| failed(call, "this program cannot draw charts"))?;
+        let part = Self::chart_token(target)?;
+        let (view, [_, _, width, height]) = self.read_host(target, |session, sheet, _| {
+            let view = session.host().chart_view_by_part(sheet, &part, false).ok_or_else(|| AutoError::excel(424, "Object required"))?;
+            Ok((view, Self::chart_rectangle(session, sheet, &part)?))
+        })?;
+        let pixels = |points: f64| (points * 96.0 / 72.0).round().max(1.0) as u32;
+        let bytes = exporter(&view, pixels(width), pixels(height), crate::chart::ExportFormat::Png)
+            .map_err(|why| AutoError::excel(1004, format!("CopyPicture method of {} class failed: {why}", class_of(call))))?;
+        self.hold_picture(bytes, (width, height))
+    }
+
+    /// `Chart.Paste` of a picture: it lies in the chart's upper left corner, made smaller where the chart is.
+    fn paste_in_chart(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let runtime = self.runtime();
+        let held = runtime.app.copied_objects.borrow();
+        let Some(CopiedObjects::Picture { bytes, size }) = held.as_ref() else {
+            return Err(failed(call, "only a picture made by CopyPicture is put into a chart yet"));
+        };
+        let part = Self::chart_token(target)?;
+        let [_, _, width, height] = self.read_host(target, |session, sheet, _| Self::chart_rectangle(session, sheet, &part))?;
+        let scale = (width / size.0).min(height / size.1).min(1.0);
+        let size = (size.0 * scale, size.1 * scale);
+        let share = |part: f64, whole: f64| (part / whole * 1_000_000.0).round() as i64;
+        self.change_chart(target, call, |chart| {
+            let id = chart.shapes.iter().map(|held| held.shape.id).max().unwrap_or(1) + 1;
+            let anchor = calc_doc_model::ChartAnchor::Absolute { x: 0, y: 0, width: 0, height: 0 };
+            let place = [0.0, 0.0, size.0, size.1];
+            let shape = crate::shapes::picture(id, format!("Picture {}", id - 1), anchor, place, "image/png".into(), bytes.clone());
+            let to = calc_doc_model::ChartShapeEnd::Corner(share(size.0, width), share(size.1, height));
+            chart.shapes.push(calc_doc_model::ChartShape { from: (0, 0), to, shape, made: true });
+            Ok(())
+        })
     }
 
     fn duplicate_object(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -209,10 +299,19 @@ impl WorkbookAutomation {
                 Ok(AutoValue::Empty)
             })?;
             let (workbook, sheet, cell) = place.ok_or_else(|| failed(call, "the workbook is busy"))?;
-            if workbook != held.workbook {
-                return Err(failed(call, "an object of another workbook"));
-            }
-            let new = self.place_objects(target, call, sheet, &held.copy, cell)?;
+            let new = match held {
+                CopiedObjects::Objects { workbook: from, .. } if workbook != *from => {
+                    return Err(failed(call, "an object of another workbook"));
+                }
+                CopiedObjects::Objects { copy, .. } => self.place_objects(target, call, sheet, copy, cell)?,
+                CopiedObjects::Picture { bytes, size } => {
+                    let corner = self.read_host(target, |session, sheet, _| {
+                        Ok(cell.map_or((0.0, 0.0), |at| session.host().cell_corner(sheet, at.row(), at.column())))
+                    })?;
+                    let id = self.put_picture(call, sheet, corner, *size, "image/png", bytes.clone(), None)?;
+                    vec![ReportItem::Shape(id)]
+                }
+            };
             if let Some(item) = new.into_iter().next_back()
                 && let AutoValue::Object(shape) = report(workbook, sheet, "Shape", item)
             {

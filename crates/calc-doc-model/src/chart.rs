@@ -316,6 +316,26 @@ pub struct ChartBorder {
     pub width: Option<u32>,
 }
 
+/// A shape in a chart. Its place goes with the size of the chart: millionths of the chart's width and height.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChartShape {
+    /// The upper left corner.
+    pub from: (i64, i64),
+    pub to: ChartShapeEnd,
+    pub shape: crate::Shape,
+    /// The shape was made since the file was opened.
+    pub made: bool,
+}
+
+/// How far a [`ChartShape`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ChartShapeEnd {
+    /// The lower right corner (`cdr:relSizeAnchor`), in millionths of the chart.
+    Corner(i64, i64),
+    /// A width and height that the chart's size does not change (`cdr:absSizeAnchor`), in EMU.
+    Size(i64, i64),
+}
+
 /// One chart on a sheet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Chart {
@@ -388,6 +408,8 @@ pub struct Chart {
     pub element_turn: std::collections::BTreeMap<String, i32>,
     /// The entries that the legend leaves out (`c:legendEntry` with `c:delete`), by their number.
     pub legend_hidden: std::collections::BTreeSet<u32>,
+    /// The shapes and pictures that lie in the chart (`c:userShapes`), from the back to the front.
+    pub shapes: Vec<ChartShape>,
     /// The formulas of the chart's part that no other field holds, in the part's order: the cell an axis title shows,
     /// the range data labels are taken from, the whole range behind a filtered one. Nothing here reads them; they are
     /// held so that every edit that moves references moves these too.
