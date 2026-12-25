@@ -8,7 +8,7 @@ Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 20, 100, 50): s.Name 
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 20, 100, 50): s.Name = "Box": r = s.Fill.ForeColor.Parent.Parent.Name & "/" & s.Line.ForeColor.Parent.Parent.Name & "/" & TypeName(s.TextFrame2.TextRange.Font.Parent)
 # o_connector | Link
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddConnector(1, 1, 1, 50, 50): s.Name = "Link": r = s.ConnectorFormat.Parent.Name
-# o_control | Pick/Data/Data
+# o_control | Data/Data/Data
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddFormControl(xlDropDown, 10, 10, 80, 20): s.Name = "Pick": r = s.ControlFormat.Parent.Name & "/" & ActiveSheet.DropDowns("Pick").Parent.Name & "/" & ActiveSheet.DropDowns.Parent.Name
 # o_deleted_shape | True
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 20, 100, 50): s.Delete: On Error Resume Next: Dim p: Set p = s.Parent: r = Err.Number <> 0
@@ -55,3 +55,17 @@ Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 1, 1, 9, 9): r = (s.Appli
 Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 1, 1, 9, 9): r = (s.Creator = xlCreatorCode) & "/" & (ActiveSheet.Creator = 1480803660) & "/" & (Range("A1").Creator = xlCreatorCode) & "/" & (Application.Creator = xlCreatorCode)
 # o_other_book | True
 Dim a As Workbook, s As Shape: Set a = ActiveWorkbook: Set s = ActiveSheet.Shapes.AddShape(1, 1, 1, 9, 9): Workbooks.Add: r = (s.Parent.Parent Is a) And (s.Parent.Range("A1").Font.Parent.Parent.Parent Is a)
+# o_own_collections | Errors/SortFields/TableStyles/IconSets
+Dim t: Call Seed: ActiveSheet.Sort.SortFields.Add Range("A1"): r = TypeName(Range("A1").Errors(1).Parent) & "/" & TypeName(ActiveSheet.Sort.SortFields(1).Parent) & "/" & TypeName(ActiveWorkbook.TableStyles(1).Parent) & "/" & TypeName(ActiveWorkbook.IconSets(1).Parent)
+# o_hyperlinks | Data/$A$1
+ActiveSheet.Hyperlinks.Add Range("A1"), "https://example.com": r = Range("A1").Hyperlinks.Parent.Name & "/" & Range("A1").Hyperlinks(1).Parent.Address
+# o_drawing_text | Rectangle/Characters/Button
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 20, 100, 50): s.TextFrame.Characters.Text = "x": r = TypeName(s.TextFrame.Characters.Parent) & "/" & TypeName(s.TextFrame.Characters.Font.Parent) & "/" & TypeName(ActiveSheet.Buttons.Add(1, 1, 50, 20).Font.Parent)
+# o_control_format | Data
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddFormControl(xlDropDown, 10, 10, 80, 20): r = s.ControlFormat.Parent.Name
+# o_series_colour | FillFormat/ChartFormat
+Call Seed: With ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart
+.SetSourceData Range("A1:B6"): r = TypeName(.SeriesCollection(1).Format.Fill.ForeColor.Parent) & "/" & TypeName(.SeriesCollection(1).Format.Fill.Parent)
+End With
+# o_condition_range | $A$1:$A$5/$A$1:$A$5
+r = Range("A1:A5").FormatConditions.Add(xlCellValue, xlGreater, "=5").Parent.Address & "/" & Range("A1:A5").FormatConditions.AddDatabar.Parent.Address

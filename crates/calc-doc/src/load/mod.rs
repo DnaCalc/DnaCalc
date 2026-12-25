@@ -1728,6 +1728,11 @@ impl LoadedWorkbook {
             .collect()
     }
 
+    /// The workbook's custom XML items as `Workbook.CustomXMLParts` lists them, without DNA Calc's own.
+    pub fn custom_xml_parts(&self) -> Result<Vec<crate::CustomXmlPart>, crate::PartReadError> {
+        Ok(crate::custom_xml::held_parts(&self.package)?.into_iter().map(|held| held.part).collect())
+    }
+
     /// Why the model's layout lacks what the package holds: a manifest that was not read, or a
     /// block whose locator did not resolve. Empty when the layout is all the package holds.
     pub fn layout_warnings(&self) -> &[LayoutWarning] {

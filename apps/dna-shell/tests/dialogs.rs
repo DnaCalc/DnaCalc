@@ -5593,6 +5593,28 @@ fn add_ins_shows_the_programs_list_while_it_is_open() {
     assert!(ask(calc_skin::AddinCommand::Browse).unwrap_err().contains("no file dialog"));
     assert!(ask(calc_skin::AddinCommand::Unload { id: "none".into() }).is_err());
 
+    // Windows compatibility belongs to one add-in, where the program has that choice for it.
+    let listed = |id: &str, windows_compatibility| calc_skin::AddinSummary {
+        id: id.into(),
+        kind: calc_skin::AddinKind::Xll,
+        label: id.into(),
+        state: calc_skin::AddinState::Failed,
+        origin: calc_skin::AddinOrigin::File,
+        place: id.into(),
+        features: calc_skin::AddinFeatures::default(),
+        approval: None,
+        error: Some("It is built for Windows.".into()),
+        notes: Vec::new(),
+        windows_compatibility,
+    };
+    desk.set(listed("windows.xll", Some(false)));
+    desk.set(listed("anywhere.xll", None));
+    let on = |id: &str| calc_skin::AddinCommand::WindowsCompatibility { id: id.into(), on: true };
+    ask(on("windows.xll")).unwrap();
+    assert!(ask(on("anywhere.xll")).unwrap_err().contains("runs the same"));
+    let list = desk.list().addins;
+    assert_eq!((list[0].windows_compatibility, list[0].state, &list[0].error), (Some(true), calc_skin::AddinState::NotLoaded, &None));
+
     session.command(dialog::CANCEL).unwrap();
     page.settle();
     assert_eq!(dialog::open(session), None);

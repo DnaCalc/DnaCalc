@@ -168,6 +168,11 @@ fn hear(session: Session, event: &Event) {
         return local.chosen.set(list.addins.get(row).map(|addin| addin.id.clone()));
     }
     match event {
+        Event::Changed { id, value: Shown::Flag(Some(on)) } if id == "windows" => {
+            if let Some(id) = local.chosen.get_untracked() {
+                ask(session, AddinCommand::WindowsCompatibility { id, on: *on });
+            }
+        }
         Event::Pressed { id } if id == "browse" => {
             if list.routes.iter().any(|route| route.way == AddinWay::Browse) {
                 ask(session, AddinCommand::Browse);
@@ -240,6 +245,14 @@ fn draw(session: Session) -> Piece {
             let error = piece.text("error", text, 0., y, false, WIDTH);
             error.marks = vec![("role".into(), "alert".into()), ("data-error".into(), addin.label.clone())];
             y += error.place.h + GAP;
+        }
+        if let Some(on) = addin.windows_compatibility {
+            let choice = piece.put("windows", Drawn::Check, 0., y, WIDTH, 15.);
+            choice.caption = "Windows compatibility: try it as it was made for Windows".into();
+            choice.value = Shown::Flag(Some(on));
+            choice.enabled = addin.state != AddinState::Loaded && !is_moving(addin.state);
+            choice.marks = known("add-in-windows-compatibility");
+            y += 15. + GAP;
         }
         let mut x = 0.;
         for (at, command) in addin.features.commands.iter().enumerate() {

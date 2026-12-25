@@ -1,0 +1,28 @@
+{
+  "case": "undo-of-a-merge-over-a-spill",
+  "description": "Undo of a merge under manual calculation shows the spill again (finding 11)",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "merge",
+      "S!A2:B2"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "=SEQUENCE(2)"
+        }
+      }
+    ]
+  }
+}

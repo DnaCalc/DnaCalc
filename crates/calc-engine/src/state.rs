@@ -599,6 +599,43 @@ impl DeletedResults {
         }
         self
     }
+
+    fn keep(mut self, wanted: &dyn Fn(CellKey) -> bool) -> Self {
+        self.results.retain(|(at, _)| wanted(*at));
+        self.spills.retain(|spill| wanted(spill.anchor()));
+        self.cached_arrays.retain(|spill| wanted(spill.anchor()));
+        self
+    }
+
+    /// Only what the formulas in `areas` showed, and those whose spill met one of them.
+    pub fn within(self, areas: &[GridArea]) -> Self {
+        let meeting: BTreeSet<CellKey> = (self.spills.iter().chain(&self.cached_arrays))
+            .filter(|spill| areas.iter().any(|area| area.intersection(spill.area()).is_some()))
+            .map(Spill::anchor)
+            .collect();
+        self.keep(&|at| meeting.contains(&at) || areas.iter().any(|area| area.contains(at)))
+    }
+
+    /// Without what the formulas in `areas` showed.
+    pub fn outside(self, areas: &[GridArea]) -> Self {
+        self.keep(&|at| !areas.iter().any(|area| area.contains(at)))
+    }
+
+    /// Adds what `later` says of formulas this says nothing of. `back` gives the cell that each stood in before the
+    /// edit between the two.
+    pub fn join_later(&mut self, later: Self, back: &dyn Fn(CellKey) -> Option<CellKey>) {
+        let held: BTreeSet<CellKey> = self.cells().collect();
+        let place = |at| back(at).filter(|at| !held.contains(at));
+        self.results.extend(later.results.into_iter().filter_map(|(at, result)| Some((place(at)?, result))));
+        for (own, theirs) in [(&mut self.spills, later.spills), (&mut self.cached_arrays, later.cached_arrays)] {
+            own.extend(theirs.into_iter().filter_map(|spill| spill.moved_to(place(spill.anchor())?)));
+        }
+    }
+
+    /// The formula cells it says something of.
+    pub fn cells(&self) -> impl Iterator<Item = CellKey> + '_ {
+        self.results.iter().map(|(at, _)| *at)
+    }
 }
 
 /// See [`EngineState::validation`].

@@ -78,7 +78,11 @@ namespace Microsoft.Office.Interop.Excel
                 foreach (Delegate handler in held.Handlers.GetInvocationList())
                 {
                     // Excel goes on after an exception in a handler too.
+#if WINDOWS_COMPATIBILITY
+                    try { ComFace.Tell(handler, arguments); }
+#else
                     try { handler.DynamicInvoke(arguments); }
+#endif
                     catch (System.Reflection.TargetInvocationException why) { Console.Error.WriteLine(why.InnerException); }
                 }
                 // The last argument of an event that asks whether to go on is `ref bool Cancel`.
@@ -95,6 +99,14 @@ namespace Microsoft.Office.Interop.Excel
         /// <summary>The last argument is the value.</summary>
         internal void Put(string member, params object[] arguments) => Send(_number, member, "put", arguments);
 
+#if WINDOWS_COMPATIBILITY
+        public override bool TryConvert(ConvertBinder binder, out object result)
+        {
+            result = ComFace.Of(this);
+            return binder.Type.IsInstanceOfType(result);
+        }
+
+#endif
         public override bool TryGetMember(GetMemberBinder binder, out object result)
         {
             result = Get(binder.Name);
@@ -179,7 +191,11 @@ namespace Microsoft.Office.Interop.Excel
                     return Convert.ToDouble(value, CultureInfo.InvariantCulture);
             }
             if (value == Type.Missing) { letter = 'm'; return 0.0; }
+#if WINDOWS_COMPATIBILITY
+            if (ComFace.Behind(value) is ExcelObject held) { letter = 'o'; return held._number; }
+#else
             if (value is ExcelObject held) { letter = 'o'; return held._number; }
+#endif
             switch (value.GetType().Name)
             {
                 case "ExcelEmpty": letter = 'n'; return 0.0;

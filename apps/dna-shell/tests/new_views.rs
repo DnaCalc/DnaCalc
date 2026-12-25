@@ -361,6 +361,7 @@ fn dc_gm23w__an_add_ins_buttons_are_on_the_ribbon_while_it_is_loaded() {
     let desk = calc_skin_host::AddinDesk::new(calc_skin_host::page_addin_routes());
     page.host.offer_addins(desk.clone());
     desk.set(AddinSummary {
+        windows_compatibility: None,
         id: "/home/me/Sales.xll".into(),
         kind: AddinKind::Xll,
         label: "Sales".into(),

@@ -277,9 +277,11 @@ fn load_addins(cli: &Cli, session: &HostSession) -> Result<Rc<ApplicationAddins>
         active_sheet: sheets.first().map(|(_, name)| *name),
         sheets: &sheets,
     };
-    Ok(Rc::new(
-        ApplicationAddins::load(&cli.addins, cli.level, &document).map_err(fail)?,
-    ))
+    let addins = ApplicationAddins::load_with(&cli.addins, cli.level, cli.windows_compatibility, &document).map_err(fail)?;
+    for (file, note) in addins.notes() {
+        eprintln!("dnacalc: {file}: {note}");
+    }
+    Ok(Rc::new(addins))
 }
 
 /// Reopen the workbook with fresh VBA state and the application's existing add-ins.
@@ -310,9 +312,6 @@ fn finish_open(
         let _ = answers;
         if cli.mounts.is_some() {
             return Err(fail("--mounts is available on macOS and Linux"));
-        }
-        if cli.windows_compatibility {
-            return Err(fail("--windows-compatibility is available on macOS and Linux: here macros have Windows itself"));
         }
         std::path::absolute(&cli.book)
             .map_err(|error| fail(format!("cannot resolve {}: {error}", cli.book)))?

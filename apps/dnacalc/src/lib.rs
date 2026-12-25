@@ -58,6 +58,10 @@ mod tui;
 use serde_json::{Value, json};
 use std::io::Write;
 
+pub(crate) const WINDOWS_COMPATIBILITY: &str = "--windows-compatibility";
+pub(crate) const NOT_ON_WINDOWS: &str =
+    "--windows-compatibility is for DNA Calc on other systems: on Windows everything runs as it was built";
+
 pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   serve [--port <n>] [--assets <dir>] [--deployment <file>]   open the printed loopback URL in your browser (Ctrl+C stops it)
          --locale <culture>   the regional settings of its workbooks (default this computer's: the Windows region,
@@ -106,8 +110,10 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                          the report counts the cells that got no answer. After an add-in's command it is how long
                          the program takes the macros that the command's tasks queue later (default 0).
          --locale <culture>  the regional settings of the workbook (default en-US; Excel's are not read; serve: see above)
-         --windows-compatibility  for macros written for Windows, on macOS and Linux: they find Windows paths and stand-ins
-                         for some of Windows' own functions. Without it they use this computer's own paths. It gives no right.
+         --windows-compatibility  try what was made for Windows as it is, on macOS and Linux: macros find Windows paths and
+                         stand-ins for some of Windows' own functions, and on Linux a Windows .xll made with Excel-DNA
+                         loads. What it can do changes from version to version. It gives no rights: --macro-level still
+                         decides what code may do. Without it macros use this computer's own paths.
          --mounts <file>  the folders that stand for Windows paths, on macOS and Linux; macros then find Windows paths, and
                           reach these folders at the level guarded too. With --windows-compatibility alone the file is
                           $XDG_CONFIG_HOME/dnacalc/mounts.toml, where there is one.
@@ -160,8 +166,9 @@ pub(crate) struct Cli {
     pub(crate) portability_host: Option<String>,
     pub(crate) dialog_answers: Option<String>,
     pub(crate) mounts: Option<String>,
-    pub(crate) windows_compatibility: bool,
     pub(crate) addins: Vec<String>,
+    /// `--windows-compatibility`: best effort for what was made for Windows (docs/architecture/WINDOWS_COMPATIBILITY.md).
+    pub(crate) windows_compatibility: bool,
     /// The seconds a calculation waits for add-ins that answer later.
     pub(crate) wait: Option<f64>,
     pub(crate) sandbox: bool,
@@ -195,8 +202,8 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         portability_host: None,
         dialog_answers: None,
         mounts: None,
-        windows_compatibility: false,
         addins: Vec::new(),
+        windows_compatibility: false,
         wait: None,
         sandbox: false,
         sheet: None,
@@ -251,7 +258,6 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
                     .ok_or_else(|| fail(format!("--dpi {text:?}: expected a number from 36 to 1200")))?);
             }
             "--answers" if cli.command == "run" => cli.dialog_answers = Some(value("a JSON file")?),
-            "--windows-compatibility" => cli.windows_compatibility = true,
             "--mounts" => cli.mounts = Some(value("a TOML file")?),
             "--wait" if matches!(cli.command.as_str(), "run" | "recalc" | "diff" | "get" | "set" | "print") => {
                 let text = value("a number of seconds")?;
@@ -262,6 +268,12 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
             }
             "--addin" if matches!(cli.command.as_str(), "run" | "recalc" | "diff" | "get" | "set" | "print") => {
                 cli.addins.push(value("a file")?);
+            }
+            WINDOWS_COMPATIBILITY => {
+                if cfg!(windows) {
+                    return Err(fail(NOT_ON_WINDOWS));
+                }
+                cli.windows_compatibility = true;
             }
             "--sandbox" if cli.command == "run" => {
                 if !cfg!(target_os = "linux") {

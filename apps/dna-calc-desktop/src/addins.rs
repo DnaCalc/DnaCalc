@@ -28,21 +28,25 @@ fn place(path: &Path) -> Result<String, String> {
     Ok(if cfg!(windows) { calc_host_vba::excel_path(&whole) } else { whole.to_string_lossy().into_owned() })
 }
 
-/// Load the VBA add-in at `path` as Excel's Add-ins dialog installs one. Returns its place.
+/// Load the VBA add-in at `path` as Excel's Add-ins dialog installs one. Returns its place. With `windows` its code
+/// finds Windows paths and stand-ins for Windows' own functions, off Windows.
 fn load_vba(
     vba: &mut VbaAddins,
     runtime: &Rc<HostRuntime>,
     path: &Path,
     grant: &ProjectGrant,
     base: &CallableTable,
+    windows: bool,
 ) -> Result<String, String> {
+    #[cfg(windows)]
+    let _ = windows;
     let place = place(path)?;
     let placement = Placement::new_book_in(runtime);
     #[cfg(windows)]
     let full_name = calc_host_vba::excel_path(Path::new(&place));
     #[cfg(not(windows))]
     let (placement, full_name) = {
-        let files = MacroFiles { workbook: Some(Path::new(&place)), ..Default::default() }.plan()?;
+        let files = MacroFiles { workbook: Some(Path::new(&place)), windows_compatibility: windows, ..Default::default() }.plan()?;
         (placement.with_files(files.open()?), files.full_name().unwrap_or(&place).to_owned())
     };
     let file = VbaAddinFile {
@@ -66,13 +70,14 @@ pub(crate) fn load_named(
     runtime: &Rc<HostRuntime>,
     level: MacroSecurity,
     path: &Path,
+    windows: bool,
 ) -> Result<Vec<String>, String> {
     if !is_vba_addin(&path.to_string_lossy()) {
         set.load(path)?;
         return Ok(Vec::new());
     }
     let grant = ProjectGrant::trust_all("--xll", level.vba_policy().unwrap_or(VbaPolicy::Guarded));
-    let place = load_vba(vba, runtime, path, &grant, &CallableTable::default())?;
+    let place = load_vba(vba, runtime, path, &grant, &CallableTable::default(), windows)?;
     Ok(vba.get(&place).map(|addin| addin.notes().to_vec()).unwrap_or_default())
 }
 
@@ -86,6 +91,8 @@ struct Kept {
     approved: bool,
     /// The program is loading it. A start that finds this set ended while its code ran.
     trying: bool,
+    /// Windows compatibility is on for it (docs/architecture/WINDOWS_COMPATIBILITY.md).
+    windows: bool,
 }
 
 /// The per-user list of add-ins, `addins.json` in the settings folder.
@@ -113,6 +120,7 @@ impl KeptList {
                                 loaded: flag(line, "loaded"),
                                 approved: flag(line, "approved"),
                                 trying: flag(line, "loading"),
+                                windows: flag(line, "windows"),
                             })
                         })
                         .collect(),
@@ -129,6 +137,7 @@ impl KeptList {
             .map(|kept| {
                 serde_json::json!({
                     "path": kept.place, "loaded": kept.loaded, "approved": kept.approved, "loading": kept.trying,
+                    "windows": kept.windows,
                 })
             })
             .collect();
@@ -148,7 +157,7 @@ impl KeptList {
 
     fn change(&mut self, place: &str, change: impl FnOnce(&mut Kept)) {
         let index = self.addins.iter().position(|kept| kept.place == place).unwrap_or_else(|| {
-            self.addins.push(Kept { place: place.into(), loaded: false, approved: false, trying: false });
+            self.addins.push(Kept { place: place.into(), loaded: false, approved: false, trying: false, windows: false });
             self.addins.len() - 1
         });
         let before = self.addins[index].clone();
@@ -302,7 +311,18 @@ fn summary(kind: AddinKind, place: &str, origin: AddinOrigin, state: AddinState)
         approval: None,
         error: None,
         notes: Vec::new(),
+        windows_compatibility: match kind {
+            AddinKind::Vba => cfg!(not(windows)),
+            AddinKind::Xll => cfg!(target_os = "linux"),
+            AddinKind::Com | AddinKind::Office => false,
+        }
+        .then_some(false),
     }
+}
+
+/// `addin` with Windows compatibility turned on or off, where that choice exists.
+fn understood(addin: AddinSummary, on: bool) -> AddinSummary {
+    AddinSummary { windows_compatibility: addin.windows_compatibility.map(|_| on), ..addin }
 }
 
 /// One registered COM add-in, as the object model's collection holds it.
@@ -347,7 +367,7 @@ impl Addins {
         let listed: Vec<_> = desk.list().addins.into_iter().map(|addin| addin.id).collect();
         for line in kept.addins.iter_mut().filter(|line| !listed.contains(&line.place)) {
             let Some(kind) = crate::office::kind(&line.place) else { continue };
-            let mut entry = summary(kind, &line.place, AddinOrigin::File, AddinState::NotLoaded);
+            let mut entry = understood(summary(kind, &line.place, AddinOrigin::File, AddinState::NotLoaded), line.windows);
             if std::mem::take(&mut line.trying) {
                 // It took the program down. The person can try it again, and it stays on the list.
                 line.loaded = false;
@@ -375,8 +395,8 @@ impl Addins {
     }
 
     /// Load the add-in that `--addin` names, of any kind, at the first [`Self::serve`]s. Naming it on the command line is the
-    /// person's approval, and it does not join their list.
-    pub(crate) fn load_for_this_run(&self, path: &Path, policy: MacroPolicy) -> Result<(), String> {
+    /// person's approval, and it does not join their list. `windows` turns Windows compatibility on for it.
+    pub(crate) fn load_for_this_run(&self, path: &Path, windows: bool, policy: MacroPolicy) -> Result<(), String> {
         let place = place(path)?;
         let kind = crate::office::kind(&place).filter(|kind| *kind != AddinKind::Com);
         let kind = kind.ok_or_else(|| format!("{} is not an add-in file", path.display()))?;
@@ -384,7 +404,7 @@ impl Addins {
             // The person's list loads it already.
             return Ok(());
         }
-        self.desk.set(summary(kind, &place, AddinOrigin::Startup, AddinState::NotLoaded));
+        self.desk.set(understood(summary(kind, &place, AddinOrigin::Startup, AddinState::NotLoaded), windows));
         self.desk.ask(AddinCommand::Load { id: place, approved: true }, policy)
     }
 
@@ -405,7 +425,7 @@ impl Addins {
         let mut ribbons = self.ribbons.borrow_mut();
         ribbons.retain(|place, _| native.xlls().iter().any(|held| held == Path::new(place)));
         for addin in self.desk.list().addins.into_iter().filter(|addin| addin.kind == AddinKind::Xll) {
-            let texts = native.native().ribbon(Path::new(&addin.place));
+            let texts = native.native().ribbon(native.code_of(Path::new(&addin.place)));
             if texts.is_empty() && !ribbons.contains_key(&addin.id) {
                 continue;
             }
@@ -511,7 +531,8 @@ impl Provider<'_> {
         let place = &load.addin.place;
         let loaded = (|| {
             let base = self.addins.beside_vba(self.program)?;
-            load_vba(&mut self.addins.vba.borrow_mut(), &self.addins.runtime, Path::new(place), &grant, &base)
+            let windows = load.addin.windows_compatibility == Some(true);
+            load_vba(&mut self.addins.vba.borrow_mut(), &self.addins.runtime, Path::new(place), &grant, &base, windows)
         })();
         if let Err(why) = loaded {
             return AddinLoaded::Failed(why);
@@ -551,12 +572,15 @@ impl Provider<'_> {
         }
         let path = Path::new(&load.addin.place);
         let loaded = match self.program.native().try_borrow_mut() {
-            Ok(mut set) => set.load(path),
+            #[cfg(target_os = "linux")]
+            Ok(mut set) if load.addin.windows_compatibility == Some(true) => set.load_compatibly(path),
+            Ok(mut set) => set.load(path).map(|()| Vec::new()),
             Err(_) => Err(BUSY.into()),
         };
-        if let Err(why) = loaded {
-            return AddinLoaded::Failed(why);
-        }
+        let notes = match loaded {
+            Ok(notes) => notes,
+            Err(why) => return AddinLoaded::Failed(why),
+        };
         if let Err(why) = self.addins.publish(self.program) {
             let unloaded = self.program.native().try_borrow_mut().map_err(|_| BUSY.to_owned())
                 .and_then(|mut set| set.unload(path));
@@ -566,7 +590,7 @@ impl Provider<'_> {
             });
         }
         let features = self.program.native().try_borrow().map(|set| xll_features(&set, path)).unwrap_or_default();
-        AddinLoaded::Loaded { features, notes: Vec::new() }
+        AddinLoaded::Loaded { features, notes }
     }
 
     /// An Office Add-in runs in an engine without files or a network, and its pages in a frame of the page, so
@@ -773,9 +797,15 @@ impl AddinProvider for Provider<'_> {
         };
         if let Some(event) = run.event {
             let native = self.program.native().try_borrow().map_err(|_| BUSY)?;
-            native.native().tell_ribbon(Path::new(&addin.place), event);
+            native.native().tell_ribbon(native.code_of(Path::new(&addin.place)), event);
         }
         self.run(addin, &run.command, workbook)
+    }
+
+    fn understood(&mut self, addin: &AddinSummary) {
+        if addin.origin == AddinOrigin::File {
+            self.addins.kept.borrow_mut().change(&addin.place, |kept| kept.windows = addin.windows_compatibility == Some(true));
+        }
     }
 
     fn removed(&mut self, addin: &AddinSummary) {

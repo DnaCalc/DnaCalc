@@ -1,0 +1,30 @@
+{
+  "case": "saved-array-out-of-date",
+  "description": "Under manual calculation the file keeps what an array shows while it is out of date",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "S!B1",
+      5
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "=SEQUENCE(2)*B1",
+          "B1": 1
+        }
+      }
+    ]
+  }
+}

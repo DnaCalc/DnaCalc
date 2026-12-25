@@ -7,6 +7,7 @@ use calc_platform_desktop::Shell;
 use calc_value::{CalcValue, SheetId};
 use calc_xll_host::{AsyncReturn, RegistrationInfo, RtdClient, RtdInput, XllHost};
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -30,6 +31,8 @@ pub struct AddinHost {
     projection: Rc<Projection>,
     rtd: Option<Rc<RtdClient>>,
     xlls: Vec<PathBuf>,
+    /// The file that runs for a Windows add-in, by the add-in's own path ([`AddinHost::code_of`]).
+    stands_for: BTreeMap<PathBuf, PathBuf>,
     vba: Vec<(String, CallableTable)>,
     js: Vec<(String, calc_js_host::JsAddin)>,
     /// VBA add-ins (.xlam): each file's project, compiled with its references (dc-0f1k.4).
@@ -93,7 +96,11 @@ fn built_for_linux(path: &Path) -> Result<(), String> {
         .map_err(|why| format!("{}: {why}", path.display()))?;
     match &magic {
         b"\x7fELF" => Ok(()),
-        [b'M', b'Z', ..] => Err(format!("{} is a Windows add-in and must be rebuilt for Linux", path.display())),
+        [b'M', b'Z', ..] => Err(format!(
+            "{} is built for Windows. An add-in has to be built again for Linux, or, if it was made with Excel-DNA, \
+             Windows compatibility can try it as it is",
+            path.display()
+        )),
         _ => Err(format!("{} is not a Linux ELF shared library", path.display())),
     }
 }
@@ -122,6 +129,7 @@ impl AddinHost {
             projection,
             rtd: None,
             xlls: Vec::new(),
+            stands_for: BTreeMap::new(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -154,6 +162,7 @@ impl AddinHost {
             native,
             rtd: None,
             xlls: Vec::new(),
+            stands_for: BTreeMap::new(),
             vba: Vec::new(),
             js: Vec::new(),
             vba_addins: Vec::new(),
@@ -175,6 +184,7 @@ impl AddinHost {
         self.projection = projection;
         self.rtd = None;
         self.xlls.clear();
+        self.stands_for.clear();
         self.workbook = document.workbook.to_owned();
         Ok(())
     }
@@ -195,6 +205,31 @@ impl AddinHost {
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
         #[cfg(target_os = "linux")]
         built_for_linux(path)?;
+        self.load_file(path)?;
+        self.xlls.push(path.to_owned());
+        Ok(())
+    }
+
+    /// [`Self::load`] with Windows compatibility on: an Excel-DNA add-in that was built for Windows runs too, as well as it
+    /// can (docs/architecture/WINDOWS_COMPATIBILITY.md). It keeps the name `path` here. Returns what will not work.
+    #[cfg(target_os = "linux")]
+    pub fn load_compatibly(&mut self, path: &Path) -> Result<Vec<String>, String> {
+        if !crate::windows_addin::is_windows_file(path) {
+            return self.load(path).map(|()| Vec::new());
+        }
+        let rebuilt = crate::windows_addin::rebuild(path)?;
+        self.load_file(&rebuilt.file)?;
+        self.stands_for.insert(path.to_owned(), rebuilt.file);
+        self.xlls.push(path.to_owned());
+        Ok(rebuilt.notes)
+    }
+
+    /// The file whose code runs for the add-in `path`: another one only for a Windows add-in.
+    pub fn code_of<'a>(&'a self, path: &'a Path) -> &'a Path {
+        self.stands_for.get(path).map_or(path, PathBuf::as_path)
+    }
+
+    fn load_file(&self, path: &Path) -> Result<(), String> {
         if let Err(why) = self.native.load(path) {
             let active = self
                 .native
@@ -208,30 +243,31 @@ impl AddinHost {
                 self.native.live_callback_allocations()
             ));
         }
-        self.xlls.push(path.to_owned());
         Ok(())
     }
 
     /// Leave the XLL's functions out of [`Self::callables`] from now on, or put them back: the first step of
     /// removing it while workbooks use it.
     pub fn withdraw(&self, path: &Path, withdrawn: bool) -> Result<(), String> {
-        self.native.withdraw(path, withdrawn)
+        self.native.withdraw(self.code_of(path), withdrawn)
     }
 
     /// Whether [`Self::unload`] would still refuse the XLL because its calls or an RTD server are running.
     pub fn in_use(&self, path: &Path) -> Result<bool, String> {
-        self.native.in_use(path)
+        self.native.in_use(self.code_of(path))
     }
 
     /// Add-in Manager removal: runs the XLL's remove then close routines and removes its registrations.
     pub fn unload(&mut self, path: &Path) -> Result<(), String> {
-        let outcome = self.native.remove(path);
-        let target = std::fs::canonicalize(path).ok();
+        let code = self.code_of(path).to_owned();
+        let outcome = self.native.remove(&code);
+        let target = std::fs::canonicalize(&code).ok();
         // A lifecycle routine can report failure even though the host dropped the module.
         if outcome.is_ok() || target.as_ref().is_some_and(|path| !self.native.contains_loaded_module(path)) {
             self.xlls.retain(|loaded| {
                 loaded != path && (target.is_none() || std::fs::canonicalize(loaded).ok() != target)
             });
+            self.stands_for.remove(path);
         }
         outcome
     }
@@ -252,7 +288,7 @@ impl AddinHost {
     #[cfg(not(windows))]
     pub fn run_queued_macros(&self, mut run: impl FnMut(&Path, &dyn Fn() -> Result<(), String>)) {
         for path in &self.xlls {
-            let own = |info: &calc_xll_host::RegistrationInfo| belongs(info, path);
+            let own = |info: &calc_xll_host::RegistrationInfo| belongs(info, self.code_of(path));
             if self.native().has_queued_macros_of(own) {
                 run(path, &|| self.native().run_queued_macros_of(own).map(drop));
             }
@@ -270,7 +306,7 @@ impl AddinHost {
                         r.macro_type == macro_type
                             && r.use_count > 0
                             && !r.name.is_empty()
-                            && belongs(r, path)
+                            && belongs(r, self.code_of(path))
                     })
                     .collect();
                 own.sort_by_key(|r| r.id);

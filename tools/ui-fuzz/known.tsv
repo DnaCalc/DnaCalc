@@ -2,7 +2,6 @@
 # of a fault takes its lines out.
 2 undo brings back what was | cells of sheet .cells value.shown.blank	dc-obf25
 2 undo brings back what was | cells of sheet .cells value to Refused	dc-obf25
-2 undo is accepted | Excel { reason	dc-rprcp
 2 undo brings back what was | cells of sheet .cells value to no cell	dc-obf25
 6 two views agree | cells of sheet .cells Stale ManualMode to Stale Calculating	dc-pvcsu
 6 two views agree | cells of sheet .cells Stale Calculating to Stale ManualMode	dc-pvcsu

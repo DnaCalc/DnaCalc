@@ -249,6 +249,42 @@ fn a_vba_add_in_loads_from_the_window_and_comes_back_with_the_next_start() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// Native-only: writes an add-in and the per-user list. The code of a VBA add-in finds the computer's own paths until the
+/// person turns Windows compatibility on for it, and the list keeps that choice.
+#[cfg(not(windows))]
+#[test]
+fn a_vba_add_in_finds_windows_paths_with_windows_compatibility() {
+    let folder = folder("vba-windows");
+    let file = folder.join("Beside.xlam");
+    std::fs::write(&file, xlam(BESIDE)).unwrap();
+    let own = folder.to_string_lossy().into_owned();
+    let windows = format!("Z:{}|Beside.xlam", own.replace('/', "\\"));
+    let settings = folder.join("settings");
+    let level = MacroSecurity::Unguarded;
+
+    let program = Program::start(&settings, level);
+    program.enter(1, "=Beside()");
+    program.browse(&file, level);
+    let loaded = program.only();
+    assert_eq!((loaded.state, loaded.windows_compatibility), (AddinState::Loaded, Some(false)));
+    assert_eq!(program.shown(1), format!("{own}|Beside.xlam"));
+    program.ask(AddinCommand::Unload { id: loaded.id.clone() }, level).unwrap();
+    program.ask(AddinCommand::WindowsCompatibility { id: loaded.id.clone(), on: true }, level).unwrap();
+    program.ask(AddinCommand::Load { id: loaded.id, approved: false }, level).unwrap();
+    program.settle();
+    assert_eq!((program.only().state, program.only().windows_compatibility), (AddinState::Loaded, Some(true)));
+    assert_eq!(program.shown(1), windows);
+    drop(program);
+
+    let program = Program::start(&settings, level);
+    program.settle();
+    program.enter(1, "=Beside()");
+    program.settle();
+    assert_eq!((program.shown(1), program.only().windows_compatibility), (windows, Some(true)));
+    drop(program);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// Native-only: writes files. A file from the internet waits for the person, and an add-in that took the program
 /// down is not loaded by itself again.
 #[test]
@@ -434,8 +470,8 @@ fn an_office_add_in_loads_from_its_archive_and_from_its_folder() {
     program.ask(AddinCommand::Remove { id: loaded.id }, MacroSecurity::Guarded).unwrap();
 
     // Named on the command line it is there for this run, and not on the person's list.
-    program.addins().load_for_this_run(&archive, MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
-    program.addins().load_for_this_run(&archive, MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
+    program.addins().load_for_this_run(&archive, false, MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
+    program.addins().load_for_this_run(&archive, false, MacroPolicy::stored(MacroSecurity::Guarded)).unwrap();
     program.until("it calculates", |program| program.shown(1) == "42");
     let named = program.only();
     assert_eq!((named.state, named.origin), (AddinState::Loaded, AddinOrigin::Startup));
@@ -501,7 +537,7 @@ fn a_native_add_ins_commands_edit_the_workbook_and_show_panes() {
     std::fs::write(&windows, b"MZ\x90\0").unwrap();
     program.browse(&windows, level);
     let refused = program.only();
-    assert!(refused.error.unwrap().contains("must be rebuilt for Linux"));
+    assert!(refused.error.unwrap().contains("built again for Linux"));
     program.ask(AddinCommand::Remove { id: refused.id }, level).unwrap();
 
     program.browse(&library, level);
@@ -993,4 +1029,66 @@ fn the_help_page_says_which_addins_load_here() {
         let says = calc_skin_host::guide_says_it_loads(guide, route.kind, place);
         assert_eq!(says, Some(loads), "docs/user/add-ins.md, column {place}, {:?}", route.kind);
     }
+}
+
+/// Native-only: an Excel-DNA add-in as Windows has it (migration/exceldna-linux/windows-addin), refused at first and then
+/// loaded with Windows compatibility, which the list keeps for the next start.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build: EXCELDNA_LINUX_BUILD"]
+fn a_windows_excel_dna_add_in_loads_with_windows_compatibility() {
+    let build = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD"));
+    // SAFETY: the tests that load .NET run one at a time.
+    unsafe { std::env::set_var("DNACALC_EXCEL_DNA", build.join("excel-dna")) };
+    let xll = build.join("windows-addin/embed-true/bin/Release/net472/publish/WindowsAddIn-AddIn64-packed.xll");
+    let (folder, level) = (folder("windows-compatibility"), MacroSecurity::Unguarded);
+    let program = Program::start(&folder, level);
+    let origin = calc_host_vba::FileOrigin::Local;
+    program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), origin).unwrap();
+    program.host.offer_addins(program.addins().desk.clone());
+    program.browse(&xll, level);
+    program.settle();
+    let refused = program.only();
+    assert_eq!((refused.state, refused.windows_compatibility), (AddinState::Failed, Some(false)));
+    assert!(refused.error.unwrap().contains("Windows compatibility"));
+
+    program.ask(AddinCommand::WindowsCompatibility { id: refused.id.clone(), on: true }, level).unwrap();
+    program.settle();
+    assert_eq!((program.only().state, program.only().windows_compatibility), (AddinState::NotLoaded, Some(true)));
+    program.ask(AddinCommand::Load { id: refused.id.clone(), approved: false }, level).unwrap();
+    program.settle();
+    let loaded = program.only();
+    assert_eq!((loaded.state, &loaded.error, &loaded.notes), (AddinState::Loaded, &None, &Vec::new()));
+    assert_eq!(loaded.features.functions, ["WinAdd"]);
+    assert_eq!(loaded.features.commands[1..], ["WinListen", "WinReport"], "after the add-in's own for events");
+    let now = AddinCommand::WindowsCompatibility { id: refused.id.clone(), on: false };
+    assert!(program.ask(now, level).is_err(), "it is loaded");
+    program.enter(1, "=WinAdd(2,3)");
+    program.until("the function", |program| program.shown(1) == "5");
+
+    // An event of Excel's, heard through the interfaces that the compiler put into the add-in.
+    let command = |name: &str| {
+        program.addins().desk.ask_run(refused.id.clone(), name.into(), program.host.workbook()).unwrap();
+        program.settle();
+        assert_eq!(program.only().error, None);
+    };
+    command("WinListen");
+    program.enter(3, "8");
+    program.until("the event", |program| {
+        program.macros.tell_events(&program.host, &program.addins().desk);
+        program.shown_at(1, 7) == "changed A3"
+    });
+    command("WinReport");
+    assert_eq!((program.shown(3), program.shown_at(5, 2), program.shown_at(1, 4)), ("Coffee".into(), "50".into(), "50".into()));
+
+    program.ask(AddinCommand::Unload { id: refused.id.clone() }, level).unwrap();
+    program.settle();
+    assert_eq!(program.only().state, AddinState::NotLoaded);
+    program.ask(AddinCommand::Load { id: refused.id, approved: false }, level).unwrap();
+    program.settle();
+    assert_eq!(program.only().state, AddinState::Loaded);
+    drop(program);
+    let again = Program::start(&folder, level);
+    again.settle();
+    assert_eq!((again.only().state, again.only().windows_compatibility), (AddinState::Loaded, Some(true)));
 }
