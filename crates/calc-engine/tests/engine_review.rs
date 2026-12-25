@@ -478,6 +478,10 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
         ("COLUMNS(A.:.C)", "COLUMNS(A.:.C)"),
         ("ROWS(A.:.A)", "ROWS(A.:.A)"),
         ("ROWS(1.:.3)", "ROWS(2.:.4)"),
+        // In R1C1 notation the parameters r and c would be a row and a column.
+        ("SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c+A1)))", "SUM(MAKEARRAY(2,3,LAMBDA(r,c,r*c+A2)))"),
+        ("BYROW(A1:B3,LAMBDA(r,SUM(r)))", "BYROW(A2:B4,LAMBDA(r,SUM(r)))"),
+        ("LET(c,A1,c+C1)", "LET(c,A2,c+C2)"),
     ] {
         let source_text = formula_text(source);
         for (route, got) in [
