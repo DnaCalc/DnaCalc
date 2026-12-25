@@ -4,11 +4,14 @@ Excel-DNA (zlib licence, github.com/Excel-DNA/ExcelDna) built for Linux: an ELF 
 hostfxr and runs the unchanged managed loader, so an add-in written with plain `[ExcelFunction]` methods registers through
 `xlfRegister` in the Linux C API dispatcher (`calc-xll-host`) and calculates in DNA Calc and in a calc-hosting session.
 
-The source lives on a **local branch `linux`** of a clone of the Excel-DNA repository (`~/projects/ExcelDna`), as the owner
-asked; nothing is pushed there and no PR or issue is opened until the owner confirms the branch name and scope. This directory
-holds only the build glue and the test add-in.
+For who writes an add-in: [LINUX_ADDINS.md](../../docs/architecture/LINUX_ADDINS.md). This page is for who changes the port.
+
+The source is the branch [`linux`](https://github.com/Excel-DNA/ExcelDna/tree/linux) of the Excel-DNA repository, public since
+24 December 2026 and not merged (owner's decision). This directory holds the build glue and the test add-in.
 
 ## Build and test
+
+`migration/linux-addins.sh build exceldna` and `... test exceldna` do all of this from nothing, with the samples. By hand:
 
 ```
 migration/exceldna-linux/build.sh            # EXCELDNA_SRC (default ~/projects/ExcelDna), EXCELDNA_OUT (default ~/work/exceldna-linux-build)
@@ -33,7 +36,8 @@ the add-in beside it), `ExcelDna.ManagedHost.dll`, `ExcelDna.Loader.dll`, `Excel
 | `ExcelDna.Loader` | thunk table, `XlCallImpl` (`XLCALL32`, `kernel32`) | unchanged; the two `DllImport`s fail as `DllNotFoundException` and are already caught (`xlCallVersion = 12`); open errors go to stderr |
 | `ExcelDna.PackedResources` | PE resources (packed assemblies, .dna) | no resources off Windows: loading is from files beside the .xll (`Pack="false"`) |
 | `ExcelDna.Integration` | WinForms log window, Win32 sync window on the Excel message loop (RTD update, `QueueAsMacro`), ribbon/command bars/COM add-ins (Excel COM, `System.Drawing`), registry diagnostics settings, `GetCurrentThreadId`/window handle lookup | fenced by `OperatingSystem.IsWindows()` with the Windows-only types behind `NoInlining` wrappers (the JIT would otherwise fail on the missing `System.Windows.Forms`): diagnostics settings from `EXCELDNA_DIAGNOSTICS_*` only, no log window (listener writes stderr), `SynchronizationManager` reports not installed, custom UI not loaded, no main window handle |
-| COM server, ribbon, IntelliSense | Windows | **not available**: needs a COM-free replacement for the object model; owned by dc-viod1's open list below |
+| `ExcelDnaUtil.Application` | COM | the library that `cargo xtask object-library` writes (package `DnaCalc.Excel`), over the C API function `xlDnaObject` |
+| COM server, ribbon, IntelliSense | Windows | **not available** |
 | RTD (`ExcelRtdServer`, `ExcelAsyncUtil.Run`/`Observe`) | COM class factory + registry, `IRtdServer` called by Excel, `UpdateNotify` posted to Excel's main thread | **done (dc-5rwgm)**: the host drives the add-in's own server objects through `DnaCalcRtd*` exports of the .xll (below) |
 | Packing (`ExcelDnaPack`, `CreateExcelAddIn` tasks) | embeds the managed host into a copy of the .xll | the `PackExcelAddInLinux` MSBuild task appends the files to the ELF host (below); `CreateExcelAddIn` not ported (the project supplies its `.dna`, stored as `<packed name>.dna`) |
 
@@ -45,8 +49,8 @@ Linux with `EnableWindowsTargeting` and run on `Microsoft.NETCore.App`; only the
 See the dc-viod1 close note: `cargo test -p calc-xll-host --test exceldna_linux -- --ignored` (registration of seven
 UDFs, numbers, text, ranges in, arrays out, errors, optional arguments, object-typed argument kinds, recalculation) and
 `cargo test -p calc-addin-host --test exceldna_linux -- --ignored` (the add-in set loads the add-in and calls it).
-Results equal to the Windows build under Excel have **not** been compared yet: that needs
-`crates/calc-xll-reference`'s Excel-DNA fixture on Windows (see `RUN-ON-WINDOWS.txt` in the lane folder).
+One library of 26 cells was compared with Excel for Windows on 23 December 2026: 21 are equal to the last bit; the others
+need the registry, a Windows library or COM, or answer later.
 
 ## .dna options (done)
 
@@ -71,8 +75,7 @@ dispatcher's module identity both work. The add-in project runs it after Build: 
 - `QueueAsMacro` (dc-f3f0p): the add-in registers `SyncMacro_<guid>` (xlfRegister type 2) at xlAutoOpen and rings the host's doorbell
   (`DnaCalcPostMacro`, bound by the host through `DnaCalcBindPostMacro`) from any thread. The host runs the macro on its own thread, in a
   command frame, when the composition calls `XllHost::run_queued_macros` (as Excel runs it once idle). A host without a doorbell gets the
-  actions on a pool thread (XlCall refuses there). In the command frame the callbacks that need a workbook (EVALUATE, references) still
-  refuse: the composition has no command-time workbook context yet (bead dc-f3f0p note).
+  actions on a pool thread (XlCall refuses there). In the app, and in `dnacalc run --macro`, the macro works on the open workbook.
 - NuGet: `Package/ExcelDna.AddIn.Linux` (`dotnet pack -p:ExcelDnaLinuxBuild=<build dir>`) carries the targets (auto-imported), the host `.so` (`runtimes/linux-x64/native`), the managed assemblies and the packing task; `build.sh` packs it into `$OUT/nupkg` and builds `package-addin/` with one PackageReference to it (test `an_addin_built_from_the_nuget_package_packs_itself`). The Windows package's `CreateExcelAddIn`/`ExcelDnaPack` tasks stay Windows-targeted. Not done: publishing the package, a per-RID host for linux-arm64, and the host `.so` built by MSBuild rather than by `build.sh`'s g++ (bead dc-viod1).
 
 ## RTD without COM (dc-5rwgm, done)
