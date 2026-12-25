@@ -7,7 +7,7 @@ The module is not in the PowerShell Gallery yet. Download it from the [Releases 
 and unpack it in a folder of `$env:PSModulePath`, such as `~/.local/share/powershell/Modules` on Linux:
 
 ```sh
-unzip DnaCalc-PowerShell-0.1.0.zip -d ~/.local/share/powershell/Modules
+unzip DnaCalc-PowerShell-*.zip -d ~/.local/share/powershell/Modules
 ```
 
 ## Functions

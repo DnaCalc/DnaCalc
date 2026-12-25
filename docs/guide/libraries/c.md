@@ -7,8 +7,8 @@ binding.
 Download the package for your system from the [Releases page](https://github.com/DnaCalc/DnaCalc/releases):
 
 ```sh
-tar xzf dnacalc-libraries-0.1.0-linux-x64.tar.gz
-cd dnacalc-libraries-0.1.0-linux-x64
+tar xzf dnacalc-libraries-*-linux-x64.tar.gz
+cd dnacalc-libraries-*-linux-x64/
 export PKG_CONFIG_PATH=$PWD/lib/pkgconfig LD_LIBRARY_PATH=$PWD/lib
 cc examples/loan.c $(pkg-config --cflags --libs dnacalc) -o loan && ./loan
 ```
