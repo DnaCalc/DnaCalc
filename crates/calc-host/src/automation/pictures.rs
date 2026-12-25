@@ -1,0 +1,160 @@
+//! Pictures and labels that macros put on a sheet (dc-3zb90): `Shapes.AddPicture`, `Worksheet.Pictures` with `Insert`,
+//! and `Shapes.AddLabel`.
+use super::report::{report, text_arg};
+use super::report_draw::number;
+use super::*;
+use crate::{Points, ShapeChange, WorkbookCommand};
+use InvokeKind::{Get, Method};
+use calc_doc_model::ShapeKind;
+use calc_object_model::ReportItem;
+
+const PICTURES: &str = "dc-3zb90";
+
+fn out_of_range() -> AutoError {
+    AutoError::excel(-2147024809, "The specified value is out of range.")
+}
+
+impl WorkbookAutomation {
+    pub(super) fn register_pictures(handlers: &mut Handlers<Self>) {
+        for member in ["AddPicture", "AddPicture2"] {
+            handlers.on("Shapes", member, Method, |m, t, c| {
+                // AddPicture2 also states how much to compress, which nothing here does.
+                if c.args.len() != if c.member.name == "AddPicture" { 7 } else { 8 } {
+                    return Err(geometry::bad_count());
+                }
+                let flag = |index| Ok::<_, AutoError>(geometry::integer(c.arg(index))? != 0);
+                let (linked, saved) = (flag(1)?, flag(2)?);
+                if !linked && !saved {
+                    return Err(out_of_range());
+                }
+                if linked {
+                    return Err(AutoError::not_modelled(format!("{} with a link to the file", c.label()), PICTURES));
+                }
+                let side = |index| number(c.arg(index));
+                m.insert_picture(t, c, (side(3)?, side(4)?), (side(5)?, side(6)?), "Shape")
+            });
+        }
+        handlers.on("Shapes", "AddLabel", Method, Self::add_label);
+        handlers.on("Worksheet", "Pictures", Method, |m, t, c| {
+            let (workbook, sheet, _) = Self::report_key(t)?;
+            m.read_host(t, |_, _, _| Ok(()))?;
+            let pictures = report(workbook, sheet, "Pictures", ReportItem::Shapes);
+            match (c.args.as_slice(), &pictures) {
+                ([] | [AutoValue::Missing], _) => Ok(pictures),
+                ([index], AutoValue::Object(pictures)) => m.invoke_named(pictures, "Item", Method, std::slice::from_ref(index)),
+                _ => Err(geometry::bad_count()),
+            }
+        });
+        handlers.on("Pictures", "Count", Get, |m, t, c| {
+            no_args(c)?;
+            m.read_host(t, |session, sheet, _| Ok(AutoValue::I4(Self::pictures_of(session, sheet).len() as i32)))
+        });
+        for (member, kind) in [("Item", Method), ("_Default", Method)] {
+            if Descriptor::get().id("Pictures").is_some_and(|id| Descriptor::get().member(id, member, kind).is_some()) {
+                handlers.on("Pictures", member, kind, Self::picture_item);
+            }
+        }
+        // Excel puts it at the active cell, in the size the file has.
+        handlers.on("Pictures", "Insert", Method, |m, t, c| {
+            let corner = m.read_host(t, |session, sheet, _| {
+                let at = session.selection().active.filter(|at| at.sheet() == sheet);
+                Ok(at.map_or((0.0, 0.0), |at| session.host().cell_corner(sheet, at.row(), at.column())))
+            })?;
+            m.insert_picture(t, c, corner, (-1.0, -1.0), "Picture")
+        });
+        handlers.on("Pictures", "Delete", Method, |m, t, c| {
+            no_args(c)?;
+            let pictures = m.read_host(t, |session, sheet, _| Ok(Self::pictures_of(session, sheet)))?;
+            for (id, _) in pictures {
+                m.shape_command(t, c, ShapeChange::Delete { id })?;
+            }
+            Ok(AutoValue::Bool(true))
+        });
+    }
+
+    /// The pictures of the sheet from the back to the front, by number and name.
+    fn pictures_of(session: &HostSession, sheet: SheetId) -> Vec<(u32, String)> {
+        let shapes = session.host().model().definitions().shapes(sheet);
+        shapes.iter().filter(|shape| shape.kind == ShapeKind::Picture).map(|shape| (shape.id, shape.name.clone())).collect()
+    }
+
+    fn picture_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [index] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let pictures = self.read_host(target, |session, sheet, _| Ok(Self::pictures_of(session, sheet)))?;
+        let found = match index {
+            AutoValue::Text(_) => {
+                let name = text_arg(index)?;
+                pictures.iter().find(|(_, held)| held.eq_ignore_ascii_case(&name))
+            }
+            _ => usize::try_from(geometry::integer(index)?).ok().and_then(|at| pictures.get(at.checked_sub(1)?)),
+        };
+        let (id, _) = found.ok_or_else(|| AutoError::excel(1004, "Unable to get the Pictures property of the Worksheet class"))?;
+        Ok(report(workbook, sheet, "Picture", ReportItem::Shape(*id)))
+    }
+
+    /// The picture file that the first argument names, at `corner` in points. A size of -1 is the file's own.
+    fn insert_picture(
+        &self,
+        target: &ObjectRef,
+        call: &Call<'_>,
+        (left, top): (f64, f64),
+        size: (f64, f64),
+        interface: &str,
+    ) -> Reply {
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let path = text_arg(call.arg(0))?;
+        self.read_host(target, |_, _, _| Ok(()))?;
+        let bytes = self
+            .host
+            .read_file(&path)
+            .ok_or_else(|| AutoError::not_modelled(format!("{} where the macro has no files", call.label()), PICTURES))?
+            .map_err(|_| AutoError::excel(1004, "The specified file wasn't found."))?;
+        let facts = crate::picture_size::picture_facts(&bytes)
+            .ok_or_else(|| AutoError::excel(1004, "Application-defined or object-defined error"))?;
+        let own = |stated: f64, side: fn((f64, f64)) -> f64| match stated {
+            -1.0 => facts.size.map(side).ok_or_else(|| {
+                AutoError::not_modelled(format!("{} in the own size of a file of type {}", call.label(), facts.content_type), PICTURES)
+            }),
+            stated => Ok(stated),
+        };
+        let (width, height) = (own(size.0, |size| size.0)?, own(size.1, |size| size.1)?);
+        if [left, top].iter().any(|side| *side < 0.0) || width <= 0.0 || height <= 0.0 {
+            return Err(out_of_range());
+        }
+        let bytes: Arc<[u8]> = bytes.into();
+        let mut id = None;
+        self.command(call, |session| {
+            self.guard_drawing_objects(session, sheet)?;
+            id = Some(session.host().next_drawing_id(sheet));
+            Ok(WorkbookCommand::Shape {
+                sheet,
+                revision: session.host().revision().get(),
+                change: ShapeChange::AddPicture {
+                    left: Points::new(left),
+                    top: Points::new(top),
+                    width: Points::new(width),
+                    height: Points::new(height),
+                    content_type: facts.content_type.into(),
+                    bytes: bytes.clone(),
+                    description: None,
+                },
+            })
+        })?;
+        Ok(report(workbook, sheet, interface, ReportItem::Shape(id.ok_or_else(busy)?)))
+    }
+
+    /// `Shapes.AddLabel(Orientation, Left, Top, Width, Height)`: a text box whose lines do not wrap, without
+    /// a fill or a line.
+    fn add_label(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let label = self.shapes_add_textbox(target, call)?;
+        let AutoValue::Object(shape) = &label else { return Ok(label) };
+        let id = Self::shape_id_of(shape)?;
+        let mut body = self.read_host(shape, |session, sheet, _| Ok(Self::shape_of(session, sheet, id)?.body.clone()))?;
+        body.wrap = Some("none".into());
+        self.shape_command(shape, call, ShapeChange::Body { id, body: Box::new(body) })?;
+        self.shape_command(shape, call, ShapeChange::Fill { id, fill: calc_doc_model::ShapeFill::None })?;
+        self.shape_command(shape, call, ShapeChange::Line { id, line: calc_doc_model::ShapeLine { hidden: true, ..Default::default() } })?;
+        Ok(label)
+    }
+}

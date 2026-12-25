@@ -188,6 +188,10 @@ impl AutomationHost for VbaAutomationHost {
         Some(self)
     }
 
+    fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, String>> {
+        self.owner.borrow().upgrade()?.project.read_file(path)
+    }
+
     /// A person is asked by whoever runs the macro, on every platform; `input_box` refuses a run that has nobody.
     /// `Application.Wait` parks the run or holds its thread, and refuses where neither can be.
     fn host_profile(&self) -> calc_host::portability::HostProfile {

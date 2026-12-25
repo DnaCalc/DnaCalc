@@ -28,6 +28,7 @@ pub(super) fn gone() -> AutoError {
 
 impl WorkbookAutomation {
     pub(super) fn register_pivot_tables(handlers: &mut Handlers<Self>) {
+        handlers.on("Range", "PivotTable", InvokeKind::Get, Self::pivot_of_cell);
         use InvokeKind::{Get, Method, Put};
         handlers.on("Range", "ShowDetail", Get, Self::show_detail);
         handlers.on("Range", "ShowDetail", Put, Self::put_show_detail);
@@ -178,6 +179,19 @@ impl WorkbookAutomation {
                 "PivotTable",
                 ReportItem::PivotTable(table.part.clone()),
             ))
+        })
+    }
+
+    /// `Range.PivotTable`: the one that the range's first cell belongs to, with its report filters.
+    fn pivot_of_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_range(target, |_, meta, range, _| {
+            no_args(call)?;
+            let at = range.areas()[0].first();
+            let tables = pivot_tables_on(meta.model.definitions().pivots(), at.sheet())?;
+            let table = tables.iter().find(|table| crate::pivot::output_extent(table).contains(at)).ok_or_else(|| {
+                AutoError::excel(1004, "Unable to get the PivotTable property of the Range class")
+            })?;
+            Ok(report::report(meta.workbook, at.sheet(), "PivotTable", ReportItem::PivotTable(table.part.clone())))
         })
     }
 

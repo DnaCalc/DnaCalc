@@ -150,6 +150,10 @@ impl LoadedProject {
     pub fn file_exists(&self, path: &str) -> bool {
         self.session.whole_files().is_some_and(|files| files.exists(path))
     }
+    /// The bytes of the file `path`, read where VBA's own file statements read it. `None` where the project has no files.
+    pub fn read_file(&self, path: &str) -> Option<Result<Vec<u8>, String>> {
+        self.session.whole_files().map(|files| files.read(path))
+    }
     /// Writes the file `path` anew where VBA's own file statements write it. `None` where the project has no files.
     pub fn write_file(&self, path: &str, bytes: &[u8]) -> Option<Result<(), String>> {
         self.session.whole_files().map(|files| files.write(path, bytes))

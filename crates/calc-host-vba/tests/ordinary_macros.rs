@@ -146,6 +146,12 @@ fn chart_format() {
     all_run(include_str!("fixtures/ordinary-macros/chart_format.txt"));
 }
 
+/// Pictures from files, labels, built-in dialogs, local formulas and other common members (dc-3zb90).
+#[test]
+fn common_members() {
+    all_run(include_str!("fixtures/ordinary-macros/common_members.txt"));
+}
+
 /// Custom XML parts, where add-ins keep their own data in a workbook (dc-3zb90).
 #[test]
 fn custom_xml() {

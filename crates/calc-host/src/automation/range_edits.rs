@@ -66,6 +66,8 @@ impl WorkbookAutomation {
         handlers.on("Range", "UseStandardWidth", Put, |m, t, c| m.standard_size(t, c, Axis::Columns));
         handlers.on("Range", "UseStandardHeight", Put, |m, t, c| m.standard_size(t, c, Axis::Rows));
         handlers.on("Range", "CreateNames", Method, Self::create_names);
+        handlers.on("Range", "ApplyNames", Method, Self::apply_names);
+        handlers.on("Range", "Consolidate", Method, Self::consolidate);
     }
 
     /// The edits `prepare` makes of the range, as one step: nothing to change is no failure.
@@ -94,6 +96,80 @@ impl WorkbookAutomation {
             },
             |_, _| Err(geometry::type_mismatch()),
         )
+    }
+
+    /// `Range.ApplyNames(Names, IgnoreRelativeAbsolute, UseRowColumnNames, OmitColumn, OmitRow, Order, AppendLast)`.
+    /// One cell stands for the whole sheet, as in the dialog.
+    fn apply_names(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 7 {
+            return Err(geometry::bad_count());
+        }
+        let text = |value: &AutoValue| value.as_text().ok_or_else(geometry::type_mismatch);
+        let asked = match call.arg(0) {
+            AutoValue::Missing | AutoValue::Empty => None,
+            AutoValue::Array(names) => Some(names.values.iter().map(text).collect::<Result<Vec<_>, _>>()?),
+            name => Some(vec![text(name)?]),
+        };
+        let any_reference = optional_bool(call.arg(1), true)?;
+        self.edit_range(target, call, |model, session, range| {
+            let host = session.host();
+            let whole = GridArea::new(CellKey::new(range.sheet(), 1, 1).expect("a cell"), CellKey::new(range.sheet(), calc_value::MAX_ROWS, calc_value::MAX_COLUMNS).expect("a cell")).expect("a sheet");
+            let areas = if range.areas().iter().map(|area| area.cell_count()).sum::<u64>() == 1 { &[whole][..] } else { range.areas() };
+            model.guard_edit(session, range.sheet(), crate::ProtectedEdit::Cells(areas))?;
+            let names = asked.clone().unwrap_or_else(|| host.model().definitions().names().iter().map(|name| name.name.clone()).collect());
+            crate::prepare_apply_names(host, areas, &names, !any_reference).map_err(|why| AutoError::excel(1004, why))
+        })?;
+        Ok(AutoValue::Bool(true))
+    }
+
+    /// `Range.Consolidate(Sources, Function, TopRow, LeftColumn, CreateLinks)`: the sources are references as text in
+    /// R1C1 notation, `Sheet1!R1C1:R37C6`.
+    fn consolidate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        use calc_session_types::SubtotalFunction as Function;
+        if call.args.len() > 5 {
+            return Err(geometry::bad_count());
+        }
+        let AutoValue::Array(sources) = call.arg(0) else {
+            return Err(AutoError::not_modelled("Range.Consolidate without its sources", RANGES));
+        };
+        if optional_bool(call.arg(4), false)? {
+            return Err(AutoError::not_modelled("Range.Consolidate with links to its sources", RANGES));
+        }
+        // XlConsolidationFunction.
+        let function = match optional_number(call.arg(1), -4106)? {
+            -4106 => Function::Average,
+            -4112 => Function::Count,
+            -4113 => Function::CountNumbers,
+            -4136 => Function::Max,
+            -4139 => Function::Min,
+            -4149 => Function::Product,
+            -4155 => Function::StdDev,
+            -4156 => Function::StdDevP,
+            -4157 => Function::Sum,
+            -4164 => Function::Var,
+            -4165 => Function::VarP,
+            _ => return Err(failed("Range", "Consolidate")),
+        };
+        let (top_labels, left_labels) = (optional_bool(call.arg(2), false)?, optional_bool(call.arg(3), false)?);
+        let sources: Vec<_> = sources.values.iter().map(|source| source.as_text().ok_or_else(geometry::type_mismatch)).collect::<Result<_, _>>()?;
+        self.edit_range(target, call, |model, session, range| {
+            let host = session.host();
+            let to = range.areas()[0].first();
+            let area = |source: &String| {
+                let text = calc_engine::convert_formula_reference_type(
+                    host.model(), source, to, calc_fml::reference::ReferenceNotation::R1C1, calc_fml::reference::ReferenceNotation::A1, None,
+                );
+                match text.map(|text| host.resolve_reference_text(to, &text)) {
+                    Some(calc_fml::reference::TextReference::Area(area)) => Ok(area),
+                    _ => Err(failed("Range", "Consolidate")),
+                }
+            };
+            let sources = sources.iter().map(area).collect::<Result<Vec<_>, _>>()?;
+            model.guard_edit(session, range.sheet(), crate::ProtectedEdit::Cells(range.areas()))?;
+            session.prepare_consolidate(to, &crate::Consolidation { function, sources, top_labels, left_labels })
+                .map_err(|why| AutoError::excel(1004, why))
+        })?;
+        Ok(AutoValue::Bool(true))
     }
 
     fn clear(&self, target: &ObjectRef, call: &Call<'_>, what: ClearWhat) -> Reply {

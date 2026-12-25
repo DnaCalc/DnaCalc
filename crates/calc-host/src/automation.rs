@@ -66,6 +66,7 @@ pub(crate) mod custom_xml;
 mod mutation;
 mod navigation;
 mod ownership;
+mod pictures;
 mod pivot_macros;
 mod pivot_tables;
 mod print;
@@ -83,6 +84,7 @@ mod chart_groups;
 mod chart_parts;
 mod chart_points;
 mod drawing_facts;
+mod built_in_dialogs;
 pub(crate) use drawing_facts::auto_shape_name;
 pub(crate) mod small_objects;
 pub(crate) mod sort_object;
@@ -133,6 +135,11 @@ pub trait AutomationHost: ApplicationHost {
 
     /// The files that `Workbook.Save` and its kin write. `None` where the macro's host has none.
     fn workbook_files(&self) -> Option<&dyn WorkbookFiles> {
+        None
+    }
+
+    /// The bytes of the file at `path` in the macro's own file namespace. `None` where the macro's host has no files.
+    fn read_file(&self, _path: &str) -> Option<Result<Vec<u8>, String>> {
         None
     }
 
@@ -565,6 +572,8 @@ impl WorkbookAutomation {
         Self::register_range_rules(&mut handlers);
         Self::register_small_objects(&mut handlers);
         Self::register_drawing_facts(&mut handlers);
+        Self::register_pictures(&mut handlers);
+        Self::register_built_in_dialogs(&mut handlers);
         Self::register_chart_parts(&mut handlers);
         Self::register_chart_groups(&mut handlers);
         Self::register_chart_points(&mut handlers);

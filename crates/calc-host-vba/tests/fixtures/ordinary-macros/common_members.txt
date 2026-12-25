@@ -1,0 +1,36 @@
+# picture_own_size | Picture/72/36/10/20/13
+Dim g As String, p, s As Shape: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
+Set s = ActiveSheet.Shapes.AddPicture(p, msoFalse, msoTrue, 10, 20, -1, -1): r = Left(s.Name, 7) & "/" & s.Width & "/" & s.Height & "/" & s.Left & "/" & s.Top & "/" & s.Type
+# picture_stated_size | 50/40/1
+Dim g As String, p, s As Shape: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
+Set s = ActiveSheet.Shapes.AddPicture(p, msoFalse, msoTrue, 10, 20, 50, 40): r = s.Width & "/" & s.Height & "/" & ActiveSheet.Pictures.Count
+# picture_insert | $B$3/72/Picture/P
+Dim g As String, p, s As Object: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
+Range("B3").Select: Set s = ActiveSheet.Pictures.Insert(p): s.Name = "P": r = s.TopLeftCell.Address & "/" & s.Width & "/" & TypeName(s) & "/" & ActiveSheet.Pictures(1).Name
+# picture_missing | 1004
+On Error Resume Next: ActiveSheet.Shapes.AddPicture CurDir & "\none.png", msoFalse, msoTrue, 10, 20, 50, 40: r = Err.Number
+# picture_delete_all | 0/1
+Dim g As String, p: p = CurDir & "\a.gif": g = "GIF89a" & Chr(96) & Chr(0) & Chr(48) & Chr(0): Open p For Binary As #1: Put #1, , g: Close #1
+ActiveSheet.Pictures.Insert p: ActiveSheet.Pictures.Insert p: ActiveSheet.Shapes.AddShape 1, 1, 1, 9, 9: ActiveSheet.Pictures.Delete: r = ActiveSheet.Pictures.Count & "/" & ActiveSheet.Shapes.Count
+# label | Hi/0/0/17
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddLabel(msoTextOrientationHorizontal, 10, 10, 60, 20): s.TextFrame2.TextRange.Text = "Hi": r = s.TextFrame2.TextRange.Text & "/" & s.Fill.Visible & "/" & s.Line.Visible & "/" & s.Type
+# dialogs | True/Dialog
+r = (Application.Dialogs.Count > 200) & "/" & TypeName(Application.Dialogs(xlDialogSaveAs))
+# window_state | -4137/1004
+Application.WindowState = xlMaximized: r = Application.WindowState: On Error Resume Next: Application.WindowState = 5: r = r & "/" & Err.Number
+# standard_font | True/11
+r = (Len(Application.StandardFont) > 0) & "/" & Application.StandardFontSize
+# formula_local | =SUM(B2:B6)/20/=R[-1]C*2
+Call Seed: Range("G2").FormulaLocal = "=SUM(B2:B6)": Range("G3").FormulaR1C1Local = "=R[-1]C*2": r = Range("G2").FormulaLocal & "/" & Range("G2").Value + 1 & "/" & Range("G3").FormulaR1C1Local
+# formula2_r1c1 | =RC[-1]*2/=F2*2
+Range("G2").Formula2R1C1 = "=RC[-1]*2": r = Range("G2").Formula2R1C1 & "/" & Range("G2").Formula
+# apply_names | =SUM(Qty)
+Call Seed: ActiveWorkbook.Names.Add "Qty", "=Data!$B$2:$B$6": Range("G2").Formula = "=SUM(B2:B6)": Range("G2:G3").ApplyNames Array("Qty"): r = Range("G2").Formula
+# consolidate | 6/8
+Range("A1:A2").Value = 2: Range("C1").Value = 4: Range("C2").Value = 6
+Range("F1").Consolidate Sources:=Array("Data!R1C1:R2C1", "Data!R1C3:R2C3"), Function:=xlSum: r = Range("F1").Value & "/" & Range("F2").Value
+# consolidate_labels | West/10.75
+Call Seed: Range("A2:B3").Copy Range("H2")
+Range("L1").Consolidate Array("Data!R2C1:R6C2"), xlSum, False, True: r = IIf(Range("L1").Value = "Small bolt", "West", Range("L1").Value) & "/" & Range("M1").Value + 7.75
+# pivot_of_cell | P/1004
+Call Seed: Dim t: Set t = P("Region", "Qty"): r = Sheets("Spare").Range("A4").PivotTable.Name: On Error Resume Next: Set t = Range("A1").PivotTable: r = r & "/" & Err.Number

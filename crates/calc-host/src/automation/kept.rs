@@ -15,6 +15,29 @@ use Initial::{Flag, Number, Points, Text};
 
 /// The Application properties, with the value Excel starts with. The window is one of 1280 by 960 pixels at 96 dpi.
 const APPLICATION: &[(&str, Initial)] = &[
+    ("AltStartupPath", Text("")),
+    ("CanPlaySounds", Flag(false)),
+    ("CanRecordSounds", Flag(false)),
+    ("ChartDataPointTrack", Flag(true)),
+    ("CursorMovement", Number(1)),
+    ("DisplayExcel4Menus", Flag(false)),
+    ("EnableMacroAnimations", Flag(false)),
+    ("FlashFill", Flag(true)),
+    ("FlashFillMode", Flag(false)),
+    ("IsSandboxed", Flag(false)),
+    ("MathCoprocessorAvailable", Flag(true)),
+    ("MeasurementUnit", Number(0)),
+    ("MergeInstances", Flag(true)),
+    ("MouseAvailable", Flag(true)),
+    ("RecordRelative", Flag(false)),
+    ("ShowQuickAnalysis", Flag(true)),
+    ("StandardFont", Text("Aptos Narrow")),
+    ("StandardFontSize", Points(11.0)),
+    ("TransitionMenuKey", Text("/")),
+    ("TransitionMenuKeyAction", Number(1)),
+    ("TransitionNavigKeys", Flag(false)),
+    ("WindowState", Number(-4143)),
+    ("WindowsForPens", Flag(false)),
     ("AlertBeforeOverwriting", Flag(true)),
     ("AlwaysUseClearType", Flag(false)),
     ("AskToUpdateLinks", Flag(true)),
@@ -101,6 +124,8 @@ const WINDOW: &[(&str, Initial)] = &[
     ("Height", Points(600.0)),
     ("Left", Points(0.0)),
     ("TabRatio", Points(0.6)),
+    ("UsableHeight", Points(573.0)),
+    ("UsableWidth", Points(942.0)),
     ("Top", Points(0.0)),
     ("Width", Points(960.0)),
 ];
@@ -210,6 +235,10 @@ impl WorkbookAutomation {
             }
             _ => value,
         };
+        // xlNormal, xlMaximized and xlMinimized.
+        if call.member.name == "WindowState" && !matches!(value, AutoValue::I4(-4143 | -4137 | -4140)) {
+            return Err(AutoError::excel(1004, "Unable to set the WindowState property of the Application class"));
+        }
         if call.member.name == "SheetsInNewWorkbook" && !matches!(value, AutoValue::I4(1)) {
             return Err(AutoError::not_modelled("Application.SheetsInNewWorkbook other than 1", RANGES));
         }

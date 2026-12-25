@@ -186,6 +186,7 @@ pub use names::{inspection_reason, NameDiagnosticEvaluation, NameEdit, NameToget
 pub mod chart;
 mod chart_design;
 mod drawing_edit;
+pub mod picture_size;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject};
