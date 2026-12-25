@@ -674,6 +674,20 @@
         "web-sys"
       ],
       "reason": "the drawing list is made from calc-skin's facts alone, so that a page, a command and a server can all draw from it"
+    },
+    {
+      "package": "calc-page-export",
+      "scope": "closure",
+      "forbidden": [
+        "calc-addin-host",
+        "calc-com-host",
+        "calc-platform-desktop",
+        "dna-calc-desktop",
+        "dna-shell",
+        "dnacalc",
+        "leptos"
+      ],
+      "reason": "the applications bring their fonts and their clock; what lays out the pages of a file knows no application"
     }
   ],
   "view_rules": {

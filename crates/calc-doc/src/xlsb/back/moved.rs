@@ -23,6 +23,12 @@ pub(crate) struct Moves<'a> {
 const BEGIN_FUTURE: u16 = 35;
 const END_FUTURE: u16 = 36;
 const BEGIN_VIEWS: u16 = 422;
+const VIEW: u16 = 423;
+const END_VIEWS: u16 = 425;
+const PANE: u16 = 151;
+const BEGIN_FILTER: u16 = 161;
+const BEGIN_ROW_BREAKS: u16 = 392;
+const BEGIN_COLUMN_BREAKS: u16 = 394;
 const CONSOLIDATION: u16 = 495;
 const SCENARIOS: u16 = 500;
 const SMART_TAGS: u16 = 594;
@@ -149,6 +155,7 @@ impl Records<'_> {
         let own_moves = (self.moves.any)(self.sheet);
         let mut out: Vec<Option<(u16, Vec<u8>)>> = Vec::with_capacity(spans.len());
         let (mut changed, mut dropped, mut skip, mut future) = (false, false, None, false);
+        let mut views = false;
         let mut anchor = (Origin::default(), Origin::default());
         for span in &spans {
             if let Some(end) = skip {
@@ -160,7 +167,9 @@ impl Records<'_> {
             }
             future = span.kind == BEGIN_FUTURE || future && span.kind != END_FUTURE;
             let body = &part[span.body..span.end];
-            match self.record(span, body, future, own_moves, &mut anchor)? {
+            views = span.kind == BEGIN_VIEWS || views && span.kind != END_VIEWS;
+            let moved = if views && own_moves { self.view(span.kind, body)? } else { None };
+            match moved.map_or_else(|| self.record(span, body, future, own_moves, &mut anchor), Ok)? {
                 Moved::Same => out.push(Some((span.kind, body.to_vec()))),
                 Moved::To(body) => {
                     changed = true;
@@ -204,7 +213,6 @@ impl Records<'_> {
             })
         };
         match span.kind {
-            BEGIN_VIEWS if own => Err("moved cells beside custom views".to_owned()),
             CONSOLIDATION if own => Err("moved cells beside a consolidation".to_owned()),
             SCENARIOS if own => Err("moved cells beside scenarios".to_owned()),
             SMART_TAGS if own => Err("moved cells beside smart tags".to_owned()),
@@ -245,6 +253,42 @@ impl Records<'_> {
             }
             _ => Ok(Moved::Same),
         }
+    }
+
+    /// What a custom view says of the sheet's cells: the first one it shows, as the sheet's own view does, and the
+    /// range it filters. `None` for another record.
+    fn view(&self, kind: u16, body: &[u8]) -> Written<Option<Moved>> {
+        let cell = |row: u32, column: u32| Area { rows: (row, row), columns: (column, column) };
+        // A deleted cell's place goes to the next one.
+        let place = |row: u32, column: u32| -> (u32, u32) {
+            let row = (row..=1_048_575).find_map(|row| self.moved(Area { columns: (0, 16_383), ..cell(row, 0) }));
+            let column = (column..=16_383).find_map(|column| self.moved(Area { rows: (0, 1_048_575), ..cell(0, column) }));
+            (row.map_or(0, |area| area.rows.0), column.map_or(0, |area| area.columns.0))
+        };
+        let mut held = body.to_vec();
+        match kind {
+            VIEW => {
+                let area = area_at(body, 32)?;
+                let at = place(area.rows.0, area.columns.0);
+                put_area(&mut held, 32, cell(at.0, at.1));
+            }
+            PANE => {
+                let at = place(word(body, 16)?, word(body, 20)?);
+                held[16..20].copy_from_slice(&at.0.to_le_bytes());
+                held[20..24].copy_from_slice(&at.1.to_le_bytes());
+            }
+            BEGIN_FILTER => {
+                let area = area_at(body, 0)?;
+                match self.moved(area) {
+                    // Its criteria name their columns by their places in it.
+                    Some(now) if now.columns.1 - now.columns.0 == area.columns.1 - area.columns.0 => put_area(&mut held, 0, now),
+                    _ => return Err("other columns in the filter of a custom view".to_owned()),
+                }
+            }
+            BEGIN_ROW_BREAKS | BEGIN_COLUMN_BREAKS => return Err("moved cells beside the page breaks of a custom view".to_owned()),
+            _ => return Ok(None),
+        }
+        Ok(Some(Moved::of(true, body, held, None)))
     }
 
     /// Moves the areas at `starts`; those that are gone leave the set. Whether any is left.

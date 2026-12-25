@@ -45,7 +45,11 @@ fn area(sheet: SheetId, from: (u32, u32), to: (u32, u32)) -> GridArea {
 /// A literal name spelled `_xludf.X` is `_xludf._xludf.X` in a binary file's model, and Excel's XML files drop one prefix.
 fn spelled(formula: &str) -> String {
     // A reference to a deleted sheet is an error alone in a binary file.
-    formula.replace("_xludf._xludf.", "_xludf.").replace("#REF!A1", "#REF!")
+    let mut parts = formula.replace("_xludf._xludf.", "_xludf.").split("#REF!").map(str::to_owned).collect::<Vec<_>>();
+    for part in parts.iter_mut().skip(1) {
+        *part = part.trim_start_matches(|c: char| c == '$' || c == ':' || c.is_ascii_alphanumeric()).to_owned();
+    }
+    parts.join("#REF!")
 }
 
 /// What a workbook holds, one line each.
@@ -55,7 +59,7 @@ fn told(book: &HostSession) -> Vec<String> {
     let mut out = vec![
         format!("sheets {:?}", model.sheets()),
         format!("names {:?}", {
-            let mut names: Vec<_> = definitions.names().iter().map(|name| format!("{name:?}")).collect();
+            let mut names: Vec<_> = definitions.names().iter().map(|name| spelled(&format!("{name:?}"))).collect();
             names.sort();
             names
         }),

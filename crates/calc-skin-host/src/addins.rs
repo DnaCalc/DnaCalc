@@ -705,7 +705,21 @@ fn not_active(addin: &AddinSummary) -> Result<(), String> {
 impl SkinHost {
     /// Show the program's add-ins to this workbook's pages, and take what a person asks of them there.
     pub fn offer_addins(&self, desk: Rc<AddinDesk>) {
-        self.state.borrow_mut().addins = Some(desk);
+        let mut state = self.state.borrow_mut();
+        // The add-ins of a program with folders are what `Application.AddIns` gives; a page's files have only names.
+        let listed = Rc::downgrade(&desk);
+        state.runtime.set_addin_source(Rc::new(move || {
+            let addins = listed.upgrade().map(|desk| desk.list().addins).unwrap_or_default();
+            addins.into_iter()
+                .filter(|addin| matches!(addin.kind, AddinKind::Xll | AddinKind::Vba) && addin.place.contains(['\\', '/']))
+                .map(|addin| calc_host::automation::KnownAddin {
+                    loaded: matches!(addin.state, AddinState::Loaded),
+                    path: addin.place,
+                    title: None,
+                })
+                .collect()
+        }));
+        state.addins = Some(desk);
     }
 
     /// The workbook it shows now.

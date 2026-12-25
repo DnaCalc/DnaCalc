@@ -278,15 +278,17 @@ impl WorkbookAutomation {
             let bad = || failed(c, "Series");
             let parts = series_arguments(&text_arg(one(c)?)?).filter(|parts| parts.len() == 4).ok_or_else(bad)?;
             let place = m.series_number(t, m.series_at(t)?.0)?;
-            if !parts[3].is_empty() && parts[3].parse::<usize>().map_err(|_| bad())? != place + 1 {
-                return Err(AutoError::not_modelled("Series.Formula with another plot order", OWNER));
+            let number = if parts[3].is_empty() { place + 1 } else { parts[3].parse::<usize>().map_err(|_| bad())? };
+            if number == 0 {
+                return Err(bad());
             }
             let name = match parts[0].strip_prefix('"').and_then(|name| name.strip_suffix('"')) {
                 Some(text) => text.replace("\"\"", "\""),
                 None if parts[0].is_empty() => String::new(),
                 None => format!("={}", parts[0]),
             };
-            m.series_source(t, c, Some(name), formula_source(&parts[1], false)?, formula_source(&parts[2], true)?)
+            m.series_source(t, c, Some(name), formula_source(&parts[1], false)?, formula_source(&parts[2], true)?)?;
+            if number == place + 1 { Ok(AutoValue::Empty) } else { m.series_renumber(t, c, number) }
         });
         on("Series", "Delete", Method, Self::series_delete);
         on("SeriesCollection", "NewSeries", Method, |m, t, c| {

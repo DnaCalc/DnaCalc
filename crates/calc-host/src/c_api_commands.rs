@@ -135,6 +135,16 @@ pub fn command_for_callback(callback: u32) -> Option<&'static XlcCommand> {
     command((callback & 0x3FFF) as u16)
 }
 
+/// The places of the operands that `command` takes as a reference and not as a value.
+pub fn reference_operands(command: &XlcCommand) -> &'static [usize] {
+    match command.xlm {
+        "SELECT" | "COPY" | "CUT" => &[0, 1],
+        "PASTE" => &[0],
+        "FORMULA" | "FORMULA.FILL" | "COLUMN.WIDTH" | "ROW.HEIGHT" => &[1],
+        _ => &[],
+    }
+}
+
 /// Why a command did not complete.
 #[derive(Clone, Debug, PartialEq)]
 pub enum XlcError {

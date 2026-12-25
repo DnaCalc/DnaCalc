@@ -58,6 +58,7 @@ fn output_mode(call: &Call<'_>) -> Result<bool, AutoError> {
 
 const XL_PAGE_BREAK_MANUAL: i64 = -4135;
 const XL_PAGE_BREAK_AUTOMATIC: i64 = -4105;
+const XL_PAGE_BREAK_NONE: i64 = -4142;
 
 fn refused() -> AutoError {
     AutoError::excel(1004, "Application-defined or object-defined error")
@@ -132,6 +133,8 @@ impl WorkbookAutomation {
             on("PageSetup", member, Get, Self::page_setup_get);
             on("PageSetup", member, Put, Self::page_setup_put);
         }
+        on("Range", "PageBreak", Get, Self::range_page_break);
+        on("Range", "PageBreak", Put, Self::range_put_page_break);
         on("PageSetup", "Pages", Get, Self::page_setup_pages);
         on("Pages", "Count", Get, Self::pages_count);
         on("Pages", "Item", Get, Self::pages_item);
@@ -552,6 +555,53 @@ impl WorkbookAutomation {
     fn break_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         self.break_remove(target, call)
+    }
+
+    /// Whether the break of `Range.PageBreak` is above the first row, or left of the first column of whole columns, with
+    /// the line it is at.
+    fn range_break(range: &ReferenceLike) -> (bool, u32) {
+        let area = range.areas()[0];
+        let columns = area.row_count() == calc_value::MAX_ROWS && area.column_count() < calc_value::MAX_COLUMNS;
+        if columns { (false, area.first().column()) } else { (true, area.first().row()) }
+    }
+
+    fn range_page_break(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.with_range(target, |access, _, range, _| {
+            let session = Self::session_of(access, call)?;
+            let (horizontal, line) = Self::range_break(range);
+            if Self::manual_lines(session, range.sheet(), horizontal).iter().any(|held| held.id + 1 == line) {
+                return Ok(AutoValue::I4(XL_PAGE_BREAK_MANUAL as i32));
+            }
+            let lines = Self::break_lines(session, range.sheet(), horizontal)?;
+            Ok(AutoValue::I4(if lines.iter().any(|held| held.line == line) { XL_PAGE_BREAK_AUTOMATIC } else { XL_PAGE_BREAK_NONE } as i32))
+        })
+    }
+
+    fn range_put_page_break(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [kind] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let kind = geometry::integer(kind)?;
+        let mut place = None;
+        self.with_range(target, |_, meta, range, _| {
+            place = Some((meta.workbook, range.sheet(), Self::range_break(range)));
+            Ok(AutoValue::Empty)
+        })?;
+        let (workbook, sheet, (horizontal, line)) = place.ok_or_else(refused)?;
+        match kind {
+            XL_PAGE_BREAK_MANUAL => {
+                let (class, item) = (if horizontal { "HPageBreaks" } else { "VPageBreaks" }, ReportItem::PageBreaks(horizontal));
+                let AutoValue::Object(breaks) = report(workbook, sheet, class, item) else { return Err(refused()) };
+                self.invoke_named(&breaks, "Add", InvokeKind::Method, &[AutoValue::Object(target.clone())])?;
+                Ok(AutoValue::Empty)
+            }
+            // Only a break that somebody set can be taken away.
+            XL_PAGE_BREAK_NONE | XL_PAGE_BREAK_AUTOMATIC => self.print_change(sheet, call.label(), |s| {
+                let mut held = Self::manual_lines(s, sheet, horizontal);
+                held.retain(|held| held.id + 1 != line);
+                Ok(Self::break_change(horizontal, held))
+            }),
+            _ => Err(refused()),
+        }
     }
 
     /// `HPageBreak.Type = xlPageBreakAutomatic` removes the manual break; `xlPageBreakManual`

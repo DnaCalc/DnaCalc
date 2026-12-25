@@ -1,0 +1,165 @@
+# custom_lists | 4/7/Mon/Dec/3/0
+Dim one: one = Application.GetCustomListContents(1)
+Dim year: year = Application.GetCustomListContents(4)
+r = Application.CustomListCount & "/" & UBound(one) & "/" & one(2) & "/" & Left(year(12), 3) & "/" & Application.GetCustomListNum(Array("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")) & "/" & Application.GetCustomListNum(Array("x", "y"))
+
+# add_custom_list | 5/5/East,North,East/4
+Application.AddCustomList Array("North", "South", "East")
+r = Application.CustomListCount & "/" & Application.GetCustomListNum(Array("North", "South", "East"))
+Worksheets("Spare").Activate
+Range("A1").Value = "South"
+Range("A1").AutoFill Range("A1:A4")
+r = r & "/" & Range("A2").Value & "," & Range("A3").Value & "," & Range("A2").Value
+Application.DeleteCustomList 5
+r = r & "/" & Application.CustomListCount
+
+# custom_list_from_cells | 6/High/Low
+Worksheets("Spare").Activate
+Range("A1:B3").Value = Evaluate("{""Low"",""a1"";""Mid"",""b1"";""High"",""c1""}")
+Application.AddCustomList Range("A1:B3")
+Dim list: list = Application.GetCustomListContents(5)
+r = Application.CustomListCount & "/" & list(3) & "/" & list(1)
+
+# custom_list_twice | 1004
+Application.AddCustomList Array("p", "q")
+On Error Resume Next
+Application.AddCustomList Array("P", "q")
+r = Err.Number
+
+# custom_list_built_in_stays | 1004/4
+On Error Resume Next
+Application.DeleteCustomList 1
+r = Err.Number & "/" & Application.CustomListCount
+
+# sort_by_own_list | Low,Mid,High
+Application.AddCustomList Array("Low", "Mid", "High")
+Worksheets("Spare").Activate
+Range("A1").Value = "High": Range("A2").Value = "Low": Range("A3").Value = "Mid"
+Range("A1:A3").Sort Key1:=Range("A1"), Header:=xlNo, OrderCustom:=Application.CustomListCount + 1
+r = Range("A1").Value & "," & Range("A2").Value & "," & Range("A3").Value
+
+# folders | XLSTART/Templates\/AddIns\/LIBRARY/
+r = Mid(Application.StartupPath, InStrRev(Application.StartupPath, "\") + 1) & "/" & Right(Application.TemplatesPath, 10) & "/" & Right(Application.UserLibraryPath, 7) & "/" & Right(Application.LibraryPath, 7) & "/" & Application.NetworkTemplatesPath
+
+# error_checking | True/False/False/True
+With Application.ErrorCheckingOptions
+ r = .NumberAsText & "/" & .EmptyCellReferences
+ .NumberAsText = False
+End With
+r = r & "/" & Application.ErrorCheckingOptions.NumberAsText & "/" & (Application.ErrorCheckingOptions.Parent Is Application)
+
+# auto_recover_and_rtd | True/10/2000/500
+r = Application.AutoRecover.Enabled & "/" & Application.AutoRecover.Time & "/" & Application.RTD.ThrottleInterval
+Application.RTD.ThrottleInterval = 500
+Application.RTD.RefreshData
+r = r & "/" & Application.RTD.ThrottleInterval
+
+# languages | 1033/1033/True
+r = Application.LanguageSettings.LanguageID(msoLanguageIDUI) & "/" & Application.LanguageSettings.LanguageID(msoLanguageIDInstall) & "/" & Application.LanguageSettings.LanguagePreferredForEditing(msoLanguageIDEnglishUS)
+
+# waiting_for_queries | 7
+Range("A1").Formula = "=3+4"
+Application.CalculateUntilAsyncQueriesDone
+Application.CheckAbort
+r = Range("A1").Value
+
+# fixed_decimal | False/2/-5003
+Application.FixedDecimal = False
+r = Application.FixedDecimal & "/" & Application.FixedDecimalPlaces & "/" & Application.DefaultSheetDirection
+
+# name_comment | /What it costs/=Data!$A$1/3
+Dim n As Name
+Set n = ActiveWorkbook.Names.Add("Price", "=Data!$A$1")
+r = n.Comment
+n.Comment = "What it costs"
+r = r & "/" & ActiveWorkbook.Names("Price").Comment & "/" & n.RefersTo & "/" & n.MacroType
+
+# name_comment_removed | True
+Dim n As Name
+Set n = ActiveWorkbook.Names.Add("Price", "=Data!$A$1")
+n.Comment = "x": n.Comment = ""
+r = (n.Comment = "")
+
+# workbook_facts | False/False/False/False/False
+With ActiveWorkbook
+ r = .HasPassword & "/" & .AutoSaveOn & "/" & .Final & "/" & .MultiUserEditing & "/" & .ForceFullCalculation
+End With
+
+# auto_macros_without_any | done
+ActiveWorkbook.RunAutoMacros xlAutoOpen
+ActiveWorkbook.RunAutoMacros xlAutoClose
+r = "done"
+
+# no_circular_reference | True
+r = (Worksheets("Data").CircularReference Is Nothing)
+
+# circular_reference | $B$1
+Worksheets("Spare").Range("B1").Formula = "=B2+1"
+Worksheets("Spare").Range("B2").Formula = "=B1+1"
+r = Worksheets("Spare").CircularReference.Address
+
+# list_header_rows | 1/0
+Seed
+r = Range("A1:E6").ListHeaderRows & "/" & Range("A2:A2").Offset(20).ListHeaderRows
+
+# flash_fill | c,d
+Worksheets("Spare").Activate
+Range("A1").Value = "a 1": Range("A2").Value = "b 2": Range("A3").Value = "c 3": Range("A4").Value = "d 4"
+Range("B1").Value = "a": Range("B2").Value = "b"
+Range("B1:B4").FlashFill
+r = Range("B3").Value & "," & Range("B4").Value
+
+# page_break_of_a_row | -4142/-4135/1/-4142/0
+Worksheets("Spare").Activate
+Range("A1:A20").Value = 1
+r = Rows(5).PageBreak
+Rows(5).PageBreak = xlPageBreakManual
+r = r & "/" & Rows(5).PageBreak & "/" & ActiveSheet.HPageBreaks.Count
+Rows(5).PageBreak = xlPageBreakNone
+r = r & "/" & Rows(5).PageBreak & "/" & ActiveSheet.HPageBreaks.Count
+
+# page_break_of_a_column | -4135/1/0
+Worksheets("Spare").Activate
+Range("A1:H1").Value = 1
+Columns("C").PageBreak = xlPageBreakManual
+r = Columns(3).PageBreak & "/" & ActiveSheet.VPageBreaks.Count & "/" & ActiveSheet.HPageBreaks.Count
+
+# one_pane | 1/1/4/4/True
+With ActiveWindow
+ r = .Panes.Count & "/" & .ActivePane.Index
+ .ActivePane.ScrollRow = 4
+ r = r & "/" & .ScrollRow & "/" & .Panes(1).ScrollRow & "/" & (.ActivePane.Parent.Caption = .Caption)
+End With
+
+# frozen_panes | 4/4/2
+With ActiveWindow
+ .SplitRow = 1: .SplitColumn = 1: .FreezePanes = True
+ r = .Panes.Count & "/" & .ActivePane.Index
+ .FreezePanes = False
+ .SplitRow = 1: .SplitColumn = 0: .FreezePanes = True
+ r = r & "/" & .Panes.Count
+End With
+
+# sheet_view | True/False/Data
+Worksheets("Data").Activate
+r = ActiveWindow.ActiveSheetView.DisplayGridlines
+ActiveWindow.ActiveSheetView.DisplayGridlines = False
+r = r & "/" & ActiveWindow.DisplayGridlines & "/" & ActiveWindow.ActiveSheetView.Sheet.Name
+
+# activate_next | 2/1
+Dim w As Window
+Set w = ActiveWindow.NewWindow
+r = ActiveWindow.WindowNumber
+ActiveWindow.ActivateNext
+r = r & "/" & ActiveWindow.WindowNumber
+
+# window_without_chart | True
+r = (ActiveWindow.ActiveChart Is Nothing)
+
+# table_without_query | 1004
+Seed
+Dim t As ListObject
+Set t = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes)
+On Error Resume Next
+Dim q: Set q = t.QueryTable
+r = Err.Number

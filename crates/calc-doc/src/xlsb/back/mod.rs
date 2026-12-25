@@ -73,7 +73,7 @@ impl Node {
                     if !done.children.is_empty() {
                         done.text.clear();
                     } else if FORMULAS.contains(&done.name.as_str()) {
-                        done.text = formulas::deleted_alone(done.text);
+                        done.text = formulas::written_in(&done.text);
                     }
                     match open.last_mut() {
                         Some(parent) => parent.children.push(done),
@@ -544,7 +544,7 @@ fn formula_texts(part: &[u8]) -> Written<std::collections::BTreeSet<String>> {
         match event {
             XmlEvent::Start(element) => open = FORMULAS.contains(&&*element.name.local).then(String::new),
             XmlEvent::Text(text) => open.iter_mut().for_each(|held: &mut String| held.push_str(&text)),
-            XmlEvent::End(_) => out.extend(open.take().filter(|text| !text.is_empty()).map(formulas::deleted_alone)),
+            XmlEvent::End(_) => out.extend(open.take().filter(|text| !text.is_empty()).map(|text| formulas::written_in(&text))),
         }
     }
     Ok(out)

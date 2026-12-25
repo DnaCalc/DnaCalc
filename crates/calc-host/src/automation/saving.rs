@@ -199,7 +199,11 @@ fn save(runtime: &HostRuntime, files: &dyn WorkbookFiles, session: &mut HostSess
         runtime.calculate_beside(id, &crate::SkinIntent::Recalculate, None);
     }
     if let Err(why) = outcome {
-        if !matches!(why, crate::SaveFailed::Cancelled) && how != "SaveCopyAs" {
+        // A handler that cancels a save leaves the macro without an error (Excel 16.0.20729, EventQuestions).
+        if matches!(why, crate::SaveFailed::Cancelled) {
+            return Ok(AutoValue::Empty);
+        }
+        if how != "SaveCopyAs" {
             session.notify_after_save(false);
         }
         return Err(AutoError::excel(1004, format!("Workbook.{how}: {why}")));
