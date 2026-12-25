@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::MacroSecurity;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AddinKind {
     /// Native code: a `.xll`, or a shared library where the program runs on Linux.
@@ -109,6 +111,19 @@ pub struct AddinSummary {
     /// and for a kind that runs the same everywhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub windows_compatibility: Option<bool>,
+    /// Its macro security (new in 1.79), or `None` where the program keeps no choice for one add-in: on pages, and while
+    /// the level is pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security: Option<AddinSecurity>,
+}
+
+/// The person's own macro security for one add-in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddinSecurity {
+    /// What they chose, or `None` for the default.
+    pub own: Option<MacroSecurity>,
+    /// What they can choose.
+    pub levels: Vec<MacroSecurity>,
 }
 
 /// How a kind of add-in is added to the list.
@@ -166,4 +181,7 @@ pub enum AddinCommand {
     /// Turn Windows compatibility on or off for an add-in that is not loaded (new in 1.77): the program then loads one
     /// that was made for Windows as well as it can.
     WindowsCompatibility { id: String, on: bool },
+    /// The person's own macro security for an add-in that is not loaded, one of [`AddinSecurity::levels`], or `None` for
+    /// the default (new in 1.79).
+    MacroSecurity { id: String, level: Option<MacroSecurity> },
 }

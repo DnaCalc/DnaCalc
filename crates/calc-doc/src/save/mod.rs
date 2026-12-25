@@ -45,7 +45,7 @@ pub(crate) mod page_setup;
 pub(crate) mod tab_color;
 mod panes;
 mod protection;
-mod parts;
+pub(crate) mod parts;
 mod reader;
 mod relocate;
 pub(crate) mod review;
@@ -538,8 +538,10 @@ pub enum SaveRefusal {
     },
     /// XLSB output needs the validated original binary package (dc-snz.14).
     BinarySourceRequired,
-    /// The XML authoring route found part rewrites, for which no binary writer exists yet.
+    /// A binary save would have to write something that it does not know how to write.
     BinaryChangesNotModelled {
+        /// What it is, with the part it is in.
+        detail: String,
         /// Work package responsible for binary workbook authoring.
         owner: &'static str,
     },
@@ -732,9 +734,9 @@ impl fmt::Display for SaveRefusal {
             Self::BinarySourceRequired => {
                 f.write_str("XLSB output requires an original XLSB package (dc-snz.14)")
             }
-            Self::BinaryChangesNotModelled { owner } => write!(
+            Self::BinaryChangesNotModelled { detail, owner } => write!(
                 f,
-                "XLSB output for a snapshot requiring part rewrites is not modelled ({owner})"
+                "This change can't be saved in an .xlsb file yet: {detail} ({owner}). Save as .xlsx or .xlsm to keep it."
             ),
             Self::ForeignModel => f.write_str("the model is not a revision of the loaded workbook"),
             Self::Part { part, error } => write!(f, "the part {part:?} could not be read: {error}"),
@@ -1438,6 +1440,36 @@ fn binary_changes(
     Some((parts, written, left, formulas_removed))
 }
 
+/// The parts of a binary save written back from the SpreadsheetML ones that `changes` holds, or what in them the
+/// writer does not write ([`crate::xlsb::back`]).
+fn binary_parts(
+    original: &Package,
+    converted: &Package,
+    edit: &Edited,
+    changes: &author::Changes,
+) -> Result<crate::xlsb::back::Parts, String> {
+    if edit.structural.as_ref().is_some_and(|structural| !structural.edits.is_empty()) {
+        return Err("inserted or deleted rows or columns".to_owned());
+    }
+    let plan = crate::xlsb::back::Plan {
+        rewritten: &changes.rewritten,
+        added: &changes.added,
+        removed: &changes.removed,
+        content_types: changes.content_types.as_deref(),
+    };
+    crate::xlsb::back::rewrite(original, converted, &plan, &|part, write| {
+        let Some(sheet) = edit.sheets.iter().find(|sheet| sheet.part().name() == part) else { return };
+        let formula = |(row, column): (u32, u32)| {
+            let at = CellKey::new(sheet.id(), row + 1, column + 1).ok()?;
+            let Some(CellInput::Formula(formula)) = edit.model.cell(at) else { return None };
+            let definitions = edit.model.definitions();
+            let form = file_form::held_file_form(formula, definitions.names(), &definitions.external_file_names()).ok()?;
+            String::from_utf16(&form.text).ok()
+        };
+        write(&crate::xlsb::back::Source { back: &Some, moved: false, formula: &formula });
+    })
+}
+
 /// A worksheet part's binary index (MS-XLSB's Binary Index part: where the rows of the sheet
 /// part lie, offsets a rewritten part no longer keeps). It only speeds up reading (the converter
 /// reads none of it).
@@ -1496,7 +1528,10 @@ fn protect_binary(
         let name = sheet
             .filter(|sheet| sheet.preserved_kind().is_none() && !sheet.is_macro_sheet())
             .and_then(|sheet| sheet.part().name().strip_suffix(".xml"))
-            .ok_or(SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" })?;
+            .ok_or_else(|| SaveRefusal::BinaryChangesNotModelled {
+                detail: "protection of a sheet of another kind".to_owned(),
+                owner: "dc-snz.14",
+            })?;
         let own = views.protections.get(&id).map(Option::as_ref);
         let ranges = views.edit_ranges.get(&id).map(Vec::as_slice);
         rewrite(format!("{name}.bin"), &|part| protection::rewrite_sheet(part, own, ranges))?;
@@ -1654,16 +1689,31 @@ pub fn prepare_save(
             let original = converted
                 .original_binary()
                 .ok_or(SaveRefusal::BinarySourceRequired)?;
-            let refusal = || SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" };
+            let refusal = |detail: String| SaveRefusal::BinaryChangesNotModelled { detail, owner: "dc-snz.14" };
             if snapshot.edit.as_ref().is_some_and(|edit| !edit.active_x.places.is_empty()) {
-                return Err(refusal());
+                return Err(refusal("a control that moved".to_owned()));
             }
             let mut formulas_removed = false;
             if changes.touches_parts() {
-                let (parts, written, left, removed) =
-                    snapshot.edit.as_ref().and_then(|edit| binary_changes(original, edit, !alone)).ok_or_else(refusal)?;
-                beside.rewritten.extend(parts);
-                (beside.values_written, beside.values_left_to_excel, formulas_removed) = (written, left, removed);
+                let edit = snapshot.edit.as_ref().ok_or_else(|| refusal("a changed part".to_owned()))?;
+                if let Some((parts, written, left, removed)) = binary_changes(original, edit, !alone) {
+                    beside.rewritten.extend(parts);
+                    (beside.values_written, beside.values_left_to_excel, formulas_removed) = (written, left, removed);
+                } else {
+                    let parts = binary_parts(original, converted, edit, &changes).map_err(refusal)?;
+                    beside = author::Changes {
+                        rewritten: parts.rewritten,
+                        added: parts.added,
+                        removed: parts.removed,
+                        content_types: parts.content_types,
+                        values_written: changes.values_written,
+                        values_left_to_excel: changes.values_left_to_excel,
+                        ..author::Changes::default()
+                    };
+                    describe(original, workbook_part_named(original)?, policy, &mut beside)?;
+                    // The order of calculation speeds Excel up only: Excel makes it anew.
+                    formulas_removed = true;
+                }
             }
             changes = beside;
             let workbook = workbook_part_named(original)?;
@@ -1678,7 +1728,7 @@ pub fn prepare_save(
                 // A formula cell gone, the calculation chain goes, as an XML save drops it.
                 .chain(formulas_removed.then_some((workbook, author::CALC_CHAIN)))
                 .try_for_each(|(source, kind)| drop_related_part(original, source, kind, &mut changes))
-                .ok_or_else(refusal)?;
+                .ok_or_else(|| refusal("a part's relationships".to_owned()))?;
             original
         }
     };

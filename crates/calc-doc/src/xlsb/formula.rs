@@ -86,7 +86,7 @@ pub(crate) struct Context<'a> {
 
 /// Where a formula is evaluated: the 0-based cell relative tokens (PtgRefN, PtgAreaN) are offsets
 /// from.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Origin {
     pub(crate) row: u32,
     pub(crate) column: u32,
@@ -273,6 +273,28 @@ pub(crate) fn print(
     context: &Context<'_>,
     origin: Origin,
 ) -> Read<Result<String, Expanded>> {
+    print_marked(rgce, rgcb, context, origin, None)
+}
+
+/// Around the number of a reference in what [`print_marked`] gives.
+pub(crate) const MARKS: (char, char) = ('\u{E000}', '\u{E001}');
+
+/// As [`print`]. With `marks`, each cell or area address (also a deleted one) is written as its number between
+/// [`MARKS`], and `marks` takes where its token starts in `rgce`: a qualifier stays text.
+pub(crate) fn print_marked(
+    rgce: &[u8],
+    rgcb: &[u8],
+    context: &Context<'_>,
+    origin: Origin,
+    mut marks: Option<&mut Vec<usize>>,
+) -> Read<Result<String, Expanded>> {
+    let mut mark = |at: usize, text: String| match marks.as_deref_mut() {
+        Some(marks) => {
+            marks.push(at);
+            format!("{}{}{}", MARKS.0, marks.len() - 1, MARKS.1)
+        }
+        None => text,
+    };
     let mut cursor = Cursor::new(rgce);
     let mut extra = Cursor::new(rgcb);
     let layout = context.layout;
@@ -291,6 +313,7 @@ pub(crate) fn print(
             .ok_or_else(|| bad("a formula whose operators want more operands than it has"))
     };
     while cursor.remaining() > 0 {
+        let start = cursor.at;
         let ptg = cursor.u8("a token")?;
         let base = if ptg >= 0x20 {
             (ptg & 0x1F) | 0x20
@@ -570,7 +593,7 @@ pub(crate) fn print(
             }
             0x24 | 0x2C => {
                 let (row, column) = read_cell(&mut cursor, layout)?;
-                let cell = cell_text(row, column, base == 0x2C, origin, layout)?;
+                let cell = mark(start, cell_text(row, column, base == 0x2C, origin, layout)?);
                 let space = pending.take();
                 stack.push(Item {
                     text: format!("{space}{raw_name_prefix}{cell}"),
@@ -578,7 +601,7 @@ pub(crate) fn print(
             }
             0x25 | 0x2D => {
                 let (rows, columns) = read_area(&mut cursor, layout)?;
-                let area = area_text(rows, columns, base == 0x2D, origin, layout)?;
+                let area = mark(start, area_text(rows, columns, base == 0x2D, origin, layout)?);
                 let space = pending.take();
                 stack.push(Item {
                     text: format!("{space}{raw_name_prefix}{area}"),
@@ -608,14 +631,14 @@ pub(crate) fn print(
                 cursor.skip(if biff5 { 3 } else if biff8 { 4 } else { 6 }, "PtgRefErr")?;
                 let space = pending.take();
                 stack.push(Item {
-                    text: format!("{space}#REF!"),
+                    text: format!("{space}{}", mark(start, "#REF!".to_owned())),
                 });
             }
             0x2B => {
                 cursor.skip(if biff5 { 6 } else if biff8 { 8 } else { 12 }, "PtgAreaErr")?;
                 let space = pending.take();
                 stack.push(Item {
-                    text: format!("{space}#REF!"),
+                    text: format!("{space}{}", mark(start, "#REF!".to_owned())),
                 });
             }
             0x39 => {
@@ -660,6 +683,7 @@ pub(crate) fn print(
                 } else {
                     cell_text(row, column, false, origin, layout)?
                 };
+                let cell = mark(start, cell);
                 let space = pending.take();
                 stack.push(Item {
                     text: match prefix {
@@ -690,6 +714,7 @@ pub(crate) fn print(
                 } else {
                     area_text(rows, columns, false, origin, layout)?
                 };
+                let area = mark(start, area);
                 let space = pending.take();
                 stack.push(Item {
                     text: match prefix {

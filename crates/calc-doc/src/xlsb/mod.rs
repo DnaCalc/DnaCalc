@@ -21,7 +21,9 @@
 //! (its lengths and fill), so a data bar converts with SpreadsheetML 2006's.
 
 mod commands;
+pub(crate) mod back;
 mod encode;
+mod filter;
 pub(crate) mod formula;
 mod parameters;
 mod parts;
@@ -153,6 +155,22 @@ fn xml_content_type(kind: Kind, macros: bool) -> &'static str {
         }
         Kind::Dropped | Kind::Kept => unreachable!("not converted"),
     }
+}
+
+/// The content type of the binary part that a SpreadsheetML one becomes, `None` for a part that is the same in both.
+fn binary_content_type(content_type: &str) -> Option<(Kind, &'static str)> {
+    let kind = match content_type.rsplit_once('.')?.1 {
+        "worksheet+xml" => (Kind::Worksheet, "application/vnd.ms-excel.worksheet"),
+        "chartsheet+xml" => (Kind::ChartSheet, "application/vnd.ms-excel.chartsheet"),
+        "styles+xml" => (Kind::Styles, "application/vnd.ms-excel.styles"),
+        "sharedStrings+xml" => (Kind::SharedStrings, "application/vnd.ms-excel.sharedStrings"),
+        "table+xml" => (Kind::Table, "application/vnd.ms-excel.table"),
+        "externalLink+xml" => (Kind::ExternalLink, "application/vnd.ms-excel.externalLink"),
+        "comments+xml" => (Kind::Comments, "application/vnd.ms-excel.comments"),
+        "sheetMetadata+xml" => (Kind::Metadata, "application/vnd.ms-excel.sheetMetadata"),
+        _ => return None,
+    };
+    content_type.starts_with("application/vnd.openxmlformats-officedocument.spreadsheetml.").then_some(kind)
 }
 
 /// A part's name with `.bin` turned into `.xml`.

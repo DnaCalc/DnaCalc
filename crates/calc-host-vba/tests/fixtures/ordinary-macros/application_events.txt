@@ -1,0 +1,26 @@
+# ev_add | new:Book1 w-macros.xlsm -macros.xlsm +Book1 w+Book1
+Dim w As New Watcher, b As Workbook: Set w.App = Application: Set b = Workbooks.Add: Set w.App = Nothing: r = Trim(w.Heard): b.Close False
+# ev_switch | w-Book1 -Book1 +macros.xlsm w+macros.xlsm |w-macros.xlsm -macros.xlsm +Book1 w+Book1
+Dim w As New Watcher, a As Workbook, b As Workbook: Set a = ActiveWorkbook: Set b = Workbooks.Add: Set w.App = Application: a.Activate: r = w.Heard: w.Heard = "": b.Activate: r = r & "|" & Trim(w.Heard): Set w.App = Nothing: b.Close False
+# ev_close | closing:Book1 w-Book1 -Book1 +macros.xlsm w+macros.xlsm
+Dim w As New Watcher, b As Workbook: Set b = Workbooks.Add: Set w.App = Application: b.Close False: r = Trim(w.Heard)
+# ev_open | open:dna_open.xlsx w-macros.xlsm -macros.xlsm +dna_open.xlsx w+dna_open.xlsx
+Dim w As New Watcher, b As Workbook, p: p = ThisWorkbook.Path & "\dna_open.xlsx": Set b = Workbooks.Add: Application.DisplayAlerts = False: b.SaveAs p, 51: b.Close False: Set w.App = Application: Set b = Workbooks.Open(p): r = Trim(w.Heard): Set w.App = Nothing: b.Close False
+# ev_window_activate | w-Book1 -Book1 +macros.xlsm w+macros.xlsm
+Dim w As New Watcher, a As Workbook, b As Workbook: Set a = ActiveWorkbook: Set b = Workbooks.Add: Set w.App = Application: a.Windows(1).Activate: r = Trim(w.Heard): Set w.App = Nothing: b.Close False
+# ours_sheets | sheet:Sheet4 s-Data s+Sheet4 s-Sheet4 s+Data
+Dim w As New Watcher: Worksheets("Data").Activate: Set w.App = Application: Worksheets.Add: Worksheets("Data").Activate: r = Trim(w.Heard)
+# ours_change | change:$B$2:$C$3 calc:Data change:$A$1
+Dim w As New Watcher: Worksheets("Data").Activate: Range("D1").Formula = "=A1+1": Set w.App = Application: Range("B2:C3").Value = 4: Range("A1").Value = 5: r = Trim(w.Heard)
+# ours_other_book | change:$A$1 sheet:Sheet2 s-Sheet1 s+Sheet2
+Dim w As New Watcher, b As Workbook: Set b = Workbooks.Add: Set w.App = Application: b.Worksheets(1).Range("A1").Value = 5: b.Worksheets.Add: r = Trim(w.Heard): Set w.App = Nothing: b.Close False
+# ours_close_refused | 2/1
+Dim w As New Watcher, b As Workbook: Set b = Workbooks.Add: Set w.App = Application: w.Refuse = True: b.Close False: r = Workbooks.Count: w.Refuse = False: b.Close False: r = r & "/" & Workbooks.Count
+# ours_save | saving:Book1 False saved:True
+Dim w As New Watcher, b As Workbook: Set b = Workbooks.Add: Set w.App = Application: b.SaveAs ThisWorkbook.Path & "\sv.xlsx", 51: r = Trim(w.Heard): Set w.App = Nothing: b.Close False
+# ours_switched_off | 
+Dim w As New Watcher, b As Workbook: Set w.App = Application: Application.EnableEvents = False: Set b = Workbooks.Add: b.Worksheets(1).Range("A1").Value = 5: b.Close False: Application.EnableEvents = True: r = w.Heard
+# ours_calculated | end |calc:Data end |calc:Data end |calc:Data end
+Dim w As New Watcher: Range("D1").Formula = "=A1+1": Set w.App = Application: w.Ends = True: Application.Calculate: r = w.Heard: w.Heard = "": Application.CalculateFull: r = r & "|" & w.Heard: w.Heard = "": ActiveSheet.Calculate: r = r & "|" & w.Heard: w.Heard = "": Range("D1").Calculate: r = r & "|" & Trim(w.Heard): Set w.App = Nothing
+# ours_printed | printing:B
+Dim w As New Watcher: Range("A1").Value = 1: Set w.App = Application: ActiveSheet.PrintOut PrintToFile:=True, PrToFileName:=ThisWorkbook.Path & "\dna_print.prn": r = Trim(Replace(w.Heard, ActiveWorkbook.Name, "B")): Set w.App = Nothing

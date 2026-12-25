@@ -89,7 +89,11 @@ pub enum DocumentEvent {
         window: u32,
         /// True for the incoming window, false for the outgoing window.
         active: bool,
+        /// As in [`DocumentEvent::WorkbookActivation`].
+        told: bool,
     },
+    /// The workbook was made new and not opened from a file.
+    NewWorkbook,
     /// The application's active workbook changed: this one was left, or is the active one now.
     WorkbookActivation {
         /// True for the incoming workbook, false for the outgoing one.
@@ -128,6 +132,10 @@ pub trait WorkbookEventHandler {
         _sheet: SheetId,
         _target: &[GridArea],
     ) -> Result<(), String> {
+        Ok(())
+    }
+    /// Tell the project's own listeners to the application that a calculation ended.
+    fn after_calculate(&self, _session: &mut HostSession) -> Result<(), String> {
         Ok(())
     }
     /// Handle a document event; return true to cancel its default action when supported.
@@ -511,6 +519,16 @@ impl HostSession {
         }
     }
 
+    /// The workbook was made new, from a template or without one. Its own project hears Open, and the application's
+    /// listeners NewWorkbook.
+    pub fn notify_new_workbook(&mut self) {
+        self.workbook_events.observer_open_delivered = true;
+        if self.workbook_events.owner.is_some() {
+            self.notify_workbook_open();
+        }
+        self.notify_document_event(DocumentEvent::NewWorkbook);
+    }
+
     /// Deliver `notice`, or queue it behind one of the same host call that waits.
     fn notify(&mut self, notice: Notice) {
         if self.workbook_events.holding {
@@ -583,9 +601,9 @@ impl HostSession {
                 Notice::Selection { sheet, target } => owner.selection_changed(self, *sheet, target),
                 Notice::Calculate { sheet } => owner.worksheet_calculate(self, *sheet),
                 Notice::Document(event) => owner.document_event(self, event).map(|cancelled| cancel = cancelled),
-                Notice::AfterCalculate => Ok(()),
+                Notice::AfterCalculate => owner.after_calculate(self),
             };
-            if !matches!(notice, Notice::AfterCalculate) && owner.paused() {
+            if owner.paused() {
                 if let Notice::Change { active, .. } = &mut notice {
                     let change = std::mem::replace(&mut self.workbook_events.active_change, enclosing);
                     *active = change.expect("the change being told");
@@ -1105,18 +1123,18 @@ impl HostSession {
     /// Notify the outgoing window and then the incoming one, after activation is visible.
     pub(crate) fn notify_window_switch(&mut self, previous: u32, current: u32) {
         if previous != current {
-            self.notify_document_event(DocumentEvent::WindowActivation { window: previous, active: false });
-            self.notify_document_event(DocumentEvent::WindowActivation { window: current, active: true });
+            self.notify_document_event(DocumentEvent::WindowActivation { window: previous, active: false, told: false });
+            self.notify_document_event(DocumentEvent::WindowActivation { window: current, active: true, told: false });
         }
     }
     /// This workbook became the application's active one, or was it until now: its window's event and its own.
     /// `told` as in [`DocumentEvent::WorkbookActivation`].
     pub(crate) fn notify_workbook_switch(&mut self, window: u32, active: bool, told: bool) {
-        let window = (!told).then_some(DocumentEvent::WindowActivation { window, active });
+        let window = DocumentEvent::WindowActivation { window, active, told };
         let workbook = DocumentEvent::WorkbookActivation { active, told };
         // In: the workbook, then its window. Out: the window, then its workbook.
-        let events = if active { [Some(workbook), window] } else { [window, Some(workbook)] };
-        for event in events.into_iter().flatten() {
+        let events = if active { [workbook, window] } else { [window, workbook] };
+        for event in events {
             self.notify_document_event(event);
         }
     }
