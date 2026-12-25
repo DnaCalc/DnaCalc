@@ -98,7 +98,7 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
         read.shapes.extend(ole);
         read.shapes.extend(active_x);
         read.controls = controls;
-        apply_vml_controls(package, sheet_part, &mut read.controls);
+        finish_controls(package, sheet_part, &mut read.controls);
         return read;
     };
     let mut read = match read_drawing(package, &drawing) {
@@ -157,40 +157,51 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
             control
         })
         .collect();
-    apply_vml_controls(package, sheet_part, &mut read.controls);
+    finish_controls(package, sheet_part, &mut read.controls);
     read
 }
 
-/// Read the Forms control's visibility and fallback caption from its legacy drawing shape.
-fn apply_vml_controls(package: &Package, sheet_part: &str, controls: &mut [FormControl]) {
-    if controls.is_empty() {
-        return;
-    }
-    let mut shapes = vml_controls(package, sheet_part);
-    for control in controls {
-        if let Some((caption, hidden)) = shapes.remove(&control.id) {
-            control.hidden = hidden;
+/// Complete the Forms controls of the worksheet's `controls` from the sheet's legacy drawing: visibility, a caption the
+/// drawing did not give, and the controls that stand only there. Excel 2007 and XlsxWriter write a Forms control only in
+/// the legacy drawing (dc-wgh7b).
+fn finish_controls(package: &Package, sheet_part: &str, controls: &mut Vec<FormControl>) {
+    let stated = controls.len();
+    for shape in vml_controls(package, sheet_part) {
+        if let Some(control) = controls[..stated].iter_mut().find(|control| control.id == shape.id) {
+            control.hidden = shape.hidden;
             if control.caption.is_none() {
-                control.caption = caption;
+                control.caption = shape.caption;
             }
+        } else if let Some(control) = shape.form {
+            controls.push(control);
         }
     }
 }
 
-/// The controls in the sheet's legacy drawing: the caption of each, and whether it is hidden.
-fn vml_controls(package: &Package, sheet_part: &str) -> std::collections::BTreeMap<u32, (Option<String>, bool)> {
+/// A control in a sheet's legacy drawing.
+struct VmlControl {
+    id: u32,
+    caption: Option<String>,
+    hidden: bool,
+    /// The whole control, when it is a Forms control.
+    form: Option<FormControl>,
+}
+
+/// The controls in the sheet's legacy drawing, in its order.
+fn vml_controls(package: &Package, sheet_part: &str) -> Vec<VmlControl> {
     fn text(node: &Node, out: &mut String) {
         out.push_str(&node.text);
         for child in &node.children {
             text(child, out);
         }
     }
-    fn walk(node: &Node, shapes: &mut std::collections::BTreeMap<u32, (Option<String>, bool)>) {
+    fn walk(node: &Node, shapes: &mut Vec<VmlControl>) {
         if node.local == "shape"
             && let Some(id) = node.attribute("o:spid").or_else(|| node.attribute("id"))
                 .and_then(|id| id.strip_prefix("_x0000_s"))
                 .and_then(|id| id.parse().ok())
-            && node.child("ClientData").is_some_and(|data| data.attribute("ObjectType") != Some("Note"))
+            && let Some(data) = node.child("ClientData")
+            && data.attribute("ObjectType") != Some("Note")
         {
             let caption = node.child("textbox").and_then(|textbox| {
                 let mut caption = String::new();
@@ -202,7 +213,8 @@ fn vml_controls(package: &Package, sheet_part: &str) -> std::collections::BTreeM
                     key.trim().eq_ignore_ascii_case("visibility") && value.trim().eq_ignore_ascii_case("hidden")
                 })
             });
-            shapes.insert(id, (caption, hidden));
+            let form = vml_form_control(node, data, id, caption.as_deref(), hidden);
+            shapes.push(VmlControl { id, caption, hidden, form });
         }
         for child in &node.children {
             walk(child, shapes);
@@ -211,12 +223,75 @@ fn vml_controls(package: &Package, sheet_part: &str) -> std::collections::BTreeM
     let Some(part) = package.relationships_of(Some(sheet_part)).and_then(|r| {
         r.items().iter().find(|i| i.kind.ends_with("/vmlDrawing") && i.mode == crate::opc::TargetMode::Internal).and_then(|i| i.resolved.clone())
     }) else {
-        return Default::default();
+        return Vec::new();
     };
-    let Some(root) = part_tree(package, &part) else { return Default::default() };
-    let mut shapes = std::collections::BTreeMap::new();
+    let Some(root) = part_tree(package, &part) else { return Vec::new() };
+    let mut shapes = Vec::new();
     walk(&root, &mut shapes);
     shapes
+}
+
+/// The Forms control that a legacy drawing's `shape` with the client data `data` states; `None` for any other object.
+fn vml_form_control(shape: &Node, data: &Node, id: u32, caption: Option<&str>, hidden: bool) -> Option<FormControl> {
+    let kind = match data.attribute("ObjectType")? {
+        "Checkbox" => "CheckBox",
+        kind @ ("Button" | "Radio" | "List" | "Drop" | "Scroll" | "Spin" | "GBox" | "Label") => kind,
+        _ => return None,
+    };
+    let text = |name: &str| data.child(name).map(|n| n.text.trim()).filter(|text| !text.is_empty()).map(str::to_owned);
+    let number = |name: &str| text(name).and_then(|text| text.parse::<i64>().ok());
+    // An empty element is true.
+    let flag = |name: &str| data.child(name).is_some_and(|n| !matches!(n.text.trim().to_ascii_lowercase().as_str(), "false" | "f" | "0"));
+    // Left column, offset, top row, offset, right column, offset, bottom row, offset; the offsets in pixels.
+    let anchor = text("Anchor")?.split(',').map(|part| part.trim().parse::<u32>().ok()).collect::<Option<Vec<_>>>()?;
+    let [left, left_offset, top, top_offset, right, right_offset, bottom, bottom_offset] = anchor[..] else { return None };
+    let point = |column, x, row, y| DrawingPoint { column, column_offset: i64::from(x) * 9525, row, row_offset: i64::from(y) * 9525 };
+    // Excel names the shape in `id` when `o:spid` holds the identifier, and otherwise calls it by its kind and number.
+    let name = shape
+        .attribute("o:spid")
+        .and(shape.attribute("id"))
+        .map(|name| String::from_utf16_lossy(&super::strings::decode(name)))
+        .unwrap_or_else(|| {
+            let kind = match kind {
+                "CheckBox" => "Check Box",
+                "Radio" => "Option Button",
+                "List" => "List Box",
+                "Drop" => "Drop Down",
+                "Scroll" => "Scroll Bar",
+                "Spin" => "Spinner",
+                "GBox" => "Group Box",
+                kind => kind,
+            };
+            format!("{kind} {}", id % 1024)
+        });
+    // The caption's line ends and indents belong to the markup.
+    let caption = caption.map(|caption| caption.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|caption| !caption.is_empty());
+    Some(FormControl {
+        id,
+        name,
+        anchor: ChartAnchor::TwoCell { from: point(left, left_offset, top, top_offset), to: point(right, right_offset, bottom, bottom_offset) },
+        kind: kind.to_owned(),
+        caption: caption.filter(|_| matches!(kind, "Button" | "CheckBox" | "Radio" | "GBox" | "Label")),
+        hidden,
+        checked: match text("Checked").as_deref() {
+            Some("1") => Some("Checked".into()),
+            Some("2") => Some("Mixed".into()),
+            _ => None,
+        },
+        link: text("FmlaLink"),
+        range: text("FmlaRange"),
+        value: number("Val"),
+        min: number("Min"),
+        max: number("Max"),
+        increment: number("Inc"),
+        page: number("Page"),
+        selected: number("Sel"),
+        drop_lines: number("DropLines"),
+        horizontal: flag("Horiz"),
+        flat: flag("NoThreeD") || flag("NoThreeD2"),
+        macro_name: text("FmlaMacro"),
+        prints: data.child("PrintObject").is_none() || flag("PrintObject"),
+    })
 }
 
 /// The first element of the part `part` as a tree.
@@ -276,7 +351,7 @@ fn sheet_objects(package: &Package, sheet_part: &str) -> (Vec<Shape>, Vec<FormCo
     if !active_x.is_empty() {
         let shapes = vml_controls(package, sheet_part);
         for shape in &mut active_x {
-            shape.hidden = shapes.get(&shape.id).is_some_and(|(_, hidden)| *hidden);
+            shape.hidden = shapes.iter().any(|own| own.id == shape.id && own.hidden);
         }
     }
     (objects.map_or_else(Vec::new, |o| ole_objects(package, relationships, &o)), form, active_x)
@@ -364,7 +439,7 @@ pub(super) fn active_x_controls(package: &Package, sheet_part: &str) -> Vec<supe
         });
         Some(super::SheetActiveXControl {
             id,
-            hidden: shapes.get(&id).is_some_and(|(_, hidden)| *hidden),
+            hidden: shapes.iter().any(|own| own.id == id && own.hidden),
             name: name.to_owned(),
             class_id,
             data,

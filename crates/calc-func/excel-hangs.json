@@ -244,6 +244,18 @@
      },
      "note": "one core busy, no message box, and the window did not respond",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it. Typed twice, with the cells read from a workbook that a program wrote",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -445,6 +457,18 @@
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it. The cells come from a workbook that a program wrote",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -571,6 +595,18 @@
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -652,6 +688,18 @@
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -690,6 +738,18 @@
       "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
      "outcome": "no-answer"
     }
    ],
@@ -997,6 +1057,18 @@
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
+     "outcome": "no-answer"
     }
    ],
    "status": "repeated",
@@ -1043,6 +1115,17 @@
       "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
+     "outcome": "not-calculated"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "Excel shows a message at once: \"Excel ran out of resources while attempting to calculate one or more formulas. As a result, these formulas cannot be evaluated.\" A message came in 4 of 4 runs; its text was read in one",
      "outcome": "not-calculated"
     }
    ],
@@ -1131,6 +1214,18 @@
       "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
       "system": "Microsoft Windows 11 Pro 10.0.26300"
      },
+     "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "limit_seconds": 60,
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "one core busy and no message; Esc did not stop it",
      "outcome": "no-answer"
     }
    ],
@@ -1304,6 +1399,18 @@
      "limit_seconds": 5,
      "note": "the update of Excel is not on record; SEQUENCE and EXPAND from 100 million to 17 billion cells",
      "outcome": "no-answer"
+    },
+    {
+     "date": "2026-12-25",
+     "excel": "16.0.20729.20116",
+     "how": "typing it into a plain Excel, in safe mode without add-ins",
+     "machine": {
+      "processor": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "system": "Microsoft Windows 11 Pro 10.0.26300"
+     },
+     "note": "the array was there when the sheet was read, less than a minute after Enter; the time was not measured. Excel was at 4.9 GB of memory after 6 seconds. The first cell shows 1",
+     "outcome": "answered",
+     "value": "0x3ff0000000000000"
     }
    ],
    "status": "repeated",

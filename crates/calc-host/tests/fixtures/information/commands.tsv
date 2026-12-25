@@ -1,0 +1,279 @@
+Play:51 Selection	95											sref R2C2:R2C2
+Play:52 ActiveCell	94											sref R2C2:R2C2
+Play:53 GetDocument 14	188	14										3
+Play:54 GetDocument 15	188	15										FALSE
+Play:55 GetDocument 16	188	16										100
+Play:56 GetDocument 17	188	17										0.001
+Play:57 GetDocument 19	188	19										FALSE
+Play:58 GetDocument 20	188	20										FALSE
+Play:59 GetDocument 33	188	33										FALSE
+Play:60 GetDocument 43	188	43										TRUE
+Play:61 OptionsCalculation 3	33086	3										TRUE
+Play:62 GetDocument 14	188	14										3
+Play:63 OptionsCalculation 1	33086	1										TRUE
+Play:64 GetDocument 14	188	14										1
+Play:65 OptionsCalculation 2	33086	2										TRUE
+Play:66 GetDocument 14	188	14										2
+Play:67 OptionsCalculation 0	33086	0										TRUE
+Play:68 GetDocument 14	188	14										2
+Play:69 OptionsCalculation 4	33086	4										TRUE
+Play:70 GetDocument 14	188	14										3
+Play:71 OptionsCalculation 	33086											TRUE
+Play:72 GetDocument 14	188	14										3
+Play:73 OptionsCalculation 3.9	33086	3.9										TRUE
+Play:74 GetDocument 14	188	14										3
+Play:75 OptionsCalculation TRUE	33086	TRUE										TRUE
+Play:76 GetDocument 14	188	14										1
+Play:77 OptionsCalculation 1 TRUE 7 0.5	33086	1	TRUE	7	0.5							TRUE
+Play:78 GetDocument 14	188	14										1
+Play:79 GetDocument 15	188	15										TRUE
+Play:80 GetDocument 16	188	16										7
+Play:81 GetDocument 17	188	17										0.5
+Play:82 GetDocument 19	188	19										FALSE
+Play:83 GetDocument 20	188	20										FALSE
+Play:84 GetDocument 33	188	33										FALSE
+Play:85 GetDocument 43	188	43										TRUE
+Play:86 OptionsCalculation 1 FALSE 100 0.001	33086	1	FALSE	100	0.001							TRUE
+Play:87 GetDocument 14	188	14										1
+Play:88 GetDocument 15	188	15										FALSE
+Play:89 GetDocument 16	188	16										100
+Play:90 GetDocument 17	188	17										0.001
+Play:91 GetDocument 19	188	19										FALSE
+Play:92 GetDocument 20	188	20										FALSE
+Play:93 GetDocument 33	188	33										FALSE
+Play:94 GetDocument 43	188	43										TRUE
+Play:99 CalculateNow	32799											TRUE
+Play:100 CalculateNow 1	32799	1										status 4 #VALUE!
+Play:101 FormulaGoto [play.xlsx]Play!R3C3	32831	[play.xlsx]Play!R3C3										TRUE
+Play:102 Selection	95											sref R3C3:R3C3
+Play:103 ActiveCell	94											sref R3C3:R3C3
+Play:104 GetWindow 1	187	1										"[play.xlsx]Play"
+Play:105 FormulaGoto [play.xlsx]Play!R3C3:R5C4	32831	[play.xlsx]Play!R3C3:R5C4										TRUE
+Play:106 Selection	95											sref R3C3:R5C4
+Play:107 ActiveCell	94											sref R3C3:R3C3
+Play:108 GetWindow 1	187	1										"[play.xlsx]Play"
+Play:109 FormulaGoto [play.xlsx]Other!R2C2	32831	[play.xlsx]Other!R2C2										TRUE
+Play:110 Selection	95											ref "[play.xlsx]Other" R2C2:R2C2
+Play:111 ActiveCell	94											ref "[play.xlsx]Other" R2C2:R2C2
+Play:112 GetWindow 1	187	1										"[play.xlsx]Other"
+Play:113 FormulaGoto "R4C2"	32831	"R4C2"										TRUE
+Play:114 Selection	95											ref "[play.xlsx]Other" R4C2:R4C2
+Play:115 ActiveCell	94											ref "[play.xlsx]Other" R4C2:R4C2
+Play:116 GetWindow 1	187	1										"[play.xlsx]Other"
+Play:117 FormulaGoto "Other!R1C1"	32831	"Other!R1C1"										TRUE
+Play:118 Selection	95											ref "[play.xlsx]Other" R1C1:R1C1
+Play:119 ActiveCell	94											ref "[play.xlsx]Other" R1C1:R1C1
+Play:120 GetWindow 1	187	1										"[play.xlsx]Other"
+Play:121 FormulaGoto "Rate"	32831	"Rate"										status 32 #VALUE!
+Play:122 Selection	95											ref "[play.xlsx]Other" R1C1:R1C1
+Play:123 ActiveCell	94											ref "[play.xlsx]Other" R1C1:R1C1
+Play:124 GetWindow 1	187	1										"[play.xlsx]Other"
+Play:125 FormulaGoto "nothing"	32831	"nothing"										status 32 #VALUE!
+Play:126 Selection	95											ref "[play.xlsx]Other" R1C1:R1C1
+Play:127 ActiveCell	94											ref "[play.xlsx]Other" R1C1:R1C1
+Play:128 GetWindow 1	187	1										"[play.xlsx]Other"
+Play:129 FormulaGoto 	32831											TRUE
+Play:130 Selection	95											ref "[play.xlsx]Other" R4C2:R4C2
+Play:131 ActiveCell	94											ref "[play.xlsx]Other" R4C2:R4C2
+Play:132 GetWindow 1	187	1										"[play.xlsx]Other"
+Play:133 FormulaGoto [play.xlsx]Play!R40C12 TRUE	32831	[play.xlsx]Play!R40C12	TRUE									TRUE
+Play:134 GetWindow 13	187	13										array 1x4 {12,#N/A,#N/A,#N/A}
+Play:135 GetWindow 14	187	14										array 1x4 {40,#N/A,#N/A,#N/A}
+Play:136 FormulaGoto [play.xlsx]Play!R1C1 TRUE	32831	[play.xlsx]Play!R1C1	TRUE									TRUE
+Play:137 GetWindow 13	187	13										array 1x4 {1,#N/A,#N/A,#N/A}
+Play:138 GetWindow 14	187	14										array 1x4 {1,#N/A,#N/A,#N/A}
+Play:139 WorkbookSelect "Other"	33059	"Other"										TRUE
+Play:140 GetWorkbook 3	268	3										array 1x1 {"[play.xlsx]Other"}
+Play:141 GetWorkbook 38	268	38										"Other"
+Play:142 WorkbookSelect "Play" "Play"	33059	"Play"	"Play"									TRUE
+Play:143 GetWorkbook 3	268	3										array 1x1 {"[play.xlsx]Play"}
+Play:144 GetWorkbook 38	268	38										"Play"
+Play:145 WorkbookSelect "play"	33059	"play"										TRUE
+Play:146 GetWorkbook 3	268	3										array 1x1 {"[play.xlsx]Play"}
+Play:147 GetWorkbook 38	268	38										"Play"
+Play:148 WorkbookSelect "[play.xlsx]Other"	33059	"[play.xlsx]Other"										TRUE
+Play:149 GetWorkbook 3	268	3										array 1x1 {"[play.xlsx]Other"}
+Play:150 GetWorkbook 38	268	38										"Other"
+Play:151 WorkbookSelect "Nowhere"	33059	"Nowhere"										status 32 #VALUE!
+Play:152 GetWorkbook 3	268	3										array 1x1 {"[play.xlsx]Other"}
+Play:153 GetWorkbook 38	268	38										"Other"
+Play:154 WorkbookSelect	33059											status 32 #VALUE!
+Play:155 GetWorkbook 3	268	3										array 1x1 {"[play.xlsx]Other"}
+Play:156 GetWorkbook 38	268	38										"Other"
+Play:157 WorkbookActivate "Play"	33060	"Play"										TRUE
+Play:158 GetWorkbook 38	268	38										"Play"
+Play:159 WorkbookActivate "Other"	33060	"Other"										TRUE
+Play:160 GetWorkbook 38	268	38										"Other"
+Play:161 WorkbookActivate "[play.xlsx]Play"	33060	"[play.xlsx]Play"										TRUE
+Play:162 GetWorkbook 38	268	38										"Play"
+Play:163 WorkbookActivate "Nowhere"	33060	"Nowhere"										status 32 #VALUE!
+Play:164 GetWorkbook 38	268	38										"Play"
+Play:169 Select [play.xlsx]Play!R2C2:R4C4 [play.xlsx]Play!R3C3	32877	[play.xlsx]Play!R2C2:R4C4	[play.xlsx]Play!R3C3									TRUE
+Play:170 Selection	95											sref R2C2:R4C4
+Play:171 ActiveCell	94											sref R3C3:R3C3
+Play:172 Select [play.xlsx]Play!R2C2:R4C4 [play.xlsx]Play!R9C9	32877	[play.xlsx]Play!R2C2:R4C4	[play.xlsx]Play!R9C9									status 32 #VALUE!
+Play:173 Selection	95											sref R2C2:R4C4
+Play:174 ActiveCell	94											sref R3C3:R3C3
+Play:175 Select "R[1]C[1]"	32877	"R[1]C[1]"										TRUE
+Play:176 Selection	95											sref R4C4:R4C4
+Play:177 ActiveCell	94											sref R4C4:R4C4
+Play:178 FormulaArray "=ROW(R1:R3)*2" [play.xlsx]Play!R10C6:R12C6	32866	"=ROW(R1:R3)*2"	[play.xlsx]Play!R10C6:R12C6									TRUE
+Play:179 GetCell 5 [play.xlsx]Play!R12C6	185	5	[play.xlsx]Play!R12C6									6
+Play:180 GetCell 6 [play.xlsx]Play!R11C6	185	6	[play.xlsx]Play!R11C6									"=ROW($1:$3)*2"
+Play:181 GetCell 49 [play.xlsx]Play!R11C6	185	49	[play.xlsx]Play!R11C6									TRUE
+Play:182 FormulaArray "=1" [play.xlsx]Play!R11C6	32866	"=1"	[play.xlsx]Play!R11C6									TRUE
+Play:183 GetCell 5 [play.xlsx]Play!R11C6	185	5	[play.xlsx]Play!R11C6									1
+Play:184 Select [play.xlsx]Play!R11C6	32877	[play.xlsx]Play!R11C6										TRUE
+Play:185 SelectSpecial 6	32900	6										TRUE
+Play:186 Selection	95											sref R10C6:R12C6
+Play:187 ActiveCell	94											sref R10C6:R10C6
+Play:188 FormulaArray "=RC[-1]+1"	32866	"=RC[-1]+1"										TRUE
+Play:189 GetCell 6 [play.xlsx]Play!R10C6	185	6	[play.xlsx]Play!R10C6									"=E10+1"
+Play:190 FormulaArray "=1+"	32866	"=1+"										status 32 #VALUE!
+Play:191 GetCell 6 [play.xlsx]Play!R10C6	185	6	[play.xlsx]Play!R10C6									"=E10+1"
+Play:192 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:193 SelectSpecial 1	32900	1										TRUE
+Play:194 Selection	95											sref R3C2:R3C2
+Play:195 ActiveCell	94											sref R3C2:R3C2
+Play:196 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:197 SelectSpecial 2	32900	2										TRUE
+Play:198 Selection	95											ref "[play.xlsx]Play" R2C4:R3C4 R2C2:R6C2 R5C4:R6C4
+Play:199 ActiveCell	94											sref R2C4:R2C4
+Play:200 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:201 SelectSpecial 3	32900	3										TRUE
+Play:202 Selection	95											sref R2C3:R6C3
+Play:203 ActiveCell	94											sref R2C3:R2C3
+Play:204 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:205 SelectSpecial 4	32900	4										TRUE
+Play:206 Selection	95											sref R4C4:R4C4
+Play:207 ActiveCell	94											sref R4C4:R4C4
+Play:208 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:209 SelectSpecial 5	32900	5										TRUE
+Play:210 Selection	95											sref R2C2:R6C4
+Play:211 ActiveCell	94											sref R2C2:R2C2
+Play:212 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:213 SelectSpecial 7	32900	7										TRUE
+Play:214 Selection	95											sref R2C3:R6C4
+Play:215 ActiveCell	94											sref R2C3:R2C3
+Play:216 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:217 SelectSpecial 8	32900	8										TRUE
+Play:218 Selection	95											ref "[play.xlsx]Play" R5C3:R5C3 R3C2:R6C2 R3C4:R6C4
+Play:219 ActiveCell	94											sref R5C3:R5C3
+Play:220 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:221 SelectSpecial 9	32900	9										TRUE
+Play:222 Selection	95											ref "[play.xlsx]Play" R2C2:R4C2 R6C2:R6C2
+Play:223 ActiveCell	94											sref R2C2:R2C2
+Play:224 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:225 SelectSpecial 10	32900	10										TRUE
+Play:226 Selection	95											ref "[play.xlsx]Play" R2C3:R4C3 R6C3:R6C3
+Play:227 ActiveCell	94											sref R2C3:R2C3
+Play:228 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:229 SelectSpecial 11	32900	11										TRUE
+Play:230 Selection	95											sref R12C6:R12C6
+Play:231 ActiveCell	94											sref R12C6:R12C6
+Play:232 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:233 SelectSpecial 12	32900	12										TRUE
+Play:234 Selection	95											sref R2C2:R6C4
+Play:235 ActiveCell	94											sref R2C2:R2C2
+Play:236 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:237 SelectSpecial 13	32900	13										status 32 #VALUE!
+Play:238 Selection	95											sref R2C2:R6C4
+Play:239 ActiveCell	94											sref R2C2:R2C2
+Play:240 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:241 SelectSpecial 14	32900	14										status 32 #VALUE!
+Play:242 Selection	95											sref R2C2:R6C4
+Play:243 ActiveCell	94											sref R2C2:R2C2
+Play:244 Select [play.xlsx]Play!R2C2:R6C4	32877	[play.xlsx]Play!R2C2:R6C4										TRUE
+Play:245 SelectSpecial 0	32900	0										status 32 #VALUE!
+Play:246 Selection	95											sref R2C2:R6C4
+Play:247 ActiveCell	94											sref R2C2:R2C2
+Play:248 Select [play.xlsx]Play!R2C2	32877	[play.xlsx]Play!R2C2										TRUE
+Play:249 SelectSpecial 3 23	32900	3	23									TRUE
+Play:250 Selection	95											ref "[play.xlsx]Play" R2C3:R6C3 R10C6:R12C6
+Play:251 ActiveCell	94											sref R2C3:R2C3
+Play:252 Select [play.xlsx]Play!R3C3	32877	[play.xlsx]Play!R3C3										TRUE
+Play:256 Select [play.xlsx]Play!R3C3	32877	[play.xlsx]Play!R3C3										TRUE
+Play:260 Select [play.xlsx]Play!R3C3	32877	[play.xlsx]Play!R3C3										TRUE
+Play:264 Select [play.xlsx]Play!R3C3	32877	[play.xlsx]Play!R3C3										TRUE
+Play:268 Select [play.xlsx]Play!R3C3	32877	[play.xlsx]Play!R3C3										TRUE
+Play:272 Select [play.xlsx]Play!R2C2	32877	[play.xlsx]Play!R2C2										TRUE
+Play:273 FormatNumber "0.000"	32810	"0.000"										TRUE
+Play:274 GetCell 7 [play.xlsx]Play!R2C2	185	7	[play.xlsx]Play!R2C2									"0.000"
+Play:275 GetCell 53 [play.xlsx]Play!R2C2	185	53	[play.xlsx]Play!R2C2									"3.000"
+Play:276 FormatNumber "0.0.0;;;;"	32810	"0.0.0;;;;"										status 32 #VALUE!
+Play:277 GetCell 7 [play.xlsx]Play!R2C2	185	7	[play.xlsx]Play!R2C2									"0.000"
+Play:278 FormatNumber	32810											TRUE
+Play:279 GetCell 7 [play.xlsx]Play!R2C2	185	7	[play.xlsx]Play!R2C2									"0.000"
+Play:355 ColumnWidth 20	32815	20										TRUE
+Play:356 GetCell 16 [play.xlsx]Play!R2C2	185	16	[play.xlsx]Play!R2C2									array 1x2 {20,FALSE}
+Play:357 ColumnWidth 5 [play.xlsx]Play!R1C4	32815	5	[play.xlsx]Play!R1C4									TRUE
+Play:358 GetCell 16 [play.xlsx]Play!R1C4	185	16	[play.xlsx]Play!R1C4									array 1x2 {5,FALSE}
+Play:359 ColumnWidth 12 "C5"	32815	12	"C5"									TRUE
+Play:360 GetCell 16 [play.xlsx]Play!R1C5	185	16	[play.xlsx]Play!R1C5									array 1x2 {12,FALSE}
+Play:361 ColumnWidth    3	32815				3							TRUE
+Play:362 GetCell 16 [play.xlsx]Play!R2C2	185	16	[play.xlsx]Play!R2C2									array 1x2 {1.29,FALSE}
+Play:363 ColumnWidth   TRUE	32815			TRUE								TRUE
+Play:364 GetCell 16 [play.xlsx]Play!R2C2	185	16	[play.xlsx]Play!R2C2									array 1x2 {8.4299999999999997,TRUE}
+Play:365 ColumnWidth    1	32815				1							TRUE
+Play:366 GetCell 16 [play.xlsx]Play!R2C2	185	16	[play.xlsx]Play!R2C2									array 1x2 {0,FALSE}
+Play:367 ColumnWidth    2	32815				2							TRUE
+Play:368 GetCell 16 [play.xlsx]Play!R2C2	185	16	[play.xlsx]Play!R2C2									array 1x2 {8.4299999999999997,FALSE}
+Play:369 RowHeight 30	32895	30										TRUE
+Play:370 GetCell 17 [play.xlsx]Play!R2C2	185	17	[play.xlsx]Play!R2C2									30
+Play:371 RowHeight 24 [play.xlsx]Play!R3C1	32895	24	[play.xlsx]Play!R3C1									TRUE
+Play:372 GetCell 17 [play.xlsx]Play!R3C1	185	17	[play.xlsx]Play!R3C1									24
+Play:373 RowHeight   TRUE	32895			TRUE								TRUE
+Play:374 GetCell 17 [play.xlsx]Play!R2C2	185	17	[play.xlsx]Play!R2C2									15
+Play:375 RowHeight    3	32895				3							TRUE
+Play:376 GetCell 17 [play.xlsx]Play!R2C2	185	17	[play.xlsx]Play!R2C2									15
+Play:377 Copy [play.xlsx]Play!R2C2:R3C3 [play.xlsx]Play!R20C2	32818	[play.xlsx]Play!R2C2:R3C3	[play.xlsx]Play!R20C2									TRUE
+Play:378 GetCell 5 [play.xlsx]Play!R20C2	185	5	[play.xlsx]Play!R20C2									3
+Play:379 GetCell 6 [play.xlsx]Play!R20C2	185	6	[play.xlsx]Play!R20C2									"3"
+Play:381 GetCell 6 [play.xlsx]Play!R21C3	185	6	[play.xlsx]Play!R21C3									"=B21*2"
+Play:382 GetWorkspace 10	186	10										0
+Play:383 Clear 1	32820	1										TRUE
+Play:384 Select [play.xlsx]Play!R2C2:R3C3	32877	[play.xlsx]Play!R2C2:R3C3										TRUE
+Play:385 Copy	32818											TRUE
+Play:386 GetWorkspace 10	186	10										2
+Play:387 Select [play.xlsx]Play!R20C2	32877	[play.xlsx]Play!R20C2										TRUE
+Play:388 PasteSpecial 3 1 FALSE TRUE	32821	3	1	FALSE	TRUE							TRUE
+Play:389 GetCell 5 [play.xlsx]Play!R20C2	185	5	[play.xlsx]Play!R20C2									nil
+Play:390 GetCell 6 [play.xlsx]Play!R20C2	185	6	[play.xlsx]Play!R20C2									""
+Play:392 GetCell 6 [play.xlsx]Play!R21C3	185	6	[play.xlsx]Play!R21C3									"9"
+Play:393 GetWorkspace 10	186	10										2
+Play:394 Paste	32819											TRUE
+Play:395 GetCell 5 [play.xlsx]Play!R20C2	185	5	[play.xlsx]Play!R20C2									nil
+Play:396 GetCell 6 [play.xlsx]Play!R20C2	185	6	[play.xlsx]Play!R20C2									""
+Play:397 GetCell 7 [play.xlsx]Play!R20C2	185	7	[play.xlsx]Play!R20C2									"General"
+Play:398 GetCell 6 [play.xlsx]Play!R21C3	185	6	[play.xlsx]Play!R21C3									"=B21*2"
+Play:399 GetWorkspace 10	186	10										2
+Play:400 Paste [play.xlsx]Play!R24C2	32819	[play.xlsx]Play!R24C2										TRUE
+Play:401 GetCell 6 [play.xlsx]Play!R25C3	185	6	[play.xlsx]Play!R25C3									"=B25*2"
+Play:402 CancelCopy	32888											TRUE
+Play:403 GetWorkspace 10	186	10										0
+Play:404 CancelCopy	32888											TRUE
+Play:405 Cut [play.xlsx]Play!R24C2:R25C3 [play.xlsx]Play!R28C2	32817	[play.xlsx]Play!R24C2:R25C3	[play.xlsx]Play!R28C2									TRUE
+Play:406 GetCell 6 [play.xlsx]Play!R29C3	185	6	[play.xlsx]Play!R29C3									"=B29*2"
+Play:407 GetCell 5 [play.xlsx]Play!R24C2	185	5	[play.xlsx]Play!R24C2									nil
+Play:408 Select [play.xlsx]Play!R2C2:R6C2	32877	[play.xlsx]Play!R2C2:R6C2										TRUE
+Play:435 Echo FALSE	32909	FALSE										TRUE
+Play:436 GetWorkspace 40	186	40										FALSE
+Play:437 Echo TRUE	32909	TRUE										TRUE
+Play:438 GetWorkspace 40	186	40										TRUE
+Play:443 Message TRUE "Hello"	32890	TRUE	"Hello"									TRUE
+Play:444 Message TRUE	32890	TRUE										TRUE
+Play:445 Message FALSE	32890	FALSE										TRUE
+Play:446 Message "Hello"	32890	"Hello"										status 32 #VALUE!
+Play:447 Message	32890											TRUE
+Play:448 WorkbookName "Other" "Renamed"	33154	"Other"	"Renamed"									TRUE
+Play:449 GetWorkbook 1	268	1										array 1x2 {"[play.xlsx]Play","[play.xlsx]Renamed"}
+Names:486 DefineName "Fresh" "=R2C2"	32829	"Fresh"	"=R2C2"									TRUE
+Names:487 GetName "!Fresh"	107	"!Fresh"										"=R2C2"
+Names:488 Names	122											array 1x2 {"Fresh","Rate"}
+Names:489 DefineName "Num" 5	32829	"Num"	5									TRUE
+Names:490 GetName "!Num"	107	"!Num"										"=5"
+Names:491 DefineName "Area" [play.xlsx]Play!R1C1:R2C2	32829	"Area"	[play.xlsx]Play!R1C1:R2C2									TRUE
+Names:492 GetName "!Area"	107	"!Area"										"=R1C1:R2C2"
+Names:493 DeleteName "Rate"	32878	"Rate"										TRUE
+Names:494 Names	122											array 1x3 {"Area","Fresh","Num"}
+Names:495 DeleteName "Nothing"	32878	"Nothing"										TRUE

@@ -22,6 +22,8 @@ pub(crate) struct ProgramView {
     pub(crate) advanced_filter: BTreeSet<SheetId>,
     pub(crate) selected_sheets: Vec<SheetId>,
     pub(crate) circular: Vec<CellKey>,
+    /// The one of them that Excel names.
+    pub(crate) circular_named: Option<CellKey>,
     /// The open workbooks' names, and whether each is an add-in.
     pub(crate) books: Vec<(String, bool)>,
     /// The windows, the active one first.
@@ -57,6 +59,7 @@ impl Default for ProgramView {
             advanced_filter: BTreeSet::new(),
             selected_sheets: Vec::new(),
             circular: Vec::new(),
+            circular_named: None,
             books: Vec::new(),
             windows: Vec::new(),
             kept: BTreeMap::new(),

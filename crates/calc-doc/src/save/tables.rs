@@ -315,20 +315,24 @@ fn query_fields(package: &Package, out: &mut Changes, xml: &XmlPart, table: &Tab
         let (_, field, _) = record(bytes.clone(), "queryTableField")?;
         fields.push((field.attribute("id").and_then(|id| id.parse::<u32>().ok()).unwrap_or(0), field, bytes));
     }
+    let unbound = |field: &crate::xml::XmlElement| matches!(field.attribute("dataBound"), Some("0" | "false"));
     let mut used: BTreeSet<u32> = fields.iter().map(|(id, ..)| *id).collect();
     let last = used.last().copied().unwrap_or(0);
     let mut next = about.attribute("nextId").and_then(|id| id.parse::<u32>().ok()).unwrap_or(1).max(last.saturating_add(1));
-    let (mut columns, mut listed) = (Vec::new(), Vec::new());
+    let (mut columns, mut listed, mut own) = (Vec::new(), Vec::new(), Vec::new());
     for bytes in source(xml, "tableColumn")? {
         let (column, element, span) = record(bytes, "tableColumn")?;
         let held = element.attribute("queryTableFieldId").and_then(|id| id.parse::<u32>().ok());
         if let Some(place) = held.and_then(|held| fields.iter().position(|(id, ..)| *id == held)) {
-            listed.extend(fields.remove(place).2);
+            let (_, field, bytes) = fields.remove(place);
+            own.push(unbound(&field));
+            listed.extend(bytes);
             columns.extend(column.bytes());
             continue;
         }
         let field = Some(next).filter(|id| !used.contains(id)).or_else(|| (1..=u32::MAX).find(|id| !used.contains(id)))
             .ok_or_else(|| SaveRefusal::InvalidPart { part: query.clone(), detail: "Query field IDs are exhausted".into() })?;
+        own.push(true);
         used.insert(field);
         next = next.max(field.saturating_add(1));
         let (id, field) = (element.attribute("id").unwrap_or_default().to_owned(), field.to_string());
@@ -344,7 +348,7 @@ fn query_fields(package: &Package, out: &mut Changes, xml: &XmlPart, table: &Tab
     };
     let mut deleted = source(&refresh, "deletedField")?;
     for (_, field, _) in &fields {
-        if let Some(name) = field.attribute("name").filter(|_| !matches!(field.attribute("dataBound"), Some("0" | "false"))) {
+        if let Some(name) = field.attribute("name").filter(|_| !unbound(field)) {
             let mut bytes = format!("<deletedField xmlns=\"{MAIN_NAMESPACE}\" name=").into_bytes();
             xstring_attribute(&name.encode_utf16().collect::<Vec<_>>(), &mut bytes);
             bytes.extend(b"/>");
@@ -357,7 +361,15 @@ fn query_fields(package: &Package, out: &mut Changes, xml: &XmlPart, table: &Tab
     let refresh = refresh.with_bytes(parts::root_child(&refresh, "queryTableRefresh", "queryTableDeletedFields", &deleted, &["sortState", "extLst"])?);
     let (_, span) = Reader::new(&refresh).root("queryTableRefresh")?;
     let mut splice = Splice::new(refresh.bytes());
-    splice.replace(span, &RawTag::parse(&refresh.bytes()[span.0..span.1]).rebuilt(&[("nextId", Some(&next.to_string()))], false));
+    // The person's own columns on either side of the query's (Excel 16.0.20625, table-query.tsv).
+    let side = |count: usize| (0 < count && count < own.len()).then(|| count.to_string());
+    let left = side(own.iter().take_while(|own| **own).count());
+    let right = side(own.iter().rev().take_while(|own| **own).count());
+    splice.replace(span, &RawTag::parse(&refresh.bytes()[span.0..span.1]).rebuilt(&[
+        ("nextId", Some(&next.to_string())),
+        ("unboundColumnsLeft", left.as_deref()),
+        ("unboundColumnsRight", right.as_deref()),
+    ], false));
     let written = parts::root_child(&part, "queryTable", "queryTableRefresh", &splice.finish(), &["extLst"])?;
     parts::put_part(package, out, &query, written);
     let container = source(xml, "tableColumns")?.into_iter().next().unwrap_or_default();
