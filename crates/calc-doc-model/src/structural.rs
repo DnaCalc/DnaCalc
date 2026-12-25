@@ -1118,6 +1118,7 @@ mod tests {
             FormulaText::new(ExcelText::from_interop_assignment("{1;2}")).unwrap(),
         );
         let table = Table {
+            insert_row: false,
             id: 1,
             style: Default::default(),
             filter: None,

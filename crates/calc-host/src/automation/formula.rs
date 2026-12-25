@@ -651,7 +651,7 @@ fn access_model<'a>(access: &'a Access<'_>) -> Option<&'a calc_doc_model::ModelR
 /// A formula entry (leading `=`) spelled in the other notation for the cell `at`: `to_a1` reads R1C1 and
 /// writes A1 (the document holds A1), otherwise it reads A1 and writes R1C1. A text that does not parse is
 /// Excel's 1004.
-fn convert_text(
+pub(super) fn convert_text(
     root: &calc_doc_model::ModelRoot,
     entry: &str,
     at: CellKey,

@@ -588,6 +588,8 @@
   "grid.pivot-show-details": "Puts the source rows behind the active value of a PivotTable on a new sheet, or opens or closes the item whose label is active.",
   "grid.pivot-number-format": "Opens Value Field Settings on its number format, for the value field that the active cell of a PivotTable shows.",
   "grid.pivot-field-settings": "Opens Value Field Settings for the value field of a PivotTable that the active cell shows, or Field Settings for its row or column field.",
+  "grid.pivot-buttons": "Shows or hides the plus and minus buttons at the labels of the PivotTable at the active cell.",
+  "grid.pivot-field-headers": "Shows or hides the field captions and their arrows in the PivotTable at the active cell.",
   "grid.pivot-field-list": "Shows or hides the PivotTable Fields pane beside the worksheet.",
   "grid.pivot-select-table": "Selects all cells of the PivotTable at the active cell, without its report filters.",
   "grid.place-objects": "Moves or resizes charts, pictures and shapes to the places a drag gives them.",

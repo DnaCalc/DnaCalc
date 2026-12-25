@@ -7949,23 +7949,43 @@ fn dc_coi23__table_rows_and_columns_come_and_go_in_the_table_alone() {
     assert!(shift(4, (3, 1), (3, 1), TableShift::RowBelow).is_err());
     shift(5, (4, 1), (4, 1), TableShift::RowBelow).unwrap();
     assert_eq!((whole(), text(5, 3), text(7, 1)), (Area(at(1, 1), at(5, 3)), "0".into(), "under".into()));
-    // Rows go, but never the header nor all of them.
+    // Rows go, but never the header.
     shift(6, (4, 2), (5, 2), TableShift::DeleteRows).unwrap();
     assert_eq!((whole(), text(3, 1), text(5, 1)), (Area(at(1, 1), at(3, 3)), "b".into(), "under".into()));
     assert!(shift(7, (1, 1), (2, 1), TableShift::DeleteRows).is_err());
-    assert!(shift(8, (2, 1), (3, 1), TableShift::DeleteRows).is_err());
+    // Of all rows an empty one stays. The first entry there makes it a row, with the calculated column's formula.
+    let empty = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| {
+        let model = session.host().model();
+        model.table_is_empty(&model.definitions().tables()[0])
+    });
+    shift(8, (2, 1), (3, 1), TableShift::DeleteRows).unwrap();
+    assert_eq!((whole(), text(2, 1), text(2, 3), text(4, 1)), (Area(at(1, 1), at(2, 3)), "".into(), "".into(), "under".into()));
+    assert!(empty(&host));
+    let reopened = SkinHost::new(host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap()
+    }));
+    assert!(empty(&reopened));
+    operator.commit(revised(9, stamp(), ModelChange::Enter { at: at(2, 2), text: "4".into(), over: false })).unwrap();
+    assert_eq!((whole(), text(2, 2), text(2, 3)), (Area(at(1, 1), at(2, 3)), "4".into(), "8".into()));
+    assert!(!empty(&host));
+    operator.run(Operation::Undo).unwrap();
+    assert!(empty(&host) && text(2, 3).is_empty());
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((whole(), text(3, 1), text(5, 1)), (Area(at(1, 1), at(3, 3)), "b".into(), "under".into()));
 
     // Two columns to the left of Qty get names; the cell beside the table moves along in the table's rows.
-    shift(9, (2, 2), (2, 3), TableShift::ColumnsLeft).unwrap();
+    shift(10, (2, 2), (2, 3), TableShift::ColumnsLeft).unwrap();
     assert_eq!(whole(), Area(at(1, 1), at(3, 5)));
     assert_eq!([text(1, 1), text(1, 2), text(1, 3), text(1, 4), text(1, 5)], ["Item", "Column1", "Column2", "Qty", "Double"]);
     assert_eq!([text(3, 5), text(3, 7)], ["4", "beside"]);
-    assert!(shift(10, (2, 1), (2, 1), TableShift::ColumnRight).is_err());
-    shift(11, (2, 2), (2, 3), TableShift::DeleteColumns).unwrap();
+    assert!(shift(11, (2, 1), (2, 1), TableShift::ColumnRight).is_err());
+    shift(12, (2, 2), (2, 3), TableShift::DeleteColumns).unwrap();
     assert_eq!((whole(), text(1, 2), text(3, 3), text(3, 5)), (Area(at(1, 1), at(3, 3)), "Qty".into(), "4".into(), "beside".into()));
-    shift(12, (2, 3), (2, 3), TableShift::ColumnRight).unwrap();
+    shift(13, (2, 3), (2, 3), TableShift::ColumnRight).unwrap();
     assert_eq!((whole(), text(1, 4)), (Area(at(1, 1), at(3, 4)), "Column1".into()));
-    assert!(shift(13, (2, 1), (2, 4), TableShift::DeleteColumns).is_err());
+    assert!(shift(14, (2, 1), (2, 4), TableShift::DeleteColumns).is_err());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

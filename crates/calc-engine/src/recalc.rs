@@ -4283,6 +4283,7 @@ fn grouped_readers_into(
     areas: &[GridArea],
     direct: &mut Vec<NodeId>,
     groups: &mut Vec<ReadGroup>,
+    blankless: &mut Blankless,
 ) {
     direct.clear();
     groups.clear();
@@ -4293,11 +4294,12 @@ fn grouped_readers_into(
             state.index.dependents_of_area(inputs, *area, &mut reached);
             reached.sort_unstable();
             reached.dedup();
-            direct.extend(
-                reached
-                    .into_iter()
-                    .filter(|reader| may_read_blank_in(state, inputs, *reader, *area)),
-            );
+            direct.extend(reached.into_iter().filter(|reader| {
+                let none =
+                    *blankless.entry(*reader).or_insert_with(|| reads_no_blank(state, inputs, *reader));
+                debug_assert!(!none || !may_read_blank_in(state, inputs, *reader, *area));
+                !none && may_read_blank_in(state, inputs, *reader, *area)
+            }));
         } else {
             state.index.dependents_of_area(inputs, *area, direct);
         }
@@ -4529,6 +4531,30 @@ fn may_read_blank_in(
             Prerequisite::AxisValue(_) | Prerequisite::SheetSpan(_) => {
                 prerequisite.meets_area(reach)
             }
+        })
+}
+
+/// For each reader asked about, whether it reads no blank cell at all ([`reads_no_blank`]), kept while
+/// readers are gathered from one state: each dynamic array asks about every reader below and beside it
+/// (dc-h25d7.6).
+type Blankless = HashMap<NodeId, bool, BuildHasherDefault<crate::graph::BlockHasher>>;
+
+/// Whether `reader` surely reads no blank cell, so that [`may_read_blank_in`] is false for any reach.
+fn reads_no_blank(state: &EngineState, inputs: &ModelRoot, reader: NodeId) -> bool {
+    let Some(node) = state.node(reader) else {
+        return false;
+    };
+    let Some(prerequisites) = node.prerequisites() else {
+        return false;
+    };
+    prerequisites
+        .iter()
+        .chain(node.dynamic_prerequisites())
+        .all(|prerequisite| match *prerequisite {
+            Prerequisite::Name(_) => true,
+            Prerequisite::Cell(at) => inputs.cell(at).is_some(),
+            Prerequisite::Area(area) => !may_hold_blank(inputs, area),
+            Prerequisite::AxisValue(_) | Prerequisite::SheetSpan(_) => false,
         })
 }
 
@@ -4798,6 +4824,7 @@ fn member_readers(
     areas: &dyn Fn(NodeId) -> Vec<GridArea>,
     direct: &mut Vec<NodeId>,
     groups: &mut Vec<ReadGroup>,
+    blankless: &mut Blankless,
 ) {
     let anchor = live_anchor(state, node);
     if let Some((held, held_groups)) = cache.as_deref().and_then(|cache| cache.get(node, anchor)) {
@@ -4828,7 +4855,7 @@ fn member_readers(
         }
         return;
     }
-    grouped_readers_into(state, inputs, node, &areas(node), direct, groups);
+    grouped_readers_into(state, inputs, node, &areas(node), direct, groups, blankless);
     if let Some(cache) = cache {
         cache.insert(node, anchor, direct, groups);
     }
@@ -4974,6 +5001,7 @@ fn bounded_closure(
     let mut keys = Vec::new();
     let mut group_found = Vec::new();
     let mut held_back = false;
+    let mut blankless = Blankless::default();
     while let Some(node) = stack.pop() {
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
@@ -4985,6 +5013,7 @@ fn bounded_closure(
             areas,
             &mut found,
             &mut keys,
+            &mut blankless,
         );
         // The filter decides group by group.
         if reach.is_some() {
@@ -5903,9 +5932,10 @@ fn range_reference_closure(
     let mut group_edges: Vec<NodeId> = Vec::new();
     let mut expanded_groups: Vec<Vec<NodeId>> = Vec::new();
     let (mut found, mut keys, mut group_found) = (Vec::new(), Vec::new(), Vec::new());
+    let mut blankless = Blankless::default();
     for &producer in previous {
         let footprint = published_areas(state, inputs, producer);
-        grouped_readers_into(state, inputs, producer, &footprint, &mut found, &mut keys);
+        grouped_readers_into(state, inputs, producer, &footprint, &mut found, &mut keys, &mut blankless);
         with_larger(state, &mut keys);
         let groups_start = member_groups.len();
         // A group every reader of which the filter keeps is kept (dc-4au75); any other is
@@ -6257,9 +6287,10 @@ fn scheduling_precedents(state: &EngineState, inputs: &ModelRoot, order: &[NodeI
     let mut index: HashMap<ReadGroup, u32, BuildHasherDefault<crate::graph::BlockHasher>> =
         HashMap::default();
     let (mut direct, mut keys, mut readers) = (Vec::new(), Vec::new(), Vec::new());
+    let mut blankless = Blankless::default();
     for &node in order {
         let footprint = published_areas(state, inputs, node);
-        grouped_readers_into(state, inputs, node, &footprint, &mut direct, &mut keys);
+        grouped_readers_into(state, inputs, node, &footprint, &mut direct, &mut keys, &mut blankless);
         with_larger(state, &mut keys);
         for &reader in &direct {
             if members.contains(&reader) {

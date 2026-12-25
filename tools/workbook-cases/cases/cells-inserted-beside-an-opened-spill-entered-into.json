@@ -1,0 +1,33 @@
+{
+  "case": "cells-inserted-beside-an-opened-spill-entered-into",
+  "description": "a formula entered into the spill of an opened workbook keeps its value when cells inserted beside it change the spilling formula",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "loaded"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "formula",
+      "My Sheet!A11",
+      "=1"
+    ],
+    [
+      "insert-cells",
+      "My Sheet!B14:B15",
+      "rows"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A7": "=B9:B14"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

@@ -474,7 +474,7 @@ fn identity(node: &Node) -> Option<(u32, String)> {
 }
 
 fn read_drawing(package: &Package, part: &str) -> Result<SheetShapes, LoadError> {
-    let xml = read_xml(package, part)?;
+    let xml = super::identities::distinct(read_xml(package, part)?);
     let mut events = Events::new(&xml);
     events.root(
         SPREADSHEET_DRAWING,

@@ -62,7 +62,14 @@ pub(super) fn compare(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
     for (at, (&x, &y)) in a.iter().zip(b).enumerate() {
         if x > FIRST_PASS_LAST || y > FIRST_PASS_LAST || fold(x) != fold(y) {
             // The second pass reads the texts from there on, not from their starts.
-            return weighed(&a[at..], &b[at..]);
+            let (a, b) = (&a[at..], &b[at..]);
+            // Two ASCII letters or digits that differ have the first primary weights there, in the
+            // order of their codes, and in ASCII no later unit changes or refuses them.
+            let plain = |unit: u16| (0x30..=0x39).contains(&unit) || (0x41..=0x5A).contains(&unit);
+            if plain(fold(x)) && plain(fold(y)) && a.iter().chain(b).all(|&unit| unit < 0x80) {
+                return Ok(fold(x).cmp(&fold(y)));
+            }
+            return weighed(a, b);
         }
     }
     Ok(a.len().cmp(&b.len()))
@@ -119,6 +126,45 @@ mod tests {
         assert_eq!(order("a\u{80}", "a"), Ok(Ordering::Greater));
         assert_eq!(order("\u{1100}\u{1161}", "a"), Ok(Ordering::Greater));
         assert_eq!(order("\u{1103}\u{1161}", "a"), Ok(Ordering::Greater));
+    }
+
+    /// The short way for ASCII texts that differ at a letter or a digit gives the second pass's order:
+    /// for each two of them, before random units: mostly ASCII, some that weigh nothing, join the one
+    /// before or have no weight here.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn plain_texts_order_as_their_weights_do() {
+        let plain: Vec<u16> = (0x30..=0x39).chain(0x41..=0x5A).chain(0x61..=0x7A).collect();
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut below = |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 20) % n
+        };
+        let refused = (0x80..=0xFFFF).find(|&unit| super::super::sort_key::refused(unit)).expect("a refused unit");
+        let others = [0xAD, 0xE9, 0x301, 0x30FC, 0x1161, refused];
+        let mut checked = 0;
+        for &x in &plain {
+            for &y in &plain {
+                for _ in 0..12 {
+                    let mut text = |first: u16| -> Vec<u16> {
+                        let tail = below(6);
+                        std::iter::once(first).chain((0..tail).map(|_| match below(0x90) {
+                            other @ 0x80.. => others[other as usize % others.len()],
+                            ascii => ascii as u16,
+                        })).collect()
+                    };
+                    let (a, b) = (text(x), text(y));
+                    let same = |unit: u16| char::from(unit as u8).to_ascii_uppercase();
+                    if same(x) != same(y) {
+                        assert_eq!(compare(&a, &b), weighed(&a, &b), "{a:?} {b:?}");
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 40_000);
     }
 
     /// Orders CompareStringEx gave under en-ZA with NORM_IGNORECASE (the generating machine) for

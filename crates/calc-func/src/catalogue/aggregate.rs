@@ -97,19 +97,10 @@ fn sum(
     let lotus = lotus_direct(arguments, services);
     let arguments = lotus.as_deref().unwrap_or(arguments);
     let site = Site::new(SUM, services);
-    let shared = match arguments {
-        [only] => match only.core_ref() {
-            CoreRef::Reference(reference) => match reference.areas() {
-                &[area] => Some(area),
-                _ => None,
-            },
-            _ => None,
-        },
-        _ => None,
-    };
     let held_values = if services.lotus_evaluation() { Held::NumbersAndLogicals } else { Held::Numbers };
+    // A total that holds logicals too is no other sheet's.
+    let shared = if matches!(held_values, Held::Numbers) { one_area(arguments) } else { None };
     if let Some(area) = shared
-        && matches!(held_values, Held::Numbers)
         && let Some(sum) = services.cells().and_then(|cells| cells.shared_sum(area))
     {
         let sum = crate::adjust_final_sum(sum.last_left, sum.total);
@@ -117,6 +108,7 @@ fn sum(
     }
     let mut total = 0.0;
     let mut last_left = 0.0;
+    let mut numbers = 0;
     let read_through = read_through_held_arrays(arguments);
     let arguments: &[CalcValue] = read_through.as_deref().unwrap_or(arguments);
     let held = match read_held_references(&site, services, arguments, HeldReference::FirstCell) {
@@ -131,6 +123,7 @@ fn sum(
             services,
             held_values,
             &mut |n| {
+                numbers += 1;
                 last_left = total;
                 total = site.add(total, n)?;
                 Ok(())
@@ -140,11 +133,26 @@ fn sum(
     if let (Some(area), true) = (shared, read.is_ok())
         && let Some(cells) = services.cells()
     {
-        cells.keep_sum(area, RunningSum { total, last_left });
+        cells.keep_sum(area, RunningSum { total, last_left, numbers });
     }
     Site::finish(read.and_then(|()| {
         super::kit::out_with_subnormal(&site, Ok(crate::adjust_final_sum(last_left, total)))
     }))
+}
+
+/// The area of `arguments` when they are one reference of one area: what SUM and AVERAGE add up there
+/// is the same, and one leaves it for the next ([`crate::call::CellReader::shared_sum`]).
+fn one_area(arguments: &[CalcValue]) -> Option<GridArea> {
+    let [only] = arguments else {
+        return None;
+    };
+    match only.core_ref() {
+        CoreRef::Reference(reference) => match reference.areas() {
+            &[area] => Some(area),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Reads the direct arguments through worksheet number coercion ([`number_of`]), in order, before
@@ -268,6 +276,19 @@ fn mean(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(id, services);
+    // A count is below 2^53, so it converts to binary64 exactly. Excel stores a subnormal
+    // quotient as +0: AVERAGE({-1, 1, 2 DBL_MIN}) is 0 (Excel 16.0.20625, lane fxd1).
+    let mean_of = |sum: RunningSum| {
+        let mean = site.divide(crate::adjust_final_sum(sum.last_left, sum.total), sum.numbers as f64)?;
+        site.number(if mean.is_subnormal() { 0.0 } else { mean })
+    };
+    // AVERAGEA adds what SUM passes over.
+    let shared = if matches!(held, Held::Numbers) { one_area(arguments) } else { None };
+    if let Some(area) = shared
+        && let Some(sum) = services.cells().and_then(|cells| cells.shared_sum(area))
+    {
+        return Site::finish(mean_of(sum));
+    }
     // A reference an array of references holds is read as its first cell, by AVERAGE and
     // AVERAGEA alike (Excel 16.0.20625, sweep280 stats r7 held1).
     let held_references = match read_held_references(&site, services, arguments, HeldReference::FirstCell) {
@@ -310,12 +331,13 @@ fn mean(
             })
         })
         .and_then(|()| held_arrays_last(held_array));
-    // A count is below 2^53, so it converts to binary64 exactly. Excel stores a subnormal
-    // quotient as +0: AVERAGE({-1, 1, 2 DBL_MIN}) is 0 (Excel 16.0.20625, lane fxd1).
-    Site::finish(read.and_then(|()| {
-        let mean = site.divide(crate::adjust_final_sum(last_left, total), counted as f64)?;
-        site.number(if mean.is_subnormal() { 0.0 } else { mean })
-    }))
+    let sum = RunningSum { total, last_left, numbers: counted };
+    if let (Some(area), true) = (shared, read.is_ok())
+        && let Some(cells) = services.cells()
+    {
+        cells.keep_sum(area, sum);
+    }
+    Site::finish(read.and_then(|()| mean_of(sum)))
 }
 
 /// MIN: the smallest number, or 0 when there is none. Choosing one number needs no rounding.

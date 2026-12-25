@@ -4109,6 +4109,7 @@ fn dc_m3u__tables_and_3d_through_the_engine() {
         (at(tab, 3, 3), formula("Sales[[#This Row],[Qty]]*10")),
     ];
     let table = calc_doc_model::Table {
+        insert_row: false,
         id: 1,
         style: Default::default(),
         filter: None,

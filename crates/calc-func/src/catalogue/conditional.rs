@@ -757,7 +757,7 @@ fn read_range(
                     visit(at, value)
                 });
                 if step.is_ok() {
-                    kept.push(KeptRange { area: range.area, width: range.width, held });
+                    kept.push(KeptRange { area: range.area, width: range.width, held, first_alike: Vec::new() });
                 }
                 step
             }
@@ -799,6 +799,32 @@ fn read_range_cells(
     )
 }
 
+/// For each of `cells` the index of the first that a criterion cannot tell from it.
+fn first_alike(cells: &[(u64, CalcValue)]) -> Vec<usize> {
+    #[derive(PartialEq, Eq, Hash)]
+    enum Same<'a> {
+        Number(u64, bool),
+        Text(&'a [u16]),
+        Logical(bool),
+        Error(WorksheetErrorCode),
+    }
+    let mut firsts = std::collections::HashMap::new();
+    cells
+        .iter()
+        .enumerate()
+        .map(|(index, (_, value))| {
+            let same = match value.core_ref() {
+                CoreRef::Number(n) => Same::Number(n.to_bits(), value.is_excel_overflow()),
+                CoreRef::Text(text) => Same::Text(text.utf16_code_units()),
+                CoreRef::Logical(b) => Same::Logical(b),
+                CoreRef::Error(code) => Same::Error(code),
+                CoreRef::Empty | CoreRef::Missing | CoreRef::Array(_) | CoreRef::Reference(_) => return index,
+            };
+            *firsts.entry(same).or_insert(index)
+        })
+        .collect()
+}
+
 /// Reads a criteria range into its verdicts under `criterion`; with `kept`, also keeps the cells
 /// a target uses, when the target is this range.
 fn verdicts(
@@ -808,7 +834,29 @@ fn verdicts(
     criterion: &Criterion,
     mut kept: Option<&mut Vec<(u64, Used)>>,
 ) -> Step<Verdicts> {
-    let mut held = Vec::new();
+    let mut held: Vec<(u64, Match)> = Vec::new();
+    // Of the cells read for an earlier criterion, those that hold the same value are tested once.
+    if kept.is_none()
+        && let Some(known) = services
+            .kept_ranges
+            .as_mut()
+            .and_then(|ranges| ranges.iter_mut().find(|known| known.area == range.area && known.width == range.width))
+    {
+        if known.first_alike.is_empty() {
+            known.first_alike = first_alike(&known.held);
+        }
+        held.reserve_exact(known.held.len());
+        for (index, ((at, value), &first)) in known.held.iter().zip(&known.first_alike).enumerate() {
+            let verdict =
+                if first < index { held[first].1 } else { criterion.verdict(site, range.index, value)? };
+            held.push((*at, verdict));
+        }
+        return Ok(Verdicts {
+            index: range.index,
+            held,
+            blank: criterion.verdict(site, range.index, &CalcValue::empty())?,
+        });
+    }
     read_range(site, services, range, &mut |at, value| {
         held.push((at, criterion.verdict(site, range.index, value)?));
         if let Some(kept) = kept.as_deref_mut()
@@ -1477,6 +1525,10 @@ mod excel_criteria_tests {
         let held = [
             CalcValue::number(1.0), text("a"), CalcValue::number(2.0), text("1"), CalcValue::logical(true),
             CalcValue::error(WorksheetErrorCode::NA), text("A"), text(""), CalcValue::number(-1.0),
+            // Values held twice, and values that differ from others in kind, case or sign alone.
+            text("a"), text(""), CalcValue::number(1.0), CalcValue::logical(false), CalcValue::logical(true),
+            CalcValue::error(WorksheetErrorCode::Div0), CalcValue::error(WorksheetErrorCode::NA), text("b"),
+            CalcValue::number(0.0), CalcValue::number(-0.0), text("TRUE"), text("#N/A"), text("b"),
         ];
         // C holds an error in the row of the text "1", which a matched row of SUMIF gives back.
         let mut cells = Vec::new();
@@ -1504,15 +1556,15 @@ mod excel_criteria_tests {
         let list = CalcValue::array(
             crate::value::CalcArray::from_rows(criteria.iter().map(|value| vec![value.clone()]).collect()).unwrap(),
         );
-        // The function, and its arguments around the criterion: A1:A12 has blank cells at its end.
+        // The function, and its arguments around the criterion: A1:A25 has blank cells at its end.
         let calls: [(&str, Vec<CalcValue>, Vec<CalcValue>, usize); 7] = [
-            ("COUNTIF", vec![range(1, 12)], vec![], 1),
-            ("SUMIF", vec![range(1, 9)], vec![range(3, 9)], 2),
-            ("SUMIF", vec![range(2, 9)], vec![], 1),
-            ("AVERAGEIF", vec![range(1, 9)], vec![range(2, 9)], 2),
-            ("COUNTIFS", vec![range(2, 9), text(">2"), range(1, 9)], vec![], 2),
-            ("SUMIFS", vec![range(1, 9), range(1, 9)], vec![], 1),
-            ("MAXIFS", vec![range(3, 9), range(1, 9)], vec![range(2, 9), text("<9")], 3),
+            ("COUNTIF", vec![range(1, 25)], vec![], 1),
+            ("SUMIF", vec![range(1, 22)], vec![range(3, 22)], 2),
+            ("SUMIF", vec![range(2, 22)], vec![], 1),
+            ("AVERAGEIF", vec![range(1, 22)], vec![range(2, 22)], 2),
+            ("COUNTIFS", vec![range(2, 22), text(">2"), range(1, 22)], vec![], 2),
+            ("SUMIFS", vec![range(1, 22), range(1, 22)], vec![], 1),
+            ("MAXIFS", vec![range(3, 22), range(1, 22)], vec![range(2, 22), text("<20")], 3),
         ];
         for (name, before, after, ranges) in calls {
             let call = |criterion: CalcValue| run(name, [before.clone(), vec![criterion], after.clone()].concat());

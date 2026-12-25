@@ -748,6 +748,17 @@ impl ModelRoot {
         self.pages_of(at.sheet())?.cell(at)
     }
 
+    /// Whether `table` has no data rows: the one it shows stands ready for the first entry, and is still empty.
+    pub fn table_is_empty(&self, table: &crate::Table) -> bool {
+        if !table.insert_row || table.area.row_count() != table.header_rows + table.totals_rows + 1 {
+            return false;
+        }
+        let row = table.area.first().row() + table.header_rows;
+        let at = |column| CellKey::new(table.sheet, row, column).expect("a cell of the table");
+        let row = GridArea::new(at(table.area.first().column()), at(table.area.last().column())).expect("one row");
+        self.cells(row).into_iter().flatten().next().is_none()
+    }
+
     /// The formula of the column `index` of `table` in the total row, where it is one of its own (`custom`). While the
     /// row shows its cell has the formula, which follows inserted rows and renames as any other.
     pub fn totals_formula(&self, table: &crate::Table, index: usize) -> Option<String> {
@@ -760,6 +771,19 @@ impl ModelRoot {
             Some(CellInput::Formula(formula)) => formula.text().to_string_lossy(),
             _ => held.clone(),
         })
+    }
+
+    /// The cells an edit that writes `array` takes. A dynamic array written again where it stands, as when its
+    /// references follow a cut or inserted cells, enters nothing in the cells its spill had in the file: what was
+    /// entered there since stays, and stands in its way (dc-v3ikr.52).
+    pub fn array_entered(&self, array: &ArrayFormula) -> ArrayFormula {
+        let stands = matches!(array.kind(), ArrayKind::Dynamic { .. })
+            && self.definitions.array(array.anchor()).is_some_and(|kept| kept.area() == array.area());
+        if stands && self.cells(array.area()).into_iter().flatten().any(|(at, _)| at != array.anchor()) {
+            ArrayFormula::new(GridArea::cell(array.anchor()), array.kind())
+        } else {
+            *array
+        }
     }
 
     /// The occupied cells of `area`, borrowed from the pages, in row-major order (by row, then by
@@ -1083,18 +1107,7 @@ impl ModelRoot {
                     if !matches!(input, CellInput::Formula(_)) {
                         return Err(ApplyError::ArrayInput { operation });
                     }
-                    // A dynamic array written again where it stands, as when its references follow a cut, enters
-                    // nothing in the cells its spill had in the file: what was entered there since stays, and
-                    // stands in its way (dc-v3ikr.52).
-                    let stands = matches!(array.kind(), ArrayKind::Dynamic { .. })
-                        && self.definitions.array(array.anchor()).is_some_and(|kept| kept.area() == array.area());
-                    let array = if stands
-                        && self.cells(array.area()).into_iter().flatten().any(|(at, _)| at != array.anchor())
-                    {
-                        &ArrayFormula::new(GridArea::cell(array.anchor()), array.kind())
-                    } else {
-                        array
-                    };
+                    let array = &self.array_entered(array);
                     let area = array.area();
                     edited.push(area);
                     if let Some(sources) = &mut text_sources {

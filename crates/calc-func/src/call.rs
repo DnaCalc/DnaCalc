@@ -77,13 +77,13 @@ pub trait CellReader {
     }
 
     /// What SUM had come to after `area`, read from its first cell to its last with nothing before it, when an
-    /// earlier SUM of the same cells left it with the reader ([`CellReader::keep_sum`]). `None`: the
+    /// earlier SUM or AVERAGE of the same cells left it with the reader ([`CellReader::keep_sum`]). `None`: the
     /// caller reads the area. An answer stands for that read in all it records.
     fn shared_sum(&mut self, _area: GridArea) -> Option<RunningSum> {
         None
     }
 
-    /// Offers the reader what the read of `area` just made came to, for the next SUM of it.
+    /// Offers the reader what the read of `area` just made came to, for the next SUM or AVERAGE of it.
     fn keep_sum(&mut self, _area: GridArea, _sum: RunningSum) {}
 
     /// Whether `sheet` holds a cell (a constant or a formula, whatever its value) in rows
@@ -108,6 +108,8 @@ pub trait CellReader {
 pub struct RunningSum {
     pub total: f64,
     pub last_left: f64,
+    /// How many numbers were added.
+    pub numbers: u64,
 }
 
 /// The cells of an area that SUBTOTAL and AGGREGATE leave out, as a [`CellReader`] reports them.
@@ -508,6 +510,8 @@ pub(crate) struct KeptRange {
     pub(crate) width: u32,
     /// Its cells that hold a value, by offset.
     pub(crate) held: Vec<(u64, CalcValue)>,
+    /// For each of them the first that holds the same value; empty until a second criterion asks.
+    pub(crate) first_alike: Vec<usize>,
 }
 
 impl<'s> EvalServices<'s> {

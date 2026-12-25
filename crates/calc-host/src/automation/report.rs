@@ -637,6 +637,10 @@ impl WorkbookAutomation {
         Self::tables_of(session, sheet)
             .into_iter()
             .find(|t| t.part == part)
+            .map(|mut table| {
+                table.insert_row = session.host().model().table_is_empty(&table);
+                table
+            })
             .ok_or_else(|| AutoError::excel(424, "Object required"))
     }
     pub(super) fn table_part(target: &ObjectRef) -> Result<String, AutoError> {
@@ -944,7 +948,7 @@ impl WorkbookAutomation {
     pub(super) fn data_body_area(table: &calc_doc_model::Table, left: u32, right: u32) -> Option<GridArea> {
         let first = table.area.first().row() + table.header_rows;
         let last = table.area.last().row().checked_sub(table.totals_rows)?;
-        if first > last || right > table.area.last().column() {
+        if first > last || table.insert_row || right > table.area.last().column() {
             return None;
         }
         GridArea::new(
@@ -1250,9 +1254,9 @@ impl WorkbookAutomation {
         })
     }
     fn data_rows(table: &calc_doc_model::Table) -> u32 {
-        table.area.row_count().saturating_sub(table.header_rows + table.totals_rows)
+        if table.insert_row { 0 } else { table.area.row_count().saturating_sub(table.header_rows + table.totals_rows) }
     }
-    fn table_row_cells(table: &calc_doc_model::Table, index: u32) -> Option<GridArea> {
+    pub(super) fn table_row_cells(table: &calc_doc_model::Table, index: u32) -> Option<GridArea> {
         let row = table.area.first().row() + table.header_rows + index;
         GridArea::new(
             CellKey::new(table.sheet, row, table.area.first().column()).ok()?,
@@ -1282,9 +1286,6 @@ impl WorkbookAutomation {
             let count = Self::data_rows(&table);
             if index >= count {
                 return Err(AutoError::excel(424, "Object required"));
-            }
-            if count == 1 {
-                return Err(AutoError::not_modelled("ListRow.Delete of the only data row", "dc-7f3k6"));
             }
             Ok(WorkbookCommand::Table {
                 revision: session.host().revision().get(),
@@ -1320,7 +1321,7 @@ impl WorkbookAutomation {
             ).unwrap();
             let empty_below = !always_insert && !session.host().occupied_areas(sheet).iter()
                 .any(|area| area.intersection(below).is_some());
-            let change = if empty_below {
+            let change = if empty_below && !table.insert_row {
                 if index != count || table.totals_rows != 0 {
                     return Err(AutoError::not_modelled(
                         "ListRows.Add with AlwaysInsert false inside the table or above totals", "dc-7f3k6",

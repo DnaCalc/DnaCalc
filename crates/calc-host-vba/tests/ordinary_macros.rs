@@ -3,7 +3,7 @@
 //! themselves were written here, and the expected results are what Microsoft's documentation of the members says.
 //!
 //! A case in `fixtures/ordinary-macros/*.txt` is a line `# name | result` and the body of a function whose
-//! result is `r`. `Seed` fills A1:E6 of the sheet Data with a small list, and `Stated` and `Merged` are worksheet functions that read
+//! result is `r`. `Seed` fills A1:E6 of the sheet Data with a small list, `P` makes a PivotTable of it at A3 of Spare, and `Stated` and `Merged` are worksheet functions that read
 //! the workbook's document properties and a cell's merged area.
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
 use calc_host_vba::{Outcome, ProcedureResult};
@@ -27,6 +27,11 @@ Public Function Stated(ByVal name As String) As Variant
 End Function
 Public Function Merged(ByVal cell As Range) As Variant
  Merged = cell.MergeCells & "/" & cell.MergeArea.Address & "/" & cell.MergeArea.Rows.Count
+End Function
+Private Function P(ByVal rowField As String, ByVal valueField As String) As PivotTable
+ Set P = ActiveWorkbook.PivotCaches.Create(xlDatabase, "Data!A1:E6").CreatePivotTable("Spare!A3", "P")
+ P.PivotFields(rowField).Orientation = xlRowField
+ P.AddDataField P.PivotFields(valueField)
 End Function
 Private Function Shown(ByVal r As Variant) As String
  If IsNull(r) Then Shown = "Null" Else Shown = CStr(r)
@@ -121,6 +126,12 @@ fn drawings() {
 #[test]
 fn workbook() {
     all_run(include_str!("fixtures/ordinary-macros/workbook.txt"));
+}
+
+/// PivotTables made and arranged by macros, the first as Excel's recorder writes it (dc-2y7n7.1).
+#[test]
+fn pivots() {
+    all_run(include_str!("fixtures/ordinary-macros/pivots.txt"));
 }
 
 /// Workbooks that the macros add, copy to, save, open and close.

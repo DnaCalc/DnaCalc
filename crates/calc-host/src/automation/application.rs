@@ -40,13 +40,18 @@ fn dialog_number(value: &AutoValue) -> Result<f64, AutoError> {
     }
 }
 
-/// `areas` of the worksheet `sheet` as reference text: `'Q1 data'!$A$1:$B$2,'Q1 data'!$D$4`.
-pub fn qualified_address(sheet: &str, areas: &[GridArea]) -> String {
-    let quoted = if calc_func::sheet_name_needs_quotes(sheet) {
+/// A worksheet's name as a reference writes it, in quotes where it needs them.
+pub(super) fn quoted_sheet(sheet: &str) -> String {
+    if calc_func::sheet_name_needs_quotes(sheet) {
         format!("'{}'", sheet.replace('\'', "''"))
     } else {
         sheet.to_owned()
-    };
+    }
+}
+
+/// `areas` of the worksheet `sheet` as reference text: `'Q1 data'!$A$1:$B$2,'Q1 data'!$D$4`.
+pub fn qualified_address(sheet: &str, areas: &[GridArea]) -> String {
+    let quoted = quoted_sheet(sheet);
     let areas: Vec<_> = areas.iter().map(|area| format!("{quoted}!{}", crate::print_members::area_text(area))).collect();
     areas.join(",")
 }

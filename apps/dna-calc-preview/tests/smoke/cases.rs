@@ -24333,6 +24333,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Q1")),
             Action::KeyChord("\u{e009}", "z"),
             Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Grand Total")),
+            Action::Wait(Check::Js("the labels have their buttons", "getComputedStyle(document.querySelector('[data-cell=B3]')).backgroundImage.includes('svg')")),
+            Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableShowHide.PivotPlusMinusButtonsShowHide"]),
+            Action::WaitWorkbook(Check::Js("the labels have no buttons", "!getComputedStyle(document.querySelector('[data-cell=B3]')).backgroundImage.includes('svg')")),
         ],
         checks: &[
             Check::Text("[data-cell=B5]", "Grand Total"),
@@ -26760,6 +26763,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("pivot-table-design", &["TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableLayout.PivotTableLayoutGrandTotals", "TabSetPivotTableTools.TabPivotTableToolsDesign.GroupPivotTableLayout.PivotTableLayoutGrandTotals.PivotTableGrandTotalsOffForRowsAndColumns"]),
             Action::Wait(Check::Text("[data-cell=B6]", "")),
             Action::Wait(Check::Js("the header has kept its color", "window.pivotLook('C3').startsWith('rgb(190, 80, 20) rgb(255, 255, 255)')")),
+            // The group Show switches what PivotTable Options holds too.
+            Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableShowHide.PivotPlusMinusFieldHeadersShowHide"]),
+            Action::WaitWorkbook(Check::Text("[data-cell=B3]", "")),
+            Action::Ribbon("pivot-table", &["TabSetPivotTableTools.TabPivotTableToolsOptions.GroupPivotTableShowHide.PivotPlusMinusFieldHeadersShowHide"]),
+            Action::WaitWorkbook(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
         ],
         checks: &[
             Check::Js("the last item is no total", "window.pivotLook('B5').endsWith('400')"),

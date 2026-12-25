@@ -36379,3 +36379,167 @@ fn dc_sei2d__watched_cells_are_saved_and_move_with_the_rows() {
     again.save(&SavePolicy::default(), &mut saved).unwrap();
     assert!(!part_text(&saved, "xl/worksheets/sheet1.xml").contains("cellWatch"));
 }
+
+/// Shapes under a table go with the cell under their top left corner when its rows come and go, as made here and as
+/// opened from a file; Excel 16.0.20625 wrote the fixture.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_16__shapes_under_a_table_go_where_excel_puts_them() {
+    use calc_doc_model::{ChartAnchor, DrawingPoint, Shape, ShapeKind};
+    let answers = include_str!("fixtures/table-objects.txt").replace("\r\n", "\n");
+    let mut compared = 0;
+    for run in answers.split("SECOND RUN") {
+        // The steps, each with its table and where the objects stand: (name, area at the start, top left, bottom right).
+        let steps: Vec<Vec<[&str; 4]>> = run.split("\n## ").skip(1).map(|step| {
+            step.lines().filter_map(|line| {
+                let (object, places) = line.split_once(" : TopLeftCell ")?;
+                let (name, area) = object.trim().rsplit_once(' ')?;
+                let words: Vec<&str> = places.split_whitespace().collect();
+                Some([name, area, words[0], words[2]])
+            }).collect()
+        }).collect();
+        let area_text = run.split_once("; table ").unwrap().1.split_once(';').unwrap().0;
+        let (first, last) = area_text.split_once(':').unwrap();
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        let area = GridArea::new(at(s, first), at(s, last)).unwrap();
+        for column in area.first().column()..=area.last().column() {
+            for row in 1..=16 {
+                let key = CellKey::new(s, row, column).unwrap();
+                assert!(enter(&mut book, key, &if row == 1 { format!("H{column}") } else { (row * 100 + column).to_string() }).accepted());
+            }
+        }
+        assert!(table_action(&mut book, calc_host::TableChange::Create { area, name: "Sales".into() }).accepted());
+        let part = book.host().model().definitions().tables()[0].part.clone();
+        let point = |a: &str| { let key = at(s, a); DrawingPoint { row: key.row() - 1, column: key.column() - 1, ..Default::default() } };
+        let shapes: Vec<Shape> = steps[0].iter().zip(2..).map(|([name, area, from, to], id)| {
+            let mut shape = Shape::new(id, format!("{name} {area}"), ShapeKind::Shape, ChartAnchor::TwoCell { from: point(from), to: point(to) });
+            shape.edit_as = Some("oneCell".into());
+            shape.geometry = Some("rect".into());
+            shape.made = true;
+            shape
+        }).collect();
+        assert!(shapes.len() >= 5);
+        assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Shapes { sheet: s, shapes }] }).accepted());
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        for (mut book, opened) in [(book, false), (session(&saved), true)] {
+            for (n, objects) in steps.iter().enumerate() {
+                if n > 0 {
+                    let cells = GridArea::new(CellKey::new(s, 3, area.first().column()).unwrap(), CellKey::new(s, 3, area.last().column()).unwrap()).unwrap();
+                    let done = table_action(&mut book, calc_host::TableChange::ShiftRow { part: part.clone(), cells, insert: n == 1 });
+                    assert!(done.accepted(), "{done:?}");
+                }
+                let mut saved = Vec::new();
+                book.save(&SavePolicy::default(), &mut saved).unwrap();
+                let again = session(&saved);
+                for held in [&book, &again] {
+                    for [name, area, from, to] in objects {
+                        let shapes = held.host().model().definitions().shapes(s);
+                        let shape = shapes.iter().find(|shape| shape.name == format!("{name} {area}")).unwrap();
+                        assert_eq!(shape.anchor, ChartAnchor::TwoCell { from: point(from), to: point(to) }, "{name} {area}, step {n}, opened {opened}");
+                        compared += 1;
+                    }
+                }
+            }
+            // One Undo for each step.
+            for _ in 1..steps.len() {
+                assert!(book.dispatch(SkinIntent::Undo).accepted());
+            }
+            assert_eq!(book.host().model().definitions().shapes(s)[0].anchor, ChartAnchor::TwoCell { from: point(steps[0][0][2]), to: point(steps[0][0][3]) });
+        }
+    }
+    assert_eq!(compared, 12 * 4 * 4);
+}
+
+/// A shape of the file also goes with the rows of a table after rows of the sheet were inserted above it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_16__a_shape_of_the_file_moves_after_rows_were_inserted_above() {
+    use calc_doc_model::{ChartAnchor, DrawingPoint, Shape, ShapeKind};
+    let mut book = session(&calc_host::blank_package());
+    let (s, part) = create_test_table(&mut book);
+    let point = |row, column| DrawingPoint { row, column, ..Default::default() };
+    let mut shape = Shape::new(2, "Box".into(), ShapeKind::Shape, ChartAnchor::TwoCell { from: point(6, 0), to: point(9, 1) });
+    shape.geometry = Some("rect".into());
+    shape.made = true;
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Shapes { sheet: s, shapes: vec![shape] }] }).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let mut book = session(&saved);
+    assert!(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 1, 2).unwrap())).accepted());
+    let row = GridArea::new(at(s, "A5"), at(s, "B5")).unwrap();
+    let done = table_action(&mut book, calc_host::TableChange::ShiftRow { part, cells: row, insert: true });
+    assert!(done.accepted(), "{done:?}");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let again = session(&saved);
+    assert_eq!(again.host().model().definitions().shapes(s)[0].anchor, ChartAnchor::TwoCell { from: point(9, 0), to: point(12, 1) });
+}
+
+/// Google Sheets gives every object of a drawing the identity 0: each is still found, moved and deleted alone.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_16__objects_that_all_have_the_identity_0_are_moved_and_deleted_alone() {
+    use calc_doc_model::{ChartAnchor, DrawingPoint, Shape, ShapeKind};
+    let mut book = session(&calc_host::blank_package());
+    let (s, part) = create_test_table(&mut book);
+    let point = |row, column| DrawingPoint { row, column, ..Default::default() };
+    let shapes = [("Under", 6, 0), ("Beside", 6, 5), ("Low", 20, 0)].into_iter().zip(2..).map(|((name, row, column), id)| {
+        let mut shape = Shape::new(id, name.into(), ShapeKind::Shape, ChartAnchor::TwoCell { from: point(row, column), to: point(row + 2, column + 1) });
+        shape.geometry = Some("rect".into());
+        shape.made = true;
+        shape
+    }).collect();
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Shapes { sheet: s, shapes }] }).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let saved = package_with_part_from(&saved, "xl/drawings/drawing1.xml", |xml| {
+        let changed = [2, 3, 4].iter().fold(xml.to_owned(), |xml, id| xml.replace(&format!("cNvPr id=\"{id}\""), "cNvPr id=\"0\""));
+        assert_eq!(changed.matches("cNvPr id=\"0\"").count(), 3, "{xml}");
+        changed
+    });
+    let mut book = session(&saved);
+    let row = GridArea::new(at(s, "A3"), at(s, "B3")).unwrap();
+    let done = table_action(&mut book, calc_host::TableChange::ShiftRow { part, cells: row, insert: true });
+    assert!(done.accepted(), "{done:?}");
+    let places = |bytes: &[u8]| -> Vec<(String, u32)> {
+        session(bytes).host().model().definitions().shapes(s).iter().map(|shape| {
+            let ChartAnchor::TwoCell { from, .. } = &shape.anchor else { panic!("{shape:?}") };
+            (shape.name.clone(), from.row)
+        }).collect()
+    };
+    let mut moved = Vec::new();
+    book.save(&SavePolicy::default(), &mut moved).unwrap();
+    assert_eq!(places(&moved), [("Under".into(), 7), ("Beside".into(), 6), ("Low".into(), 21)]);
+    let mut left = book.host().model().definitions().shapes(s).to_vec();
+    left.remove(1);
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Shapes { sheet: s, shapes: left }] }).accepted());
+    let mut fewer = Vec::new();
+    book.save(&SavePolicy::default(), &mut fewer).unwrap();
+    assert_eq!(places(&fewer), [("Under".into(), 7), ("Low".into(), 21)]);
+}
+
+/// Rows of the sheet that hold all data rows of a table are deleted.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_6__deleting_the_sheet_rows_under_a_header_leaves_an_empty_row() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    enter(&mut book, at(s, "A6"), "under");
+    for (first, count, under) in [(2, 3, "A4"), (2, 4, "A3")] {
+        assert!(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Rows, AxisChange::Delete, first, count).unwrap())).accepted());
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        for held in [&book, &session(&saved)] {
+            let model = held.host().model();
+            let table = &model.definitions().tables()[0];
+            assert_eq!(table.area, GridArea::new(at(s, "A1"), at(s, "B2")).unwrap());
+            assert!(model.table_is_empty(table));
+            assert_eq!(calc_host::search::entry_text(model.cell(at(s, under))), "under");
+        }
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(book.host().model().definitions().tables()[0].area, GridArea::new(at(s, "A1"), at(s, "B3")).unwrap());
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A6"))), "under");
+    }
+}

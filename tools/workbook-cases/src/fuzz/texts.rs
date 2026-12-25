@@ -172,6 +172,43 @@ fn parts(formula: &str) -> Option<Vec<Part>> {
     sheet.is_none().then_some(out)
 }
 
+/// The areas `formula` reads, each with the sheet written before it, or `None` when it names something whose cells
+/// the text does not tell: a name, a table, a spill, `OFFSET` or `INDIRECT`.
+pub(crate) fn areas_read(formula: &str) -> Option<Vec<(Option<String>, At, At)>> {
+    let read = parts(formula)?;
+    let line = |line: &Option<Line>, whole: u32| line.map_or(whole, |(line, _)| line);
+    let mut areas = Vec::new();
+    for (place, part) in read.iter().enumerate() {
+        match part {
+            Part::Other(text) if text.contains('#') => return None,
+            Part::Other(_) => {}
+            Part::Word(word) => {
+                let called =
+                    matches!(read.get(place + 1), Some(Part::Other(text)) if text.starts_with('('));
+                let known = called && !matches!(word.as_str(), "OFFSET" | "INDIRECT")
+                    || matches!(word.as_str(), "TRUE" | "FALSE")
+                    || word.starts_with(|c: char| c.is_ascii_digit());
+                if !known {
+                    return None;
+                }
+            }
+            Part::Reference { sheet, first, last } => {
+                let last = last.as_ref().unwrap_or(first);
+                let (rows, columns) = (
+                    [line(&first.0, 1), line(&last.0, LAST.0)],
+                    [line(&first.1, 1), line(&last.1, LAST.1)],
+                );
+                areas.push((
+                    sheet.clone(),
+                    (rows[0].min(rows[1]), columns[0].min(columns[1])),
+                    (rows[0].max(rows[1]), columns[0].max(columns[1])),
+                ));
+            }
+        }
+    }
+    Some(areas)
+}
+
 /// The parts as one text, to compare: capitals, no quotes around sheet names.
 fn written(parts: &[Part]) -> String {
     let corner = |(row, column): &Corner| {
@@ -622,6 +659,18 @@ mod tests {
 
     /// Every step Excel was recorded to take keeps the rules of this file, so they are Excel's. More answers can be
     /// named in WORKBOOK_FUZZ_EXCEL, folders apart by colons.
+    #[test]
+    fn what_a_formula_reads() {
+        let read = |text| areas_read(text).map(|areas| format!("{areas:?}"));
+        assert_eq!(
+            read("=SUM('T-2'!$B4:B2,A:A)*1.5+TRUE").as_deref(),
+            Some("[(Some(\"T-2\"), (2, 2), (4, 2)), (None, (1, 1), (1048576, 1))]")
+        );
+        for unsure in ["=Rate+A1", "=SUM(A1#)", "=OFFSET(A1,1,0)", "=Stock[Qty]"] {
+            assert_eq!(read(unsure), None, "{unsure}");
+        }
+    }
+
     #[test]
     fn excel_keeps_these_rules() {
         let own = concat!(
