@@ -198,6 +198,7 @@ A call that isn't there gives an error in the cell or an exception that names it
 | `libpython3.12.so.1.0: cannot open shared object file` | the Python that is in the file's name is not installed, or is without its library: see section 1 |
 | `You must install or update .NET` | the .NET runtime 10 is not there, or `DOTNET_ROOT` doesn't name its folder |
 | broken text in C | `-fshort-wchar`, see above |
+| your rebuilt add-in still does what it did before | end the program and start it again. An add-in with .NET, live data or functions that answer later stays in memory after it is unloaded, since a thread of its may still run |
 | `#N/A` that stays, from a script | the function hadn't answered: a longer `--wait` |
 
 Two rules that prevent most trouble: a worksheet function only turns its arguments into an answer, and anything that

@@ -425,9 +425,12 @@ unsafe fn invoke(
         XllType::Void | XllType::InPlace(_) => Ret::void(),
         _ => Ret::new(&mut word),
     };
+    // The called export may call back: it gets this frame while it runs.
+    let guard = unsafe { callbacks::enter(frame) };
     unsafe {
         cif.call_return_into(CodePtr(address as *mut _), &arguments, output);
     }
+    drop(guard);
     let pointer_slot = |index: usize| match prepared.get(index) {
         Some(Prepared::Pointer(at)) => Some(*at),
         _ => None,
@@ -451,15 +454,11 @@ unsafe fn invoke(
                 CalcValue::error(WorksheetErrorCode::Num)
             } else {
                 let flags = unsafe { oper.read_unaligned().xltype };
-                let copy = unsafe { from_oper(oper, &frame.state.borrow().sheets, sheet) }
-                    .map_err(Fail::Refuse)?;
+                // Also a result that can't be read goes back to who made it.
+                let copy = unsafe { from_oper(oper, &frame.state.borrow().sheets, sheet) };
                 if flags & DLL_FREE != 0 {
                     match module.auto_free12() {
-                        Ok(free) => {
-                            let free: unsafe extern "system" fn(*mut XlOper12) =
-                                unsafe { std::mem::transmute(free) };
-                            unsafe { free(oper) };
-                        }
+                        Ok(free) => unsafe { auto_free(frame, module, free, oper) },
                         Err(why) => {
                             return refuse(format!("DLLFree result without xlAutoFree12: {why}"));
                         }
@@ -467,7 +466,7 @@ unsafe fn invoke(
                 } else if flags & XL_FREE != 0 {
                     callbacks::free(&frame.state, &unsafe { oper.read_unaligned() });
                 }
-                copy
+                copy.map_err(Fail::Refuse)?
             }
         }
         kind => {
@@ -480,6 +479,31 @@ unsafe fn invoke(
     };
     Ok(calc_xll_values::normalize_return(value))
 }
+
+/// Give a DLLFree result back to its add-in's `xlAutoFree12`, in a frame that serves only
+/// `xlFree`, as for a formula's own result (`invoke.rs`).
+unsafe fn auto_free(
+    frame: &mut Frame<'_>,
+    module: &Rc<Module>,
+    address: usize,
+    oper: *mut XlOper12,
+) {
+    let mut free_frame = Frame::free_only(
+        frame.state.clone(),
+        module.clone(),
+        frame.origin.clone(),
+        frame.context.take(),
+    );
+    let guard = unsafe { callbacks::enter(&mut free_frame) };
+    // ubs:ignore -- xlAutoFree12 has this fixed ABI and is a resolved export of the leased module.
+    let free: unsafe extern "system" fn(*mut XlOper12) = unsafe { std::mem::transmute(address) };
+    unsafe { free(oper) };
+    drop(guard);
+    frame.context = free_frame.context.take();
+}
+
+/// Excel's longest text.
+const TEXT_LIMIT: usize = 32767;
 
 /// Read the value a pointer-typed argument or result designates.
 unsafe fn read_pointer(kind: XllType, at: usize) -> Outcome<CalcValue> {
@@ -509,19 +533,27 @@ unsafe fn read_pointer(kind: XllType, at: usize) -> Outcome<CalcValue> {
         }
         WideString | WideStringInPlace => {
             let mut units = Vec::new();
-            while units.len() < 32768 {
+            while units.len() <= TEXT_LIMIT {
                 let unit = unsafe { (at as *const u16).add(units.len()).read_unaligned() };
                 if unit == 0 {
                     break;
                 }
                 units.push(unit);
             }
+            if units.len() > TEXT_LIMIT {
+                return refuse("dc-snz.2: unterminated UTF-16 string");
+            }
             CalcValue::text(ExcelText::from_utf16_code_units(units))
         }
         WideCountedString | WideCountedStringInPlace => {
             let length = usize::from(unsafe { (at as *const u16).read_unaligned() });
-            let units = unsafe { std::slice::from_raw_parts((at as *const u16).add(1), length) };
-            CalcValue::text(ExcelText::from_utf16_code_units(units.to_vec()))
+            if length > TEXT_LIMIT {
+                return refuse(format!("dc-snz.2: counted string of {length} characters"));
+            }
+            let units = (1..=length)
+                .map(|i| unsafe { (at as *const u16).add(i).read_unaligned() })
+                .collect();
+            CalcValue::text(ExcelText::from_utf16_code_units(units))
         }
         Fp12 => {
             let rows = unsafe { (at as *const i32).read_unaligned() };

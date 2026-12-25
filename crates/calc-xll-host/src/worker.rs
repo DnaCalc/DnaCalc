@@ -264,7 +264,11 @@ pub(crate) fn submit(
     let arguments_for_owner = arguments.clone();
     // The owner keeps both native modules resident from enqueue through the
     // physical return, including when the evaluator drops its activation.
-    let mut pending = crate::callbacks::owned_pending(&function.state, &function.registration)?;
+    let mut pending = crate::callbacks::owned_pending(
+        &function.state,
+        &function.registration,
+        crate::callbacks::AnswerBy::PoolWorker,
+    )?;
     pending.completion.forwarded.store(true, Ordering::Release);
     let completion = pending.completion.clone();
     pool.sender

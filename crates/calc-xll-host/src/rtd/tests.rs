@@ -11,6 +11,10 @@ struct FixtureState {
     /// RefreshData fails with this HRESULT.
     refresh_fails: std::cell::Cell<Option<i32>>,
     start: std::cell::Cell<i32>,
+    /// ConnectData fails with this HRESULT.
+    connect_fails: std::cell::Cell<Option<i32>>,
+    /// ServerTerminate fails with this HRESULT.
+    terminate_fails: std::cell::Cell<Option<i32>>,
     calls: RefCell<Vec<(i32, i32)>>,
 }
 struct Fixture {
@@ -22,6 +26,9 @@ impl RtdServerObject for Fixture {
     }
     fn connect_data(&mut self, topic: i32, _: &[String]) -> Result<Result<CalcValue, i32>, i32> {
         self.state.calls.borrow_mut().push((1, topic));
+        if let Some(error) = self.state.connect_fails.get() {
+            return Err(error);
+        }
         Ok(Ok(CalcValue::number(f64::from(topic) * 11.0)))
     }
     fn refresh_data(&mut self) -> Result<Vec<RefreshColumn>, i32> {
@@ -48,7 +55,7 @@ impl RtdServerObject for Fixture {
     }
     fn server_terminate(&mut self) -> Result<(), i32> {
         self.state.calls.borrow_mut().push((3, 0));
-        Ok(())
+        self.state.terminate_fails.get().map_or(Ok(()), Err)
     }
 }
 struct Source(Rc<FixtureState>);
@@ -61,6 +68,25 @@ impl RtdServerSource for Source {
             state: self.0.clone(),
         }))
     }
+}
+/// Two servers, "bad" and "good", which are polled in that order.
+struct Two(Rc<FixtureState>, Rc<FixtureState>);
+impl RtdServerSource for Two {
+    fn create(&mut self, progid: &str) -> Result<Box<dyn RtdServerObject>, i32> {
+        let state = if progid == "bad" { &self.0 } else { &self.1 };
+        Ok(Box::new(Fixture { state: state.clone() }))
+    }
+}
+fn two_servers() -> (RtdServers, Rc<FixtureState>, Rc<FixtureState>) {
+    let (bad, good) = (Rc::new(FixtureState::default()), Rc::new(FixtureState::default()));
+    bad.start.set(1);
+    good.start.set(1);
+    let mut servers = RtdServers::new(Box::new(Two(bad.clone(), good.clone())));
+    servers.set_throttle(0);
+    for topic in 1..=3 {
+        servers.connect("good", topic, &[topic.to_string()]).unwrap();
+    }
+    (servers, bad, good)
 }
 fn fixture_client() -> (RtdClient, Rc<FixtureState>) {
     let state = Rc::new(FixtureState::default());
@@ -587,4 +613,52 @@ fn values_crossing_the_addin_abi_keep_the_automation_kind_rules() {
         );
     }
     assert_eq!(unsafe { rtd_value(&value(5, f64::NAN)) }, Err(E_INVALIDARG));
+}
+
+/// Native-only: a server that can't be ended leaves the others working, and they are still
+/// ended when the host closes.
+#[test]
+fn a_server_that_fails_to_stop_does_not_stop_the_others() {
+    let (mut servers, bad, good) = two_servers();
+    servers.connect("bad", 9, &["x".into()]).unwrap();
+    bad.terminate_fails.set(Some(E_FAIL));
+    assert_eq!(servers.disconnect(9).unwrap_err(), E_FAIL);
+    assert_eq!(servers.disconnect(9).unwrap_err(), E_INVALIDARG, "the topic is gone");
+    servers.notices("good").unwrap().update_notify();
+    let mut read = 0;
+    servers.poll(|_, _| Ok(read += 1)).unwrap();
+    assert_eq!(read, 3);
+    assert_eq!(servers.connect("bad", 10, &["x".into()]).unwrap_err(), E_FAIL, "not started twice");
+    assert_eq!(servers.close().unwrap_err(), E_FAIL);
+    assert_eq!(queued_events(&bad), vec![(1, 9), (2, 9), (3, 0)]);
+    assert_eq!(queued_events(&good)[3..], [(2, 1), (2, 2), (2, 3), (3, 0)]);
+}
+
+/// Native-only: a server whose first topic failed has nothing to live for; it would keep its
+/// add-in from being unloaded.
+#[test]
+fn a_server_whose_only_topic_failed_is_ended() {
+    let (mut servers, bad, _good) = two_servers();
+    bad.connect_fails.set(Some(E_FAIL));
+    assert_eq!(servers.connect("bad", 9, &["x".into()]).unwrap_err(), E_FAIL);
+    assert_eq!(queued_events(&bad), vec![(1, 9), (3, 0)]);
+    assert!(servers.notices("bad").is_none());
+    bad.connect_fails.set(None);
+    servers.connect("bad", 9, &["x".into()]).unwrap();
+    servers.close().unwrap();
+}
+
+/// Native-only: a server that disconnected itself is reported once, after the others were read.
+#[test]
+fn a_server_that_disconnected_does_not_starve_the_others() {
+    let (mut servers, _bad, _good) = two_servers();
+    servers.connect("bad", 9, &["x".into()]).unwrap();
+    servers.notices("bad").unwrap().disconnect();
+    servers.notices("good").unwrap().update_notify();
+    let mut read = 0;
+    assert_eq!(servers.poll(|_, _| Ok(read += 1)).unwrap_err(), CO_E_OBJNOTCONNECTED);
+    assert_eq!(read, 3);
+    servers.poll(|_, _| Ok(())).unwrap();
+    servers.disconnect(9).unwrap();
+    servers.close().unwrap();
 }
