@@ -12,7 +12,7 @@
 use super::formatting::condition_rule_class;
 use super::report::report;
 use super::*;
-use calc_object_model::{BookPart, ElementFace, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
+use calc_object_model::{BookPart, ElementFace, Handler, Paint, PaintLevel, PivotFieldKey, ReportItem, ShapeLook, SortPlace, SparkPart, SparkPlace, VisualPart, XmlPlace};
 
 const OWNERSHIP: &str = "dc-3zb90";
 
@@ -201,6 +201,13 @@ impl WorkbookAutomation {
             Item::TextRange2(id) => ("TextFrame2", Item::TextFrame2(*id)),
             Item::ColorFormat(id, false) => ("FillFormat", Item::FillFormat(*id)),
             Item::ColorFormat(id, true) => ("LineFormat", Item::LineFormat(*id)),
+            Item::ShapeLook(id, part) => match part {
+                ShapeLook::Shadow | ShapeLook::Picture | ShapeLook::Group => ("Shape", Item::Shape(*id)),
+                ShapeLook::ShadowColour => ("ShadowFormat", Item::ShapeLook(*id, ShapeLook::Shadow)),
+                ShapeLook::BackColour | ShapeLook::Stops => ("FillFormat", Item::FillFormat(*id)),
+                ShapeLook::Stop(_) => ("GradientStops", Item::ShapeLook(*id, ShapeLook::Stops)),
+                ShapeLook::StopColour(at) => ("GradientStop", Item::ShapeLook(*id, ShapeLook::Stop(*at))),
+            },
             Item::ShapeTextColour(id) => match class {
                 "FillFormat" => ("Font2", Item::Shape(*id)),
                 _ => ("FillFormat", item.clone()),

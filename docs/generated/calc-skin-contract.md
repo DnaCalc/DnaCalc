@@ -2625,9 +2625,10 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 
 | Variant | Carries | Since | Feature | What |
 |---|---|---|---|---|
-| `NewNote` | `author: String`, `text: String` | 1.0 |  |  |
+| `NewNote` | `author: String`, `text: String`, `shown?: bool` | 1.0 |  |  |
 | `EditNote` | `text: String` | 1.0 |  |  |
 | `ShowNote` | `shown: bool` | 1.34 |  | Leave the note open beside its cell, or close it. |
+| `PlaceNote` | `from: NoteCorner`, `to: NoteCorner` | 1.84 |  | Put the note's box at another place on its worksheet, or give it another size. |
 | `Comment` | `author: String`, `text: String`, `timestamp: String`, `reply: bool` | 1.0 |  |  |
 
 ### ScaleValue
@@ -3693,7 +3694,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `WorkbookStatistics` | `end?: Option<Key>`, `sheet: ContentCounts`, `sheets: u32`, `book: ContentCounts` | `crates/calc-skin/src/workbook.rs` |
 | `WorkbookSummary` | `name: String`, `sheets: Vec<SheetSummary>`, `chart_sheet?: Option<Sheet>`, `structure?: Option<StructureProtection>`, `calculation?: Option<CalculationMode>`, `processor?: Option<ProcessorFacts>`, `table_typing?: Option<TableTyping>`, `macro_keys?: Vec<String>`, `edited: bool`, `layout_edited: bool`, `date1904: bool`, `macros: bool`, `file_macros?: Option<FileMacros>`, `pending_proposals?: u64`, `capabilities: Capabilities` | `crates/calc-skin/src/workbook.rs` |
 | `WorksheetGeometry` | `rows: Vec<(u32, Option<f64>, bool)>`, `rows_hidden?: bool`, `columns: Vec<(u32, u32, Option<f64>, bool)>`, `default_row_height: f64`, `default_column_width: f64`, `default_digit_px: f64`, `normal_face?: Option<CellFace>`, `merges: Vec<Area>`, `frozen_rows: u32`, `frozen_columns: u32`, `zoom: u16`, `show_grid_lines?: Option<bool>`, `hide_headings?: bool`, `hide_drawing_objects?: bool`, `page?: Option<Box<PageSettings>>`, `show_outline_symbols?: Option<bool>`, `view_mode?: Option<SheetViewMode>`, `page_breaks?: Option<PageBreaks>`, `page_bodies?: Vec<Area>`, `show_formulas?: bool`, `auto_filter_areas?: Vec<Area>`, `filtered_headers?: Vec<Key>`, `pivot_arrows?: Vec<Key>`, `pivot_tables?: Vec<Area>`, `pivot_names?: Vec<PivotName>`, `table_bounds?: Vec<(Area, Option<Area>)>`, `tables?: Vec<TableFacts>`, `entry_lists?: Vec<Area>`, `row_groups?: Vec<OutlineBand>`, `column_groups?: Vec<OutlineBand>`, `summary_above?: bool`, `summary_left?: bool` | `crates/calc-skin/src/workbook.rs` |
-| `WorksheetObjects` | `charts: Vec<ChartObject>`, `hidden_charts?: Vec<(usize, String)>`, `drawings: Vec<DrawingObject>`, `sparklines: Vec<SparklineObject>`, `controls: Vec<FormControlObject>`, `hidden_controls?: Vec<(usize, u32, String)>`, `unread_charts: usize`, `unread_drawings: usize`, `chart_zoom?: Option<u16>` | `crates/calc-skin/src/objects.rs` |
+| `WorksheetObjects` | `charts: Vec<ChartObject>`, `hidden_charts?: Vec<(usize, String)>`, `drawings: Vec<DrawingObject>`, `sparklines: Vec<SparklineObject>`, `controls: Vec<FormControlObject>`, `hidden_controls?: Vec<(usize, u32, String)>`, `unread_charts: usize`, `unread_drawings: usize`, `chart_zoom?: Option<u16>`, `open_notes?: Vec<OpenNote>` | `crates/calc-skin/src/objects.rs` |
 | `WorksheetPrint` | `plan: PrintPlan`, `print_area?: String`, `print_titles?: String`, `notes?: Vec<String>`, `note_marks?: Vec<PrintNoteMarks>`, `charts?: Vec<(ObjectFrame, ChartImage)>`, `chart_layers?: Vec<u32>`, `pictures?: Vec<DrawingObject>`, `controls?: Vec<FormControlObject>`, `open_notes?: Vec<OpenNote>`, `settings: PageSettings`, `geometry: WorksheetGeometry`, `cells: CellWindow`, `book: String`, `sheet: String`, `circular_holds: bool`, `external_caches: bool` | `crates/calc-skin/src/workbook.rs` |
 | `WorksheetRow` | `row: u32`, `cells: Vec<WorkbookCell>` | `crates/calc-skin/src/workbook.rs` |
 

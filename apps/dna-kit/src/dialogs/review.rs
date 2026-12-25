@@ -3,11 +3,14 @@ use super::cell_read;
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::{ModelChange, Refusal, ReviewChange};
+use leptos::prelude::GetUntracked;
 
 const AUTHOR: FieldId = "review.author";
 const TEXT: FieldId = "review.text";
 const THREAD: FieldId = "review.thread";
 const EXISTING: FieldId = "review.existing";
+/// Show All Notes is on, so a new note stays open too.
+const STAYS: FieldId = "review.stays";
 
 pub static NOTE: Family = Family {
     id: "cell-note",
@@ -65,6 +68,7 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
         Live::Refused(reason) => return Live::Refused(reason),
         _ => return Live::Loading,
     };
+    state.set_flag(STAYS, session.local::<crate::note_display::NoteDisplay>().all.get_untracked());
     let Some(review) = cell.and_then(|cell| cell.review) else { return Live::Ready(()) };
     if review.threaded != (state.spec.id == COMMENT.id) {
         return Live::Refused(Refusal::Invalid {
@@ -110,7 +114,7 @@ fn commit(state: &State, target: &Target) -> Result<Commit, String> {
     } else if editing_note(state) {
         ("Edit Note", ReviewChange::EditNote { text })
     } else {
-        ("New Note", ReviewChange::NewNote { author, text })
+        ("New Note", ReviewChange::NewNote { author, text, shown: state.flag(STAYS) == Some(true) })
     };
     Ok(Commit::Edit(target.batch(label, ModelChange::ReviewCell { at: target.active, change })))
 }
