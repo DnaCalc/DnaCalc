@@ -799,6 +799,66 @@ fn g3__a_table_resize_reaches_its_readers() {
     assert_eq!(value(&state, at(s, 1, 4)), n(3.0));
 }
 
+/// dc-p1ef1.9: a range that begins or ends in the formula's own row of a table reads the cells in between: a
+/// change of any of them reaches it, and a formula among them is calculated first, whatever the order and budget.
+#[test]
+fn dc_p1ef1_9__a_running_total_in_a_table_reads_every_cell_of_its_range() {
+    let (ids, entries) = sheets(&["S"]);
+    let s = ids[0];
+    let sales = || table(1, "Sales", area(s, 1, 2, 9, 2), &["Qty"]);
+    // Each with the other end of its range; the last takes a whole range beside its own row.
+    for (expression, end) in [
+        ("SUM(B$2:Sales[@Qty])", 2),
+        ("SUM(Sales[@Qty]:B$2)", 2),
+        ("SUM(Sales[@Qty]:B$9)", 9),
+        ("SUM(B$9:(Sales[@Qty]))", 9),
+        ("SUM(B$2:Sales[[#This Row],[Qty]])", 2),
+        ("SUM(B$9:(@B$2:B$9))", 9),
+        ("SUM(INDEX(Sales[@Qty],1):B$9)", 9),
+        ("SUM(B$4:Sales[@Qty])", 4),
+        ("Sales[@Qty]-B9+SUM(B$2:INDEX(B$9,1))", 0),
+    ] {
+        // Rows 2 and 3 are calculated before the cells below them that they read; row 9 is the table's last.
+        let readers = [2u32, 3, 6, 9].map(|row| (at(s, row, 3), row));
+        for between in ["", "B9*0+D5", "D4+0"] {
+            for budget in [WorkBudget::UNLIMITED, budget_of_one()] {
+                let mut cells = vec![(at(s, 1, 2), text("Qty")), (at(s, 5, 4), number(5.0)), (at(s, 4, 4), formula("D5+0"))];
+                let mut held = [0.0; 10];
+                for row in 2..=9u32 {
+                    held[row as usize] = f64::from(row);
+                    cells.push((at(s, row, 2), number(f64::from(row))));
+                }
+                if !between.is_empty() {
+                    cells.retain(|(cell, _)| *cell != at(s, 5, 2));
+                    cells.push((at(s, 5, 2), formula(between)));
+                }
+                cells.extend(readers.map(|(cell, _)| (cell, formula(expression))));
+                cells.push((at(s, 1, 5), formula("C9*2")));
+                let mut root = root(entries.clone(), cells, Definitions::new(vec![], vec![], vec![sales()], []));
+                let mut state = EngineState::new(&root);
+                let check = |state: &EngineState, held: &[f64; 10], when: &str| {
+                    for (cell, row) in readers {
+                        let expected = match end {
+                            0 => held[row as usize] - held[9] + held.iter().sum::<f64>(),
+                            end => held[end.min(row) as usize..=end.max(row) as usize].iter().sum(),
+                        };
+                        assert_eq!(value(state, cell), n(expected), "{expression} in row {row}, {between:?}, {when}");
+                    }
+                    assert_eq!(Some(value(state, at(s, 1, 5))), value(state, at(s, 9, 3)).as_number().map(|total| n(total * 2.0)));
+                };
+                calculate(&mut state, &root, budget);
+                check(&state, &held, "first");
+                for (row, column, changed) in [(3u32, 2, 30.0), (5, if between.is_empty() { 2 } else { 4 }, 50.0), (9, 2, 90.0), (4, 2, 40.0)] {
+                    root = edit(&mut state, &root, vec![WorkbookOp::SetCell { at: at(s, row, column), input: number(changed) }]);
+                    held[row as usize] = changed;
+                    calculate(&mut state, &root, budget);
+                    check(&state, &held, &format!("after a change in row {row}"));
+                }
+            }
+        }
+    }
+}
+
 /// G3: renaming, moving, narrowing and removing a table reach a name, a selector and an
 /// unqualified selector inside the table; a new style alone calculates nothing.
 #[test]
