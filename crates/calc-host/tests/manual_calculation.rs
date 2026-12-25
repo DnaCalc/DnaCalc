@@ -414,3 +414,17 @@ fn a_reader_above_a_circle_waits_when_iteration_is_allowed() {
     drain(&mut book);
     assert_eq!(shown(&book, "C3 G1 G9"), "Logical(false) Logical(false) Logical(false)");
 }
+
+/// Choosing automatic calculation calculates what a person's Cancel left (dc-v3ikr.18; planted fault
+/// automatic-again-keeps-the-cancellation).
+#[test]
+fn automatic_calculation_chosen_again_calculates_what_was_cancelled() {
+    let mut book = blank();
+    enter(&mut book, &[("A1", "1"), ("B1", "=A1+1"), ("C1", "=B1+1")]);
+    book.set_calculation_budget(calc_engine::WorkBudget::evaluations(1));
+    enter(&mut book, &[("A1", "5")]);
+    book.cancel_calculation();
+    mode(&mut book, Automatic);
+    drain(&mut book);
+    assert_eq!(shown(&book, "B1 C1"), "6 7");
+}

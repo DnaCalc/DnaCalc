@@ -191,3 +191,8 @@ range at the sheet's last column. More visits did not help with these; they need
 The function fuzzer got those ways in 6c6b654d7. Its owner then ran the four faults that were missed or found late, and
 all four are found in the first visit; the other six, run again at about the same commit, are too. As these faults are
 what it was improved on, the ten no longer measure it fairly; the next measurement needs faults its owner has not seen.
+
+**Two patches refreshed, 25 December 2026** (session.rs had changed around them), run again for two minutes with seed 1:
+`undone-macro-without-values` is found after 31 s. `automatic-again-keeps-the-cancellation` is not reached, as before,
+since the fuzzer has no step for a person's Cancel; the calc-host test
+`automatic_calculation_chosen_again_calculates_what_was_cancelled` fails with it.
