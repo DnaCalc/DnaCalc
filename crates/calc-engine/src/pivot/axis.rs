@@ -680,6 +680,13 @@ pub(super) fn render_axes(
             .get("baseField")
             .and_then(|base| base.parse::<usize>().ok())
             == Some(row);
+    // Several value fields that are shown in other ways are laid out field by field.
+    let calculated = |data: &PivotDataField| {
+        data.extended_show.is_some() || data.attributes.get("showDataAs").is_some_and(|show| show != "normal")
+    };
+    if !multiple_displays && table.data_fields.len() > 1 && table.data_fields.iter().any(calculated) {
+        return Err(bad("Value calculations over several value fields are not modelled"));
+    }
     let show = if multiple_displays {
         "normal"
     } else {

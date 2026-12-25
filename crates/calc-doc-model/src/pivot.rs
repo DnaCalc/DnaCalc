@@ -1,5 +1,5 @@
 //! Pivot definitions and source-cache snapshots. Computed output belongs to CalcEngine.
-use calc_value::{GridArea, NumericMode, SheetId};
+use calc_value::{CellKey, GridArea, NumericMode, SheetId};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -140,6 +140,24 @@ impl PivotTable {
         let places: Vec<_> = (0..count).map(|index| if over { (index / wrap, index % wrap) } else { (index % wrap, index / wrap) }).collect();
         let size = places.iter().fold((0, 0), |size, place| (size.0.max(place.0 + 1), size.1.max(place.1 + 1)));
         (places, size)
+    }
+
+    /// The table and, above it, its report filters and the blank row under them, as Excel's TableRange2 has it.
+    pub fn extent(&self) -> GridArea {
+        if self.page_fields.is_empty() || self.collapsed {
+            return self.area;
+        }
+        let number = |name: &str| self.location.get(name).and_then(|count| count.parse::<u32>().ok());
+        let rows = number("rowPageCount").unwrap_or(self.page_fields.len() as u32);
+        // Each column of report filters has a name, an item and a gap to the next.
+        let columns = number("colPageCount").unwrap_or(1).max(1) * 3 - 1;
+        let (first, last) = (self.area.first(), self.area.last());
+        let top = first.row().saturating_sub(rows + 1).max(1);
+        let right = last.column().max(first.column() + columns - 1).min(calc_value::MAX_COLUMNS);
+        CellKey::new(first.sheet(), top, first.column()).ok()
+            .zip(CellKey::new(last.sheet(), last.row(), right).ok())
+            .and_then(|(start, end)| GridArea::new(start, end).ok())
+            .unwrap_or(self.area)
     }
 
     /// No field stands in the rows, the columns or the values: the table is the empty frame that Excel draws for a new
@@ -348,7 +366,25 @@ pub struct PivotField {
     pub sort_at: Vec<(u32, u32)>,
     /// The date items of the cache as their labels show them, by their index there. The host writes them before a layout:
     /// the caption of a subtotal repeats such a label as text. The file does not hold them.
-    pub date_texts: BTreeMap<u32, String>,
+    pub date_texts: DateTexts,
+}
+/// Texts that follow from the cache and the number formats. Two fields that differ in them alone are equal.
+#[derive(Clone, Debug, Default)]
+pub struct DateTexts(pub BTreeMap<u32, String>);
+impl PartialEq for DateTexts {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for DateTexts {}
+impl std::hash::Hash for DateTexts {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+}
+impl std::ops::Deref for DateTexts {
+    type Target = BTreeMap<u32, String>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PivotFieldItem {

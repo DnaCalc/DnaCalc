@@ -1404,7 +1404,9 @@ impl ModelRoot {
                 if table.area.sheet() != edit.sheet() {
                     continue;
                 }
-                let (first, last) = (table.area.first(), table.area.last());
+                // The report filters keep their distance to the table, so the edit may not come between them either.
+                let extent = table.extent();
+                let (first, last) = (extent.first(), extent.last());
                 let (lo, hi) = match edit.axis() {
                     Axis::Rows => (first.row(), last.row()),
                     Axis::Columns => (first.column(), last.column()),

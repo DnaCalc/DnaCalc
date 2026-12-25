@@ -190,3 +190,18 @@ The item matching a search in one array, taken from another, with a fallback and
 ```
 
 An editor shows each function's arguments from the type information in the package.
+
+## After closing
+
+Closing the engine closes its workbooks and formulas. A call on one that is closed is refused.
+
+```python
+try:
+    print(book["B4"])
+except dnacalc.ExcelError as why:
+    print("refused:", why)
+```
+
+```text
+refused: the engine is closed
+```

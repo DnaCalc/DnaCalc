@@ -23,7 +23,8 @@ build; the headers declare that.
 - **Text is UTF-16,** `u"like this"` in C11. `dna_from_utf8` and `dna_to_utf8` convert.
 - **What you give stays yours,** and must be there until the call ends.
 - **What you get is a table,** one cell or many, row by row. Give it back with `dna_free`.
-- **An engine stays on its thread,** and `dna_engine_free` frees everything that belongs to it.
+- **An engine stays on its thread,** and `dna_engine_free` frees everything that belongs to it: its workbooks and formulas
+  too. A pointer to one that is freed must not be used again; the library cannot tell.
 - **`dna_settings` can grow.** Set its `size` to `sizeof(dna_settings)` and what you do not use to zero.
 
 ## A function
