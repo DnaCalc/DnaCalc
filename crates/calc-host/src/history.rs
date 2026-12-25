@@ -706,7 +706,14 @@ pub(crate) fn inverse(
             });
         }
     }
+    // The slicers of a table or a column go with it.
+    let tables = edits.iter().rev().find_map(|edit| if let CellEdit::Tables(tables) = edit { Some(tables) } else { None });
+    let (lost_sheets, lost_caches) = tables.map(|tables| definitions.lost_slicers(tables)).unwrap_or_default();
     let mut shape_sheets = BTreeSet::new();
+    for sheet in lost_sheets {
+        shape_sheets.insert(sheet);
+        inverse.push(CellEdit::Shapes { sheet, shapes: definitions.shapes(sheet).to_vec() });
+    }
     for edit in edits {
         if let CellEdit::Shapes { sheet, .. } = edit
             && shape_sheets.insert(*sheet)
@@ -856,8 +863,10 @@ pub(crate) fn inverse(
             });
         }
     }
-    let mut keys = std::collections::BTreeSet::new();
-    let mut positions = false;
+    let mut keys: std::collections::BTreeSet<_> = lost_caches.iter()
+        .filter(|name| definitions.name_table().lookup(calc_doc_model::NameScope::Workbook, name).is_some())
+        .map(|name| calc_doc_model::value::NameKey::new(calc_doc_model::NameScope::Workbook, name)).collect();
+    let mut positions = !keys.is_empty();
     for edit in edits {
         match edit {
             CellEdit::SetName {

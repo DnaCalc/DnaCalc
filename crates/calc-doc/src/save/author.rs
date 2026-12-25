@@ -1981,6 +1981,9 @@ pub(super) fn plan(
         };
         super::chart::finish(package, base, model, &mut out, &sheets, structural.as_ref(), names.as_ref(), Some(&caches))?;
     }
+    if shapes_changed || tables_changed || sheets_written {
+        super::slicers::finish(package, workbook_part, &sheets, base, model, &mut out)?;
+    }
     if review_changed {
         super::review::finish(
             package,

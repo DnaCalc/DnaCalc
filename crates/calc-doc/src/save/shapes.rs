@@ -262,6 +262,8 @@ pub(crate) fn media_extension(content_type: &str) -> Option<&'static str> {
     })
 }
 
+const SLICER: &str = crate::load::slicers::FRAME;
+
 /// The relationship ids of an authored picture's image and SVG parts, by the shape's written id.
 pub(crate) type MediaRels = BTreeMap<u32, (String, Option<String>)>;
 
@@ -270,7 +272,7 @@ fn check(shape: &Shape) -> Result<(), SaveRefusal> {
     let fail = |detail: &str| refuse(shape, detail);
     if !matches!(
         shape.kind,
-        ShapeKind::Shape | ShapeKind::TextBox | ShapeKind::Connector | ShapeKind::Group | ShapeKind::Picture
+        ShapeKind::Shape | ShapeKind::TextBox | ShapeKind::Connector | ShapeKind::Group | ShapeKind::Picture | ShapeKind::Slicer
     ) || (shape.kind != ShapeKind::Group && !shape.children.is_empty())
     {
         return Err(fail("This kind of object is not written"));
@@ -421,6 +423,26 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         ));
     }
     xfrm.push_str("</a:xfrm>");
+    if let Some(slicer) = &shape.slicer {
+        // As the standard has it for what an older Excel can't show: the frame, or a rectangle that says so.
+        let quoted = |text: &str| {
+            let mut out = Vec::new();
+            attribute_value(text, &mut out);
+            String::from_utf8(out).expect("names are UTF-8")
+        };
+        let (name, held, stated) = (quoted(&shape.name), quoted(&slicer.name), identity(shape));
+        out.extend(format!(
+            "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:sle15=\"http://schemas.microsoft.com/office/drawing/2012/slicer\">\
+             <mc:Choice Requires=\"sle15\"><xdr:graphicFrame macro={macro_name}><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name={name}{stated}/>\
+             <xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"0\" cy=\"0\"/></xdr:xfrm>\
+             <a:graphic><a:graphicData uri=\"{SLICER}\"><sle:slicer xmlns:sle=\"{SLICER}\" name={held}/></a:graphicData></a:graphic></xdr:graphicFrame></mc:Choice>\
+             <mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"0\" name=\"\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr>\
+             <xdr:spPr>{xfrm}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val=\"white\"/></a:solidFill><a:ln w=\"1\"><a:solidFill><a:prstClr val=\"green\"/></a:solidFill></a:ln></xdr:spPr>\
+             <xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1100\"/>\
+             <a:t>This shape stands for a slicer of a table, which this version of the program can't show.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>",
+        ).as_bytes());
+        return Ok(());
+    }
     if shape.kind == ShapeKind::Group {
         let mut name = Vec::new();
         attribute_value(&shape.name, &mut name);

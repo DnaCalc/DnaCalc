@@ -1134,6 +1134,7 @@ mod tests {
             column_formulas: vec![],
             column_formats: vec![],
             column_ids: vec![],
+            last_column_id: 0,
             source: None,
             totals_formulas: vec![],
             sorted: vec![],
@@ -1285,7 +1286,8 @@ fn edit_table_columns(
                 pad(&mut table.totals_labels, at + k);
                 pad(&mut table.column_formulas, at + k);
                 pad(&mut table.column_formats, at + k);
-                pad(&mut table.column_ids, at + k);
+                let id = table.new_column_id();
+                table.column_ids.insert((at + k).min(table.column_ids.len()), id);
                 pad(&mut table.totals_formulas, at + k);
                 inserted.push((edit.first() + k as u32, name));
             }

@@ -14,6 +14,7 @@ mod drawing_edit;
 mod column_filter;
 mod conditional;
 mod find;
+mod slicers;
 mod special_cells;
 mod comparison;
 mod contributions;

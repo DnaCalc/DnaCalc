@@ -62,6 +62,12 @@ pub enum ShapeChange {
         name: Option<String>,
     },
     /// A new picture of the image `bytes` (`content_type` `image/png`, `image/jpeg`, ...), its rectangle in points
+    /// Insert a slicer of its ordinary size with its top left corner at this point.
+    AddSlicer {
+        slicer: Box<calc_doc_model::Slicer>,
+        left: Points,
+        top: Points,
+    },
     /// (dc-zjsg.4).
     AddPicture {
         /// The horizontal offset from the worksheet’s left edge, in points.
@@ -1428,6 +1434,15 @@ pub(crate) fn prepare(
         }
         Ok(index)
     };
+    let slicer = |id: u32| shapes.iter().any(|shape| shape.id == id && shape.kind == ShapeKind::Slicer);
+    let refused = match &change {
+        ShapeChange::Fill { id, .. } | ShapeChange::Line { id, .. } | ShapeChange::Rotate { id, .. } | ShapeChange::Macro { id, .. } => slicer(*id),
+        ShapeChange::Group { ids } => ids.iter().any(|id| slicer(*id)),
+        _ => false,
+    };
+    if refused {
+        return Err(refusal("A slicer can be moved and sized, but not grouped, turned or given another outline or a macro"));
+    }
     let next_id = || -> u32 { host.next_drawing_id(sheet) };
     let finite = |v: f64| v.is_finite() && (-1.0e7..=1.0e7).contains(&v);
     match change {
@@ -1473,6 +1488,19 @@ pub(crate) fn prepare(
                 (height * EMU_PER_POINT).round() as i64,
             );
             (shape.flip_horizontal, shape.flip_vertical) = flips;
+            shapes.push(shape);
+        }
+        ShapeChange::AddSlicer { slicer, left, top } => {
+            // The size that Excel 16.0.20625 gives one.
+            let place = (left.get(), top.get(), 144.0, 210.0);
+            if ![place.0, place.1].into_iter().all(finite) || place.0 < 0.0 || place.1 < 0.0 {
+                return Err(refusal("Use a position on the worksheet"));
+            }
+            let anchor = ChartAnchor::Absolute { x: 0, y: 0, width: 0, height: 0 };
+            let mut shape = Shape::new(next_id(), slicer.name.clone(), ShapeKind::Slicer, anchor);
+            shape.edit_as = Some("absolute".into());
+            shape.slicer = Some(slicer);
+            set_place(host, sheet, &mut shape, false, place);
             shapes.push(shape);
         }
         ShapeChange::AddPicture {
@@ -1894,11 +1922,13 @@ pub(crate) fn prepare(
             reroute(host, sheet, &mut shapes, index, originals);
         }
     }
-    let shapes = frame.stored(originals, host.shapes(sheet), shapes)?;
+    let mut shapes = frame.stored(originals, host.shapes(sheet), shapes)?;
+    let mut edits = crate::slicers::settle(host, sheet, &mut shapes);
     host.loaded()
         .check_shape_set(sheet, &shapes)
         .map_err(|e| e.to_string())?;
-    Ok(vec![CellEdit::Shapes { sheet, shapes }])
+    edits.push(CellEdit::Shapes { sheet, shapes });
+    Ok(edits)
 }
 
 /// The session's row and column inserts and deletes on one sheet. The model holds a drawing object's anchor as the

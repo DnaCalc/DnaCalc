@@ -2707,6 +2707,16 @@
    "kind": "button",
    "command": "classic.new-cell-style"
   },
+  "SlicerInsert": {
+   "kind": "button",
+   "command": "classic.insert-slicer",
+   "image": "slicer"
+  },
+  "TableSlicerInsert": {
+   "kind": "button",
+   "command": "classic.insert-slicer",
+   "image": "slicer"
+  },
   "RemoveDuplicates": {
    "kind": "button",
    "command": "classic.remove-duplicates",

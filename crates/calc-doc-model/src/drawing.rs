@@ -21,6 +21,58 @@ pub enum ShapeKind {
     Connector,
     /// `xdr:grpSp`.
     Group,
+    /// `xdr:graphicFrame` with a slicer of a table ([`Shape::slicer`]).
+    Slicer,
+}
+
+/// What a slicer does with the items that the table's other filters leave without a row (`crossFilter`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CrossFilter {
+    /// They look and stand like the others.
+    None,
+    /// They are pale and come after the others.
+    #[default]
+    DataFirst,
+    /// They are pale and stay in their place.
+    InPlace,
+}
+
+/// A slicer of a table: buttons for the values of one column, which filter the table. What is chosen is the column's
+/// filter in the table. Slicers with the same `cache` share the settings from `table` on.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Slicer {
+    /// Its name in the workbook, which formulas and macros don't use; the drawing object has a name of its own.
+    pub name: String,
+    pub caption: Option<String>,
+    /// How many columns its buttons stand in.
+    pub columns: u32,
+    /// The height of a button in EMU.
+    pub row_height: u32,
+    pub show_caption: bool,
+    /// It can't be moved or sized by hand (`lockedPosition`).
+    pub locked: bool,
+    /// The slicer style; the workbook's default when absent.
+    pub style: Option<String>,
+    /// The name of its cache, which is a name of the workbook too (`Slicer_Region`).
+    pub cache: String,
+    /// [`crate::Table::id`] and one of [`crate::Table::column_ids`].
+    pub table: u32,
+    pub column: u32,
+    pub descending: bool,
+    /// Items are ordered by the custom lists where one has them.
+    pub custom_lists: bool,
+    pub cross_filter: CrossFilter,
+    pub hide_without_data: bool,
+}
+
+impl Slicer {
+    /// The height of a new slicer's buttons in EMU (Excel 16.0.20625).
+    pub const ROW_HEIGHT: u32 = 257_175;
+
+    /// Whether `tables` has the column that it filters.
+    pub fn filters(&self, tables: &[crate::Table]) -> bool {
+        tables.iter().any(|table| table.id == self.table && table.column_ids.contains(&self.column))
+    }
 }
 
 /// A colour as the drawing part states it: `RRGGBB` or a scheme colour's name.
@@ -361,6 +413,8 @@ pub struct Shape {
     pub kept: Option<String>,
     /// An equation's OMML (`a14:m`'s `m:oMathPara` or `m:oMath`), for drawing it from its own markup.
     pub math: Option<DrawingNode>,
+    /// What a [`ShapeKind::Slicer`] shows.
+    pub slicer: Option<Box<Slicer>>,
     /// The relationship id of the part a kept object is drawn from (a SmartArt frame's data part, `r:dm`).
     pub source_part: Option<String>,
     /// The language (`a:rPr lang`) of the text runs a shape this session made writes: Excel writes the
@@ -411,6 +465,7 @@ impl Shape {
             children: Vec::new(),
             kept: None,
             math: None,
+            slicer: None,
             source_part: None,
             lang: None,
             copy_of: None,

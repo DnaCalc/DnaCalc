@@ -111,6 +111,16 @@ pub(crate) fn read_shapes(package: &Package, sheet_part: &str) -> SheetShapes {
                     shape.children = diagram_shapes(package, relationships, shape).unwrap_or_default();
                 }
             }
+            // A slicer of a table is read from the parts it names; one of a PivotTable stays in the package.
+            for shape in shapes.shapes.iter_mut().filter(|shape| shape.kind == ShapeKind::Slicer) {
+                shape.slicer = shape.source_part.take().and_then(|name| super::slicers::read(package, sheet_part, &name)).map(Box::new);
+            }
+            let pivots = shapes.shapes.iter().filter(|shape| shape.kind == ShapeKind::Slicer && shape.slicer.is_none()).count();
+            if pivots > 0 {
+                shapes.shapes.retain(|shape| shape.kind != ShapeKind::Slicer || shape.slicer.is_some());
+                shapes.unread += pivots;
+                *shapes.unread_by.entry("graphicFrame (slicer)".into()).or_default() += pivots;
+            }
             // A SmartArt frame without the drawing Excel caches for it is kept in the package, not drawn.
             let before = shapes.shapes.len();
             shapes.shapes.retain(|s| s.kept.as_deref() != Some("SmartArt") || !s.children.is_empty());
@@ -738,6 +748,25 @@ fn anchor_shape(anchor: &Node) -> Anchored {
         shape.kept = Some("SmartArt".into());
         shape.source_part = ids.attribute("r:dm").map(str::to_owned);
         shape.edit_as = anchor.attribute("editAs").map(str::to_owned);
+        return Anchored::Shape(shape);
+    }
+    // A slicer: `read_shapes` reads what it shows, or leaves it to the file.
+    if object.local == "graphicFrame"
+        && let Some(name) = object.child("graphic").and_then(|g| g.child("graphicData")).filter(|d| d.attribute("uri") == Some(super::slicers::FRAME))
+            .and_then(|d| d.child("slicer")).and_then(|slicer| slicer.attribute("name"))
+        && let Some(identity) = object.child("nvGraphicFramePr").and_then(|n| n.child("cNvPr"))
+        && let Some(id) = identity.number("id").and_then(|v| u32::try_from(v).ok())
+    {
+        let mut shape = Shape::new(id, identity.attribute("name").unwrap_or_default().to_owned(), ShapeKind::Slicer, position);
+        shape.hidden = identity.flag("hidden");
+        shape.description = identity.attribute("descr").map(str::to_owned);
+        if let Some((off, ext)) = object.child("xfrm").and_then(|x| x.child("off").zip(x.child("ext"))) {
+            shape.offset = (off.number("x").unwrap_or(0), off.number("y").unwrap_or(0));
+            shape.extent = (ext.number("cx").unwrap_or(0), ext.number("cy").unwrap_or(0));
+        }
+        shape.source_part = Some(name.to_owned());
+        shape.edit_as = anchor.attribute("editAs").map(str::to_owned);
+        shape.prints = !anchor.child("clientData").is_some_and(|c| matches!(c.attribute("fPrintsWithSheet"), Some("0" | "false")));
         return Anchored::Shape(shape);
     }
     let Some(mut shape) = object_shape(object, position) else {

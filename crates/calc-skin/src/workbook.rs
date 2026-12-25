@@ -2029,6 +2029,9 @@ pub enum ModelChange {
     InsertPivotFrom { source: String, at: Key, to: Option<Key> },
     /// Give the PivotTable at `at` these fields in its four areas. New in 1.60.
     ArrangePivot { at: Key, arrangement: crate::PivotArrangement },
+    /// Insert > Slicer: a slicer for each of these columns, counted from 0, of the table at `at`. The first has its corner
+    /// at the cell `corner` of the table's sheet, each next one a little lower and to the right. New in 1.79.
+    InsertSlicers { at: Key, columns: Vec<u32>, corner: Key },
     /// Change the layout, the style or the name of the PivotTable at `at`. New in 1.60.
     ChangePivot { at: Key, change: crate::PivotEdit },
     /// Move PivotTable: the first cell of the PivotTable at `at` becomes `to`. New in 1.60.

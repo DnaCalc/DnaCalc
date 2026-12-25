@@ -89,6 +89,8 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 same.name = stored.name.clone();
                 same.hidden = stored.hidden;
                 same.description = stored.description.clone();
+                // `save/slicers.rs` writes what a slicer shows.
+                same.slicer = stored.slicer.clone();
                 // A connector unglued (its shape deleted) or glued anew.
                 (same.begin, same.end) = (stored.begin, stored.end);
                 // An elbow rerouted to another class takes other adjust values with it.
@@ -310,7 +312,16 @@ fn object_patches(
     let obj = &ix.els[at];
     let props = ix.child(at, "spPr").or_else(|| ix.child(at, "grpSpPr"));
     let Some(props) = props else {
-        return if now.offset != stored.offset || now.extent != stored.extent || now.rotation != stored.rotation || now.fill != stored.fill || now.line != stored.line {
+        // A slicer's frame stands where its anchor puts it.
+        return if stored.kind == ShapeKind::Slicer {
+            if (&now.name, now.hidden, &now.description) != (&stored.name, stored.hidden, &stored.description) {
+                frame_c_nv_pr_patch(
+                    ix, at, (now.name != stored.name).then_some(now.name.as_str()), None, (now.hidden != stored.hidden).then_some(now.hidden),
+                    (now.description != stored.description).then(|| now.description.as_deref().unwrap_or_default()), out,
+                )?;
+            }
+            Ok(())
+        } else if now.offset != stored.offset || now.extent != stored.extent || now.rotation != stored.rotation || now.fill != stored.fill || now.line != stored.line {
             Err(refuse("This stored object has no shape properties to change"))
         } else {
             Ok(())
