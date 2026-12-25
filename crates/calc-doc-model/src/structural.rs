@@ -1118,6 +1118,7 @@ mod tests {
             FormulaText::new(ExcelText::from_interop_assignment("{1;2}")).unwrap(),
         );
         let table = Table {
+            insert_row: false,
             id: 1,
             style: Default::default(),
             filter: None,
@@ -1127,6 +1128,8 @@ mod tests {
             axis_opaque: false,
             column_formulas: vec![],
             column_formats: vec![],
+            column_ids: vec![],
+            source: None,
             totals_formulas: vec![],
             sorted: vec![],
             name: "T".into(),
@@ -1249,6 +1252,7 @@ fn edit_table_columns(
                 table.opaque = false;
             }
             cut(&mut table.column_formats, a, b);
+            cut(&mut table.column_ids, a, b);
             cut(&mut table.totals_formulas, a, b);
             table.sorted.retain(|(column, _)| !(a as u32..=b as u32).contains(column));
             for (column, _) in table.sorted.iter_mut().filter(|(column, _)| *column > b as u32) {
@@ -1276,6 +1280,7 @@ fn edit_table_columns(
                 pad(&mut table.totals_labels, at + k);
                 pad(&mut table.column_formulas, at + k);
                 pad(&mut table.column_formats, at + k);
+                pad(&mut table.column_ids, at + k);
                 pad(&mut table.totals_formulas, at + k);
                 inserted.push((edit.first() + k as u32, name));
             }

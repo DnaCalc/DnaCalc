@@ -6,7 +6,7 @@ use super::{Events, LoadError, MAIN_NAMESPACE, address, read_xml, sheet::collaps
 use crate::opc::{Package, TargetMode};
 use crate::xml::XmlEvent;
 use calc_doc_model::value::{CellKey, GridArea, SheetId};
-use calc_doc_model::{Table, TableStyle};
+use calc_doc_model::{Table, TableSource, TableStyle};
 
 pub(crate) const TABLE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table";
@@ -19,6 +19,20 @@ fn count(events: &Events<'_>, value: Option<&str>, absent: u32) -> Result<u32, L
             .parse()
             .map_err(|_| events.invalid("a table whose row count is not a count")),
     }
+}
+
+/// The defined name of the area that the query of the table `part` fills: the query's own, with `_` for each space
+/// (MS-OI29500 2.1.826); empty where the file has no query that can
+/// be read.
+fn query_range_name(package: &Package, part: &str) -> Result<String, LoadError> {
+    let query = package.relationships_of(Some(part)).and_then(|related| {
+        related.items().iter().find(|item| item.kind.ends_with("/queryTable") && item.mode == TargetMode::Internal)?.resolved.clone()
+    });
+    let Some(query) = query.filter(|query| package.part(query).is_some()) else { return Ok(String::new()) };
+    let xml = read_xml(package, &query)?;
+    let mut events = Events::new(&xml);
+    let root = events.root(MAIN_NAMESPACE, "queryTable", "the document element is not a SpreadsheetML query table")?;
+    Ok(root.attribute("name").unwrap_or_default().replace(' ', "_"))
 }
 
 fn read_table(
@@ -50,6 +64,7 @@ fn read_table(
     let display_name = root
         .attribute("displayName")
         .map_or_else(|| name.clone(), decode);
+    let insert_row = matches!(root.attribute("insertRow"), Some("1" | "true"));
     let mut column_formulas = Vec::new();
     let mut column_formats = Vec::new();
     let mut totals_formulas = Vec::new();
@@ -60,20 +75,20 @@ fn read_table(
     let mut filter = None;
     let mut sorted = Vec::new();
     let mut manual = None;
-    let mut opaque = root
-        .attribute("tableType")
-        .is_some_and(|s| s != "worksheet")
-        || root.attribute("connectionId").is_some();
-    let mut axis_opaque = opaque;
+    let source = match root.attribute("tableType") {
+        Some("queryTable") => Some(TableSource::Query { range_name: query_range_name(package, part).unwrap_or_default() }),
+        Some("xml") => Some(TableSource::Xml),
+        _ => None,
+    };
+    let mut opaque = false;
+    let mut axis_opaque = false;
+    let mut column_ids = Vec::new();
     loop {
         match events.next()? {
             Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "tableColumns") => loop {
                 match events.next()? {
                     Some(XmlEvent::Start(e)) if e.name.is(MAIN_NAMESPACE, "tableColumn") => {
-                        let linked = e.attribute("queryTableFieldId").is_some()
-                            || e.attribute("uniqueName").is_some();
-                        opaque |= linked;
-                        axis_opaque |= linked;
+                        column_ids.push(e.attribute("id").and_then(|id| id.parse().ok()).unwrap_or(0));
                         columns.push(decode(e.attribute("name").unwrap_or_default()));
                         column_formulas.push(None);
                         totals_formulas.push(None);
@@ -105,11 +120,8 @@ fn read_table(
                                     axis_opaque |= unread;
                                     *totals_formulas.last_mut().unwrap() = Some(formula);
                                 }
-                                Some(XmlEvent::Start(_)) => {
-                                    opaque = true;
-                                    axis_opaque = true;
-                                    events.skip()?;
-                                }
+                                // The place of an XML map that fills the column, and extensions: they name no cell.
+                                Some(XmlEvent::Start(_)) => events.skip()?,
                                 Some(XmlEvent::End(_)) => break,
                                 Some(XmlEvent::Text(_)) => {}
                                 None => {
@@ -197,8 +209,11 @@ fn read_table(
             axis_opaque,
             column_formulas,
             column_formats,
+            column_ids,
+            source,
             totals_formulas,
             sorted,
+            insert_row,
             name,
             display_name,
             part: part.to_owned(),

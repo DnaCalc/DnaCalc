@@ -53,9 +53,8 @@ add-in or Undo. It listens as any Excel-DNA add-in does, and the lines are the s
 - Excel calls the handler within the change, and allows no C API call in it: work inside `InCommand`. DNA Calc runs the handler
   as a command of the add-in soon after the change. When it runs, a second change can already have been made, so read the cells
   and don't count events. Calculations that wait to be told are told once.
-- There are `SheetChange`, `SheetCalculate`, `SheetSelectionChange`, `WindowActivate` and `WindowDeactivate` of the Application
-  and of a workbook, `AfterCalculate` of the Application, and `Change`, `Calculate` and `SelectionChange` of a worksheet.
-  Events with a `Cancel` can't be offered in this way, and don't compile.
+- The other events, of windows, of saving and closing, are in [LINUX_ADDINS.md](LINUX_ADDINS.md#events). Those with a `Cancel` run
+  their handler at once, and need the app: in a web page and in `dnacalc serve` listening to one is refused with an error.
 - While a macro has set `Application.EnableEvents` to False, neither program tells of anything, and nothing is told later.
   The chart is behind until the next change, so a pane that must be right offers a button to read the cells again.
 - In manual calculation a typed cell shows at once, and formulas after F9.
@@ -108,8 +107,8 @@ the manifest names by a web address is looked for in the .zip by the end of that
 | excel-insert-file | the page shows; `insertWorksheetsFromBase64` is missing |
 | excel-content-data-visualization | bindings are missing |
 
-A content add-in, which Excel places on the sheet, is a pane beside it here. Dialogs, an add-in's ribbon buttons and the
-missing parts above are open (dc-tk14c). A member that isn't there is refused with an error; none pretends to work.
+A content add-in, which Excel places on the sheet, is a pane beside it here. Its ribbon buttons stand on the ribbon where
+the manifest puts them. Dialogs and the missing parts above are open (dc-tk14c). A member that isn't there is refused with an error; none pretends to work.
 
 ## WinForms and WPF
 

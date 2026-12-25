@@ -3236,3 +3236,45 @@ fn dc_b4k8c_a_report_filters_cell_holds_a_numeric_item_as_a_number() {
     let held = book.host().model().cell(at(out, &filter)).cloned();
     assert!(matches!(held, Some(calc_doc_model::CellInput::Number(number)) if number.get() == 5.0), "{held:?}");
 }
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_p1ef1_10__a_pivot_follows_its_table_to_another_name_and_into_a_range() {
+    // Not compared with Excel yet: dc-p1ef1, table-names.ps1.
+    let table = |book: &mut HostSession, change: calc_host::TableChange| {
+        let revision = book.host().revision().get();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table { revision, change }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    let saved = |book: &mut HostSession| {
+        let mut bytes = Vec::new();
+        book.save(&calc_doc::SavePolicy::default(), &mut bytes).unwrap();
+        open(&bytes)
+    };
+    let mut book = open(BASE_TABLE);
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    table(&mut book, calc_host::TableChange::Rename { part: part.clone(), name: "Orders".into() });
+    assert_eq!(pivot_now(&book), "m5@C4:H9@Orders");
+    // The table gets a row under the new name, and the pivot reads it after a save too.
+    for (address, text) in [("B15", "West"), ("C15", "Alpha"), ("D15", "500"), ("E15", "9")] {
+        enter(&mut book, "Src", address, text);
+    }
+    for mut book in [saved(&mut book), book] {
+        assert_eq!(pivot_now(&book), "m5@C4:H9@Orders");
+        refresh(&mut book).unwrap();
+        assert_eq!(pivot_now(&book), "m5@C4:H10@Orders");
+        // As a range it keeps its data, up to the row it had.
+        table(&mut book, calc_host::TableChange::Unlist { part: part.clone() });
+        assert_eq!(pivot_now(&book), "m5@C4:H10@Src!R2C2:R15C5");
+        for mut book in [saved(&mut book), book] {
+            enter(&mut book, "Src", "B15", "Zeta");
+            refresh(&mut book).unwrap();
+            assert_eq!(pivot_now(&book), "m5@C4:H10@Src!R2C2:R15C5");
+            assert!(dna_cells(&book, area_on(&pivot_now(&book), sheet(&book, "Out"))).iter().any(|cell| format!("{cell:?}").contains("Zeta")));
+        }
+    }
+    let mut book = open(BASE_TABLE);
+    table(&mut book, calc_host::TableChange::Unlist { part });
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(pivot_now(&book), "m5@C4:H9@TblSrc");
+}

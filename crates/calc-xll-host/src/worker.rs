@@ -307,6 +307,8 @@ pub(crate) fn submit(
                     values_only,
                     calculation_thread: true,
                     rtd_refused_on_calculation_thread: false,
+                    ribbons: Default::default(),
+                    ribbon_revision: 0,
                 }));
                 let cif = crate::invoke::call_interface(&info.signature);
                 let registration = Rc::new(Registration {

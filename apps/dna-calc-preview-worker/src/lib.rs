@@ -97,6 +97,7 @@ impl Hosted {
             xll: &mut xll,
             macros: &self.macros,
             host: &self.host,
+            desk: &self.addins,
             page: PageAddins {
                 vba: &mut self.vba.borrow_mut(),
                 placement: Placement::new_book_in(&self.runtime),

@@ -57,6 +57,8 @@ pub(crate) struct AppState {
     pub status_bar: RefCell<Option<String>>,
     /// The main application's custom caption, or the default title.
     pub caption: RefCell<Option<calc_value::ExcelText>>,
+    /// What tables do by themselves after an entry; sessions share this cell.
+    pub table_typing: Rc<Cell<crate::TableTyping>>,
     /// `Application.UserName`: the author of new notes.
     pub user_name: RefCell<String>,
     /// Application properties that only a window would show, as a program set them: they read back and do nothing else.
@@ -107,6 +109,7 @@ impl Default for AppState {
             cancel_key: Cell::new(None),
             status_bar: RefCell::new(None),
             caption: RefCell::default(),
+            table_typing: Rc::default(),
             user_name: RefCell::new("User".into()),
             kept: RefCell::default(),
             sorts: RefCell::default(),

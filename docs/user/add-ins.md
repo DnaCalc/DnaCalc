@@ -54,10 +54,9 @@ gives the reason.
 
 ## What does not work yet
 
-- Of an Office Add-in the functions and task panes work, and its ribbon buttons that open a pane or run a function are listed in
-  the Add-ins window, not on the ribbon. Its dialogs and signing in do not work. In the Windows app Office Add-ins are new and tried little.
-- The commands of an XLL add-in that was built again for Linux or the browser are run from the Add-ins window. Its own ribbon buttons and
-  menus do not appear. The first Omarchy release, 0.1.0, has only the functions of such an add-in.
+- Of an Office Add-in the functions, task panes and ribbon buttons work. Its dialogs and signing in do not work. In the Windows app Office Add-ins are new and tried little.
+- An XLL add-in that was built again for Linux or the browser has its own buttons on the ribbon, except pictures and parts that need
+  Windows. Its commands are in the Add-ins window too. The first Omarchy release, 0.1.0, has only the functions of such an add-in.
 - Ribbon buttons of a VBA add-in do not appear. Its functions work.
 
 If you write add-ins, the [developer pages](https://dnacalc.com/developers/addins/) have the tests and what they cover.

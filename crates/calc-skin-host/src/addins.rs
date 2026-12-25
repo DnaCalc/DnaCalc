@@ -5,12 +5,13 @@
 //! [`AddinDesk::serve`] with nothing of the workbook borrowed: loading an add-in runs its code, and that code
 //! can come back into the workbook.
 
+use crate::addin_ribbon::RibbonPress;
 use crate::{Connection, MacroCarrier, SkinHost, State, invalid};
 use calc_host::CallableTable;
 use calc_host_vba::{FileOrigin, LoadedVbaAddin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_skin::{
     AddinCommand, AddinFeatures, AddinKind, AddinList, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay,
-    MacroPolicy, MacroSecurity, Origin, Refusal, WorkbookId, WritePolicy,
+    ContributedControl, MacroPolicy, MacroSecurity, Origin, Refusal, WorkbookId, WritePolicy,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -53,6 +54,10 @@ pub trait AddinProvider {
     fn run(&mut self, _addin: &AddinSummary, command: &str, _workbook: WorkbookId) -> Result<(), String> {
         Err(format!("This program cannot run {command}."))
     }
+    /// The person used a control of its ribbon ([`AddinDesk::set_ribbon`]) on this workbook.
+    fn press(&mut self, addin: &AddinSummary, _press: &RibbonPress, _workbook: WorkbookId) -> Result<(), String> {
+        Err(format!("{} has no buttons here.", addin.label))
+    }
     /// The person took it off the list.
     fn removed(&mut self, _addin: &AddinSummary) {}
 }
@@ -60,6 +65,8 @@ pub trait AddinProvider {
 struct Entry {
     summary: AddinSummary,
     content: Option<Rc<Vec<u8>>>,
+    /// What it puts on the ribbon while it is loaded.
+    ribbon: Vec<ContributedControl>,
 }
 
 enum Ask {
@@ -68,6 +75,7 @@ enum Ask {
     Unload(String),
     Remove(String),
     Run { id: String, command: String, workbook: WorkbookId },
+    Press { id: String, press: RibbonPress, workbook: WorkbookId },
 }
 
 #[derive(Default)]
@@ -83,6 +91,10 @@ pub struct AddinDesk {
     books: RefCell<Books>,
     /// Counts the changes of the list, from 1.
     revision: Cell<u64>,
+    /// The same for what the add-ins put on the ribbon.
+    ribbon_revision: Cell<u64>,
+    /// The loaded add-ins that have a ribbon.
+    ribbons_on: RefCell<Vec<String>>,
     serving: Cell<bool>,
 }
 
@@ -258,6 +270,8 @@ impl AddinDesk {
         Rc::new(Self {
             books: RefCell::new(Books { routes, ..Books::default() }),
             revision: Cell::new(1),
+            ribbon_revision: Cell::new(0),
+            ribbons_on: RefCell::default(),
             serving: Cell::new(false),
         })
     }
@@ -273,7 +287,11 @@ impl AddinDesk {
     pub fn list(&self) -> AddinList {
         let books = self.books.borrow();
         AddinList {
-            addins: books.entries.iter().map(|entry| entry.summary.clone()).collect(),
+            addins: books.entries.iter().map(|entry| {
+                let mut summary = entry.summary.clone();
+                summary.features.ribbon |= !entry.ribbon.is_empty();
+                summary
+            }).collect(),
             routes: books.routes.clone(),
             notice: books.notice.clone(),
         }
@@ -285,6 +303,12 @@ impl AddinDesk {
 
     fn changed(&self) {
         self.revision.set(self.revision.get() + 1);
+        // An add-in's ribbon comes and goes with its state.
+        let on: Vec<_> = self.ribbons().into_iter().map(|(id, _)| id).collect();
+        if *self.ribbons_on.borrow() != on {
+            self.ribbons_on.replace(on);
+            self.ribbon_revision.set(self.ribbon_revision.get() + 1);
+        }
     }
 
     /// List an add-in the program knows itself, or replace what the list says about it.
@@ -293,10 +317,33 @@ impl AddinDesk {
         match books.entries.iter_mut().find(|entry| entry.summary.id == summary.id) {
             Some(entry) if entry.summary == summary => return,
             Some(entry) => entry.summary = summary,
-            None => books.entries.push(Entry { summary, content: None }),
+            None => books.entries.push(Entry { summary, content: None, ribbon: Vec::new() }),
         }
         drop(books);
         self.changed();
+    }
+
+    /// Say what an add-in has on the ribbon now ([`crate::ribbon_controls`]). It shows there while the add-in is loaded.
+    pub fn set_ribbon(&self, id: &str, ribbon: Vec<ContributedControl>) {
+        let mut books = self.books.borrow_mut();
+        let Ok(entry) = books.entry(id) else { return };
+        if entry.ribbon != ribbon {
+            entry.ribbon = ribbon;
+            drop(books);
+            self.ribbon_revision.set(self.ribbon_revision.get() + 1);
+            self.changed();
+        }
+    }
+
+    pub(crate) fn ribbon_revision(&self) -> u64 {
+        self.ribbon_revision.get()
+    }
+
+    /// The ribbons of the loaded add-ins, in the order of the list.
+    pub(crate) fn ribbons(&self) -> Vec<(String, Vec<ContributedControl>)> {
+        let books = self.books.borrow();
+        let shown = books.entries.iter().filter(|entry| entry.summary.state == AddinState::Loaded && !entry.ribbon.is_empty());
+        shown.map(|entry| (entry.summary.id.clone(), entry.ribbon.clone())).collect()
     }
 
     /// Say anew how each kind is added.
@@ -391,6 +438,20 @@ impl AddinDesk {
         Ok(())
     }
 
+    /// Take what a person did on an add-in's ribbon, as [`AddinDesk::ask`] takes the commands.
+    pub(crate) fn ask_press(&self, id: String, press: RibbonPress, workbook: WorkbookId) -> Result<(), String> {
+        let mut books = self.books.borrow_mut();
+        let entry = books.entry(&id)?;
+        if entry.summary.state != AddinState::Loaded {
+            return Err(format!("{} is not loaded.", entry.summary.label));
+        }
+        entry.summary.error = None;
+        books.asks.push_back(Ask::Press { id, press, workbook });
+        drop(books);
+        self.changed();
+        Ok(())
+    }
+
     /// Take an add-in's file from a page, to list it and load it.
     pub fn offer(&self, name: String, content: Vec<u8>, policy: MacroPolicy) -> Result<(), String> {
         let kind = addin_kind(&name)
@@ -420,7 +481,7 @@ impl AddinDesk {
             error: None,
             notes: Vec::new(),
         };
-        let entry = Entry { summary, content: Some(Rc::new(content)) };
+        let entry = Entry { summary, content: Some(Rc::new(content)), ribbon: Vec::new() };
         match books.entries.iter_mut().find(|held| held.summary.id == id) {
             Some(held) => *held = entry,
             None => books.entries.push(entry),
@@ -467,6 +528,7 @@ impl AddinDesk {
                             books.entries.push(Entry {
                                 summary: AddinSummary { state: AddinState::Loading, ..found },
                                 content: None,
+                                ribbon: Vec::new(),
                             });
                             books.asks.push_back(Ask::Load { id, approved: false, policy });
                         }
@@ -506,11 +568,14 @@ impl AddinDesk {
                         self.books.borrow_mut().asks.push_back(Ask::Unload(id));
                         return;
                     }
-                    AddinUnloaded::Unloaded { notes } => self.update(&id, |summary| {
-                        summary.state = AddinState::NotLoaded;
-                        summary.features = AddinFeatures::default();
-                        summary.notes = notes;
-                    }),
+                    AddinUnloaded::Unloaded { notes } => {
+                        self.update(&id, |summary| {
+                            summary.state = AddinState::NotLoaded;
+                            summary.features = AddinFeatures::default();
+                            summary.notes = notes;
+                        });
+                        self.set_ribbon(&id, Vec::new());
+                    }
                     AddinUnloaded::Refused(why) => self.update(&id, |summary| {
                         summary.state = AddinState::Loaded;
                         summary.error = Some(why);
@@ -523,6 +588,11 @@ impl AddinDesk {
                 let error = provider.run(&addin, &command, workbook).err();
                 self.update(&id, |summary| summary.error = error.map(|why| format!("{command}: {why}")));
             }
+            Ask::Press { id, press, workbook } => {
+                let Some((addin, _)) = self.copy(&id) else { return };
+                let error = provider.press(&addin, &press, workbook).err();
+                self.update(&id, |summary| summary.error = error);
+            }
             Ask::Remove(id) => {
                 let Some((addin, _)) = self.copy(&id) else { return };
                 provider.removed(&addin);
@@ -533,7 +603,7 @@ impl AddinDesk {
     }
 
     /// Show the person what is wrong with an add-in.
-    pub(crate) fn report(&self, id: &str, why: String) {
+    pub fn report(&self, id: &str, why: String) {
         self.update(id, |summary| summary.error = Some(why));
         self.changed();
     }

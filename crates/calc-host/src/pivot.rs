@@ -3375,7 +3375,7 @@ impl PivotRecords {
 }
 
 /// The header and the data rows of a table.
-fn table_records(table: &calc_doc_model::Table) -> Result<GridArea, String> {
+pub(crate) fn table_records(table: &calc_doc_model::Table) -> Result<GridArea, String> {
     if table.header_rows != 1 || table.area.row_count() <= table.totals_rows {
         return Err(fail("The source table needs one header row"));
     }

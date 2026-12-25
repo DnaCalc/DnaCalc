@@ -164,18 +164,19 @@ pub(crate) fn text(text: &str) -> CellInput {
 fn header_names(
     host: &HostState,
     area: GridArea,
-    existing: &[String],
+    existing: &[Option<String>],
 ) -> Result<Vec<String>, String> {
     // Names are made in two passes, as Excel makes them (m7-names): headers with text first, a repeated
     // name taking the smallest number from 2 that is free; then each blank header, which is `Column` and
     // the smallest number from 1 that no other header has, in column order.
+    // A column that has a name already, by its place in `area`, keeps it.
     let mut used = BTreeSet::new();
     let mut names: Vec<Option<String>> = Vec::new();
+    if !existing.iter().flatten().all(|name| used.insert(fold_workbook_name(name))) {
+        return Err(refusal("Existing table column names must be unique"));
+    }
     for i in 0..area.column_count() {
-        let name = if let Some(name) = existing.get(i as usize) {
-            if !used.insert(fold_workbook_name(name)) {
-                return Err(refusal("Existing table column names must be unique"));
-            }
+        let name = if let Some(Some(name)) = existing.get(i as usize) {
             names.push(Some(name.clone()));
             continue;
         } else {
@@ -227,6 +228,26 @@ fn header_names(
     }
     Ok(out)
 }
+/// What tables do by themselves after an entry: Excel's AutoCorrect Options, AutoFormat As You Type. Both are on until
+/// the person or a program turns them off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableTyping {
+    /// Take in the rows and columns that are typed or pasted beside a table (`AutoCorrect.AutoExpandListRange`).
+    pub grow: bool,
+    /// Give a whole column the formula entered in one of its cells (`AutoCorrect.AutoFillFormulasInLists`).
+    pub fill: bool,
+}
+impl Default for TableTyping {
+    fn default() -> Self {
+        Self { grow: true, fill: true }
+    }
+}
+
+/// What `held`, one entry for each column of a table, gives the columns that stood at `places` in it; nothing for a
+/// new column.
+fn replaced<T, U>(places: &[Option<usize>], held: &[T], entry: impl Fn(&T) -> Option<U>) -> Vec<Option<U>> {
+    places.iter().map(|place| held.get((*place)?).and_then(&entry)).collect()
+}
 fn quoted_column(name: &str) -> String {
     calc_fml::reference::quote_table_column(name)
 }
@@ -262,27 +283,104 @@ fn calculated_input(
     index: usize,
     row: u32,
 ) -> Result<CellInput, String> {
-    let source = table.column_formulas[index]
-        .as_deref()
-        .ok_or_else(|| refusal("This column has no formula rule"))?;
-    let first = CellKey::new(
-        table.sheet,
-        table.area.first().row() + table.header_rows,
-        table.area.first().column() + index as u32,
-    )
-    .unwrap();
-    let target = CellKey::new(table.sheet, row, first.column()).unwrap();
-    let formula = formula_text(source)?;
-    let formula = FormulaText::with_form(formula.text().clone(), column_form(host, table, first.column()))
-        .map_err(|_| refusal("Enter a column formula"))?;
-    let formula = if first == target {
-        formula
-    } else {
-        calc_engine::relocate_formula(host.model(), &formula, first, target)
-            .ok_or_else(|| refusal("This calculated-column formula cannot be copied"))?
-    };
-    Ok(CellInput::Formula(formula))
+    ColumnRule::of(host, table, index)?.input(host, row)
 }
+
+/// The formula of a calculated column as it stands in the first data row. Finding it may read the whole column,
+/// so whoever asks for many rows finds it once.
+struct ColumnRule {
+    first: CellKey,
+    formula: FormulaText,
+}
+
+impl ColumnRule {
+    fn of(host: &HostState, table: &Table, index: usize) -> Result<Self, String> {
+        let source = table.column_formulas[index]
+            .as_deref()
+            .ok_or_else(|| refusal("This column has no formula rule"))?;
+        let first = CellKey::new(
+            table.sheet,
+            table.area.first().row() + table.header_rows,
+            table.area.first().column() + index as u32,
+        )
+        .unwrap();
+        let formula = formula_text(source)?;
+        let formula = FormulaText::with_form(formula.text().clone(), column_form(host, table, first.column()))
+            .map_err(|_| refusal("Enter a column formula"))?;
+        Ok(Self { first, formula })
+    }
+
+    /// What the column puts into its cell in `row`.
+    fn input(&self, host: &HostState, row: u32) -> Result<CellInput, String> {
+        let target = CellKey::new(self.first.sheet(), row, self.first.column()).unwrap();
+        let formula = if self.first == target {
+            self.formula.clone()
+        } else {
+            calc_engine::relocate_formula(host.model(), &self.formula, self.first, target)
+                .ok_or_else(|| refusal("This calculated-column formula cannot be copied"))?
+        };
+        Ok(CellInput::Formula(formula))
+    }
+}
+/// The cells that really go or come when `cells` are deleted from the table's data rows or inserted there: of all rows
+/// the first stays, emptied. `None` where nothing moves.
+pub(crate) fn shifted_rows(table: &Table, cells: GridArea, insert: bool) -> Option<GridArea> {
+    let top = table.area.first().row() + table.header_rows;
+    if insert || cells.first().row() != top || cells.last().row() != table.area.last().row() - table.totals_rows {
+        return Some(cells);
+    }
+    let second = CellKey::new(table.sheet, top + 1, cells.first().column()).ok()?;
+    (top < cells.last().row()).then(|| GridArea::new(second, cells.last()).unwrap())
+}
+
+/// The first data row of `table` where `edit` deletes all its data rows, but not its header or total row.
+fn lost_row(table: &Table, edit: calc_doc_model::AxisEdit) -> Option<u32> {
+    let (top, bottom) = (table.area.first().row() + table.header_rows, table.area.last().row() - table.totals_rows);
+    let deletes = edit.sheet() == table.sheet && edit.axis() == calc_doc_model::Axis::Rows && edit.change() == calc_doc_model::AxisChange::Delete;
+    (deletes
+        && table.header_rows + table.totals_rows > 0
+        && edit.first() <= top
+        && bottom <= edit.last()
+        && (table.header_rows == 0 || edit.first() == top)
+        && (table.totals_rows == 0 || edit.last() == bottom)).then_some(top)
+}
+
+/// `edits` that delete rows of a sheet and with them all data rows of tables: for each table one row stays, emptied.
+/// With the tables' parts. `None` where no table loses its rows.
+pub(crate) fn keep_empty_rows(host: &HostState, edits: &[CellEdit]) -> Option<(Vec<CellEdit>, Vec<String>)> {
+    let [CellEdit::Axis(edit)] = edits else { return None };
+    let (stay, parts): (std::collections::BTreeSet<u32>, Vec<String>) = host.model().definitions().tables().iter()
+        .filter_map(|table| Some((lost_row(table, *edit)?, table.part.clone()))).unzip();
+    if stay.is_empty() {
+        return None;
+    }
+    let mut kept = Vec::new();
+    let mut last = edit.last();
+    // From below, so that the rows above keep their numbers.
+    for row in stay.iter().rev().copied().chain([edit.first() - 1]) {
+        if row < last {
+            kept.push(CellEdit::Axis(calc_doc_model::AxisEdit::new(edit.sheet(), edit.axis(), edit.change(), row + 1, last - row).ok()?));
+        }
+        if row >= edit.first() {
+            let end = |column| CellKey::new(edit.sheet(), row, column).ok();
+            kept.push(CellEdit::Clear { area: GridArea::new(end(1)?, end(calc_value::MAX_COLUMNS)?).ok()? });
+            last = row - 1;
+        }
+    }
+    Some((kept, parts))
+}
+
+/// The formulas that the calculated columns put into the row of a table without data rows once it is filled, except
+/// where `entered` has something.
+fn empty_row_filled(host: &HostState, table: &Table, entered: impl Fn(CellKey) -> bool) -> Result<Vec<CellEdit>, String> {
+    let row = table.area.first().row() + table.header_rows;
+    (0..table.columns.len()).filter(|index| table.column_formulas[*index].is_some())
+        .map(|index| (index, CellKey::new(table.sheet, row, table.area.first().column() + index as u32).unwrap()))
+        .filter(|(_, at)| !entered(*at))
+        .map(|(index, at)| Ok(CellEdit::Set { at, input: calculated_input(host, table, index, row)? }))
+        .collect()
+}
+
 /// Takes the shift into the calculated columns' formulas, which are written for the first data row. One of the shifted
 /// table itself has to stay as it is.
 fn column_formulas_follow(host: &HostState, tables: &mut [Table], own: usize, cells: GridArea, down: bool, insert: bool) -> Result<(), String> {
@@ -316,12 +414,13 @@ fn column_writes(
     first: u32,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
+    let rule = ColumnRule::of(host, table, index)?;
     for row in first..=table.area.last().row() - table.totals_rows {
         let at =
             CellKey::new(table.sheet, row, table.area.first().column() + index as u32).unwrap();
         edits.push(CellEdit::Set {
             at,
-            input: calculated_input(host, table, index, row)?,
+            input: rule.input(host, row)?,
         });
     }
     Ok(())
@@ -615,14 +714,8 @@ fn bounds_under(
     {
         return Err(refusal("Tables need an editable worksheet"));
     }
-    if area.row_count() < 2
-        || area.row_count() > 32769
-        || area.column_count() > 256
-        || area.cell_count() > 262144
-    {
-        return Err(refusal(
-            "Choose a table with 2–32,769 rows, at most 256 columns and 262,144 cells",
-        ));
+    if area.row_count() < 2 {
+        return Err(refusal("Choose at least two rows for a table"));
     }
     if next.is_none() && host
         .model()
@@ -666,10 +759,32 @@ fn table_has_name(table: &Table, name: &str) -> bool {
     fold_workbook_name(&table.name) == fold_workbook_name(name)
         || fold_workbook_name(&table.display_name) == fold_workbook_name(name)
 }
-/// Whether a PivotTable of the workbook names `table` as its data.
-fn feeds_a_pivot(host: &HostState, table: &Table) -> bool {
-    let caches = &host.model().definitions().pivots().caches.caches;
-    caches.values().filter_map(|cache| cache.source_name.as_deref()).any(|source| table_has_name(table, source))
+/// The PivotTables that name `table` as their data, when it is called `name` from now on, or with `None` when it is a
+/// table no more: they read its cells then. `None` where there are none.
+fn pivots_follow(host: &HostState, table: &Table, name: Option<&str>) -> Result<Option<CellEdit>, String> {
+    let mut pivots = (**host.model().definitions().pivots()).clone();
+    let mut changed = false;
+    for cache in pivots.caches.caches.values_mut() {
+        if cache.source_type != "worksheet"
+            || cache.source_part.is_some()
+            || !cache.source_name.as_deref().is_some_and(|source| table_has_name(table, source))
+        {
+            continue;
+        }
+        let cache = std::sync::Arc::make_mut(cache);
+        match name {
+            Some(name) => cache.source_name = Some(name.to_owned()),
+            None => {
+                let sheet = host.model().sheet_by_id(table.sheet).ok_or_else(|| refusal("The worksheet is unavailable"))?;
+                let records = crate::pivot::table_records(table)?;
+                cache.source_name = None;
+                cache.source_sheet = Some(sheet.name().text().to_string_lossy());
+                cache.source_range = Some(format!("{}:{}", crate::chart::cell_a1(records.first()), crate::chart::cell_a1(records.last())));
+            }
+        }
+        changed = true;
+    }
+    Ok(changed.then(|| CellEdit::Pivots(std::sync::Arc::new(pivots))))
 }
 /// A new table over `area` in the style Excel gives one, with a header row and filter buttons.
 pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: String, columns: Vec<String>) -> Table {
@@ -688,8 +803,11 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         totals_labels: vec![None; columns.len()],
         column_formulas: vec![None; columns.len()],
         column_formats: vec![None; columns.len()],
+        column_ids: (1..=columns.len() as u32).collect(),
+        source: None,
         totals_formulas: vec![None; columns.len()],
         sorted: Vec::new(),
+        insert_row: false,
         columns,
         style: TableStyle {
             name: Some("TableStyleMedium2".into()),
@@ -699,6 +817,23 @@ pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: 
         filter: Some(AutoFilter::new(area)),
         opaque: false,
         axis_opaque: false,
+    }
+}
+/// The defined name of a query's area takes the area of its table, when that one has changed (MS-OI29500 2.1.826).
+fn query_ranges_follow(host: &HostState, tables: &[Table], edits: &mut Vec<CellEdit>) {
+    let definitions = host.model().definitions();
+    for table in tables {
+        let Some(calc_doc_model::TableSource::Query { range_name }) = &table.source else { continue };
+        if definitions.tables().iter().any(|held| held.part == table.part && held.area == table.area) {
+            continue;
+        }
+        let scope = calc_doc_model::NameScope::Sheet(table.sheet);
+        let Some(name) = definitions.names().iter().find(|name| name.scope == scope && fold_workbook_name(&name.name) == fold_workbook_name(range_name)) else { continue };
+        let Some((sheet, _)) = name.formula.rsplit_once('!') else { continue };
+        let corner = |at: CellKey| format!("${}${}", calc_fml::reference::column_letters(at.column()), at.row());
+        let formula = format!("{sheet}!{}:{}", corner(table.area.first()), corner(table.area.last()));
+        edits.retain(|edit| !matches!(edit, CellEdit::SetName { name: other, scope: at, .. } if *other == name.name && *at == scope));
+        edits.push(CellEdit::SetName { name: name.name.clone(), scope, formula: Some(formula) });
     }
 }
 /// The lowest free name of the series Table1, Table2 and so on.
@@ -785,14 +920,7 @@ pub(crate) fn prepare(
                 .position(|t| t.part == part)
                 .ok_or_else(|| refusal("The table no longer exists"))?;
             let old = tables[index].clone();
-            if old.axis_opaque {
-                return Err(refusal(
-                    "This imported table's metadata is preserved; removing it is unavailable",
-                ));
-            }
-            if feeds_a_pivot(host, &old) {
-                return Err(refusal("A PivotTable takes its data from this table; converting it is unavailable"));
-            }
+            edits.extend(pivots_follow(host, &old, None)?);
             let info = calc_fml::reference::TableInfo {
                 name: old.display_name.clone(),
                 sheet: old.sheet,
@@ -846,7 +974,9 @@ pub(crate) fn prepare(
                     {
                         return Err(refusal("Clear the table's filters before shifting its rows"));
                     }
-                    column_formulas_follow(host, &mut tables, index, cells, true, insert)?;
+                    if let Some(shifted) = shifted_rows(&old, cells, insert) {
+                        column_formulas_follow(host, &mut tables, index, shifted, true, insert)?;
+                    }
                     table.totals_formulas = tables[index].totals_formulas.clone();
                     let first = old.area.first();
                     let last = old.area.last();
@@ -859,10 +989,29 @@ pub(crate) fn prepare(
                     {
                         return Err(refusal("Shift data rows across the table's columns"));
                     }
-                    let count = cells.row_count();
-                    if !insert && count > data_last - first.row() - old.header_rows {
-                        return Err(refusal("Keep at least one data row"));
+                    if insert && host.model().table_is_empty(&old) {
+                        // The empty row that shows becomes the first one.
+                        table.insert_row = false;
+                        edits.extend(empty_row_filled(host, &old, |_| false)?);
+                        tables[index] = table;
+                        edits.push(CellEdit::Tables(tables));
+                        return Ok(edits);
                     }
+                    // A table without data rows still shows one, which is empty.
+                    let all = !insert && cells.first().row() == first.row() + old.header_rows && cells.last().row() == data_last;
+                    let shifted = shifted_rows(&old, cells, insert);
+                    if all {
+                        table.insert_row = true;
+                        table.sorted.clear();
+                        let row = GridArea::new(cells.first(), CellKey::new(old.sheet, cells.first().row(), last.column()).unwrap()).unwrap();
+                        edits.push(CellEdit::Clear { area: row });
+                    }
+                    let Some(cells) = shifted else {
+                        tables[index] = table;
+                        edits.push(CellEdit::Tables(tables));
+                        return Ok(edits);
+                    };
+                    let count = cells.row_count();
                     let bottom = if insert { last.row() + count } else { last.row() - count };
                     let edge = CellKey::new(old.sheet, bottom, last.column())
                         .map_err(|_| refusal("There is no room to add a row"))?;
@@ -891,9 +1040,10 @@ pub(crate) fn prepare(
                     }
                     edits.extend(crate::shift::shift_table_cells(host, cells, &old, true, insert)?);
                     for index in (0..old.columns.len()).filter(|index| insert && old.column_formulas[*index].is_some()) {
+                        let rule = ColumnRule::of(host, &old, index)?;
                         for row in cells.first().row()..=cells.last().row() {
                             let at = CellKey::new(old.sheet, row, first.column() + index as u32).unwrap();
-                            edits.push(CellEdit::Set { at, input: calculated_input(host, &old, index, row)? });
+                            edits.push(CellEdit::Set { at, input: rule.input(host, row)? });
                         }
                     }
                     // The new rows have the format of the row above them; a checkbox starts out as FALSE.
@@ -952,6 +1102,7 @@ pub(crate) fn prepare(
                             table.columns.insert(index, name);
                             table.column_formulas.insert(index, None);
                             table.column_formats.insert(index, None);
+                            table.column_ids.insert(index, 0);
                             table.totals_formulas.insert(index, None);
                             table.totals_functions.insert(index, None);
                             table.totals_labels.insert(index, None);
@@ -967,6 +1118,7 @@ pub(crate) fn prepare(
                         table.columns.drain(gone.clone());
                         table.column_formulas.drain(gone.clone());
                         table.column_formats.drain(gone.clone());
+                        table.column_ids.drain(gone.clone());
                         table.totals_formulas.drain(gone.clone());
                         table.totals_functions.drain(gone.clone());
                         table.totals_labels.drain(gone);
@@ -1012,34 +1164,42 @@ pub(crate) fn prepare(
                         ));
                     }
                     bounds(host, area, Some(&old.part))?;
-                    if area.first() != old.area.first() {
-                        return Err(refusal("Keep the table's first cell when resizing"));
+                    // Excel's rule: the header stays in its row, and the new area overlaps the old one.
+                    if area.first().row() != old.area.first().row() || area.intersection(old.area).is_none() {
+                        return Err(refusal("Keep the table's first row, and some of its columns, when resizing"));
                     }
+                    // For each column of the new area, its place in the table as it was.
+                    let places: Vec<Option<usize>> = (area.first().column()..=area.last().column())
+                        .map(|column| column_index(&old, column).ok())
+                        .collect();
+                    table.insert_row &= area.row_count() == old.area.row_count();
                     if area.row_count() <= old.header_rows + old.totals_rows {
                         return Err(refusal("Keep at least one data row"));
                     }
                     rewrite_totals = old.totals_rows > 0 && old.area.last().row() != area.last().row();
                     table.area = area;
                     table.columns = if table.header_rows > 0 {
-                        header_names(host, area, &old.columns)?
+                        header_names(host, area, &replaced(&places, &old.columns, |name| Some(name.clone())))?
                     } else {
-                        (0..area.column_count())
-                            .map(|i| {
-                                old.columns
-                                    .get(i as usize)
-                                    .cloned()
-                                    .unwrap_or_else(|| format!("Column{}", i + 1))
-                            })
-                            .collect()
+                        let mut taken = replaced(&places, &old.columns, |name| Some(name.clone())).into_iter().flatten().collect::<Vec<_>>();
+                        places.iter().map(|place| place.map_or_else(|| {
+                            let name = calc_doc_model::free_column_name(&taken);
+                            taken.push(name.clone());
+                            name
+                        }, |place| old.columns[place].clone())).collect()
                     };
-                    table.column_formulas.resize(table.columns.len(), None);
-                    table.column_formats.resize(table.columns.len(), None);
-                    table.totals_formulas.resize(table.columns.len(), None);
-                    table.totals_functions.resize(table.columns.len(), None);
-                    table.totals_labels.resize(table.columns.len(), None);
+                    table.column_formulas = replaced(&places, &old.column_formulas, Clone::clone);
+                    table.column_formats = replaced(&places, &old.column_formats, Clone::clone);
+                    table.column_ids = places.iter().map(|place| place.map_or(0, |place| old.column_ids[place])).collect();
+                    table.totals_formulas = replaced(&places, &old.totals_formulas, Clone::clone);
+                    table.totals_functions = replaced(&places, &old.totals_functions, Clone::clone);
+                    table.totals_labels = replaced(&places, &old.totals_labels, Clone::clone);
+                    table.sorted = old.sorted.iter().filter_map(|(column, down)| {
+                        Some((places.iter().position(|place| *place == Some(*column as usize))? as u32, *down))
+                    }).collect();
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
                     // What stands beside the total row is the total of a new column.
-                    for index in (old.columns.len()..table.columns.len()).filter(|_| old.totals_rows > 0 && !rewrite_totals) {
+                    for index in (0..table.columns.len()).filter(|index| places[*index].is_none() && old.totals_rows > 0 && !rewrite_totals) {
                         let at = CellKey::new(table.sheet, area.last().row(), area.first().column() + index as u32).unwrap();
                         if let Some(input) = host.model().cell(at) {
                             keep_total(host, &mut edits, &mut table, index, at, Some(input.clone()));
@@ -1047,7 +1207,7 @@ pub(crate) fn prepare(
                     }
                     if table.header_rows > 0 {
                         for (i, name) in table.columns.iter().enumerate() {
-                            if i >= old.columns.len() {
+                            if places[i].is_none() {
                                 edits.push(CellEdit::Set {
                                     at: CellKey::new(
                                         table.sheet,
@@ -1076,7 +1236,9 @@ pub(crate) fn prepare(
                         }
                     }
                     let bottom = table.area.last().row() - table.totals_rows;
-                    edits.extend(column_rules(host, &old, bottom)?);
+                    // The rules of a column that leaves the table stay as they are.
+                    let kept = old.area.intersection(GridArea::new(area.first(), CellKey::new(old.sheet, area.last().row().max(old.area.last().row()), area.last().column()).unwrap()).unwrap());
+                    edits.extend(column_rules(host, &Table { area: kept.unwrap_or(old.area), ..old.clone() }, bottom)?);
                     if bottom >= first_new_row {
                         edits.extend(crate::table_formats::new_rows(host, &table, first_new_row, bottom)?);
                     }
@@ -1232,9 +1394,6 @@ pub(crate) fn prepare(
                     }
                     let display_name = derived_display_name(host, &tables, Some(&old.part), &name);
                     if display_name != old.display_name {
-                        if feeds_a_pivot(host, &old) {
-                            return Err(refusal("A PivotTable takes its data from this table; renaming it is unavailable"));
-                        }
                         rename_references(
                             host,
                             &mut tables,
@@ -1246,6 +1405,7 @@ pub(crate) fn prepare(
                         )?;
                         table = tables[index].clone();
                     }
+                    edits.extend(pivots_follow(host, &old, Some(&display_name))?);
                     table.name = name;
                     table.display_name = display_name;
                 }
@@ -1413,6 +1573,7 @@ pub(crate) fn prepare(
         }
     }
     if tables != host.model().definitions().tables() {
+        query_ranges_follow(host, &tables, &mut edits);
         edits.push(CellEdit::Tables(tables));
     }
     Ok(edits)
@@ -1669,7 +1830,8 @@ pub(crate) fn column_fill(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>
     let index = (at.column() - table.area.first().column()) as usize;
     let others = || (first..=last).filter(|row| *row != at.row()).map(|row| CellKey::new(at.sheet(), row, at.column()).unwrap());
     let empty = others().all(|cell| host.model().cell(cell).is_none());
-    let follows = |cell: CellKey| calculated_input(host, table, index, cell.row()).is_ok_and(|own| host.model().cell(cell) == Some(&own));
+    let rule = ColumnRule::of(host, table, index);
+    let follows = |cell: CellKey| rule.as_ref().is_ok_and(|rule| rule.input(host, cell.row()).is_ok_and(|own| host.model().cell(cell) == Some(&own)));
     let ruled = table.column_formulas[index].is_some();
     if ruled && follows(at) || !empty && !(ruled && others().all(follows)) {
         return None;
@@ -1732,6 +1894,89 @@ fn shown(host: &HostState, edits: &[CellEdit], at: CellKey, input: &CellInput) -
     text.unwrap_or_else(|| value.as_number().map(|number| number.to_string()).unwrap_or_default())
 }
 
+/// An entry in the empty row of a table without data rows makes it the first one, and the calculated columns fill it.
+fn first_row_entered(host: &HostState, edits: &mut Vec<CellEdit>, table: &mut Table) -> Result<bool, String> {
+    if !host.model().table_is_empty(table) {
+        return Ok(false);
+    }
+    let row = table.area.first().row() + table.header_rows;
+    let entered = |at: CellKey| put(edits, at).flatten().is_some();
+    if !(table.area.first().column()..=table.area.last().column()).any(|column| entered(CellKey::new(table.sheet, row, column).unwrap())) {
+        return Ok(false);
+    }
+    let formulas = empty_row_filled(host, table, entered)?;
+    edits.extend(formulas);
+    table.insert_row = false;
+    Ok(true)
+}
+
+/// [`first_row_entered`] for the ways of filling cells that [`follow_edges`] doesn't see, such as macros.
+pub(crate) fn follow_first_rows(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<(), String> {
+    if !host.model().definitions().tables().iter().any(|table| table.insert_row) {
+        return Ok(());
+    }
+    let mut tables = authored_tables(host, edits);
+    let mut followed = false;
+    for table in &mut tables {
+        followed |= first_row_entered(host, edits, table)?;
+    }
+    if followed {
+        edits.push(CellEdit::Tables(tables));
+    }
+    Ok(())
+}
+
+/// The tables as `edits` leave them so far.
+fn authored_tables(host: &HostState, edits: &[CellEdit]) -> Vec<Table> {
+    let authored = edits.iter().rev().find_map(|edit| match edit {
+        CellEdit::Tables(tables) => Some(&tables[..]),
+        _ => None,
+    });
+    authored.unwrap_or(host.model().definitions().tables()).to_vec()
+}
+
+/// A formula that a macro puts into all data rows of a column at once is the column's own: rows added later get it.
+pub(crate) fn columns_entered(host: &HostState, edits: &mut Vec<CellEdit>, areas: impl Iterator<Item = GridArea>) {
+    let mut tables = authored_tables(host, edits);
+    let mut changed = false;
+    for area in areas {
+        let Some(table) = tables.iter_mut().find(|table| table.area.contains(area.first()) && table.area.contains(area.last())) else { continue };
+        let data = (table.area.first().row() + table.header_rows, table.area.last().row() - table.totals_rows);
+        if (area.first().row(), area.last().row()) != data
+            || table.axis_opaque
+            || table.filter.as_ref().is_some_and(|filter| !filter.columns.is_empty())
+        {
+            continue;
+        }
+        for column in area.first().column()..=area.last().column() {
+            let top = CellKey::new(table.sheet, data.0, column).unwrap();
+            let Some(Some(CellInput::Formula(formula))) = put(edits, top) else { continue };
+            let (index, form) = ((column - table.area.first().column()) as usize, formula.form());
+            // `[@Qty]` is stored as a file holds it.
+            let text = crate::shown::stored_references(host.model(), top, formula).map_or(formula.text().to_string_lossy(), |stored| stored.text().to_string_lossy());
+            let held = table.column_formulas[index].replace(text);
+            // Every row as the column's formula gives it.
+            let rule = ColumnRule::of(host, table, index).ok();
+            let rows: Option<Vec<CellEdit>> = (data.0..=data.1).map(|row| {
+                let CellInput::Formula(formula) = rule.as_ref()?.input(host, row).ok()? else { return None };
+                let input = CellInput::Formula(FormulaText::with_form(formula.text().clone(), form).ok()?);
+                Some(CellEdit::Set { at: CellKey::new(table.sheet, row, column).unwrap(), input })
+            }).collect();
+            match rows {
+                Some(rows) => {
+                    edits.extend(rows);
+                    table.opaque = true;
+                    changed = true;
+                }
+                None => table.column_formulas[index] = held,
+            }
+        }
+    }
+    if changed {
+        edits.push(CellEdit::Tables(tables));
+    }
+}
+
 /// Lets the tables follow what `edits` put in their header and total rows: a header renames its column, and the total
 /// row keeps a text or a calculation. An emptied header gets a name of its own, and a name that another column has a
 /// number. Returns whether a table changed. Measured on Excel 16.0.20625, 24 December 2026 (dc-7agsh).
@@ -1740,11 +1985,7 @@ pub fn follow_edges(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<bool,
     if edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_))) {
         return Ok(false);
     }
-    let authored = edits.iter().rev().find_map(|edit| match edit {
-        CellEdit::Tables(tables) => Some(&tables[..]),
-        _ => None,
-    });
-    let mut tables = authored.unwrap_or(host.model().definitions().tables()).to_vec();
+    let mut tables = authored_tables(host, edits);
     let mut followed = false;
     for place in 0..tables.len() {
         let table = &tables[place];
@@ -1755,6 +1996,8 @@ pub fn follow_edges(host: &HostState, edits: &mut Vec<CellEdit>) -> Result<bool,
         }) {
             continue;
         }
+        followed |= first_row_entered(host, edits, &mut tables[place])?;
+        let table = &tables[place];
         let old = table.clone();
         let cells = |row: u32| (0..old.columns.len()).map(move |index| {
             (index, CellKey::new(old.sheet, row, old.area.first().column() + index as u32).unwrap())
@@ -1949,9 +2192,6 @@ pub(crate) fn proposed_merges(operations: &[calc_doc_model::WorkbookOp]) -> BTre
 }
 
 pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<crate::value::SheetId, &[GridArea]>) -> Result<(), String> {
-    if tables.len() > 256 {
-        return Err(refusal("A workbook can author at most 256 tables"));
-    }
     let mut ids = BTreeSet::new();
     let mut names = BTreeSet::new();
     let mut parts = BTreeSet::new();
@@ -1971,6 +2211,7 @@ pub(crate) fn validate(host: &HostState, tables: &[Table], merges: &BTreeMap<cra
             || table.columns.len() != table.area.column_count() as usize
             || table.column_formulas.len() != table.columns.len()
             || table.column_formats.len() != table.columns.len()
+            || table.column_ids.len() != table.columns.len()
             || table.totals_formulas.len() != table.columns.len()
             || table.totals_functions.len() != table.columns.len()
             || table.totals_labels.len() != table.columns.len()
@@ -2176,6 +2417,8 @@ pub(crate) fn validate_cells(
                         || last != t.area.last().row() - t.totals_rows
                 });
                 if changed || bounds_changed {
+                    let rule = ColumnRule::of(host, table, index);
+                    let ruled = |row| rule.as_ref().map_err(Clone::clone)?.input(host, row);
                     for row in first..=last {
                         let added = old.is_none_or(|t| {
                             row < t.area.first().row() + t.header_rows
@@ -2194,7 +2437,7 @@ pub(crate) fn validate_cells(
                         if added && old.is_some() && proposed_at(at).is_none() && host.model().cell(at).is_some() {
                             continue;
                         }
-                        let expected = calculated_input(host, table, index, row)?;
+                        let expected = ruled(row)?;
                         let proposed = proposed_at(at).unwrap_or(host.model().cell(at));
                         // Whether a formula handles arrays is the cell's own; the table keeps only the text.
                         let same = |own: Option<&CellInput>, rule: &CellInput| match (own, rule) {
@@ -2208,7 +2451,7 @@ pub(crate) fn validate_cells(
                                     let mut count = 0;
                                     for row in table.area.first().row() + table.header_rows..=table.area.last().row() - table.totals_rows {
                                         let at = CellKey::new(table.sheet, row, table.area.first().column() + index as u32).unwrap();
-                                        count += usize::from(!same(input(at).as_ref(), &calculated_input(host, table, index, row)?));
+                                        count += usize::from(!same(input(at).as_ref(), &ruled(row)?));
                                     }
                                     Ok(count)
                                 };

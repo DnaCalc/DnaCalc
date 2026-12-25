@@ -4,6 +4,7 @@
 #include <xloil/ExcelCall.h>
 #include <xloil/ExcelThread.h>
 #include <xloil/Log.h>
+#include <xloil/StringUtils.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -16,6 +17,7 @@ namespace xloil
 {
   std::wstring macroName(const wchar_t* what);
   void listenAgain();  // linux_app.cpp
+  void closeRibbon(const std::string& xll);  // linux_ribbon.cpp
 }
 
 namespace
@@ -88,6 +90,28 @@ namespace xloil
   /// The names begin with _, so the host's lists leave them out.
   std::wstring macroName(const wchar_t* what) { return L"_xlOil" + std::wstring(what) + std::to_wstring(theAddin); }
 
+  /// The add-in whose macros serve the queue.
+  std::string servingAddin()
+  {
+    std::lock_guard lock(theLock);
+    for (const auto& [path, number] : theAddins) if (number == theAddin) return path;
+    return {};
+  }
+
+  /// The name of a macro of this add-in, or nothing when the add-in isn't open.
+  std::wstring addinMacro(const std::string& xll, const wchar_t* what)
+  {
+    std::lock_guard lock(theLock);
+    const auto found = theAddins.find(xll);
+    return found == theAddins.end() ? std::wstring() : L"_xlOil" + std::wstring(what) + std::to_wstring(found->second);
+  }
+
+  /// Let the host run a macro. From any thread.
+  void ringMacro(const std::wstring& name)
+  {
+    if (thePost && !name.empty()) thePost(reinterpret_cast<const char16_t*>(name.c_str()));
+  }
+
   /// `xllPath` is being opened, on the host's own thread.
   void openQueue(const std::string& xllPath)
   {
@@ -97,6 +121,11 @@ namespace xloil
     const auto [id, status] = tryCallExcel(msxll::xlfRegister, L"libxloil_host.so", L"xloilRunQueue", L">B",
       macroName(L"RunQueue"), L"value", 2);
     tryCallExcel(msxll::xlfRegister, L"libxloil_host.so", L"xloilTellEvents", L"I", macroName(L"TellEvents"), L"", 2);
+    // Of the XLL itself, which finds them in this library, so that xlGetName names it in them.
+    const auto xll = utf8ToUtf16(xllPath);
+    tryCallExcel(msxll::xlfRegister, xll, L"xloilRibbon", L"I", macroName(L"Ribbon"), L"", 2);
+    tryCallExcel(msxll::xlfRegister, xll, L"xloilShowRibbon", L">B", macroName(L"ShowRibbon"), L"value", 2);
+    std::lock_guard lock(theLock);
     if (thePost && status == 0 && id.isType(ExcelType::Num)) theAddins[xllPath] = theAddin;
     else theAddin = 0;
   }
@@ -105,11 +134,12 @@ namespace xloil
   {
     const auto found = theAddins.find(xllPath);
     if (found == theAddins.end()) return;
-    const bool served = found->second == theAddin;
-    theAddins.erase(found);
-    if (!served) return;
+    closeRibbon(xllPath);
     {
       std::lock_guard lock(theLock);
+      const bool served = found->second == theAddin;
+      theAddins.erase(found);
+      if (!served) return;
       theAddin = theAddins.empty() ? 0 : theAddins.begin()->second;
       theBellRang = false;
       theQueueChanged.notify_one();

@@ -23966,14 +23966,11 @@ fn dc_971p_41__imported_custom_totals_and_linked_tables_keep_their_source() {
         });
         let mut book = session(&augmented);
         let s = book.host().sheets()[0].id();
-        // A total's own formula is modelled since dc-p1ef1.2, so only the linked table stays closed.
-        assert_eq!(book.host().model().definitions().tables()[0].opaque, linked);
-        let revision = book.host().revision();
+        // A total's own formula is modelled since dc-p1ef1.2.
+        // A linked table changes as any other since dc-p1ef1.13.
+        assert_eq!(book.host().model().definitions().tables()[0].source.is_some(), linked);
         let longer = T::Resize { part: part.clone(), area: GridArea::new(at(s, "A1"), at(s, "B4")).unwrap() };
-        assert_eq!(table_action(&mut book, longer).accepted(), !linked);
-        if linked {
-            assert_eq!(book.host().revision(), revision);
-        }
+        assert!(table_action(&mut book, longer).accepted());
         // A worksheet row goes into either: what the file says of the columns stays (dc-p1ef1.15).
         let row = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 2, 1).unwrap()));
         assert!(row.accepted(), "{row:?}");
@@ -23981,10 +23978,9 @@ fn dc_971p_41__imported_custom_totals_and_linked_tables_keep_their_source() {
         book.save(&SavePolicy::default(), &mut grown).unwrap();
         assert!(part_text(&grown, &part).contains(if linked { "connectionId=\"7\"" } else { "totalsRowFunction=\"custom\"" }));
         assert!(book.dispatch(SkinIntent::Undo).accepted());
-        // A function that this layer can't write, or a formula of its own without the formula.
+        // A formula of its own without the formula.
         let mut raw = book.host().model().definitions().tables().to_vec();
-        raw[0].totals_functions[0] = Some(if linked { "sum" } else { "custom" }.into());
-        raw[0].totals_functions[1] = (!linked).then(|| "custom".into());
+        raw[0].totals_functions = vec![Some("custom".into()); 2];
         assert!(
             !book
                 .dispatch(SkinIntent::Edit {
@@ -24016,6 +24012,89 @@ fn dc_971p_41__imported_custom_totals_and_linked_tables_keep_their_source() {
             assert!(xml.contains("totalsRowFunction=\"custom\""));
         }
     }
+}
+/// A table that a query fills takes rows and columns as any other, and the query's part and its hidden name follow:
+/// an added column is a field without data, a removed one a deleted field (ECMA-376 18.12.2 to 18.12.6).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_13__a_table_of_a_query_is_changed_and_its_query_follows() {
+    use calc_host::TableChange as T;
+    let mut book = session(&calc_host::blank_package());
+    let (_, part) = create_test_table(&mut book);
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let names = book.host().model().definitions().tables()[0].columns.clone();
+    let bytes = package_with_part_from(&saved, &part, |xml| {
+        let mut xml = xml.replacen("<table ", "<table tableType=\"queryTable\" ", 1);
+        for id in 1..=2 {
+            let from = format!(" id=\"{id}\" name");
+            assert!(xml.contains(&from), "{xml}");
+            xml = xml.replacen(&from, &format!(" uniqueName=\"{id}\" queryTableFieldId=\"{id}\" id=\"{id}\" name"), 1);
+        }
+        xml
+    });
+    let (dir, file) = part.rsplit_once('/').unwrap();
+    let rels = format!("{dir}/_rels/{file}.rels");
+    let related = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="q" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/queryTable" Target="../queryTables/queryTable1.xml"/></Relationships>"#;
+    let query = format!(
+        r#"<queryTable xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" name="External Data_1" connectionId="1"><queryTableRefresh nextId="3"><queryTableFields count="2"><queryTableField id="1" name="{}" tableColumnId="1"/><queryTableField id="2" name="{}" tableColumnId="2"/></queryTableFields></queryTableRefresh></queryTable>"#,
+        names[0], names[1]
+    );
+    let sheet = book.host().sheets()[0].name().text().to_string_lossy();
+    let bytes = package_with_parts_from(
+        &bytes,
+        "xl/workbook.xml",
+        |xml| xml.replace("</sheets>", &format!("</sheets><definedNames><definedName name=\"External_Data_1\" localSheetId=\"0\" hidden=\"1\">{sheet}!$A$1:$B$3</definedName></definedNames>")),
+        &[(rels.as_str(), related.as_bytes()), ("xl/queryTables/queryTable1.xml", query.as_bytes())],
+    );
+    let mut book = session(&bytes);
+    let s = book.host().sheets()[0].id();
+    let range = |book: &HostSession| {
+        let formula = book.host().model().definitions().names()[0].formula.clone();
+        formula.rsplit_once('!').unwrap().1.to_owned()
+    };
+    let area = |to: &str| GridArea::new(at(s, "A1"), at(s, to)).unwrap();
+    assert!(table_action(&mut book, T::Resize { part: part.clone(), area: area("B5") }).accepted());
+    assert_eq!(range(&book), "$A$1:$B$5");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(range(&book), "$A$1:$B$3");
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    // A column of the person's own, and the query's first one gone.
+    assert!(table_action(&mut book, T::Resize { part: part.clone(), area: area("C5") }).accepted());
+    let own = book.host().model().definitions().tables()[0].columns[2].clone();
+    let gone = T::DeleteColumn { part: part.clone(), cells: GridArea::new(at(s, "A1"), at(s, "A5")).unwrap() };
+    let done = table_action(&mut book, gone);
+    assert!(done.accepted(), "{done:?}");
+    assert_eq!(range(&book), "$A$1:$B$5");
+    // The query's other column gets another name, which is the table's matter alone.
+    let done = table_action(&mut book, T::RenameColumn { part: part.clone(), column: 1, name: "Renamed".into() });
+    assert!(done.accepted(), "{done:?}");
+    let mut out = Vec::new();
+    book.save(&SavePolicy::default(), &mut out).unwrap();
+    let (table, fields) = (part_text(&out, &part), part_text(&out, "xl/queryTables/queryTable1.xml"));
+    assert!(table.contains("tableType=\"queryTable\"") && table.contains("ref=\"A1:B5\""), "{table}");
+    for wanted in ["uniqueName=\"2\" queryTableFieldId=\"2\"", "uniqueName=\"3\" queryTableFieldId=\"3\"", "name=\"Renamed\"", &format!("name=\"{own}\"")] {
+        assert!(table.contains(wanted), "{wanted}: {table}");
+    }
+    assert!(!table.contains("queryTableFieldId=\"1\""), "{table}");
+    for wanted in [
+        "nextId=\"4\"".to_owned(),
+        "count=\"2\"".to_owned(),
+        format!("id=\"2\" name=\"{}\" tableColumnId=\"2\"", names[1]),
+        "id=\"3\" dataBound=\"0\" tableColumnId=\"3\"".to_owned(),
+        format!("deletedField xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" name=\"{}\"", names[0]),
+    ] {
+        assert!(fields.contains(&wanted), "{wanted}: {fields}");
+    }
+    let again = session(&out);
+    let tables = |book: &HostSession| book.host().model().definitions().tables()[0].clone();
+    assert_eq!((tables(&again).columns, tables(&again).column_ids), (tables(&book).columns, vec![2, 3]));
+    assert_eq!(range(&again), "$A$1:$B$5");
+    // Turned into a range, the table is gone; the query's area keeps its name.
+    assert!(table_action(&mut book, T::Unlist { part }).accepted());
+    let mut out = Vec::new();
+    book.save(&SavePolicy::default(), &mut out).unwrap();
+    assert!(session(&out).host().model().definitions().tables().is_empty());
 }
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -36518,4 +36597,196 @@ fn dc_p1ef1_16__objects_that_all_have_the_identity_0_are_moved_and_deleted_alone
     let mut fewer = Vec::new();
     book.save(&SavePolicy::default(), &mut fewer).unwrap();
     assert_eq!(places(&fewer), [("Under".into(), 7), ("Low".into(), 21)]);
+}
+
+/// Rows of the sheet that hold all data rows of a table are deleted.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_6__deleting_the_sheet_rows_under_a_header_leaves_an_empty_row() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    enter(&mut book, at(s, "A6"), "under");
+    for (first, count, under) in [(2, 3, "A4"), (2, 4, "A3")] {
+        assert!(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, Axis::Rows, AxisChange::Delete, first, count).unwrap())).accepted());
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        for held in [&book, &session(&saved)] {
+            let model = held.host().model();
+            let table = &model.definitions().tables()[0];
+            assert_eq!(table.area, GridArea::new(at(s, "A1"), at(s, "B2")).unwrap());
+            assert!(model.table_is_empty(table));
+            assert_eq!(calc_host::search::entry_text(model.cell(at(s, under))), "under");
+        }
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(book.host().model().definitions().tables()[0].area, GridArea::new(at(s, "A1"), at(s, "B3")).unwrap());
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A6"))), "under");
+    }
+}
+
+/// A table as large as the sheet: made, filtered, a row inserted, and typed into.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_9__a_table_reaches_to_the_last_row_of_the_sheet() {
+    use calc_host::TableChange as T;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Item"), ("B1", "Amount"), ("A2", "First"), ("B2", "5"), ("A90000", "Far"), ("B90000", "7")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let area = |last: &str| GridArea::new(at(s, "A1"), at(s, last)).unwrap();
+    let done = table_action(&mut book, T::Create { area: area("B1048575"), name: "Big".into() });
+    assert!(done.accepted(), "{done:?}");
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    let row = GridArea::new(at(s, "A3"), at(s, "B3")).unwrap();
+    let done = table_action(&mut book, T::ShiftRow { part: part.clone(), cells: row, insert: true });
+    assert!(done.accepted(), "{done:?}");
+    assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A90001"))), "Far");
+    assert_eq!(book.host().model().definitions().tables()[0].area, area("B1048576"));
+    let revision = book.host().revision().get();
+    let filtered = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::TableFilter {
+        sheet: s,
+        revision,
+        part,
+        change: calc_host::FilterChange::Column {
+            column: 1,
+            criteria: Some(calc_doc_model::FilterCriteria::Values { values: vec!["Far".into()], blank: true }),
+        },
+    }));
+    assert!(filtered.accepted(), "{filtered:?}");
+    let hidden = &book.host().model().definitions().tables()[0].filter.as_ref().unwrap().filtered_rows;
+    assert_eq!(hidden.iter().copied().collect::<Vec<_>>(), [2]);
+}
+
+/// A running balance: each row opens with the balance the row above closed with. A formula reads only its own row of
+/// `[@Open]`, so nothing goes in a circle, and a row that moves reads the row it comes to.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_9__a_running_balance_in_a_table_is_no_circular_reference() {
+    use calc_host::TableChange as T;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Open"), ("B1", "Amount"), ("C1", "Close"), ("A2", "100"), ("B2", "5"), ("B3", "7"), ("B4", "9")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let area = GridArea::new(at(s, "A1"), at(s, "C4")).unwrap();
+    assert!(table_action(&mut book, T::Create { area, name: "Account".into() }).accepted());
+    enter(&mut book, at(s, "C2"), "=[@Open]+[@Amount]");
+    enter(&mut book, at(s, "A3"), "=C2");
+    enter(&mut book, at(s, "A4"), "=C3");
+    let closes = |book: &HostSession, cells: &[&str]| cells.iter().map(|cell| match session_calculated(book, at(s, cell)).and_then(|value| value.as_number()) {
+        Some(number) => number,
+        None => panic!("{cell} has no number"),
+    }).collect::<Vec<_>>();
+    assert_eq!(closes(&book, &["C2", "C3", "C4"]), [105., 112., 121.]);
+    assert!(book.host().circular_cells().is_empty());
+    enter(&mut book, at(s, "B3"), "10");
+    assert_eq!(closes(&book, &["C2", "C3", "C4"]), [105., 115., 124.]);
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    let row = GridArea::new(at(s, "A2"), at(s, "C2")).unwrap();
+    let done = table_action(&mut book, T::ShiftRow { part, cells: row, insert: true });
+    assert!(done.accepted(), "{done:?}");
+    assert_eq!(closes(&book, &["C2", "C3", "C4", "C5"]), [0., 105., 115., 124.]);
+    enter(&mut book, at(s, "B3"), "6");
+    assert_eq!(closes(&book, &["C2", "C3", "C4", "C5"]), [0., 106., 116., 125.]);
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let mut held = session(&saved);
+    enter(&mut held, at(s, "B4"), "20");
+    assert_eq!(closes(&held, &["C3", "C4", "C5"]), [106., 126., 135.]);
+    assert!(held.host().circular_cells().is_empty());
+}
+
+/// Resize Table to a range that starts in another column: the columns that stay keep their name, formula and total, a
+/// new one takes the text above it, and one that leaves keeps its cells (dc-p1ef1.7).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_7__a_table_is_resized_to_another_first_column() {
+    use calc_host::TableChange as T;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("B1", "Item"), ("C1", "Qty"), ("D1", "Twice"), ("A2", "x"), ("B2", "a"), ("C2", "3"), ("B3", "b"), ("C3", "4"), ("B4", "c"), ("C4", "5")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let area = |first: &str, last: &str| GridArea::new(at(s, first), at(s, last)).unwrap();
+    assert!(table_action(&mut book, T::Create { area: area("B1", "D3"), name: "Sales".into() }).accepted());
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    enter(&mut book, at(s, "D2"), "=[@Qty]*2");
+    enter(&mut book, at(s, "F1"), "=SUM(Sales[Twice])");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    // As made here, and as read from a file.
+    for mut book in [book, session(&saved)] {
+        let resize = |book: &mut HostSession, first: &str, last: &str| table_action(book, T::Resize { part: part.clone(), area: area(first, last) });
+        let holds = |book: &mut HostSession, columns: &[&str], sum: f64| {
+            let mut saved = Vec::new();
+            book.save(&SavePolicy::default(), &mut saved).unwrap();
+            let mut read = session(&saved);
+            assert!(read.dispatch(SkinIntent::Recalculate).accepted());
+            for held in [&*book, &read] {
+                let table = &held.host().model().definitions().tables()[0];
+                assert_eq!(table.columns, columns);
+                let twice = columns.iter().position(|name| *name == "Twice").unwrap();
+                for (index, formula) in table.column_formulas.iter().enumerate() {
+                    assert_eq!(formula.is_some(), index == twice, "{columns:?} {index}");
+                }
+                assert_eq!(calculated(held.host(), at(s, "F1")), Some(CalcValue::number(sum)));
+                let filter = table.filter.as_ref().unwrap();
+                assert_eq!(filter.area, table.area);
+            }
+        };
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        holds(&mut book, &["Item", "Qty", "Twice"], 14.);
+        // One column more on the left, and a row more: the header cell was blank.
+        let done = resize(&mut book, "A1", "D4");
+        assert!(done.accepted(), "{done:?}");
+        holds(&mut book, &["Column1", "Item", "Qty", "Twice"], 24.);
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "A1"))), "Column1");
+        assert_eq!(calculated(book.host(), at(s, "D4")), Some(CalcValue::number(10.)));
+        // The first columns leave, and their cells stay.
+        let done = resize(&mut book, "C1", "D3");
+        assert!(done.accepted(), "{done:?}");
+        holds(&mut book, &["Qty", "Twice"], 14.);
+        assert_eq!(calc_host::search::entry_text(book.host().model().cell(at(s, "B1"))), "Item");
+        // As many columns as before, one place to the left.
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        holds(&mut book, &["Item", "Qty", "Twice"], 14.);
+        // Another header row, or no cell in common.
+        assert!(!resize(&mut book, "B2", "D4").accepted());
+        assert!(!resize(&mut book, "G1", "H4").accepted());
+    }
+}
+
+/// A total row stays with the columns that stay, and a new first column brings what stands beside it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_p1ef1_7__totals_and_sorts_follow_their_columns() {
+    use calc_host::TableChange as T;
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Qty"), ("B1", "Item"), ("C1", "Qty"), ("A2", "1"), ("B2", "a"), ("C2", "3"), ("A3", "2"), ("B3", "b"), ("C3", "4"), ("A4", "all")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let area = |first: &str, last: &str| GridArea::new(at(s, first), at(s, last)).unwrap();
+    assert!(table_action(&mut book, T::Create { area: area("B1", "C3"), name: "Sales".into() }).accepted());
+    let part = book.host().model().definitions().tables()[0].part.clone();
+    let look = |totals| T::Options { part: part.clone(), headers: true, totals, style: "TableStyleMedium2".into(), row_stripes: true, column_stripes: false, first_column: false, last_column: false };
+    assert!(table_action(&mut book, look(true)).accepted());
+    assert!(table_action(&mut book, T::Total { part: part.clone(), column: 3, function: "sum".into() }).accepted());
+    assert_eq!(calculated(book.host(), at(s, "C4")), Some(CalcValue::number(7.)));
+    let done = table_action(&mut book, T::Resize { part: part.clone(), area: area("A1", "C4") });
+    assert!(done.accepted(), "{done:?}");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let mut read = session(&saved);
+    assert!(read.dispatch(SkinIntent::Recalculate).accepted());
+    for held in [&book, &read] {
+        let table = &held.host().model().definitions().tables()[0];
+        // The name that the table has already stays; the new column with the same text gets a number.
+        assert_eq!(table.columns, ["Qty2", "Item", "Qty"]);
+        assert_eq!(table.totals_functions, [None, None, Some("sum".to_owned())]);
+        assert_eq!(table.totals_labels[0].as_deref(), Some("all"));
+        assert_eq!(calculated(held.host(), at(s, "C4")), Some(CalcValue::number(7.)));
+        assert_eq!(calc_host::search::entry_text(held.host().model().cell(at(s, "A1"))), "Qty2");
+    }
 }

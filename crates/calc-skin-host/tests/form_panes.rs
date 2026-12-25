@@ -4,6 +4,8 @@ use calc_host::c_api_macros::MacroWorkbook;
 use calc_host::value::{CalcArray, CalcValue, CellKey, ExcelText, GridArea};
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_macro_security::MacroPolicy;
+use calc_skin::grid::Sheet;
+use calc_skin::query::Query;
 use calc_skin::*;
 use calc_skin_host::{
     AddinDesk, AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, Connection, SkinHost,
@@ -146,6 +148,18 @@ fn posted(page: &Connection) -> Vec<Value> {
         SurfaceMessage::Posted { text, .. } => serde_json::from_str(&text).unwrap(),
         other => panic!("{other:?}"),
     }).collect()
+}
+
+fn session_sheet(host: &SkinHost, index: usize) -> Sheet {
+    host.with_session(SelectionCause::Open, |session| Sheet::of(session.host().sheets()[index].id()))
+}
+
+fn inserting(page: &Connection, change: ModelChange) -> Batch {
+    let stamp = query::Summary::decode(page.ask(query::Summary.request(), Budget { cells: 100, nodes: 100, edges: 100, bytes: 1 << 20, millis: 10_000 }).unwrap()).unwrap().stamp;
+    Batch {
+        id: "1".into(), workbook: Some(stamp.workbook), base: Some(stamp.model), expects: Vec::new(), selection_seq: None, label: None,
+        changes: vec![Change::Model(change)],
+    }
 }
 
 #[test]
@@ -329,4 +343,135 @@ fn an_add_in_hears_that_cells_changed() {
     serve();
     enter(1, "2");
     assert!(!desk.waits() && serve().is_empty());
+}
+
+/// Take the events that wait for the add-in whose command runs, as lines, and answer those that ask with `cancel`.
+fn take_events(workbook: &dyn MacroWorkbook, seen: &mut Vec<String>, cancel: bool) {
+    loop {
+        let mut told = ask(workbook, &[CalcValue::number(0.), text(""), text("event"), text("")]).into_iter();
+        if told.next().unwrap().0 == "n" {
+            return;
+        }
+        let mut line = told.next().unwrap().0;
+        for (kind, value) in told {
+            if kind.starts_with("o:") {
+                let member = if kind == "o:Range" { "Address" } else { "Name" };
+                let name = ask(workbook, &[value, text(member), text("get"), text("")]).remove(0).1;
+                line += &format!(" {}", name.as_text().unwrap().to_string_lossy());
+            } else {
+                line += &format!(" {}", value.as_logical().unwrap());
+            }
+        }
+        if line.contains("Before") {
+            let answer = ask(workbook, &[CalcValue::number(0.), text(""), text("cancel"), text(""), CalcValue::logical(cancel)]);
+            assert_eq!(answer[0].0, "v");
+        }
+        seen.push(line);
+    }
+}
+
+/// An add-in hears of saving, closing, printing and sheets, and can stop what asks: its command runs before the program
+/// goes on. The workbook that is shown next is new to it.
+#[test]
+fn dc_gm23w__an_add_in_can_stop_a_save_and_a_close() {
+    use std::cell::{Cell, RefCell};
+    // The windows of one program.
+    let runtime = calc_host::automation::HostRuntime::new();
+    let start = || {
+        let session = HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
+        let profile = calc_host::portability::HostProfile::new(calc_host::portability::HostKind::local());
+        let host = SkinHost::attach(runtime.clone(), workbook, false, profile).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
+        send(&page, WorkbookRequest::Run(Operation::SetMacroSecurity(MacroSecurity::Guarded)));
+        host
+    };
+    let macros = AddinMacros::default();
+    let (seen, cancel) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(false)));
+    let listen = |host: &SkinHost, events: &[&str]| {
+        macros.run(host, Some("A"), "LISTEN", |workbook| {
+            for event in events {
+                let answer = ask(workbook.as_ref(), &[CalcValue::number(0.), text(event), text("listen"), text(""), text("HEARD")]);
+                if answer[0].0 != "v" {
+                    return Err((*event).to_owned());
+                }
+            }
+            Ok(())
+        })
+    };
+    let host = start();
+    assert_eq!(listen(&host, &["WorkbookBeforeClose"]), Err("WorkbookBeforeClose".into()), "nothing runs commands at once");
+    let (told, answer) = (seen.clone(), cancel.clone());
+    macros.runs_at_once(Rc::new(move |addin, command, workbook| {
+        assert_eq!((addin, command), ("A", "HEARD"));
+        take_events(workbook.as_ref(), &mut told.borrow_mut(), answer.get());
+        Ok(())
+    }));
+    let events = [
+        "WorkbookBeforeSave", "WorkbookAfterSave", "WorkbookBeforeClose", "WorkbookBeforePrint", "WorkbookNewSheet", "SheetActivate",
+        "SheetDeactivate", "SheetBeforeDoubleClick", "WorkbookOpen", "NewWorkbook",
+    ];
+    listen(&host, &events).unwrap();
+    let take = |host: &SkinHost| {
+        macros.run(host, Some("A"), "HEARD", |workbook| {
+            take_events(workbook.as_ref(), &mut seen.borrow_mut(), false);
+            Ok(())
+        }).unwrap();
+        seen.take()
+    };
+    let session = |call: &mut dyn FnMut(&mut HostSession) -> bool| host.with_session(SelectionCause::Open, call);
+
+    let xlsx = calc_host::SpreadsheetFormat::Xlsx;
+    cancel.set(true);
+    assert_eq!(host.save_as("/tmp/a.xlsx", xlsx, |_| panic!("it was stopped")), Ok(false));
+    assert!(session(&mut |session| session.notify_before_close()));
+    assert!(session(&mut |session| session.notify_before_print()));
+    let name = seen.borrow()[1].strip_prefix("WorkbookBeforeClose ").unwrap().strip_suffix(" false").unwrap().to_owned();
+    let expected = [format!("WorkbookBeforeSave {name} false false"), format!("WorkbookBeforeClose {name} false"), format!("WorkbookBeforePrint {name} false")];
+    assert_eq!(take(&host), expected);
+    cancel.set(false);
+    assert_eq!(host.save_as("/tmp/a.xlsx", xlsx, |_| Ok(())), Ok(true));
+    assert!(!session(&mut |session| session.notify_before_close()));
+    // The command that is asked takes what waited before it, in order.
+    let expected = ["WorkbookBeforeSave Book1 false false", "WorkbookAfterSave a.xlsx true", "WorkbookBeforeClose a.xlsx false"];
+    assert_eq!(take(&host), expected);
+    let at = session(&mut |session| {
+        let at = CellKey::new(session.host().sheets()[0].id(), 3, 2).unwrap();
+        session.notify_before_double_click(at).unwrap()
+    });
+    assert!(!at);
+    assert_eq!(take(&host), ["SheetBeforeDoubleClick Sheet1 $B$3 false"]);
+    // A sheet that a macro adds becomes the active one.
+    macros.run(&host, Some("A"), "ADD", |workbook| {
+        let (class, sheets) = ask(workbook.as_ref(), &[CalcValue::number(0.), text("Worksheets"), text("get"), text("")]).remove(0);
+        assert_eq!(class, "o:Sheets");
+        assert_eq!(ask(workbook.as_ref(), &[sheets, text("Add"), text("call"), text("")])[0].0, "o:Worksheet");
+        Ok(())
+    }).unwrap();
+    let mut told = take(&host);
+    told.sort();
+    assert_eq!(told, ["SheetActivate Sheet2", "SheetDeactivate Sheet1", "WorkbookNewSheet a.xlsx Sheet2"]);
+
+    // So does one that a person inserts.
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
+    let after = session_sheet(&host, 1);
+    assert_eq!(take(&host), Vec::<String>::new());
+    let reply = send(&page, WorkbookRequest::Commit(inserting(&page, ModelChange::InsertWorksheetAfter { after })));
+    assert!(matches!(reply, Message::WorkbookReply(WorkbookReply::Receipt(_) | WorkbookReply::Stamp(_))), "{reply:?}");
+    assert_eq!(take(&host), ["WorkbookNewSheet a.xlsx Sheet3", "SheetDeactivate Sheet2", "SheetActivate Sheet3"]);
+
+    // Another workbook, without a file, and one from a file.
+    let (second, third) = (start(), start());
+    // The add-in hears of a workbook when it is shown, and runs its command for that then.
+    let shown = |host: &SkinHost| {
+        assert_eq!(take(host), Vec::<String>::new());
+        take(host)
+    };
+    let told = shown(&second);
+    assert!(told.len() == 1 && told[0].starts_with("NewWorkbook "), "{told:?}");
+    third.set_file_location("/tmp/b.xlsx".into());
+    assert_eq!(shown(&third), ["WorkbookOpen b.xlsx"]);
+    assert_eq!(take(&host), Vec::<String>::new(), "it was open before");
 }

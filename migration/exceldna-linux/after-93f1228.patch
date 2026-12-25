@@ -1,3 +1,43 @@
+diff --git a/Source/ExcelDna.AddIn.Tasks.Linux/PackExcelAddInLinux.cs b/Source/ExcelDna.AddIn.Tasks.Linux/PackExcelAddInLinux.cs
+index b6ab888..d4df2ea 100644
+--- a/Source/ExcelDna.AddIn.Tasks.Linux/PackExcelAddInLinux.cs
++++ b/Source/ExcelDna.AddIn.Tasks.Linux/PackExcelAddInLinux.cs
+@@ -1,7 +1,9 @@
+ using System;
+ using System.Collections.Generic;
+ using System.IO;
++using System.Linq;
+ using System.Text;
++using System.Xml.Linq;
+ using Microsoft.Build.Framework;
+ using Microsoft.Build.Utilities;
+ 
+@@ -42,6 +44,16 @@ namespace ExcelDna.AddIn.Tasks.Linux
+             }
+         }
+ 
++        /// <summary>A file, and after a .dna file the pictures it says to pack. The host unpacks them beside it.</summary>
++        static IEnumerable<string> WithImages(string path)
++        {
++            yield return path;
++            if (!string.Equals(Path.GetExtension(path), ".dna", StringComparison.OrdinalIgnoreCase)) yield break;
++            var images = XDocument.Load(path).Descendants().Where(one => one.Name.LocalName == "Image" && (string)one.Attribute("Pack") == "true");
++            foreach (string image in images.Select(one => ((string)one.Attribute("Path")).Replace('\\', '/')).Distinct())
++                yield return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), image);
++        }
++
+         public static void Pack(string hostFileName, string outputFileName, IEnumerable<string> files)
+         {
+             byte[] host = File.ReadAllBytes(hostFileName);
+@@ -51,7 +63,7 @@ namespace ExcelDna.AddIn.Tasks.Linux
+             {
+                 writer.Write(host);
+                 long payloadOffset = output.Position;
+-                foreach (string path in files)
++                foreach (string path in files.SelectMany(WithImages))
+                 {
+                     string name = Path.GetFileName(path);
+                     // The host looks for its .dna beside the .xll under the .xll's own name (Windows: the packed resource "__MAIN__").
 diff --git a/Source/ExcelDna.Integration/CApiApplication.cs b/Source/ExcelDna.Integration/CApiApplication.cs
 index 6b2ebdb..3d49dec 100644
 --- a/Source/ExcelDna.Integration/CApiApplication.cs
@@ -25,3 +65,509 @@ index 6b2ebdb..3d49dec 100644
              if (library == null)
              {
                  try { library = Assembly.Load(new AssemblyName(name)); }
+diff --git a/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs b/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs
+index 5506485..83ca598 100644
+--- a/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs
++++ b/Source/ExcelDna.Integration/CustomUI/ExcelRibbon.cs
+@@ -85,6 +85,13 @@ namespace ExcelDna.Integration.CustomUI
+         {
+             if (!string.IsNullOrEmpty(control.Tag))
+             {
++#if !NETFRAMEWORK
++                if (!OperatingSystem.IsWindows())
++                {
++                    XlCall.Excel(XlCall.xlUDF, control.Tag);
++                    return;
++                }
++#endif
+                 // CONSIDER: Is this a danger for shutting down - surely not...?
+                 object app = ExcelDnaUtil.Application;
+                 app.GetType().InvokeMember("Run", BindingFlags.InvokeMethod, null, app, new object[] { control.Tag }, new CultureInfo(1033));
+diff --git a/Source/ExcelDna.Integration/CustomUI/HostRibbon.cs b/Source/ExcelDna.Integration/CustomUI/HostRibbon.cs
+new file mode 100644
+index 0000000..cacc72d
+--- /dev/null
++++ b/Source/ExcelDna.Integration/CustomUI/HostRibbon.cs
+@@ -0,0 +1,402 @@
++//  Copyright (c) Govert van Drimmelen. All rights reserved.
++//  Excel-DNA is licensed under the zlib license. See LICENSE.txt for details.
++
++#if !NETFRAMEWORK && !COM_GENERATED
++using System;
++using System.Collections;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Linq;
++using System.Reflection;
++using System.Text.Json;
++using System.Xml;
++using ExcelDna.Integration.Extensibility;
++using ExcelDna.Logging;
++
++namespace ExcelDna.Integration.CustomUI
++{
++    // The ribbon in a host without COM (DNA Calc dc-gm23w). Excel asks a COM add-in for its XML and calls it back by name for each
++    // label and state. Here the ExcelRibbon classes are asked the same, in the same order, and the host gets the finished
++    // XML through its C API function xlDnaRibbon. What the person does on it comes in a command of Excel-DNA's.
++    internal static class HostRibbon
++    {
++        const int xlDnaRibbon = 0x4000 | 0x0D50;
++        // The longest text of the C API has 32767 characters.
++        const int Piece = 32000;
++
++        static readonly List<Shown> _shown = new List<Shown>();
++        static bool _changed;
++
++        internal static void Load(IEnumerable<ExcelComAddIn> addIns)
++        {
++            var ribbons = addIns.ToList();
++            if (ribbons.Count == 0) return;
++            // The host offers no person a command whose name ends so.
++            string command = "Ribbon_" + ExcelDnaUtil.XllGuid.ToString("N");
++            MethodInfo heard = typeof(HostRibbon).GetMethod(nameof(Heard), BindingFlags.Static | BindingFlags.NonPublic);
++            ExcelIntegration.RegisterMethods(new List<MethodInfo> { heard }, new List<object> { new ExcelCommandAttribute { Name = command } }, new List<List<object>> { new List<object>() });
++            // An add-in can use the object model from its first callback on, which a host has in macros only.
++            InMacro(() =>
++            {
++                foreach (ExcelComAddIn addIn in ribbons)
++                {
++                    try
++                    {
++                        Array custom = new object[0];
++                        addIn.OnConnection(ExcelDnaUtil.Application, ext_ConnectMode.ext_cm_Startup, addIn, ref custom);
++                        string xml = (addIn as ExcelRibbon)?.GetCustomUI("Microsoft.Excel.Workbook");
++                        if (!string.IsNullOrWhiteSpace(xml)) _shown.Add(new Shown((ExcelRibbon)addIn, xml, _shown.Count));
++                        addIn.OnStartupComplete(ref custom);
++                    }
++                    catch (Exception e) { Logger.ComAddIn.Error(e, "The ribbon of {0} can't be loaded", addIn.GetType().FullName); }
++                }
++                _loaded = ribbons;
++                _command = command;
++                _changed = _shown.Count > 0;
++                Show();
++            });
++        }
++
++        static List<ExcelComAddIn> _loaded = new List<ExcelComAddIn>();
++        static string _command;
++
++        internal static void Unload()
++        {
++            foreach (ExcelComAddIn addIn in _loaded)
++            {
++                try
++                {
++                    Array custom = new object[0];
++                    addIn.OnBeginShutdown(ref custom);
++                    addIn.OnDisconnection(ext_DisconnectMode.ext_dm_HostShutdown, ref custom);
++                }
++                catch (Exception e) { Logger.ComAddIn.Error(e, "The ribbon of {0} can't be unloaded", addIn.GetType().FullName); }
++            }
++            _loaded = new List<ExcelComAddIn>();
++            _shown.Clear();
++        }
++
++        /// <summary>The element in the document's own version of the ribbon's namespace.</summary>
++        static XmlElement Copy(XmlElement from, XmlDocument to)
++        {
++            XmlElement copy = to.CreateElement(from.LocalName, to.DocumentElement.NamespaceURI);
++            foreach (XmlAttribute attribute in from.Attributes) if (attribute.Prefix != "xmlns" && attribute.Name != "xmlns") copy.SetAttribute(attribute.Name, attribute.Value);
++            foreach (XmlElement child in from.ChildNodes.OfType<XmlElement>()) copy.AppendChild(Copy(child, to));
++            return copy;
++        }
++
++        static void InMacro(ExcelAction action)
++        {
++            // One thread has no other to queue from, and the host lets a loading add-in show its ribbon.
++            if (OperatingSystem.IsBrowser()) action();
++            else ExcelAsyncUtil.QueueAsMacro(action);
++        }
++
++        internal static void Changed()
++        {
++            if (_changed) return;
++            _changed = true;
++            if (_command != null) InMacro(Show);
++        }
++
++        /// <summary>Give the host the ribbon, if a control was invalidated since.</summary>
++        static void Show()
++        {
++            if (!_changed) return;
++            _changed = false;
++            // The host shows one ribbon for each add-in, which may have several classes.
++            XmlDocument whole = null;
++            foreach (Shown one in _shown)
++            {
++                XmlDocument part = one.Finished();
++                XmlNode tabs = part.SelectSingleNode("/*/*[local-name()='ribbon']/*[local-name()='tabs']");
++                XmlNode wholeTabs = whole?.SelectSingleNode("/*/*[local-name()='ribbon']/*[local-name()='tabs']");
++                if (whole == null || (wholeTabs == null && tabs != null)) whole = part;
++                else if (tabs != null) foreach (XmlElement tab in tabs.ChildNodes.OfType<XmlElement>()) wholeTabs.AppendChild(Copy(tab, whole));
++            }
++            string xml = whole?.OuterXml ?? "";
++            object pieces = xml;
++            if (xml.Length > Piece)
++            {
++                var column = new object[(xml.Length + Piece - 1) / Piece, 1];
++                for (int i = 0; i < column.Length; i++) column[i, 0] = xml.Substring(i * Piece, Math.Min(Piece, xml.Length - i * Piece));
++                pieces = column;
++            }
++            if (XlCall.TryExcel(xlDnaRibbon, out _, pieces, _command) != XlCall.XlReturn.XlReturnSuccess)
++                Logger.ComAddIn.Info("This host has no ribbon for add-ins.");
++        }
++
++        /// <summary>The command the host runs after the person has used the ribbon.</summary>
++        static void Heard()
++        {
++            while (XlCall.TryExcel(xlDnaRibbon, out object told) == XlCall.XlReturn.XlReturnSuccess && told is string json && json.Length > 0)
++            {
++                using JsonDocument read = JsonDocument.Parse(json);
++                string id = read.RootElement.GetProperty("id").GetString();
++                Shown shown = _shown.FirstOrDefault(one => one.Owns(id));
++                shown?.Hear(id, read.RootElement);
++            }
++            Show();
++        }
++
++        sealed class Control : IRibbonControl
++        {
++            public string Id { get; internal set; }
++            public string Tag { get; internal set; }
++            // Excel gives the window.
++            public object Context
++            {
++                get
++                {
++                    object application = ExcelDnaUtil.Application;
++                    try { return application?.GetType().GetProperty("ActiveWindow")?.GetValue(application); }
++                    catch (TargetInvocationException) { return null; }
++                }
++            }
++        }
++
++        sealed class Ribbon : IRibbonUI
++        {
++            readonly Shown _shown;
++            internal Ribbon(Shown shown) { _shown = shown; }
++            public void Invalidate() => _shown.Forget(null);
++            public void InvalidateControl(string ControlID) => _shown.Forget(ControlID);
++            public void InvalidateControlMso(string ControlID) => _shown.Forget(ControlID);
++            // The person chooses the tab here.
++            public void ActivateTab(string ControlID) { }
++            public void ActivateTabMso(string ControlID) { }
++            public void ActivateTabQ(string ControlID, string Namespace) { }
++        }
++
++        /// <summary>The XML of one ExcelRibbon class, and what its callbacks have said.</summary>
++        sealed class Shown
++        {
++            readonly ExcelRibbon _ribbon;
++            readonly XmlDocument _source = new XmlDocument();
++            // What the callbacks answered, by the element of the source and the callback's attribute: Excel asks once, until
++            // the control is invalidated.
++            readonly Dictionary<(XmlElement, string), object> _answers = new Dictionary<(XmlElement, string), object>();
++            readonly string _loadImage;
++            // Ids are the class's own. With a second class the host needs to tell them apart.
++            readonly string _prefix;
++            // The content of dynamic menus, whose controls the person can use too.
++            readonly Dictionary<XmlElement, XmlElement> _menus = new Dictionary<XmlElement, XmlElement>();
++
++            internal Shown(ExcelRibbon ribbon, string xml, int number)
++            {
++                _ribbon = ribbon;
++                _prefix = number == 0 ? "" : "class" + number + ".";
++                _source.LoadXml(xml);
++                _loadImage = _source.DocumentElement.GetAttribute("loadImage");
++                string onLoad = _source.DocumentElement.GetAttribute("onLoad");
++                if (onLoad != "") Call(onLoad, new Ribbon(this));
++            }
++
++            internal bool Owns(string id) => _prefix == "" ? !id.StartsWith("class") || Find(id) != null : id.StartsWith(_prefix) && Find(id) != null;
++
++            XmlElement Find(string id)
++            {
++                string own = id.Substring(_prefix.Length);
++                return All().FirstOrDefault(one => Id(one) == own);
++            }
++
++            IEnumerable<XmlElement> All() =>
++                _source.SelectNodes("//*").Cast<XmlElement>().Concat(_menus.Values.SelectMany(menu => menu.SelectNodes(".//*").Cast<XmlElement>()));
++
++            static string Id(XmlElement element) =>
++                new[] { "id", "idQ", "idMso" }.Select(element.GetAttribute).FirstOrDefault(id => id != "") ?? "";
++
++            internal void Forget(string id)
++            {
++                foreach (var key in _answers.Keys.Where(key => id == null || Id(key.Item1) == id).ToList()) _answers.Remove(key);
++                foreach (XmlElement menu in _menus.Keys.Where(menu => id == null || Id(menu) == id).ToList()) _menus.Remove(menu);
++                Changed();
++            }
++
++            /// <summary>The XML with every callback for a label, a state or an image answered.</summary>
++            internal XmlDocument Finished()
++            {
++                var finished = (XmlDocument)_source.CloneNode(true);
++                Finish(_source.DocumentElement, finished.DocumentElement);
++                return finished;
++            }
++
++            void Finish(XmlElement source, XmlElement finished)
++            {
++                var children = source.ChildNodes.OfType<XmlElement>().Zip(finished.ChildNodes.OfType<XmlElement>(), (a, b) => (a, b)).ToList();
++                foreach (var (a, b) in children) Finish(a, b);
++                if (_prefix != "" && finished.HasAttribute("id") && finished.LocalName != "item") finished.SetAttribute("id", _prefix + finished.GetAttribute("id"));
++                if (_loadImage != "" && source.GetAttribute("image") is string image && image != "")
++                    Picture(finished, Answer(source, "image", () => LoadImage(image)));
++                Control control = ControlOf(source);
++                object Asked(string get) => source.GetAttribute(get) is string callback && callback != "" ? Answer(source, get, () => Call(callback, control)) : null;
++                foreach (XmlAttribute attribute in source.Attributes.Cast<XmlAttribute>().Where(one => one.LocalName.StartsWith("get")).ToList())
++                {
++                    string get = attribute.LocalName, name = char.ToLowerInvariant(get[3]) + get.Substring(4);
++                    finished.RemoveAttribute(attribute.Name);
++                    if (get == "getImageMso") { if (Asked(get) is string mso) finished.SetAttribute("imageMso", mso); }
++                    else if (get == "getImage") Picture(finished, Asked(get));
++                    else if (get == "getContent") Content(source, finished, Asked(get) as string);
++                    else if (get == "getItemCount") Items(source, finished, Asked(get));
++                    else if (!get.StartsWith("getItem") && Asked(get) is object value) finished.SetAttribute(name, Text(name, value));
++                }
++            }
++
++            Control ControlOf(XmlElement element) => new Control { Id = Id(element), Tag = element.GetAttribute("tag") };
++
++            object Answer(XmlElement element, string what, Func<object> ask)
++            {
++                if (!_answers.TryGetValue((element, what), out object answer)) _answers[(element, what)] = answer = ask();
++                return answer;
++            }
++
++            static string Text(string name, object value)
++            {
++                if (value is bool on) return on ? "true" : "false";
++                // RibbonControlSize: 0 is regular, 1 is large.
++                if (name == "size" && !(value is string)) return Convert.ToInt32(value, CultureInfo.InvariantCulture) == 1 ? "large" : "normal";
++                return Convert.ToString(value, CultureInfo.InvariantCulture);
++            }
++
++            void Items(XmlElement source, XmlElement finished, object count)
++            {
++                if (count == null) return;
++                object Each(string get, int index) =>
++                    source.GetAttribute(get) is string callback && callback != "" ? Answer(source, get + index, () => Call(callback, ControlOf(source), index)) : null;
++                foreach (XmlNode old in finished.ChildNodes.OfType<XmlElement>().Where(one => one.LocalName == "item").ToList()) finished.RemoveChild(old);
++                XmlNode buttons = finished.ChildNodes.OfType<XmlElement>().FirstOrDefault();
++                for (int i = 0; i < Convert.ToInt32(count, CultureInfo.InvariantCulture); i++)
++                {
++                    XmlElement item = finished.OwnerDocument.CreateElement("item", finished.NamespaceURI);
++                    item.SetAttribute("id", Each("getItemID", i) as string ?? finished.GetAttribute("id") + "." + i);
++                    foreach (string name in new[] { "Label", "Screentip", "Supertip" })
++                        if (Each("getItem" + name, i) is object text) item.SetAttribute(name.ToLowerInvariant(), Text(name, text));
++                    Picture(item, Each("getItemImage", i));
++                    finished.InsertBefore(item, buttons);
++                }
++            }
++
++            /// <summary>A menu that is written when it opens in Excel. Here it is there from the start.</summary>
++            void Content(XmlElement source, XmlElement finished, string xml)
++            {
++                XmlElement menu = null;
++                if (!string.IsNullOrWhiteSpace(xml) && !_menus.TryGetValue(source, out menu))
++                {
++                    var document = new XmlDocument();
++                    document.LoadXml(xml);
++                    _menus[source] = menu = document.DocumentElement;
++                }
++                XmlElement plain = finished.OwnerDocument.CreateElement("menu", finished.NamespaceURI);
++                foreach (XmlAttribute attribute in finished.Attributes) if (!attribute.LocalName.StartsWith("get")) plain.SetAttribute(attribute.LocalName, attribute.Value);
++                if (menu != null)
++                {
++                    var copy = Copy(menu, finished.OwnerDocument);
++                    Finish(menu, copy);
++                    foreach (XmlNode child in copy.ChildNodes.Cast<XmlNode>().ToList()) plain.AppendChild(child);
++                }
++                // Its own callbacks (getLabel, getEnabled) go onto the menu as well, whatever their order.
++                foreach (XmlAttribute attribute in source.Attributes.Cast<XmlAttribute>().Where(one => one.LocalName.StartsWith("get") && one.LocalName != "getContent"))
++                {
++                    string get = attribute.LocalName, name = char.ToLowerInvariant(get[3]) + get.Substring(4);
++                    object value = Answer(source, get, () => Call(attribute.Value, ControlOf(source)));
++                    if (get == "getImage") Picture(plain, value);
++                    else if (value != null) plain.SetAttribute(name, Text(name, value));
++                }
++                finished.ParentNode.ReplaceChild(plain, finished);
++            }
++
++            object LoadImage(string id)
++            {
++                // The pictures of the .dna file, as the file has them: System.Drawing needs Windows.
++                if (_ribbon.GetType().GetMethod(nameof(ExcelRibbon.LoadImage), new[] { typeof(string) })?.DeclaringType == typeof(ExcelRibbon)
++                    && string.Equals(_loadImage, nameof(ExcelRibbon.LoadImage), StringComparison.OrdinalIgnoreCase))
++                    return _ribbon.DnaLibrary.GetImageFile(id);
++                return Call(_loadImage, id);
++            }
++
++            /// <summary>A picture is one of the host's own by name, or the bytes of a file.</summary>
++            static void Picture(XmlElement element, object image)
++            {
++                if (image is Stream stream)
++                {
++                    using var bytes = new MemoryStream();
++                    stream.CopyTo(bytes);
++                    image = bytes.ToArray();
++                }
++                if (image is string mso) { element.RemoveAttribute("image"); element.SetAttribute("imageMso", mso); }
++                else if (image is byte[] file && file.Length > 4) element.SetAttribute("image", "data:" + Kind(file) + ";base64," + Convert.ToBase64String(file));
++                else element.RemoveAttribute("image");
++            }
++
++            static string Kind(byte[] file)
++            {
++                if (file[0] == 0x89) return "image/png";
++                if (file[0] == 'G') return "image/gif";
++                if (file[0] == 0xFF) return "image/jpeg";
++                if (file[0] == 'B') return "image/bmp";
++                return file[0] == '<' ? "image/svg+xml" : "image/x-icon";
++            }
++
++            internal void Hear(string id, JsonElement told)
++            {
++                XmlElement element = Find(id);
++                if (element == null) return;
++                Control control = ControlOf(element);
++                string how = told.GetProperty("event").GetString();
++                string callback = element.GetAttribute(how == "text" ? "onChange" : "onAction");
++                // What the person set stays, until the add-in invalidates the control.
++                switch (how)
++                {
++                    case "toggle":
++                        bool on = told.GetProperty("value").GetBoolean();
++                        Keep(element, "getPressed", on);
++                        if (callback != "") Call(callback, control, on);
++                        break;
++                    case "text":
++                        string text = told.GetProperty("value").GetString();
++                        Keep(element, "getText", text);
++                        if (callback != "") Call(callback, control, text);
++                        break;
++                    case "select":
++                        string item = told.GetProperty("value").GetString();
++                        int index = told.GetProperty("index").GetInt32();
++                        Keep(element, "getSelectedItemID", item);
++                        Keep(element, "getSelectedItemIndex", index);
++                        if (callback != "") Call(callback, control, item, index);
++                        break;
++                    default:
++                        if (callback != "") Call(callback, control);
++                        break;
++                }
++            }
++
++            void Keep(XmlElement element, string get, object value)
++            {
++                if (!element.HasAttribute(get)) return;
++                _answers[(element, get)] = value;
++                // The host learns of it with the next change: it shows what the person set already.
++                _changed = true;
++            }
++
++            /// <summary>Call the class's method as Excel does: by its name, whatever the case.</summary>
++            object Call(string name, params object[] arguments)
++            {
++                // A shared callback can be written as Class.Method.
++                string method = name.Substring(name.LastIndexOf('.') + 1);
++                try
++                {
++                    return _ribbon.GetType().InvokeMember(method, BindingFlags.InvokeMethod | BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase | BindingFlags.OptionalParamBinding,
++                        null, _ribbon, arguments, CultureInfo.InvariantCulture);
++                }
++                catch (Exception e)
++                {
++                    // Excel goes on without the answer, too.
++                    Logger.ComAddIn.Error((e as TargetInvocationException)?.InnerException ?? e, "The ribbon's callback {0} failed", name);
++                    return null;
++                }
++            }
++        }
++    }
++}
++#endif
+diff --git a/Source/ExcelDna.Integration/DnaLibrary.cs b/Source/ExcelDna.Integration/DnaLibrary.cs
+index 35fdf29..5f034c1 100644
+--- a/Source/ExcelDna.Integration/DnaLibrary.cs
++++ b/Source/ExcelDna.Integration/DnaLibrary.cs
+@@ -425,14 +425,22 @@ namespace ExcelDna.Integration
+             _addIns.Clear();
+         }
+ 
+-        // Linux (dc-viod1): ribbons, command bars and COM add-ins need Excel's COM object model and System.Drawing.
+-        // The wrappers keep those types out of any method compiled where they do not exist; custom UI is not available.
++        // Linux (dc-viod1): COM add-ins and command bars need Excel's COM object model and System.Drawing. The wrappers keep
++        // those types out of any method compiled where they do not exist. HostRibbon has the ribbon there (dc-gm23w).
+         internal void LoadCustomUI()
+         {
+             if (OperatingSystem.IsWindows())
+                 LoadCustomUIWindows();
+             else
++#if !NETFRAMEWORK && !COM_GENERATED
++            {
++                foreach (AssemblyLoader.ExcelAddInInfo addIn in _addIns)
++                    if (addIn.IsCustomUI) ((ExcelComAddIn)addIn.Instance).DnaLibrary = addIn.ParentDnaLibrary;
++                HostRibbon.Load(_addIns.Where(addIn => addIn.IsCustomUI).Select(addIn => (ExcelComAddIn)addIn.Instance));
++            }
++#else
+                 Logger.Initialization.Info("Custom UI (ribbons, command bars, COM add-ins) is not available on this platform.");
++#endif
+         }
+ 
+         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+@@ -500,6 +508,10 @@ namespace ExcelDna.Integration
+         {
+             if (OperatingSystem.IsWindows())
+                 UnloadCustomUIWindows();
++#if !NETFRAMEWORK && !COM_GENERATED
++            else
++                HostRibbon.Unload();
++#endif
+         }
+ 
+         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+@@ -789,6 +801,20 @@ namespace ExcelDna.Integration
+             return null;
+         }
+ 
++#if !NETFRAMEWORK
++        /// <summary>The file of the picture `imageId`, or null.</summary>
++        internal byte[] GetImageFile(string imageId)
++        {
++            Image image = Images?.Find(one => one.Name == imageId && one.Path != null);
++            if (image == null) return null;
++            if (image.Path.StartsWith("packed:")) return ExcelIntegration.GetImageBytes(image.Path.Substring(7));
++            // A packed add-in has its pictures beside its .dna file, without their folders.
++            string path = ResolvePath(image.Path) ?? ResolvePath(Path.GetFileName(image.Path.Replace('\\', '/')));
++            if (path == null) Logger.Initialization.Warn("DnaLibrary.GetImageFile - For image {0} the path resolution failed: {1}", image.Name, image.Path);
++            return path == null ? null : File.ReadAllBytes(path);
++        }
++#endif
++
+ #if USE_WINDOWS_FORMS
+         public Bitmap GetImage(string imageId)
+         {
+diff --git a/Source/ExcelDna.Integration/MenuManager.cs b/Source/ExcelDna.Integration/MenuManager.cs
+index 0d3292b..a44ac78 100644
+--- a/Source/ExcelDna.Integration/MenuManager.cs
++++ b/Source/ExcelDna.Integration/MenuManager.cs
+@@ -23,8 +23,12 @@ namespace ExcelDna.Integration
+         static MenuManager()
+         {
+ #if !NETFRAMEWORK
+-            // A host without COM (DNA Calc) has no menus or Add-ins tab: a person runs a command from its Add-ins window.
+-            if (!OperatingSystem.IsWindows()) return;
++            // A host without COM (DNA Calc) has the menu functions of the C API, whose menus stand on its Add-ins tab.
++            if (!OperatingSystem.IsWindows())
++            {
++                _menuManager = new ExcelPre15MenuManager();
++                return;
++            }
+ #endif
+             if (ExcelDnaUtil.SafeIsExcelVersionPre15)
+             {

@@ -133,6 +133,20 @@ pub(super) fn implicit(value: &CalcValue, at: CellKey) -> CalcValue {
     }
 }
 
+impl super::CompiledPlan {
+    /// The references of which the formula takes only its own cell or its own row (`Sales[@Qty]`, and
+    /// implicit intersection `@$B$2:$B$9`), each by its place in [`super::CompiledPlan::references`].
+    pub fn own_row_references(&self) -> Vec<usize> {
+        let pairs = self.blocks.iter().flat_map(|block| block.iter().zip(block.iter().skip(1)));
+        pairs
+            .filter_map(|pair| match pair {
+                (super::Instruction::Reference(index), super::Instruction::Implicit | super::Instruction::ThisRow) => Some(*index),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
 /// The cells of `value`, the data rows of a table's columns, in the row of a formula at `at`.
 pub(super) fn this_row(value: &CalcValue, at: CellKey) -> CalcValue {
     let CoreRef::Reference(reference) = value.core_ref() else {

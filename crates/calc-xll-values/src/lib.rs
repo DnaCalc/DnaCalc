@@ -4,12 +4,14 @@
 
 mod numbers;
 mod registration;
+mod ribbon;
 mod signature;
 mod values;
 mod workbook;
 
 pub use numbers::*;
 pub use registration::{RegistrationDocs, registration_docs};
+pub use ribbon::{AddinRibbon, RibbonText, is_menu_function};
 pub use signature::{XllSignature, XllType};
 pub use values::*;
 pub use workbook::{MacroWorkbook, no_panes};

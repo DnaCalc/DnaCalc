@@ -732,7 +732,7 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                             }
                             // The moved-source rewrite writes these back; a named or external source is not rewritten.
                             "cacheSource" => a.name.local.as_str() == "type",
-                            "worksheetSource" => matches!(a.name.local.as_str(), "ref" | "sheet"),
+                            "worksheetSource" => matches!(a.name.local.as_str(), "ref" | "sheet" | "name"),
                             // The page field model holds these three; a name or caption would be lost.
                             "pageField" => matches!(a.name.local.as_str(), "fld" | "item" | "hier"),
                             "dataField" | "pivotTableStyleInfo" => true,
@@ -1204,19 +1204,20 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         if old == cache {
             continue;
         }
-        // A worksheet source that a row or column edit moved (dc-8wp.16): only `cacheSource` is rewritten.
+        // A worksheet source that a row or column edit moved (dc-8wp.16), or a table that got another name or became a
+        // range (dc-p1ef1.10): only `cacheSource` is rewritten.
         let source_changed =
-            cache.source_range != old.source_range || cache.source_sheet != old.source_sheet;
+            cache.source_range != old.source_range || cache.source_sheet != old.source_sheet || cache.source_name != old.source_name;
         let cache_source = if source_changed {
-            let Some(sheet) = &cache.source_sheet else {
-                return Err(bad(&cache.part, "A moved cache source needs a worksheet"));
-            };
+            if cache.source_sheet.is_none() && cache.source_name.is_none() {
+                return Err(bad(&cache.part, "A changed cache source needs a worksheet or a name"));
+            }
             let mut source = format!(
                 "<cacheSource xmlns=\"{M}\" type=\"{}\"><worksheetSource",
                 cache.source_type
             )
             .into_bytes();
-            string_attr("sheet", sheet, &mut source);
+            if let Some(sheet) = &cache.source_sheet { string_attr("sheet", sheet, &mut source); }
             if let Some(range) = &cache.source_range { attr("ref", range, &mut source); }
             if let Some(name) = &cache.source_name { string_attr("name", name, &mut source); }
             source.extend_from_slice(b"/></cacheSource>");
@@ -1237,6 +1238,7 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
             .map(|name| (name, cache.attributes.get(name).map(String::as_str))).collect();
         settled.source_range = old.source_range.clone();
         settled.source_sheet = old.source_sheet.clone();
+        settled.source_name = old.source_name.clone();
         if settled == **old {
             let xml = read_part(package, &cache.part)?;
             let children: BTreeMap<_, _> = cache_source.iter().map(|source| ("cacheSource", source.clone())).collect();
@@ -1269,6 +1271,7 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         retained.snapshot = old.snapshot.clone();
         retained.source_range = old.source_range.clone();
         retained.source_sheet = old.source_sheet.clone();
+        retained.source_name = old.source_name.clone();
         retained.calculated_items = old.calculated_items.clone();
         for name in ["refreshOnLoad", "enableRefresh"] {
             match old.attributes.get(name) {
@@ -1307,7 +1310,7 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
             ));
         }
         let xml = read_part(package, &cache.part)?;
-        preflight(&xml, &["cacheFields"])?;
+        preflight(&xml, if cache_source.is_some() { &["cacheFields", "cacheSource"] } else { &["cacheFields"] })?;
         let count = snapshot.records.len().to_string();
         let mut children = BTreeMap::from([("cacheFields", cache_fields(cache)?)]);
         if let Some(source) = cache_source {

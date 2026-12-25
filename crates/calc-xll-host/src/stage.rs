@@ -248,6 +248,7 @@ pub fn callback_name(function: i32) -> String {
         XL_UDF => "xlUDF",
         XL_DNA_OBJECT => "xlDnaObject",
         XL_DNA_PANE => "xlDnaPane",
+        XL_DNA_RIBBON => "xlDnaRibbon",
         XL_FREE_FN => "xlFree",
         XL_STACK => "xlStack",
         XL_COERCE => "xlCoerce",

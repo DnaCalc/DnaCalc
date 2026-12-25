@@ -36,7 +36,7 @@ fn folder(name: &str) -> PathBuf {
 struct Program {
     #[cfg(windows)]
     _shell: calc_platform_desktop::Shell,
-    native: RefCell<AddinHost>,
+    native: Rc<RefCell<AddinHost>>,
     host: SkinHost,
     chosen: RefCell<Option<PathBuf>>,
     connected: RefCell<Vec<(String, bool)>>,
@@ -93,14 +93,20 @@ impl Program {
         let policy = MacroPolicy::stored(level);
         let addins = Addins::new(runtime, &native, VbaAddins::default(), folder, true, policy);
         host.set_rtd_connector(crate::office::beside(&addins.office.borrow(), native_data));
+        let (native, macros) = (Rc::new(RefCell::new(native)), AddinMacros::default());
+        #[cfg(not(windows))]
+        {
+            let native = Rc::downgrade(&native);
+            macros.runs_at_once(Rc::new(move |_, command, workbook| run_now(&native.upgrade().unwrap(), command, workbook)));
+        }
         Self {
             #[cfg(windows)]
             _shell: shell,
-            native: RefCell::new(native),
+            native,
             host,
             chosen: RefCell::default(),
             connected: RefCell::default(),
-            macros: AddinMacros::default(),
+            macros,
             addins: Some(addins),
         }
     }
@@ -512,6 +518,226 @@ fn a_native_add_ins_commands_edit_the_workbook_and_show_panes() {
     run("ShowOrders");
 }
 
+/// A page that shows the ribbons of the program's add-ins.
+#[cfg(unix)]
+struct RibbonPage<'a> {
+    program: &'a Program,
+    page: calc_skin_host::Connection,
+    shown: RefCell<BTreeMap<calc_skin::SurfaceId, (u64, u64, Vec<calc_skin::ContributedControl>)>>,
+    /// How many task panes were opened, those that aren't shown included.
+    pages: std::cell::Cell<usize>,
+}
+
+#[cfg(unix)]
+impl<'a> RibbonPage<'a> {
+    fn open(program: &'a Program) -> Self {
+        use calc_skin::*;
+        let origin = calc_host_vba::FileOrigin::Local;
+        program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(MacroSecurity::Unguarded), origin).unwrap();
+        program.host.offer_addins(program.addins().desk.clone());
+        let page = program.host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
+        Self { program, page, shown: RefCell::default(), pages: std::cell::Cell::new(0) }
+    }
+
+    /// Let the program go on for a turn of the window's timer.
+    fn tick(&self) {
+        use calc_skin::*;
+        run_queued(&self.program.native.borrow(), &self.program.macros, &self.program.host);
+        self.program.tick();
+        for packet in self.page.next_packets().unwrap() {
+            let mut shown = self.shown.borrow_mut();
+            match packet.envelope.message {
+                Message::Surface(SurfaceMessage::Open(SurfaceRequest { id, incarnation, revision, body: SurfaceBody::Contribution(own), .. })) => {
+                    shown.insert(id, (incarnation, revision, own.controls));
+                }
+                Message::Surface(SurfaceMessage::Open(SurfaceRequest { body: SurfaceBody::Pane(_), .. })) => self.pages.set(self.pages.get() + 1),
+                Message::Surface(SurfaceMessage::Update { id, incarnation, revision, patch: SurfacePatch::Contribution(own) }) => {
+                    shown.insert(id, (incarnation, revision, own.controls));
+                }
+                Message::Surface(SurfaceMessage::Cancel { id, .. }) => drop(shown.remove(&id)),
+                _ => {}
+            }
+        }
+    }
+
+    fn until(&self, what: &str, done: impl Fn(&Self) -> bool) {
+        let started = Instant::now();
+        while !done(self) {
+            assert!(started.elapsed() < Duration::from_secs(20), "{what}: {:#?} {:?}", self.shown.borrow(), self.program.list());
+            self.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// The control named `label`, and what a page says when the person uses it.
+    fn find(&self, label: &str) -> Option<(calc_skin::ContributedControl, calc_skin::SurfaceId, u64, u64)> {
+        fn within<'a>(controls: &'a [calc_skin::ContributedControl], label: &str) -> Option<&'a calc_skin::ContributedControl> {
+            controls.iter().find_map(|control| {
+                let own = matches!(control.props.get("label"), Some(calc_skin::SurfaceValue::Text(text)) if text == label);
+                if own { Some(control) } else { within(&control.children, label) }
+            })
+        }
+        let shown = self.shown.borrow();
+        shown.iter().find_map(|(id, (incarnation, revision, controls))| Some((within(controls, label)?.clone(), *id, *incarnation, *revision)))
+    }
+
+    fn text(&self, label: &str, name: &str) -> Option<String> {
+        match self.find(label)?.0.props.get(name)? {
+            calc_skin::SurfaceValue::Text(text) => Some(text.clone()),
+            other => Some(format!("{other:?}")),
+        }
+    }
+
+    fn press(&self, label: &str, how: calc_skin::Invocation) {
+        use calc_skin::*;
+        let (control, id, incarnation, revision) = self.find(label).unwrap_or_else(|| panic!("no {label}: {:#?}", self.shown.borrow()));
+        let input = SurfaceInput::Invoke { action: control.action.unwrap(), how };
+        let request = WorkbookRequest::SurfaceInput { id, incarnation, revision, input };
+        let answer = self.page.handle(Packet { envelope: Envelope::new(7, Message::WorkbookRequest(request)), bytes: None });
+        assert!(!matches!(answer.envelope.message, Message::Failure(_)), "{answer:?}");
+        self.program.settle();
+        self.tick();
+        assert!(self.program.list().addins.iter().all(|addin| addin.error.is_none()), "{label}: {:?}", self.program.list());
+    }
+}
+
+/// Native-only: an add-in in C has a tab on the ribbon and a menu on the Add-ins tab. What the person does there reaches its
+/// commands, which change the workbook and the ribbon.
+#[cfg(unix)]
+#[test]
+fn a_recompiled_xll_has_buttons_on_the_ribbon() {
+    use calc_skin::Invocation;
+    let folder = folder("ribbon");
+    let library = build(&folder, "crates/calc-xll-host/tests/fixtures/ribbon_addin.c");
+    let program = Program::start(&folder, MacroSecurity::Unguarded);
+    let page = RibbonPage::open(&program);
+    program.browse(&library, MacroSecurity::Unguarded);
+    page.tick();
+    let said = || {
+        let shown = program.shown(1);
+        serde_json::from_str::<serde_json::Value>(&shown).unwrap_or_else(|why| panic!("{why}: {shown}"))
+    };
+    page.press("Go", Invocation::Click);
+    assert_eq!(said(), serde_json::json!({ "id": "go", "tag": "t1", "action": "OnGo", "event": "click" }));
+    assert!(page.find("Go").is_none() && page.find("Go again").is_some());
+    page.press("Follow", Invocation::Toggle(true));
+    assert_eq!(said()["value"], true);
+    assert_eq!(page.text("Follow", "pressed").as_deref(), Some("Boolean(true)"));
+    page.press("Day", Invocation::Select("tue".into()));
+    assert_eq!((&said()["value"], &said()["index"]), (&"tue".into(), &1.into()));
+    assert_eq!(page.text("Day", "text").as_deref(), Some("Tuesday"));
+    page.press("Say it", Invocation::Click);
+    assert_eq!(program.shown(1), "from the menu");
+
+    program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
+    page.tick();
+    assert!(page.shown.borrow().is_empty(), "{:?}", page.shown);
+}
+
+/// Native-only: the ribbon class of an Excel-DNA add-in rebuilt for Linux is asked for its labels, states and pictures as
+/// Excel asks it, and hears what the person does.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build with its samples: EXCELDNA_LINUX_BUILD"]
+fn a_recompiled_excel_dna_add_in_has_its_ribbon() {
+    use calc_skin::Invocation;
+    let samples = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD")).join("samples");
+    let program = Program::start(&folder("excel-dna-ribbon"), MacroSecurity::Unguarded);
+    let page = RibbonPage::open(&program);
+    program.browse(&samples.join("RibbonExample/bin/packed/RibbonExample.xll"), MacroSecurity::Unguarded);
+    page.until("its tab", |page| page.find("Sales").is_some());
+    assert_eq!(program.only().features.commands, ["ExampleMacro"]);
+    assert!(page.text("Total", "image").unwrap().starts_with("data:image/png;base64,iVBOR"));
+    assert_eq!(page.text("Total", "supertip").as_deref(), Some("Writes the region and a number into the active cell."));
+    assert_eq!(page.text("Region", "text").as_deref(), Some("North"));
+
+    page.press("Total", Invocation::Click);
+    assert_eq!(program.shown(1), "North 1");
+    page.until("the new label", |page| page.find("Total (1)").is_some());
+    page.press("Region", Invocation::Select("region.2".into()));
+    assert_eq!(page.text("Region", "text").as_deref(), Some("West"));
+    page.press("Capitals", Invocation::Toggle(true));
+    assert_eq!(page.text("Capitals", "pressed").as_deref(), Some("Boolean(true)"));
+    page.press("Total (1)", Invocation::Click);
+    assert_eq!(program.shown(1), "WEST 2");
+    page.press("Note", Invocation::Text("late".into()));
+    assert_eq!((program.shown(1).as_str(), page.text("Note", "text").as_deref()), ("NOTE: LATE", Some("late")));
+    // A dynamic menu, RunTagMacro, and the entry of an [ExcelCommand] on the Add-ins tab.
+    page.press("Press 2", Invocation::Click);
+    assert_eq!(program.shown(1), "RECENT 2");
+    page.press("Run a macro", Invocation::Click);
+    assert!(program.shown(1).starts_with("from a macro at 2"), "{}", program.shown(1));
+    program.enter(1, "again");
+    page.press("Example macro", Invocation::Click);
+    assert!(program.shown(1).starts_with("from a macro at 2"), "{}", program.shown(1));
+}
+
+/// Native-only: the buttons of an Office Add-in stand on the ribbon where its manifest puts them, and run its functions.
+#[cfg(unix)]
+#[test]
+fn an_office_add_in_has_its_buttons_on_the_ribbon() {
+    let folder = folder("office-ribbon");
+    let archive = folder.join("Probe.zip");
+    std::fs::write(&archive, PROBE).unwrap();
+    let program = Program::start(&folder, MacroSecurity::Unguarded);
+    let page = RibbonPage::open(&program);
+    program.browse(&archive, MacroSecurity::Unguarded);
+    page.until("its buttons", |page| page.find("Fill from ribbon").is_some());
+    let tabs: Vec<_> = page.shown.borrow().values().flat_map(|(_, _, tabs)| tabs.clone()).collect();
+    assert_eq!(tabs[0].props.get("idMso"), Some(&calc_skin::SurfaceValue::Text("TabHome".into())), "{tabs:?}");
+    // The page of the add-in runs the function: this one is asked for with the button's name.
+    page.press("Fill from ribbon", calc_skin::Invocation::Click);
+    page.until("the page that runs it", |page| page.pages.get() > 0);
+    program.ask(AddinCommand::Unload { id: program.only().id }, MacroSecurity::Unguarded).unwrap();
+    page.until("the unloading", |page| page.shown.borrow().is_empty());
+}
+
+/// Native-only: a Python add-in puts a tab on the ribbon with xlOil's ExcelGUI, and hears what the person does there.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn a_python_add_in_has_its_ribbon() {
+    use calc_skin::Invocation;
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    let mine = folder("python-ribbon");
+    for name in ["Ribbon.py", "Ribbon.xll", "MyFunctions.py", "MyFunctions.xll"] {
+        std::fs::copy(kit.join(name), mine.join(name)).unwrap();
+    }
+    std::os::unix::fs::symlink(kit.join("lib"), mine.join("lib")).unwrap();
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(&mine, level);
+    let page = RibbonPage::open(&program);
+    program.browse(&mine.join("Ribbon.xll"), level);
+    page.until("its tab", |page| page.find("Total").is_some());
+    assert!(program.only().features.commands.iter().all(|name| name.starts_with('_')), "{:?}", program.only().features);
+    assert!(page.text("Total", "image").unwrap().starts_with("data:image/png;base64,iVBOR"));
+    assert_eq!(page.text("Region", "text").as_deref(), Some("North"));
+
+    // Another Python add-in, opened later, runs the queue that both share. The ribbon stays with the first.
+    program.browse(&mine.join("MyFunctions.xll"), level);
+    page.press("Total", Invocation::Click);
+    assert_eq!(program.shown(1), "North 1");
+    page.until("the new label", |page| page.find("Total (1)").is_some());
+    page.press("Region", Invocation::Select("region.2".into()));
+    page.press("Capitals", Invocation::Toggle(true));
+    page.press("Total (1)", Invocation::Click);
+    assert_eq!(program.shown(1), "WEST 2");
+    page.press("Note", Invocation::Text("late".into()));
+    assert_eq!(program.shown(1), "NOTE: LATE");
+    page.press("In a moment", Invocation::Click);
+    page.until("the async function", |_| program.shown(1) == "LATER");
+
+    // Its file is saved with another label: the old tab goes and the new one comes.
+    let source = std::fs::read_to_string(mine.join("Ribbon.py")).unwrap();
+    std::fs::write(mine.join("Ribbon.py"), source.replace("Python sales", "Python again").replace("In a moment", "Soon")).unwrap();
+    page.until("the changed file", |page| page.find("Soon").is_some() && page.find("In a moment").is_none());
+
+    let id = program.list().addins.into_iter().find(|addin| addin.label == "Ribbon").unwrap().id;
+    program.ask(AddinCommand::Unload { id }, level).unwrap();
+    page.until("the unloading", |page| page.shown.borrow().is_empty());
+}
+
 /// Native-only: Excel-DNA add-ins rebuilt for Linux show their panes in the program: a chart in a web page, which
 /// follows the cells and changes them, and a form.
 #[cfg(target_os = "linux")]
@@ -685,6 +911,75 @@ fn a_python_add_in_follows_the_sheet_and_writes_it() {
     std::fs::write(mine.join("LiveFunctions.py"), source + "\n@xlo.func\ndef ADDED():\n    return 'new'\n").unwrap();
     program.enter(10, "=ADDED()");
     until(10, 1, "new");
+}
+
+/// A workbook without a title is not saved, and a new sheet has one: SaveCheck, in C# and in Python.
+#[cfg(target_os = "linux")]
+fn check_saves(library: &Path, folder: &Path) {
+    use calc_skin::query::Query;
+    use calc_skin::*;
+    let level = MacroSecurity::Unguarded;
+    let program = Program::start(folder, level);
+    // The queued macros wait while macros are off, as a workbook has them at first.
+    let origin = calc_host_vba::FileOrigin::Local;
+    program.host.start_file_macros(calc_skin_host::MacroCarrier::Desktop, MacroPolicy::stored(level), origin).unwrap();
+    program.browse(library, level);
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        let started = Instant::now();
+        while !done() {
+            if started.elapsed() > Duration::from_secs(20) {
+                let failures = program.session(|session| format!("{:?}", session.workbook_event_failures()));
+                panic!("{what}: {:?} {} {failures}", program.list(), program.shown_at(1, 1));
+            }
+            program.macros.tell_events(&program.host, &program.addins().desk);
+            run_queued(&program.native.borrow(), &program.macros, &program.host);
+            program.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    let file = folder.join("Checked.xlsx");
+    let save = || program.host.save_as(file.to_str().unwrap(), SpreadsheetFormat::Xlsx, |bytes| std::fs::write(&file, bytes).map_err(|why| why.to_string()));
+    until("it listens", &|| {
+        let stopped = save() == Ok(false);
+        if !stopped {
+            let _ = std::fs::remove_file(&file);
+        }
+        stopped
+    });
+    assert_eq!(program.shown_at(1, 2), "Write a title in A1, then save");
+    assert!(!file.exists());
+    program.enter(1, "Orders");
+    assert_eq!(save(), Ok(true));
+    assert!(file.exists());
+    // The person inserts a sheet, which comes first.
+    let page = program.host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.handle(Packet { envelope: Envelope::hello(1), bytes: None });
+    let before = program.session(|session| calc_skin::grid::Sheet::of(session.host().sheets()[0].id()));
+    let stamp = query::Summary::decode(page.ask(query::Summary.request(), Budget { cells: 100, nodes: 100, edges: 100, bytes: 1 << 20, millis: 10_000 }).unwrap()).unwrap().stamp;
+    let insert = Batch {
+        id: "1".into(), workbook: Some(stamp.workbook), base: Some(stamp.model), expects: Vec::new(), selection_seq: None, label: None,
+        changes: vec![Change::Model(ModelChange::InsertWorksheetBefore { before })],
+    };
+    page.handle(Packet { envelope: Envelope::new(2, Message::WorkbookRequest(WorkbookRequest::Commit(insert))), bytes: None });
+    until("the title", &|| program.shown_at(1, 1) == "Title of Sheet2");
+}
+
+/// Native-only: an Excel-DNA add-in rebuilt for Linux answers `WorkbookBeforeSave` before the workbook is saved.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the Excel-DNA Linux build with its samples: EXCELDNA_LINUX_BUILD"]
+fn a_recompiled_excel_dna_add_in_stops_a_save() {
+    let samples = PathBuf::from(std::env::var("EXCELDNA_LINUX_BUILD").expect("EXCELDNA_LINUX_BUILD")).join("samples");
+    check_saves(&samples.join("SaveCheck/bin/packed/SaveCheck.xll"), &folder("excel-dna-save"));
+}
+
+/// Native-only: a Python add-in answers `WorkbookBeforeSave` before the workbook is saved.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs xlOil built for Linux: XLOIL_LINUX_BUILD"]
+fn a_python_add_in_stops_a_save() {
+    let kit = PathBuf::from(std::env::var("XLOIL_LINUX_BUILD").expect("XLOIL_LINUX_BUILD")).join("kit");
+    check_saves(&kit.join("SaveCheck.xll"), &folder("python-save"));
 }
 
 /// The help page's table of which add-ins load in this program is what the program offers.

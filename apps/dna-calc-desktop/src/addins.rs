@@ -8,10 +8,10 @@ use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFi
 use calc_macro_security::{MacroPolicy, MacroSecurity, VbaPolicy};
 use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay, WorkbookId};
 use calc_skin_host::{
-    AddinDesk, AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, MacroCarrier, OfficeAddins, SkinHost,
+    AddinDesk, AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, MacroCarrier, OfficeAddins, RibbonPress, SkinHost, XllRibbon,
     vba_addin_features, vba_addin_grant,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -191,6 +191,16 @@ pub(crate) fn run_on(
     })
 }
 
+/// Run a command while an event waits for it, as `WorkbookBeforeSave` does ([`AddinMacros::runs_at_once`]).
+#[cfg(not(windows))]
+pub(crate) fn run_now(native: &RefCell<AddinHost>, command: &str, workbook: Rc<dyn calc_host::c_api_macros::MacroWorkbook>) -> Result<(), String> {
+    let native = native.try_borrow().map_err(|_| BUSY)?;
+    let before = native.native().set_macro_workbook(Some(workbook));
+    let ran = native.run(command, &[]);
+    native.native().set_macro_workbook(before);
+    ran.map(drop)
+}
+
 /// Run the macros that the add-ins' threads queued, each add-in's in its own name: it may show its panes, and listen to
 /// events. Whether they changed what the add-ins have registered, as xlOil does when a Python file is saved: then
 /// [`Addins::registered_again`].
@@ -238,6 +248,10 @@ pub(crate) struct Addins {
     kept: RefCell<KeptList>,
     /// The XLLs whose functions are withdrawn, and since when.
     leaving: RefCell<BTreeMap<String, Instant>>,
+    /// What the XLLs have on the ribbon, by id.
+    ribbons: RefCell<BTreeMap<String, XllRibbon>>,
+    /// The host's revision of them when they were last shown.
+    ribbons_shown: Cell<u64>,
 }
 
 /// The mark of a COM add-in's id on the list. A file's is its path.
@@ -338,7 +352,16 @@ impl Addins {
             }
         }
         let office = RefCell::new(crate::office::addins());
-        Self { desk, runtime, vba: RefCell::new(vba), office, kept: RefCell::new(kept), leaving: RefCell::default() }
+        Self {
+            desk,
+            runtime,
+            vba: RefCell::new(vba),
+            office,
+            kept: RefCell::new(kept),
+            leaving: RefCell::default(),
+            ribbons: RefCell::default(),
+            ribbons_shown: Cell::default(),
+        }
     }
 
     /// Load the add-in that `--addin` names, of any kind, at the first [`Self::serve`]s. Naming it on the command line is the
@@ -357,7 +380,31 @@ impl Addins {
 
     /// Carry out the next thing the person asked for. The caller holds nothing of a workbook, and no macro waits.
     pub(crate) fn serve(&self, program: &dyn AddinProgram) -> bool {
-        self.desk.waits() && self.desk.serve(&mut Provider { addins: self, program })
+        let served = self.desk.waits() && self.desk.serve(&mut Provider { addins: self, program });
+        self.show_ribbons(program);
+        served
+    }
+
+    /// Give the page what the XLLs have on the ribbon, when that changed.
+    fn show_ribbons(&self, program: &dyn AddinProgram) {
+        let Ok(native) = program.native().try_borrow() else { return };
+        let revision = native.native().ribbon_revision();
+        if self.ribbons_shown.replace(revision) == revision {
+            return;
+        }
+        let mut ribbons = self.ribbons.borrow_mut();
+        ribbons.retain(|place, _| native.xlls().iter().any(|held| held == Path::new(place)));
+        for addin in self.desk.list().addins.into_iter().filter(|addin| addin.kind == AddinKind::Xll) {
+            let texts = native.native().ribbon(Path::new(&addin.place));
+            if texts.is_empty() && !ribbons.contains_key(&addin.id) {
+                continue;
+            }
+            let ribbon = ribbons.entry(addin.id.clone()).or_default();
+            if let Err(why) = ribbon.show(texts) {
+                self.desk.report(&addin.id, why);
+            }
+            self.desk.set_ribbon(&addin.id, ribbon.controls());
+        }
     }
 
     /// Show the COM add-ins the object model holds now, or none when macro security keeps them out.
@@ -539,6 +586,7 @@ impl Provider<'_> {
             drop(self.addins.office.borrow_mut().take(id));
             return AddinLoaded::Failed(why);
         }
+        self.addins.desk.set_ribbon(id, gives.ribbon);
         AddinLoaded::Loaded { features: AddinFeatures::of(gives.functions, false).with_commands(gives.commands), notes: gives.notes }
     }
 
@@ -700,6 +748,24 @@ impl AddinProvider for Provider<'_> {
             };
         });
         opened
+    }
+
+    fn press(&mut self, addin: &AddinSummary, press: &RibbonPress, workbook: WorkbookId) -> Result<(), String> {
+        if addin.kind == AddinKind::Office {
+            return self.run(addin, &press.control, workbook);
+        }
+        let run = {
+            let mut ribbons = self.addins.ribbons.borrow_mut();
+            let ribbon = ribbons.get_mut(&addin.id).ok_or("The add-in has no buttons.")?;
+            let run = ribbon.press(press)?;
+            self.addins.desk.set_ribbon(&addin.id, ribbon.controls());
+            run
+        };
+        if let Some(event) = run.event {
+            let native = self.program.native().try_borrow().map_err(|_| BUSY)?;
+            native.native().tell_ribbon(Path::new(&addin.place), event);
+        }
+        self.run(addin, &run.command, workbook)
     }
 
     fn removed(&mut self, addin: &AddinSummary) {

@@ -65,7 +65,19 @@ addEventListener("message", function start(event) {
   }
   const first = add_in.createElement("script");
   first.textContent = client;
-  add_in.head.prepend(first);
+  // A page without a background of its own stands on white, as in Excel. Where the window has set a color for the
+  // empty page, as it does on a dark desktop, WebKit would show that behind the add-in's black text.
+  const paper = add_in.createElement("style");
+  paper.id = "dna-paper";
+  paper.textContent = ":where(html) { background-color: Canvas }";
+  add_in.head.prepend(paper, first);
+  // The background of `body` fills the whole page only where `html` has none. A script waits for the style sheets above it.
+  const last = add_in.createElement("script");
+  last.textContent = `{
+    const { backgroundColor, backgroundImage } = getComputedStyle(document.body);
+    if (backgroundColor !== "rgba(0, 0, 0, 0)" || backgroundImage !== "none") document.getElementById("dna-paper").remove();
+  }`;
+  add_in.body.append(last);
 
   window.__dnaOfficePort = event.ports[0];
   document.open();

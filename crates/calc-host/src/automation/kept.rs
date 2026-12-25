@@ -107,8 +107,6 @@ const WINDOW: &[(&str, Initial)] = &[
 
 /// What Excel corrects while a person types. Entries of a macro are never corrected.
 const AUTO_CORRECT: &[(&str, Initial)] = &[
-    ("AutoExpandListRange", Flag(true)),
-    ("AutoFillFormulasInLists", Flag(true)),
     ("CapitalizeNamesOfDays", Flag(true)),
     ("ConvertNumbersWithECharacter", Flag(true)),
     ("CorrectCapsLock", Flag(true)),
@@ -142,6 +140,11 @@ fn initial(target: &ObjectRef, call: &Call<'_>) -> Option<(KeptKey, Initial)> {
 
 impl WorkbookAutomation {
     pub(super) fn register_kept(handlers: &mut Handlers<Self>) {
+        // These two change what a table does after an entry, so they are no mere values.
+        for member in ["AutoExpandListRange", "AutoFillFormulasInLists"] {
+            handlers.on("AutoCorrect", member, InvokeKind::Get, Self::table_typing);
+            handlers.on("AutoCorrect", member, InvokeKind::Put, Self::put_table_typing);
+        }
         for (interface, list) in KEPT {
             for (member, _) in list {
                 handlers.on(interface, member, InvokeKind::Get, Self::kept);
@@ -151,6 +154,29 @@ impl WorkbookAutomation {
                 }
             }
         }
+    }
+
+    fn table_typing(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.with_app_target(target, |_| {
+            let typing = self.runtime().app.table_typing.get();
+            Ok(AutoValue::Bool(if call.member.name == "AutoExpandListRange" { typing.grow } else { typing.fill }))
+        })
+    }
+
+    fn put_table_typing(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [value] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let on = geometry::boolean(value)?;
+        self.with_app_target(target, |_| {
+            let shared = &self.runtime().app.table_typing;
+            let typing = shared.get();
+            shared.set(if call.member.name == "AutoExpandListRange" {
+                crate::TableTyping { grow: on, ..typing }
+            } else {
+                crate::TableTyping { fill: on, ..typing }
+            });
+            Ok(AutoValue::Empty)
+        })
     }
 
     fn kept(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

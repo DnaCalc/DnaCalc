@@ -571,6 +571,8 @@ pub struct HostSession {
     next_seq: u64,
     active_command: Rc<Cell<Option<ActiveCommand>>>,
     screen_updating: RefCell<Rc<Cell<bool>>>,
+    /// What tables do by themselves after an entry: the runtime's cell once an object model adopts it.
+    table_typing: RefCell<Rc<Cell<crate::TableTyping>>>,
     /// `Application.DefaultFilePath`: the runtime's cell once an object model adopts it, until then the session's own.
     default_file_path: RefCell<Rc<RefCell<Option<String>>>>,
     /// Set while [`HostSession::enter_in_break_mode`] commits: VBA is stopped in the debugger.
@@ -898,6 +900,7 @@ impl HostSession {
             active_command: Rc::new(Cell::new(None)),
             screen_updating: RefCell::new(Rc::new(Cell::new(true))),
             default_file_path: RefCell::new(Rc::default()),
+            table_typing: RefCell::default(),
             in_break_mode: false,
         }
     }
@@ -1342,6 +1345,20 @@ impl HostSession {
     /// Adopt the runtime's ScreenUpdating cell, so the session and the object model read and write one value.
     pub(crate) fn share_screen_updating(&self, shared: Rc<Cell<bool>>) {
         *self.screen_updating.borrow_mut() = shared;
+    }
+
+    /// Adopt the runtime's choice of what tables do by themselves.
+    pub(crate) fn share_table_typing(&self, shared: Rc<Cell<crate::TableTyping>>) {
+        *self.table_typing.borrow_mut() = shared;
+    }
+
+    /// What tables do by themselves after an entry: one choice for every workbook of the application.
+    pub fn table_typing(&self) -> crate::TableTyping {
+        self.table_typing.borrow().get()
+    }
+
+    pub fn set_table_typing(&self, typing: crate::TableTyping) {
+        self.table_typing.borrow().set(typing);
     }
 
     /// Metadata from the same undo and redo steps used by workbook commands.
@@ -1890,6 +1907,9 @@ impl HostSession {
     /// that takes.
     pub fn make_room_under_table(&mut self, entered: GridArea, entry: &calc_session_types::HistoryEntry) -> usize {
         let mut made = 0;
+        if !self.table_typing().grow {
+            return made;
+        }
         for change in crate::tables::room_under(&self.host, entered).into_iter().flatten() {
             let command = crate::WorkbookCommand::Table { revision: self.host.revision().get(), change };
             let Ok(edits) = self.prepare_workbook_command(command) else { break };
@@ -1922,6 +1942,9 @@ impl HostSession {
         entry: calc_session_types::HistoryEntry,
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
+        if !self.table_typing().grow {
+            return None;
+        }
         let edits = crate::tables::auto_expansion(&self.host, entered, true)?;
         let done = self.follow_entry(edits, Some(entry), typed);
         if done.accepted() {
@@ -1957,6 +1980,9 @@ impl HostSession {
         entry: Option<calc_session_types::HistoryEntry>,
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
+        if !self.table_typing().fill {
+            return None;
+        }
         let edits = crate::tables::column_fill(&self.host, at)?;
         Some(self.follow_entry(edits, entry, typed))
     }
@@ -1984,6 +2010,9 @@ impl HostSession {
         entry: Option<calc_session_types::HistoryEntry>,
         typed: &mut IntentReceipt,
     ) -> Option<IntentReceipt> {
+        if !self.table_typing().grow {
+            return None;
+        }
         // A new column takes its name from what its header cell shows, so a formula typed there is calculated first
         // (dc-v3ikr.13).
         let top = entered.first();
@@ -2116,12 +2145,11 @@ impl HostSession {
                         insert: matches!(change, crate::TableChange::InsertColumn { .. }),
                     }),
                     crate::WorkbookCommand::Table {
-                        change: crate::TableChange::ShiftRow { cells, insert, .. }, ..
-                    } => Some(calc_fml::reference::StructuralEdit::ShiftCells {
-                        area: *cells,
-                        down: true,
-                        insert: *insert,
-                    }),
+                        change: crate::TableChange::ShiftRow { part, cells, insert }, ..
+                    } => self.host.model().definitions().tables().iter().find(|table| table.part == *part)
+                        .filter(|table| !(*insert && self.host.model().table_is_empty(table)))
+                        .and_then(|table| crate::tables::shifted_rows(table, *cells, *insert))
+                        .map(|area| calc_fml::reference::StructuralEdit::ShiftCells { area, down: true, insert: *insert }),
                     crate::WorkbookCommand::Paste(plan) => plan.coordinates(),
                     crate::WorkbookCommand::PivotMove { sheet, part, destination, .. } => {
                         crate::pivot::location_coordinates(&self.host, *sheet, part, destination)
@@ -2249,7 +2277,10 @@ impl HostSession {
                     Some(error) => Err(error),
                     None => {
                         self.prepare_entry_formats(&typed).and_then(|formats| {
-                            let edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
+                            let mut edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
+                            if self.table_typing().fill {
+                                crate::tables::columns_entered(&self.host, &mut edits, entries.iter().map(|(area, _)| *area));
+                            }
                             self.enter(edits, &mut receipt)
                         })
                     }
@@ -3848,7 +3879,19 @@ impl HostSession {
     ) -> Result<(), IntentError> {
         let before = self.shown();
         edits.extend(crate::pivot::returning(&self.host, &edits));
+        if let Some((kept, parts)) = crate::tables::keep_empty_rows(&self.host, &edits) {
+            edits = kept;
+            let after = crate::command::preview_slice(&mut self.host, &edits).map_err(IntentError::Command)?;
+            let mut tables = after.definitions().tables().to_vec();
+            for table in tables.iter_mut().filter(|table| parts.contains(&table.part)) {
+                table.insert_row = true;
+            }
+            edits.push(CellEdit::Tables(tables));
+        }
         crate::table_formats::follow_formats(&self.host, &mut edits).map_err(IntentError::Workbook)?;
+        if coordinates.is_empty() {
+            crate::tables::follow_first_rows(&self.host, &mut edits).map_err(IntentError::Workbook)?;
+        }
         let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);
