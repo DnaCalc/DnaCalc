@@ -187,6 +187,7 @@ impl State {
         self.open_scope();
         self.session_mut().set_macros_disabled(true);
         self.run_as_opened();
+        self.announce_workbook();
     }
 
     /// Runs the file's project when the level in force says so. What goes wrong is in the workbook's macro status.
@@ -197,7 +198,6 @@ impl State {
                 self.macros.error = Some(why);
             }
         }
-        self.announce_workbook();
     }
 
     /// Tell the add-ins of this program that the workbook is open. A file's own project, when it runs, told them
