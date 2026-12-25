@@ -422,10 +422,13 @@ impl WorkbookAutomation {
     }
 
     fn group(&self, target: &ObjectRef, call: &Call<'_>, group: bool) -> Reply {
-        if call.args.iter().any(|value| !value.is_missing()) {
-            return Err(AutoError::not_modelled("Range.Group of PivotTable items", "dc-xki2a"));
-        }
         let member = if group { "Group" } else { "Ungroup" };
+        if let Some(done) = self.group_pivot_items(target, call, group)? {
+            return Ok(done);
+        }
+        if call.args.iter().any(|value| !value.is_missing()) {
+            return Err(AutoError::not_modelled("Range.Group with arguments outside a PivotTable", "dc-xki2a"));
+        }
         self.outline(target, call, |_, area| {
             let (axis, first, last) = Self::outline_bands(target, area, member)?;
             let change = if group { OutlineChange::Group { first, last } } else { OutlineChange::Ungroup { first, last } };

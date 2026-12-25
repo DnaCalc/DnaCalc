@@ -235,6 +235,62 @@ pub struct PivotCellItem {
     /// Its field has a filter.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub filtered: bool,
+    /// How the field can be grouped in ranges, where all its values are numbers or dates. New in 1.85.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ranges: Option<PivotGrouping>,
+}
+
+/// What the Grouping window shows for a field of numbers or dates. New in 1.85.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotGrouping {
+    /// The values are dates, which are grouped by periods.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dates: bool,
+    /// Where the values start and end, as text in the workbook's region.
+    pub first: String,
+    pub last: String,
+    /// The ranges that the field has, or those to start from.
+    pub now: PivotRanges,
+}
+
+/// How Group divides a field of numbers or dates. Numbers and dates are text as a person types them. New in 1.85.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotRanges {
+    /// Where the ranges start; without it the values decide, again at each refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
+    /// How long a range of numbers is, or how many days are one range where only days are chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
+    /// The periods of dates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub periods: Vec<PivotPeriod>,
+}
+
+/// A period that dates are grouped by. New in 1.85.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotPeriod {
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+    Months,
+    Quarters,
+    Years,
+}
+
+/// What Group and Ungroup do with the items of a row or column field. New in 1.85.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotGroupEdit {
+    /// The whole field in ranges.
+    Ranges(PivotRanges),
+    /// The chosen items under one new item.
+    Items,
+    Ungroup,
 }
 
 /// Where an item goes among those of its field that the PivotTable shows. New in 1.83.

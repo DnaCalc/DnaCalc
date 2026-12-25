@@ -387,10 +387,13 @@ mod pivot_cell;
 mod pivot_design;
 mod pivot_detail;
 mod pivot_expand;
+mod pivot_groups;
 mod pivot_items;
 mod pivot_filter;
 mod pivot_style;
 pub use pivot_cell::{PivotCell, PivotCellSort, pivot_cell, prepare_pivot_sort_from};
+pub use calc_doc_model::pivot_groups::GroupUnit;
+pub use pivot_groups::{PivotGroupEdit, PivotGrouping, PivotRanges, pivot_grouping, prepare_pivot_group, pivot_bound_text, typed_pivot_bound};
 pub use pivot_items::{PivotItemEdit, PivotItemLabel, PivotItemMove, pivot_item_label, prepare_pivot_items};
 pub use pivot_expand::{PivotButton, PivotLabel, pivot_button, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
 pub use pivot_design::{

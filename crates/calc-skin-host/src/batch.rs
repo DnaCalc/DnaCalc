@@ -2754,6 +2754,23 @@ fn prepare_one(
                         pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
                     }
                 }
+                ModelChange::GroupPivotItems { at, areas: chosen, edit } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Group the items of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let chosen = chosen.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+                    let grouped = crate::pivot_facts::grouped(host, at, &chosen, edit).map_err(|reason| Refusal::Excel { reason })?;
+                    if !grouped.is_empty() {
+                        edits.extend(grouped);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = crate::pivot_facts::table_at(host, at).map(|table| table.cache_id);
+                    }
+                }
                 ModelChange::InsertPivot { to, .. } | ModelChange::InsertPivotFrom { to, .. } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
