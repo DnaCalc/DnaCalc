@@ -325,7 +325,10 @@ fn main() -> std::process::ExitCode {
     {
         calc_addin_host::prepare_process();
         match run() {
-            Ok(()) => std::process::ExitCode::SUCCESS,
+            Ok(()) => {
+                calc_xll_host::end_process(0);
+                std::process::ExitCode::SUCCESS
+            }
             Err(why) => {
                 eprintln!("dna-calc-desktop: {why}");
                 // The packaged executable has no console to print to: say it in a box (a missing

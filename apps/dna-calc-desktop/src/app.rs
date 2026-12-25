@@ -223,6 +223,8 @@ struct App {
     addin_list: crate::addins::Addins,
     fetch: Rc<ThreadedFetch>,
     quit: Cell<bool>,
+    /// The workbook's revision when live-data topics that no formula reads were last let go.
+    topics_kept_at: Cell<Option<calc_host::AuthoredRevision>>,
     /// A hidden COM start whose page has not connected by then shows its window rather than keep
     /// the client waiting for a server that is never published.
     show_by: Cell<Option<Instant>>,
@@ -795,6 +797,7 @@ impl App {
         self.update_ribbon(None);
         self.follow_registrations();
         self.take_in_from_addins();
+        self.let_topics_go();
         // Classic's workbook calculates in the carrier's tick; the provisional one here.
         if let Ok(provisional) = self.provisional.try_borrow()
             && let Some(host) = provisional.as_ref()
@@ -849,6 +852,28 @@ impl App {
             });
             self.post_primary_packets();
         }
+    }
+
+    /// A server hears soon that the last cell with its topic was cleared, as in Excel. A topic's cells do not say which
+    /// workbook they are in, so with more than one open it waits until the server's add-in goes.
+    fn let_topics_go(&self) {
+        let Ok(addins) = self.addins.try_borrow() else { return };
+        let Some(rtd) = addins.rtd() else { return };
+        if self.open_windows().len() != 1 || rtd.callers().is_empty() {
+            return;
+        }
+        self.with_shown_host(|host| {
+            host.with_session(calc_skin::SelectionCause::Open, |session| {
+                let revision = Some(session.host().revision());
+                if self.topics_kept_at.get() == revision || session.has_pending_calculation() || rtd.has_pending_inputs() {
+                    return;
+                }
+                match crate::addins::release_unread(rtd, session) {
+                    Ok(()) => self.topics_kept_at.set(revision),
+                    Err(why) => eprintln!("dna-calc-desktop: live data: {why}"),
+                }
+            })
+        });
     }
 
     /// One window's share of a tick: its size, its workbook's calculation and what its page gets.
@@ -1028,6 +1053,7 @@ Open the download page now?"
         addin_list,
         fetch,
         quit: Cell::new(false),
+        topics_kept_at: Cell::new(None),
         show_by: Cell::new(
             (o.embedding && !o.headless).then(|| Instant::now() + Duration::from_secs(15)),
         ),
@@ -1116,7 +1142,11 @@ Open the download page now?"
     #[cfg(not(windows))]
     app.close_com_addins();
     let shutdown = app.addins.borrow().close_addins();
+    #[cfg(windows)]
+    calc_xll_abi::log(|| format!("add-ins closed: {shutdown:?}"));
     drop(app);
+    #[cfg(windows)]
+    calc_xll_abi::log(|| "windows and workbooks closed".into());
     drop(shell);
     startup_error.map_or(shutdown, Err)
 }

@@ -309,9 +309,26 @@ impl WorkbookAutomation {
     fn place(&self, target: &ObjectRef, call: &Call<'_>, side: u8) -> Reply {
         no_args(call)?;
         self.with_range(target, |access, _, range, _| {
-            let host = Self::session_of(access, call)?.host();
             let area = range.areas()[0];
             let sheet = area.sheet();
+            // A worksheet function asks where its own cell is, as PyXLL's `plot` does. The items 42 to 45 of GET.CELL are
+            // the sides of a cell from the window's corner, so the first cell's own place takes the scrolling out.
+            if let Access::Invocation(context) = access {
+                let mut edge = |item: f64, at: CellKey| {
+                    let operands = [CalcValue::number(item), CalcValue::reference(ReferenceLike::cell(at))];
+                    context.information(calc_xll_values::XLF_GET_CELL, &operands, Some(sheet)).ok()?.as_number()
+                };
+                let (low, high) = if side.is_multiple_of(2) { (42.0, 44.0) } else { (43.0, 45.0) };
+                let length = if side < 2 {
+                    CellKey::new(sheet, 1, 1).ok().and_then(|corner| Some(edge(low, area.first())? - edge(low, corner)?))
+                } else {
+                    edge(high, area.last()).and_then(|end| Some(end - edge(low, area.first())?))
+                };
+                return length.map(AutoValue::R8).ok_or_else(|| {
+                    AutoError::not_modelled(format!("{} inside a worksheet function", call.label()), RANGES)
+                });
+            }
+            let host = Self::session_of(access, call)?.host();
             let layouts = host.model().definitions().visible_axis_layouts_for(sheet);
             // The size of a run of rows or columns, visiting only those that have a format of their own.
             let length = |axis: crate::Axis, first: u32, last: u32| -> f64 {

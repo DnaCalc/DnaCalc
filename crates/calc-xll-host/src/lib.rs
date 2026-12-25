@@ -23,6 +23,8 @@ mod native;
 pub mod rtd;
 pub mod stage;
 mod sys;
+#[cfg(windows)]
+pub use sys::end_process;
 mod worker;
 pub use calc_fml::reference::format_workbook_sheet_qualifier;
 pub use calc_func::UserCallableIdentity as RtdProvider;

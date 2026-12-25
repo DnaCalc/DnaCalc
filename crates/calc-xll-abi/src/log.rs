@@ -6,6 +6,11 @@ use std::time::Instant;
 
 static LOG: OnceLock<Option<(Mutex<std::fs::File>, Instant)>> = OnceLock::new();
 
+/// Whether the log is on.
+pub fn log_is_on() -> bool {
+    std::env::var_os("DNACALC_ADDIN_LOG").is_some_and(|path| !path.is_empty())
+}
+
 /// Write one line, which is made only when the log is on.
 pub fn log(line: impl FnOnce() -> String) {
     let log = LOG.get_or_init(|| {
