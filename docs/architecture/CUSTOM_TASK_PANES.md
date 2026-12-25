@@ -30,7 +30,7 @@ Microsoft's package. `dotnet/WebViewPane` is an example with one source for Exce
 What the author changes, tried with [BrowserPane](https://github.com/govert/BrowserPane), whose source files compile unchanged:
 - the project gets a second target, `net10.0`, that refers to `DnaCalc.WebView2.csproj` and Excel-DNA's packages for Linux, as
   `WebViewPane.csproj` does;
-- the `.dna` file of that target packs `DnaCalc.WebView2.dll` and `DnaCalc.Forms.dll`;
+- the `.dna` file needs no change: Excel-DNA's packages for Linux pack the libraries that the project refers to;
 - the pages come with the add-in: as text, as a resource or in a folder.
 
 Works as in WebView2:
