@@ -174,6 +174,7 @@ describes `xlDnaRibbon`, and [ribbon_addin.c](../../crates/calc-xll-host/tests/f
 | The registry | read a settings file beside the add-in, or under `$XDG_CONFIG_HOME` |
 | `[DllImport]` of Windows libraries, `Declare` | .NET's own classes, or a Linux library |
 | COM: `CreateObject`, `to_com()`, `win32com`, COM servers, RTD servers registered in Windows | a class of the add-in itself; `ExcelRtdServer` and `xlo.RtdServer` need no COM here |
+| `Marshal.ReleaseComObject` | `if (Marshal.IsComObject(x)) Marshal.ReleaseComObject(x);`, right on Windows too: off Windows nothing is a COM object |
 | Command bars through `Application.CommandBars` | the ribbon, or `MenuText` |
 | xlOil: `attach_pane` with a Qt or Tk window | the ribbon and commands |
 | WinForms and WPF, in panes and windows | a web page pane or a CalcForms pane |
