@@ -556,6 +556,8 @@ pub struct HostSession {
     pivot_fit: Option<PivotFit>,
     /// The arrays among them that took the place of another formula, whose value their cell may still show.
     replacing: BTreeSet<CellKey>,
+    /// The running command moved cells, perhaps into a spill ([`Self::spills_over_content`]).
+    moved: bool,
     history: History,
     /// The selection and each sheet's remembered one: the window record's once a runtime adopts the session (dc-gfac4).
     view: RefCell<crate::runtime::window_table::SelectionCell>,
@@ -884,6 +886,7 @@ impl HostSession {
             unshown: Vec::new(),
             pivot_fit: None,
             replacing: BTreeSet::new(),
+            moved: false,
             host,
             history: History::new(UNDO_LIMIT),
             view: RefCell::default(),
@@ -3486,12 +3489,17 @@ impl HostSession {
         if plain {
             self.unshown.clear();
             self.replacing.clear();
+            self.moved = false;
             return;
         }
         let mut entered = std::mem::take(&mut self.unshown);
-        let replacing = std::mem::take(&mut self.replacing);
+        let mut replacing = std::mem::take(&mut self.replacing);
+        let moved = std::mem::take(&mut self.moved);
         if self.host.calc_mode() != CalcMode::Manual {
             return;
+        }
+        if moved {
+            replacing.extend(self.spills_over_content());
         }
         entered.sort();
         entered.dedup();
@@ -3569,6 +3577,19 @@ impl HostSession {
             _ => None,
         });
         entered.collect()
+    }
+
+    /// The anchors of the spills that still show over a cell with content of its own, which an edit moved there.
+    fn spills_over_content(&self) -> Vec<CellKey> {
+        let engine = &self.host.engine;
+        let mut anchors = BTreeSet::new();
+        for spill in engine.spills().chain(engine.cached_arrays()).filter(|spill| !spill.is_fixed()) {
+            let mut held = self.host.model.cells(spill.area()).into_iter().flatten();
+            if held.any(|(at, _)| at != spill.anchor()) {
+                anchors.insert(spill.anchor());
+            }
+        }
+        anchors.into_iter().collect()
     }
 
     /// The cells of the formulas that rows inserted in a table get from its columns, which `edits` do not name; none
@@ -3958,6 +3979,7 @@ impl HostSession {
         let committed =
             dispatch_slice(&mut self.host, base, edits).map_err(IntentError::Command)?;
         self.unshown.extend(filled);
+        self.moved |= !coordinates.is_empty() || edits.iter().any(|edit| matches!(edit, CellEdit::Axis(_)));
         // Under Automatic calculation the calculation that follows fills them.
         if let Some(shown) = shown.filter(|_| self.host.calc_mode() == calc_doc::CalcMode::Manual) {
             self.host.engine.hold_deleted(shown);

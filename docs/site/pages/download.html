@@ -1,8 +1,14 @@
 <article>
-  <p class="site-kicker">Planned preview · {{release_version}}</p>
+  <p class="site-kicker">Preview releases</p>
   <h1>Download DNA Calc</h1>
-  <p class="site-lede">Windows x64 installers and zip folders, plus the x86-64 Linux runner.</p>
-  <p>These packages are not yet published. Verified sizes, SHA-256 hashes and signer details will be available with the published files.</p>
+  <p class="site-lede">DNA Calc for Linux is out as a first preview. The Windows installers are not yet published. In the browser there is nothing to install: <a href="/app/">open the app</a>.</p>
+  <h2>Linux</h2>
+  <p>For 64-bit Intel and AMD processors. This is an early version, so keep a copy of a workbook that matters.</p>
+  {{linux_files}}
+  <p>Macros start switched off, and not every Excel add-in loads: <a href="/help/macros/">how macros are allowed</a>, <a href="/help/add-ins/">which add-ins load</a>. <a href="https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/LINUX.md">The guide for Linux</a> goes from installing to an add-in of your own.</p>
+  <p>There is <a href="https://github.com/DnaCalc/DnaCalc/blob/master/deploy/linux/omarchy/README.md">a package for Omarchy</a>, and there are <a href="https://github.com/DnaCalc/DnaCalc/blob/master/docs/guide/libraries/README.md">libraries</a> to calculate workbooks inside a program of your own.</p>
+  <h2>Windows</h2>
+  <p>These packages, for version {{release_version}}, are not yet published. Verified sizes, SHA-256 hashes and signer details will be available with the published files.</p>
   {{packages}}
   <p><a href="release-notes/">Read the draft release notes →</a></p>
 </article>
