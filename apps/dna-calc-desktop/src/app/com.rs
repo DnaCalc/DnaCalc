@@ -30,6 +30,8 @@ pub(super) struct Com {
     /// What the object model last saw of Classic's workbook (the workbook on show and its sheets), to follow an open
     /// or a renamed sheet.
     pub(super) seen: RefCell<Option<(calc_skin::WorkbookId, Vec<String>)>>,
+    /// The objects that add-ins keep from one command to the next, where they use no COM.
+    pub(super) objects: Rc<calc_object_model::addin_calls::AddinObjects>,
     /// Which COM add-ins were admitted, and the object model's revision, when their list was read.
     listed: RefCell<Option<(ComAdmission, u64)>>,
     /// How many connections COM clients had made when the program last found none left
@@ -67,6 +69,7 @@ impl Com {
             observer: RefCell::new(observer),
             kept: RefCell::default(),
             seen: RefCell::default(),
+            objects: Rc::default(),
             listed: RefCell::new(None),
             clients_answered: Cell::new(0),
             panes,

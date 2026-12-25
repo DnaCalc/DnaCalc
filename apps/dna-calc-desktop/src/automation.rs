@@ -252,7 +252,7 @@ pub(crate) fn attach_automation(
         let model = workbook.upgrade()
             .ok_or("dc-17spk.17: xlSet workbook disconnected")?;
         if left.get().is_some() && left.get() == model.runtime().active_workbook() {
-            return Err("dc-17spk.17: xlSet after xlcNew in one command is not modelled on Windows".into());
+            return Err("dc-17spk.17: xlSet after another workbook came to the front in one command is not modelled on Windows".into());
         }
         model.xl_set(destination, source).map_err(|error| error.description())
     }))?;
