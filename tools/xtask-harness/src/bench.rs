@@ -94,7 +94,7 @@ mod independent_workbooks;
 
 // The growth ladders (`cargo xtask bench --growth`, bead dc-f4ueu).
 #[path = "bench_growth.rs"]
-mod growth;
+pub(crate) mod growth;
 pub use growth::USAGE as GROWTH_USAGE;
 
 #[derive(Debug, PartialEq)]

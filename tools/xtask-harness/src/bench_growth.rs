@@ -468,7 +468,7 @@ impl Shape {
 
 /// A one-sheet workbook of `formulas` down column A of Sheet1, each with a cached 0.
 #[cfg(test)]
-pub(super) fn formulas_package(formulas: &[&str]) -> Vec<u8> {
+pub(crate) fn formulas_package(formulas: &[&str]) -> Vec<u8> {
     let cells = (1u32..)
         .zip(formulas)
         .map(|(row, text)| (row, 1, Content::Formula(text.to_string(), 0.0)))

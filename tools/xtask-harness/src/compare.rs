@@ -271,6 +271,42 @@ impl Drop for CallSitesScope {
 thread_local! {
     /// Whether this run traces nodes (`--call-sites`): set by [`run_compare`] for its thread.
     static CALL_SITES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether nothing watches this run's reads, as in the application ([`as_the_application`]).
+    static UNWATCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `run` with nothing watching the reads. An observer that is shown every read keeps the engine to the
+/// ordinary read of every range; without one, lookups share an index and sums a total
+/// (`calc-engine/src/lines.rs`), as in the application.
+fn as_the_application<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            UNWATCHED.with(|cell| cell.set(self.0));
+        }
+    }
+    let _restore = Restore(UNWATCHED.with(|cell| cell.replace(true)));
+    run()
+}
+
+/// The first cells whose result in `other` is not that in `watched`, to the bit, and how many there are.
+fn differing(watched: &[CellResult], other: &[CellResult]) -> Option<String> {
+    let mut said = Vec::new();
+    let mut count = 0;
+    for (a, b) in watched.iter().zip(other) {
+        let (a, b) = (format!("{a:?}"), format!("{b:?}"));
+        if a != b {
+            count += 1;
+            if said.len() < 5 {
+                said.push(format!("watched {a:.300}; as the application {b:.300}"));
+            }
+        }
+    }
+    if watched.len() != other.len() {
+        said.push(format!("{} results watched, {} as the application", watched.len(), other.len()));
+        count += 1;
+    }
+    (count > 0).then(|| format!("{count} results: {}", said.join(" | ")))
 }
 
 /// The read observer `step` is given: it records every evaluation the evaluator reports, and keeps
@@ -1025,6 +1061,9 @@ fn run_workbook_with_code(
             )
         })
         .unwrap_or_default();
+    let mut unobserved = calc_engine::Unobserved;
+    let observer: &mut dyn ReadObserver =
+        if UNWATCHED.with(|on| on.get()) { &mut unobserved } else { &mut instrument };
     let mut workbook = match domain.request_calculation(&[root], true) {
         Err(error) => Some(WorkbookFailure {
             class: Class::Engine,
@@ -1032,7 +1071,7 @@ fn run_workbook_with_code(
             message: error.to_string(),
         }),
         Ok(()) => loop {
-            match domain.advance_observed(WorkBudget::UNLIMITED, Some(root), &mut instrument) {
+            match domain.advance_observed(WorkBudget::UNLIMITED, Some(root), &mut *observer) {
                 calc_host::DomainProgress::Complete => break None,
                 calc_host::DomainProgress::Advanced {
                     progress: HostProgress::Cancelled,
@@ -1585,17 +1624,29 @@ fn compare(request: &Request) -> Result<(), Failure> {
     // name it is stored under here.
     let saved_file = saved_provenance.as_ref().and_then(|(origin, _)| crate::compare_saved::file(origin));
     let name = saved_file.as_ref().map(|file| file.name.as_str()).or(name);
-    let mut run = run_workbook_with_code(
-        &fixture,
-        name,
-        Some(&request.fixture),
-        &capture,
-        numeric.clone(),
-        request.minimize,
-        saved_provenance.as_ref().map(|(origin, _)| origin),
-        trusted.as_ref(),
-        capture_digest.as_deref(),
-    )?;
+    let calculate = || {
+        run_workbook_with_code(
+            &fixture,
+            name,
+            Some(&request.fixture),
+            &capture,
+            numeric.clone(),
+            request.minimize,
+            saved_provenance.as_ref().map(|(origin, _)| origin),
+            trusted.as_ref(),
+            capture_digest.as_deref(),
+        )
+    };
+    let mut run = calculate()?;
+    // Project code may do more than calculate, so it runs once.
+    if !request.lean && trusted.is_none() && run.workbook.is_none() {
+        let other = as_the_application(&calculate)?;
+        if let Some(cells) = differing(&run.results.results, &other.results.results) {
+            return Err(refused(format!(
+                "the workbook calculates otherwise when nothing watches its reads, as in the application: {cells}"
+            )));
+        }
+    }
     let started = Instant::now();
     let report = judge(&capture, &run.results, &run.record, &policy).map_err(judge_failure)?;
     run.times.judge = started.elapsed();
@@ -3131,6 +3182,23 @@ mod tests {
             reopened: Vec::new(),
         });
         assert_eq!(declared_key(&capture, true, &applied), None);
+    }
+
+    #[test]
+    fn an_unwatched_run_shares_and_a_watched_one_does_not() {
+        let fixture = crate::bench::growth::formulas_package(&["SUM(Sheet1!$C$1:$C$40)", "SUM(Sheet1!$C$1:$C$40)+1"]);
+        let capture = crate::compare_inventory::source_record(&fixture, "sums.xlsx").unwrap();
+        let run = || super::run_workbook(&fixture, None, None, &capture, NumericMode::Fast, false).unwrap();
+        let _ = calc_engine::take_spill_work();
+        let watched = run();
+        assert_eq!(calc_engine::take_spill_work().shared_sums, 0);
+        let other = as_the_application(run);
+        assert!(calc_engine::take_spill_work().shared_sums > 0);
+        assert_eq!(differing(&watched.results.results, &other.results.results), None);
+        assert!(!watched.record.evaluations.is_empty() && other.record.evaluations.is_empty());
+        let mut changed = other.results.results.clone();
+        changed[0].value = Some(CalcValue::number(-0.0));
+        assert!(differing(&watched.results.results, &changed).unwrap().starts_with("1 results"));
     }
 
     #[test]
