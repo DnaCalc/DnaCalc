@@ -2129,6 +2129,7 @@ pub(super) fn render_axes(
         {
             return Err(bad("These calculated-field source values are not modelled"));
         }
+        let mut formulas = BTreeMap::new();
         for row in visible_rows
             .iter()
             .copied()
@@ -2137,8 +2138,14 @@ pub(super) fn render_axes(
             for entry in &columns {
                 let data = &table.data_fields[entry.measure];
                 if data.field as usize >= source_count {
-                    let values = (0..source_count)
-                        .map(|field| {
+                    let formula = match formulas.entry(data.field) {
+                        std::collections::btree_map::Entry::Occupied(held) => held.into_mut(),
+                        std::collections::btree_map::Entry::Vacant(free) => {
+                            free.insert(super::formula::FieldFormula::of(cache, data.field as usize, table.area.first())?)
+                        }
+                    };
+                    let values = formula.reads.iter()
+                        .map(|&field| {
                             let value = field_totals
                                 .get(&(row, entry.path.clone(), field))
                                 .map(|total| total.result("sum"))
@@ -2150,14 +2157,7 @@ pub(super) fn render_axes(
                             }
                         })
                         .collect::<Vec<_>>();
-                    let value = super::formula::evaluate_field(
-                        cache,
-                        data.field as usize,
-                        source_count,
-                        &values,
-                        table.area.first(),
-                        &snapshot.numeric,
-                    )?;
+                    let value = formula.value(cache, &values, &snapshot.numeric)?;
                     calculated.insert((row, entry.path.clone(), entry.measure), value);
                 }
             }
