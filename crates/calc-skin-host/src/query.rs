@@ -707,6 +707,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } | WorkbookQuery::SparklineStyles { .. } => authored,
         WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
         WorkbookQuery::Statistics { .. } => authored,
+        // Any of them may have changed.
+        WorkbookQuery::OpenWorkbooks => true,
         WorkbookQuery::WatchedCells => authored || recalculated || rtd_changed,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
@@ -1967,6 +1969,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 }));
             }
             query::AllReviewedCells::encode(&calc_skin::ReviewedCells { cells })?
+        }
+        WorkbookQuery::OpenWorkbooks => {
+            let answer = state.window_list();
+            meter.work(1 + answer.workbooks.len() as u64, 0, 0)?;
+            meter.charge_bytes(&answer)?;
+            query::OpenWorkbooksOf::encode(&answer)?
         }
         WorkbookQuery::WatchedCells => {
             let answer = crate::watched::watched(host)?;

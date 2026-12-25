@@ -124,6 +124,12 @@ impl HostRuntime {
         domain.workbook_ids().filter(|other| *other != own).filter_map(|other| domain.shared(other)).collect()
     }
 
+    /// The sessions of all open workbooks.
+    pub(crate) fn sessions(&self) -> Vec<Rc<RefCell<crate::HostSession>>> {
+        let domain = self.domain.borrow();
+        domain.workbook_ids().filter_map(|id| domain.shared(id)).collect()
+    }
+
     /// Gives the workbooks beside `id` what an application command gave that one: `Application.Calculate` and its Full
     /// forms (ww22), or `Application.Calculation`. Each is calculated to its end, or until an outside answer is
     /// waited for; one that a running macro holds is left to it. `clock` is the time their formulas read.

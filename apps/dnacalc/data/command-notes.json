@@ -892,6 +892,7 @@
   "shell.search": "Opens or closes the search box for commands and cells.",
   "shell.show-formula-bar": "Shows or hides the formula bar.",
   "shell.small-form": "Hides the title row, the ribbon and the status bar, or shows them again.",
+  "shell.switch-window": "Shows another open workbook in the window. The argument is the workbook's identity, which the menu View, Switch Windows gives.",
   "shell.toggle-bar": "Shows or hides one bar of the view on show: a toolbar by its id, or formula-bar, status-bar or ribbon. A hidden bar is back in a new window.",
   "shell.toggle-formula-bar": "Makes the formula bar tall, or one line again.",
   "shell.toggle-ribbon": "Folds the ribbon to its tabs, or shows it whole again.",

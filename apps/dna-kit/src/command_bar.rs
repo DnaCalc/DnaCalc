@@ -210,6 +210,7 @@ enum Reader {
     Sparklines(Watch<query::SparklineStylesAt>),
     Names(Watch<query::Inventory>, Key),
     Circular(Watch<query::CalcState>),
+    Windows(Watch<query::OpenWorkbooksOf>),
 }
 
 impl Reader {
@@ -221,6 +222,7 @@ impl Reader {
             Gallery::Sparklines => Self::Sparklines(session.watch(query::SparklineStylesAt { at })),
             Gallery::Names => Self::Names(crate::dialogs::paste_name::watch(session), at),
             Gallery::Circular => Self::Circular(session.watch(query::CalcState)),
+            Gallery::Windows => Self::Windows(session.watch(query::OpenWorkbooksOf {})),
         }
     }
 
@@ -242,6 +244,12 @@ impl Reader {
                     _ => None,
                 };
             }
+            Self::Windows(watch) => {
+                return match session.read(watch) {
+                    Live::Ready(answer) => Some((Gallery::Windows, crate::windows::choices(&answer.body))),
+                    _ => None,
+                };
+            }
         };
         match answer {
             Live::Ready(answer) => Some((gallery, answer.body)),
@@ -257,6 +265,7 @@ impl Reader {
             Self::Sparklines(watch) => session.unwatch(watch),
             Self::Names(watch, _) => session.unwatch(watch),
             Self::Circular(watch) => session.unwatch(watch),
+            Self::Windows(watch) => session.unwatch(watch),
         }
     }
 }

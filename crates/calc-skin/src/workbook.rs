@@ -385,6 +385,8 @@ pub enum WorkbookQuery {
     Comments { sheet: Sheet },
     /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.48.
     WatchedCells,
+    /// The open workbooks that this window can show. New in 1.79.
+    OpenWorkbooks,
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
     DuplicateRows { selected: Area, columns: Vec<u32>, header: Option<bool> },
@@ -1290,6 +1292,23 @@ pub struct ReviewedCell {
     pub at: Key,
     /// A comment with replies; otherwise a note.
     pub threaded: bool,
+}
+
+/// The open workbooks a person can see, in opening order, without add-ins and hidden ones.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenWorkbooks {
+    pub workbooks: Vec<OpenWorkbook>,
+    /// The one on show.
+    pub shown: WorkbookId,
+}
+
+/// One entry of View, Switch Windows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenWorkbook {
+    pub workbook: WorkbookId,
+    pub name: String,
+    /// Whether it has changes that its file does not have.
+    pub unsaved: bool,
 }
 
 /// The cells that the workbook watches.
@@ -3081,6 +3100,8 @@ pub enum Operation {
     /// without Windows ([`crate::FileMacros::windows_compatibility`]). It gives no right. New in 1.78.
     SetWindowsCompatibility { workbook: WorkbookId, on: bool },
     RunMacro { approval: u64 },
+    /// Show another of the open workbooks ([`WorkbookQuery::OpenWorkbooks`]) in this window. New in 1.79.
+    SwitchWorkbook { to: WorkbookId },
     /// Use an ActiveX control on a sheet, one whose [`crate::DrawingObject::control`] is there. New in 1.61.
     ControlInput { workbook: WorkbookId, sheet: Sheet, control: String, input: crate::ControlInput },
     /// Use the Forms control or the drawing with the id `object`: change its value, then run its macro. New in 1.63.

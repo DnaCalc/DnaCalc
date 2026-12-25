@@ -37,6 +37,11 @@ pub trait WorkbookChoices {
     fn read(&self, workbook: &str) -> WorkbookChoice;
     /// A choice that says nothing leaves nothing behind.
     fn keep(&self, workbook: &str, choice: &WorkbookChoice) -> Result<(), String>;
+    /// Where the file of a workbook that a macro opened came from, and what it holds. A program that cannot tell
+    /// leaves the default macro security away from the file's VBA code.
+    fn file(&self, _workbook: &str) -> (FileOrigin, Option<Vec<u8>>) {
+        (FileOrigin::Unknown, None)
+    }
 }
 
 /// SHA-256 of a whole file, as the choice for it is kept with.
@@ -106,6 +111,18 @@ pub(crate) struct ChoiceForFile {
 }
 
 impl Choices {
+    /// For a workbook that has no choices yet, kept where this one's are.
+    pub(crate) fn beside(&self) -> Self {
+        let kept = Kept { record: self.kept.borrow().record.clone(), ..Kept::default() };
+        Self { kept: Rc::new(RefCell::new(kept)), ..Self::default() }
+    }
+
+    /// The place and content of a file that a macro opened, as the program finds them.
+    pub(crate) fn opened_file(&self, place: &str) -> (FileOrigin, Option<Vec<u8>>) {
+        let record = self.kept.borrow().record.clone();
+        record.map_or((FileOrigin::Unknown, None), |record| record.file(place))
+    }
+
     pub(crate) fn windows_offered(&self) -> bool {
         let kept = self.kept.borrow();
         kept.record.as_ref().is_some_and(|record| record.windows_compatibility() != WindowsCompatibility::NoChoice)
@@ -188,16 +205,9 @@ impl State {
 
     /// The files of the workbook's macros in a program on this computer, as the person's choice names them.
     pub(crate) fn prepare_own_files(&mut self) {
+        self.prepare_file_session();
         #[cfg(not(target_arch = "wasm32"))]
         if self.macros.desktop() {
-            let location = self.session().file_location().map(str::to_owned);
-            let workbook = location.as_deref().map(std::path::Path::new).filter(|path| path.is_absolute());
-            let files = calc_host_vba::macro_files::MacroFiles {
-                workbook,
-                windows_compatibility: self.macros.choices.windows,
-                ..Default::default()
-            };
-            self.macros.own_files = Some(files.plan().and_then(|plan| plan.open_for_program()));
             if let Some(Ok(files)) = &self.macros.own_files {
                 let folder = files.default_directory();
                 self.session_mut().set_default_file_path(folder);
@@ -212,6 +222,21 @@ impl State {
                 grant: None,
                 context: self.placement().context().clone(),
             });
+        }
+    }
+
+    /// The files that the macros of the workbook on show reach.
+    pub(crate) fn prepare_file_session(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.macros.desktop() {
+            let location = self.session().file_location().map(str::to_owned);
+            let workbook = location.as_deref().map(std::path::Path::new).filter(|path| path.is_absolute());
+            let files = calc_host_vba::macro_files::MacroFiles {
+                workbook,
+                windows_compatibility: self.macros.choices.windows,
+                ..Default::default()
+            };
+            self.macros.own_files = Some(files.plan().and_then(|plan| plan.open_for_program()));
         }
     }
 }

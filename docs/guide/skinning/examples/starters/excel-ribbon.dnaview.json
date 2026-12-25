@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "bc6445050f36ea56",
+      "revision": "966e2a9d7445d0b6",
       "tabs": [
         {
           "command": "file.page",
@@ -6913,6 +6913,24 @@
                 "owner": "dc-sei2d",
                 "reason": "No command is bound to it yet"
               }
+            },
+            {
+              "captioned": true,
+              "children": [
+                {
+                  "args": "",
+                  "command": "shell.switch-window",
+                  "id": "TabView.GroupWindow.WindowSwitchWindowsMenuExcel.Workbook",
+                  "kind": "button",
+                  "label": "This workbook"
+                }
+              ],
+              "icon": "windows-switch",
+              "id": "TabView.GroupWindow.WindowSwitchWindowsMenuExcel",
+              "keytip": "W",
+              "kind": "menu",
+              "label": "Switch Windows",
+              "line": "tall"
             },
             {
               "id": "TabView.GroupMacros",

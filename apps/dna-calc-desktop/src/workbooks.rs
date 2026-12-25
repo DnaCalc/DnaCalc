@@ -79,6 +79,11 @@ impl WorkbookChoices for ChosenWorkbooks {
         }
         Ok(())
     }
+
+    fn file(&self, workbook: &str) -> (calc_host_vba::FileOrigin, Option<Vec<u8>>) {
+        calc_platform_desktop::origin::open_file(Path::new(workbook))
+            .map_or((calc_host_vba::FileOrigin::Unknown, None), |file| (file.origin, Some(file.bytes)))
+    }
 }
 
 #[cfg(test)]

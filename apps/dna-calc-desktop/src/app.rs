@@ -374,6 +374,7 @@ impl App {
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }
+        wire.host().follow_active_workbook();
         wire.host().offer_addins(self.addin_list.desk.clone());
         wire.host().remember_choices(self.chosen_workbooks.clone(), read.as_deref());
         wire.host().start_file_macros(calc_skin_host::MacroCarrier::Desktop, self.macro_policy.get(), origin)
@@ -396,6 +397,25 @@ impl App {
             Err(_) => return,
         };
         self.post_skin_packets(0, packets);
+    }
+
+    /// The page went to another of the open workbooks, by View, Switch Windows or because a macro, an add-in or a COM
+    /// client activated it: the program's own parts go along. One that a macro made gets the program's routes to
+    /// web pages and files, as each workbook opened in the page has them.
+    fn follow_shown_workbook(&self) {
+        let Some(held) = self.classic_workbook.get() else { return };
+        let Some(shown) = self.with_shown_host(|host| host.shown_workbook()).flatten() else { return };
+        if shown == held {
+            return;
+        }
+        if let Some(session) = calc_host::automation::HostRuntime::thread_default().session_of(shown) {
+            // Once the workbook is free.
+            let Ok(mut session) = session.try_borrow_mut() else { return };
+            session.set_fetch_route(self.fetch.clone());
+            session.set_import_route(Rc::new(LocalFiles));
+        }
+        self.classic_workbook.set(Some(shown));
+        self.switch_classic_automation();
     }
 
     /// Runs `call` on the workbook on show: Classic's when its page is connected, else the
@@ -631,6 +651,7 @@ impl App {
             if let Some(policy) = policy.filter(|policy| *policy != self.macro_policy.get()) {
                 self.store_macro_policy(policy);
             }
+            self.follow_shown_workbook();
             self.sync_classic_automation();
             return;
         }
@@ -744,6 +765,7 @@ impl App {
         {
             self.post_to(channel, &control, bytes.as_deref());
         }
+        self.follow_shown_workbook();
     }
 }
 

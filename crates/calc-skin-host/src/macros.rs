@@ -121,6 +121,17 @@ impl MacroSession {
         self.policy.runs_on_open().filter(|_| self.carrier.is_some() && !held)
     }
 
+    /// Changes to what this window knows of the macros of the workbook it shows next: `held` from when it last showed it.
+    /// The program's default macro security stays. Answers what it knew of the workbook that leaves.
+    pub(super) fn change_workbook(&mut self, held: Option<Self>) -> Self {
+        let mut now = held.unwrap_or_else(|| Self { choices: self.choices.beside(), ..Self::default() });
+        now.carrier = self.carrier;
+        now.policy = now.policy.under(self.policy);
+        now.pending = self.pending.take();
+        now.epoch = self.epoch.max(now.epoch) + 1;
+        std::mem::replace(self, now)
+    }
+
     fn reset_project(&mut self) {
         self.installed = false;
         self.error = None;
@@ -190,6 +201,39 @@ impl State {
         self.announce_workbook();
     }
 
+    /// A workbook that a macro opened or made comes on show for the first time. Its own level holds from now on, and its
+    /// file's macros run as when a person opens it.
+    pub(super) fn take_in_opened_by_macro(&mut self, project: Option<Rc<WorkbookEvents>>) {
+        let place = self.session().file_location().map(str::to_owned);
+        let has_project = self.session().host().loaded().has_vba_project();
+        let (origin, file) = place.as_deref().map_or((FileOrigin::Local, None), |place| self.macros.choices.opened_file(place));
+        let file = file.filter(|_| has_project).map(|file| crate::file_fingerprint(&file));
+        let choice = self.choice_for(place.as_deref(), origin, has_project, file);
+        let level = choice.policy.level();
+        self.take_choice(choice);
+        self.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
+        self.macros.origin = origin;
+        self.macros.has_project = has_project;
+        self.hold_what_is_saved();
+        self.macros.files = self.macros.page().then(Default::default);
+        self.prepare_file_session();
+        if let Some(project) = project.filter(|project| project.runs_file_project()) {
+            self.macros.installed = true;
+            self.macros.grant = Some(ProjectGrant::trust_all(self.macros.policy.trust_source(), VbaPolicy::Guarded));
+            self.macros.project = Some(project);
+        } else if has_project {
+            self.session_mut().set_macros_disabled(true);
+            self.run_as_opened();
+        }
+    }
+
+    /// This workbook is not on show, and the default macro security went below what it runs at: its macros end now. What
+    /// it may run at the new level starts when it comes on show.
+    pub(super) fn end_macros_above_level(&mut self) {
+        let level = self.macros.mode();
+        self.end_project_for(level);
+    }
+
     /// Runs the file's project when the level in force says so. What goes wrong is in the workbook's macro status.
     fn run_as_opened(&mut self) {
         if self.macros.has_project && let Some(level) = self.macros.runs_on_open() {
@@ -217,13 +261,21 @@ impl State {
 
     /// The level in force is another one than `before`: the project that ran ends, and at the new level it starts as when
     /// the workbook opens. A page runs its macros one by one, after the person read them.
-    fn follow_level(&mut self, before: MacroSecurity) {
+    pub(super) fn follow_level(&mut self, before: MacroSecurity) {
         let level = self.macros.mode();
         if level == before {
             // The pages show another choice, and a macro reviewed before it is reviewed again.
             self.macros.epoch += 1;
             return;
         }
+        self.end_project_for(level);
+        if self.macros.carrier == Some(MacroCarrier::Desktop) {
+            self.run_as_opened();
+        }
+    }
+
+    /// The project that ran ends, and the workbook's formulas reach what `level` allows.
+    fn end_project_for(&mut self, level: MacroSecurity) {
         self.session_mut().set_macros_disabled(true);
         if self.macros.installed {
             let functions = self.external_functions.clone().unwrap_or_default();
@@ -237,9 +289,6 @@ impl State {
         // Formulas are code: the workbook's outside-reach routes follow the level before any
         // macro runs, as in the worker (GUARDED_EXECUTION 4.1).
         self.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(level));
-        if self.macros.carrier == Some(MacroCarrier::Desktop) {
-            self.run_as_opened();
-        }
     }
 
     /// Starts the running project anew under the same grant, with the files as the person now chose them.
@@ -288,7 +337,7 @@ impl State {
 
     /// The person acts in this workbook's page: its workbook is the application's active one.
     pub(super) fn focus_scope(&self) {
-        if self.macros.page() {
+        if self.macros.page() && !self.shelf.follows() {
             self.runtime.activate_workbook(self.workbook);
         }
     }
@@ -391,6 +440,7 @@ impl Connection {
             state.macros.policy.choose(mode).map_err(invalid)?;
             state.hold_what_is_saved();
             state.follow_level(before);
+            state.lower_other_workbooks();
         }
         Ok(())
     }
