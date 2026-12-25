@@ -172,7 +172,7 @@ What is marked "after 0.1.0" is in the source and comes with the next release.
 | VBA macros and workbook events | work, apart from the parts of Excel's object model that are missing. Of 168 workbooks with macros taken from public web sites, version 0.1.0 loads the macros of 167, and in 149 the macros that start by themselves ran without a fault (`dnacalc run BOOK --open --macro-level guarded`). A sheet that a person inserts or unhides raises its events (`NewSheet`, `SheetActivate`) only after 0.1.0 |
 | UserForms and controls on sheets | work, drawn by CalcForms |
 | VBA add-ins (`.xlam`) | their functions work. Their ribbon buttons do not appear |
-| Office Add-ins | functions (also streaming ones and ones that answer later), task panes and ribbon buttons work. After 0.1.0 the buttons stand on the tab, group and menu that the manifest names, with its pictures. Dialogs (`displayDialogAsync`) and signing in do not |
+| Office Add-ins | functions (also streaming ones and ones that answer later), task panes and ribbon buttons work. After 0.1.0 the buttons stand on the tab, group and menu that the manifest names, with its pictures. Dialogs (`displayDialogAsync`) and signing in do not work |
 | Add-ins in C, C#, Python built for Linux | functions, commands, cell events and panes work (no panes in Python). After 0.1.0 also ribbon buttons of their own, and the events of opening, saving, closing and printing a workbook. In full: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) |
 | Windows `.xll` files, COM add-ins, `CreateObject` of Windows programs | do not work, and will not |
 | References of VBA to another project, such as Solver | the other macros of the workbook run. One that calls Solver stops with an error |
