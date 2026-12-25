@@ -137,6 +137,7 @@ impl WorkbookAutomation {
                     })
                 });
             }
+            Item::Chart(_) if class == "LegendEntries" => ("Legend", item.clone()),
             Item::Chart(part)
             | Item::ChartTitle(part)
             | Item::ChartArea(part)
@@ -152,6 +153,7 @@ impl WorkbookAutomation {
             Item::ChartElement(part, element, face) => {
                 let of = |face: ElementFace| Item::ChartElement(part.clone(), *element, face);
                 match class {
+                    "Font" if matches!(face, ElementFace::Part(..)) => ("Characters", of(*face)),
                     "TextFrame2" => ("ChartFormat", of(ElementFace::Itself)),
                     "TextRange2" => ("TextFrame2", of(ElementFace::Itself)),
                     "Font2" => ("TextRange2", of(ElementFace::Itself)),

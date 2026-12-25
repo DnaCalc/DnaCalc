@@ -141,9 +141,11 @@ impl WorkbookAutomation {
             }
             Ok(AutoValue::Empty)
         })?;
-        if let Some(bytes) = bytes {
-            self.host.write_file(&path, &bytes)?;
-        }
+        // A `BeforePrint` handler that cancels leaves no file, which Excel (16.0.20729) calls an error.
+        let bytes = bytes.ok_or_else(|| {
+            AutoError::excel(1004, "Document not saved. The document may be open, or an error may have been encountered when saving.")
+        })?;
+        self.host.write_file(&path, &bytes)?;
         Ok(AutoValue::Empty)
     }
 

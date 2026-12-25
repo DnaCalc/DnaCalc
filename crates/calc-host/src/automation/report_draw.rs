@@ -835,9 +835,13 @@ impl WorkbookAutomation {
                 "Method 'Text' of object 'ChartTitle' failed",
             ));
         }
-        // A recorded macro lets a title show a cell with `=Sheet1!R1C1`. A text that names no cell stays a text.
-        if text.starts_with('=') && self.link_title(target, call, &text).is_ok() {
-            return Ok(AutoValue::Empty);
+        // A recorded macro lets a title show a cell with `=Sheet1!R1C1`. A text that names no cell leaves
+        // the title empty (Excel 16.0.20729).
+        if text.starts_with('=') {
+            if self.link_title(target, call, &text).is_ok() {
+                return Ok(AutoValue::Empty);
+            }
+            return self.chart_properties(target, call, Some(Some(String::new())), None);
         }
         self.chart_properties(target, call, Some(Some(text)), None)
     }

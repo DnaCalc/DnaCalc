@@ -5,6 +5,7 @@
 //! `Crosses` and `CrossesAt` of an axis say where the other axis crosses it. The file has that at the other axis.
 
 use super::chart_axes::{axis_mut, axis_of, SECONDARY};
+use super::chart_elements::method_failed;
 use super::chart_groups::OWNER;
 use super::chart_parts::one;
 use super::report_draw::number;
@@ -142,8 +143,13 @@ impl WorkbookAutomation {
             if !unit.is_finite() || unit <= 0. {
                 return Err(failed(c));
             }
+            // The major unit is never the smaller one.
+            let raised = matches!(m.invoke_named(t, "MajorUnit", Get, &[])?, AutoValue::R8(major) if major < unit);
             m.change_axis(t, c, |axis| {
                 axis.minor_unit = Some(unit.to_string());
+                if raised {
+                    axis.major_unit = Some(unit.to_string());
+                }
                 Ok(())
             })
         });
@@ -179,14 +185,14 @@ impl WorkbookAutomation {
         });
         on("Axis", "LogBase", Get, |m, t, c| {
             no_args(c)?;
-            let base = m.value_axis(t, c)?.log_base.and_then(|base| base.trim().parse().ok()).unwrap_or(10.);
-            Ok(AutoValue::R8(base))
+            let base = m.value_axis(t, c)?.log_base.ok_or_else(|| AutoError::excel(1004, "This scale has no log base."))?;
+            base.trim().parse().map(AutoValue::R8).map_err(|_| failed(c))
         });
         on("Axis", "LogBase", Put, |m, t, c| {
             m.value_axis(t, c)?;
             let base = number(one(c)?)?;
             if !(2.0..=1000.0).contains(&base) {
-                return Err(failed(c));
+                return Err(AutoError::excel(1004, "Parameter not valid"));
             }
             m.change_axis(t, c, |axis| {
                 axis.log_base = Some(base.to_string());
@@ -226,7 +232,11 @@ impl WorkbookAutomation {
                 2 => Some("max"),
                 4 => Some("min"),
                 // The place it has now is then a place of its own.
-                CUSTOM => return m.invoke_named(t, "CrossesAt", Put, &[m.invoke_named(t, "CrossesAt", Get, &[])?]),
+                CUSTOM => {
+                    let now = number(&m.invoke_named(t, "CrossesAt", Get, &[])?)?;
+                    let values = m.axis_read(t, "CrossesAt", |axis| axis.kind == "valAx")?;
+                    return m.invoke_named(t, "CrossesAt", Put, &[AutoValue::R8(if values { now } else { now.max(1.) })]);
+                }
                 _ => return Err(failed(c)),
             };
             m.change_crossing(t, c, |axis| (axis.crosses, axis.crosses_at) = (crosses.map(Into::into), None))
@@ -242,8 +252,11 @@ impl WorkbookAutomation {
                 return Ok(AutoValue::R8(at));
             }
             if !values {
-                let last = place.as_deref() == Some("max");
-                return Ok(AutoValue::R8(if last { m.category_names(t)?.len() as f64 } else { 1. }));
+                return Ok(AutoValue::R8(match place.as_deref() {
+                    Some("max") => m.category_names(t)?.len() as f64,
+                    Some(_) => 1.,
+                    None => 0.,
+                }));
             }
             let scale = |name| m.invoke_named(t, name, Get, &[]).and_then(|value| number(&value));
             Ok(AutoValue::R8(match place.as_deref() {
@@ -255,7 +268,10 @@ impl WorkbookAutomation {
         on("Axis", "CrossesAt", Put, |m, t, c| {
             let values = m.axis_read(t, "CrossesAt", |axis| axis.kind == "valAx")?;
             let at = number(one(c)?)?;
-            if !at.is_finite() || !values && at < 1. {
+            if !values && at < 1. {
+                return Err(method_failed(c));
+            }
+            if !at.is_finite() {
                 return Err(failed(c));
             }
             m.change_crossing(t, c, |axis| (axis.crosses, axis.crosses_at) = (None, Some(at.to_string())))
@@ -317,7 +333,8 @@ impl WorkbookAutomation {
         for member in ["BaseUnit", "MajorUnitScale", "MinorUnitScale"] {
             on("Axis", member, Get, |m, t, c| {
                 no_args(c)?;
-                let axis = m.date_axis(t, c)?;
+                // Categories that are no dates count in days.
+                let axis = m.category_axis(t, c)?;
                 let unit = match c.member.name.as_str() {
                     "BaseUnit" => axis.base_unit,
                     "MajorUnitScale" => axis.major_time_unit,
@@ -387,8 +404,9 @@ impl WorkbookAutomation {
         });
         on("Axis", "HasDisplayUnitLabel", Put, |m, t, c| {
             let (held, shown) = (m.value_axis(t, c)?, geometry::boolean(one(c)?)?);
+            // Without a unit there is nothing to say, and Excel takes it.
             if held.display_unit.is_none() {
-                return if shown { Err(failed(c)) } else { Ok(AutoValue::Empty) };
+                return Ok(AutoValue::Empty);
             }
             m.change_axis(t, c, |axis| {
                 axis.display_unit_label = shown;
@@ -438,12 +456,12 @@ impl WorkbookAutomation {
         for class in ["AxisTitle", "TickLabels"] {
             on(class, "Name", Get, |m, t, c| {
                 no_args(c)?;
-                let what = if c.label().starts_with("AxisTitle") { "Title" } else { "" };
+                let what = if c.label().starts_with("AxisTitle") { "Text Axis" } else { "Axis" };
                 let kind = Self::axis_key(t)?;
                 m.axis_read(t, "Name", |_| ())?;
-                let axis = match kind % SECONDARY { 1 => "Category", 2 => "Value", _ => "Series" };
-                let group = if kind > SECONDARY { "Secondary " } else { "" };
-                Ok(AutoValue::text(format!("{group}{axis} Axis {what}").trim_end()))
+                // The value axis is the first one, and the category axis the second (Excel 16.0.20729).
+                let number = match kind { 1 => 2, 2 => 1, 3 => 3, _ => return Err(AutoError::not_modelled(format!("{} of a secondary axis", c.label()), OWNER)) };
+                Ok(AutoValue::text(&format!("{what} {number}")))
             });
         }
     }
@@ -465,7 +483,7 @@ impl WorkbookAutomation {
     }
 
     fn axis_where(&self, target: &ObjectRef, call: &Call<'_>, wanted: impl Fn(&ChartAxis) -> bool) -> Result<ChartAxis, AutoError> {
-        Some(self.axis_read(target, &call.member.name, Clone::clone)?).filter(|axis| wanted(axis)).ok_or_else(|| failed(call))
+        Some(self.axis_read(target, &call.member.name, Clone::clone)?).filter(|axis| wanted(axis)).ok_or_else(|| method_failed(call))
     }
 
     fn value_axis(&self, target: &ObjectRef, call: &Call<'_>) -> Result<ChartAxis, AutoError> {

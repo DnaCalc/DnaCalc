@@ -407,7 +407,8 @@ pub(super) fn apply(xml: &XmlPart, bytes: Vec<u8>, before: &Chart, after: &Chart
     for target in before.element_paint.keys().chain(after.element_paint.keys()).collect::<BTreeSet<_>>() {
         let (old, new) = (before.element_paint.get(target).unwrap_or(&nothing), after.element_paint.get(target).unwrap_or(&nothing));
         if old != new && stays(target) {
-            if !looks::plain(old, new) {
+            // These can also say that they have no fill.
+            if !looks::plain(old, &ChartPaint { no_fill: old.no_fill, ..new.clone() }) {
                 return Err(SaveRefusal::ChartNotModelled {
                     part: xml.name().into(),
                     detail: "Use a plain fill and line in RGB (dc-3zb90)".into(),

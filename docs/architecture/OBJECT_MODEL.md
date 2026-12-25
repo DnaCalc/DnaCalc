@@ -463,9 +463,10 @@ but not yet of a person moving from one workbook's page to another. Excel's orde
 - `AutoRecover`, `ErrorCheckingOptions` and `RTD.ThrottleInterval` keep what they are given and do nothing with it.
 - `Window.ActivePane` is the pane that scrolls. The frozen panes are counted, but none of them can be had as an object.
 
-The answers follow Microsoft's documentation (fixture `more_members.txt`). Excel has not been asked about them. Guesses:
-`BeforePrint` runs before an export, `.pdf` is added to every other extension, and `PageBreak` of cells that are no whole
-columns is the break above them.
+Excel 16.0.20729 answered on 25 December 2026: `.pdf` is added to every other extension, an empty sheet is a file, a
+`BeforePrint` handler that cancels stops an export with error 1004, and a custom list that exists is not added again and is no
+error. A guess is left: `PageBreak` of cells that are no whole columns is the break above them. Excel's answer to the
+question about it was error 1004 for the first read, `Rows(5).PageBreak` or `Range("B5").PageBreak`, and says no more.
 
 ## 10g. Plot order, add-in lists and the order of events (dc-3zb90, dc-m990x, dc-p89s2)
 
@@ -496,10 +497,11 @@ axis are in `automation/axis_details.rs`.
 - `Crosses` and `CrossesAt` of one axis say where the other one crosses it. The file has them at the other axis, as it has
   `AxisBetweenCategories`.
 - An axis of the second group has the number of its kind and ten more. `For Each` over `Chart.Axes` goes through the first
-  group and then the second.
+  group and then the second, in each the value axis before the category axis.
 - `ChartTitle.Text = "=Sheet1!R1C1"`, which Excel's recorder writes, links the title to the cell, as `Formula` does. A text
-  that names no cell stays a text.
-- `ChartArea.Font` is the font of every text of the chart: a put replaces what the parts said themselves.
+  that names no cell leaves an empty title, whose `Formula` is `=`.
+- `ChartArea.Font` is the font of every text of the chart: a put replaces what the parts said themselves. The
+  title gets a fifth more than its size, and loses a size of its own also when only another property is put.
 - Taking a title or a legend away forgets its looks. A deleted legend entry stays deleted until then.
 - `ChartType` can be put before the chart has any cells, for every kind.
 - `Select` of a part selects its chart, and `Selection` answers the part.
@@ -509,9 +511,21 @@ axis are in `automation/axis_details.rs`.
   (`Left`, `Top`, `Width`, `Height`), the font of one legend entry, `LegendKey`, `xlVertical`, shadows, pictures and
   gradients behind texts, and `CategoryType` that would make the other kind of axis.
 
-The answers follow Microsoft's documentation and what a chart of Excel's draws (fixture `chart_elements.txt`). Excel has not
-been asked yet. The questions are in `TitleAxisQuestions.bas`. Guesses: the names of the parts, the words of a display
-unit's label, `CrossesAt` of a category axis at its end, and the automatic `TickLabelSpacing`.
+Excel 16.0.20729 answered 57 questions about these and about section 10f on 25 December 2026 (`TitleAxisQuestions.bas`,
+fixture `title_answers.txt`; `chart_elements.txt` has our own cases, also in a workbook that was saved and opened again):
+
+- What nothing states is automatic: fills and outlines of titles and legends answer -4105, their color -2, their line width
+  a number that is no width, and `Visible` msoTrue. Axes and gridlines answer -4105 as well, with their gray and 1 point.
+- A title that a macro makes is bold. `Font.Bold` says so, and `Format.TextFrame2.TextRange.Font.Bold` does not.
+- What an axis or a legend does not have is error -2147467259, "Method 'X' of object 'Y' failed". `BaseUnit` of a category
+  axis without dates is no error.
+- The value axis is the first in names (`Axis 1`, `Text Axis 1`, `Gridline 1`), the category axis the second.
+
+Known to differ: an axis title can show a cell in Excel. A part of a title can have its own looks, and the rest is then no
+longer bold by itself. `HasDisplayUnitLabel` stays off for the next unit after it was switched off and the unit removed.
+`CrossesAt` of a category axis is 0 until something is put, and 1 when it is automatic again; here it is 0 for both. To ask
+again: an axis with a logarithmic scale (the question asked for `LogBase` of a linear one first, which is an error), names of
+gridlines beside `Gridline 1` and `Gridline 4`, and names of secondary axes.
 
 ## 11. Open items
 

@@ -4240,7 +4240,7 @@ pub(crate) fn assemble(
     charts.push(Chart {
         edit_as: None,
         kept_formulas: Vec::new(),
-        looks: calc_doc_model::ChartLooks { titled, na_as_blank: true, ..Default::default() },
+        looks: calc_doc_model::ChartLooks { titled, title_bold: macro_made && !modern, na_as_blank: true, ..Default::default() },
         part,
         name,
         description: None,

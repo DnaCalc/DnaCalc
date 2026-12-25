@@ -1,4 +1,4 @@
-# title_font | 18/False/0/20/False/255/Arial/18
+# title_font | 18/True/0/20/False/255/Arial/18
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: Set t = c.ChartTitle: r = t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Color: t.Font.Size = 20: t.Font.Bold = False: t.Font.Color = vbRed: t.Font.Name = "Arial": r = r & "/" & t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Color & "/" & t.Font.Name: c.HasTitle = False: c.HasTitle = True: r = r & "/" & c.ChartTitle.Font.Size
 # title_font_again | 20/False/True/255/Arial/Sales
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.ChartTitle.Text = "Sales": With c.ChartTitle.Font: .Size = 20: .Bold = False: .Italic = True: .Color = vbRed: .Name = "Arial": End With: Set t = Again().ChartTitle: r = t.Font.Size & "/" & t.Font.Bold & "/" & t.Font.Italic & "/" & t.Font.Color & "/" & t.Font.Name & "/" & t.Text
@@ -6,7 +6,7 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: 
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: Set t = c.ChartTitle: t.Characters.Text = "Sales": r = t.Text & "/" & t.Characters.Count: t.Caption = "Costs": t.Characters.Font.Size = 14: r = r & "/" & t.Characters.Text & "/" & t.Font.Size: t.Format.TextFrame2.TextRange.Text = "Costs of 2026": r = r & "/" & t.Caption
 # title_font2 | 12/-1/0/65280/0
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: With c.ChartTitle.Format.TextFrame2.TextRange.Font: .Size = 12: .Bold = msoTrue: .Fill.ForeColor.RGB = vbGreen: r = .Size & "/" & .Bold & "/" & .Italic & "/" & c.ChartTitle.Font.Color & "/" & .UnderlineStyle: End With
-# title_look | -4142/65535/0/16711680/2.25/-1
+# title_look | -4105/65535/-1/16711680/2.25/-1
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: Set t = c.ChartTitle: r = t.Interior.ColorIndex: t.Interior.Color = vbYellow: r = r & "/" & t.Format.Fill.ForeColor.RGB & "/" & t.Format.Line.Visible: t.Format.Line.ForeColor.RGB = vbBlue: t.Format.Line.Weight = 2.25: Set t = Again().ChartTitle: r = r & "/" & t.Border.Color & "/" & t.Format.Line.Weight & "/" & t.Format.Line.Visible
 # title_fill_again | 65535/1/-4142
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.ChartTitle.Interior.Color = vbYellow: Set t = Again().ChartTitle: r = t.Interior.Color & "/" & t.Interior.Pattern: t.Interior.ColorIndex = xlNone: r = r & "/" & t.Interior.ColorIndex
@@ -20,7 +20,7 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: 
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.ChartTitle.Formula = "=Data!$A$2": Set t = Again().ChartTitle: r = t.Formula & "/" & t.Text
 # title_shows_cell | =Data!$B$1/Qty/Amount
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.ChartTitle.Text = "=Data!R1C2": r = c.ChartTitle.Formula & "/" & c.ChartTitle.Text: Range("B1") = "Amount": r = r & "/" & c.ChartTitle.Text
-# title_no_cell | =nothing here
+# title_no_cell | 
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.ChartTitle.Text = "=nothing here": r = c.ChartTitle.Text
 # title_delete | False/True/False
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.ChartTitle.Delete: r = c.HasTitle: Set a = c.Axes(xlValue): a.HasTitle = True: r = r & "/" & a.HasTitle: a.AxisTitle.Delete: r = r & "/" & a.HasTitle
@@ -42,7 +42,7 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered, "A1:B6"): Set a = c.
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): r = a.ScaleType: a.ScaleType = xlLogarithmic: r = r & "/" & a.ScaleType & "/" & a.LogBase: a.LogBase = 2: r = r & "/" & a.LogBase & "/" & Again().Axes(xlValue).LogBase: a.ScaleType = xlLinear: r = r & "/" & a.ScaleType
 # crossings | -4105/0/2/-4114/3/2/-4114/3/-4105
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): Set b = c.Axes(xlCategory): r = a.Crosses & "/" & a.CrossesAt: b.Crosses = xlMaximum: a.CrossesAt = 3: r = r & "/" & b.Crosses & "/" & a.Crosses & "/" & a.CrossesAt: Set c = Again(): r = r & "/" & c.Axes(xlCategory).Crosses & "/" & c.Axes(xlValue).Crosses & "/" & c.Axes(xlValue).CrossesAt: a.Crosses = xlAxisCrossesAutomatic: r = r & "/" & a.Crosses
-# category_crossing | 1/2/5/True/False/False
+# category_crossing | 0/2/5/True/False/False
 Dim c As Chart, a, b, t, v: Set c = Plot(xlLine): Set b = c.Axes(xlCategory): r = b.CrossesAt: b.CrossesAt = 2: r = r & "/" & b.CrossesAt: b.Crosses = xlMaximum: r = r & "/" & b.CrossesAt & "/" & b.AxisBetweenCategories: b.AxisBetweenCategories = False: r = r & "/" & b.AxisBetweenCategories & "/" & Again().Axes(xlCategory).AxisBetweenCategories
 # spacing | 1/1/True/2/3/False/2/3/True
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set b = c.Axes(xlCategory): r = b.TickLabelSpacing & "/" & b.TickMarkSpacing & "/" & b.TickLabelSpacingIsAuto: b.TickLabelSpacing = 2: b.TickMarkSpacing = 3: r = r & "/" & b.TickLabelSpacing & "/" & b.TickMarkSpacing & "/" & b.TickLabelSpacingIsAuto: Set a = Again().Axes(xlCategory): r = r & "/" & a.TickLabelSpacing & "/" & a.TickMarkSpacing: b.TickLabelSpacingIsAuto = True: r = r & "/" & b.TickLabelSpacingIsAuto
@@ -50,23 +50,23 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set b = c.Axes(xlCa
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): r = a.DisplayUnit & "/" & a.DisplayUnitCustom & "/" & a.HasDisplayUnitLabel: a.DisplayUnit = xlThousands: r = r & "/" & a.DisplayUnit & "/" & a.DisplayUnitCustom & "/" & a.HasDisplayUnitLabel & "/" & a.DisplayUnitLabel.Text: Set b = Again().Axes(xlValue): r = r & "/" & b.DisplayUnit & "/" & b.HasDisplayUnitLabel: a.DisplayUnitCustom = 250: a.HasDisplayUnitLabel = False: Set b = Again().Axes(xlValue): r = r & "/" & b.DisplayUnit & "/" & b.DisplayUnitCustom & "/" & b.HasDisplayUnitLabel
 # category_names | Small bolt,Long bolt,Large nut,Flat washer,Lock washer/-4105/1/1
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set b = c.Axes(xlCategory): r = Join(b.CategoryNames, ",") & "/" & b.CategoryType & "/" & b.Type & "/" & b.AxisGroup
-# wrong_axis | error 1004
+# wrong_axis | error -2147467259
 On Error GoTo E
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): r = c.Axes(xlCategory).DisplayUnit
 E: r = "error " & Err.Number
-# axis_line | 1/255/3/255/3/-4142/0
+# axis_line | -4105/255/3/255/3/-4142/0
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): r = a.Border.LineStyle: a.Format.Line.ForeColor.RGB = vbRed: a.Format.Line.Weight = 3: r = r & "/" & a.Border.Color & "/" & a.Format.Line.Weight: Set b = Again().Axes(xlValue): r = r & "/" & b.Border.Color & "/" & b.Format.Line.Weight: b.Border.LineStyle = xlNone: r = r & "/" & b.Border.LineStyle & "/" & b.Format.Line.Visible
 # gridlines | True/False/True/Gridlines/65280/-4115/16711680/0.25/Axis/False
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): r = a.HasMajorGridlines & "/" & a.HasMinorGridlines: a.HasMinorGridlines = True: r = r & "/" & a.HasMinorGridlines & "/" & TypeName(a.MinorGridlines): a.MajorGridlines.Border.Color = vbGreen: a.MajorGridlines.Border.LineStyle = xlDash: a.MinorGridlines.Format.Line.ForeColor.RGB = vbBlue: a.MinorGridlines.Format.Line.Weight = 0.25: Set b = Again().Axes(xlValue): r = r & "/" & b.MajorGridlines.Border.Color & "/" & b.MajorGridlines.Border.LineStyle & "/" & b.MinorGridlines.Format.Line.ForeColor.RGB & "/" & b.MinorGridlines.Format.Line.Weight & "/" & TypeName(b.MinorGridlines.Parent): a.MajorGridlines.Delete: r = r & "/" & a.HasMajorGridlines
-# no_gridlines | error 1004
+# no_gridlines | error -2147467259
 On Error GoTo E
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): r = TypeName(c.Axes(xlCategory).MajorGridlines)
 E: r = "error " & Err.Number
-# axes_collection | 2/Axes/1/2/Chart/1,2,
+# axes_collection | 2/Axes/1/2/Chart/2,1,
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): r = c.Axes.Count & "/" & TypeName(c.Axes) & "/" & c.Axes(1).Type & "/" & c.Axes.Item(xlValue).Type & "/" & TypeName(c.Axes.Parent) & "/": For Each a In c.Axes: r = r & a.Type & ",": Next
 # second_axis | 3/2/2/Rate/True/4/9/Rate/9/3
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.SeriesCollection(2).ChartType = xlLine: c.SeriesCollection(2).AxisGroup = xlSecondary: Set a = c.Axes(xlValue, xlSecondary): r = c.Axes.Count & "/" & a.Type & "/" & a.AxisGroup: a.HasTitle = True: a.AxisTitle.Text = "Rate": r = r & "/" & a.AxisTitle.Text & "/" & a.HasTitle: a.MajorUnit = 4: a.MaximumScale = 9: r = r & "/" & a.MajorUnit & "/" & a.MaximumScale: Set c = Again(): Set b = c.Axes(xlValue, xlSecondary): r = r & "/" & b.AxisTitle.Text & "/" & b.MaximumScale: b.TickLabels.Font.Size = 9: b.MajorTickMark = xlTickMarkCross: r = r & "/" & c.Axes.Count
-# no_second_axis | error 1004
+# no_second_axis | error -2147467259
 On Error GoTo E
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue, xlSecondary)
 E: r = "error " & Err.Number
@@ -74,13 +74,13 @@ E: r = "error " & Err.Number
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasLegend = True: Set t = c.Legend: r = t.Font.Size: t.Font.Size = 8: t.Font.Bold = True: t.Interior.Color = vbYellow: t.Border.Color = vbRed: t.IncludeInLayout = False: r = r & "/" & t.Font.Size & "/" & t.Font.Bold & "/" & t.Interior.Color & "/" & t.Format.Line.ForeColor.RGB & "/" & t.IncludeInLayout: Set t = Again().Legend: r = r & "/" & t.Font.Size & "/" & t.Interior.Color & "/" & t.Border.Color & "/" & t.IncludeInLayout
 # legend_entries | 2/1/1/1/2
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasLegend = True: r = c.Legend.LegendEntries.Count: c.Legend.LegendEntries(1).Delete: r = r & "/" & c.Legend.LegendEntries.Count & "/" & c.Legend.LegendEntries(1).Index & "/" & Again().Legend.LegendEntries.Count: c.HasLegend = False: c.HasLegend = True: r = r & "/" & c.Legend.LegendEntries.Count
-# legend_entry_missing | error 1004
+# legend_entry_missing | error -2147467259
 On Error GoTo E
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasLegend = True: c.Legend.LegendEntries(3).Delete
 E: r = "error " & Err.Number
 # pie_entries | 5/4
 Dim c As Chart, a, b, t, v: Set c = Plot(xlPie, "A1:B6"): c.HasLegend = True: r = c.Legend.LegendEntries.Count: c.Legend.LegendEntries(5).Delete: r = r & "/" & Again().Legend.LegendEntries.Count
-# area_font | 9/9/9/Arial/18/24
+# area_font | 10.8/9/9/Arial/18/24
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.HasLegend = True: a = c.ChartTitle.Font.Size: c.ChartArea.Font.Size = 9: c.ChartArea.Font.Name = "Arial": r = c.ChartTitle.Font.Size & "/" & c.Legend.Font.Size & "/" & c.Axes(xlValue).TickLabels.Font.Size & "/" & c.Legend.Font.Name & "/" & a: c.ChartTitle.Font.Size = 24: r = r & "/" & Again().ChartTitle.Font.Size
 # labels_font | 8/255/0.0
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.SeriesCollection(1).HasDataLabels = True: Set t = c.SeriesCollection(1).DataLabels: t.Font.Size = 8: t.Font.Color = vbRed: t.NumberFormat = "0.0": Set t = Again().SeriesCollection(1).DataLabels: r = t.Font.Size & "/" & t.Font.Color & "/" & t.NumberFormat
@@ -90,7 +90,7 @@ Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: 
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.Parent.Activate: ActiveChart.SetElement msoElementChartTitleAboveChart: ActiveChart.ChartTitle.Select: Selection.Format.TextFrame2.TextRange.Font.Size = 14: ActiveChart.ChartTitle.Text = "Sales 2026": Selection.Font.Bold = True: Selection.Font.Color = vbRed: r = ActiveChart.ChartTitle.Text & "/" & ActiveChart.ChartTitle.Font.Size & "/" & ActiveChart.ChartTitle.Font.Bold & "/" & ActiveChart.ChartTitle.Font.Color: ActiveChart.Axes(xlCategory).Select: Selection.TickLabels.Font.Size = 16: r = r & "/" & ActiveChart.Axes(xlCategory).TickLabels.Font.Size
 # parents | ChartTitle/ChartTitle/Characters/Legend/LegendEntries/Axis/AxisTitle/TextFrame2/Chart
 Dim c As Chart, a, b, t, v: Set c = Plot(xlColumnClustered): c.HasTitle = True: c.HasLegend = True: c.Axes(xlValue).HasTitle = True: Set t = c.ChartTitle: r = TypeName(t.Font.Parent) & "/" & TypeName(t.Characters.Parent) & "/" & TypeName(t.Characters) & "/" & TypeName(c.Legend.LegendEntries(1).Parent) & "/" & TypeName(c.Legend.LegendEntries) & "/" & TypeName(c.Axes(xlValue).AxisTitle.Parent) & "/" & TypeName(c.Axes(xlValue).AxisTitle.Interior.Parent) & "/" & TypeName(t.Format.TextFrame2.TextRange.Parent) & "/" & TypeName(c.Legend.Parent)
-# second_axes_each | 11 21 22 /3
+# second_axes_each | 21 11 22 /3
 Dim c As Chart, a: Set c = Plot(xlColumnClustered): c.SeriesCollection(2).AxisGroup = xlSecondary: For Each a In c.Axes: r = r & a.Type & a.AxisGroup & " ": Next: r = r & "/" & c.Axes.Count
 # axis_line_default | -1/True/1
 Dim c As Chart, a: Set c = Plot(xlColumnClustered): Set a = c.Axes(xlValue): r = a.Format.Line.Visible & "/" & (a.Format.Line.Weight > 0) & "/" & a.Format.Line.DashStyle

@@ -28,6 +28,10 @@ pub(super) fn plain(before: &ChartPaint, after: &ChartPaint) -> bool {
     kept == *before && (before.fill == after.fill || rgb(&after.fill)) && (border(before) == border(after) || rgb(&after.line))
 }
 
+fn filled(paint: &ChartPaint) -> Option<&str> {
+    if paint.no_fill { Some(colour::NO_FILL) } else { paint.fill.as_deref() }
+}
+
 fn border(paint: &ChartPaint) -> ChartBorder {
     ChartBorder { none: paint.no_line, color: paint.line.clone(), dash: paint.dash.clone(), width: paint.width }
 }
@@ -97,7 +101,7 @@ fn flag(name: &str, on: bool) -> Vec<u8> {
 }
 
 pub(super) fn paint_xml(paint: &ChartPaint) -> Vec<u8> {
-    colour::fresh_fill(paint.fill.as_deref(), &border(paint))
+    colour::fresh_fill(filled(paint), &border(paint))
 }
 
 /// A `c:marker` written anew.
@@ -191,7 +195,7 @@ pub(super) fn painted(
     }
     let (held, line) = (border(before), border(after));
     let edit = colour::AreaEdit {
-        fill: (before.fill != after.fill).then_some(after.fill.as_deref()),
+        fill: (filled(before) != filled(after)).then_some(filled(after)),
         border: (held != line).then_some((&held, &line)),
     };
     let (end, bytes) = colour::replace_area(xml, reader, span, edit)?;

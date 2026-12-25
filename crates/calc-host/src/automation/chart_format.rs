@@ -117,8 +117,11 @@ impl WorkbookAutomation {
     /// `Format.Line.Visible`, `.Weight`, `.DashStyle` and `.ForeColor.RGB` of a series, the chart area or the plot area.
     pub(super) fn chart_line_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        let border = self.border_state(&Self::line_border(target)?)?;
         let member = call.member.name.as_str();
+        if let Some(answer) = self.unstated_line(target, member)? {
+            return Ok(answer);
+        }
+        let border = self.border_state(&Self::line_border(target)?)?;
         let unstated = || AutoError::not_modelled(format!("LineFormat.{member} of a line in the chart's own style"), "dc-yship");
         // Without a line of its own a line chart's series answers three points, and a column's a width that is no width and
         // black (Excel 16.0.20625).
@@ -409,7 +412,7 @@ const LINE_STYLES: [(i32, Option<&str>); 6] = [
     (-4142, None),
 ];
 /// `XlBorderWeight` values with the `a:ln w` (EMU) each writes: hairline 0.25 pt, thin 0.75 pt, medium 1.5 pt, thick 2.25 pt.
-const WEIGHTS: [(i32, u32); 4] = [(1, 3175), (2, 9525), (-4138, 19050), (4, 28575)];
+const WEIGHTS: [(i32, u32); 4] = [(1, 3175), (2, 9525), (-4138, 19050), (4, 38100)];
 /// What a chart outline reads as when the file states nothing: the default style's light grey, thin, continuous line.
 const DEFAULT_BORDER_COLOR: &str = "D9D9D9";
 
@@ -485,6 +488,9 @@ impl WorkbookAutomation {
 
     pub(super) fn chart_border_get(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
+        if let Some(answer) = self.unstated_line(target, &call.member.name)? {
+            return Ok(answer);
+        }
         let border = self.border_state(target)?;
         let series = matches!(
             target.key,

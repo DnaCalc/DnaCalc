@@ -307,6 +307,12 @@ fn chart_elements() {
     all_run(include_str!("fixtures/ordinary-macros/chart_elements.txt"));
 }
 
+/// What Excel 16.0.20729 answered on 25 December 2026 to questions about titles, axes and legends (dc-3zb90).
+#[test]
+fn title_answers() {
+    all_run(include_str!("fixtures/ordinary-macros/title_answers.txt"));
+}
+
 /// `Series.PlotOrder` and the number in `Series.Formula`, as Excel 16.0.20729 answered on 25 December 2026 (dc-3zb90).
 #[test]
 fn plot_orders() {

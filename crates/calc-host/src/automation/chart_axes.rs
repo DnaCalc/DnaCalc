@@ -248,7 +248,7 @@ impl WorkbookAutomation {
         }
         let kind = kind as u8 + if group == 2 { SECONDARY } else { 0 };
         if self.real_chart(target, |c| axis_of(c, kind).is_none_or(|axis| axis.deleted && group == 2))? {
-            return Err(failed());
+            return Err(super::chart_elements::method_failed(call));
         }
         Ok(report(workbook, sheet, "Axis", ReportItem::Axis(part, kind)))
     }
@@ -284,10 +284,7 @@ impl WorkbookAutomation {
             )
         })?;
         if kind != "valAx" {
-            return Err(AutoError::excel(
-                1004,
-                format!("Unable to get the {name} property of the Axis class"),
-            ));
+            return Err(super::chart_elements::method_failed(call));
         }
         match value.and_then(|v| v.parse::<f64>().ok()) {
             Some(v) => Ok(AutoValue::R8(v)),
@@ -333,10 +330,7 @@ impl WorkbookAutomation {
             )
         })?;
         if kind != "valAx" {
-            return Err(AutoError::excel(
-                1004,
-                format!("Unable to get the {name} property of the Axis class"),
-            ));
+            return Err(super::chart_elements::method_failed(call));
         }
         Ok(AutoValue::Bool(value))
     }
@@ -354,10 +348,7 @@ impl WorkbookAutomation {
         let name = scale.name();
         let current = self.axis_read(target, name, |a| a.clone())?;
         if current.kind != "valAx" {
-            return Err(AutoError::excel(
-                1004,
-                format!("Unable to set the {name} property of the Axis class"),
-            ));
+            return Err(super::chart_elements::method_failed(call));
         }
         let mut axis = current;
         let text = value.map(|v| v.to_string());

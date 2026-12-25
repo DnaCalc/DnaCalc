@@ -247,6 +247,9 @@ pub enum ElementFace {
     Line,
     /// `Font2.Fill` and its `ForeColor`.
     Text,
+    /// `Characters(Start, Length)` of a part of the text, from a character on, counted from 0, and its `Font`.
+    /// `Characters` without either has `u32::MAX` characters.
+    Part(u32, u32),
 }
 
 /// Which fields of a PivotTable a [`ReportItem::PivotFields`] holds.

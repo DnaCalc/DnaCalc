@@ -25,6 +25,16 @@ fn failed(call: &Call<'_>, class: &str) -> AutoError {
     AutoError::excel(1004, format!("Unable to {way} the {} property of the {class} class", call.member.name))
 }
 
+/// What Excel says where a chart has no such thing (16.0.20729).
+pub(super) fn method_failed(call: &Call<'_>) -> AutoError {
+    let label = call.label();
+    AutoError::excel(-2147467259, format!("Method '{}' of object '{}' failed", call.member.name, label.split('.').next().unwrap_or_default()))
+}
+
+/// A color that nothing states, as a chart answers it (Excel 16.0.20729).
+const NO_COLOR: i32 = -2;
+const AUTOMATIC: i32 = -4105;
+
 fn refused(call: &Call<'_>) -> AutoError {
     AutoError::not_modelled(format!("{} of a part of a chart", call.label()), OWNER)
 }
@@ -51,6 +61,10 @@ struct Shown {
     italic: bool,
     family: String,
     color: i32,
+    /// The text or the chart says whether it is bold, which else follows from what it is.
+    states_bold: bool,
+    /// Something states the color.
+    colored: bool,
 }
 
 /// Whether a color is `RRGGBB` and not one of the theme.
@@ -171,16 +185,16 @@ impl WorkbookAutomation {
                 })
             });
         }
-        on("ChartTitle", "Name", Get, |m, t, c| {
-            no_args(c)?;
-            m.element_shown(t)?;
-            Ok(AutoValue::text("Title"))
-        });
-        on("Legend", "Name", Get, |m, t, c| {
-            no_args(c)?;
-            m.element_shown(t)?;
-            Ok(AutoValue::text("Legend"))
-        });
+        for class in ["ChartTitle", "Legend", "ChartArea", "PlotArea"] {
+            on(class, "Name", Get, |m, t, c| {
+                no_args(c)?;
+                let name = match class_name(t) { "ChartTitle" => "Title", "Legend" => "Legend", "ChartArea" => "Chart", _ => "Plot" };
+                if matches!(name, "Title" | "Legend") {
+                    m.element_shown(t)?;
+                }
+                m.real_chart(t, |_| AutoValue::text(name))
+            });
+        }
         // The cell a title shows; else its text.
         for member in ["Formula", "FormulaLocal", "FormulaR1C1", "FormulaR1C1Local"] {
             for class in TITLES {
@@ -298,7 +312,7 @@ impl WorkbookAutomation {
         let Some(ChartElement::Axis(kind)) = Self::element_of(target) else { return Err(geometry::type_mismatch()) };
         let shown = self.axis_read(target, &call.member.name, |axis| if minor { axis.minor_gridlines.is_some() } else { axis.major_gridlines.is_some() })?;
         if !shown {
-            return Err(failed(call, "Axis"));
+            return Err(method_failed(call));
         }
         let (part, (workbook, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
         Ok(report(workbook, sheet, "Gridlines", ReportItem::ChartElement(part, ChartElement::Gridlines(kind, minor), ElementFace::Itself)))
@@ -321,7 +335,7 @@ impl WorkbookAutomation {
             | ("Characters", "Insert" | "Delete", Method) | ("TextRange2", "Length" | "Count", Get) | ("TextFrame2", "HasText", Get) => {
                 self.element_text_member(target, call)
             }
-            ("Characters", "Font", Get) => side("Font", ElementFace::Itself),
+            ("Characters", "Font", Get) => side("Font", *face),
             ("TextRange2", "Characters", _) => self.element_characters(target, call),
             ("TextRange2", "Font", Get) => side("Font2", ElementFace::Itself),
             ("TextFrame2", "TextRange", Get) => side("TextRange2", ElementFace::Itself),
@@ -350,6 +364,15 @@ impl WorkbookAutomation {
             ("Border", "LineStyle" | "Weight" | "Color" | "ColorIndex", Put) => self.chart_border_put(target, call),
             ("Gridlines", "Format", Get) => side("ChartFormat", ElementFace::Itself),
             ("Gridlines", "Border", Get) => side("Border", ElementFace::Itself),
+            // The value axis is the first one, and the minor gridlines come after the major ones of both (Excel 16.0.20729).
+            ("Gridlines", "Name", Get) => {
+                let ChartElement::Gridlines(axis, minor) = *element else { return Some(Err(geometry::type_mismatch())) };
+                if axis > 2 {
+                    return Some(Err(refused(call)));
+                }
+                let number = 3 - axis + if minor { 2 } else { 0 };
+                no_args(call).and_then(|()| self.element_shown(target)).map(|()| AutoValue::text(&format!("Gridline {number}")))
+            }
             ("Gridlines", "Select", Method) => self.element_select(target, call),
             ("Gridlines", "Delete", Method) => {
                 let ChartElement::Gridlines(axis, minor) = *element else { return Some(Err(geometry::type_mismatch())) };
@@ -382,20 +405,39 @@ impl WorkbookAutomation {
         text_arg(&self.invoke_named(&self.titled(target)?, "Text", Get, &[])?)
     }
 
-    /// `Characters(Start, Length)` of a title: the whole text.
+    /// `Characters(Start, Length)` of a title: the whole text, or a part of it.
     fn element_characters(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 2 {
             return Err(geometry::bad_count());
         }
         let length = self.title_text(target)?.encode_utf16().count() as i64;
         let start = if call.arg(0).is_missing() { 1 } else { geometry::integer(call.arg(0))? };
-        if start > 1 || !call.arg(1).is_missing() && geometry::integer(call.arg(1))? < length {
+        let count = if call.arg(1).is_missing() { length } else { geometry::integer(call.arg(1))? };
+        let class = if class_name(target) == "TextRange2" { "TextRange2" } else { "Characters" };
+        if start <= 1 && count >= length {
+            return self.element_face(target, class, if class == "Characters" { ElementFace::Part(0, u32::MAX) } else { ElementFace::Itself });
+        }
+        if class == "TextRange2" {
             return Err(AutoError::not_modelled(format!("{} of a part of the text", call.label()), OWNER));
         }
-        self.element_face(target, if class_name(target) == "TextRange2" { "TextRange2" } else { "Characters" }, ElementFace::Itself)
+        let start = (start.max(1) - 1).min(length);
+        self.element_face(target, class, ElementFace::Part(start as u32, count.clamp(0, length - start) as u32))
     }
 
     fn element_text_member(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if let ObjectKey::Report { item: ReportItem::ChartElement(_, _, ElementFace::Part(start, count)), .. } = &target.key {
+            let text: Vec<u16> = self.title_text(target)?.encode_utf16().collect();
+            let start = (*start as usize).min(text.len());
+            let end = start.saturating_add(*count as usize).min(text.len());
+            let new = match (call.member.name.as_str(), call.member.invoke) {
+                ("Text" | "Caption", Get) => return Ok(AutoValue::text(&String::from_utf16_lossy(&text[start..end]))),
+                ("Count", _) => return Ok(AutoValue::I4((end - start) as i32)),
+                ("Delete", Method) => String::new(),
+                _ => text_arg(one(call)?)?,
+            };
+            let whole = String::from_utf16_lossy(&text[..start]) + &new + &String::from_utf16_lossy(&text[end..]);
+            return self.invoke_named(&self.titled(target)?, "Text", Put, &[AutoValue::text(&whole)]);
+        }
         match (call.member.name.as_str(), call.member.invoke) {
             ("Text" | "Caption", Get) => Ok(AutoValue::text(&self.title_text(target)?)),
             ("Text" | "Caption", Put) | ("Insert", Method) => self.invoke_named(&self.titled(target)?, "Text", Put, std::slice::from_ref(one(call)?)),
@@ -430,7 +472,8 @@ impl WorkbookAutomation {
             Some(ChartElement::Title) => self.real_chart(target, |chart| chart.title_formula.clone())?,
             _ => None,
         };
-        let Some(formula) = formula else { return Ok(AutoValue::text(&text)) };
+        // A formula that says nothing leaves an empty title (`link_title`).
+        let Some(formula) = formula else { return Ok(AutoValue::text(if text.is_empty() { "=" } else { &text })) };
         if call.member.name.contains("R1C1") {
             return self.reference_in_r1c1(&format!("={formula}")).map(|text| AutoValue::text(&text));
         }
@@ -456,7 +499,7 @@ impl WorkbookAutomation {
 
     /// Lets the title show the cell of `=Sheet!A1`, or of the same in R1C1 notation, which Excel's own macros write.
     pub(super) fn link_title(&self, target: &ObjectRef, call: &Call<'_>, formula: &str) -> Result<(), AutoError> {
-        let bad = || AutoError::excel(-2147024809, "The specified value is out of range.");
+        let bad = || AutoError::excel(1004, "Application-defined or object-defined error");
         let read = |formula: &str| self.invoke_named(&self.application(), "Range", Get, &[AutoValue::text(formula.trim_start_matches('='))]);
         let cell = match read(formula) {
             Ok(cell) => cell,
@@ -509,9 +552,11 @@ impl WorkbookAutomation {
             Ok(Shown {
                 size: own.size.unwrap_or(plain),
                 bold: own.bold.or(all.bold).unwrap_or(if title { bold_title } else { matches!(element, ChartElement::AxisTitle(_)) }),
+                states_bold: own.bold.or(all.bold).is_some(),
                 italic: own.italic.or(all.italic).unwrap_or(false),
                 family: session.host().theme_typeface(own.family.as_deref().or(all.family.as_deref())),
                 color: color.and_then(|color| super::chart_format::bgr(color)).unwrap_or(0),
+                colored: color.is_some(),
             })
         })
     }
@@ -524,12 +569,14 @@ impl WorkbookAutomation {
         Ok(match call.member.name.as_str() {
             "Size" if two => AutoValue::R4(points as f32),
             "Size" => AutoValue::R8(points),
-            "Bold" if two => tri(font.bold),
+            // Office's font knows only what is said (Excel 16.0.20729).
+            "Bold" if two => tri(font.bold && font.states_bold),
             "Bold" => AutoValue::Bool(font.bold),
             "Italic" if two => tri(font.italic),
             "Italic" => AutoValue::Bool(font.italic),
             "Name" => AutoValue::text(&font.family),
             "Color" => AutoValue::I4(font.color),
+            "ColorIndex" if !font.colored => AutoValue::I4(AUTOMATIC),
             "ColorIndex" => {
                 let bgr = font.color as u32;
                 AutoValue::I4(super::chart_format::palette_index(&format!("{:02X}{:02X}{:02X}", bgr & 0xFF, (bgr >> 8) & 0xFF, bgr >> 16))?)
@@ -558,6 +605,18 @@ impl WorkbookAutomation {
             return Ok(AutoValue::I4(self.shown_font(target)?.color));
         }
         let value = one(call)?;
+        // The looks of a part of the text can be those of the whole only.
+        if matches!(target.key, ObjectKey::Report { item: ReportItem::ChartElement(_, _, ElementFace::Part(_, count)), .. } if count != u32::MAX) {
+            let held = self.invoke_named(target, member, Get, &[])?;
+            let same = match (&held, value) {
+                (AutoValue::Bool(held), new) => matches!(new, AutoValue::Bool(new) if new == held),
+                (AutoValue::Text(_), AutoValue::Text(_)) => text_arg(&held)? == text_arg(value)?,
+                (held, new) => matches!((super::report_draw::number(held), super::report_draw::number(new)), (Ok(held), Ok(new)) if held == new),
+            };
+            // A title that is bold by itself is so no more in the rest of its text once a part says how it looks.
+            let same = same && (!matches!(member, "Bold" | "FontStyle") || self.shown_font(target)?.states_bold);
+            return if same { Ok(AutoValue::Empty) } else { Err(AutoError::not_modelled(format!("{} of a part of the text", call.label()), OWNER)) };
+        }
         let on = || match value {
             AutoValue::Bool(on) => Ok(*on),
             other => geometry::integer(other).map(|on| on != 0),
@@ -610,6 +669,10 @@ impl WorkbookAutomation {
                     for text in texts {
                         put(chart.element_text.entry(text).or_default());
                     }
+                    // A title is a fifth larger, also when it had a size of its own (Excel 16.0.20729).
+                    if chart.text_style.size.is_some() && let Some(title) = chart.element_text.get_mut("title") {
+                        title.size = None;
+                    }
                 }
                 ChartElement::Labels(series) => {
                     let labels = super::chart_groups::series_mut(chart, series)?.labels.as_mut().ok_or_else(|| AutoError::excel(424, "Object required"))?;
@@ -657,7 +720,7 @@ impl WorkbookAutomation {
             -4105 if matches!(element, ChartElement::TickLabels(_)) => None,
             -4166 => return Err(AutoError::not_modelled(format!("{} = xlVertical", call.label()), OWNER)),
             degrees @ -90..=90 => Some(degrees as i32 * -60_000),
-            _ => return Err(failed(call, class_name(target))),
+            _ => return Err(method_failed(call)),
         };
         self.element_shown(target)?;
         self.change_chart(target, call, |chart| {
@@ -671,6 +734,41 @@ impl WorkbookAutomation {
     }
 
     // --- fills and lines ---------------------------------------------------------------------------
+
+    /// Whether something states the outline of an element, or the line of an axis or of gridlines.
+    pub(super) fn line_stated(&self, target: &ObjectRef) -> Result<bool, AutoError> {
+        let element = Self::element_of(target).ok_or_else(geometry::type_mismatch)?;
+        self.real_chart(target, |chart| {
+            let says = |paint: &ChartPaint| paint.no_line || paint.line.is_some() || paint.dash.is_some() || paint.width.is_some();
+            match element {
+                ChartElement::Axis(kind) => axis_of(chart, kind).is_some_and(|axis| axis.line_hidden || axis.line_color.is_some() || says(&axis.paint)),
+                ChartElement::Gridlines(kind, minor) => axis_of(chart, kind).is_some_and(|axis| {
+                    !minor && axis.major_gridline_color.is_some() || if minor { &axis.minor_gridlines } else { &axis.major_gridlines }.as_ref().is_some_and(says)
+                }),
+                _ => text_key(chart, element).and_then(|key| chart.element_paint.get(&key)).is_some_and(says),
+            }
+        })
+    }
+
+    /// What an outline answers that nothing states (Excel 16.0.20729): the line of an axis or of gridlines is there, in
+    /// gray in a chart a macro made; that of a title or a legend has no width and no color.
+    pub(super) fn unstated_line(&self, target: &ObjectRef, member: &str) -> Result<Option<AutoValue>, AutoError> {
+        let Some(element) = Self::element_of(target) else { return Ok(None) };
+        if Self::chart_paint_of(target).is_some() || self.line_stated(target)? {
+            return Ok(None);
+        }
+        self.element_shown(target)?;
+        let line = matches!(element, ChartElement::Axis(_) | ChartElement::Gridlines(..));
+        Ok(match member {
+            "LineStyle" | "ColorIndex" => Some(AutoValue::I4(AUTOMATIC)),
+            "Color" | "RGB" if line => self.real_chart(target, |chart| chart.made)?.then_some(AutoValue::I4(0x89_89_89)),
+            "Color" => Some(AutoValue::I4(NO_COLOR)),
+            "Weight" if class_name(target) == "Border" => Some(AutoValue::I4(2)),
+            "Weight" if !line => Some(AutoValue::R4(i32::MIN as f32)),
+            "Visible" => Some(tri(true)),
+            _ => None,
+        })
+    }
 
     /// The outline of an element, or the line of an axis, as it shows.
     pub(super) fn element_border(&self, target: &ObjectRef) -> Result<ChartBorder, AutoError> {
@@ -727,7 +825,8 @@ impl WorkbookAutomation {
         let put = |paint: &mut ChartPaint| {
             paint.no_line = border.none;
             paint.line = if border.none { None } else { Some(border.color.clone().unwrap_or_else(|| "000000".into())) };
-            paint.width = border.width;
+            // A new line is three quarters of a point wide.
+            paint.width = border.width.or((!border.none).then_some(9525));
             paint.dash.clone_from(&border.dash);
         };
         self.change_chart(target, call, |chart| {
@@ -774,18 +873,24 @@ impl WorkbookAutomation {
         self.element_shown(target)?;
         let key = self.real_chart(target, |chart| text_key(chart, *element))?.ok_or_else(geometry::type_mismatch)?;
         let part = Self::chart_token(target)?;
+        let stated = self.real_chart(target, |chart| {
+            chart.element_paint.get(&key).is_some_and(|paint| paint.no_fill || paint.fill.is_some() || paint.gradient.is_some())
+        })?;
         let fill = self.read_host(target, |session, sheet, _| {
             Ok(session.host().chart_view_by_part(sheet, &part, true)
                 .and_then(|view| view.element_paint.get(&key).filter(|paint| !paint.no_fill)?.fill.clone()))
         })?;
-        let put = |color: Option<String>| self.change_chart(target, call, |chart| {
+        let put = |color: Option<String>, none: bool| self.change_chart(target, call, |chart| {
             let paint = chart.element_paint.entry(key.clone()).or_default();
-            (paint.fill, paint.gradient, paint.alpha, paint.no_fill) = (color.clone(), None, None, false);
+            (paint.fill, paint.gradient, paint.alpha, paint.no_fill) = (color.clone(), None, None, none);
             Ok(())
         });
         if call.member.invoke == Get {
             no_args(call)?;
             return Ok(match (member, fill) {
+                ("Visible", None) if !stated => tri(true),
+                ("Pattern" | "ColorIndex", None) if !stated => AutoValue::I4(AUTOMATIC),
+                ("Color", None) if class_name(target) == "Interior" => AutoValue::I4(NO_COLOR),
                 ("Visible", fill) => tri(fill.is_some()),
                 ("Transparency", _) => AutoValue::R4(0.),
                 ("Color", fill) => AutoValue::I4(fill.as_deref().and_then(super::chart_format::bgr).unwrap_or(0xFF_FF_FF)),
@@ -797,20 +902,21 @@ impl WorkbookAutomation {
         }
         match member {
             "Solid" => no_args(call).map(|()| AutoValue::Empty),
-            "Color" => put(Some(color_text(one(call)?)?)),
+            "Color" => put(Some(color_text(one(call)?)?), false),
             "ColorIndex" => match geometry::integer(one(call)?)? {
-                -4142 | -4105 => put(None),
-                index => put(Some(palette_color(index).ok_or_else(|| failed(call, "Interior"))?)),
+                -4142 => put(None, true),
+                -4105 => put(None, false),
+                index => put(Some(palette_color(index).ok_or_else(|| failed(call, "Interior"))?), false),
             },
             "Pattern" => match geometry::integer(one(call)?)? {
-                -4142 => put(None),
+                -4142 => put(None, true),
                 1 if fill.is_some() => Ok(AutoValue::Empty),
                 _ => Err(refused(call)),
             },
             "Visible" => match (geometry::integer(one(call)?)? != 0, fill.is_some()) {
-                (false, _) => put(None),
+                (false, _) => put(None, true),
                 (true, true) => Ok(AutoValue::Empty),
-                (true, false) => put(Some("FFFFFF".into())),
+                (true, false) => put(Some("FFFFFF".into()), false),
             },
             "Transparency" if super::report_draw::number(one(call)?)? == 0. => Ok(AutoValue::Empty),
             _ => Err(refused(call)),
@@ -868,7 +974,7 @@ impl WorkbookAutomation {
         let numbers = self.legend_numbers(target)?;
         let number = usize::try_from(geometry::integer(index)?).ok().and_then(|index| index.checked_sub(1))
             .and_then(|index| numbers.get(index).copied())
-            .ok_or_else(|| AutoError::excel(1004, "Unable to get the LegendEntries property of the Legend class"))?;
+            .ok_or_else(|| AutoError::excel(-2147467259, "Method 'LegendEntries' of object 'Legend' failed"))?;
         let (part, (workbook, sheet, _)) = (Self::chart_token(target)?, Self::report_key(target)?);
         Ok(report(workbook, sheet, "LegendEntry", ReportItem::LegendEntry(part, number)))
     }
