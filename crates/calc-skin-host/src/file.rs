@@ -2,7 +2,8 @@
 //! went, and whether the workbook has changed since.
 
 use crate::SkinHost;
-use calc_host::{CalcMode, SaveFailed, SaveFormat, SavePolicy, SkinIntent, SpreadsheetFormat};
+use calc_host::automation::HostRuntime;
+use calc_host::{CalcMode, HostSession, SaveFailed, SaveFormat, SavePolicy, SkinIntent, SpreadsheetFormat};
 use calc_skin::{SelectionCause, WorkbookId};
 
 /// The workbook a window shows, as its Save command sees it.
@@ -59,36 +60,12 @@ impl SkinHost {
         format: SpreadsheetFormat,
         write: impl FnOnce(&[u8]) -> Result<(), String>,
     ) -> Result<bool, String> {
-        let name = full_name.rsplit(['/', '\\']).next().unwrap_or(full_name);
         let (runtime, workbook) = {
             let state = self.state.borrow();
             (state.runtime.clone(), state.workbook)
         };
         let saved = self.with_session(SelectionCause::Open, |session| {
-            let mut bytes = Vec::new();
-            let policy = SavePolicy {
-                format: SaveFormat::Spreadsheet(format),
-                relocation: session.relocation_to(full_name),
-                ..SavePolicy::default()
-            };
-            let written = match session.save_without_after_event(&policy, &mut bytes) {
-                Err(SaveFailed::Cancelled) => return Ok(false),
-                Err(error) => Err(error.to_string()),
-                Ok(_) => write(&bytes),
-            };
-            if written.is_ok() && session.host().calculate_before_save() && session.calc_mode() == CalcMode::Manual {
-                // The calculation before a save is the application's (Excel, probe P06).
-                runtime.calculate_beside(workbook, &SkinIntent::Recalculate, None);
-            }
-            session.notify_after_save(written.is_ok());
-            written?;
-            if session.file_location() != Some(full_name) {
-                session.set_file_identity(name, format.macro_enabled());
-                session.set_file_location(full_name.to_owned());
-                recalculate(session);
-            }
-            session.set_saved(true);
-            Ok(true)
+            save_session(&runtime, workbook, session, full_name, format, write)
         });
         if saved == Ok(true) {
             let mut state = self.state.borrow_mut();
@@ -100,6 +77,96 @@ impl SkinHost {
         }
         saved
     }
+
+    /// The other open workbooks of the application, in opening order: those that macros opened or made and left open,
+    /// hidden ones too. Add-ins are none of the person's workbooks, and one that a running macro holds is left out.
+    pub fn other_files(&self) -> Vec<(u64, WorkbookFile)> {
+        let Ok(state) = self.state.try_borrow() else { return Vec::new() };
+        let runtime = state.runtime.clone();
+        let own = state.workbook;
+        drop(state);
+        let others = runtime.open_workbook_ids().into_iter().filter(|id| *id != own && !runtime.is_addin(*id));
+        others.filter_map(|id| {
+            let session = runtime.session_of(id)?;
+            let session = session.try_borrow().ok()?;
+            let location = session.file_location().map(str::to_owned);
+            Some((id, WorkbookFile {
+                workbook: session.host().skin_stamp().workbook,
+                name: session.host().model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
+                format: location.as_deref().and_then(format_of).unwrap_or_else(|| session.host().loaded().spreadsheet_format()),
+                location,
+                unsaved: !session.is_saved(),
+            }))
+        }).collect()
+    }
+
+    /// Raises `Workbook_BeforeClose` in one of the [other workbooks](Self::other_files): whether a handler set Cancel.
+    pub fn before_other_closes(&self, id: u64) -> bool {
+        self.other_session(id).is_some_and(|session| {
+            session.try_borrow_mut().is_ok_and(|mut session| session.notify_before_close())
+        })
+    }
+
+    /// [Saves](Self::save_as) one of the [other workbooks](Self::other_files).
+    pub fn save_other_as(
+        &self,
+        id: u64,
+        full_name: &str,
+        format: SpreadsheetFormat,
+        write: impl FnOnce(&[u8]) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let session = self.other_session(id).ok_or("The workbook has closed.")?;
+        let mut session = session.try_borrow_mut().map_err(|_| "A macro is using the workbook.")?;
+        save_session(&self.runtime(), id, &mut session, full_name, format, write)
+    }
+
+    fn other_session(&self, id: u64) -> Option<std::rc::Rc<std::cell::RefCell<HostSession>>> {
+        self.runtime().session_of(id)
+    }
+}
+
+/// The workbook format that a file's extension names.
+fn format_of(full_name: &str) -> Option<SpreadsheetFormat> {
+    use SpreadsheetFormat::{Xlam, Xlsm, Xlsx, Xltm, Xltx};
+    let (_, extension) = full_name.rsplit_once('.')?;
+    [Xlsx, Xlsm, Xltx, Xltm, Xlam].into_iter().find(|format| format.extension().eq_ignore_ascii_case(extension))
+}
+
+/// Writes the workbook of `session` as the file `full_name` and gives it that name and place. `Ok(false)` when a
+/// BeforeSave handler cancelled the save.
+fn save_session(
+    runtime: &HostRuntime,
+    workbook: u64,
+    session: &mut HostSession,
+    full_name: &str,
+    format: SpreadsheetFormat,
+    write: impl FnOnce(&[u8]) -> Result<(), String>,
+) -> Result<bool, String> {
+    let name = full_name.rsplit(['/', '\\']).next().unwrap_or(full_name);
+    let mut bytes = Vec::new();
+    let policy = SavePolicy {
+        format: SaveFormat::Spreadsheet(format),
+        relocation: session.relocation_to(full_name),
+        ..SavePolicy::default()
+    };
+    let written = match session.save_without_after_event(&policy, &mut bytes) {
+        Err(SaveFailed::Cancelled) => return Ok(false),
+        Err(error) => Err(error.to_string()),
+        Ok(_) => write(&bytes),
+    };
+    if written.is_ok() && session.host().calculate_before_save() && session.calc_mode() == CalcMode::Manual {
+        // The calculation before a save is the application's (Excel, probe P06).
+        runtime.calculate_beside(workbook, &SkinIntent::Recalculate, None);
+    }
+    session.notify_after_save(written.is_ok());
+    written?;
+    if session.file_location() != Some(full_name) {
+        session.set_file_identity(name, format.macro_enabled());
+        session.set_file_location(full_name.to_owned());
+        recalculate(session);
+    }
+    session.set_saved(true);
+    Ok(true)
 }
 
 /// A workbook's name and folder are read by its formulas (`CELL("filename")`); giving it new ones

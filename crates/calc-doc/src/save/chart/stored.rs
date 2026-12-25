@@ -445,7 +445,7 @@ fn object_patches(
     if now.macro_name != stored.macro_name {
         let tag = String::from_utf8_lossy(&ix.source[obj.start..obj.tag_end]).into_owned();
         let mut value = Vec::new();
-        super::super::text::attribute_value(now.macro_name.as_deref().unwrap_or_default(), &mut value);
+        super::super::text::attribute_value(&calc_doc_model::file_macro(now.macro_name.as_deref().unwrap_or_default()), &mut value);
         let value = String::from_utf8(value).expect("macro names are UTF-8");
         let held = tag_attributes(&tag).into_iter().find(|(name, _)| *name == "macro").map(|(_, span)| span);
         let patch = match held {

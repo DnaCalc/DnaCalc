@@ -2,7 +2,7 @@
 //! (dc-jiaqa). The members and the ways they are called are those that published VBA projects use most; the macros
 //! themselves were written here, and the expected results are what Microsoft's documentation of the members says.
 //!
-//! A case in `fixtures/ordinary-macros/*.txt` is a line `# name | result` and the body of a function whose
+//! A case in `fixtures/ordinary-macros/*.txt` is a line `# name | result`, or `# name in en-ZA | result` for another region, and the body of a function whose
 //! result is `r`. `Seed` fills A1:E6 of the sheet Data with a small list, `P` makes a PivotTable of it at A3 of Spare, and `Stated` and `Merged` are worksheet functions that read
 //! the workbook's document properties and a cell's merged area. `Leaves` ends with an error in `Err`.
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
@@ -40,12 +40,13 @@ Private Function P(ByVal rowField As String, ByVal valueField As String) As Pivo
 End Function
 "#;
 
-fn run(body: &str, backend: calc_vba::Backend) -> String {
-    run_with(SEED, body, backend)
-}
-
 /// The answer of a function with this body, in a module that also has the procedures `parts`.
 pub(crate) fn run_with(parts: &str, body: &str, backend: calc_vba::Backend) -> String {
+    run_in("en-US", parts, body, backend)
+}
+
+/// The same with the regional settings of `culture`.
+fn run_in(culture: &str, parts: &str, body: &str, backend: calc_vba::Backend) -> String {
     let module = format!(
         "{parts}\nPrivate Function Body() As Variant\n Dim r As Variant\n{body}\n Body = r\nEnd Function\n\
          Public Function Answer() As String\n Dim r As Variant\n r = Body()\n If IsNull(r) Then Answer = \"Null\" Else Answer = CStr(r)\nEnd Function\n",
@@ -57,7 +58,7 @@ pub(crate) fn run_with(parts: &str, body: &str, backend: calc_vba::Backend) -> S
     let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
     files.write(name, &bytes).unwrap();
     assert_eq!(files.read(name).as_ref(), Ok(&bytes));
-    let options = HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() };
+    let options = HostOptions { locale: calc_host::FormatProfile::for_culture(culture), ..HostOptions::default() };
     let runtime = calc_host::automation::HostRuntime::new();
     runtime.set_regional_options(&options);
     let placement = calc_host_vba::Placement::new_book_in(&runtime).with_files(files.clone());
@@ -100,8 +101,9 @@ fn all_run(cases: &str) {
     for case in cases.split("\n# ") {
         let (head, body) = case.trim_start_matches("# ").split_once('\n').expect("a case has a body");
         let (name, expected) = head.split_once(" | ").expect("a case has a result");
+        let (name, culture) = name.split_once(" in ").unwrap_or((name, "en-US"));
         for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
-            let answer = run(body, backend);
+            let answer = run_in(culture, SEED, body, backend);
             if !answer.eq_ignore_ascii_case(expected.trim()) {
                 wrong.push(format!("{name} in {backend:?}: {answer}, expected {expected}"));
             }

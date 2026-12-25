@@ -529,12 +529,12 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     // growth, in addition to the five already included by axis sizing.
     let mark = (digit / 2.).ceil();
     // A date like 18-May-03 needs more room than seven digits and two
-    // dashes. Reuse the Normal advances AutoFit uses for the month label.
+    // dashes. It takes the advances and the padding that AutoFit uses.
     let month_name = digit == 7. && code.to_ascii_lowercase().contains("mmm");
     let mut ink = text.chars().map(|ch| match ch {
+        ch if month_name =>
+            u8::try_from(ch).ok().and_then(calc_skin::normal_label_advance).map(f64::from).unwrap_or(digit),
         '.' | ',' | '-' | '/' | ':' | ' ' => mark,
-        letter if month_name && letter.is_ascii_alphabetic() =>
-            calc_skin::normal_label_advance(letter as u8).map(f64::from).unwrap_or(digit),
         '+' => digit + 1.,
         _ => digit,
     }).sum::<f64>();
@@ -549,9 +549,9 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     {
         ink += 12usize.saturating_sub(text.chars().filter(char::is_ascii_digit).count()) as f64 * digit;
     }
-    // With Normal label advances Excel leaves three extra pixels for a
-    // named month at 96 dpi (wck1 round 5, 52.5 pt for 18-May-03).
-    let padding = if month_name { (digit / 2.).floor() } else { mark };
+    // With those advances Excel leaves two more pixels, as in every fitted column
+    // (52.5 pt for 18-May-03 at 96 dpi).
+    let padding = if month_name { 2. } else { mark };
     let width = (ink + padding) / digit;
     if width > 255. {
         return Vec::new();

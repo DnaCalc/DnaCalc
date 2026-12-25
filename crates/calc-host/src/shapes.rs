@@ -157,6 +157,13 @@ pub enum ShapeChange {
         /// The anchor's `editAs`.
         edit_as: Option<String>,
     },
+    /// Set all adjust values of the shape's preset.
+    Adjust {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// Each guide's name and value, as `a:avLst` states them.
+        adjust: Vec<(String, i64)>,
+    },
     /// Replace the shape’s interior fill.
     Fill {
         /// The drawing object ID on this sheet.
@@ -1642,6 +1649,10 @@ pub(crate) fn prepare(
                 return Err(refusal("The placement of a shape the file holds is kept as the file states it"));
             }
             shapes[index].edit_as = edit_as;
+        }
+        ShapeChange::Adjust { id, adjust } => {
+            let index = find_editable(&shapes, id, false)?;
+            shapes[index].adjust = adjust;
         }
         ShapeChange::Fill { id, fill } => {
             let index = find_editable(&shapes, id, false)?;
