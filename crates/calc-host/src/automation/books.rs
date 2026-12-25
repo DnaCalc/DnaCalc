@@ -316,9 +316,13 @@ impl HostRuntime {
             });
             gone
         });
-        // A workbook whose object model is gone leaves the one registry with it.
+        // A workbook whose object model is gone leaves the one registry with it, unless it is still open: a page holds its
+        // session, or this object model takes the place of the one before.
         for id in gone {
-            self.release_session(id);
+            let open = self.session_of(id).is_some_and(|session| Rc::strong_count(&session) > 2);
+            if id != workbook && !open {
+                self.release_session(id);
+            }
         }
         // The runner this one replaces may hold the last project of its workbook, whose end reads this registry.
         let replaced = self.with_books(|books| {
@@ -1133,7 +1137,7 @@ impl WorkbookAutomation {
 
     /// Runs `change`, which may make another workbook the active one, and then tells the one left and the one
     /// entered. `told`: the workbook it opened has raised its own events already.
-    fn switching(&self, told: bool, change: impl FnOnce() -> Reply) -> Reply {
+    pub(super) fn switching(&self, told: bool, change: impl FnOnce() -> Reply) -> Reply {
         let runtime = self.runtime();
         let before = runtime.active_workbook();
         let reply = change()?;

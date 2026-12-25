@@ -545,7 +545,7 @@ use std::sync::Arc;
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_snz_14__host_save_preserves_unchanged_xlsb_and_refuses_edits() {
+fn dc_snz_14__host_save_preserves_an_unchanged_xlsb_and_writes_edits() {
     let bytes = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/collision.xlsb");
     let mut host = open(bytes);
     let policy = SavePolicy {
@@ -591,14 +591,13 @@ fn dc_snz_14__host_save_preserves_unchanged_xlsb_and_refuses_edits() {
             input: formula("1+1"),
         }],
     );
-    let mut rejected = Vec::new();
-    assert!(matches!(
-        save(&host, &policy, &mut rejected),
-        Err(calc_host::SaveFailed::Refused(
-            calc_host::SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" }
-        ))
-    ));
-    assert!(rejected.is_empty());
+    // A formula without a result holds 0, and the workbook asks Excel to calculate when it opens.
+    let mut uncalculated = Vec::new();
+    save(&host, &policy, &mut uncalculated).unwrap();
+    assert_eq!(open(&uncalculated).model().cell(CellKey::new(id, 51, 4).unwrap()), Some(&formula("1+1")));
+    let mut xml = Vec::new();
+    save(&open(&uncalculated), &SavePolicy::default(), &mut xml).unwrap();
+    assert!(part_text(&xml, "xl/workbook.xml").contains("fullCalcOnLoad=\"1\""));
 }
 
 /// dc-snz.14: a plain formula overwritten by a constant is written into the binary package;
@@ -738,7 +737,7 @@ fn dc_snz_14__binary_save_writes_entered_formulas() {
             matches!(
                 save(&host, &policy, &mut refused),
                 Err(calc_host::SaveFailed::Refused(
-                    calc_host::SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" }
+                    calc_host::SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14", .. }
                 ))
             ),
             "{text}"

@@ -3,7 +3,7 @@
 use super::App;
 use calc_addin_host::AddinHost;
 use calc_host::automation::HostRuntime;
-use calc_macro_security::MacroSecurity;
+use crate::addins::ComAdmission;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -47,7 +47,7 @@ pub(super) fn quit_asked() -> bool {
     false
 }
 
-pub(super) fn admit(_: &AddinHost, _: MacroSecurity) -> Result<(), String> {
+pub(super) fn admit(_: &AddinHost, _: &ComAdmission) -> Result<(), String> {
     Ok(())
 }
 
@@ -95,7 +95,7 @@ impl App {
 
     pub(super) fn update_ribbon(&self, _: Option<u64>) {}
 
-    pub(super) fn admit_com_addins(&self, _: MacroSecurity) {}
+    pub(super) fn admit_com_addins(&self) {}
 
     /// Once per tick, with no workbook held: the macros that native add-ins queued, which Excel runs when it is idle.
     /// Until the page has its workbook they wait: the provisional one is never seen.

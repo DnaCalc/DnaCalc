@@ -1,16 +1,17 @@
 //! A worksheet part of an Excel binary workbook (MS-XLSB 2.1.7.62), written as the SpreadsheetML
 //! worksheet part of the same content: sheet properties, dimension, views with their panes and
 //! selections, format defaults, columns, the cells (values, formulas with their shared, array and
-//! data table forms, cell and value metadata), protection, the autoFilter's area, merged cells,
+//! data table forms, cell and value metadata), protection, the autoFilter, merged cells,
 //! conditional formats, data validations (Excel 2010's too, whose formulas may name other sheets),
 //! phonetic properties, hyperlinks, print settings, page breaks, drawings and table parts; a macro
 //! sheet's the same way (dc-xuw).
 //!
-//! Not carried: an autoFilter's filter criteria and sort state, a sheet's custom views and data
+//! Not carried: a sort state, a sheet's custom views and data
 //! consolidation, ignored-error ranges, cell watches, and the Excel 2010 conditional-format
 //! extensions (data bars' and icon sets' newer properties), which the binary form keeps in future
 //! record types.
 
+use super::filter;
 use super::formula::{self, Expanded, Origin};
 use super::protection;
 use super::parts::{Shared, area_text, guid, rich_text, write_rich};
@@ -49,7 +50,9 @@ const BRT_WS_PROP: u16 = 147;
 const BRT_WS_DIM: u16 = 148;
 const BRT_PANE: u16 = 151;
 const BRT_SEL: u16 = 152;
-const BRT_BEGIN_AFILTER: u16 = 161;
+const BRT_BEGIN_AFILTER: u16 = filter::BEGIN;
+const BRT_BEGIN_USER_SH_VIEWS: u16 = 422;
+const BRT_END_USER_SH_VIEWS: u16 = 425;
 const BRT_MERGE_CELL: u16 = 176;
 const BRT_BEGIN_RW_BRK: u16 = 392;
 const BRT_END_RW_BRK: u16 = 393;
@@ -445,8 +448,21 @@ fn write(data: &[u8], sheet: Option<u32>, shared: &Shared, macro_sheet: bool) ->
             BRT_BEGIN_AFILTER => {
                 let area = c.rfx("BrtBeginAFilter")?;
                 let mut x = fragment();
-                x.empty("autoFilter", &[("ref", area_text(&area))]);
+                let start = [("ref", area_text(&area))];
+                let (criteria, end) = filter::criteria(&records, i)?;
+                if criteria.is_empty() {
+                    x.empty("autoFilter", &start);
+                } else {
+                    x.open("autoFilter", &start);
+                    x.out.extend_from_slice(&criteria);
+                    x.close("autoFilter");
+                }
                 s.filter = x.out;
+                i = end;
+            }
+            BRT_BEGIN_USER_SH_VIEWS => {
+                // A custom view holds a filter, margins and breaks of its own.
+                i = records[i..].iter().position(|record| record.kind == BRT_END_USER_SH_VIEWS).map_or(i, |end| i + end);
             }
             BRT_MERGE_CELL => s.merges.push(area_text(&c.rfx("BrtMergeCell")?)),
             BRT_PHONETIC_INFO => {
@@ -1259,7 +1275,7 @@ fn sheet_view(c: &mut Cursor<'_>) -> Read<Vec<(&'static str, String)>> {
     Ok(attributes)
 }
 
-const PANES: [&str; 4] = ["bottomRight", "topRight", "bottomLeft", "topLeft"];
+pub(super) const PANES: [&str; 4] = ["bottomRight", "topRight", "bottomLeft", "topLeft"];
 
 fn pane_name(pnn: u32) -> Read<&'static str> {
     PANES
@@ -1615,7 +1631,7 @@ struct Rule {
     colors: Vec<Vec<(&'static str, String)>>,
 }
 
-const OPERATORS: [&str; 8] = [
+pub(super) const OPERATORS: [&str; 8] = [
     "between",
     "notBetween",
     "equal",
@@ -1626,7 +1642,7 @@ const OPERATORS: [&str; 8] = [
     "lessThanOrEqual",
 ];
 
-const TIME_PERIODS: [&str; 10] = [
+pub(super) const TIME_PERIODS: [&str; 10] = [
     "today",
     "tomorrow",
     "yesterday",
@@ -1639,7 +1655,7 @@ const TIME_PERIODS: [&str; 10] = [
     "thisMonth",
 ];
 
-const ICON_SETS: [&str; 17] = [
+pub(super) const ICON_SETS: [&str; 17] = [
     "3Arrows",
     "3ArrowsGray",
     "3Flags",
@@ -1904,7 +1920,22 @@ fn cfvo(
     Ok(attributes)
 }
 
-const VALIDATION_TYPES: [&str; 8] = [
+/// The input method editor's modes by their number in BrtDVal.
+pub(super) const INPUT_MODES: [&str; 11] = [
+    "noControl",
+    "on",
+    "off",
+    "disabled",
+    "hiragana",
+    "fullKatakana",
+    "halfKatakana",
+    "fullAlpha",
+    "halfAlpha",
+    "fullHangul",
+    "halfHangul",
+];
+
+pub(super) const VALIDATION_TYPES: [&str; 8] = [
     "none",
     "whole",
     "decimal",
@@ -2072,20 +2103,7 @@ fn validation_attributes(
     }
     let ime = (flags >> 10) & 0xFF;
     if ime != 0 {
-        const MODES: [&str; 11] = [
-            "noControl",
-            "off",
-            "on",
-            "disabled",
-            "hiragana",
-            "fullKatakana",
-            "halfKatakana",
-            "fullAlpha",
-            "halfAlpha",
-            "fullHangul",
-            "halfHangul",
-        ];
-        if let Some(mode) = MODES.get(ime as usize) {
+        if let Some(mode) = INPUT_MODES.get(ime as usize) {
             attributes.push(("imeMode", (*mode).to_owned()));
         }
     }

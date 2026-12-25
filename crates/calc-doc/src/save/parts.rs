@@ -641,7 +641,7 @@ pub(super) fn relationships(
 /// `[Content_Types].xml` without the `Override` of the part `remove` (a ZIP item name, compared
 /// ignoring ASCII case), and with an `Override` giving each part `add[i].0` the content type
 /// `add[i].1`.
-pub(super) fn content_types(
+pub(crate) fn content_types(
     xml: &XmlPart,
     remove: Option<&str>,
     add: &[(&str, &str)],

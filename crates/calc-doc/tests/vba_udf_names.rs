@@ -103,7 +103,7 @@ fn dc_snz_14__explicit_binary_save_preserves_all_source_records() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_snz_14__binary_save_refuses_unwritten_changes_and_foreign_models() {
+fn dc_snz_14__binary_save_writes_a_new_cell_and_refuses_foreign_models() {
     let binary = include_bytes!("fixtures/vba_udf_names/collision.xlsb");
     let loaded = load(binary);
     let policy = calc_doc::SavePolicy {
@@ -117,10 +117,10 @@ fn dc_snz_14__binary_save_refuses_unwritten_changes_and_foreign_models() {
             input: cdoc_m1_1_support::d1::number(7.0),
         }],
     );
-    assert!(matches!(
-        calc_doc::prepare_save(&loaded.snapshot(&edited), &policy),
-        Err(calc_doc::SaveRefusal::BinaryChangesNotModelled { owner: "dc-snz.14" })
-    ));
+    let mut saved = Vec::new();
+    calc_doc::write(calc_doc::prepare_save(&loaded.snapshot(&edited), &policy).unwrap(), &mut saved).unwrap();
+    let at = CellKey::new(loaded.model().sheets()[0].id(), 50, 4).unwrap();
+    assert_eq!(load(&saved).model().cell(at), edited.cell(at));
     let other = load(binary);
     assert!(matches!(
         calc_doc::prepare_save(&loaded.snapshot(other.model()), &policy),

@@ -5,7 +5,7 @@ use calc_host::{
     HostSession,
     automation::{ApplicationEvent, ApplicationEventObserver, WorkbookAutomation},
 };
-use calc_value::ReferenceLike;
+use calc_value::{GridArea, ReferenceLike};
 use std::rc::Rc;
 
 impl ApplicationEventObserver for WorkbookEvents {
@@ -14,73 +14,99 @@ impl ApplicationEventObserver for WorkbookEvents {
         origin: &Rc<WorkbookAutomation>,
         session: &mut HostSession,
         event: ApplicationEvent<'_>,
+        cancel: &mut bool,
     ) -> Result<(), String> {
+        use ApplicationEvent as E;
         let own = origin.workbook_identity().is_ok_and(|workbook| self.automation.workbook_identity() == Ok(workbook));
-        if own && !matches!(event, ApplicationEvent::WorkbookOpen) {
+        if own && !matches!(event, E::NewWorkbook | E::WorkbookOpen) {
             // Told with the workbook's own events (`tell_application`), so that it may wait for the page.
             return Ok(());
         }
-        self.tell_application(origin, session, event)
+        self.tell_application(origin, session, event, cancel)
+    }
+}
+
+fn name(event: ApplicationEvent<'_>) -> &'static str {
+    use ApplicationEvent as E;
+    match event {
+        E::NewWorkbook => "NewWorkbook",
+        E::WorkbookOpen => "WorkbookOpen",
+        E::SheetSelectionChange { .. } => "SheetSelectionChange",
+        E::SheetChange { .. } => "SheetChange",
+        E::SheetCalculate { .. } => "SheetCalculate",
+        E::SheetActivation { active: true, .. } => "SheetActivate",
+        E::SheetActivation { active: false, .. } => "SheetDeactivate",
+        E::SheetBeforeDoubleClick { .. } => "SheetBeforeDoubleClick",
+        E::WorkbookNewSheet { .. } => "WorkbookNewSheet",
+        E::WorkbookBeforeSave { .. } => "WorkbookBeforeSave",
+        E::WorkbookAfterSave { .. } => "WorkbookAfterSave",
+        E::WorkbookBeforePrint => "WorkbookBeforePrint",
+        E::WorkbookBeforeClose => "WorkbookBeforeClose",
+        E::AfterCalculate => "AfterCalculate",
+        E::WindowActivation { active: true, .. } => "WindowActivate",
+        E::WindowActivation { active: false, .. } => "WindowDeactivate",
+        E::WorkbookActivation { active: true } => "WorkbookActivate",
+        E::WorkbookActivation { active: false } => "WorkbookDeactivate",
     }
 }
 
 impl WorkbookEvents {
-    /// Raise an event of the workbook `origin` in this project's `Application` variables.
+    /// Raise an event of the workbook `origin` in this project's `Application` variables. A handler of an event that
+    /// can be cancelled reads and sets `cancel`.
     pub(crate) fn tell_application(
         &self,
         origin: &Rc<WorkbookAutomation>,
         session: &mut HostSession,
         event: ApplicationEvent<'_>,
+        cancel: &mut bool,
     ) -> Result<(), String> {
+        use ApplicationEvent as E;
         let Some(source) = &self.application_events else {
             return Ok(());
         };
-        let name = match event {
-            ApplicationEvent::WorkbookOpen => "WorkbookOpen",
-            ApplicationEvent::SheetSelectionChange { .. } => "SheetSelectionChange",
-            ApplicationEvent::WindowActivation { active: true, .. } => "WindowActivate",
-            ApplicationEvent::WindowActivation { active: false, .. } => "WindowDeactivate",
-            ApplicationEvent::WorkbookActivation { active: true } => "WorkbookActivate",
-            ApplicationEvent::WorkbookActivation { active: false } => "WorkbookDeactivate",
-        };
+        let name = name(event);
         if !source.wants(name) {
             return Ok(());
         }
 
-        let raise = |session: &mut HostSession| {
+        let mut raise = |session: &mut HostSession| {
             origin.context_changed(session);
-            match event {
-                ApplicationEvent::WorkbookOpen => {
-                    let workbook = origin.workbook_object().map_err(|error| error.description())?;
-                    origin.with_event_session(session, self.file_project, || {
-                        source.workbook_open_object(workbook, self.max_steps)
-                    })
-                }
-                ApplicationEvent::WorkbookActivation { .. } => {
-                    let workbook = origin.workbook_object().map_err(|error| error.description())?;
-                    origin.with_event_session(session, self.file_project, || source.sheet_event_object(name, workbook, self.max_steps))
-                }
-                ApplicationEvent::SheetSelectionChange { sheet, target } => {
-                    let reference = ReferenceLike::from_areas(target.to_vec())
-                        .map_err(|error| error.to_string())?;
-                    let sheet = origin
-                        .worksheet_object(sheet)
-                        .map_err(|error| error.description())?;
-                    let range = origin
-                        .acquire_event_range(session, &reference)
-                        .map_err(|error| error.description())?;
-                    origin.with_event_session(session, self.file_project, || {
-                        source.sheet_selection_change_object(sheet, range, self.max_steps)
-                    })
-                }
-                ApplicationEvent::WindowActivation { window, .. } => {
-                    let workbook = origin.workbook_object().map_err(|error| error.description())?;
-                    let window = origin.workbook_window_object(window).map_err(|error| error.description())?;
-                    origin.with_event_session(session, self.file_project, || {
-                        source.window_event_objects(name, workbook, window, self.max_steps)
-                    })
-                }
-            }
+            let (objects, target, flag) = (|| {
+                let book = || origin.workbook_object();
+                let of_range = |areas: &[GridArea]| {
+                    let sheet = areas.first().ok_or(calc_object_model::AutoError::Disconnected)?.sheet();
+                    let reference = ReferenceLike::from_areas(areas.to_vec())
+                        .map_err(|error| calc_object_model::AutoError::excel(1004, error.to_string()))?;
+                    let sheet = origin.worksheet_object(sheet)?;
+                    Ok((vec![sheet], Some(origin.acquire_event_range(session, &reference)?), None))
+                };
+                Ok(match event {
+                    E::AfterCalculate => (vec![], None, None),
+                    E::NewWorkbook | E::WorkbookOpen | E::WorkbookActivation { .. } | E::WorkbookBeforePrint
+                    | E::WorkbookBeforeClose => (vec![book()?], None, None),
+                    E::WorkbookBeforeSave { save_as_ui: flag } | E::WorkbookAfterSave { success: flag } => {
+                        (vec![book()?], None, Some(flag))
+                    }
+                    E::WorkbookNewSheet { sheet } => (vec![book()?, origin.sheet_object(sheet)?], None, None),
+                    E::WindowActivation { window, .. } => {
+                        (vec![book()?, origin.workbook_window_object(window)?], None, None)
+                    }
+                    E::SheetCalculate { sheet } | E::SheetActivation { sheet, .. } => {
+                        (vec![origin.sheet_object(sheet)?], None, None)
+                    }
+                    E::SheetSelectionChange { target, .. } | E::SheetChange { target, .. }
+                    | E::SheetBeforeDoubleClick { target } => of_range(target)?,
+                })
+            })()
+            .map_err(|error: calc_object_model::AutoError| error.description())?;
+            let cancels = matches!(
+                event,
+                E::SheetBeforeDoubleClick { .. } | E::WorkbookBeforeSave { .. } | E::WorkbookBeforePrint
+                    | E::WorkbookBeforeClose
+            );
+            origin.with_event_session(session, self.file_project, || {
+                source.application_event(name, objects, target, flag, cancels.then_some(cancel), self.max_steps)
+            })
         };
 
         // The target belongs to the originating workbook. The project still needs its own

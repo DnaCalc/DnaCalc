@@ -503,6 +503,15 @@ impl Class {
 /// it, on the sheet `context.sheet`; `None` when the formula holds anything the encoder does not
 /// write. No formula the encoder writes needs extra data (rgcb).
 pub(crate) fn encode(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
+    encode_as(text, context, Class::Value)
+}
+
+/// As [`encode`], of a formula that gives cells: the source of a list of allowed entries.
+pub(super) fn encode_reference(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
+    encode_as(text, context, Class::Reference)
+}
+
+fn encode_as(text: &str, context: &Context<'_>, class: Class) -> Option<Vec<u8>> {
     if context.layout != Layout::Xlsb {
         return None;
     }
@@ -516,7 +525,7 @@ pub(crate) fn encode(text: &str, context: &Context<'_>) -> Option<Vec<u8>> {
         classed: 0,
         spaced: Vec::new(),
     };
-    let body = encoder.lower(parsed.expression()?, Class::Value)?;
+    let body = encoder.lower(parsed.expression()?, class)?;
     if !encoder.spaces_written(&parsed) {
         return None;
     }
@@ -608,16 +617,16 @@ fn spaces_admitted(parsed: &calc_fml::syntax::SyntaxTree) -> bool {
 
 /// One corner of a reference: a row, a column, or both, each with whether it is relative.
 #[derive(Clone, Copy, Debug)]
-struct Corner {
-    row: Option<(u32, bool)>,
-    column: Option<(u32, bool)>,
+pub(super) struct Corner {
+    pub(super) row: Option<(u32, bool)>,
+    pub(super) column: Option<(u32, bool)>,
 }
 
 const MAX_ROW: u32 = 1_048_575;
 const MAX_COLUMN: u32 = 16_383;
 
 /// `A1`, `$A$1`, `A`, `$A`, `1` or `$1` as a corner.
-fn corner(text: &str) -> Option<Corner> {
+pub(super) fn corner(text: &str) -> Option<Corner> {
     let bytes = text.as_bytes();
     let mut at = 0;
     let column_absolute = bytes.first() == Some(&b'$');

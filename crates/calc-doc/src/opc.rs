@@ -195,7 +195,7 @@ fn relationships_source(name: &str) -> Option<Option<String>> {
 }
 
 /// Resolves an internal relationship target against its source part.
-fn resolve_target(source: Option<&str>, target: &str) -> Option<String> {
+pub(crate) fn resolve_target(source: Option<&str>, target: &str) -> Option<String> {
     let target = target.split(['#', '?']).next().unwrap_or(target);
     let mut segments: Vec<&str> = Vec::new();
     let relative = match target.strip_prefix('/') {
