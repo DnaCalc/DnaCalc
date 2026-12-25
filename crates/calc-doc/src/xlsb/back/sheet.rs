@@ -301,6 +301,7 @@ fn verify(part: &[u8], planned: &Outline<'_>, shared: &Shared, tab: Option<u32>)
     if !again.rows.keys().eq(planned.rows.keys()) {
         return Err("other rows".to_owned());
     }
+    let arrays = arrays(planned)?;
     for (row, range) in &planned.rows {
         let other = &again.rows[row];
         if again.bytes[other.clone()] == planned.bytes[range.clone()] {
@@ -308,9 +309,11 @@ fn verify(part: &[u8], planned: &Outline<'_>, shared: &Shared, tab: Option<u32>)
         }
         let (mut written, mut wanted) = (tidy(again.node(other)?), tidy(planned.node(range)?));
         // A formula shared among cells says the same as the cells' own.
+        let arrays = in_row(&arrays, *row);
         for (written, wanted) in written.children.iter_mut().zip(&mut wanted.children) {
+            let filled = || cell_at(wanted).is_ok_and(|at| filled_from(&arrays, at.1).is_some());
             // A binary cell has no formula without a value: one that is not calculated yet holds 0.
-            if wanted.child("f").is_some() && wanted.child("v").is_none() {
+            if wanted.child("v").is_none() && (wanted.child("f").is_some() || filled()) {
                 written.children.retain(|child| child.name != "v" || child.text != "0e0");
             }
             let shared = |cell: &Node| cell.child("f").is_some_and(|f| f.get("t") == Some("shared"));
@@ -499,6 +502,32 @@ fn same_cell(own: &Node, its: &Node, but: &str) -> bool {
     own.children == its.children && own.text == its.text && attributes(own) == attributes(its)
 }
 
+/// The array formulas of a sheet that fill several cells: the areas, each with its first cell.
+fn arrays(outline: &Outline<'_>) -> Written<Vec<Area>> {
+    let mut areas = Vec::new();
+    for range in outline.rows.values().filter(|range| contains(&outline.bytes[(*range).clone()], b"\"array\"")) {
+        for f in outline.node(range)?.children.iter().filter_map(|cell| cell.child("f")) {
+            if f.get("t") == Some("array") {
+                let filled = area(f.get("ref").unwrap_or_default())?;
+                if filled.rows.0 != filled.rows.1 || filled.columns.0 != filled.columns.1 {
+                    areas.push(filled);
+                }
+            }
+        }
+    }
+    Ok(areas)
+}
+
+fn in_row(arrays: &[Area], row: u32) -> Vec<Area> {
+    arrays.iter().filter(|area| (area.rows.0..=area.rows.1).contains(&row)).copied().collect()
+}
+
+/// The first cell of the array formula that fills `column` of the row that `arrays` are of.
+fn filled_from(arrays: &[Area], column: u32) -> Option<(u32, u32)> {
+    let area = arrays.iter().find(|area| (area.columns.0..=area.columns.1).contains(&column))?;
+    Some((area.rows.0, area.columns.0))
+}
+
 #[expect(clippy::too_many_arguments, reason = "one call")]
 fn cells(
     out: &mut Vec<u8>,
@@ -512,9 +541,11 @@ fn cells(
     default_height: u16,
 ) -> Written<bool> {
     let records = row_records(part, spans, block.records.clone())?;
+    let (arrays_before, arrays) = (arrays(old)?, arrays(new)?);
     // A row that is the same in both, in the same place.
     let same = |row: &u32| {
         !source.moved
+            && (arrays_before == arrays || in_row(&arrays_before, *row) == in_row(&arrays, *row))
             && records.contains_key(row)
             && old.rows.get(row).is_some_and(|range| old.bytes[range.clone()] == new.bytes[new.rows[row].clone()])
     };
@@ -522,7 +553,7 @@ fn cells(
         records.range(row + 1..).next().map_or(spans[block.records.end - 1].start, |(_, next)| next.start)
     };
     let mut before = Rows { outline: old, read: BTreeMap::new() };
-    let mut writer = Cells { part, spans, records: &records, formulas, source, kept: BTreeMap::new(), uncalculated: false.into() };
+    let mut writer = Cells { part, spans, records: &records, formulas, source, arrays: &arrays, kept: BTreeMap::new(), uncalculated: false.into() };
     writer.groups(new, &mut before, &same)?;
     // The begin record, with what leads into it.
     out.extend_from_slice(&part[block.start..spans[block.records.start].end]);
@@ -558,6 +589,7 @@ struct Cells<'a> {
     records: &'a BTreeMap<u32, RowRecords>,
     formulas: &'a Formulas<'a>,
     source: &'a Source<'a>,
+    arrays: &'a [Area],
     /// The shared formulas that stay shared, by their index in the new part: where they start now.
     kept: BTreeMap<String, (u32, u32)>,
     /// Whether a formula was written that has no result yet.
@@ -647,13 +679,14 @@ impl Cells<'_> {
         }
         let mut columns = BTreeSet::new();
         let mut cells = Vec::new();
+        let arrays = in_row(self.arrays, row);
         for cell in &node.children {
             let at = cell_at(cell)?;
             if at.0 != row || columns.last().is_some_and(|last| *last >= at.1) {
                 return Err(format!("the cell {} out of its place", cell.get("r").unwrap_or_default()));
             }
             columns.insert(at.1);
-            self.cell(&mut cells, at, cell, before)?;
+            self.cell(&mut cells, at, cell, before, filled_from(&arrays, at.1))?;
         }
         let ranges = column_spans(&columns);
         if ranges.len() > 16 {
@@ -682,7 +715,16 @@ impl Cells<'_> {
         Ok(())
     }
 
-    fn cell(&self, out: &mut Vec<u8>, at: (u32, u32), node: &Node, before: &mut Rows<'_, '_>) -> Written<()> {
+    /// `array` is the first cell of the array formula that fills this one: a record of a cell in it is a formula's, which
+    /// names that first cell, where SpreadsheetML has the value alone (MS-XLSB 2.4.6).
+    fn cell(
+        &self,
+        out: &mut Vec<u8>,
+        at: (u32, u32),
+        node: &Node,
+        before: &mut Rows<'_, '_>,
+        array: Option<(u32, u32)>,
+    ) -> Written<()> {
         node.only(&["r", "s", "t", "cm", "vm", "ph"], &["f", "v", "is"])?;
         let f = node.child("f");
         let shared = f.filter(|f| f.get("t") == Some("shared")).and_then(|f| f.get("si"));
@@ -703,6 +745,9 @@ impl Cells<'_> {
             None => None,
         };
         let style = node.number::<u32>("s")?.unwrap_or(0);
+        let member = array.filter(|_| f.is_none());
+        let filled = held.and_then(|(_, held)| self.filled(held));
+        let regular = regular && (f.is_some() || member == filled);
         if let (Some((from, held)), Some(was)) = (held, &was)
             && regular
             && same_cell(node, was, "s")
@@ -728,9 +773,14 @@ impl Cells<'_> {
         let value = node.child("v").map(|value| value.text.as_str());
         let formula = self.formula(at, f, held)?;
         // A cell in the area of an array or a data table holds its value alone; its record names the first cell.
-        let formula = match (formula, held) {
-            (None, Some((from, held))) if self.names_itself(held) => Some(self.member(at, from, held)?),
-            (formula, _) => formula,
+        let formula = match (formula, held, member) {
+            (None, held, Some(first)) => {
+                self.uncalculated.set(self.uncalculated.get() || value.is_none());
+                let flags = held.and_then(|(_, held)| self.own_formula(held)).filter(|_| filled.is_some()).map_or(0, |own| own.1);
+                Some((names(1, first), flags, Vec::new()))
+            }
+            (None, Some((from, held)), None) if filled.is_none() && self.names_itself(held) => Some(self.member(at, from, held)?),
+            (formula, ..) => formula,
         };
         if let Some((tokens, flags, after)) = formula {
             self.uncalculated.set(self.uncalculated.get() || f.is_some() && value.is_none());
@@ -771,6 +821,17 @@ impl Cells<'_> {
         body.0.extend(constant.bytes());
         out.extend(body.record(constant.constant_kind()));
         Ok(())
+    }
+
+    /// The first cell of the array formula that fills a cell of the opened file, other than that first cell itself.
+    fn filled(&self, held: &CellRecords) -> Option<(u32, u32)> {
+        let (tokens, _) = self.own_formula(held)?;
+        if tokens.0.first() != Some(&1) || tokens.0.len() != 5 {
+            return None;
+        }
+        let first = (u32_at(&tokens.0, 1).ok()?, u32_at(&tokens.1, 0).ok()?);
+        let start = self.records.get(&first.0)?.cell(first.1)?;
+        (start.cell != held.cell && self.after(start, ARRAY).is_some()).then_some(first)
     }
 
     /// Whether a cell's record names the first cell of a shared formula, an array or a data table.
