@@ -2,6 +2,7 @@
 //! document's and the engine's share of it against one base revision, and committing both as one
 //! transaction (plan 3.3).
 
+use crate::history::Way;
 use crate::state::HostState;
 use calc_doc::EditError;
 use calc_doc_model::value::{CellKey, GridArea};
@@ -644,6 +645,27 @@ impl<'a> FormatsAfter<'a> {
     pub(crate) fn number_format(&self, at: CellKey) -> Option<&str> {
         let style = self.host.cell_style_after(self.styles, self.given.get(&at).copied(), at);
         self.host.style_number_format(self.styles, style)
+    }
+}
+
+/// Gives the numbers `edits` set the value they get under precision as displayed, when that is on, in the formats that
+/// `before` and `edits` leave: what is committed, so that history commits it again whatever the setting is then. One
+/// whose format rounds in no known way stays, and the commit refuses it.
+pub(crate) fn as_displayed(host: &HostState, before: &[CellEdit], edits: &mut [CellEdit]) {
+    use calc_doc_model::SheetEdit::{Insert, InsertChartSheet};
+    // The cells of a copied sheet hold what their source displayed already.
+    let copies = |edit: &CellEdit| matches!(edit, CellEdit::Sheet(Insert { .. } | InsertChartSheet { .. }));
+    if !host.precision_as_displayed() || before.iter().chain(&*edits).any(copies) {
+        return;
+    }
+    let all: Vec<CellEdit> = before.iter().chain(&*edits).cloned().collect();
+    let formats = FormatsAfter::new(host, &all);
+    for edit in edits {
+        if let CellEdit::Set { at, input: CellInput::Number(number) } = edit
+            && let Ok(rounded) = displayed_number(formats.number_format(*at), *number)
+        {
+            *number = rounded;
+        }
     }
 }
 
@@ -1569,6 +1591,7 @@ fn stage_slice<T>(
     {
         host.inputs_changed_since_open = true;
     }
+    host.moves.extend(axis_edits.iter().copied().map(axis_transform));
     host.axis_edits.extend(axis_edits);
     host.note_issued_ids();
 
@@ -1602,15 +1625,15 @@ fn stage_slice<T>(
 /// Brings back the revision `earlier` (of this host's lineage) as the next revision
 /// ([`calc_doc_model::ModelRoot::restored`]), with the engine state built afresh for it
 /// ([`calc_engine::EngineState::rebuilt`]: every formula pending, nothing published) and
-/// `axis_edits` as the axis edits since the workbook was opened that lead to it. This undoes an
+/// `way` as the moves of cells since the workbook was opened that lead to it. This undoes an
 /// edit no batch inverts, a structural one. The formulas it brings back show what `deleted` holds for them. A recalculation in progress is superseded on its next step.
 pub(crate) fn restore(
     host: &mut HostState,
     earlier: &Arc<ModelRoot>,
-    axis_edits: Vec<AxisEdit>,
+    way: Way,
     deleted: &calc_engine::DeletedResults,
 ) -> Result<CommandReceipt, CommandError> {
-    let receipt = restore_inner(host, earlier, axis_edits, None)?;
+    let receipt = restore_inner(host, earlier, way, None)?;
     host.engine.hold_deleted(deleted);
     Ok(receipt)
 }
@@ -1641,14 +1664,16 @@ pub(crate) fn restore_package_source(
                 }))
         })
         .collect();
-    restore_inner(host, earlier, host.axis_edits.clone(), Some(caches))
+    restore_inner(host, earlier, Way::of(host), Some(caches))
 }
 fn restore_inner(
     host: &mut HostState,
     earlier: &Arc<ModelRoot>,
-    axis_edits: Vec<AxisEdit>,
+    way: Way,
     caches: Option<Vec<(CellKey, calc_doc_model::FileCached)>>,
 ) -> Result<CommandReceipt, CommandError> {
+    // Back through the moves being undone, then forward through those of the branch restored.
+    let back = moves_between(&host.moves, &way.moves);
     let transformed_scope = if host.scoped_calculation_active() {
         let mut before: Vec<_> = host.model.sheets().iter().map(|sheet| sheet.id()).collect();
         let mut after: Vec<_> = earlier.sheets().iter().map(|sheet| sheet.id()).collect();
@@ -1665,12 +1690,6 @@ fn restore_inner(
                 before.binary_search(sheet).is_err() || after.binary_search(sheet).is_err()
             })
             .collect();
-        let common = host
-            .axis_edits
-            .iter()
-            .zip(&axis_edits)
-            .take_while(|(a, b)| a == b)
-            .count();
         active_scope(host).map(|mut scope| {
             for sheet in &removed {
                 scope = scope.transformed(&calc_fml::reference::StructuralEdit::RemoveSheet {
@@ -1678,23 +1697,8 @@ fn restore_inner(
                     order: Vec::new(),
                 });
             }
-            for edit in host.axis_edits[common..].iter().rev() {
-                let change = match edit.change() {
-                    calc_doc_model::AxisChange::Insert => calc_doc_model::AxisChange::Delete,
-                    calc_doc_model::AxisChange::Delete => calc_doc_model::AxisChange::Insert,
-                };
-                let inverse = AxisEdit::new(
-                    edit.sheet(),
-                    edit.axis(),
-                    change,
-                    edit.first(),
-                    edit.count(),
-                )
-                .expect("an inverse of a checked axis edit");
-                scope = axis_scope(scope, inverse);
-            }
-            for &edit in &axis_edits[common..] {
-                scope = axis_scope(scope, edit);
+            for edit in &back {
+                scope = scope.transformed(edit);
             }
             scope
         })
@@ -1710,32 +1714,9 @@ fn restore_inner(
             });
         }
     }
-    let common = host
-        .axis_edits
-        .iter()
-        .zip(&axis_edits)
-        .take_while(|(a, b)| a == b)
-        .count();
-    for edit in host.axis_edits[common..].iter().rev() {
-        let change = match edit.change() {
-            calc_doc_model::AxisChange::Insert => calc_doc_model::AxisChange::Delete,
-            calc_doc_model::AxisChange::Delete => calc_doc_model::AxisChange::Insert,
-        };
-        let inverse = AxisEdit::new(
-            edit.sheet(),
-            edit.axis(),
-            change,
-            edit.first(),
-            edit.count(),
-        )
-        .expect("checked inverse axis edit");
-        reference_edits.push(axis_transform(inverse));
-    }
-    reference_edits.extend(
-        axis_edits[common..]
-            .iter()
-            .map(|edit| axis_transform(*edit)),
-    );
+    reference_edits.extend(back);
+    let axis_edits = way.axis_edits;
+    let common = host.axis_edits.iter().zip(&axis_edits).take_while(|(a, b)| a == b).count();
     let base = host.model.revision();
     let model = host
         .model
@@ -1748,23 +1729,8 @@ fn restore_inner(
     } else {
         // The results the cells showed move with the cells: back through the edits being undone,
         // then forward through those of the branch restored.
-        let mut moves: Vec<AxisEdit> = Vec::new();
-        for edit in host.axis_edits[common..].iter().rev() {
-            let change = match edit.change() {
-                calc_doc_model::AxisChange::Insert => calc_doc_model::AxisChange::Delete,
-                calc_doc_model::AxisChange::Delete => calc_doc_model::AxisChange::Insert,
-            };
-            moves.push(
-                AxisEdit::new(
-                    edit.sheet(),
-                    edit.axis(),
-                    change,
-                    edit.first(),
-                    edit.count(),
-                )
-                .expect("checked inverse axis edit"),
-            );
-        }
+        let mut moves: Vec<AxisEdit> =
+            host.axis_edits[common..].iter().rev().map(crate::history::inverse_axis).collect();
         moves.extend(axis_edits[common..].iter().copied());
         host.engine.rebuilt_holding_results(&model, &|at| {
             moves
@@ -1787,6 +1753,7 @@ fn restore_inner(
     let superseded_recalc = host.work.as_ref().map(|work| work.tick());
     host.inputs_changed_since_open = true;
     host.axis_edits = axis_edits;
+    host.moves = way.moves;
     let mut pending: Vec<CellKey> = host
         .engine
         .pending()
@@ -1802,6 +1769,16 @@ fn restore_inner(
         pending,
         superseded_recalc,
     })
+}
+
+/// What takes a cell from where the moves `from` led to where the moves `to` lead.
+pub(crate) fn moves_between(
+    from: &[calc_fml::reference::StructuralEdit],
+    to: &[calc_fml::reference::StructuralEdit],
+) -> Vec<calc_fml::reference::StructuralEdit> {
+    let common = from.iter().zip(to).take_while(|(a, b)| a == b).count();
+    let back = from[common..].iter().rev().map(crate::history::inverse_coordinates);
+    back.chain(to[common..].iter().cloned()).collect()
 }
 
 pub(crate) fn active_scope(host: &HostState) -> Option<calc_engine::CalcScope> {

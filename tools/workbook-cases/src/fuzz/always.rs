@@ -344,7 +344,7 @@ pub(crate) fn reasoned(step: &[Value], before: &State, why: &str) -> bool {
         || why.contains("no current calculated value")
             && (before.unvalued() || before.valueless() || !facts.fixed.is_empty())
         // A sheet moved to a place that a sheet deleted before left empty.
-        || why.contains("Choose a worksheet position") && op == "move-sheet"
+        || why.contains("Choose a worksheet position") && matches!(op, "move-sheet" | "add-sheet")
             && step.get(2).and_then(Value::as_u64).is_some_and(|place| place as usize > sheets.len())
         || why.contains("move cells in a table") && facts.tables.len() > 1
         || why.contains("enable AutoFilter first") && op == "filter-again"

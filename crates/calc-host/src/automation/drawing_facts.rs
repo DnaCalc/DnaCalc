@@ -976,6 +976,23 @@ impl WorkbookAutomation {
         self.shape_command(target, call, ShapeChange::EditAs { id, edit_as })
     }
 
+    /// The class of the drawing object a shape or control is, as `TypeName(Selection)` gives it.
+    pub(super) fn drawing_class(session: &HostSession, sheet: SheetId, item: &ReportItem) -> Result<&'static str, AutoError> {
+        Ok(match item {
+            ReportItem::FormControl(id) => {
+                let kind = &Self::control_of(session, sheet, *id)?.kind;
+                (0..10).filter_map(control_class).find(|(_, held, _)| held == kind).map_or("Button", |(class, _, _)| class_interface(class))
+            }
+            ReportItem::Shape(id) => match Self::shape_of(session, sheet, *id)?.kind {
+                ShapeKind::TextBox => "TextBox",
+                ShapeKind::Picture => "Picture",
+                ShapeKind::Group => "GroupObject",
+                _ => "Rectangle",
+            },
+            _ => "ChartObject",
+        })
+    }
+
     /// `Shape.Select`: `Application.Selection` is the object until something else is selected.
     fn drawing_select(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 1 {
@@ -989,19 +1006,7 @@ impl WorkbookAutomation {
             if Self::session_active_sheet(session) != Some(sheet) {
                 return Err(AutoError::excel(1004, "Select method of Shape class failed"));
             }
-            Ok(match item {
-                ReportItem::FormControl(id) => {
-                    let kind = &Self::control_of(session, sheet, *id)?.kind;
-                    (0..10).filter_map(control_class).find(|(_, held, _)| held == kind).map_or("Button", |(class, _, _)| class_interface(class))
-                }
-                ReportItem::Shape(id) => match Self::shape_of(session, sheet, *id)?.kind {
-                    ShapeKind::TextBox => "TextBox",
-                    ShapeKind::Picture => "Picture",
-                    ShapeKind::Group => "GroupObject",
-                    _ => "Rectangle",
-                },
-                _ => "ChartObject",
-            })
+            Self::drawing_class(session, sheet, item)
         })?;
         if let ReportItem::ChartShape(_) = item {
             return Err(AutoError::not_modelled("Shape.Select of a chart", SHAPES));

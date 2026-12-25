@@ -20,6 +20,8 @@ mod circular;
 mod circular_game;
 #[path = "settles.rs"]
 mod settles;
+#[path = "undo_values.rs"]
+mod undo_values;
 #[path = "uncalculated.rs"]
 mod uncalculated;
 #[path = "kept_in_saves.rs"]

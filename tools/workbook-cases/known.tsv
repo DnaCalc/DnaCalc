@@ -24,3 +24,5 @@ save | value refused for n | data-table*	dc-v3ikr.54
 there-and-back | value refused for n | data-table*	dc-v3ikr.54
 unasked | a value changed uncalculated | calc-mode rename-name*	dc-v3ikr.57
 loaded | refused one way: Sort could not calculate the row order*	dc-v3ikr.53
+written | a formula did not follow | delete-cols name*	dc-v3ikr.50
+reentry | value n for e:2015 | cut | =XLOOKUP*	dc-v3ikr.60

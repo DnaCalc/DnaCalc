@@ -1,0 +1,25 @@
+{
+  "case": "undo-of-an-array-over-part-of-a-spill",
+  "description": "The old array has its whole extent again (finding 12)",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "enter",
+      "S!A2",
+      "=SEQUENCE(2)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "=SEQUENCE(2)"
+        }
+      }
+    ]
+  }
+}

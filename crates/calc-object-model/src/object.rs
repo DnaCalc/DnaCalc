@@ -249,6 +249,8 @@ pub enum BookPart {
     Properties(bool),
     /// One of them, by its place from zero.
     Property(bool, u32),
+    /// `Workbook.CustomXMLParts` or something in it (dc-3zb90).
+    Xml(XmlPlace),
     /// `Workbook.IconSets`.
     IconSets,
     /// One of them, by its `XlIconSet` number.
@@ -283,6 +285,24 @@ pub enum ControlClass {
     OptionButton,
     ScrollBar,
     Spinner,
+}
+
+/// An object of the custom XML items of a workbook. An item is named by its ID, a node by its number in the item's tree,
+/// which it keeps also after it is taken out.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum XmlPlace {
+    /// Every item, or those whose document element is in the namespace (`SelectByNamespace`).
+    Parts(Option<String>),
+    /// One item.
+    Part(String),
+    /// Some of its nodes, as they were found.
+    Nodes(String, Vec<u32>),
+    /// One node.
+    Node(String, u32),
+    /// The prefixes its XPath expressions may use.
+    Prefixes(String),
+    /// One of them, from zero.
+    Prefix(String, u32),
 }
 
 /// Whose sort an [`ReportItem::Sort`] is.

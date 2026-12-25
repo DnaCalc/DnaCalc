@@ -14,21 +14,21 @@ Both are for 64-bit Intel and AMD processors. There is no build for ARM yet.
 
 ## 1. Install
 
-Download the files from [the release](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.1.0), a first preview.
+Download the files from [version 0.2.0](https://github.com/DnaCalc/DnaCalc/releases/tag/linux-v0.2.0), a preview.
 
 The app needs Ubuntu 24.04 or later, or Debian 13:
 
 ```sh
-sudo apt install ./dna-calc_0.1.0_amd64.deb
+sudo apt install ./dna-calc_0.2.0_amd64.deb
 dna-calc                     # or choose DNA Calc among your applications
 ```
 
 On another distribution, install WebKitGTK 4.1 (`webkit2gtk-4.1` on Fedora and Arch), then unpack
-`dna-calc-0.1.0-linux-x64.tar.gz` anywhere and run its `bin/dna-calc`. On Arch and Omarchy there is
+`dna-calc-0.2.0-linux-x64.tar.gz` anywhere and run its `bin/dna-calc`. On Arch and Omarchy there is
 [a package of its own](../../deploy/linux/omarchy/README.md).
 
 The command line needs nothing but the system's own C library (glibc 2.31, from 2020, or later): install
-`dnacalc_0.1.0_amd64.deb`, or unpack `dnacalc-0.1.0-linux-x64.tar.gz` and put `dnacalc` on your `PATH`.
+`dnacalc_0.2.0_amd64.deb`, or unpack `dnacalc-0.2.0-linux-x64.tar.gz` and put `dnacalc` on your `PATH`.
 
 Both keep their settings in `~/.config/dnacalc`. The app keeps the page's own data in `~/.local/share/dnacalc/webview`.
 Neither sends anything anywhere: a workbook reaches the network only by its own formulas, such as WEBSERVICE.
@@ -164,18 +164,18 @@ A program that stops leaves its reason on the terminal it was started from. Send
 ## What works and what does not
 
 As of 25 December 2026. "Works" means tried in the window or from the command line on Ubuntu 24.04, not only compiled.
-What is marked "after 0.1.0" is in the source and comes with the next release.
+It describes version 0.2.0.
 
 | | State |
 |---|---|
 | Open, edit, calculate and save `.xlsx`, `.xlsm`, `.xlsb` | works |
 | The same calculation as on Windows, to the last bit | works: the same engine and tests |
-| VBA macros and workbook events | work, apart from the parts of Excel's object model that are missing. Of 168 workbooks with macros taken from public web sites, version 0.1.0 loads the macros of 167, and in 149 the macros that start by themselves ran without a fault (`dnacalc run BOOK --open --macro-level guarded`). A sheet that a person inserts or unhides raises its events (`NewSheet`, `SheetActivate`) only after 0.1.0 |
+| VBA macros and workbook events | work, apart from the parts of Excel's object model that are missing. Of 168 workbooks with macros taken from public web sites, version 0.2.0 loads the macros of 167, and in 158 the macros that start by themselves ran without a fault (`dnacalc run BOOK --open --macro-level guarded`). |
 | UserForms and controls on sheets | work, drawn by CalcForms |
 | VBA add-ins (`.xlam`) | their functions work. Their ribbon buttons do not appear |
-| Office Add-ins | functions (also streaming ones and ones that answer later), task panes and ribbon buttons work. After 0.1.0 the buttons stand on the tab, group and menu that the manifest names, with its pictures. Dialogs (`displayDialogAsync`) and signing in do not work |
-| Add-ins in C, C#, Python built for Linux | functions, commands, cell events and panes work (no panes in Python). After 0.1.0 also ribbon buttons of their own, and the events of opening, saving, closing and printing a workbook. In full: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) |
-| Windows `.xll` files, COM add-ins, `CreateObject` of Windows programs | do not work, and will not |
+| Office Add-ins | functions (also streaming ones and ones that answer later), task panes and ribbon buttons work. The buttons stand on the tab, group and menu that the manifest names, with its pictures. Dialogs (`displayDialogAsync`) and signing in do not work |
+| Add-ins in C, C#, Python built for Linux | functions, commands, ribbon buttons, panes (not in Python) and events work, such as those of opening, saving, closing and printing a workbook. In full: [LINUX_ADDINS.md](../architecture/LINUX_ADDINS.md) |
+| Windows `.xll` files, COM add-ins, `CreateObject` of Windows programs | do not work |
 | References of VBA to another project, such as Solver | the other macros of the workbook run. One that calls Solver stops with an error |
 | Your own agent in the open workbook | works |
 | Wayland | runs under XWayland or natively, as GTK chooses. Tried on X11, and on the Sway compositor for Omarchy |

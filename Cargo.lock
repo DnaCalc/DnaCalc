@@ -895,10 +895,13 @@ dependencies = [
  "calc-vba",
  "calc-verdict",
  "calc-xll-values",
+ "calc-xml",
  "miniz_oxide 0.8.9",
  "scoped-tls-hkt",
  "serde_json",
  "sha2 0.10.9",
+ "sxd-document",
+ "sxd-xpath",
  "wasm-bindgen",
  "wasm-bindgen-test",
 ]
