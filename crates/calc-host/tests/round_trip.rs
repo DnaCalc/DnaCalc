@@ -898,7 +898,7 @@ fn formula(text: &str) -> CellInput {
     )
 }
 
-fn part_text(package: &[u8], name: &str) -> String {
+pub(super) fn part_text(package: &[u8], name: &str) -> String {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package.to_vec()));
     let document = calc_doc::open(source, &OpenPolicy::default()).expect("the saved package opens");
     String::from_utf8(document.package().read_part(name).expect("the part")).unwrap()
@@ -7000,7 +7000,7 @@ pub(super) fn package_with_part_from(blank: &[u8], name: &str, rewrite: impl Fn(
     package_with_parts_from(blank, name, rewrite, &[])
 }
 // The same retained-source fixture adapter also appends parts for relationship admission cases.
-fn package_with_parts_from(
+pub(super) fn package_with_parts_from(
     blank: &[u8],
     name: &str,
     rewrite: impl Fn(&str) -> String,

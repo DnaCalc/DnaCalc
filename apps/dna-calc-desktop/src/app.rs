@@ -717,6 +717,12 @@ impl App {
                 host.advance();
             }
         }
+        if let Ok(addins) = self.addins.try_borrow()
+            && addins.native().hears_calculations()
+            && let Some(ended) = self.with_shown_host(|host| host.take_calculation_endings())
+        {
+            addins.native().tell_calculations(ended.cancelled, ended.completed);
+        }
         let elapsed = self.skin_tick.replace(Instant::now()).elapsed();
         for (channel, control, bytes) in self.skin.borrow().tick(elapsed, Duration::from_millis(6))
         {

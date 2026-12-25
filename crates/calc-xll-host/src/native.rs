@@ -254,6 +254,41 @@ impl XllHost {
     ) -> Result<Option<T>, String> {
         crate::callbacks::try_with_workbook_context(&self.state, call)
     }
+    /// Whether an add-in gave `xlEventRegister` a function.
+    pub fn hears_calculations(&self) -> bool {
+        !self.state.borrow().events.is_empty()
+    }
+    /// Call the functions that add-ins gave to `xlEventRegister`: a cancelled calculation tells
+    /// them that it was cancelled and then that it ended. Call it between calculations, with
+    /// nothing of a workbook borrowed.
+    pub fn tell_calculations(&self, cancelled: u64, completed: u64) {
+        const ENDED: i32 = 1;
+        const CANCELLED: i32 = 2;
+        for event in (0..cancelled)
+            .flat_map(|_| [CANCELLED, ENDED])
+            .chain((0..completed).map(|_| ENDED))
+        {
+            let told: Vec<_> = {
+                let state = self.state.borrow();
+                let owners = state.modules.iter();
+                owners
+                    .filter_map(|module| {
+                        let address = state.events.get(&(module.handle as usize, event))?;
+                        Some((module.clone(), *address))
+                    })
+                    .collect()
+            };
+            for (module, address) in told {
+                let mut frame = crate::callbacks::Frame::lifecycle(self.state.clone(), module);
+                let guard = unsafe { crate::callbacks::enter(&mut frame) };
+                // ubs:ignore -- an event procedure has this fixed ABI (xlcall.h); its module is leased by the frame.
+                let tell: unsafe extern "system" fn() -> i32 =
+                    unsafe { std::mem::transmute(address) };
+                unsafe { tell() };
+                drop(guard);
+            }
+        }
+    }
     fn remove_module(&self, module: &Rc<Module>) {
         let mut state = self.state.borrow_mut();
         let ids = state

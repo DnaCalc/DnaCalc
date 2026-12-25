@@ -971,6 +971,17 @@ impl Owner {
     /// process: each takes the returns it is waiting for and the topics it reads (a workbook
     /// that does not hold a topic's lease ignores it), then calculates on its own tick.
     fn deliver_addin_results(&mut self) {
+        self.addins.tell_calculations(|| {
+            let mut all = calc_host::CalculationEndings::default();
+            for entry in self.conns.values().flat_map(|conn| conn.channels.values()) {
+                if let Entry::Skin(skin, _) = entry {
+                    let ended = skin.host().take_calculation_endings();
+                    all.cancelled += ended.cancelled;
+                    all.completed += ended.completed;
+                }
+            }
+            all
+        });
         let evaluating = self.conns.values().flat_map(|conn| conn.channels.values()).any(|entry| match entry {
             Entry::Skin(skin, _) => skin.host().has_pending_calculation(),
             Entry::Office(_) => false,

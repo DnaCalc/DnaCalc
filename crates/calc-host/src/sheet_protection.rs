@@ -207,6 +207,7 @@ impl HostSession {
         self.host.sheet_protection_saves.insert(sheet, Some(held));
         self.host.unlocked_ranges.retain(|(of, _)| *of != sheet);
         self.host.skin_view += 1;
+        self.set_saved(false);
         self.discard_undo_history();
         Ok(())
     }
@@ -217,6 +218,7 @@ impl HostSession {
             check_password(&held.password, password)?;
             self.host.sheet_protection_saves.insert(sheet, None);
             self.host.skin_view += 1;
+            self.set_saved(false);
         }
         Ok(())
     }
@@ -238,6 +240,7 @@ impl HostSession {
                 let password = self.host.hash_password(password);
                 self.host.book_protection = Some(Some(BookProtection { structure: true, windows: false, password }));
                 self.host.skin_view += 1;
+                self.set_saved(false);
                 Ok(())
             }
         }
@@ -249,6 +252,7 @@ impl HostSession {
             check_password(&held.password, password)?;
             self.host.book_protection = Some(None);
             self.host.skin_view += 1;
+            self.set_saved(false);
         }
         Ok(())
     }

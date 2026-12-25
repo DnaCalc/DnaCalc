@@ -22,6 +22,8 @@ mod circular_game;
 mod settles;
 #[path = "uncalculated.rs"]
 mod uncalculated;
+#[path = "kept_in_saves.rs"]
+mod kept_in_saves;
 
 #[path = "conditional.rs"]
 mod conditional;
