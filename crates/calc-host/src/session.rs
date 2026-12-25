@@ -1468,12 +1468,14 @@ impl HostSession {
         let settings_kept = checkpoint.calc_mode == self.host.options.calc_mode
             && checkpoint.enable_events == self.workbook_events_enabled();
         let forward = (addin && settings_kept).then(|| writes.take_cell_edits()).flatten().unwrap_or_default();
+        let moved = writes.moves_cells();
         let (cells_touched, targets) = writes.finish();
         let undoes = !forward.is_empty();
         let inverse = if undoes {
             inverse(&checkpoint.model, &checkpoint.way, &forward)
         } else {
-            checkpoint.deleted = shown.clone().without_shown(&self.host.engine);
+            // After cells moved, what a cell shows now can be another cell's value.
+            checkpoint.deleted = if moved { shown.clone() } else { shown.clone().without_shown(&self.host.engine) };
             Ok(Inverse::MacroCheckpoint(checkpoint))
         };
         // The add-in's step is an ordinary one, which shows again what its cells showed before the add-in ran.
@@ -2401,6 +2403,7 @@ impl HostSession {
             SkinIntent::EditAxis(edit) => self.edit(vec![CellEdit::Axis(edit)], &mut receipt),
             SkinIntent::Copy { from, to, cut } => {
                 match crate::copy::copy_edits(&self.host, from, to, cut) {
+                    Ok(edits) if edits.is_empty() && cut => Ok(()),
                     Ok(edits) => {
                         let edits = self.authored_edits(edits);
                         let coordinates = cut
@@ -3658,7 +3661,7 @@ impl HostSession {
     /// manual-range-ops). The cells of the formulas `edits` enter then; none in the other modes, where the
     /// recalculation after the edit has them.
     fn formulas_entered(&self, edits: &[CellEdit]) -> Vec<CellKey> {
-        if self.host.calc_mode() != CalcMode::Manual {
+        if self.host.calc_mode() != CalcMode::Manual || self.renames(edits) {
             return Vec::new();
         }
         let entered = edits.iter().filter_map(|edit| match edit {
@@ -3667,6 +3670,23 @@ impl HostSession {
             _ => None,
         });
         entered.collect()
+    }
+
+    /// Whether `edits`, not made yet, give a name, a table or a table's column another name, which the formulas they
+    /// write then only follow.
+    fn renames(&self, edits: &[CellEdit]) -> bool {
+        let held = self.host.model.definitions().tables();
+        edits.iter().any(|edit| match edit {
+            CellEdit::RestoreNames(_) => true,
+            CellEdit::Tables(tables) => tables.iter().any(|new| {
+                held.iter().any(|old| {
+                    old.part == new.part
+                        && old.area == new.area
+                        && (old.columns != new.columns || old.display_name != new.display_name)
+                })
+            }),
+            _ => false,
+        })
     }
 
     /// The anchors of the spills that still show over a cell with content of its own, which an edit moved there.
@@ -4006,12 +4026,14 @@ impl HostSession {
             }));
         }
         let taken = crate::history::shown_where(&self.host.engine, &self.host.model, &edits, &[]);
+        let renames = self.renames(&edits);
         let laid_out = if coordinates.is_empty() { crate::pivot::laid_out(&self.host, &edits) } else { Vec::new() };
         let earlier = (!laid_out.is_empty()).then(|| self.before_paste());
         self.commit_moves(&edits, &coordinates, None, receipt)?;
         if self.host.calc_mode() == CalcMode::Manual {
-            // Without a move, a formula in a cell that had one is another formula.
-            let moved = !coordinates.is_empty()
+            // Without a move or a new name, a formula in a cell that had one is another formula. What is renamed, a name,
+            // a table or its column, calculates nothing (Excel 16.0.20625, dc-v3ikr.57).
+            let moved = (renames || !coordinates.is_empty())
                 && self.host.engine.hold_moved(&taken, &|at| {
                     coordinates.iter().try_fold(at, |at, change| change.cell(at))
                 });

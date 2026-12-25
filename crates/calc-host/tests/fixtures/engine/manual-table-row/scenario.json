@@ -1,0 +1,62 @@
+{
+  "case": "manual-table-row",
+  "description": "What a new table row and a renamed table column show under manual calculation",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "table-column-formula",
+      "Stock",
+      "Total",
+      "COUNTA([@[Qty]:[Price]])"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "insert-rows",
+      "S",
+      3,
+      1
+    ],
+    [
+      "set",
+      "S!F2",
+      9
+    ],
+    [
+      "formula",
+      "S!F1",
+      "Net"
+    ],
+    [
+      "calculate"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A2": "=SUM(Stock[Price])",
+          "E1": "Qty",
+          "F1": "Price",
+          "G1": "Total",
+          "E2": 1,
+          "E3": 2,
+          "E4": 3,
+          "F2": 4
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

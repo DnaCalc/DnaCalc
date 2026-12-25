@@ -21,7 +21,7 @@ Excel readings").
 | File | What |
 |---|---|
 | `scenario.json` | authored: the workbook spec Excel built the workbook from, the steps, compare options |
-| `book.xlsx` | the workbook as Excel built and saved it; both sides open this file |
+| `book.xlsx` | the workbook as Excel built and saved it; both sides open this file; where it is not kept, `excel.json` states no `book_sha256` and DNA Calc makes the workbook from `scenario.json` |
 | `excel.json` | Excel's reading after open (state 0) and after each step |
 
 ### `scenario.json`
@@ -52,7 +52,7 @@ Excel readings").
 ```
 
 The `workbook` member is read by the Excel job only (it is how `book.xlsx` was made); DNA Calc
-opens `book.xlsx`. In `cells` a JSON number is a number constant (the exact double), a string
+opens `book.xlsx` where it is kept. In `cells` a JSON number is a number constant (the exact double), a string
 starting with `=` a formula (entered as `Formula2`), any other string a text constant, a boolean
 a logical, `{"e": "#N/A"}` an error constant and `{"bits": "<16 hex>"}` a number by its bits.
 `fill` enters one formula over a range the way Excel fills it (relative references adjusted from

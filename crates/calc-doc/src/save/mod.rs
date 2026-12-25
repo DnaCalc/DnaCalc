@@ -54,6 +54,10 @@ mod sheet;
 pub(crate) mod sheets;
 mod strings;
 pub(crate) use sheet::text_sources;
+/// Whether Excel's file gives a cell the error `code` as value metadata.
+pub(crate) fn rich_error(code: calc_doc_model::value::WorksheetErrorCode) -> bool {
+    array_metadata::rich_error_type(code).is_some()
+}
 pub(crate) use strings::decorated_indices;
 pub(crate) mod structural;
 mod styles;
@@ -660,8 +664,8 @@ pub enum SaveRefusal {
         /// Reason the formula cannot be converted to file form.
         error: crate::FileFormError,
     },
-    /// The revision sets an error constant (in a cell of the worksheet part `part`) that Excel
-    /// does not hold in a cell ([`crate::EditError::ErrorConstant`]).
+    /// The revision sets an error constant (in a cell of the worksheet part `part`) that a file
+    /// can't hold ([`crate::EditError::ErrorConstant`]).
     ErrorConstant {
         /// Worksheet part containing the error constant.
         part: String,
@@ -793,7 +797,7 @@ impl fmt::Display for SaveRefusal {
                 code,
             } => write!(
                 f,
-                "{part}: the error {code:?} set at row {row} column {column} is not a constant Excel holds in a cell"
+                "{part}: the error {code:?} set at row {row} column {column} is not a constant a file can hold"
             ),
             Self::StructuralNotMoved { part, what } => write!(
                 f,

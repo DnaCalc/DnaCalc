@@ -1,0 +1,48 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "reopened-data-table-row-inserted-under-manual-calculation",
+  "description": "an opened data table keeps its results when a row above it is inserted under manual calculation",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "data-table",
+      "S!C2:D4",
+      null,
+      "S!A1"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "insert-rows",
+      "S",
+      1,
+      1
+    ],
+    [
+      "formula",
+      "S!G1",
+      "=D4+1"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": 1,
+          "B1": 5,
+          "D2": "=A1+B1",
+          "C3": 10,
+          "C4": 20
+        }
+      }
+    ]
+  },
+  "fuzz": {
+    "property": "reopened"
+  }
+}
