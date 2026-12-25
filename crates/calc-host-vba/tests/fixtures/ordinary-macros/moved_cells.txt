@@ -1,0 +1,283 @@
+# q4_DeleteWithRules | inside 0 ; B5 =B5>$E$6 C5 =C5>$E$6 B6 =B6>$E$6 C6 =C6>$E$6 B7 =B7>$E$6 C7 =C7>$E$6 format B5:C7 =B5>$E$6  | above 0 ; B3 =B3>$E$6 C3 =C3>$E$6 B4 =B4>$E$6 C4 =C4>$E$6 B5 =B5>$E$6 C5 =C5>$E$6 B6 =B6>$E$6 C6 =C6>$E$6 format B3:C6 =B3>$E$6  | partly 0 ; B3 =B3>$E$6 B4 =B4>$E$6 B5 =B5>$E$6 C5 =C5>$E$6 B6 =B6>$E$6 C6 =C6>$E$6 C7 =C7>$E$6 C8 =C8>$E$6 format B3:B6,C5:C8 =B3>$E$6  | source 0 ; B5 =B5>$E$5 C5 =C5>$E$5 B6 =B6>$E$5 C6 =C6>$E$5 B7 =B7>$E$5 C7 =C7>$E$5 B8 =B8>$E$5 C8 =C8>$E$5 format B5:C8 =B5>$E$5  | 
+' Excel names the moved area last: C5:C8,B3:B6.
+r = DeleteWithRules()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function DeleteWithRules() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    Dim way
+    On Error Resume Next
+    For Each way In Array("inside", "above", "partly", "source")
+        ws.Cells.Clear: ws.Cells.Validation.Delete
+        ws.Range("B5:C8").Validation.Add xlValidateCustom, , , "=B5>$E$6"
+        ws.Range("B5:C8").FormatConditions.Add xlExpression, , "=B5>$E$6"
+        Select Case way
+            Case "inside": ws.Range("B6:C6").Delete xlShiftUp
+            Case "above": ws.Range("A2:C3").Delete xlShiftUp
+            Case "partly": ws.Range("B2:B3").Delete xlShiftUp
+            Case "source": ws.Range("E2").Delete xlShiftUp
+        End Select
+        DeleteWithRules = DeleteWithRules & way & " " & Said() & Rules() & " | "
+    Next
+End Function
+Private Function Rules() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    Dim c As Range, i As Long
+    On Error Resume Next
+    For Each c In ws.Range("B2:C8").Cells
+        i = 0: i = c.Validation.Type
+        If i <> 0 Then
+            c.Select
+            Rules = Rules & c.Address(False, False) & " " & c.Validation.Formula1 & " "
+        End If
+        Err.Clear
+    Next
+    For i = 1 To ws.Cells.FormatConditions.Count
+        ws.Cells.FormatConditions(i).AppliesTo.Cells(1).Select
+        Rules = Rules & "format " & ws.Cells.FormatConditions(i).AppliesTo.Address(False, False) & " " & ws.Cells.FormatConditions(i).Formula1 & " "
+    Next
+End Function
+Private Function Unused()
+Dim r
+# q4_DeleteUnderMerged | above whole 0 ; $B$4:$C$5$B$6 m, | above part 1004 Delete method of Range class failed; $B$4$B$6:$C$7 ,m | holding it 0 ; $B$4$B$6 , | beside 0 ; $B$4$B$6:$C$7 ,m | 
+r = DeleteUnderMerged()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function DeleteUnderMerged() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    Dim way
+    On Error Resume Next
+    For Each way In Array("above whole", "above part", "holding it", "beside")
+        ws.Cells.UnMerge: ws.Cells.Clear
+        ws.Range("B6:C7").Merge: ws.Range("B6").Value = "m"
+        Select Case way
+            Case "above whole": ws.Range("B2:C3").Delete xlShiftUp
+            Case "above part": ws.Range("B2").Delete xlShiftUp
+            Case "holding it": ws.Range("B5:C9").Delete xlShiftUp
+            Case "beside": ws.Range("E2").Delete xlShiftUp
+        End Select
+        DeleteUnderMerged = DeleteUnderMerged & way & " " & Said() & ws.Range("B4").MergeArea.Address & ws.Range("B6").MergeArea.Address & " " & ws.Range("B4").Value & "," & ws.Range("B6").Value & " | "
+    Next
+End Function
+Private Function Unused()
+Dim r
+# q4_Fractions | 1.1 B2 A1 1:1 B3 1004 Application-defined or object-defined error; 1.5 C2 A2 2:2 B4 0 ; 2.5 C2 A2 2:2 B4 0 ; 3.5 B3 A4 4:4 B6 0 ; 2.5 C2 A2 2:2 B4 0 ; 
+r = Fractions()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function Fractions() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    Dim v
+    On Error Resume Next
+    For Each v In Array(0.4, 0.5, 1.1, 1.5, 2.5, 3.5, "2.5")
+        Fractions = Fractions & v & " " & ws.Range("B2:D9")(v).Address(False, False) & " " & ws.Cells(v, 1).Address(False, False) & " " & _
+            ws.Rows(v).Address(False, False) & " " & ws.Range("B2").Offset(v, 0).Address(False, False) & " " & Said()
+    Next
+End Function
+Private Function Unused()
+Dim r
+# q4_ColorText | [255] 0 ; 255 0 ; 255 0 ; 255 | [ 255 ] 0 ; 255 0 ; 255 0 ; 255 | [255.0] 0 ; 255 0 ; 255 0 ; 255 | [&HFF] 0 ; 255 0 ; 255 0 ; 255 | [red] 13 Type mismatch; 0 13 Type mismatch; 0 13 Type mismatch; 255 | [] 13 Type mismatch; 0 13 Type mismatch; 0 13 Type mismatch; 255 | [16777216] 0 ; 0 0 ; 0 0 ; 0 | index 0 ; 6
+r = ColorText()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function ColorText() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    Dim t
+    On Error Resume Next
+    For Each t In Array("255", " 255 ", "255.0", "&HFF", "red", "", "16777216")
+        ws.Range("A1").Interior.Color = 0: ws.Range("A1").Font.Color = 0
+        ws.Range("A1").Interior.Color = t: ColorText = ColorText & "[" & t & "] " & Said() & ws.Range("A1").Interior.Color & " "
+        ws.Range("A1").Font.Color = t: ColorText = ColorText & Said() & ws.Range("A1").Font.Color & " "
+        ws.Range("A1").Borders(xlEdgeTop).Color = t: ColorText = ColorText & Said() & ws.Range("A1").Borders(xlEdgeTop).Color & " | "
+    Next
+    ws.Range("A1").Interior.ColorIndex = "6": ColorText = ColorText & "index " & Said() & ws.Range("A1").Interior.ColorIndex
+End Function
+Private Function Unused()
+Dim r
+# q4_CopyDown | 8,,8, 0 ; 1004 You can't paste this here because the Copy area and paste area aren't the same size.  Select just one cell in the paste area or an area that's the same size, and try pasting again.; 
+r = CopyDown()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function CopyDown() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    On Error Resume Next
+    ws.Range("A2").Value = 8: ws.Range("D4").Value = 1: ws.Range("E3").Value = 1
+    ws.Range(ws.Range("A2"), ws.Range("A2").End(xlDown)).Copy ws.Range("D2")
+    ws.Range(ws.Range("A2"), ws.Range("A2").End(xlDown)).Copy
+    ws.Range("E2").PasteSpecial xlPasteValues
+    CopyDown = ws.Range("D2").Value & "," & ws.Range("D4").Value & "," & ws.Range("E2").Value & "," & ws.Range("E3").Value & " " & Said()
+    ws.Columns(1).Copy ws.Range("F2"): CopyDown = CopyDown & Said() & ws.Range("F3").Value
+End Function
+Private Function Unused()
+Dim r
+# q4_AutoFilterHeader | 0 ; True $B$2:$C$2 0 ; 
+r = AutoFilterHeader()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function AutoFilterHeader() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    On Error Resume Next
+    ws.Range("B2").Value = "a": ws.Range("C2").Value = "b"
+    ws.Range("B2:C2").AutoFilter
+    AutoFilterHeader = Said() & ws.AutoFilterMode & " " & ws.AutoFilter.Range.Address & " " & Said()
+End Function
+Private Function Unused()
+Dim r
+# q4_RunWithArguments | 0 ; 1004 Cannot run the macro 'Takes 1, 2'. The macro may not be available in this workbook or all macros may be disabled.; 0 ; Integer 1 / Integer 2; Integer 1 / Integer 2; 
+r = RunWithArguments()
+Body = r
+End Function
+Private Sub Hidden()
+    Trail = Trail & "private sub ran; "
+End Sub
+Public Sub Takes(ByVal first As Variant, ByVal second As Variant)
+    Trail = Trail & TypeName(first) & " " & first & " / " & TypeName(second) & " " & second & "; "
+End Sub
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function RunWithArguments() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    On Error Resume Next
+    Trail = ""
+    Application.Run "'Takes 1, 2'": RunWithArguments = Said()
+    Application.Run "Takes 1, 2": RunWithArguments = RunWithArguments & Said()
+    Application.Run "'" & ThisWorkbook.name & "'!'Takes 1, 2'": RunWithArguments = RunWithArguments & Said() & Trail
+End Function
+Private Function Unused()
+Dim r
+# q4_RunPrivate | 0 ; 0 ; 0 ; private sub ran; private sub ran; private sub ran; 
+r = RunPrivate()
+Body = r
+End Function
+Private Sub Hidden()
+    Trail = Trail & "private sub ran; "
+End Sub
+Public Sub Takes(ByVal first As Variant, ByVal second As Variant)
+    Trail = Trail & TypeName(first) & " " & first & " / " & TypeName(second) & " " & second & "; "
+End Sub
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function RunPrivate() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    On Error Resume Next
+    Trail = ""
+    Application.Run "Hidden": RunPrivate = Said()
+    Application.Run "Module1.Hidden": RunPrivate = RunPrivate & Said()
+    Application.Run "'" & ThisWorkbook.name & "'!Hidden": RunPrivate = RunPrivate & Said() & Trail
+End Function
+Private Function Unused()
+Dim r
+# q4_RangeErrors | bare 1004 Method 'Range' of object '_Global' failed; early 1004 Method 'Range' of object '_Worksheet' failed; late 1004 Application-defined or object-defined error; application 1004 Method 'Range' of object '_Application' failed; other sheet 1004 Method 'Range' of object '_Worksheet' failed; union 1004 Method 'Range' of object '_Worksheet' failed; 
+r = RangeErrors()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function RangeErrors() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    Dim o As Object, r As Object
+    On Error Resume Next
+    Set r = Range("NoSuchName"): RangeErrors = "bare " & Said()
+    Set r = ws.Range("NoSuchName"): RangeErrors = RangeErrors & "early " & Said()
+    Set o = ws: Set r = o.Range("NoSuchName"): RangeErrors = RangeErrors & "late " & Said()
+    Set r = Application.Range("NoSuchName"): RangeErrors = RangeErrors & "application " & Said()
+    wb.Worksheets.Add: wb.Worksheets(1).Name = "Other"
+    wb.Names.Add "There", "=Other!$A$1"
+    Set r = ws.Range("There"): RangeErrors = RangeErrors & "other sheet " & Said()
+    Set r = ws.Range("A1,There"): RangeErrors = RangeErrors & "union " & Said()
+End Function
+Private Function Unused()
+Dim r
+# q4_RangeText | $E$8:$L$8,$E$10:$L$10,$AE$65:$AG$65,$U$32,$AE$65,$AA$67 0 ; $A$1,$B$2 1004 Application-defined or object-defined error; 
+r = RangeText()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function RangeText() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    On Error Resume Next
+    ws.Activate
+    wb.Names.Add "Spot", "=" & ws.Name & "!$U$32"
+    RangeText = ws.Range("E8:L8,E10:L10,AE65:AG65,Spot,ae65, AA67").Address & " " & Said()
+    RangeText = RangeText & ws.Range("AC7" & ChrW(&HFF1A) & "AE26").Address & " " & Said()
+    RangeText = RangeText & ws.Range("A1 , B2").Address & " " & Said()
+    RangeText = RangeText & ws.Range("A1;B2").Address & " " & Said()
+End Function
+Private Function Unused()
+Dim r
+# q4_BuiltInNames | $A$1:$B$2,$D$4 0 ; Data!Print_Area 0 ; Data!Print_Area 0 ; Data!Print_Area 0 ; Data!Print_Area =Data!$A$1:$B$2,Data!$D$4 True, 
+r = BuiltInNames()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function BuiltInNames() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    Dim n As Name
+    On Error Resume Next
+    ws.Activate
+    ws.PageSetup.PrintArea = "$A$1:$B$2,$D$4"
+    BuiltInNames = Range("Print_Area").Address & " " & Said() & ws.Names("Print_Area").Name & " " & Said()
+    BuiltInNames = BuiltInNames & wb.Names("Print_Area").Name & " " & Said() & wb.Names(ws.Name & "!Print_Area").Name & " " & Said()
+    ws.Range("A1:A3").Value = 1: ws.Range("A1").Value = "h": ws.Range("H1").Value = "h": ws.Range("H2").Value = ">0"
+    For Each n In wb.Names
+        BuiltInNames = BuiltInNames & n.Name & " " & n.RefersTo & " " & n.Visible & ", "
+    Next
+End Function
+Private Function Unused()
+Dim r
+# q4_ActionText | 0 ; Takes | 0 ; 'Takes 1, 2' | 0 ; 'Takes 1, "x"' | 0 ; NoSuchMacro | 
+r = ActionText()
+Body = r
+End Function
+Private Function Said() As String
+ Said = Err.Number & " " & Err.Description & "; "
+ Err.Clear
+End Function
+Private Function ActionText() As String
+Dim ws As Worksheet, wb As Workbook: Set ws = Worksheets(1): Set wb = ActiveWorkbook
+    Dim s As Shape, t
+    On Error Resume Next
+    Set s = ws.Shapes.AddShape(1, 10, 10, 50, 20)
+    For Each t In Array("Takes", "'Takes 1, 2'", "'Takes 1, ""x""'", "NoSuchMacro")
+        s.OnAction = "": s.OnAction = t
+        ActionText = ActionText & Said() & s.OnAction & " | "
+    Next
+End Function
+Private Function Unused()
+Dim r

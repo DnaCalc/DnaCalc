@@ -242,10 +242,10 @@ pub(super) fn parse_font_patch(call: &Call<'_>) -> Result<FormatPatch, AutoError
         }
         "Color" => {
             let rgb = integral_format_arg(call)?;
-            if !(0..=0x00FF_FFFF).contains(&rgb) {
+            if rgb < 0 {
                 return Err(format_error());
             }
-            patch.font_color = Some(format!("{:06X}", reverse_rgb(rgb as u32)));
+            patch.font_color = Some(format!("{:06X}", reverse_rgb(rgb as u32 & 0x00FF_FFFF)));
         }
         "ColorIndex" => match integral_format_arg(call)? {
             AUTOMATIC_COLOR => patch.font_color = Some(String::new()),

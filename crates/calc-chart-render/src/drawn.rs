@@ -184,7 +184,7 @@ pub fn drawn(shape: &Shape, theme: &[String], lines: &[i64]) -> Option<DrawnShap
                 part.flip_vertical = !part.flip_vertical;
                 part.rotation = -part.rotation;
             }
-            children.push(DrawnChild { rel, shape: part });
+            children.push(DrawnChild { rel, shape: part, runs: child.macro_name.is_some().then_some(child.id) });
         }
     }
     let connector = shape.kind == ShapeKind::Connector;
