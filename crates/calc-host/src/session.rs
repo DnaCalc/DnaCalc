@@ -662,6 +662,12 @@ impl HostSession {
         self.set_saved(false);
     }
 
+    /// Sets the custom XML items. The next save writes them; Undo does not take them back.
+    pub fn set_custom_xml_parts(&mut self, parts: Vec<calc_doc::CustomXmlPart>) {
+        self.host.custom_xml_parts = Some(Arc::new(parts));
+        self.set_saved(false);
+    }
+
     /// Sets the worksheet view's mode (Normal, Page Layout, Page Break Preview).
     pub fn set_sheet_view_mode(&mut self, sheet: SheetId, mode: calc_doc::SheetViewMode) -> Result<(), IntentError> {
         self.host.sheet_view(sheet).ok_or(IntentError::UnknownSheet(sheet))?;

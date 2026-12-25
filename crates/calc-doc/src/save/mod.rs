@@ -32,6 +32,7 @@ pub use conditional::{
 };
 pub use validation::copied_validation_source;
 mod diff;
+mod custom_xml_parts;
 mod document_properties;
 pub(crate) mod file_form;
 mod filter;
@@ -385,6 +386,8 @@ pub struct SavePolicy {
     pub drop_macros: bool,
     /// The document properties to write; `None` leaves the file's own.
     pub properties: Option<Arc<crate::DocumentProperties>>,
+    /// The custom XML items to write; `None` leaves the file's own.
+    pub custom_xml_parts: Option<Arc<Vec<crate::CustomXmlPart>>>,
 }
 
 impl Default for SavePolicy {
@@ -396,6 +399,7 @@ impl Default for SavePolicy {
             max_package_bytes: u64::from(u32::MAX),
             drop_macros: false,
             properties: None,
+            custom_xml_parts: None,
         }
     }
 }
@@ -1510,6 +1514,9 @@ pub fn prepare_save(
             detail: error.to_string(),
         })?;
         document_properties::write(converted, &held, properties, &mut changes)?;
+    }
+    if let Some(items) = &policy.custom_xml_parts {
+        custom_xml_parts::write(converted, workbook_part_named(converted)?, items, &mut changes)?;
     }
     if policy.format != SaveFormat::Xlsb
         && let Some(relocation) = &policy.relocation

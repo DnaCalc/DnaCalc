@@ -69,6 +69,8 @@ pub(crate) struct AppState {
     pub asked_splits: RefCell<BTreeMap<(u64, u32, calc_value::SheetId), (u32, u32)>>,
     /// `Application.FileDialog`, by its type.
     pub file_dialogs: RefCell<BTreeMap<i32, crate::automation::small_objects::PickerState>>,
+    /// The custom XML items a program has opened as trees, by workbook and item ID.
+    pub custom_xml: RefCell<BTreeMap<(u64, String), crate::automation::custom_xml::OpenItem>>,
     /// The shape or Forms control a program selected (`Shape.Select`), with its workbook and sheet, until cells are selected.
     pub selected_drawing: RefCell<Option<(u64, calc_value::SheetId, calc_object_model::ObjectRef)>>,
     /// `Range.ID`, which Excel does not save.
@@ -115,6 +117,7 @@ impl Default for AppState {
             sorts: RefCell::default(),
             asked_splits: RefCell::default(),
             file_dialogs: RefCell::default(),
+            custom_xml: RefCell::default(),
             range_ids: RefCell::default(),
             selected_drawing: RefCell::default(),
             reference_style: Cell::new(ReferenceStyle::A1),

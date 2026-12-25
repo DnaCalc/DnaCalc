@@ -254,6 +254,7 @@ pub fn prepare_save_with_cache_policy(
 pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> SavePolicy {
     let policy = &SavePolicy {
         properties: policy.properties.clone().or_else(|| host.document_properties.clone()),
+        custom_xml_parts: policy.custom_xml_parts.clone().or_else(|| host.custom_xml_parts.clone()),
         ..policy.clone()
     };
     if host.overrides().borrow().is_empty()

@@ -382,14 +382,27 @@ rows); `a:rPr lang` is `en-US` where the recorded machine wrote `en-ZA`.
 `calc_host::automation::ownership` answers `Application`, `Creator` and `Parent` for every Excel and Office class that has
 a member of its own in the workbook profile and had none of these. It registers last, so a class that a later change
 starts to model gets them without a line of its own; a new kind of object needs its place in `report_parent` or
-`owned_parent`, and refuses until it has one. A collection belongs to the object whose property gave it, a member of a
-collection to the collection's owner. `Parent` of a `Series`, of a conditional format rule and of a drawn object's font
-is refused, because no document settles it. None of these answers has been compared with Excel yet.
+`owned_parent`, and refuses until it has one.
 
-`Shape.ConnectorFormat` is still described with Office's interface ({000C0313-0000-0000-C000-000000000046}). Excel's
-library has its own, {0002443E-0000-0000-C000-000000000046}, with other DISPIDs (`BeginConnect` 1750, `Type` 108), as the
-interop assembly shows, so a client bound early to Excel's asks for one we do not answer. To repair it on Windows:
-move the name from `office.interfaces.txt` to `excel.interfaces.txt` and regenerate both JSON files.
+Excel 16.0 build 20625 answered for 317 objects on 25 Dec 2026 (dc-3zb90). `Creator` is always 1480803660 and `Application`
+always Excel's. `Parent` has no single rule: most members of a collection belong to the collection's owner, but `SortField`,
+`TableStyle`, `IconSet`, `Error` and `CustomXMLPart` belong to the collection, a `Series` to its `ChartGroup`, a `DataLabel`
+to its `Point`, and a cell's `Hyperlinks` to the worksheet. So ask Excel for each new kind of object. Two differences are
+known: Excel gives the object that something was reached from, so a conditional format rule asked from one cell gives that
+cell (here, the cells the rule applies to), and the font of `Characters` or `DisplayFormat` gives that object (here, the
+range). `Parent` of `Series` and `DataLabel` is refused until `ChartGroup` and `Point` exist.
+
+`Shape.ConnectorFormat` is Excel's own interface since 25 Dec 2026 ({0002443E-0000-0000-C000-000000000046}, `BeginConnect`
+1750). Before that the descriptor had only Office's of the same name, which has other DISPIDs.
+
+## 10c. Custom XML parts (dc-3zb90)
+
+`calc_host::automation::custom_xml` answers `Workbook.CustomXMLParts`: the parts, their nodes and their prefixes. A part is
+known by its ID (`itemProps`), a node by its number in the part's `calc_xml::XmlTree`. A change is written at once to
+`HostState::custom_xml_parts`, marks the workbook unsaved and is not undone by Undo; the save writes only the parts that
+differ (`calc_doc::save::custom_xml_parts`). DNA Calc's own items (`urn:dnacalc:`) are not listed. Refused: schemas and
+validation (`SchemaCollection`, `Errors`), `Load` from a file, `Add` without XML, changing the three built-in parts, and the
+events. The choices no document settles are at the top of the module and wait for Excel.
 
 ## 11. Open items
 

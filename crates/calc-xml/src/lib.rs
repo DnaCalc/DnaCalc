@@ -3,9 +3,11 @@
 //! (`tools/xtask/architecture.json`), so neither can take these from the other (dc-251t0).
 
 mod ribbon;
+mod tree;
 mod xml;
 
 pub use ribbon::{RibbonDocument, RibbonElement, RibbonKind};
+pub use tree::{DOCUMENT, XmlNode, XmlNodeKind, XmlTree, is_xml_name};
 pub use xml::{
     XmlAttribute, XmlElement, XmlError, XmlEvent, XmlLimits, XmlName, XmlPart, XmlReader, XmlStr,
 };

@@ -1,0 +1,70 @@
+# x_add | 4/<note>hi</note>/False
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<note>hi</note>"): r = ActiveWorkbook.CustomXMLParts.Count & "/" & p.DocumentElement.XML & "/" & p.BuiltIn
+# x_by_id | True/True
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<note>hi</note>"): r = (ActiveWorkbook.CustomXMLParts.SelectByID(p.Id) Is p) & "/" & (ActiveWorkbook.CustomXMLParts.SelectByID("{00000000-0000-0000-0000-000000000000}") Is Nothing)
+# x_declared | hi
+Dim p As CustomXMLPart: Set p = ActiveWorkbook.CustomXMLParts.Add("<?xml version=""1.0"" encoding=""utf-16""?><note>hi</note>"): r = p.DocumentElement.Text
+# x_broken | True/3
+On Error Resume Next: ActiveWorkbook.CustomXMLParts.Add "<note>hi": r = (Err.Number <> 0) & "/" & ActiveWorkbook.CustomXMLParts.Count
+# x_namespace | 2/0/urn:a/two
+ActiveWorkbook.CustomXMLParts.Add "<a xmlns=""urn:a""><b>two</b></a>": ActiveWorkbook.CustomXMLParts.Add "<a xmlns=""urn:a""/>"
+Dim f: Set f = ActiveWorkbook.CustomXMLParts.SelectByNamespace("urn:a"): r = f.Count & "/" & ActiveWorkbook.CustomXMLParts.SelectByNamespace("urn:none").Count & "/" & f(1).NamespaceURI & "/" & f.Item(1).DocumentElement.Text
+# x_item_namespace | urn:a
+ActiveWorkbook.CustomXMLParts.Add "<a xmlns=""urn:a""/>": r = ActiveWorkbook.CustomXMLParts("urn:a").NamespaceURI
+# x_each | 3 built in, 1 other
+Dim p As CustomXMLPart, a, b: ActiveWorkbook.CustomXMLParts.Add "<x/>"
+For Each p In ActiveWorkbook.CustomXMLParts: If p.BuiltIn Then a = a + 1 Else b = b + 1
+Next: r = a & " built in, " & b & " other"
+# x_core | Ann
+ActiveWorkbook.BuiltinDocumentProperties("Author").Value = "Ann": Dim p: Set p = ActiveWorkbook.CustomXMLParts("http://schemas.openxmlformats.org/package/2006/metadata/core-properties"): p.NamespaceManager.AddNamespace "dc", "http://purl.org/dc/elements/1.1/": r = p.SelectSingleNode("//dc:creator").Text
+# x_xpath | 2/pear/True
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<list><item id='1'>apple</item><item id='2'>pear</item></list>"): r = p.SelectNodes("/list/item").Count & "/" & p.SelectSingleNode("/list/item[@id='2']").Text & "/" & (p.SelectSingleNode("/list/none") Is Nothing)
+# x_xpath_from | b/2
+Dim p, n: Set p = ActiveWorkbook.CustomXMLParts.Add("<r><s><t>a</t></s><s><t>b</t></s></r>"): Set n = p.SelectNodes("/r/s")(2): r = n.SelectSingleNode("t").Text & "/" & n.SelectNodes("//t").Count
+# x_prefix | v/v/ns0/urn:a
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<a xmlns=""urn:a""><b>v</b></a>"): r = p.SelectSingleNode("/ns0:a/ns0:b").Text: p.NamespaceManager.AddNamespace "q", "urn:a": r = r & "/" & p.SelectSingleNode("//q:b").Text & "/" & p.NamespaceManager.LookupPrefix("urn:a") & "/" & p.NamespaceManager.LookupNamespace("q")
+# x_path | /ns0:a[1]/ns0:b[2] /ns0:a[1]/ns0:b[2]/@k /ns0:a[1]/ns0:b[2]/text()[1]
+Dim p, n: Set p = ActiveWorkbook.CustomXMLParts.Add("<a xmlns=""urn:a""><b/><b k=""1"">v</b></a>"): Set n = p.SelectNodes("//ns0:b")(2): r = n.XPath & " " & n.Attributes(1).XPath & " " & n.FirstChild.XPath
+# x_path_back | True
+Dim p, n: Set p = ActiveWorkbook.CustomXMLParts.Add("<a xmlns=""urn:a""><b/><b k=""1"">v</b></a>"): Set n = p.SelectSingleNode("//@k"): r = p.SelectSingleNode(n.XPath) Is n
+# x_bad_path | True
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<a/>"): On Error Resume Next: p.SelectNodes "//[": r = Err.Number <> 0
+# x_text_put | <a><b>1 &lt; 2</b></a>/1 < 2
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<a><b>old</b></a>"): p.SelectSingleNode("/a/b").Text = "1 < 2": r = p.DocumentElement.XML & "/" & p.SelectSingleNode("/a/b").Text
+# x_attribute_put | <a k="2"/>
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<a k='1'/>"): p.SelectSingleNode("/a/@k").NodeValue = "2": r = p.DocumentElement.XML
+# x_append | <a><b k="1">v</b></a>
+Dim p, n: Set p = ActiveWorkbook.CustomXMLParts.Add("<a/>"): p.DocumentElement.AppendChildNode "b", "", msoCustomXMLNodeElement, "v": p.DocumentElement.LastChild.AppendChildNode "k", "", msoCustomXMLNodeAttribute, "1": r = p.DocumentElement.XML
+# x_add_node | <a><c/><b/></a>
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<a><b/></a>"): p.AddNode p.DocumentElement, "c", "", p.DocumentElement.FirstChild: r = p.DocumentElement.XML
+# x_subtrees | <a><y/><x><z>1</z></x></a>
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<a/>"): p.DocumentElement.AppendChildSubtree "<x><z>1</z></x>": p.DocumentElement.InsertSubtreeBefore "<y/>", p.DocumentElement.FirstChild: r = p.DocumentElement.XML
+# x_replace | <a><n>2</n><m/></a>
+Dim p, d: Set p = ActiveWorkbook.CustomXMLParts.Add("<a><b/><c/></a>"): Set d = p.DocumentElement: d.ReplaceChildNode d.FirstChild, "n", "", msoCustomXMLNodeElement, "2": d.ReplaceChildSubtree "<m/>", d.LastChild: r = d.XML
+# x_insert_node | <a><c/><b/></a>
+Dim p, d: Set p = ActiveWorkbook.CustomXMLParts.Add("<a><b/></a>"): Set d = p.DocumentElement: d.InsertNodeBefore "c", "", msoCustomXMLNodeElement, "", d.FirstChild: r = d.XML
+# x_remove | <a><c/></a>/<a/>
+Dim p, d: Set p = ActiveWorkbook.CustomXMLParts.Add("<a><b/><c/></a>"): Set d = p.DocumentElement: d.FirstChild.Delete: r = d.XML: d.RemoveChild d.FirstChild: r = r & "/" & d.XML
+# x_removed_path | True
+Dim p, n: Set p = ActiveWorkbook.CustomXMLParts.Add("<a><b/></a>"): Set n = p.DocumentElement.FirstChild: n.Delete: On Error Resume Next: r = n.XPath: r = Err.Number <> 0
+# x_walk | b/c/c/b/a/True/a
+Dim p, d: Set p = ActiveWorkbook.CustomXMLParts.Add("<a><b/><c/></a>"): Set d = p.DocumentElement
+r = d.FirstChild.BaseName & "/" & d.LastChild.BaseName & "/" & d.FirstChild.NextSibling.BaseName & "/" & d.LastChild.PreviousSibling.BaseName & "/" & d.FirstChild.ParentNode.BaseName & "/" & (d.ParentNode Is Nothing) & "/" & d.FirstChild.OwnerPart.DocumentElement.BaseName
+# x_types | 1/2/3/8
+Dim p, d: Set p = ActiveWorkbook.CustomXMLParts.Add("<a k=""1"">t<!--c--></a>"): Set d = p.DocumentElement: r = d.NodeType & "/" & d.Attributes(1).NodeType & "/" & d.FirstChild.NodeType & "/" & d.LastChild.NodeType
+# x_load | True/<z/>/False/<z/>
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<a/>"): r = p.LoadXML("<z/>") & "/" & p.DocumentElement.XML & "/" & p.LoadXML("<z") & "/" & p.DocumentElement.XML
+# x_delete | 3/True
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<a/>"): p.Delete: r = ActiveWorkbook.CustomXMLParts.Count: On Error Resume Next: Dim t: t = p.XML: r = r & "/" & (Err.Number <> 0)
+# x_delete_core | True
+On Error Resume Next: ActiveWorkbook.CustomXMLParts(1).Delete: r = Err.Number <> 0
+# x_owner | Workbook/CustomXMLParts/CustomXMLPart/CustomXMLPart/Workbook
+Dim p, w: Set p = ActiveWorkbook.CustomXMLParts.Add("<a/>"): r = TypeName(ActiveWorkbook.CustomXMLParts.Parent) & "/" & TypeName(p.Parent) & "/" & TypeName(p.DocumentElement.Parent) & "/" & TypeName(p.NamespaceManager.Parent) & "/" & TypeName(p.DocumentElement.OwnerDocument)
+# x_two_books | 4/3
+Dim w: Set w = Workbooks.Add: ThisWorkbook.CustomXMLParts.Add "<a/>": r = ThisWorkbook.CustomXMLParts.Count & "/" & w.CustomXMLParts.Count: w.Close False
+# x_unsaved | False
+ActiveWorkbook.Saved = True: ActiveWorkbook.CustomXMLParts.Add "<a/>": r = ActiveWorkbook.Saved
+# x_kept_state | 7
+Dim p: Set p = ActiveWorkbook.CustomXMLParts.Add("<settings xmlns=""urn:my-addin""><rate>5</rate></settings>"): With ActiveWorkbook.CustomXMLParts.SelectByNamespace("urn:my-addin")(1): .NamespaceManager.AddNamespace "s", "urn:my-addin": .SelectSingleNode("/s:settings/s:rate").Text = "7": End With: r = p.SelectSingleNode("//s:rate").Text
+# x_owner_nodes | CustomXMLNodes/CustomXMLNode/a
+Dim c: Set c = ActiveWorkbook.CustomXMLParts.Add("<a><b/></a>").DocumentElement.ChildNodes: r = TypeName(c(1).Parent) & "/" & TypeName(c.Parent) & "/" & c.Parent.BaseName

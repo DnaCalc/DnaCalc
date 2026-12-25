@@ -305,6 +305,8 @@ pub struct HostState {
     pub(crate) display_objects: Option<calc_doc::DisplayObjects>,
     /// The document properties set since opening.
     pub(crate) document_properties: Option<std::sync::Arc<calc_doc::DocumentProperties>>,
+    /// The custom XML items since a macro first changed one; `None` while they are the file's.
+    pub(crate) custom_xml_parts: Option<std::sync::Arc<Vec<calc_doc::CustomXmlPart>>>,
     /// The workbook's VBA project as edited since the file was opened (a module an edit in the
     /// debugger changed, dc-lgrtp), as the `vbaProject.bin` blob CalcVBA wrote: the project
     /// [`HostState::vba_project`] reads and the save writes. It is kept apart from the authored
@@ -836,6 +838,7 @@ impl HostState {
             editor: crate::Editor::Person,
             display_objects: None,
             document_properties: None,
+            custom_xml_parts: None,
             vba_project: None,
             active_x: Default::default(),
         };
@@ -868,6 +871,7 @@ impl HostState {
         host.book_protection = self.book_protection.clone();
         host.display_objects = self.display_objects;
         host.document_properties = self.document_properties.clone();
+        host.custom_xml_parts = self.custom_xml_parts.clone();
         host.vba_project = self.vba_project.clone();
         host.active_x = self.active_x.clone();
         host
@@ -1943,6 +1947,11 @@ impl HostState {
     /// The document properties: those set since opening, else the file's.
     pub fn document_properties(&self) -> Result<calc_doc::DocumentProperties, calc_doc::PropertiesError> {
         self.document_properties.as_deref().map_or_else(|| self.loaded.document_properties(), |set| Ok(set.clone()))
+    }
+
+    /// The custom XML items: those set since opening, else the file's.
+    pub fn custom_xml_parts(&self) -> Result<Vec<calc_doc::CustomXmlPart>, calc_doc::PartReadError> {
+        self.custom_xml_parts.as_deref().map_or_else(|| self.loaded.custom_xml_parts(), |set| Ok(set.clone()))
     }
 
     /// [`Self::document_properties`] for a worksheet function, which has no session to read them from.

@@ -26,6 +26,10 @@ calc-value = { path = "../calc-value" }
 calc-xll-values = { path = "../calc-xll-values" }
 # Share the existing Excel colour palette with painters and colour filters.
 calc-func = { path = "../calc-func" }
+calc-xml = { path = "../calc-xml" }
+# XPath over a custom XML item (CustomXMLPart.SelectNodes), the versions FILTERXML uses.
+sxd-document = "0.3.2"
+sxd-xpath = "0.4.2"
 calc-doc = { path = "../calc-doc" }
 calc-doc-model = { path = "../calc-doc-model" }
 calc-engine = { path = "../calc-engine" }

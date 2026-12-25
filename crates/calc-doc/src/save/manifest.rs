@@ -74,19 +74,29 @@ pub(super) fn fresh(layout: &SkinLayout) -> Vec<u8> {
 /// The parts of a manifest a save adds, numbered `n`: `customXml/item<n>.xml` holding `item`,
 /// `customXml/itemProps<n>.xml` and `customXml/_rels/item<n>.xml.rels`.
 pub(super) fn new_parts(n: u32, item: Vec<u8>) -> NewManifest {
-    new_parts_for(n, item, MANIFEST_NAMESPACE, DATASTORE_ITEM_ID)
+    new_parts_for(n, item, &[MANIFEST_NAMESPACE.to_owned()], DATASTORE_ITEM_ID)
 }
 
-/// [`new_parts`] for a custom XML item of any namespace, whose item properties carry `item_id`.
-pub(super) fn new_parts_for(n: u32, item: Vec<u8>, namespace: &str, item_id: &str) -> NewManifest {
-    let props_target = format!("itemProps{n}.xml");
+/// The item properties part that gives an item its ID and names its schemas.
+pub(super) fn item_properties(item_id: &str, schemas: &[String]) -> Vec<u8> {
     let mut props = b"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\r\n<ds:datastoreItem ds:itemID=".to_vec();
     attribute_value(item_id, &mut props);
     props.extend_from_slice(b" xmlns:ds=");
     attribute_value(DATASTORE_NAMESPACE, &mut props);
-    props.extend_from_slice(b"><ds:schemaRefs><ds:schemaRef ds:uri=");
-    attribute_value(namespace, &mut props);
-    props.extend_from_slice(b"/></ds:schemaRefs></ds:datastoreItem>");
+    props.extend_from_slice(b"><ds:schemaRefs>");
+    for uri in schemas {
+        props.extend_from_slice(b"<ds:schemaRef ds:uri=");
+        attribute_value(uri, &mut props);
+        props.extend_from_slice(b"/>");
+    }
+    props.extend_from_slice(b"</ds:schemaRefs></ds:datastoreItem>");
+    props
+}
+
+/// [`new_parts`] for a custom XML item of any namespace, whose item properties carry `item_id`.
+pub(super) fn new_parts_for(n: u32, item: Vec<u8>, schemas: &[String], item_id: &str) -> NewManifest {
+    let props_target = format!("itemProps{n}.xml");
+    let props = item_properties(item_id, schemas);
     let mut relationships = DECLARATION.as_bytes().to_vec();
     relationships.extend_from_slice(b"<Relationships xmlns=");
     attribute_value(crate::opc::RELATIONSHIPS_NAMESPACE, &mut relationships);
