@@ -20841,9 +20841,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-node='h-2']", "aria-pressed", "false")),
             Action::Wait(Check::Js("three routes made three edits", "__dnaProbe().stamp.model === 3")),
             // A path the profile lists and nothing builds yet says who owes it.
-            Action::Keys("grid", "\u{e03a}nsdc"),
-            Action::Wait(Check::Js("Create Custom Combo Chart says it is not built",
-                "[...document.querySelectorAll('[role=status],[role=alert]')].some(line => line.textContent.includes('Create Custom Combo Chart'))")),
+            Action::Keys("grid", "\u{e03a}nr"),
+            Action::Wait(Check::Js("Recommended Charts says it is not built",
+                "[...document.querySelectorAll('[role=status],[role=alert]')].some(line => line.textContent.includes('Recommended Charts'))")),
             // The keys went into Insert, and the ribbon with them.
             Action::Wait(Check::Attr("[data-ribbon-tab='n']", "aria-selected", "true")),
             Action::Click("[data-ribbon-tab='h']"),
@@ -21762,7 +21762,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Wait(Check::Js("the tabs stand in Excel's order, File first and Home shown",
-                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join() === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View,Automate,Help' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
+                "[...document.querySelectorAll('.dna-deck-ribbon [data-ribbon-tab]')].map(tab => tab.textContent).join() === 'File,Home,Insert,Page Layout,Formulas,Data,Review,View,Help' && document.querySelector('.dna-deck-ribbon [aria-selected=true]').textContent === 'Home'")),
             // A color from the palette, and then the button alone on another cell.
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),
@@ -25336,6 +25336,24 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Rendered("[data-dnacalc=quick-access] [data-command='file.save']", true), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-az15f: a command that is planned says so and can be asked for; one that is not is not there.
+    Case {
+        name: "A ribbon command that is not built yet says so, and a right click on it tells us about it",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Click("[data-ribbon-tab=n]"),
+            Action::Wait(Check::Attr("[data-node$='.NewPivotChartSplitButton']", "title", "PivotChart isn't built yet. Right-click it to tell us about this.")),
+            Action::Wait(Check::Absent("[data-node$='.SmartArtInsert']")),
+            Action::ContextClick("[data-node$='.NewPivotChartSplitButton']", false),
+            Action::Wait(Check::Rendered("[data-node='toolbar.tell']", true)),
+            Action::Click("[data-node='toolbar.tell']"),
+            Action::Wait(Check::Rendered("[data-dialog='report'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the report names it", "document.querySelector('[data-dnacalc=report-text]').value.startsWith('Missing in DNA Calc: Insert > Charts > PivotChart\\nMet in: the ribbon\\n')")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='report']")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
     // dc-gfmgq: the person's ribbon.
     Case {
         name: "Customize the Ribbon shows the Developer tab, makes a tab with a command, and Reset puts the ribbon back",
@@ -25346,12 +25364,19 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-node='toolbar.ribbon']", true)),
             Action::Click("[data-node='toolbar.ribbon']"),
             Action::Wait(Check::Rendered("[data-dialog='customize-ribbon'][data-dialog-ready='true']", true)),
-            Action::Click("[data-field='ribbon.rows'] option[value='9']"),
+            Action::Click("[data-field='ribbon.rows'] option[value='7']"),
             Action::Wait(Check::Value("[data-field='ribbon.name']", "Developer")),
             Action::Click("[data-field='ribbon.shown']"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='customize-ribbon']")),
             Action::Wait(Check::Rendered("[data-ribbon-tab=l]", true)),
+            Action::Click("[data-ribbon-tab=l]"),
+            Action::Click("[data-node='TabDeveloper.GroupCode.MacroSecurity']"),
+            Action::Wait(Check::Rendered("[data-dialog='macro-security'][data-dialog-ready='true']", true)),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='macro-security']")),
+            Action::Click("[data-node='TabDeveloper.GroupCode.MacroPlay']"),
+            Action::Wait(Check::Absent("[data-dnacalc=refusal]")),
             Action::ContextClick("[data-ribbon-tab=n]", false),
             Action::Wait(Check::Rendered("[data-node='toolbar.ribbon']", true)),
             Action::Click("[data-node='toolbar.ribbon']"),

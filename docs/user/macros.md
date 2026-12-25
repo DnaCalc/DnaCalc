@@ -28,10 +28,12 @@ In the Windows and Linux apps, a workbook whose macros are off, because you have
 The **×** closes the line and leaves the macros off.
 
 **More choices…** opens the **Macro security** window, which has all three levels and says what each one means. You find the same window
-later in three ways:
+later in four ways:
 
 - The status bar at the bottom says the level of a workbook with macros, such as **Macros: Guarded**. Press it.
 - Press **Alt+Q** and type `macro security`.
+- On the **Developer** tab press **Macro Security**. The desktop app shows this tab. In a browser, right-click the ribbon, choose
+  **Customize the Ribbon…** and tick it.
 - In the Retro view choose **Tools**, **Macro**, **Security…**.
 
 DNA Calc remembers your choice for that file on your computer. The next time you open the file, it has that level. **Use the

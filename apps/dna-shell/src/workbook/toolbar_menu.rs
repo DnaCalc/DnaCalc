@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use calc_skin::ViewToolbar;
 use calc_skin::nodes::CommandNode;
 use dna_kit::arrange::qat;
 use dna_kit::command_bar::{self, BarKind, command_bar_with};
@@ -72,6 +73,12 @@ fn entries(session: Session, own: bool, place: Option<&str>, profile: &str, fold
         }));
     } else {
         let control = place.and_then(|place| RibbonProfile::resolved(profile)?.control(place));
+        // What is not built yet can be asked for, by its name and where it stands.
+        let unbuilt = place.and_then(|place| RibbonProfile::resolved(profile)?.unbuilt(place));
+        entries.extend(unbuilt.map(|command| CommandNode {
+            args: json!({ "command": command }),
+            ..CommandNode::button("toolbar.tell", "Tell us about this…", quick_access::TELL)
+        }));
         let command = control.filter(|control| matches!(control.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::CheckBox | ControlKind::Split))
             .and_then(|control| Some((control.command.clone()?, control.args.clone())))
             .filter(|(command, _)| session.command_known(&CommandId::from(command.as_str())));
@@ -92,6 +99,19 @@ fn entries(session: Session, own: bool, place: Option<&str>, profile: &str, fold
         entries.push(CommandNode::button("toolbar.fold", label, command_bar::FOLD_RIBBON));
     }
     entries
+}
+
+/// The tip of each command of a ribbon tab that is not built yet names it and says where to ask for it.
+pub(super) fn offer(tab: &mut ViewToolbar) {
+    fn tell(nodes: &mut [CommandNode]) {
+        for node in nodes {
+            if let Some(missing) = &mut node.unavailable {
+                missing.reason = format!("{} isn't built yet. Right-click it to tell us about this.", node.label.trim_end_matches("..."));
+            }
+            tell(&mut node.children);
+        }
+    }
+    tell(&mut tab.items);
 }
 
 /// Opens the menu for a right click on the toolbar (`own`) or on the ribbon of `profile`.
