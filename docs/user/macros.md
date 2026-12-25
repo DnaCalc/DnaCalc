@@ -110,6 +110,8 @@ The folder has a project file (`.basproj`) and a file for each module.
 **Debugging** is off until you ask for it, because macros run slower with it. Search for the command **Let the code editor debug macros, or
 stop that**. DNA Calc then says the number of its process; attach your editor's debugger to that number. While a macro is stopped, DNA Calc
 says so above the sheet, and the workbook waits until you go on or end the macro in the editor. The same command turns debugging off.
+Breakpoints that you set in the files of the folder don't stop a macro yet. Set them in the modules that the debugger itself lists under the
+workbook's project once it is attached, or put a `Stop` in the code.
 
 You can ask for both when you start the app: `dna-calc --edit-macros --debug-vba --open book.xlsm`. It then prints the folder and opens no
 editor.
