@@ -152,6 +152,17 @@ pub struct EditRange {
     pub security: Option<String>,
 }
 
+/// The consolidation that a sheet keeps (`dataConsolidate`), without the areas it gathers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Consolidation {
+    /// The function's name in the file, `sum` where none is stated.
+    pub function: String,
+    pub top_labels: bool,
+    pub left_labels: bool,
+    pub start_labels: bool,
+    pub links: bool,
+}
+
 /// One sheet's records beside the model: its part, and the style and formula records of its
 /// occupied cells.
 #[derive(Clone, Debug)]
@@ -175,7 +186,7 @@ pub struct LoadedSheet {
     protected: bool,
     lotus_evaluation: bool,
     lotus_entry: bool,
-    consolidates: bool,
+    consolidation: Option<Consolidation>,
     /// `sheetPr codeName` as the worksheet reader read it (see [`LoadedWorkbook::vba_document_names`]).
     code_name: Option<Option<String>>,
     protection: Option<FileProtection>,
@@ -235,7 +246,7 @@ impl LoadedSheet {
             protected: false,
             lotus_evaluation: false,
             lotus_entry: false,
-            consolidates: false,
+            consolidation: None,
             code_name: None,
             protection: None,
             merged_areas: Vec::new(),
@@ -262,9 +273,9 @@ impl LoadedSheet {
         self.lotus_entry
     }
 
-    /// Whether the file keeps a consolidation of the sheet (`dataConsolidate`).
-    pub fn consolidates(&self) -> bool {
-        self.consolidates
+    /// The consolidation that the file keeps of the sheet (`dataConsolidate`).
+    pub fn consolidation(&self) -> Option<&Consolidation> {
+        self.consolidation.as_ref()
     }
 
     /// Whether worksheet protection is enabled. Editing locked/unlocked subsets is not yet modelled.
@@ -2783,7 +2794,7 @@ pub fn load_preserving_sheet_ids(
                     protected: loaded.protected,
                     lotus_evaluation: loaded.lotus_evaluation,
                     lotus_entry: loaded.lotus_entry,
-                    consolidates: loaded.consolidates,
+                    consolidation: loaded.consolidation,
                     code_name: loaded.code_name,
                     protection: loaded.protection,
                     merged_areas: loaded.merged_areas,

@@ -3149,6 +3149,44 @@ pub(crate) fn cell_a1(at: CellKey) -> String {
     }
     format!("{letters}{}", at.row())
 }
+/// `=SERIES(name, categories, values, order)` over the references and literals the series holds, the `number`th of its chart.
+pub(crate) fn series_formula(series: &calc_doc_model::ChartSeries, number: usize) -> String {
+    let part = |source: Option<&calc_doc_model::ChartData>, named: bool| {
+        let Some(data) = source else {
+            return String::new();
+        };
+        if let Some(formula) = &data.formula {
+            return excel_reference(formula);
+        }
+        if data.cache.is_empty() {
+            return String::new();
+        }
+        let points = data
+            .cache
+            .iter()
+            .map(|point| {
+                point.as_ref().map(|point| {
+                    if data.numeric {
+                        point.clone()
+                    } else {
+                        format!("\"{}\"", point.replace('"', "\"\""))
+                    }
+                })
+            })
+            .collect::<Option<Vec<_>>>();
+        // A name in words stands without the braces of an array.
+        points
+            .map(|points| if named { points.join(",") } else { format!("{{{}}}", points.join(",")) })
+            .unwrap_or_default()
+    };
+    format!(
+        "=SERIES({},{},{},{})",
+        part(series.name.as_ref(), true),
+        part(series.categories.as_ref(), false),
+        part(series.values.as_ref(), false),
+        number
+    )
+}
 /// A sheet name as Excel writes it in a formula: quoted only when it has to be.
 pub(crate) fn excel_reference(canonical: &str) -> String {
     let Some(rest) = canonical.strip_prefix('\'') else {
