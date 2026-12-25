@@ -545,6 +545,8 @@ pub enum SaveRefusal {
         /// Work package responsible for binary workbook authoring.
         owner: &'static str,
     },
+    /// The workbook was opened from an .xlsb file and has this, which only a binary save keeps.
+    OnlyInBinary(&'static str),
     /// The snapshot's model is not a revision of the loaded workbook: it is not of the lineage of
     /// the model the load made (a model another load made, of the same file or with the same
     /// sheet IDs, included), or its sheets differ from the loaded ones.
@@ -738,6 +740,7 @@ impl fmt::Display for SaveRefusal {
                 f,
                 "This change can't be saved in an .xlsb file yet: {detail} ({owner}). Save as .xlsx or .xlsm to keep it."
             ),
+            Self::OnlyInBinary(what) => write!(f, "The workbook has {what} that is only kept in an .xlsb file. Save as .xlsb."),
             Self::ForeignModel => f.write_str("the model is not a revision of the loaded workbook"),
             Self::Part { part, error } => write!(f, "the part {part:?} could not be read: {error}"),
             Self::InvalidPart { part, detail } => {
@@ -1665,6 +1668,11 @@ pub fn prepare_save(
         && let Some(relocation) = &policy.relocation
     {
         relocate::links(converted, &mut changes, relocation)?;
+    }
+    if policy.format != SaveFormat::Xlsb
+        && let Some(what) = crate::xlsb::unread_part(converted, |_| true)
+    {
+        return Err(SaveRefusal::OnlyInBinary(what));
     }
     if let SaveFormat::Spreadsheet(format) = policy.format {
         let relationship = workbook_part_named(converted)?;

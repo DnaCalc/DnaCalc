@@ -14,9 +14,9 @@
 //! sheet).
 //!
 //! A part of a kind this conversion does not read (a pivot table or cache, a query table, a
-//! connection list, a slicer) refuses the workbook with a typed reason
-//! ([`crate::OpenError::BinaryWorkbook`]), as does a record of a read kind or a formula token it
-//! cannot read. The records a converted part leaves out are listed with it ([`sheet`],
+//! connection list, a slicer; [`unread`]) is carried over in its binary form under a relationship nothing follows.
+//! A binary save keeps it, and a SpreadsheetML one is refused. A record of a read kind or a formula token the
+//! conversion cannot read refuses the workbook with a typed reason ([`crate::OpenError::BinaryWorkbook`]). The records a converted part leaves out are listed with it ([`sheet`],
 //! [`styles`], [`parts`]); of them the loader reads only a data bar's Excel 2010 properties
 //! (its lengths and fill), so a data bar converts with SpreadsheetML 2006's.
 
@@ -90,10 +90,36 @@ enum Kind {
     Dropped,
     /// Carried over as it is.
     Kept,
+    /// Carried over as it is, which no reader of the converted package follows.
+    Unread,
 }
 
-fn kind_of(content_type: &str) -> Result<Kind, &str> {
-    Ok(match content_type {
+/// What a part of a binary workbook that isn't converted is, by its content type, as a sentence names it; `None` for
+/// every other part.
+pub(crate) fn unread(content_type: &str) -> Option<&'static str> {
+    let kind = content_type.strip_prefix("application/vnd.ms-excel.")?;
+    if kind.ends_with("+xml") || kind_of(content_type) != Kind::Unread {
+        return None;
+    }
+    Some(match kind {
+        "pivotTable" | "pivotCacheDefinition" | "pivotCacheRecords" => "a PivotTable",
+        "slicer" | "slicerCache" | "timeline" | "timelineCache" => "a slicer or a timeline",
+        "connections" | "queryTable" => "a data connection",
+        "revisionHeaders" | "revisionLog" | "userNames" => "a history of changes",
+        _ => "a part that can't be read",
+    })
+}
+
+/// The first part of `package` that isn't converted, as a sentence names it, of those `wanted` by their content type.
+pub(crate) fn unread_part(package: &Package, wanted: impl Fn(&str) -> bool) -> Option<&'static str> {
+    package.parts().iter().filter_map(|part| part.content_type()).filter(|kind| wanted(kind)).find_map(unread)
+}
+
+/// After the type of a relationship to a part that isn't converted.
+const UNREAD_RELATIONSHIP: &str = "#unread";
+
+fn kind_of(content_type: &str) -> Kind {
+    match content_type {
         BINARY_MAIN => Kind::Workbook,
         "application/vnd.ms-excel.worksheet" => Kind::Worksheet,
         "application/vnd.ms-excel.chartsheet" => Kind::ChartSheet,
@@ -113,11 +139,11 @@ fn kind_of(content_type: &str) -> Result<Kind, &str> {
         | "application/vnd.ms-excel.binIndexMs"
         | "application/vnd.ms-excel.calcChain"
         | "application/vnd.ms-excel.volatileDependencies" => Kind::Dropped,
-        other if other.starts_with("application/vnd.ms-excel.") && !other.ends_with("+xml") => {
-            return Err(other);
-        }
+        // The same part in both forms (MS-OE376 3.2.1.1).
+        "application/vnd.ms-excel.attachedToolbars" => Kind::Kept,
+        other if other.starts_with("application/vnd.ms-excel.") && !other.ends_with("+xml") => Kind::Unread,
         _ => Kind::Kept,
-    })
+    }
 }
 
 /// The SpreadsheetML content type of a converted part.
@@ -153,7 +179,7 @@ fn xml_content_type(kind: Kind, macros: bool) -> &'static str {
         Kind::Metadata => {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml"
         }
-        Kind::Dropped | Kind::Kept => unreachable!("not converted"),
+        Kind::Dropped | Kind::Kept | Kind::Unread => unreachable!("not converted"),
     }
 }
 
@@ -330,8 +356,7 @@ pub(crate) fn convert(package: &Package, workbook: &str) -> Result<Vec<u8>, Open
             continue;
         }
         let kind = match part.content_type() {
-            Some(content_type) => kind_of(content_type)
-                .map_err(|other| refusal(name, format!("a part of the content type {other}")))?,
+            Some(content_type) => kind_of(content_type),
             None => Kind::Kept,
         };
         kinds.insert(name.to_owned(), kind);
@@ -365,7 +390,7 @@ pub(crate) fn convert(package: &Package, workbook: &str) -> Result<Vec<u8>, Open
     );
     for (name, kind) in &kinds {
         let content = match kind {
-            Kind::Workbook | Kind::Dropped | Kind::Kept => continue,
+            Kind::Workbook | Kind::Dropped | Kind::Kept | Kind::Unread => continue,
             Kind::Worksheet => {
                 let tab = book
                     .sheets
@@ -400,7 +425,7 @@ pub(crate) fn convert(package: &Package, workbook: &str) -> Result<Vec<u8>, Open
         });
         match entry {
             Some((_, Kind::Dropped)) => None,
-            Some((_, Kind::Kept)) | None => Some(target.to_owned()),
+            Some((_, Kind::Kept | Kind::Unread)) | None => Some(target.to_owned()),
             Some((name, _)) => Some(xml_name(name)),
         }
     };
@@ -411,7 +436,7 @@ pub(crate) fn convert(package: &Package, workbook: &str) -> Result<Vec<u8>, Open
         entries.push((name, content));
     }
     for (name, kind) in &kinds {
-        if *kind != Kind::Kept {
+        if !matches!(kind, Kind::Kept | Kind::Unread) {
             continue;
         }
         let content_type = package
@@ -454,9 +479,15 @@ pub(crate) fn convert(package: &Package, workbook: &str) -> Result<Vec<u8>, Open
                     Some(_) => {}
                 }
             }
+            let unread = item
+                .resolved
+                .as_deref()
+                .filter(|_| item.mode == TargetMode::Internal)
+                .and_then(|target| package.part(target)?.content_type())
+                .is_some_and(|kind| unread(kind).is_some());
             let mut attributes = vec![
                 ("Id", item.id.clone()),
-                ("Type", item.kind.clone()),
+                ("Type", if unread { format!("{}{UNREAD_RELATIONSHIP}", item.kind) } else { item.kind.clone() }),
                 ("Target", target),
             ];
             if item.mode == TargetMode::External {
