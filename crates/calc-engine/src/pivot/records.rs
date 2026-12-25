@@ -313,6 +313,7 @@ pub(super) fn field_groups(
     if undecided {
         return Err(bad("The shared comparator cannot order these pivot labels"));
     }
+    let mut calculated = measure.map(|measure| super::formula::Sums::of(table, cache, measure)).transpose()?.flatten();
     let mut groups = Vec::<Group>::new();
     for source in order {
         let record = &snapshot.records[source];
@@ -342,8 +343,16 @@ pub(super) fn field_groups(
             && counts
             && page_allows(table, cache, record)?
         {
-            group.total.push(resolve(cache, record, measure)?)?;
+            match &mut calculated {
+                Some(sums) => sums.add(group.shared, cache, record)?,
+                None => group.total.push(resolve(cache, record, measure)?)?,
+            }
             present.insert(group.shared);
+        }
+    }
+    if let Some(sums) = calculated.filter(|_| field.sort_measure.is_some()) {
+        for group in &mut groups {
+            group.total = sums.total(&group.shared, cache, &snapshot.numeric)?;
         }
     }
     // Grouped fields retain boundary items, and calculated items have no source records.

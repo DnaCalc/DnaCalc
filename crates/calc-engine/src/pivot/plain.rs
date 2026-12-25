@@ -507,7 +507,6 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         // The classic layout is measured with fields on both axes and one value field, where it is the ordinary one.
         || on("gridDropZones", false) && (table.data_fields.len() != 1 || table.row_fields.is_empty() || table.column_fields.is_empty())
         || !cache.calculated_items.is_empty()
-        || cache.fields.iter().any(|field| field.attributes.contains_key("formula"))
         || table.fields.iter().any(|field| field.items.iter().any(|item| item.calculated))
         || table.data_fields.iter().any(|data| {
             data.field as usize >= cache.fields.len()
@@ -635,6 +634,9 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         return Err(bad("Invalid Values position"));
     }
 
+    let mut calculated = table.data_fields.iter().map(|data| super::formula::Sums::of(table, cache, data.field as usize))
+        .collect::<Result<Vec<_>, _>>()?;
+
     // Each record counts for every item it stands under, on both axes.
     let (mut row_paths, mut column_paths, mut totals) = (BTreeSet::new(), BTreeSet::new(), Totals::new());
     let sorted = |levels: &[Level]| -> Vec<(usize, BTreeMap<u32, usize>)> {
@@ -668,6 +670,14 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         let apart = rows.last().filter(|level| rows.len() > 1 && !level.chosen.is_empty())
             .and_then(|_| Some(overall(rows.len() - 1, *row.last()?)));
         for (measure, data) in table.data_fields.iter().enumerate() {
+            if let Some(sums) = &mut calculated[measure] {
+                for down in 0..=row.len() {
+                    for across in 0..=column.len() {
+                        sums.add((row[..down].to_vec(), column[..across].to_vec()), cache, record)?;
+                    }
+                }
+                continue;
+            }
             let value = resolve(cache, record, data.field as usize)?;
             if let Some(apart) = &apart {
                 for across in 0..=column.len() {
@@ -682,6 +692,26 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSna
         }
         if totals.len() > 1_000_000 || column_paths.len() > 16_384 {
             return Err(bad("The pivot has too many row and column combinations"));
+        }
+    }
+    if calculated.iter().any(Option::is_some) {
+        if rows.iter().chain(&columns).any(|level| !level.chosen.is_empty()) {
+            return Err(bad("Chosen subtotals of a calculated field are not modelled"));
+        }
+        if (row_paths.len() as u64 + 1) * (column_paths.len() as u64 + 1) > 1_000_000 {
+            return Err(bad("The pivot has too many row and column combinations"));
+        }
+    }
+    // Every cell reads its own sums, those of subtotals and grand totals too (Excel, m1-calculation calc-field-*).
+    let whole = Vec::new();
+    for (measure, sums) in calculated.iter().enumerate() {
+        let Some(sums) = sums else { continue };
+        for down in row_paths.iter().chain([&whole]) {
+            for across in column_paths.iter().chain([&whole]) {
+                let place = (down.clone(), across.clone());
+                let total = sums.total(&place, cache, &snapshot.numeric)?;
+                totals.insert((place.0, place.1, measure), total);
+            }
         }
     }
     let grouped = rows.len() > 1 || !columns.is_empty();

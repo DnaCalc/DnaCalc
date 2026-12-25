@@ -294,12 +294,12 @@ pub(crate) fn follow(before: &PivotCache, after: &PivotCache, table: &mut PivotT
 }
 
 /// The tables that read the cache `cache`.
-fn tables(state: &mut PivotState, cache: u32) -> impl Iterator<Item = &mut PivotTable> {
+pub(crate) fn tables(state: &mut PivotState, cache: u32) -> impl Iterator<Item = &mut PivotTable> {
     state.sheets.values_mut().flat_map(|sheet| &mut sheet.tables).filter(move |table| table.cache_id == cache)
 }
 
 /// Takes grouped fields out of the cache and its tables. The fields after them get lower numbers.
-fn drop_fields(state: &mut PivotState, cache: &mut PivotCache, gone: &BTreeSet<usize>) {
+pub(crate) fn drop_fields(state: &mut PivotState, cache: &mut PivotCache, gone: &BTreeSet<usize>) {
     if gone.is_empty() {
         return;
     }
@@ -339,6 +339,13 @@ fn drop_fields(state: &mut PivotState, cache: &mut PivotCache, gone: &BTreeSet<u
         axis(&mut table.column_fields);
         table.page_fields.retain_mut(|page| to(page.field as usize).map(|field| page.field = field as u32).is_some());
         table.filters.retain_mut(|filter| to(filter.field as usize).map(|field| filter.field = field as u32).is_some());
+        let stays: Vec<bool> = table.data_fields.iter().map(|data| to(data.field as usize).is_some()).collect();
+        if stays.contains(&false) {
+            crate::pivot::follow_values(table, |measure| {
+                let measure = measure as usize;
+                stays.get(measure)?.then(|| stays[..measure].iter().filter(|stays| **stays).count() as u32)
+            });
+        }
         table.data_fields.retain_mut(|data| {
             let Some(field) = to(data.field as usize) else { return false };
             data.field = field as u32;
@@ -396,7 +403,7 @@ fn listed(count: usize) -> Vec<PivotFieldItem> {
     (0..count).map(data_item).chain([PivotFieldItem { index: None, kind: "default".into(), ..data_item(0) }]).collect()
 }
 
-fn mark_axes(table: &mut PivotTable) {
+pub(crate) fn mark_axes(table: &mut PivotTable) {
     for field in &mut table.fields {
         field.attributes.remove("axis");
     }

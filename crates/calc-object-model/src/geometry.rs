@@ -315,7 +315,16 @@ pub fn count_value(count: u64) -> AutoValue {
     }
 }
 
-/// A bounded grid integer. Fractional coercion awaits the optional-argument measurements.
+/// The number that `text` writes, as Automation reads one for a member that wants a number: `" 255 "`, `"255.0"`, `"&HFF"`.
+pub fn text_number(text: &str) -> Option<f64> {
+    let text = text.trim();
+    match text.get(..2) {
+        Some("&H" | "&h") => u32::from_str_radix(&text[2..], 16).ok().map(f64::from),
+        _ => text.parse().ok().filter(|number: &f64| number.is_finite()),
+    }
+}
+
+/// A bounded grid integer. A half goes to the even number, as in Excel: `Range("B2:D9")(2.5)` is the second cell.
 pub fn integer(value: &AutoValue) -> Result<i64, AutoError> {
     let n = match value {
         AutoValue::I2(v) => f64::from(*v),
@@ -323,19 +332,13 @@ pub fn integer(value: &AutoValue) -> Result<i64, AutoError> {
         AutoValue::R4(v) => f64::from(*v),
         AutoValue::R8(v) => *v,
         AutoValue::Empty => 0.,
-        AutoValue::Text(v) => v.to_string_lossy().parse().map_err(|_| type_mismatch())?,
+        AutoValue::Text(v) => text_number(&v.to_string_lossy()).ok_or_else(type_mismatch)?,
         _ => return Err(type_mismatch()),
     };
     if !n.is_finite() || n.abs() > i32::MAX as f64 {
         return Err(AutoError::excel(1004, ""));
     }
-    if n.fract() != 0. {
-        return Err(AutoError::not_modelled(
-            "Range fractional index coercion",
-            "dc-1nbp.6",
-        ));
-    }
-    Ok(n as i64)
+    Ok(n.round_ties_even() as i64)
 }
 
 fn rectangle(
@@ -401,9 +404,13 @@ fn row_indices(value: &AutoValue) -> Result<(i64, i64), AutoError> {
     if let AutoValue::Text(text) = value {
         let text = text.to_string_lossy();
         let number = |part: &str| part.trim().trim_start_matches('$').parse::<i64>().map_err(|_| type_mismatch());
-        let (first, last) = text.split_once(':').unwrap_or((&text, &text));
-        let (first, last) = (number(first)?, number(last)?);
-        return Ok((first.min(last), first.max(last)));
+        if let Some((first, last)) = text.split_once(':') {
+            let (first, last) = (number(first)?, number(last)?);
+            return Ok((first.min(last), first.max(last)));
+        }
+        if let Ok(row) = number(&text) {
+            return Ok((row, row));
+        }
     }
     let index = integer(value)?;
     Ok((index, index))

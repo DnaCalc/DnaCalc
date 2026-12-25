@@ -111,6 +111,14 @@ pub struct MarkedArea {
     pub cut: bool,
 }
 
+impl MarkedArea {
+    /// The marked cells.
+    pub fn area(&self) -> calc_value::GridArea {
+        let corner = |row, column| calc_value::CellKey::new(self.sheet, row, column).expect("a marked cell");
+        calc_value::GridArea::new(corner(self.top, self.left), corner(self.bottom, self.right)).expect("one sheet")
+    }
+}
+
 /// One change of application state, as the feed carries it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RuntimeEvent {
