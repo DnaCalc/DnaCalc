@@ -10,8 +10,10 @@ use calcvba_runtime::{
 use calcvba_symbol::manifest as sym;
 use std::{collections::BTreeMap, sync::Arc};
 mod cache;
-#[cfg(forms_code)]
+#[cfg(any(forms_code, all(feature = "browser-jit", target_arch = "wasm32")))]
 mod forms_code;
+#[cfg(all(feature = "browser-jit", target_arch = "wasm32"))]
+pub use forms_code::set_forms_code_source;
 mod outside_rules;
 mod portable_declare;
 pub(crate) use cache::neutral::adapter_error;
@@ -136,7 +138,7 @@ impl Module {
             true,
             crate::events::DocumentEvents::None,
             false,
-            false,
+            None,
         )
     }
     pub(crate) fn load_event_project(
@@ -146,6 +148,7 @@ impl Module {
         private_worksheet_lookup: bool,
         events: crate::events::DocumentEvents,
         debug: bool,
+        backend: Backend,
     ) -> Result<Self, Error> {
         let calcforms = modules.iter().any(|module| module.kind == crate::events::ModuleKind::Form || module.name == crate::calcforms::LIFETIME_MODULE);
         let detached_workbooks = modules
@@ -198,7 +201,7 @@ impl Module {
             private_worksheet_lookup,
             events,
             debug,
-            calcforms,
+            calcforms.then_some(backend),
         )?;
         loaded.detached_workbooks = detached_workbooks;
         Ok(loaded)
@@ -213,8 +216,9 @@ impl Module {
         private_worksheet_lookup: bool,
         document_events: crate::events::DocumentEvents,
         debug: bool,
-        calcforms: bool,
+        forms_backend: Option<Backend>,
     ) -> Result<Self, Error> {
+        let calcforms = forms_backend.is_some();
         // CalcForms' library comes compiled; only the debugger needs it with its source.
         let library = (calcforms && debug).then(calcforms_calcvba_adapter::office::library_project);
         let automatic_events = document_events == crate::events::DocumentEvents::All;
@@ -369,8 +373,10 @@ impl Module {
                         mode,
                     )
                 };
-                #[cfg(forms_code)]
-                let load = || forms_code::attach(load);
+                #[cfg(any(forms_code, all(feature = "browser-jit", target_arch = "wasm32")))]
+                if forms_backend == Some(Backend::Jit) {
+                    return forms_code::attach(load).map_err(engine_error);
+                }
                 load()
             } else {
                 calcvba_host::Module::load_project_with_portability(manifest, resolver, mode)

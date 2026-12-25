@@ -755,7 +755,10 @@ const SMALL_COPY_FROM: usize = 64 * 1024;
 fn add_small_copies(staged: &Path) -> Result<(), String> {
     let mut large = Vec::new();
     for name in files_under(staged)? {
-        if [".wasm", ".js", ".css"].iter().any(|end| name.ends_with(end)) {
+        if [".wasm", ".js", ".css", ".code"]
+            .iter()
+            .any(|end| name.ends_with(end))
+        {
             let bytes = read(&staged.join(&name))?;
             if bytes.len() >= SMALL_COPY_FROM {
                 large.push((name, bytes));

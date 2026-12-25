@@ -52,6 +52,8 @@ mod cast;
 mod commands;
 #[path = "app_paint.rs"]
 mod paint;
+#[path = "app_forms_code.rs"]
+mod forms_code;
 #[path = "app_fuzz.rs"]
 mod fuzz;
 #[path = "app_play.rs"]
@@ -358,7 +360,7 @@ pub fn run(raw: &[String]) -> ExitCode {
                     _ => return usage(raw),
                 }
             }
-            let built = bundle(&ws, app, &out).and_then(|files| {
+            let built = bundle_page(&ws, app, &out, pack.is_none()).and_then(|files| {
                 if let Some(path) = pack {
                     let files = files.into_iter().map(|(name, _)| {
                         fs::read(out.join(&name)).map(|bytes| (name, bytes)).map_err(|e| e.to_string())
@@ -534,6 +536,16 @@ pub(crate) fn bind_web_entry(
 
 /// Builds the bundle into `out` and returns its files with their sizes.
 pub(crate) fn bundle(ws: &Workspace, app: &App, out: &Path) -> Result<Vec<(String, u64)>, String> {
+    bundle_page(ws, app, out, true)
+}
+
+/// Desktop packages have their own native forms code and need no WASI build.
+pub(crate) fn bundle_page(
+    ws: &Workspace,
+    app: &App,
+    out: &Path,
+    browser: bool,
+) -> Result<Vec<(String, u64)>, String> {
     let bindgen = web_bindgen()?;
     for (package, entry) in std::iter::once((app.package, app.entry)).chain(app.workers.iter().copied()) {
         println!(
@@ -609,6 +621,10 @@ pub(crate) fn bundle(ws: &Workspace, app: &App, out: &Path) -> Result<Vec<(Strin
     for (_, entry) in app.workers {
         names.extend([format!("{entry}.js"), format!("{entry}_bg.wasm")]);
     }
+    if browser && app.key == "classic-preview" {
+        forms_code::write(ws, out)?;
+        names.push("forms.code".into());
+    }
     for name in names {
         let size = fs::metadata(out.join(&name))
             .map_err(|e| format!("the bundle has no {name}: {e}"))?
@@ -644,7 +660,13 @@ pub(crate) fn serve_on(
     headers: Option<Arc<SiteHeaders>>,
     port: u16,
 ) -> Result<u16, String> {
-    serve_mode(dir, headers, port, false, false)
+    serve_mode(dir, headers, port, false, None)
+}
+
+#[derive(Clone, Copy)]
+enum WorkerTest {
+    Latency,
+    FormsCode { missing: bool },
 }
 
 fn serve_mode(
@@ -652,7 +674,7 @@ fn serve_mode(
     headers: Option<Arc<SiteHeaders>>,
     port: u16,
     worker_fault: bool,
-    worker_latency: bool,
+    mode: Option<WorkerTest>,
 ) -> Result<u16, String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|e| format!("cannot listen on 127.0.0.1:{port}: {e}"))?;
@@ -670,7 +692,7 @@ fn serve_mode(
                     &dir,
                     headers.as_deref(),
                     worker_fault,
-                    worker_latency,
+                    mode,
                 );
             });
         }
@@ -741,7 +763,7 @@ fn answer(
     dir: &Path,
     headers: Option<&SiteHeaders>,
     worker_fault: bool,
-    worker_latency: bool,
+    mode: Option<WorkerTest>,
 ) -> std::io::Result<()> {
     let mut request = Vec::new();
     let mut buffer = [0u8; 4096];
@@ -773,10 +795,22 @@ fn answer(
             return stream.flush();
         }
     }
+    let worker_latency = matches!(mode, Some(WorkerTest::Latency));
     let body = if worker_fault && name.as_deref() == Some("worker.js") {
         // Tool-only network fault: exercise the actual Worker error path with no product hook.
         thread::sleep(Duration::from_secs(3));
         Some(b"setTimeout(()=>postMessage('{}'),200); throw new Error('Smoke worker startup failure');".to_vec())
+    } else if matches!(mode, Some(WorkerTest::FormsCode { missing: true }))
+        && name.as_deref() == Some("forms.code")
+    {
+        None
+    } else if matches!(mode, Some(WorkerTest::FormsCode { .. }))
+        && name.as_deref() == Some("worker.js")
+    {
+        fs::read(dir.join("worker.js")).ok().map(|mut worker| {
+            worker.extend_from_slice(include_bytes!("app_fixtures/forms-code.js"));
+            worker
+        })
     } else if worker_latency && name.as_deref() == Some("smoke-latency.js") {
         Some(br#"window.__dcHeldReplies=[];const NativeWorker=window.Worker;window.Worker=class extends NativeWorker {set onmessage(fn){this.handler=fn;super.onmessage=fn?event=>setTimeout(()=>{const deliver=()=>fn.call(this,event);if(window.__dcHoldReplies)window.__dcHeldReplies.push(deliver);else deliver();},300):null;}get onmessage(){return this.handler;}};"#.to_vec())
     } else if worker_latency && name.as_deref() == Some("index.html") {
@@ -3837,22 +3871,49 @@ fn smoke_selected(
     workbook: Option<&WorkbookRun>,
     selection: &SmokeSelection,
 ) -> ExitCode {
-    let mut latency_app = app.clone();
-    let preview_latency = app.key == "classic-preview" && selection.desktop.is_none();
-    latency_app.cases = PREVIEW_LATENCY_CASES;
-    latency_app.groups = PREVIEW_LATENCY_GROUPS;
-    let local = matches!(&target, SmokeTarget::Bundle(_));
-    let run_latency = local && preview_latency;
+    // These cases need a server we control. Each variant gets its own origin.
+    let mut variants = Vec::new();
+    if matches!(&target, SmokeTarget::Bundle(_))
+        && app.key == "classic-preview"
+        && selection.desktop.is_none()
+    {
+        let mut add = |mode, cases, groups| {
+            let variant = App {
+                cases,
+                groups,
+                ..app.clone()
+            };
+            if selection.count(&variant) > 0 {
+                variants.push((mode, variant));
+            }
+        };
+        add(
+            WorkerTest::Latency,
+            PREVIEW_LATENCY_CASES,
+            PREVIEW_LATENCY_GROUPS,
+        );
+        add(
+            WorkerTest::FormsCode { missing: false },
+            preview_cases::FORMS_USED,
+            preview_cases::FORMS_GROUP,
+        );
+        add(
+            WorkerTest::FormsCode { missing: true },
+            preview_cases::FORMS_MISSING,
+            preview_cases::FORMS_GROUP,
+        );
+    }
     let count = selection.count(app)
-        + if run_latency { selection.count(&latency_app) } else { 0 };
+        + variants
+            .iter()
+            .map(|(_, variant)| selection.count(variant))
+            .sum::<usize>();
     if count == 0 && workbook.is_none() {
         eprintln!("{} SMOKE: no cases match the selection", app.label);
         return ExitCode::from(2);
     }
     if selection.list {
-        for variant in std::iter::once(app)
-            .chain(run_latency.then_some(&latency_app))
-        {
+        for variant in std::iter::once(app).chain(variants.iter().map(|(_, variant)| variant)) {
             for group in variant.groups {
                 for index in group.start..group.end {
                     if selection.selected(group, index, &variant.cases[index]) {
@@ -3863,7 +3924,7 @@ fn smoke_selected(
         }
         return ExitCode::SUCCESS;
     }
-    let mut latency_page = None;
+    let mut variant_pages = Vec::new();
     let page = match target {
         SmokeTarget::Url(url) => {
             println!("{} driving the page at {url}", app.label);
@@ -3895,9 +3956,11 @@ fn smoke_selected(
                     return ExitCode::from(1);
                 }
             };
-            if run_latency && selection.count(&latency_app) > 0 {
-                match serve_mode(dir.clone(), Some(headers), 0, false, true) {
-                    Ok(port) => latency_page = Some(format!("http://127.0.0.1:{port}/index.html")),
+            for (mode, variant) in &variants {
+                match serve_mode(dir.clone(), Some(headers.clone()), 0, false, Some(*mode)) {
+                    Ok(port) => {
+                        variant_pages.push((variant, format!("http://127.0.0.1:{port}/index.html")))
+                    }
                     Err(error) => {
                         println!("{} RESULT failed: {error}", app.label);
                         return ExitCode::from(1);
@@ -4007,14 +4070,15 @@ fn smoke_selected(
         let started = Instant::now();
         // The app's own page, then the fault and latency pages a local bundle adds, each in its
         // own session; a session that fails at a group's start is retried once (dc-an35g).
-        let runs = [
-            (app, Some(page.as_str()), workbook),
-            (&latency_app, latency_page.as_deref(), None),
-        ];
+        let runs = std::iter::once((app, page.as_str(), workbook)).chain(
+            variant_pages
+                .iter()
+                .map(|(variant, url)| (*variant, url.as_str(), None)),
+        );
         let mut retries = 0;
         let mut result = Ok((0, 0, 0));
         for (variant, variant_page, variant_workbook) in runs {
-            let (Some(variant_page), Ok((passed, failed, skipped))) = (variant_page, &result) else {
+            let Ok((passed, failed, skipped)) = &result else {
                 continue;
             };
             let (passed, failed, skipped) = (*passed, *failed, *skipped);

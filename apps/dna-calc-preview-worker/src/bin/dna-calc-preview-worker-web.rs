@@ -260,9 +260,33 @@ mod worker {
         receive.forget();
     }
 
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(catch, js_name = __dnaFormsCode)]
+        fn forms_code() -> Result<js_sys::Uint8Array, JsValue>;
+    }
+
+    /// Read on demand by the browser harness after the form has answered.
+    #[wasm_bindgen]
+    pub fn forms_code_usage() -> String {
+        let made: Vec<_> = calc_vba::calcforms::jit_made().collect();
+        serde_json::to_string(&made).unwrap()
+    }
+
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().dyn_into()?;
+        calc_vba::set_forms_code_source(
+            || {
+                forms_code().map(|bytes| bytes.to_vec()).map_err(|error| {
+                    error.dyn_ref::<js_sys::Error>().map_or_else(
+                        || format!("request for forms.code failed: {error:?}"),
+                        |error| String::from(error.message()),
+                    )
+                })
+            },
+            |line| web_sys::console::warn_1(&line.into()),
+        );
         let hosted = Rc::new(dna_calc_preview_worker::build(scope.navigator().language().as_deref())?);
         offer_worker_addins(&hosted);
         let host = hosted.host.clone();

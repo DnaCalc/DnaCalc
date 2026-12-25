@@ -63,6 +63,20 @@ thread_local! {
     static PROJECTS: RefCell<Vec<Weak<calcvba_host::OwnedSession>>> = const { RefCell::new(Vec::new()) };
 }
 
+fn live_projects() -> Vec<Rc<calcvba_host::OwnedSession>> {
+    PROJECTS.with_borrow(|projects| projects.iter().filter_map(Weak::upgrade).collect())
+}
+
+/// The library procedures published by the live form projects and whether they came from
+/// stored code. Ask only when measuring, so an ordinary session does no accounting.
+pub fn jit_made() -> impl Iterator<Item = (String, bool)> {
+    live_projects()
+        .into_iter()
+        .flat_map(|session| session.jit_made())
+        .filter(|body| body.project == "MSForms")
+        .map(|body| (body.procedure, body.stored))
+}
+
 /// Set the thread's text measure: the one of the canvas that will draw the forms.
 pub fn set_text_shaper(shaper: Option<SharedShaper>) {
     SURFACE.with(|surface| *surface.borrow_mut() = Some(new_surface(shaper)));
@@ -810,8 +824,7 @@ fn call_projects(procedure: &str, args: &[Variant]) -> Result<(), TypedFault> {
     if WINDOWS.with(|windows| windows.borrow().is_empty()) {
         return Ok(());
     }
-    let projects: Vec<_> = PROJECTS.with(|projects| projects.borrow().iter().filter_map(Weak::upgrade).collect());
-    for session in projects {
+    for session in live_projects() {
         let Some(result) = call_procedure(&session, LIFETIME_MODULE, procedure, args) else {
             continue;
         };
