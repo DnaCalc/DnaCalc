@@ -170,45 +170,6 @@ impl AddinWorkbook {
         Ok(model.with_event_session(&mut session, false, call))
     }
 
-    /// `FILE.CLOSE` (save_logical, route_logical) of the workbook that the command began with. The one before it comes to
-    /// the front, and the command goes on there.
-    fn close_own(&self, operands: &[CalcValue]) -> Result<(), (i32, String)> {
-        use calc_object_model::{AutoValue, InvokeKind};
-        use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER};
-        let failed = |why: calc_object_model::AutoError| (FAILED, why.description());
-        let refused = |what: &str| (INVALID_FUNCTION, format!("dc-17spk.17: {what} is not modelled"));
-        if operands.len() > 2 {
-            return Err((INVALID_COUNT, "FILE.CLOSE takes at most two operands".into()));
-        }
-        if operands.get(1).is_some_and(|route| !route.is_missing()) {
-            return Err(refused("FILE.CLOSE with a routing slip"));
-        }
-        let book = self.model.workbook_object().map_err(failed)?;
-        let save = match operands.first().filter(|save| !save.is_missing()) {
-            Some(save) => save.as_logical().or_else(|| save.as_number().map(|number| number != 0.0))
-                .ok_or_else(|| (INVALID_OPER, "save_logical is TRUE or FALSE".to_owned()))?,
-            None => match self.model.invoke_named(&book, "Saved", InvokeKind::Get, &[]).map_err(failed)? {
-                AutoValue::Bool(true) => false,
-                _ => return Err(refused("FILE.CLOSE that asks whether to save")),
-            },
-        };
-        let runtime = self.model.runtime();
-        let own = self.model.workbook_identity().map_err(failed)?;
-        let open = |id: u64| runtime.session_of(id).is_some() && !runtime.is_addin(id);
-        let next = runtime.workbook_before(own, open).or_else(|| runtime.held_workbook_ids().into_iter().rev().find(|id| *id != own && open(*id)));
-        let next = next.ok_or_else(|| refused("FILE.CLOSE of the only open workbook"))?;
-        if self.model.with_lent_session(|session| session.notify_before_close()).ok_or_else(|| (FAILED, "the workbook is busy".to_owned()))? {
-            return Err((FAILED, "a macro of the workbook stopped its closing".into()));
-        }
-        if save {
-            self.model.invoke_named(&book, "Save", InvokeKind::Method, &[]).map_err(failed)?;
-        }
-        runtime.switch_workbook(next);
-        runtime.detach_workbook(own);
-        self.closed.set(true);
-        Ok(())
-    }
-
     /// The workbook of a sheet, as an add-in has it, and the sheet as the workbook has it.
     fn home_of(&self, sheet: SheetId) -> Result<(Rc<WorkbookAutomation>, SheetId), String> {
         let mark = sheet.generation() >> BOOK_BIT;
@@ -295,7 +256,9 @@ impl MacroWorkbook for AddinWorkbook {
     }
     fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
         if function == ALERT {
-            return alert(operands, |text, title, buttons| self.objects.message(text, title, buttons)).map(Some);
+            return alert(operands, |text, title, buttons| {
+                self.objects.message(text, title, buttons).or_else(|| self.model.runtime().show_message(text, title, buttons))
+            }).map(Some);
         }
         let (model, _, operands) = self.addressed(operands).map_err(|why| (calc_xll_values::FAILED, why))?;
         let front = self.front().map_err(|why| (calc_xll_values::FAILED, why))?.0;
@@ -304,11 +267,10 @@ impl MacroWorkbook for AddinWorkbook {
             return Err((calc_xll_values::FAILED, why.into()));
         }
         if function & 0x3FFF == FILE_CLOSE {
-            if Rc::ptr_eq(&front, &self.model) {
-                return self.close_own(&operands).map(|()| Some(CalcValue::logical(true)));
-            }
             // It closes the workbook in front, which can't close while it is lent.
-            return workbook_xlc(self.model.as_ref(), function, &operands);
+            let ran = workbook_xlc(self.model.as_ref(), function, &operands);
+            self.closed.set(Rc::ptr_eq(&front, &self.model) && ran.is_ok());
+            return ran;
         }
         self.lent(&front, || workbook_xlc(front.as_ref(), function, &operands)).map_err(|why| (calc_xll_values::FAILED, why))?
     }
@@ -373,6 +335,47 @@ fn alert(operands: &[CalcValue], show: impl FnOnce(&str, &str, i32) -> Option<i3
     let pressed = show(&text, "DNA Calc", buttons)
         .ok_or_else(|| (INVALID_FUNCTION, "dc-17spk.17: ALERT needs a program with a window".to_owned()))?;
     Ok(CalcValue::logical(pressed == 1))
+}
+
+/// `FILE.CLOSE` (save_logical, route_logical) of the workbook that the command runs on. The one before it comes to
+/// the front, and the command goes on there.
+fn close_own(model: &WorkbookAutomation, operands: &[CalcValue]) -> Result<(), (i32, String)> {
+    use calc_object_model::{AutoValue, InvokeKind};
+    use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER};
+    let failed = |why: calc_object_model::AutoError| (FAILED, why.description());
+    let refused = |what: &str| (INVALID_FUNCTION, format!("dc-17spk.17: {what} is not modelled"));
+    if operands.len() > 2 {
+        return Err((INVALID_COUNT, "FILE.CLOSE takes at most two operands".into()));
+    }
+    if operands.get(1).is_some_and(|route| !route.is_missing()) {
+        return Err(refused("FILE.CLOSE with a routing slip"));
+    }
+    let book = model.workbook_object().map_err(failed)?;
+    let save = match operands.first().filter(|save| !save.is_missing()) {
+        Some(save) => save.as_logical().or_else(|| save.as_number().map(|number| number != 0.0))
+            .ok_or_else(|| (INVALID_OPER, "save_logical is TRUE or FALSE".to_owned()))?,
+        None => match model.invoke_named(&book, "Saved", InvokeKind::Get, &[]).map_err(failed)? {
+            AutoValue::Bool(true) => false,
+            _ => return Err(refused("FILE.CLOSE that asks whether to save")),
+        },
+    };
+    let runtime = model.runtime();
+    let own = model.workbook_identity().map_err(failed)?;
+    let open = |id: u64| runtime.session_of(id).is_some() && !runtime.is_addin(id);
+    let next = runtime.workbook_before(own, open).or_else(|| runtime.held_workbook_ids().into_iter().rev().find(|id| *id != own && open(*id)));
+    let next = next.ok_or_else(|| refused("FILE.CLOSE of the only open workbook"))?;
+    let stopped = model.with_lent_session(|session| session.notify_before_close()).or_else(|| {
+        Some(runtime.session_of(own)?.try_borrow_mut().ok()?.notify_before_close())
+    });
+    if stopped.ok_or_else(|| (FAILED, "the workbook is busy".to_owned()))? {
+        return Err((FAILED, "a macro of the workbook stopped its closing".into()));
+    }
+    if save {
+        model.invoke_named(&book, "Save", InvokeKind::Method, &[]).map_err(failed)?;
+    }
+    runtime.switch_workbook(next);
+    runtime.detach_workbook(own);
+    Ok(())
 }
 
 const FILE_CLOSE: i32 = 144;
@@ -480,6 +483,10 @@ pub fn workbook_xlc(model: &WorkbookAutomation, function: i32, operands: &[CalcV
         Ok(CalcValue::text(ExcelText::from_interop_assignment(&name)))
     }).collect::<Result<Vec<_>, _>>()?;
     let runtime = model.runtime();
+    let own = model.workbook_identity().ok();
+    if function & 0x3FFF == FILE_CLOSE && own.is_some() && own == runtime.active_workbook() {
+        return close_own(model, &operands).map(|()| Some(CalcValue::logical(true))).map_err(|why| missing_xlc(&runtime, function, why));
+    }
     let ran = program_xlc(&runtime, model.workbook_identity().ok(), |text| model.date_from_text(text), function, &operands)
         .unwrap_or_else(|| measured_xlc(model, function, &operands));
     ran.map_err(|why| missing_xlc(&runtime, function, why))
