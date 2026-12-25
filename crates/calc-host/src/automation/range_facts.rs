@@ -390,7 +390,7 @@ fn shared(area: GridArea, other: GridArea) -> u64 {
     area.intersection(other).map_or(0, |both| both.cell_count())
 }
 
-fn legacy_arrays(host: &HostState, area: GridArea) -> impl Iterator<Item = GridArea> + '_ {
+pub(super) fn legacy_arrays(host: &HostState, area: GridArea) -> impl Iterator<Item = GridArea> + '_ {
     host.model().definitions().arrays_meeting(area)
         .filter(|array| array.kind() == calc_doc_model::ArrayKind::Legacy).map(|array| array.area())
 }

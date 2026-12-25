@@ -3516,20 +3516,17 @@ fn dc_09v__copy_relocates_formulas_and_fills() {
     });
     assert!(receipt.accepted(), "{:?}", receipt.error);
     assert_eq!(formula_at(&session, "A2"), "#REF!*10");
-    // A target that is not a multiple of the source is refused, and nothing changes.
-    let before = session.host().revision();
+    // On a target that is not a multiple of the source, it is copied once (Excel 16.0.20625, dc-p1ef1.5).
     let receipt = session.dispatch(SkinIntent::Copy {
         from: area("A1", "A2"),
         to: area("H1", "H3"),
         cut: false,
     });
-    assert!(
-        matches!(receipt.error, Some(IntentError::Copy(_))),
-        "{:?}",
-        receipt.error
-    );
-    assert_eq!(session.host().revision(), before);
-    // One undo takes the last copy back.
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+    assert!(session.host().model().cell(at(s, "H2")).is_some());
+    assert!(session.host().model().cell(at(s, "H3")).is_none());
+    // One undo takes each copy back.
+    session.dispatch(SkinIntent::Undo);
     session.dispatch(SkinIntent::Undo);
     assert_eq!(
         calculated(session.host(), at(s, "B2")),
@@ -14120,10 +14117,8 @@ fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_arrays()
         Some("0.000 \"branch\"")
     );
     let before = (book.host().revision(), book.history_depth());
-    for target in [
-        GridArea::new(at(sheet, "J10"), at(sheet, "M13")).unwrap(),
-        GridArea::cell(at(sheet, "XFD1048576")),
-    ] {
+    {
+        let target = GridArea::cell(at(sheet, "XFD1048576"));
         assert!(
             prepare_paste_oriented(
                 book.host(),

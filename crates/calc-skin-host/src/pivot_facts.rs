@@ -183,6 +183,7 @@ fn whole(table: &PivotTable) -> PivotSettings {
         custom_lists: held.custom_lists,
         field_headers: held.field_headers,
         show_details: held.show_details,
+        autofit: held.autofit,
     }
 }
 
@@ -287,6 +288,7 @@ pub(crate) fn change(host: &HostState, at: CellKey, change: &PivotEdit) -> Resul
                 custom_lists: settings.custom_lists,
                 field_headers: settings.field_headers,
                 show_details: settings.show_details,
+                autofit: settings.autofit,
             };
             return calc_host::prepare_pivot_settings(host, at, &wanted).map_err(crate::invalid);
         }

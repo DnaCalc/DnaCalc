@@ -47,7 +47,7 @@ fn the_plugin_named_in_the_ini_loads_and_the_log_rotates() {
     host.load(&work.join("xloil_plugin_test.xll")).unwrap();
     let mut names = host.xll_functions()[0].1.clone();
     names.sort();
-    assert_eq!(names, ["PyAdd", "PyGreet"]);
+    assert_eq!(names, ["PyAdd", "PyGreet", "xloAttr", "xloAttrObj", "xloImport", "xloPyDebug"]);
     let table = host.callables().unwrap();
     assert_eq!(table.call("PyAdd", &[CalcValue::number(2.), CalcValue::number(3.)]).unwrap(), CalcValue::number(5.));
     host.close_addins().unwrap();

@@ -9,6 +9,7 @@
 #include <string>
 
 extern "C" int xloil_linux_open_python_addin(const char* xllPath);
+extern "C" int xloil_linux_close_addin(const char* xllPath);
 
 static void findPython()
 {
@@ -36,6 +37,12 @@ extern "C" int xlAutoOpen()
     setenv("PYTHONPATH", before.empty() ? package.c_str() : (package + ":" + before).c_str(), 1);
   findPython();
   return xloil_linux_open_python_addin(path.c_str());
+}
+
+extern "C" int xlAutoClose()
+{
+  Dl_info info;
+  return dladdr((void*)&xlAutoOpen, &info) ? xloil_linux_close_addin(info.dli_fname) : 0;
 }
 
 extern "C" void xlAutoFree12(msxll::XLOPER12* p)

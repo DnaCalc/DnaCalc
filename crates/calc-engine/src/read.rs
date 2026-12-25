@@ -1624,7 +1624,9 @@ impl<'a> WorkbookReader<'a> {
             }
         });
         let left = self.swap_effects(before);
-        if answers && left == ReadEffects::default() {
+        // The cells a link's cache holds stay as they are, and reading each has the same effect.
+        let external = self.external_sheet(area.sheet()).is_some();
+        if answers && left == (ReadEffects { external, ..ReadEffects::default() }) {
             return true;
         }
         if left.uncomputed.is_some() {
@@ -2707,9 +2709,8 @@ impl ReferenceReader for WorkbookReader<'_> {
         key: &calc_fml::ExactKey<'_>,
     ) -> Option<calc_fml::reference::LineSearch> {
         let (lines, own) = self.lines?;
-        // A pass of an iterating cycle changes values as it goes, and a link's cells are read
-        // with their own effects.
-        if self.view.iterates.is_some() || self.external_sheet(area.sheet()).is_some() {
+        // A pass of an iterating cycle changes values as it goes.
+        if self.view.iterates.is_some() {
             return None;
         }
         let line = lines.searched(area, if own { Some(self.view.caller?) } else { None })?;
@@ -2734,6 +2735,10 @@ impl ReferenceReader for WorkbookReader<'_> {
         #[cfg(feature = "growth-counts")]
         crate::work_count::visit(1);
         crate::work_count::add(|work| work.indexed_searches += 1);
+        // The one effect a line's reads may have had ([`Self::read_on`]).
+        if self.external_sheet(area.sheet()).is_some() {
+            self.external.set(true);
+        }
         let (read, blanks) = line.read_to(at.filter(|_| !key.from_end()));
         Some(calc_fml::reference::LineSearch {
             at,

@@ -619,6 +619,38 @@ index 5f214ece..d75584d4 100644
      import ctypes
      import locale
  
+diff --git a/libs/xlOil_Python/Package/xloil/importer.py b/libs/xlOil_Python/Package/xloil/importer.py
+index af2bdeed..cf1be50b 100644
+--- a/libs/xlOil_Python/Package/xloil/importer.py
++++ b/libs/xlOil_Python/Package/xloil/importer.py
+@@ -376,8 +376,11 @@ class _LoadAndScanHook(SourceFileLoader):
+         try:
+             ImportHelper().watch_module(module)
+ 
+-            # Look for xlOil functions to register
+-            scan_module(module)
++            # Look for xlOil functions to register. They belong to the add-in that asked for the module.
++            import xloil_core
++            path = ImportHelper().module_addin.get(module.__name__, None)
++            known = path is not None and path in xloil_core.xloil_addins
++            scan_module(module, xloil_core.xloil_addins[path] if known else None)
+         except Exception as e:
+             log_except(f"Import failed: {e}")
+             raise
+diff --git a/src/xlOil-COM/RtdAsyncManager.cpp b/src/xlOil-COM/RtdAsyncManager.cpp
+index 7571914f..d70be213 100644
+--- a/src/xlOil-COM/RtdAsyncManager.cpp
++++ b/src/xlOil-COM/RtdAsyncManager.cpp
+@@ -39,7 +39,8 @@ namespace
+         // value only when there is a chance to acquire the lock.
+         // See also: https://stackoverflow.com/questions/62318642
+ #if defined(__cpp_lib_atomic_flag_test)
+-        while (lock.test(std::memory_order_relaxed))
++        while (flag.test(std::memory_order_relaxed))
++          ;
+ #else
+         // spin
+ #endif
 diff --git a/src/xlOil-Dynamic/PEHelper.h b/src/xlOil-Dynamic/PEHelper.h
 index 35ef172a..b30bab13 100644
 --- a/src/xlOil-Dynamic/PEHelper.h

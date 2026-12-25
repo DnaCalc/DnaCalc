@@ -785,6 +785,8 @@ pub(crate) struct History {
     limit: usize,
     next_skin_id: u64,
     macro_writes: Option<MacroWrites>,
+    /// How many steps were recorded, those that are gone included.
+    recorded: u64,
 }
 
 impl History {
@@ -795,7 +797,13 @@ impl History {
             limit,
             next_skin_id: 1,
             macro_writes: None,
+            recorded: 0,
         }
+    }
+
+    /// The number that the step being written now has: the last one's, or during a macro the one it will become.
+    pub(crate) fn step(&self) -> u64 {
+        self.recorded + u64::from(self.macro_writes.is_some())
     }
 
     pub(crate) fn begin_macro(&mut self) -> bool {
@@ -837,6 +845,7 @@ impl History {
                 .checked_add(1)
                 .expect("history identity exhausted");
         }
+        self.recorded += 1;
         self.undo.push(step);
         if self.undo.len() > self.limit {
             self.undo.remove(0);
@@ -850,7 +859,7 @@ impl History {
         let Some(first) = self.undo.last_mut() else { return self.undo.push(second) };
         first.inverse = match (std::mem::replace(&mut first.inverse, Ok(Inverse::Edits(Vec::new()))), second.inverse) {
             (Err(irreversible), _) | (_, Err(irreversible)) => Err(irreversible),
-            (Ok(first), _) if matches!(first, Inverse::Restore { .. }) => Ok(first),
+            (Ok(first), _) if !matches!(first, Inverse::Edits(_)) => Ok(first),
             _ => Ok(Inverse::Restore { model, axis_edits, source: None, deleted: Default::default() }),
         };
         first.forward.extend(second.forward);

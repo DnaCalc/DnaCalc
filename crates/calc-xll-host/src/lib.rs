@@ -95,7 +95,7 @@ pub trait RtdService {
         Ok(())
     }
     /// Whether an RTD server runs, or one that failed to stop may still run.
-    fn has_live_servers(&self) -> bool;
+    fn has_live_servers(&self, module: usize) -> bool;
 }
 
 #[cfg(test)]

@@ -2130,6 +2130,68 @@ fn a_python_file_in_the_xloil_folder_is_an_add_in() {
     let report: Value = serde_json::from_slice(&ran.stdout).unwrap();
     let value = |at: usize| report["cells"][at]["value"]["value"].clone();
     assert_eq!((value(3), value(4), value(5)), (2.0.into(), "Hello, DNA!".into(), 1.1.into()), "{report}");
+
+    // Functions that answer later, live data that two cells share, the calling cell, and a command. A command's own
+    // process again.
+    let live = |arguments: &[&str]| -> Value {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .env_remove("PYTHONPATH")
+            .env_remove("PYTHONEXECUTABLE")
+            .args(arguments)
+            .args(["--json", "--wait", "5", "--macro-level", "unguarded"])
+            .args(["--addin", kit.join("LiveFunctions.xll").to_str().unwrap()])
+            .output()
+            .unwrap();
+        serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"))
+    };
+    let report = live(&[
+        "set", source.to_str().unwrap(), "Z1", "=TWICE_LATER(21)", "Z2", "=COUNT_TO(4)>0",
+        "Z3", "=LEFT(SHARED_CLOCK(\"now\"),3)", "Z4", "=LEFT(SHARED_CLOCK(\"now\"),3)", "Z5", "=RIGHT(WHERE_AM_I(),2)",
+    ]);
+    let values: Vec<_> = (0..5).map(|at| report["cells"][at]["value"]["value"].clone()).collect();
+    assert_eq!(json!(values), json!([42.0, true, "now", "now", "Z5"]), "{report}");
+    let made = temp("python-command.xlsx");
+    live(&["run", source.to_str().unwrap(), "--macro", "FillSheet", "--out", &made]);
+    let (cells, _, text) = dnacalc(&["get", &made, "Report!B4", "A6", "--json"]);
+    let value = |at: usize| cells["cells"][at]["value"]["value"].clone();
+    assert_eq!((value(0), value(1)), (6.5.into(), "from another thread".into()), "{text}");
+}
+
+/// Native-only: the first add-ins of docs/architecture/LINUX_ADDINS.md, which `migration/linux-addins.sh test` built.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs the add-ins of the guide: LINUX_ADDINS_GUIDE"]
+fn the_first_addins_of_the_linux_guide() {
+    let at = PathBuf::from(std::env::var("LINUX_ADDINS_GUIDE").expect("LINUX_ADDINS_GUIDE"));
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dna-calc-preview/tests/fixtures/diff.xlsx");
+    let source = source.to_str().unwrap();
+    let run = |addin: &str, arguments: &[&str]| -> Vec<Value> {
+        let ran = std::process::Command::new(env!("CARGO_BIN_EXE_dnacalc"))
+            .env_remove("PYTHONPATH")
+            .env_remove("PYTHONEXECUTABLE")
+            .args(arguments)
+            .args(["--json", "--macro-level", "unguarded", "--addin", at.join(addin).to_str().unwrap()])
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&ran.stdout).unwrap_or_else(|_| panic!("{ran:?}"));
+        report["cells"].as_array().unwrap().iter().map(|cell| cell["value"]["value"].clone()).collect()
+    };
+    let c = "first.xll";
+    let values = run(c, &["set", source, "Z1", "=HYPOTENUSE_SQUARED(3,4)", "Z2", "=COUNT_TEXT({\"a\",1,\"b\"})"]);
+    assert_eq!(json!(values), json!([25.0, 2.0]));
+    let made = temp("guide.xlsx");
+    run(c, &["run", source, "--macro", "GREET_HERE", "--out", &made]);
+    let (_, _, text) = dnacalc(&["text", &made]);
+    assert!(text.contains("Hello from C"), "{text}");
+    let csharp = "csharp/bin/Release/net10.0/packed/FirstAddIn.xll";
+    let values = run(csharp, &["set", source, "Z1", "=SUM(SHARES({1,3}))", "Z2", "=SLOW_TWICE(21)"]);
+    assert_eq!(json!(values), json!([1.0, 42.0]));
+    assert_eq!(json!(run(csharp, &["run", source, "--macro", "WriteReport", "B4"])), json!([6.5]));
+    let python = "python/Prices.xll";
+    let sorted = "=TEXTJOIN(\",\",FALSE,SORTED_COLUMNS({3;1;2}))";
+    let values = run(python, &["set", source, "Z1", "=WITH_TAX(100,0.5)", "Z2", sorted, "Z3", "=COUNT_TO_THREE()>0"]);
+    assert_eq!(json!(values), json!([150.0, "1,2,3", true]));
+    assert_eq!(json!(run(python, &["run", source, "--macro", "PriceList", "C2"])), json!([2.5 * 1.15]));
 }
 
 /// U0.30 (dc-udmtf): an author binds cells from the command line, with no window and no source to read, and

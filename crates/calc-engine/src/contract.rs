@@ -1094,7 +1094,8 @@ pub(crate) fn shared_span_versions_at(
         );
         return held.versions;
     }
-    let found = walk_span(state, progress, region, cut, Some(reader));
+    let found = grown_span(state, progress, region, cut, reader, view)
+        .unwrap_or_else(|| walk_span(state, progress, region, cut, Some(reader)));
     let visits = found.versions.formulas as usize
         + state.spills.len()
         + state.cached_arrays.len()
@@ -1103,6 +1104,65 @@ pub(crate) fn shared_span_versions_at(
         progress.spans.keep(view, region, found);
     }
     found.versions
+}
+
+/// What a walk of `region` finds, from what is held for all of it but its last row or its last column
+/// and a walk of that one: `SUM(A$1:A500)` below `SUM(A$1:A499)`, and so on for 80,000 formulas
+/// (dc-h25d7.6). An array that reaches the last part might lie in the other too and count twice, so
+/// then there is no answer.
+fn grown_span(
+    state: &EngineState,
+    progress: &Progress,
+    region: GridArea,
+    cut: Option<&RequirementCut>,
+    reader: NodeId,
+    view: SpanView,
+) -> Option<SpanSummary> {
+    let (first, last) = (region.first(), region.last());
+    let cell = |row, column| CellKey::new(region.sheet(), row, column).ok();
+    let area = |from: Option<CellKey>, to: Option<CellKey>| GridArea::new(from?, to?).ok();
+    let by_row = (first.row() < last.row()).then(|| {
+        let before = area(Some(first), cell(last.row() - 1, last.column()));
+        (before, area(cell(last.row(), first.column()), Some(last)))
+    });
+    let by_column = (first.column() < last.column()).then(|| {
+        let before = area(Some(first), cell(last.row(), last.column() - 1));
+        (before, area(cell(first.row(), last.column()), Some(last)))
+    });
+    let (held, end) = [by_row, by_column].into_iter().flatten().find_map(|(before, end)| {
+        let before = before.filter(|before| before.cell_count() >= SHARED_CELLS)?;
+        Some((progress.spans.get(view, before)?, end?))
+    })?;
+    if !state.spills.meeting(end).is_empty()
+        || !state.cached_arrays.meeting(end).is_empty()
+        || progress.footprints().meeting(end).next().is_some()
+    {
+        return None;
+    }
+    let end = walk_span(state, progress, end, cut, Some(reader));
+    let (a, b) = (held.versions, end.versions);
+    let found = SpanSummary {
+        versions: SpanVersions {
+            authored: a.authored.max(b.authored),
+            value: a.value.max(b.value),
+            required: a.required.max(b.required),
+            satisfied: a.satisfied.max(b.satisfied),
+            formulas: a.formulas + b.formulas,
+            pending: a.pending + b.pending,
+            uncertified: a.uncertified + b.uncertified,
+            legacy_tick: a.legacy_tick.max(b.legacy_tick),
+            boundary_cache: a.boundary_cache + b.boundary_cache,
+            imported_cache: a.imported_cache + b.imported_cache,
+            refused: a.refused + b.refused,
+        },
+        observed: held.observed || end.observed,
+    };
+    debug_assert_eq!(
+        found,
+        walk_span(state, progress, region, cut, Some(reader)),
+        "the versions of {region:?} are those of its parts"
+    );
+    Some(found)
 }
 
 /// Whether `reader` may be among the formulas [`span_nodes_at`] gives for `region`: its anchor
