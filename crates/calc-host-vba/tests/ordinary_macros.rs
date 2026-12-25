@@ -134,6 +134,12 @@ fn pivots() {
     all_run(include_str!("fixtures/ordinary-macros/pivots.txt"));
 }
 
+/// What `Parent`, `Application` and `Creator` of each kind of object answer (dc-3zb90).
+#[test]
+fn owners() {
+    all_run(include_str!("fixtures/ordinary-macros/owners.txt"));
+}
+
 /// Workbooks that the macros add, copy to, save, open and close.
 #[test]
 fn books() {

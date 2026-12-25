@@ -377,6 +377,20 @@ reuses them); the default column width and row height follow the workbook's own 
 workbook anchors differently from the Aptos Narrow one Excel recorded (72 pixel columns, 14.25 pt
 rows); `a:rPr lang` is `en-US` where the recorded machine wrote `en-ZA`.
 
+## 10b. Who owns an object (dc-3zb90)
+
+`calc_host::automation::ownership` answers `Application`, `Creator` and `Parent` for every Excel and Office class that has
+a member of its own in the workbook profile and had none of these. It registers last, so a class that a later change
+starts to model gets them without a line of its own; a new kind of object needs its place in `report_parent` or
+`owned_parent`, and refuses until it has one. A collection belongs to the object whose property gave it, a member of a
+collection to the collection's owner. `Parent` of a `Series`, of a conditional format rule and of a drawn object's font
+is refused, because no document settles it. None of these answers has been compared with Excel yet.
+
+`Shape.ConnectorFormat` is still described with Office's interface ({000C0313-0000-0000-C000-000000000046}). Excel's
+library has its own, {0002443E-0000-0000-C000-000000000046}, with other DISPIDs (`BeginConnect` 1750, `Type` 108), as the
+interop assembly shows, so a client bound early to Excel's asks for one we do not answer. To repair it on Windows:
+move the name from `office.interfaces.txt` to `excel.interfaces.txt` and regenerate both JSON files.
+
 ## 11. Open items
 
 - Value date/currency conversion is measured in section 9 but not implemented in this profile yet.

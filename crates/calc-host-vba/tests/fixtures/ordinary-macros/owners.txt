@@ -1,0 +1,57 @@
+# o_sheet_parts | Data/Data/Data/Data/Data/Data
+Dim w As Worksheet: Set w = ActiveSheet: r = w.Shapes.Parent.Name & "/" & w.ChartObjects.Parent.Name & "/" & w.ListObjects.Parent.Name & "/" & w.PageSetup.Parent.Name & "/" & w.PivotTables.Parent.Name & "/" & w.Tab.Parent.Name
+# o_shape | Data/Worksheet/True
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(msoShapeRectangle, 10, 20, 100, 50): r = s.Parent.Name & "/" & TypeName(s.Parent) & "/" & (s.Parent Is ActiveSheet)
+# o_shape_parts | Box/Box/Box/Box/Box
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 20, 100, 50): s.Name = "Box": r = s.Fill.Parent.Name & "/" & s.Line.Parent.Name & "/" & s.TextFrame.Parent.Name & "/" & s.TextFrame2.Parent.Name & "/" & s.TextFrame2.TextRange.Parent.Parent.Name
+# o_shape_deep | Box/Box/TextRange2
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 20, 100, 50): s.Name = "Box": r = s.Fill.ForeColor.Parent.Parent.Name & "/" & s.Line.ForeColor.Parent.Parent.Name & "/" & TypeName(s.TextFrame2.TextRange.Font.Parent)
+# o_connector | Link
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddConnector(1, 1, 1, 50, 50): s.Name = "Link": r = s.ConnectorFormat.Parent.Name
+# o_control | Pick/Data/Data
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddFormControl(xlDropDown, 10, 10, 80, 20): s.Name = "Pick": r = s.ControlFormat.Parent.Name & "/" & ActiveSheet.DropDowns("Pick").Parent.Name & "/" & ActiveSheet.DropDowns.Parent.Name
+# o_deleted_shape | True
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 10, 20, 100, 50): s.Delete: On Error Resume Next: Dim p: Set p = s.Parent: r = Err.Number <> 0
+# o_chart | ChartObject/True/Data
+Call Seed: Dim c As Chart: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: r = TypeName(c.Parent) & "/" & (c.Parent.Name = ActiveSheet.ChartObjects(1).Name) & "/" & c.Parent.Parent.Name
+# o_chart_move | 40
+Call Seed: Dim c As Chart: Set c = ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart: c.Parent.Left = 40: r = Round(ActiveSheet.ChartObjects(1).Left)
+# o_chart_parts | Chart/Chart/Chart/Chart/Axis/Axis
+Call Seed: With ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart
+.SetSourceData Range("A1:B6"): .HasTitle = True: .HasLegend = True: .Axes(xlValue).HasTitle = True: .Axes(xlValue).HasMajorGridlines = True
+r = TypeName(.ChartTitle.Parent) & "/" & TypeName(.Legend.Parent) & "/" & TypeName(.SeriesCollection.Parent) & "/" & TypeName(.Axes(xlValue).Parent) & "/" & TypeName(.Axes(xlValue).AxisTitle.Parent) & "/" & TypeName(.Axes(xlValue).MajorGridlines.Parent)
+End With
+# o_chart_format | ChartArea/PlotArea/Series
+Call Seed: With ActiveSheet.ChartObjects.Add(10, 10, 300, 200).Chart
+.SetSourceData Range("A1:B6"): r = TypeName(.ChartArea.Format.Parent) & "/" & TypeName(.PlotArea.Format.Fill.Parent.Parent) & "/" & TypeName(.SeriesCollection(1).Format.Parent)
+End With
+# o_chart_sheet | Workbook/True
+Call Seed: Dim c As Chart: Set c = Charts.Add: r = TypeName(c.Parent) & "/" & (c.Parent Is ActiveWorkbook)
+# o_table | Data/T1/T1/T1/T1
+Call Seed: Dim t As ListObject: Set t = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:B6"), , xlYes): t.Name = "T1": r = t.Parent.Name & "/" & t.ListRows(1).Parent.Name & "/" & t.ListRows.Parent.Name & "/" & t.ListColumns(1).Parent.Name & "/" & t.Sort.Parent.Name
+# o_autofilter | Data/AutoFilter/AutoFilter
+Call Seed: Range("A1:B6").AutoFilter: With ActiveSheet.AutoFilter
+r = .Parent.Name & "/" & TypeName(.Filters.Parent) & "/" & TypeName(.Filters(1).Parent)
+End With
+# o_sort | Data/Sort
+r = ActiveSheet.Sort.Parent.Name & "/" & TypeName(ActiveSheet.Sort.SortFields.Parent)
+# o_pivot | True/PivotTable/PivotField/Region
+Call Seed: Dim t As PivotTable: Set t = P("Region", "Qty"): r = (t.Parent.PivotTables(1).Name = t.Name) & "/" & TypeName(t.PivotFields("Region").Parent) & "/" & TypeName(t.PivotFields("Region").PivotItems(1).Parent) & "/" & t.PivotFields("Region").PivotItems(1).Parent.Name
+# o_cell_formats | $B$2/$B$2:$C$3/$B$2/$B$2
+r = Range("B2").Font.Parent.Address & "/" & Range("B2:C3").Interior.Parent.Address & "/" & Range("B2").Borders.Parent.Address & "/" & Range("B2").Validation.Parent.Address
+# o_cell_moves | $B$4
+Dim f As Font: Set f = Range("B2").Font: Rows("1:2").Insert: r = f.Parent.Address
+# o_style | Workbook/Style/Normal
+r = TypeName(ActiveWorkbook.Styles("Normal").Parent) & "/" & TypeName(ActiveWorkbook.Styles("Normal").Font.Parent) & "/" & ActiveWorkbook.Styles("Normal").Font.Parent.Name
+# o_condition | $A$1:$A$5/FormatCondition
+Dim c: Set c = Range("A1:A5").FormatConditions.Add(xlCellValue, xlGreater, "=5"): r = Range("A1:A5").FormatConditions.Parent.Address & "/" & TypeName(c.Interior.Parent)
+# o_databar | Databar
+Dim c: Set c = Range("A1:A5").FormatConditions.AddDatabar: r = TypeName(c.BarColor.Parent)
+# o_workbook_parts | Workbook/Workbook/Workbook
+r = TypeName(ActiveWorkbook.Styles.Parent) & "/" & TypeName(ActiveWorkbook.TableStyles.Parent) & "/" & TypeName(ActiveWorkbook.BuiltinDocumentProperties.Parent)
+# o_application | True/True/True/True
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 1, 1, 9, 9): r = (s.Application Is Application) & "/" & (s.Fill.Application Is Application) & "/" & (Range("A1").Font.Application Is Application) & "/" & (ActiveSheet.PageSetup.Application Is Application)
+# o_creator | True/True/True/True
+Dim s As Shape: Set s = ActiveSheet.Shapes.AddShape(1, 1, 1, 9, 9): r = (s.Creator = xlCreatorCode) & "/" & (ActiveSheet.Creator = 1480803660) & "/" & (Range("A1").Creator = xlCreatorCode) & "/" & (Application.Creator = xlCreatorCode)
+# o_other_book | True
+Dim a As Workbook, s As Shape: Set a = ActiveWorkbook: Set s = ActiveSheet.Shapes.AddShape(1, 1, 1, 9, 9): Workbooks.Add: r = (s.Parent.Parent Is a) And (s.Parent.Range("A1").Font.Parent.Parent.Parent Is a)
