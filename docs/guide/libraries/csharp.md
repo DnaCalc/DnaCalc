@@ -9,7 +9,7 @@ the [Releases page](https://github.com/DnaCalc/DnaCalc/releases) and name the fo
 
 ```sh
 dotnet nuget add source /path/to/packages --name dnacalc
-dotnet add package DnaCalc.Excel --version 0.1.0
+dotnet add package DnaCalc.Excel
 ```
 
 ## Functions

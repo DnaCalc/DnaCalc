@@ -3,18 +3,18 @@
 Excel's worksheet functions, formulas and workbooks as a library, for C, Python, C#, PowerShell, JavaScript and VBA.
 It needs no Excel and no Office. The same workbook gives the same answers in all of them, because they are one engine.
 
-This is version 0.1, a trial: names and layouts can still change. The packages are files on GitHub's
+This is a trial: names and layouts can still change. The packages are files on GitHub's
 [Releases page](https://github.com/DnaCalc/DnaCalc/releases), under "DNA Calc libraries". They are not on PyPI, NuGet, npm or the
 PowerShell Gallery yet, so a package there with such a name is not ours. To make them yourself, see
 [Build and check](#build-and-check).
 
 | You write | Package | Page |
 |---|---|---|
-| C or C++, or a binding for another language | `dnacalc-libraries-0.1.0-linux-x64.tar.gz`, `…-win-x64.zip`, `…-win-x86.zip` | [c.md](c.md) |
-| Python 3.10 or later | `dnacalc-0.1.0-py3-none-….whl` | [python.md](python.md) |
-| C# or another .NET language, .NET 10 | `DnaCalc.0.1.0.nupkg`, and `DnaCalc.Excel.0.1.0.nupkg` for Excel's object model | [csharp.md](csharp.md) |
-| PowerShell 7.6 or later | `DnaCalc-PowerShell-0.1.0.zip` | [powershell.md](powershell.md) |
-| JavaScript or TypeScript, in a browser or in Node 20 or later | `dnacalc-0.1.0.tgz` | [javascript.md](javascript.md) |
+| C or C++, or a binding for another language | `dnacalc-libraries-<version>-linux-x64.tar.gz`, `…-win-x64.zip`, `…-win-x86.zip` | [c.md](c.md) |
+| Python 3.10 or later | `dnacalc-<version>-py3-none-….whl` | [python.md](python.md) |
+| C# or another .NET language, .NET 10 | `DnaCalc.<version>.nupkg`, and `DnaCalc.Excel.<version>.nupkg` for Excel's object model | [csharp.md](csharp.md) |
+| PowerShell 7.6 or later | `DnaCalc-PowerShell-<version>.zip` | [powershell.md](powershell.md) |
+| JavaScript or TypeScript, in a browser or in Node 20 or later | `dnacalc-<version>.tgz` | [javascript.md](javascript.md) |
 | VBA | `vba/DnaCalc.bas` in the C package | [vba.md](vba.md) |
 
 Linux needs an x86-64 processor and glibc 2.28 or later (Debian 10, Ubuntu 20.04, RHEL 8). Windows has 64-bit and
